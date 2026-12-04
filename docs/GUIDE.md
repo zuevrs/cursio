@@ -55,7 +55,7 @@ You get Claude Code, Codex, Antigravity and your other agents side by side, each
   <img alt="Three Threads side by side, each with its agent's name over it. Claude Code has answered and offers a fix, Codex is running the tests, and Antigravity asks to edit docs/design.md with the change shown." src="img/side-by-side-light.png">
 </picture>
 
-Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Hermes Agent, Droid, Antigravity and Devin, and others such as Aider and Amp. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)). Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
+Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok Build, dsh, Hermes Agent, Droid, Antigravity and Devin, and others such as Aider and Amp. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)). Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/new-tab-dark.png">
@@ -86,7 +86,7 @@ When the window is behind another app or hidden, Cursio speaks up through the sy
 
 A right-click on the Cursio icon in the Dock (on Windows, on its button in the taskbar) lists New Thread and New Terminal, the agents that wait for you and your recent projects. A press on an agent that waits opens its Thread. On a Mac, Spotlight finds your Threads by their name and project, and Enter opens the Thread.
 
-For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, Devin, pi, OpenCode, dsh and Hermes Agent, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
+For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok Build, Droid, Antigravity, Devin, pi, OpenCode, dsh and Hermes Agent, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there. The setup screen does it for you. An agent that is a Thread says exactly how it stands, and omp says it by itself. For any other program Cursio goes by its screen falling quiet.
 
 [agents.md](agents.md) has each agent: what is changed, what is read, and how to take it back.
 

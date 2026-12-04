@@ -102,7 +102,8 @@ fn a_signed_out_grok_lists_two_ways_in_and_the_thread_offers_both_by_the_names_t
     let told = talk.heard();
     let (_, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Question);
-    assert_eq!(title, "Grok is not signed in");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!(title, "Grok Build is not signed in");
     assert_eq!(offers, ["xai.api_key", "Grok"], "in the order the agent lists them, by the names it gives (the key's name is its id)");
     // Both are ways that the agent could drive itself (no `type`). The key is: `authenticate` with the id of the way and nothing else, and nothing is run at the terminal for it. `grok.com` is the page whose
     // last screen gives a code to paste (the owner's sign-in in a Thread, 2026-11-21), and a Thread has no place for a code: its row runs the card's own line, `grok login`, at the terminal of the pane,
@@ -211,7 +212,8 @@ fn the_session_grok_listed_is_shown_with_its_title_and_time_and_goes_back_in_the
     let said: Vec<Said> = page
         .into_iter()
         .map(|listed| Said {
-            agent: "Grok".to_string(),
+            // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+            agent: "Grok Build".to_string(),
             id: listed.session_id,
             cwd: listed.cwd,
             title: listed.title,
@@ -219,12 +221,14 @@ fn the_session_grok_listed_is_shown_with_its_title_and_time_and_goes_back_in_the
         })
         .collect();
     assert_eq!(said[0].at, Some(1_795_255_695));
-    crate::asked::save(&data, &Cache { agent: "Grok".to_string(), root: folder.clone(), machine: None, when: crate::asked::unix_now(), sessions: said }).expect("kept");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    crate::asked::save(&data, &Cache { agent: "Grok Build".to_string(), root: folder.clone(), machine: None, when: crate::asked::unix_now(), sessions: said }).expect("kept");
     let found = VendorId::Grok.spec().asked_sessions.expect("it is asked").sessions(std::slice::from_ref(&root), &data, Reach::ALL);
     assert_eq!(found.len(), 1, "{found:?}");
     let past = &found[0];
     assert_eq!((past.id.as_str(), past.title.as_str(), past.product), (SEEN_ID, "Read notes.txt and report first word", Product::Grok));
     assert_eq!(past.at, crate::asked::time_of(1_795_255_695));
     assert_eq!(Product::Grok.resume(&past.id).as_deref(), Some(format!("grok --resume {SEEN_ID}").as_str()));
-    assert!(VendorId::Grok.spec().asked_sessions.expect("it is asked").has_content(&data, "Grok", &root, SEEN_ID));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert!(VendorId::Grok.spec().asked_sessions.expect("it is asked").has_content(&data, "Grok Build", &root, SEEN_ID));
 }

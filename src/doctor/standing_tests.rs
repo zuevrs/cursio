@@ -134,7 +134,8 @@ fn an_agent_that_is_not_on_the_computer_is_named_and_told_nothing_of() {
     assert_eq!(here_now, ["Claude Code", "Codex"]);
     let gone = away(&look);
     assert_eq!(gone.len(), VendorId::ALL.len() - 2, "every other card is named once: {gone:?}");
-    assert!(!gone.contains(&"Claude Code") && gone.contains(&"Grok"), "{gone:?}");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert!(!gone.contains(&"Claude Code") && gone.contains(&"Grok Build"), "{gone:?}");
     assert!(look.agents.iter().filter(|agent| !agent.here()).all(|agent| agent.hooks.is_none() && !agent.needs_a_look()), "nothing is said of what is not here");
 }
 

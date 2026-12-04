@@ -2433,7 +2433,8 @@ mod tests {
                 "Cursor Agent",
                 "OpenCode",
                 "Gemini CLI",
-                "Grok",
+                // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+                "Grok Build",
                 "dsh",
                 "Droid",
                 "Hermes Agent",
@@ -2458,7 +2459,8 @@ mod tests {
                 "Gemini CLI",
                 "Cursor Agent",
                 "Devin",
-                "Grok",
+                // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+                "Grok Build",
                 // Mended to the new fact (the four cards after the nine): this list is in the order of the ROWS of `agents.rs`, not of the registry. Devin, Droid and Antigravity stand
                 // where their rows stood before they were cards (Devin before Grok, Droid after Amp, Antigravity after Kode); Hermes Agent had no row and stands after Grok.
                 "Hermes Agent",

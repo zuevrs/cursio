@@ -22,7 +22,7 @@ These are the agents that Cursio has a card for, and what each card says.
 | Cursor Agent | `cursor-agent` | Terminal | `hooks.json` in `~/.cursor` | the agent, asked | `cursor-agent login` |
 | OpenCode | `opencode` | Terminal | `cursio.js` in `~/.config/opencode/plugins`; OpenCode 2 gets a folder named `cursio` there instead, with `index.js` and `tui.js` in it | the agent, asked | `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal | `settings.json` in `~/.gemini` | the agent, asked | `gemini` |
-| Grok | `grok` | Terminal | `hooks/cursio.json` in `~/.grok` | the agent, asked | `grok login` |
+| Grok Build | `grok` | Terminal | `hooks/cursio.json` in `~/.grok` | the agent, asked | `grok login` |
 | dsh | `dsh` | Thread | a plugin in its patch file `cordis.patch.yml` | the agent, asked | `dsh` |
 | Droid | `droid` | Terminal | `hooks.json` in `~/.factory` | the agent, asked | `droid` |
 | Hermes Agent | `hermes` | Terminal | `config.yaml` in `~/.hermes` | the agent, asked | `hermes acp --setup` |
@@ -31,9 +31,9 @@ These are the agents that Cursio has a card for, and what each card says.
 
 *Opens as* is what the palette starts: omp and dsh open as a Thread, and the others open as a Terminal until you pick *Thread* in the *Opens as* choice on the agent's row in Settings, Agents (the sections below say more). The hooks column names the file that `cursio hooks install` writes. Cursio reads the session files of Claude Code, Codex, omp and pi. The others keep their sessions where only they can read them, so Cursio asks each one for the list of its own (`session/list` of the protocol below), in the background, when the Earlier list of the Sessions panel is shown.
 
-Cursio never signs in for you. The last column is the agent's own program, and the first screen and Settings run the same line. For Gemini CLI, Grok, Antigravity and Devin the page that the sign-in opens ends in a code that you paste in a terminal, so a Thread's *Sign in* runs that line in a terminal of the pane; for the others the Thread asks the agent to sign in, and the page opens in your browser.
+Cursio never signs in for you. The last column is the agent's own program, and the first screen and Settings run the same line. For Gemini CLI, Grok Build, Antigravity and Devin the page that the sign-in opens ends in a code that you paste in a terminal, so a Thread's *Sign in* runs that line in a terminal of the pane; for the others the Thread asks the agent to sign in, and the page opens in your browser.
 
-## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, Devin, pi, OpenCode, dsh, Hermes Agent
+## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok Build, Droid, Antigravity, Devin, pi, OpenCode, dsh, Hermes Agent
 
 You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `What exactly?` lists each file first, and `Take Cursio out of it` puts everything back.
 

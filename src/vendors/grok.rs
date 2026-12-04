@@ -548,11 +548,13 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
 pub const SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
-    display_name: "Grok",
+    // Named Grok Build since Cursor became it (the unified program, 2026-11-30): the key and the chip's word stay `grok`, `grok-build` is the id that the name makes, and what a person saved under the
+    // name Grok (`agents::same_agent`, the id in `catalogue`) is still theirs.
+    display_name: "Grok Build",
     chip_label: "Grok",
     tui_binary: "grok",
     binaries: &["grok"],
-    aliases: &[],
+    aliases: &["grok-build"],
     // Grok's headless page says that a program which drives it passes `--no-auto-update` (or sets `[cli] auto_update = false` in its config), or a background
     // check for a newer version can stall the start. The flag stands on the Thread's line only: the agent's own screen is the person's own `grok`.
     default_acp_command: Some("grok --no-auto-update agent stdio"),

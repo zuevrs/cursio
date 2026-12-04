@@ -149,7 +149,8 @@ fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_its_own_lin
     let told = talk.heard();
     let (ask, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Question);
-    assert_eq!(title, "Grok is not signed in");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!(title, "Grok Build is not signed in");
     assert_eq!(offers, ["Grok"]);
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
     assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "no page is driven by the agent: {:?}", talk.sent_methods());

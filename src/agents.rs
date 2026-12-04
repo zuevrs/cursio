@@ -477,6 +477,7 @@ pub fn both_ways() -> Vec<&'static str> {
 /// the one place that says what `cursio acp` runs for it. A session of the agent is gone back to as a chat by this too (see
 /// `sessions::Product::chat`).
 pub fn chat_command_of(name: &str) -> Option<&'static str> {
+    let name = current_name(name);
     known().iter().find(|(known, _)| known.strip_suffix(" (ACP)") == Some(name)).and_then(|(_, command)| acp_command_of(command))
 }
 
@@ -495,6 +496,7 @@ pub fn lacks_own_program(agent: &Agent, found: &HashSet<String>) -> bool {
 /// The program that has to be installed for an agent to be started over ACP:
 /// mostly the one of its own screen, and not always (`vibe-acp`).
 pub fn needs_over_acp(name: &str) -> Option<&'static str> {
+    let name = current_name(name);
     let own = |name: &str| known().iter().find(|(known, _)| *known == name).and_then(|(_, command)| needs_of(command));
     if ADAPTED.contains(&name) {
         return own(name);
@@ -511,8 +513,44 @@ pub fn starts_as_chat_unless_told(name: &str) -> bool {
 /// Whether an agent is started as a chat: the config asks for it (`acp_agents`), or it is one of the agents that
 /// are, and the config does not say it is to be started in its own screen (`own_screen_agents`).
 pub fn starts_as_chat(config: &Config, name: &str) -> bool {
-    let said = |list: &[String]| list.iter().any(|asked| asked.eq_ignore_ascii_case(name));
-    said(&config.acp_agents) || (starts_as_chat_unless_told(name) && !said(&config.own_screen_agents))
+    let said = |list: &[String], name: &str| list.iter().any(|asked| same_agent(asked, name));
+    // Where Cursor Agent and Grok Build are one program on this Mac, what a person said of the name that is not offered any more (`catalogue::is_folded`) is what they said of the one that is: it is
+    // read only where they said nothing of this name.
+    let word_of = match twin_of(name) {
+        Some(twin) if !said(&config.acp_agents, name) && !said(&config.own_screen_agents, name) => twin,
+        _ => name,
+    };
+    said(&config.acp_agents, word_of) || (starts_as_chat_unless_told(name) && !said(&config.own_screen_agents, word_of))
+}
+
+/// What an agent was called before its card was renamed, by the name it has now (`(now, was)`). A name that a person kept in their settings (`acp_agents`, `own_screen_agents`) is still
+/// theirs after the rename, and the catalogue keeps the id that the old name made (`catalogue::id_of_known`).
+const FORMER_NAMES: &[(&str, &str)] = &[("Grok Build", "Grok")];
+
+/// Whether two names are one agent: the same name in any case, or a card's name and the name that it had before it was renamed. A name of the person's own agent is never made one with a card's
+/// by this: only the pairs of `FORMER_NAMES` are.
+pub fn same_agent(saved: &str, name: &str) -> bool {
+    let (saved, name) = (saved.trim(), name.trim());
+    let former = |now: &str, was: &str| FORMER_NAMES.iter().any(|(card, old)| card.eq_ignore_ascii_case(now) && old.eq_ignore_ascii_case(was));
+    saved.eq_ignore_ascii_case(name) || former(name, saved) || former(saved, name)
+}
+
+/// The name a card has now for a name that was its own before (`Grok` is `Grok Build`), and any other name as it is: a lookup by the exact name of the known list takes a name that was kept.
+fn current_name(name: &str) -> &str {
+    FORMER_NAMES.iter().find(|(_, was)| was.eq_ignore_ascii_case(name.trim())).map_or(name, |(card, _)| card)
+}
+
+/// The name of the other agent of the pair that is one program on this Mac (Cursor Agent and Grok Build, where `vendors::cursor::kind::is_grok_here`), or none for any other name and anywhere else.
+fn twin_of(name: &str) -> Option<&'static str> {
+    use crate::vendors::VendorId;
+    if !crate::vendors::cursor::kind::is_grok_here() {
+        return None;
+    }
+    match crate::vendors::by_name(name)? {
+        VendorId::Cursor => Some(VendorId::Grok.spec().display_name),
+        VendorId::Grok => Some(VendorId::Cursor.spec().display_name),
+        _ => None,
+    }
 }
 
 /// What `agent start` runs: a Thread when a single plain known agent name was given and its Thread form can run,
@@ -567,7 +605,7 @@ pub fn start_line(words: &[String], config: &Config, found: &HashSet<String>) ->
         && !config
             .own_screen_agents
             .iter()
-            .any(|asked| asked.eq_ignore_ascii_case(name) || asked.eq_ignore_ascii_case(command))
+            .any(|asked| same_agent(asked, name) || asked.eq_ignore_ascii_case(command))
         && needs_over_acp(name).is_some_and(|program| found.contains(program))
         && needs_of(chat_cmd).is_some_and(|program| found.contains(program))
     {
@@ -1089,6 +1127,8 @@ mod chat_cell_tests;
 mod extra_folders_tests;
 #[cfg(test)]
 mod node_dirs_tests;
+#[cfg(test)]
+mod same_agent_tests;
 
 #[cfg(test)]
 mod tests {

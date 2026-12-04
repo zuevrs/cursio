@@ -294,7 +294,8 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
 fn the_list_has_a_row_for_each_agent_of_the_catalogue_with_three_agents_and_with_nine_and_it_is_as_long_in_both(cx: &mut TestAppContext) {
     // MENDED to the new fact (`agent_page_retire`): the old list had a row for each agent that was here and was longer for nine than for three; the list of the page has a row for each agent of the
     // catalogue, here or not, pinned to the height of the column, so it is as long with three agents as with nine.
-    let names = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "Grok", "pi", "OpenCode", "omp", "dsh"];
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    let names = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "Grok Build", "pi", "OpenCode", "omp", "dsh"];
     let home = home_of("nine");
     let mut length = Vec::new();
     for count in [3, 9] {

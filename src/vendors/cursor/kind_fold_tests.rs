@@ -44,7 +44,7 @@ fn two_names_are_one_file_when_the_links_between_them_lead_to_the_same_place_and
 
 #[test]
 fn only_cursor_agents_own_entry_is_folded_and_only_where_the_two_names_are_one_file() {
-    let (cursor, grok, codex) = (entry_of("Cursor Agent"), entry_of("Grok"), entry_of("Codex"));
+    let (cursor, grok, codex) = (entry_of("Cursor Agent"), entry_of("Grok Build"), entry_of("Codex"));
     for entry in [&cursor, &grok, &codex] {
         assert!(!catalogue::is_folded(entry), "two files, or nothing known of them: nothing is folded ({})", entry.name);
     }
@@ -67,13 +67,13 @@ fn the_agents_that_are_offered_have_one_of_the_two_names_and_a_window_on_another
     let offered = |local: bool| names(&agents::available(&candidates, &found, local)).iter().map(|name| name.to_string()).collect::<Vec<_>>();
     let has = |list: &[String], name: &str| list.iter().any(|one| one == name);
     let both = offered(true);
-    assert!(has(&both, "Cursor Agent") && has(&both, "Grok") && has(&both, "Codex"), "two files: {both:?}");
+    assert!(has(&both, "Cursor Agent") && has(&both, "Grok Build") && has(&both, "Codex"), "two files: {both:?}");
     let _same = forced_twins(true);
     let one = offered(true);
-    assert!(!has(&one, "Cursor Agent") && has(&one, "Grok") && has(&one, "Codex"), "one file: {one:?}");
+    assert!(!has(&one, "Cursor Agent") && has(&one, "Grok Build") && has(&one, "Codex"), "one file: {one:?}");
     // The files that were looked at are this Mac's: another computer's window lists what that computer has.
     let there = offered(false);
-    assert!(has(&there, "Cursor Agent") && has(&there, "Grok"), "{there:?}");
+    assert!(has(&there, "Cursor Agent") && has(&there, "Grok Build"), "{there:?}");
 }
 
 #[test]

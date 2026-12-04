@@ -113,7 +113,8 @@ mod tests {
         {
             let _here = present_in_test(&[VendorId::Grok, VendorId::Devin, VendorId::Codex]);
             let names: Vec<(&str, &[&str])> = installed().iter().map(|own| (own.name, own.words)).collect();
-            assert_eq!(names, [("Devin", &["usage", "session-stats"][..]), ("Grok", &["usage"][..])], "Codex is no agent of the table, whatever else is here");
+            // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+            assert_eq!(names, [("Devin", &["usage", "session-stats"][..]), ("Grok Build", &["usage"][..])], "Codex is no agent of the table, whatever else is here");
         }
         assert!(installed().is_empty(), "what a test said does not outlive it");
     }

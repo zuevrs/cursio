@@ -58,17 +58,17 @@ fn the_agents_that_are_here_are_chips_with_the_program_that_starts_each_and_the_
 
 #[test]
 fn one_program_that_has_two_names_is_one_chip() {
-    // Cursor Agent and Grok are one file where Grok Build's updater has run: the form offers it once, as Grok.
+    // Cursor Agent and Grok are one file where Grok Build's updater has run: the form offers it once, as Grok Build.
     let entries = all();
-    let state = here(&[("Cursor Agent", State::Ready), ("Grok", State::Ready)]);
+    let state = here(&[("Cursor Agent", State::Ready), ("Grok Build", State::Ready)]);
     let names = || {
         let mut names: Vec<String> = chips(&entries, None, &state).into_iter().map(|chip| chip.name).collect();
         names.sort();
         names
     };
-    assert_eq!(names(), ["Cursor Agent", "Grok"], "two files, two chips");
+    assert_eq!(names(), ["Cursor Agent", "Grok Build"], "two files, two chips");
     let _same = crate::vendors::cursor::kind::forced_twins(true);
-    assert_eq!(names(), ["Grok"]);
+    assert_eq!(names(), ["Grok Build"]);
 }
 
 #[test]

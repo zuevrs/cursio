@@ -25,7 +25,8 @@ const OLD_KNOWN: &[(&str, &str)] = &[
     ("CodeBuddy", "codebuddy"),
     ("Junie", "junie"),
     ("Devin", "devin"),
-    ("Grok", "grok"),
+    // Mended to the new fact: the card is named Grok Build (Cursor is Grok Build), and its key stays grok.
+    ("Grok Build", "grok"),
     // Mended to the new fact: Hermes Agent is a card with a row of its own after Grok's, for its screen and (below) for its chat.
     ("Hermes Agent", "hermes"),
     ("OpenHands", "openhands"),
@@ -79,7 +80,8 @@ const OLD_KNOWN: &[(&str, &str)] = &[
     ("Devin (ACP)", acp!("Devin", "devin acp")),
     // Mended to a deliberate change (2026-11-19): a Thread of Grok is started with `--no-auto-update`, as Grok's headless page says a program that drives it
     // should (a check for a newer version in the background can stall the start). Its own screen, the row above, is still the plain `grok`.
-    ("Grok (ACP)", acp!("Grok", "grok --no-auto-update agent stdio")),
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    ("Grok Build (ACP)", acp!("Grok Build", "grok --no-auto-update agent stdio")),
     ("Hermes Agent (ACP)", acp!("Hermes Agent", "hermes acp")),
     ("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
     ("Goose (ACP)", acp!("Goose", "goose acp")),

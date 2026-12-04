@@ -626,7 +626,8 @@ mod tests {
         let all = plan(&all_ready(), true);
         let said = all.not_taught_line().expect("six agents are not taught");
         assert_eq!(said.lines().count(), 1, "{said:?}");
-        let names = ["Gemini CLI", "Grok", "Droid", "Hermes Agent", "Antigravity", "Devin"];
+        // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+        let names = ["Gemini CLI", "Grok Build", "Droid", "Hermes Agent", "Antigravity", "Devin"];
         let at: Vec<usize> = names.iter().map(|name| said.find(name).unwrap_or_else(|| panic!("{said:?} should name {name:?}"))).collect();
         assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "the order of the marks: {said:?}");
         // No agent that is given the skill is named, omp, which tells Cursio by itself, among them.
@@ -643,7 +644,8 @@ mod tests {
         // linked in. The other two standings stay the reasons of a card whose cell has them (the table of
         // `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named` pins what each card has).
         let why = |title: &str| all.gets().iter().find(|gets| gets.agent.title() == title).and_then(Gets::why_not_taught);
-        for title in ["Grok", "Droid", "Hermes Agent", "Antigravity", "Devin"] {
+        // The card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+        for title in ["Grok Build", "Droid", "Hermes Agent", "Antigravity", "Devin"] {
             assert_eq!(why("Gemini CLI"), why(title), "{title}");
         }
         for gets in all.gets().iter().filter(|gets| !gets.skill) {

@@ -28,7 +28,8 @@ fn an_agent_that_is_here_and_keeps_its_use_in_its_own_screen_has_a_card_that_nam
     }
     assert!(!boxes.has("card-subscriptions-grok-own"), "Grok is not here: {:?}", names_of(&boxes));
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
-    assert!(rows.iter().any(|row| row.0 == "Gemini CLI") && rows.iter().all(|row| row.0 != "Grok"), "a card on the page is found by the search, and one that is not there is not: {rows:?}");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert!(rows.iter().any(|row| row.0 == "Gemini CLI") && rows.iter().all(|row| row.0 != "Grok Build"), "a card on the page is found by the search, and one that is not there is not: {rows:?}");
 }
 
 #[gpui_kit::test]
@@ -39,7 +40,8 @@ fn the_dump_of_the_page_says_the_command_of_each_screen_as_it_is_typed_and_asks_
     let said = said(cx, &view);
     let line = |agent: &str| said.lines().find(|line| line.trim_start().starts_with(&format!("own usage: {agent}:"))).map(|line| line.trim().to_string());
     assert_eq!(line("Devin").as_deref(), Some("own usage: Devin: /usage or /session-stats"), "{said}");
-    assert_eq!(line("Grok").as_deref(), Some("own usage: Grok: /usage"), "{said}");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!(line("Grok Build").as_deref(), Some("own usage: Grok Build: /usage"), "{said}");
     assert_eq!(line("Cursor Agent"), None, "an agent that is not here has no line: {said}");
     assert!(!said.contains("subscription: Devin") && !said.contains("subscription: Grok"), "they are no plan that was told or asked for: {said}");
 }

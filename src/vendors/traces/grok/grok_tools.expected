@@ -4,7 +4,7 @@ Forkable can=false
 Takes image=true
 Wakeable can=false
 {"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
-Hello who="Grok" cwd="/work/project" ready=true session="01a241c0-33d1-7683-88d9-a8c468c49180"
+Hello who="Grok Build" cwd="/work/project" ready=true session="01a241c0-33d1-7683-88d9-a8c468c49180"
 User queued=false text="list the panes"
 Started
 Usage used=12915 size=256000

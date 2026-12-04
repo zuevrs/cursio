@@ -32,6 +32,8 @@ mod entry_names_tests;
 #[cfg(test)]
 mod list_words_tests;
 #[cfg(test)]
+mod former_names_tests;
+#[cfg(test)]
 mod older_name_tests;
 #[cfg(test)]
 mod forward_names_tests;
@@ -2232,7 +2234,7 @@ fn names_in(doc: &mut DocumentMut, key: &str, name: &str) -> Result<Vec<String>,
         Some(list) => list
             .iter()
             .filter_map(|one| one.as_str())
-            .filter(|one| one.trim().eq_ignore_ascii_case(name.trim()))
+            .filter(|one| crate::agents::same_agent(one, name))
             .map(str::to_string)
             .collect(),
         None => Vec::new(),

@@ -36,7 +36,8 @@ fn titles(chosen: impl Fn(Gets) -> bool) -> Vec<&'static str> {
 
 #[test]
 fn the_names_in_a_line_are_found_whole() {
-    assert_eq!(named_in("Gemini CLI, Grok and dsh, which Cursio watches"), ["Gemini CLI", "Grok", "dsh"]);
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!(named_in("Gemini CLI, Grok Build and dsh, which Cursio watches"), ["Gemini CLI", "Grok Build", "dsh"]);
     assert!(named_in("a pick of the company, a cursor and a code").is_empty(), "`pi`, `omp` and `Codex` are not found inside another word");
 }
 

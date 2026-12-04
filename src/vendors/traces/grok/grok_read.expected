@@ -4,7 +4,7 @@ Forkable can=false
 Takes image=true
 Wakeable can=false
 {"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
-Hello who="Grok" cwd="/work/project" ready=true session="01a240b6-b36c-7cc1-a850-c6dfac2f2e9d"
+Hello who="Grok Build" cwd="/work/project" ready=true session="01a240b6-b36c-7cc1-a850-c6dfac2f2e9d"
 User queued=false text="read notes.txt"
 Started
 Usage used=1331 size=256000

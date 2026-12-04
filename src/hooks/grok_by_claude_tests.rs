@@ -65,7 +65,8 @@ fn a_chat_of_grok_that_the_claude_command_tells_is_the_row_of_grok_and_not_a_sec
     let reports = real_reports();
     let report = reports.get("screen_stop_end_turn").expect("the fixture has the end of a turn on Grok's own screen");
     let Request::Outside { agent, key, session, cwd, .. } = heard_of("claude", report, &path, &heard) else { panic!("not the word") };
-    assert_eq!((agent.as_str(), key.as_str()), ("Grok", "grok:01a1fd95-f3c1-7792-ac7c-be981ecdf518"));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!((agent.as_str(), key.as_str()), ("Grok Build", "grok:01a1fd95-f3c1-7792-ac7c-be981ecdf518"));
     assert_eq!((session.as_deref(), cwd.as_deref()), (Some("01a1fd95-f3c1-7792-ac7c-be981ecdf518"), Some("/tmp/work")));
     // Grok's own hook says the same row, so the two commands of one chat are ONE row on the rail.
     let Request::Outside { agent: own_agent, key: own_key, .. } = heard_of("grok", report, &path, &heard) else { panic!("not the word") };
@@ -73,7 +74,8 @@ fn a_chat_of_grok_that_the_claude_command_tells_is_the_row_of_grok_and_not_a_sec
     // The same through ACP, which the fixture keeps beside the screen's.
     let acp = reports.get("acp_stop_end_turn").expect("the fixture has the end of a turn over ACP");
     let Request::Outside { agent, key, .. } = heard_of("claude", acp, &path, &heard) else { panic!("not the word") };
-    assert_eq!((agent.as_str(), key.as_str()), ("Grok", "grok:01a1fd93-c43e-7283-a773-2a5935740b40"));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!((agent.as_str(), key.as_str()), ("Grok Build", "grok:01a1fd93-c43e-7283-a773-2a5935740b40"));
     // A Claude Code that is one is told as it was.
     let claude_code = json!({"hook_event_name": "Stop", "session_id": "0b1c-22", "cwd": "/work/app"});
     let Request::Outside { agent, key, cwd, .. } = heard_of("claude", &claude_code, &path, &heard) else { panic!("not the word") };

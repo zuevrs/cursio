@@ -105,10 +105,10 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/agents-dark.png">
-  <img alt="The page of a new tab, with a tile for each of thirteen agents, the Browser and the Terminal: Claude Code, Codex, omp, pi, OpenCode, dsh, Gemini CLI, Cursor Agent, Devin, Grok, Hermes Agent, Droid and Antigravity." src="docs/readme/agents-light.png" width="820">
+  <img alt="The page of a new tab, with a tile for each of thirteen agents, the Browser and the Terminal: Claude Code, Codex, omp, pi, OpenCode, dsh, Gemini CLI, Cursor Agent, Devin, Grok Build, Hermes Agent, Droid and Antigravity." src="docs/readme/agents-light.png" width="820">
 </picture>
 
-Cursio has a card for each of thirteen agents: Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Hermes Agent, Droid, Antigravity and Devin. It starts others too, such as Aider and Amp, and a program you name in the config is an agent as well.
+Cursio has a card for each of thirteen agents: Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok Build, dsh, Hermes Agent, Droid, Antigravity and Devin. It starts others too, such as Aider and Amp, and a program you name in the config is an agent as well.
 
 Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
 

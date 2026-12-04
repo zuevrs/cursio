@@ -78,6 +78,13 @@ pub fn slug(name: &str) -> String {
     name.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect::<Vec<_>>().join("-")
 }
 
+/// The id of an entry that is a card's: the slug of its name, except for a card that was renamed, which keeps the id that its old name made: the id is what a person's saved order and hidden agents
+/// of the `+` menu and the agent used last in a folder say, so a new name never makes a new one (Grok became Grok Build, and its key is the id it had; `agents::FORMER_NAMES` has the names).
+fn id_of_known(name: &str) -> String {
+    let renamed = crate::vendors::VendorId::Grok.spec();
+    if name.trim().eq_ignore_ascii_case(renamed.display_name) { renamed.key.to_string() } else { slug(name) }
+}
+
 /// A word as a shell takes it as it is, or in quotes where it has to be.
 fn shell_word(word: &str) -> String {
     shell_word_on(word, cfg!(windows))
@@ -649,7 +656,7 @@ fn from_known(agent: &Agent) -> Entry {
         notes = if notes.is_empty() { tr!(NODE_NEEDED).to_string() } else { format!("{notes} {}", tr!(NODE_NEEDED)) };
     }
     Entry {
-        id: slug(&agent.name),
+        id: id_of_known(&agent.name),
         name: agent.name.clone(),
         kind,
         command,
@@ -2138,7 +2145,8 @@ mod tests {
             assert!(ids.insert(entry.id.clone()), "{} is there twice", entry.id);
             assert!(!entry.command.is_empty() && !entry.needs.is_empty(), "{}", entry.name);
             assert!(!entry.own);
-            assert_eq!(entry.id, slug(&entry.name));
+            // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+            assert_eq!(entry.id, id_of_known(&entry.name));
         }
         let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!((by("Gemini CLI").kind, by("Gemini CLI").command.join(" ")), (Kind::Acp, "gemini --acp".to_string()));

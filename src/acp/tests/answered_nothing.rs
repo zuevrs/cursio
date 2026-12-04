@@ -30,6 +30,11 @@ fn notes_in(told: &[chat::Event]) -> Vec<String> {
         .collect()
 }
 
+/// What the note says of `command` in a Thread of Grok: the name that the card gives the agent, which is `Grok Build` since it is one program with Cursor Agent (mended to the new fact: it was `Grok`).
+fn said_to(command: &str) -> String {
+    format!("{} answered nothing to /{command}", VendorId::Grok.spec().display_name)
+}
+
 /// The notes of the kind this file is about.
 fn nothing_notes(told: &[chat::Event]) -> Vec<String> {
     notes_in(told).into_iter().filter(|note| note.contains("answered nothing")).collect()
@@ -47,7 +52,7 @@ fn a_command_that_the_agent_ends_with_no_frame_is_one_quiet_note_before_the_end_
     talk.heard();
     ends_turn(&mut talk, "end_turn");
     let told = talk.heard();
-    assert_eq!(nothing_notes(&told), ["Grok answered nothing to /context"], "{told:?}");
+    assert_eq!(nothing_notes(&told), [said_to("context")], "{told:?}");
     // It stands under the person's line, before the end of the turn, and the end is told as it always was.
     let note_at = told.iter().position(|event| matches!(event, chat::Event::Note { text, .. } if text.contains("answered nothing"))).unwrap();
     assert!(note_at < end_at(&told), "{told:?}");
@@ -60,7 +65,7 @@ fn the_name_is_the_first_word_as_it_was_typed_and_the_rest_of_the_line_is_not_in
     say(&mut talk, "  /Context  with some words after it ");
     talk.heard();
     ends_turn(&mut talk, "end_turn");
-    assert_eq!(nothing_notes(&talk.heard()), ["Grok answered nothing to /Context"]);
+    assert_eq!(nothing_notes(&talk.heard()), [said_to("Context")]);
 }
 
 #[test]
@@ -114,7 +119,7 @@ fn a_frame_that_only_says_how_things_are_is_no_answer() {
     talk.update(json!({"sessionUpdate": "usage_update", "used": 1200, "size": 200_000}));
     ends_turn(&mut talk, "end_turn");
     let told = talk.heard();
-    assert_eq!(nothing_notes(&told), ["Grok answered nothing to /context"], "{told:?}");
+    assert_eq!(nothing_notes(&told), [said_to("context")], "{told:?}");
 }
 
 #[test]

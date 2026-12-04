@@ -47,7 +47,8 @@ fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives
 fn the_palette_lists_its_screen_and_its_thread_as_one_entry_after_grok() {
     let list = crate::agents::candidates(&Config::default());
     let names: Vec<&str> = list.iter().map(|agent| agent.name.as_str()).collect();
-    let (grok, hermes_at) = (names.iter().position(|&name| name == "Grok"), names.iter().position(|&name| name == "Hermes Agent"));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    let (grok, hermes_at) = (names.iter().position(|&name| name == "Grok Build"), names.iter().position(|&name| name == "Hermes Agent"));
     let (grok, hermes_at) = (grok.expect("Grok is listed"), hermes_at.unwrap_or_else(|| panic!("Hermes Agent is not listed: {names:?}")));
     assert!(hermes_at > grok, "its row is the one after Grok's: {names:?}");
     let entry = &list[hermes_at];

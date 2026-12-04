@@ -935,7 +935,7 @@ impl SettingsView {
     pub(super) fn catalogue_shown(&self) -> Vec<&Entry> {
         let page = &self.catalogue;
         let state_of = |entry: &Entry| self.catalogue_state(&entry.id);
-        let keep = |entry: &Entry| self.config.acp_agents.iter().any(|asked| asked.eq_ignore_ascii_case(&entry.name));
+        let keep = |entry: &Entry| self.config.acp_agents.iter().any(|asked| crate::agents::same_agent(asked, &entry.name));
         listed(&page.merged.entries, &state_of, &keep)
     }
 

@@ -728,7 +728,8 @@ mod tests {
         let words = |card: VendorId| thread_sign_in_words(card.spec());
         assert_eq!(
             words(VendorId::Grok).as_deref(),
-            Some("Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.")
+            // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+            Some("Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.")
         );
         // Devin's own screen takes a one-time code as a token that is pasted.
         assert_eq!(
@@ -758,7 +759,8 @@ mod tests {
         // MENDED to the new fact: the four whose card sends the sign-in of a Thread to a terminal (`SignInRoute::AtTerminal`, because a page of theirs may end in a code to paste) say what to do on the
         // agent's own screen, in the words that Settings and the Thread's card use for it (`code_words`). Grok and Devin said what a page says their command does (it opens the browser), and
         // Gemini CLI and Antigravity that the first screen asks; none of them said where a code goes. Devin's own screen lists a token that is pasted by hand, so its words are its own.
-        assert_eq!(note(VendorId::Grok), "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done.");
+        // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+        assert_eq!(note(VendorId::Grok), "Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done.");
         assert_eq!(
             note(VendorId::Devin),
             "Opens Devin\u{2019}s own screen: choose \"Paste a token manually\" if the browser shows a code, paste it there. This card comes back when it is done."

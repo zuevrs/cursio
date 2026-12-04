@@ -683,8 +683,8 @@ usage: cursio                 open the window
        cursio hooks [install|uninstall|status|look] [claude|codex|gemini|cursor|grok|droid|antigravity|pi|opencode|dsh|devin|hermes]
                     [--dry-run] [--no-trust] [--machine NAME]
                               how to have Claude Code, Codex, Gemini CLI, Cursor
-                              Agent, Grok, Droid, Antigravity, pi, OpenCode, dsh,
-                              Devin or Hermes Agent say it by themselves
+                              Agent, Grok Build, Droid, Antigravity, pi, OpenCode,
+                              dsh, Devin or Hermes Agent say it by themselves
                               (install does it, keeping the settings as they were,
                               and for Codex tells it to trust them, unless
                               --no-trust; with --machine, on another computer;

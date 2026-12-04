@@ -11,7 +11,8 @@ fn grok() -> &'static VendorSpec {
 
 /// The entry of Grok in the table of the agents, as the window reads it: its own screen is the entry, its Thread is the twin.
 fn entry() -> crate::agents::Agent {
-    crate::agents::candidates(&crate::config::Config::default()).into_iter().find(|agent| agent.name == "Grok").expect("Grok is a known agent")
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    crate::agents::candidates(&crate::config::Config::default()).into_iter().find(|agent| agent.name == "Grok Build").expect("Grok is a known agent")
 }
 
 #[test]
@@ -71,7 +72,8 @@ fn grok_is_taken_as_signed_in_by_the_variable_that_a_page_names_and_the_agents_p
     assert_eq!(signed_in("XAI_API_KEY"), Some(true));
     assert_eq!(signed_in("GROK_API_KEY"), None, "no page says that this variable signs Grok in");
     let page = crate::catalogue::builtin();
-    let row = page.iter().find(|entry| entry.name == "Grok").expect("Grok is on the Agents page");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    let row = page.iter().find(|entry| entry.name == "Grok Build").expect("Grok is on the Agents page");
     let hint = |name: &str| crate::catalogue::AuthHint::EnvVar(name.to_string());
     assert!(row.auth.contains(&hint("XAI_API_KEY")), "{:?}", row.auth);
     assert!(!row.auth.contains(&hint("GROK_API_KEY")), "{:?}", row.auth);
@@ -119,7 +121,8 @@ fn grok_is_got_with_the_npm_line_of_the_registry_and_its_row_on_the_agents_page_
     }
     // The Agents page: the row has a page to look at (the documentation of Grok Build) and signs in with the line of the card.
     let page = crate::catalogue::builtin();
-    let entry = page.iter().find(|entry| entry.name == "Grok").expect("Grok is on the Agents page");
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    let entry = page.iter().find(|entry| entry.name == "Grok Build").expect("Grok is on the Agents page");
     assert_eq!(entry.homepage, "https://docs.x.ai/build");
     assert!(entry.auth.contains(&crate::catalogue::AuthHint::Terminal("grok login".to_string())), "{:?}", entry.auth);
 }
@@ -176,7 +179,8 @@ fn grok_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_word
     assert_eq!(Product::try_from(VendorId::Grok), Ok(Product::Grok));
     assert_eq!((Product::named("grok"), Product::named("Grok")), (Some(Product::Grok), Some(Product::Grok)));
     assert!(card.asked_sessions.is_some() && card.sessions.is_none() && !card.keeps_local_session_files && !Product::Grok.keeps_files());
-    assert_eq!((Product::Grok.name(), Product::Grok.key(), card.session.wire), ("Grok", "grok", "grok"));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!((Product::Grok.name(), Product::Grok.key(), card.session.wire), ("Grok Build", "grok", "grok"));
     // The one line that goes back to a session in its screen is the program, `--resume` and the id; it is typed the same way from a click on a row, from a Thread's switch and as a new pane.
     let screen = format!("grok --resume {ID}");
     assert_eq!(Product::Grok.resume(ID).as_deref(), Some(screen.as_str()));
@@ -188,7 +192,8 @@ fn grok_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_word
         assert!(!["-s", "--session-id", "-c", "--continue", "--fork-session", "--model", "--always-approve"].contains(&word), "{screen}");
     }
     // And as a Thread, the line that the card gives it, with `--no-auto-update` where its page says it goes, and `--resume` before the `--`.
-    assert_eq!(Product::Grok.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Grok\" --resume {ID} -- grok --no-auto-update agent stdio")));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!(Product::Grok.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Grok Build\" --resume {ID} -- grok --no-auto-update agent stdio")));
     // Mended to the NEW fact (pack_grok_real_look_card_m, rule 8): the page did not show `--fork-session` WITH `--resume`, so no words forked a session in its screen. The real help of 1.0.89 does
     // (`--fork-session  When resuming, create a new session ID instead of reusing the original`), so the screen forks as Claude Code's does. Nothing but the id is typed after `--resume`: an id that
     // begins with a dash would be read as a flag of Grok, and one with a space in it is no id.
@@ -219,7 +224,8 @@ fn what_grok_said_when_it_was_asked_is_kept_as_its_own_file_and_listed_as_sessio
     let said = |id: &str, title: Option<&str>, at: Option<u64>| Said { agent: String::new(), id: id.into(), cwd: folder.clone(), title: title.map(str::to_string), at };
     let (written, blank, undated) = (ID, "4d9e6f2b-8a53-4ca7-8b1e-7f2a3c4d5e68", "5eaf7a3c-9b64-4db8-9c2f-8a3b4d5e6f79");
     let kept = Cache {
-        agent: "Grok".to_string(),
+        // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+        agent: "Grok Build".to_string(),
         root: folder.clone(),
         machine: None,
         when: now,
@@ -227,17 +233,21 @@ fn what_grok_said_when_it_was_asked_is_kept_as_its_own_file_and_listed_as_sessio
     };
     crate::asked::save(&data, &kept).expect("the answer is kept");
     // What is kept is one file for the agent and the folder, named by the agent in letters, as the others' are.
-    let file = crate::asked::cache_file(&data, None, "Grok", &root);
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    let file = crate::asked::cache_file(&data, None, "Grok Build", &root);
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
     assert!(file.exists() && name.starts_with("grok-") && name.ends_with(".json"), "{file:?}");
     let store = grok().asked_sessions.expect("it is asked");
     let found = store.sessions(std::slice::from_ref(&root), &data, Reach::ALL);
     // The session with no time is left out (it is never taken for one that is going on), and the one with no title is called by its agent.
-    assert_eq!(found.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect::<Vec<_>>(), [(written, "Fix the build"), (blank, "Grok")]);
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert_eq!(found.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect::<Vec<_>>(), [(written, "Fix the build"), (blank, "Grok Build")]);
     assert!(found.iter().all(|past| past.product == Product::Grok && past.file.is_none() && past.cwd == root), "Grok keeps it, and it is in the folder it was said in");
     // A session is said to have something in it when it was listed with a title; one that was not, or was listed with none, is not.
-    assert!(store.has_content(&data, "Grok", &root, written));
-    assert!(!store.has_content(&data, "Grok", &root, blank) && !store.has_content(&data, "Grok", &root, "6fb08b4d-ac75-4ec9-8d30-9b4c5e6f708a"));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert!(store.has_content(&data, "Grok Build", &root, written));
+    // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
+    assert!(!store.has_content(&data, "Grok Build", &root, blank) && !store.has_content(&data, "Grok Build", &root, "6fb08b4d-ac75-4ec9-8d30-9b4c5e6f708a"));
     // The row goes back to the session in its screen by the id it said, and the word of it in what a pane keeps is `grok`.
     assert_eq!(Product::Grok.resume(&found[0].id), Some(format!("grok --resume {written}")));
     assert_eq!(serde_json::to_string(&Product::Grok).unwrap(), "\"grok\"");
