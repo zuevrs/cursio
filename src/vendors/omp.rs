@@ -184,6 +184,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_screen: super::first_hour::FirstScreen {
         gives: "Nothing to set up: it tells Cursio how it is by itself",
         tells_by_itself: true,
+        takes_provider_keys: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

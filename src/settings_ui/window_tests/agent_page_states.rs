@@ -4,7 +4,7 @@
 //! agents is read, written or run, and a button that would run one is not pressed.
 
 use super::agent_list::entries_named;
-use super::agent_page::{pick, pick_open, the_page};
+use super::agent_page::{open_agent_more, pick, pick_open, the_page};
 use super::agents_health::{fine, told};
 use super::agents_update::tabs_asked;
 use super::*;
@@ -78,29 +78,32 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
 }
 
 #[gpui_kit::test]
-fn every_agent_that_is_here_has_the_door_sign_in_where_the_head_has_none_and_says_that_cursio_cannot_see_it_where_its_card_has_no_command_for_it(cx: &mut TestAppContext) {
+fn the_door_sign_in_is_at_the_top_only_where_the_agent_needs_one_and_a_quiet_row_behind_the_fold_is_for_an_agent_with_an_account_that_cursio_cannot_see(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-door-sign-in", &[]);
     let (tabs, _listening) = tabs_asked(cx, &view);
-    // MENDED to the new fact (the door says `Signed in.` of a card with a file or a variable to look for when the look found one, `agent_page_signed_in.rs`): the helper tells every agent that a sign-in was
-    // found, and this test is of the agents that nothing says anything of, so the page is told that the look found no sign-in. The pin itself is as it was.
+    // MENDED to the new fact (the door that stood on the page of every agent is drawn only where a sign-in is needed, and one quiet row behind the fold, More, is for an agent that has an account:
+    // `agent_page_signed_in.rs`): the page is told that the look found no sign-in, and every agent is here and none said that it is signed out, so no page has the door at the top.
     told(cx, &view, Agent::all().iter().map(|agent| (agent.id(), Found { signed_in: None, ..fine("/stand-in") })).collect());
     for agent in Agent::all() {
         let (spec, key) = (agent.spec(), agent.spec().key);
-        let boxes = pick(cx, handle, key);
+        let shut = pick(cx, handle, key);
+        let boxes = open_agent_more(cx, handle, &view);
         let seen = said(cx, &view);
-        // Every card has a line to sign in with, so every page has the door: its sentence, its one `Sign in` (the head's where the agent has that step, the block's where it has not) and the frames after it.
         assert!(!spec.sign_in.is_empty(), "{key}: the card has a line");
-        assert!(boxes.has("agent-page-says-sign-in") && seen.contains("    says: "), "{key}: {:?}", names(&boxes));
-        assert!(boxes.has("agent-page-sign-in") != boxes.has("agent-page-action-sign-in"), "{key}: one Sign in on the page: {:?}", names(&boxes));
-        let (door, starts) = (boxes.at("agent-page-says-sign-in"), boxes.at("agent-page-frame-starts"));
-        assert!(door.y + door.h <= starts.y + 0.5, "{key}: the door is above the frames: {door:?} {starts:?}");
-        // That Cursio cannot see whether it is signed in is said of the agents whose card has no command for it (Claude Code and Codex have one), and of no other.
+        assert!(!shut.has("agent-page-says-sign-in") && !boxes.has("agent-page-says-sign-in") && !seen.contains("    says: "), "{key}: no door at the top where none is needed: {:?}", names(&boxes));
+        assert!(!boxes.has("agent-page-action-sign-in"), "{key}: and no `Sign in` of the head: {:?}", names(&boxes));
+        // The row says that Cursio cannot see whether it is signed in where the agent has an account and its card has no command for it (Claude Code, Codex, Cursor Agent and Devin have one and
+        // are not asked here); an agent that takes the person's own provider keys (OpenCode, pi, omp, Hermes Agent) has no account to be signed in to, and has none.
         let can_ask = spec.first_screen.signed_in.command.is_some();
-        assert_eq!(boxes.has("agent-page-says-unseen"), !can_ask, "{key}: {:?}", names(&boxes));
-        assert_eq!(seen.contains("    unseen: "), !can_ask, "{key}: {seen}");
+        let row = !spec.first_screen.takes_provider_keys && !can_ask;
+        assert_eq!(boxes.has("agent-page-sign-in-row"), row, "{key}: {:?}", names(&boxes));
+        assert_eq!(boxes.has("agent-page-says-unseen"), row, "{key}: {:?}", names(&boxes));
+        assert_eq!(boxes.has("agent-page-sign-in"), row, "{key}: one small button in the row: {:?}", names(&boxes));
+        assert_eq!(seen.contains("    unseen: "), row, "{key}: {seen}");
+        assert!(!shut.has("agent-page-sign-in-row") && !shut.has("agent-page-sign-in"), "{key}: the row is behind the fold: {:?}", names(&shut));
     }
     // A press opens the agent's own screen in a tab, as the head's button does: the window is asked for the chat that signs in, and for nothing else.
-    pick(cx, handle, "gemini");
+    pick_open(cx, handle, &view, "gemini");
     click(cx, handle, "agent-page-sign-in");
     let line = entries_named(&[Agent::Gemini.title()]).remove(0).sign_in_line(&[]);
     assert_eq!(*tabs.borrow(), [(line, true)], "the agent is started in a new tab, where it asks the person to sign in");

@@ -184,6 +184,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".local/share/opencode/auth.json"], ..super::first_hour::SignedIn::NOTHING },
+        takes_provider_keys: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
     // The 1 line's. OpenCode 2's own screen has no `--model` (nor `--agent`: both are flags of `opencode run`), so a line that begins a screen on this computer asks `terminal_model_flag_here`

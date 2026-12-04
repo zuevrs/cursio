@@ -99,6 +99,9 @@ pub struct FirstScreen {
     /// Whether it tells Cursio how it is by itself (omp): there is nothing to set up for it, and it stands as `Itself` where its program is or
     /// its folder has been used.
     pub tells_by_itself: bool,
+    /// Whether it has no account of its own to sign in to: what it takes is the person's own keys or subscriptions of the model providers (OpenCode, pi, omp, Hermes Agent). Its page in
+    /// Settings, Agents has no sign-in row for it until the agent itself says that it needs one, and says nothing of an account that it does not have.
+    pub takes_provider_keys: bool,
     /// What says that it is signed in.
     pub signed_in: SignedIn,
 }
@@ -111,6 +114,7 @@ impl FirstScreen {
         needs_its_program: false,
         home_marks: &[],
         tells_by_itself: false,
+        takes_provider_keys: false,
         signed_in: SignedIn::NOTHING,
     };
 }

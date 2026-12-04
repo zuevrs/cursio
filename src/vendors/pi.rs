@@ -175,6 +175,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     }],
     first_screen: super::first_hour::FirstScreen {
         signed_in: super::first_hour::SignedIn { files: &[".pi/agent/auth.json"], ..super::first_hour::SignedIn::NOTHING },
+        takes_provider_keys: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),

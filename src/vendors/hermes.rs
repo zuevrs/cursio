@@ -617,6 +617,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a Thread it asks exactly",
         tells_when_it_asks: false,
+        takes_provider_keys: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
     // `unknown`: its `--help` has `-m/--model MODEL` (and the variable `HERMES_INFERENCE_MODEL`) and says that it "applies to -z/--oneshot and --tui". The screen that a pane of it runs is plain

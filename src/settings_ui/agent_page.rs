@@ -61,6 +61,17 @@ enum SignInSaid {
     Unseen,
 }
 
+/// Where the page of an agent that is here says whether it is signed in (`agent_page_sign_in_place`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SignInPlace {
+    /// The agent needs a sign-in: the row at the top of the page, whose sentence says where Sign in goes (the head has the button).
+    Top,
+    /// The agent has an account and Cursio says whether it is signed in, or that it cannot see: one quiet row behind the fold, More (`cursio_sign_in_row`).
+    Fold(SignInSaid, String),
+    /// Nothing is said: an agent that takes the person's own provider keys and has not said that it needs a sign-in, or one whose command has not answered yet.
+    Nowhere,
+}
+
 impl SignInSaid {
     fn probe(self) -> &'static str {
         match self {
@@ -732,7 +743,9 @@ impl SettingsView {
                 return items;
             }
             _ => {
-                items.extend(self.agent_page_sign_in_says(row, stand, cx));
+                // The door of the sign-in is a row of the page only where the agent needs one; where it has an account it is one quiet row behind the fold, and an agent that takes the person's
+                // own provider keys has none. The frame stands in the table of the search either way, as one with no height.
+                items.push(self.agent_page_sign_in_says(row, stand, cx).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_SIGN_IN)));
                 items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
                     let (start, has_model) = self.agent_page_start_lines(row, data, cx);
@@ -783,13 +796,13 @@ impl SettingsView {
 
     // ---- the states -----------------------------------------------------------------------------
 
-    /// The door `Sign in`, which is in the same place on the page of every agent that is here and whose card has a line to sign in with (the old block was drawn only for an agent that had said it needed one,
-    /// and a page that has no door for the sign-in sends a new person to look for it): where it goes and the line that signs in there, and, for an agent whose card has no command that says whether it is signed in, that
-    /// Cursio cannot see that. The button is the head's own where the head has a `Sign in` (the agent said it needs one), and is not drawn twice; it opens the agent's own screen in a tab, as that one does, and
-    /// Cursio reads nothing of what is typed there. None for a card that has no line.
+    /// The door `Sign in` at the top of the page, drawn only where the agent NEEDS a sign-in (it said so, or its own command said that it is signed out): where it goes and the line that signs in there.
+    /// An agent that is signed in, or that Cursio cannot see, has one quiet row behind the fold instead (`cursio_sign_in_row`), and one that has no account to sign in to has none. The button is the head's
+    /// own where the head has a `Sign in` (the agent said it needs one), and is not drawn twice; it opens the agent's own screen in a tab, as that one does, and Cursio reads nothing of what is typed there.
+    /// None where the page does not need the door.
     fn agent_page_sign_in_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Option<Item> {
         let theme = self.theme;
-        if row.agent.spec().sign_in.is_empty() {
+        if self.agent_page_sign_in_place(row, stand) != SignInPlace::Top {
             return None;
         }
         let working = self.row_working(row.entry, &row.line);
@@ -840,6 +853,24 @@ impl SettingsView {
             _ if check.command.is_none() && seen_by_files => Some((SignInSaid::Signed, tr_f!("Signed in. A sign-in of {name} was found on this Mac.", name = name))),
             Some(None) => Some(unseen()),
             None => check.command.is_none().then(unseen),
+        }
+    }
+
+    /// Where the page says whether the agent is signed in. At the top where the agent needs a sign-in. For an agent that takes the person's own provider keys (OpenCode, pi, omp, Hermes Agent: no
+    /// account of its own) nowhere, whatever a file of its card shows, until it says that it needs one. For every other agent that is here one quiet row behind the fold: `Signed in` where its own
+    /// command or a file of its card shows it, and that Cursio cannot see it where nothing does. An agent whose command has not answered yet has no row: Cursio is about to know.
+    fn agent_page_sign_in_place(&self, row: &Listed<'_>, stand: Stand) -> SignInPlace {
+        let card = row.agent.spec();
+        if stand == Stand::NotInstalled || card.sign_in.is_empty() {
+            return SignInPlace::Nowhere;
+        }
+        let said = self.agent_page_sign_in_first(row, stand);
+        if stand == Stand::SignIn || matches!(said, Some((SignInSaid::NotSigned, _))) {
+            return SignInPlace::Top;
+        }
+        match said {
+            Some((kind, words)) if !card.first_screen.takes_provider_keys => SignInPlace::Fold(kind, words),
+            _ => SignInPlace::Nowhere,
         }
     }
 
@@ -1022,11 +1053,17 @@ impl SettingsView {
         let step = self.row_step(row.entry, &row.line, stand, working.is_some()).map_or("none", Step::label);
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status)), step));
         out.push_str(&self.agent_page_program_describe(row));
-        if stand != Stand::NotInstalled && !row.agent.spec().sign_in.is_empty() {
-            if let Some((kind, said)) = self.agent_page_sign_in_first(row, stand) {
-                out.push_str(&format!("    {}: {said}\n", kind.dump()));
+        match self.agent_page_sign_in_place(row, stand) {
+            // The door at the top: what it says first, where there is a first, and the sentence of where Sign in goes.
+            SignInPlace::Top => {
+                if let Some((kind, said)) = self.agent_page_sign_in_first(row, stand) {
+                    out.push_str(&format!("    {}: {said}\n", kind.dump()));
+                }
+                out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
             }
-            out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
+            // The quiet row behind the fold says only whether it is signed in.
+            SignInPlace::Fold(kind, said) => out.push_str(&format!("    {}: {said}\n", kind.dump())),
+            SignInPlace::Nowhere => {}
         }
         if let Some(words) = self.catalogue.bad.get(&row.entry.id) {
             out.push_str(&format!("    version bad: {words}\n"));

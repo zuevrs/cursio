@@ -57,3 +57,15 @@ fn the_first_screen_and_the_agents_page_type_the_line_of_the_card() {
         }
     }
 }
+
+/// The four agents whose sign-in is the person's own keys or subscriptions of the model providers and not an account of the agent's own: their page in Settings has no sign-in row until the agent says that
+/// it needs one (`agent_page_sign_in_place`). Every other card has an account to be signed in to.
+#[test]
+fn only_the_agents_that_take_the_persons_provider_keys_say_that_they_have_no_account_of_their_own() {
+    let keys: Vec<&str> = VendorId::ALL.iter().filter(|vendor| vendor.spec().first_screen.takes_provider_keys).map(|vendor| vendor.spec().key).collect();
+    let mut want = ["hermes", "omp", "opencode", "pi"];
+    want.sort_unstable();
+    let mut have = keys.clone();
+    have.sort_unstable();
+    assert_eq!(have, want, "{keys:?}");
+}

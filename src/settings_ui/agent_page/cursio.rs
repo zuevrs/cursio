@@ -68,8 +68,31 @@ impl SettingsView {
         lines.extend(self.cursio_menu_row(row, cx));
         lines.extend(self.cursio_small_jobs_row(row, cx));
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
+        lines.extend(self.cursio_sign_in_row(row, cx));
         lines.extend(self.cursio_account_note(data.vendor));
         lines
+    }
+
+    /// The row of the fold that says whether the agent is signed in, for an agent that has an account: `Signed in` where its own command or a file of its card shows it, and that Cursio cannot see it
+    /// where nothing does, with one small button that opens the agent's own screen in a tab, where it signs in (as another account, where it is signed in). It takes the place of the door that stood at
+    /// the top of the page of every agent: that is drawn only where a sign-in is needed (`agent_page_sign_in_says`). None for an agent that takes the person's provider keys, or whose command has not answered.
+    fn cursio_sign_in_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let stand = self.agent_page_known(row).stand();
+        let SignInPlace::Fold(kind, words) = self.agent_page_sign_in_place(row, stand) else {
+            return None;
+        };
+        let working = self.row_working(row.entry, &row.line);
+        let label = if kind == SignInSaid::Signed { tr!("Use another account") } else { tr!("Sign in") };
+        let button = working.is_none().then(|| {
+            let id = row.entry.id.clone();
+            named(
+                widgets::button("agent-page-sign-in", label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_sign_in(&id, cx))),
+                || "agent-page-sign-in".to_string(),
+            )
+        });
+        let says = Row { detail_name: Some(kind.probe()), ..self.more_row(tr!("Account"), self.more_hint(words), div().flex_none().children(button)) };
+        Some(self.more_line("agent-page-sign-in-row", says))
     }
 
     /// What a card says of the person's account at its vendor, as a quiet line with no control: Antigravity's, which says how Cursio reaches the program and that it reads no sign-in

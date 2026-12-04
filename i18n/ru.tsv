@@ -1203,6 +1203,8 @@ Cursio cannot see whether {name} is signed in.	Cursio не видит, выпо�
 Signed in.	Вход выполнен.
 Not signed in.	Вход не выполнен.
 Signed in. A sign-in of {name} was found on this Mac.	Вход выполнен. На этом Mac найден вход в {name}.
+Account	Аккаунт
+Use another account	Использовать другой аккаунт
 Cursio sets itself up for {name} once it is here.	Cursio настроится для {name}, как только он появится.
 Copied	Скопировано
 Copy	Копировать
