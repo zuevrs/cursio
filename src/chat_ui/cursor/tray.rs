@@ -3,7 +3,8 @@
 //! An agent says with each answer how many tokens its context holds (`used`) and how many its window can hold (`size`), and some say what the session cost (`chat::Usage`); Claude Code says
 //! besides how its last turn used the prompt cache (`chat::CacheUsed`). None of them says how the context divides between a system prompt, tools and messages, so the tray has no such
 //! pieces: its bar is what was said (the tokens used) and what is left of the window, and a bar of more pieces is more `Piece`s made from an agent that says them, never a share counted
-//! from the text on screen. What is said is plain values (`TipWords`, `Tray`), tested with no window (`tray_tests.rs`); what is drawn of them is below.
+//! from the text on screen. omp does say it, but when it is asked and as lines of words (`/context`), not as numbers that come with an answer: the tray has a row that asks (`Parts`), and the
+//! reply is the card of the command in the Thread, in omp's own words. What is said is plain values (`TipWords`, `Tray`), tested with no window (`tray_tests.rs`); what is drawn of them is below.
 //!
 //! Every count of tokens is written by `chat::compact` (`64.5k`, `300k`, `1.2M`): the tip, the tray, the cache words and the compaction row all call it, so one number is never spelled two ways.
 
@@ -52,6 +53,21 @@ pub(in crate::chat_ui) fn compact_of(compacts: bool, ready: bool, compacting: bo
     } else {
         Compact::No
     }
+}
+
+/// What the foot of the tray offers besides compacting: to have the agent say what its context is made of, in its own words (`/context`, said to it as any words of the person are, and
+/// answered in the Thread as the card of the command). The tray itself has no pieces of its own for it (see the top of this file): the parts are what the agent says, and are not counted here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::chat_ui) enum Parts {
+    /// The agent has no such command: no row is drawn.
+    No,
+    /// The row stands. `ready` is whether pressing it is answered now, as for `Compact::Row`.
+    Row { ready: bool },
+}
+
+/// What the foot of the tray has for the breakdown: `says` is whether the agent answers `/context` itself (`chat_offer::Talk::shows_context`), `ready` whether the Thread is up and at rest.
+pub(in crate::chat_ui) fn parts_of(says: bool, ready: bool) -> Parts {
+    if says { Parts::Row { ready } } else { Parts::No }
 }
 
 /// Whether the agent says that it is compacting its context now: the engine words a compaction that is at work as `Compacting context…`, or the same with the reason after it
@@ -330,22 +346,32 @@ pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, lit:
     }
 }
 
-/// The one action at the foot of the tray, drawn in `live` on each frame: `Compact context (/compact)`, or `Compacting…` while the agent does it.
-pub(in crate::chat_ui) fn compact_row(words: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+/// A row of the foot of the tray, drawn in `live` on each frame, that a script finds by `probe`. Only the words: the menu centres them in its item, and the item is what the pointer lights.
+fn foot_action(words: &'static str, probe: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     move |_, _| {
         let theme = live.get();
-        // Only the words: the menu centres them in its item, and the item is what the pointer lights.
         let ink = if ready { theme.text } else { dim(theme) };
-        named(div().w_full().text_size(px(12.5)).text_color(ink).child(words), || "chat-usage-compact".to_string())
+        named(div().w_full().text_size(px(12.5)).text_color(ink).child(words), move || probe.to_string())
     }
 }
 
-/// The menu of the ring: the tray of what the agent said, and, where the agent has it, the one thing to do about a context that fills up, which is to have the agent sum it up
-/// (`/compact`, said to it as any words of the person are). It is also what the overflow lists for a ring that the bar has no room for.
+/// The action at the foot of the tray that sums the context up, drawn in `live` on each frame: `Compact context (/compact)`, or `Compacting…` while the agent does it.
+pub(in crate::chat_ui) fn compact_row(words: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    foot_action(words, "chat-usage-compact", ready, live)
+}
+
+/// The action at the foot of the tray that has the agent say what its context is made of, drawn in `live` on each frame: `Context breakdown (/context)`.
+pub(in crate::chat_ui) fn parts_row(words: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    foot_action(words, "chat-usage-parts", ready, live)
+}
+
+/// The menu of the ring: the tray of what the agent said, and, where the agent has them, what to do about a context that fills up: to have the agent say what it is made of
+/// (`/context`) and to have it sum it up (`/compact`), each said to it as any words of the person are. It is also what the overflow lists for a ring that the bar has no room for.
 pub(in crate::chat_ui) fn usage_menu(
     usage: chat::Usage,
     turn: Option<Request>,
     compact: Compact,
+    parts: Parts,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -354,7 +380,19 @@ pub(in crate::chat_ui) fn usage_menu(
         let tone = usage.percent().map_or(RingTone::Calm, ring_tone);
         let lit: Lit = Rc::default();
         // One disabled item holds the whole tray: it is drawn at every frame that the menu is open, and its rows are the pointer's own.
-        menu = menu.item(crate::controls::menu_item(body(tray_of(&usage, turn.as_ref()), tone, live.clone(), lit, compact != Compact::No)).disabled(true));
+        let rule = compact != Compact::No || parts != Parts::No;
+        menu = menu.item(crate::controls::menu_item(body(tray_of(&usage, turn.as_ref()), tone, live.clone(), lit, rule)).disabled(true));
+        // The breakdown comes first: it only looks, and the row that sums the context up, which changes it, is the last thing in the tray.
+        if let Parts::Row { ready } = parts {
+            let view = view.clone();
+            menu = menu.item(
+                crate::controls::menu_item(parts_row(tr!("Context breakdown (/context)"), ready, live.clone()))
+                    .disabled(!ready)
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| this.ask_context_parts(cx)).ok();
+                    }),
+            );
+        }
         match compact {
             Compact::No => menu,
             Compact::Row { ready } => {
@@ -380,10 +418,12 @@ type RingTip = Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView>;
 /// plenty and the colour of a warning as the context fills up (`ring_ink`); it draws no number. An agent that says what it cost and not how much it holds has the cost in words in place
 /// of the ring. The button is a round one as high as the bar, with the ring in it. A Claude Thread whose prompt cache can be spoken of (`cache`) has its tip say so under the tokens
 /// (`cache_hint`), and its tray the numbers of its last turn (`turn`).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::chat_ui) fn usage_ring(
     usage: Option<&chat::Usage>,
     turn: Option<Request>,
     compact: Compact,
+    parts: Parts,
     live: LiveTheme,
     view: &WeakEntity<ChatView>,
     cache: Option<&CacheTip>,
@@ -418,7 +458,7 @@ pub(in crate::chat_ui) fn usage_ring(
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
-    let menu = usage_menu(usage.clone(), turn, compact, live, view.clone());
+    let menu = usage_menu(usage.clone(), turn, compact, parts, live, view.clone());
     let said = tip_of(usage)?;
     let tip: RingTip = match cache {
         Some(cache) => Box::new(widgets::tip_stack_of(cache.all_rows(said.head), said.dim, Some(SharedString::from(tip_print(cache, turn.as_ref()))), theme)),

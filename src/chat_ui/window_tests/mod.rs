@@ -546,6 +546,8 @@ mod turn_hold;
 mod composer_row_window;
 // omp's approval mode as the access chip of a Thread of omp, in the window (`omp_approval`).
 mod omp_approval_chip;
+mod omp_context_door;
+mod slash_reply_ink;
 mod model_agent_tabs;
 mod agent_strip_fits_card;
 mod model_tabs_read;

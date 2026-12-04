@@ -6762,6 +6762,7 @@ Used	Использовано
 {} tokens	токенов: {}
 Cost so far	Стоимость на сейчас
 Compact context (/compact)	Сжать контекст (/compact)
+Context breakdown (/context)	Состав контекста (/context)
 The note in the Changes panel has the command that puts the files back	В заметке на панели «Изменения» есть команда, возвращающая файлы на место
 Open in built-in Browser	Открыть во встроенном Браузере
 {host_port} Open	{host_port}: открыть
@@ -7044,6 +7045,7 @@ omp's keys are the keys of omp's own composer, and this Thread does not use them
 The limits of the providers and when they reset are not read here. Ask omp for them with the last button, or look in omp's own screen ({}, then /usage).	Лимиты провайдеров и время их сброса здесь не читаются. Спросите их у omp последней кнопкой или загляните на собственный экран omp ({}, затем /usage).
 Only what omp has told this Thread about is listed. Ask omp for its own list with the last button, or look in omp's own screen ({}, then /jobs).	Перечислено только то, о чём omp сообщил этому Треду. Попросите у omp его собственный список последней кнопкой или загляните на собственный экран omp ({}, затем /jobs).
 Ask omp	Спросить omp
+Context breakdown	Состав контекста
 lines	строк
 Session ID	ID сессии
 Last written	Последняя запись

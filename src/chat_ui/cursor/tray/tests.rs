@@ -128,6 +128,13 @@ fn compacting_is_offered_where_the_agent_has_it_and_pressed_only_when_the_thread
 }
 
 #[test]
+fn the_breakdown_is_a_row_where_the_agent_says_it_and_is_pressed_only_when_the_thread_is_at_rest() {
+    for (says, ready, wanted) in [(true, true, Parts::Row { ready: true }), (true, false, Parts::Row { ready: false }), (false, true, Parts::No), (false, false, Parts::No)] {
+        assert_eq!(parts_of(says, ready), wanted, "says {says}, ready {ready}");
+    }
+}
+
+#[test]
 fn an_agent_is_compacting_when_it_says_so_in_what_it_is_busy_with() {
     let mut log = chat::ChatLog::default();
     assert!(!is_compacting(&log), "an agent at rest is not");

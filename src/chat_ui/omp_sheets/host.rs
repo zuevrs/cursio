@@ -291,6 +291,7 @@ impl ChatView {
             SheetEvent::Glance(id) => self.read_glance(id.clone(), cx),
             SheetEvent::Pick(id, how) => self.picker_pick(id.clone(), *how, window, cx),
             SheetEvent::Ask => self.ask_for_own_words(window, cx),
+            SheetEvent::AskContext => self.ask_for_the_parts(window, cx),
         }
     }
 

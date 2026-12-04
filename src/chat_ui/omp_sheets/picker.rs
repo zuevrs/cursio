@@ -117,6 +117,8 @@ pub(super) enum Do {
     Copy(usize),
     /// Ask the agent for its own words on what the window tells (the command that opened it is sent to it as typed; they come as a note in the Thread).
     Ask,
+    /// Ask omp what its context is made of (`/context`, sent as typed; the reply is the card of the command in the Thread).
+    AskContext,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

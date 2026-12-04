@@ -125,6 +125,12 @@ fn ask() -> Action {
     Action { what: Do::Ask, label: tr!("Ask omp").to_string(), key: "", primary: false, left: false, off: None }
 }
 
+/// The button that asks omp what its context is made of: `/context` is said to it as it would be typed, and omp's own reply comes into the Thread as the card of the command (parity study A, X10:
+/// no turn of the model). Only where omp advertises the command.
+fn ask_parts() -> Action {
+    Action { what: Do::AskContext, label: tr!("Context breakdown").to_string(), key: "", primary: false, left: false, off: None }
+}
+
 /// What every one of the windows has the same: no search, a table that only tells, the size of a small sheet.
 fn base(title: &str, subtitle: &str, icon: &'static str, items: Vec<Item>, empty: &str, note: &str, actions: Vec<Action>) -> Props {
     Props {
@@ -232,8 +238,9 @@ pub(super) fn session_props(facts: &SessionFacts, now: SystemTime) -> Props {
     props
 }
 
-/// `/usage`: how full the context is and what the session cost, as far as omp has said; and where the rest is.
-pub(super) fn usage_props(usage: Option<&Usage>, way: ScreenWay) -> Props {
+/// `/usage`: how full the context is and what the session cost, as far as omp has said; and where the rest is. `parts` is whether omp has a `/context` to be asked for what the context is made of
+/// (`Talk::shows_context`): the window has a button for it, since the table has only the totals that omp tells with each answer.
+pub(super) fn usage_props(usage: Option<&Usage>, way: ScreenWay, parts: bool) -> Props {
     let mut rows = Vec::new();
     if let Some(usage) = usage {
         let tokens = tr_f!("{} tokens", crate::diff::thousands(usage.used as usize));
@@ -253,7 +260,13 @@ pub(super) fn usage_props(usage: Option<&Usage>, way: ScreenWay) -> Props {
             rows.push(line(tr!("Cost so far"), &cost, false));
         }
     }
-    base(tr!("Usage"), tr!("What this session has used"), assets::ZAP, rows, tr!(NO_USAGE), &usage_note(way), vec![ask(), close()])
+    let mut actions = Vec::new();
+    if parts {
+        actions.push(ask_parts());
+    }
+    actions.push(ask());
+    actions.push(close());
+    base(tr!("Usage"), tr!("What this session has used"), assets::ZAP, rows, tr!(NO_USAGE), &usage_note(way), actions)
 }
 
 /// How a job is doing, in words.
@@ -427,7 +440,7 @@ mod tests {
     #[test]
     fn the_usage_says_the_context_and_the_cost_and_where_the_limits_are() {
         let usage = Usage { used: 42_000, size: 200_000, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
-        let props = usage_props(Some(&usage), ScreenWay::Button);
+        let props = usage_props(Some(&usage), ScreenWay::Button, false);
         assert_eq!(
             said(&props),
             ["Context: 21% of 200k", "In the context: 42,000 tokens", "Window: 200,000 tokens", "Left: 158,000 tokens (79%)", "Cost so far: $0.31"]
@@ -438,17 +451,30 @@ mod tests {
     }
 
     #[test]
+    fn the_usage_has_a_button_for_the_breakdown_only_where_omp_has_one_to_be_asked_for() {
+        let usage = Usage { used: 42_000, size: 200_000, cost: None };
+        let with = usage_props(Some(&usage), ScreenWay::Button, true);
+        assert_eq!(with.actions.iter().map(|action| action.what).collect::<Vec<_>>(), [Do::AskContext, Do::Ask, Do::Close], "the breakdown first, then omp's own words on /usage");
+        assert_eq!(with.actions[0].label, "Context breakdown");
+        assert!(with.actions[0].off.is_none(), "it is never a button that is drawn and does nothing");
+        assert_eq!(said(&with), said(&usage_props(Some(&usage), ScreenWay::Button, false)), "the table is the same: the parts are omp's words, not rows that the window makes up");
+        // Without the button the window is what it was, and the button of omp's `/usage` is still the one before Close.
+        let without = usage_props(Some(&usage), ScreenWay::Button, false);
+        assert_eq!(without.actions.iter().map(|action| action.what).collect::<Vec<_>>(), [Do::Ask, Do::Close]);
+    }
+
+    #[test]
     fn a_context_with_no_window_and_a_full_one_are_said_without_a_wrong_figure() {
-        let no_window = usage_props(Some(&Usage { used: 5_000, size: 0, cost: None }), ScreenWay::Button);
+        let no_window = usage_props(Some(&Usage { used: 5_000, size: 0, cost: None }), ScreenWay::Button, false);
         assert_eq!(said(&no_window), ["In the context: 5,000 tokens"], "no window is no percent, and no figure for what is left");
-        let over = usage_props(Some(&Usage { used: 210_000, size: 200_000, cost: Some(Cost { amount: 0.0, currency: "USD".into() }) }), ScreenWay::Button);
+        let over = usage_props(Some(&Usage { used: 210_000, size: 200_000, cost: Some(Cost { amount: 0.0, currency: "USD".into() }) }), ScreenWay::Button, false);
         assert!(said(&over).contains(&"Left: 0 tokens (0%)".to_string()), "{:?}", said(&over));
         assert!(!said(&over).iter().any(|line| line.starts_with("Cost")), "a cost of nothing is not a line");
     }
 
     #[test]
     fn a_usage_that_omp_has_not_told_is_a_table_with_the_reason_and_not_an_empty_window() {
-        let props = usage_props(None, ScreenWay::Button);
+        let props = usage_props(None, ScreenWay::Button, false);
         assert!(props.items.is_empty());
         assert_eq!(props.empty, NO_USAGE);
         assert!(!props.note.is_empty());
@@ -511,7 +537,7 @@ mod tests {
         let found = FileFact::Found { path: "/p".into(), bytes: 1, written: None };
         let tables = [
             session_props(&facts(Some("a"), &found), now()),
-            usage_props(Some(&Usage { used: 1, size: 10, cost: None }), ScreenWay::Button),
+            usage_props(Some(&Usage { used: 1, size: 10, cost: None }), ScreenWay::Button, false),
             jobs_props(&[job("j1", "task", "t", AgentStatus::Running, true), job("j2", "task", "u", AgentStatus::Failed, false)], ScreenWay::Button),
             hotkeys_props(ScreenWay::Button),
         ];
@@ -536,7 +562,7 @@ mod tests {
     fn the_three_windows_name_the_way_to_omps_own_screen_as_the_window_names_it_now_and_never_an_icon_that_is_hidden() {
         let (ways, key) = ([ScreenWay::Button, ScreenWay::Key("\u{2303}\u{2318}T"), ScreenWay::Palette], "\u{2303}\u{2318}T");
         for way in ways {
-            let (usage, jobs, keys) = (usage_props(None, way), jobs_props(&[], way), hotkeys_props(way));
+            let (usage, jobs, keys) = (usage_props(None, way, false), jobs_props(&[], way), hotkeys_props(way));
             let told = [usage.note.clone(), jobs.note.clone(), said(&keys)[1].clone()];
             for (words, command) in told.iter().zip(["/usage", "/jobs", "/hotkeys"]) {
                 assert!(words.contains(command), "{way:?}: {words}");
@@ -549,6 +575,6 @@ mod tests {
         }
         // The line of a way that is not the icon is a whole sentence, as the icon's is.
         assert!(jobs_props(&[], ScreenWay::Key("\u{2303}\u{2318}T")).note.ends_with("look in omp's own screen (\u{2303}\u{2318}T, then /jobs)."));
-        assert!(usage_props(None, ScreenWay::Palette).note.ends_with("(Switch omp to Terminal, in the palette, then /usage)."));
+        assert!(usage_props(None, ScreenWay::Palette, false).note.ends_with("(Switch omp to Terminal, in the palette, then /usage)."));
     }
 }

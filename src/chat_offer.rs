@@ -869,6 +869,13 @@ impl Talk {
         self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("compact"))
             || matches!(self.terminal(), Some(Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::OpenCode))
     }
+
+    /// The agent says what its context is made of when it is told `/context`, in its own words and with no turn of the model: omp does (parity study A, X10: a reply of lines, the system prompt, the
+    /// tools, the skills, the messages and the room that is left, each with its tokens). The tray of the ring and the Usage window ask for it by that name, and what omp says comes into the Thread
+    /// as the card of the command. Only where the agent advertises the command, so that it is never typed into a Thread that would give it to the model as words.
+    pub fn shows_context(&self) -> bool {
+        self.terminal() == Some(Product::Omp) && self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("context"))
+    }
 }
 
 /// The commands of the window's own that this thread can run now, in the order the menu lists them. A command that the agent has with
@@ -1636,6 +1643,8 @@ mod text_folding_tests;
 mod omp_screen_tests;
 #[cfg(test)]
 mod omp_window_tests;
+#[cfg(test)]
+mod omp_context_tests;
 #[cfg(test)]
 mod omp_door_tests;
 // `/logout` is the window of omp's accounts (b2394).

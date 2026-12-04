@@ -11,7 +11,7 @@ use gpui_kit::{Pixels, Point, anchored, deferred, point};
 use crate::design::{Form, Shaped};
 
 pub(super) mod tray;
-pub(super) use tray::{Compact, compact_of, is_compacting, usage_menu, usage_ring};
+pub(super) use tray::{Compact, Parts, compact_of, is_compacting, parts_of, usage_menu, usage_ring};
 // The window tests read the ring's colour from here; the program takes it from the tray's own file.
 #[cfg(test)]
 pub(super) use tray::ring_ink;

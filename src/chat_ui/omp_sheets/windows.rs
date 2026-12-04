@@ -350,7 +350,7 @@ impl ChatView {
                 info::session_props(&facts, sessions::wall_now())
             }
             // The lines that say where omp's own screen is name the way that the window has now (`screen_way`): the icon only while the head draws it.
-            info::Kind::Usage => info::usage_props(log.and_then(|log| log.usage.as_ref()), self.screen_way(cx)),
+            info::Kind::Usage => info::usage_props(log.and_then(|log| log.usage.as_ref()), self.screen_way(cx), self.talk(cx).is_some_and(|talk| talk.shows_context())),
             info::Kind::Jobs => info::jobs_props(log.map_or(&[][..], |log| log.subagents.as_slice()), self.screen_way(cx)),
             info::Kind::Hotkeys => info::hotkeys_props(self.screen_way(cx)),
         }
@@ -401,6 +401,27 @@ impl ChatView {
         if self.tell(&chat::Input::Say { text: format!("/{}", kind.command()), files: Vec::new() }, cx) {
             cx.notify();
         }
+    }
+
+    /// The button `Context breakdown` of the Usage window: the window goes away and `/context` is said to omp as it would be typed, so that omp's own words on what the context is made of come into the
+    /// Thread as the card of the command (X10 of the parity study: no turn of the model).
+    pub(in crate::chat_ui) fn ask_for_the_parts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker_sheet.as_ref().and_then(|open| info::Kind::of(open.sheet.read(cx).name())) != Some(info::Kind::Usage) {
+            return;
+        }
+        self.close_picker_sheet(window, cx);
+        if self.ask_context_parts(cx) {
+            cx.notify();
+        }
+    }
+
+    /// `/context`, said to omp as it would be typed: the tray of the ring and the Usage window ask for the breakdown of the context here, and nothing is asked where the agent does not advertise
+    /// the command (the button and the row are not drawn there). Whether it was sent.
+    pub(in crate::chat_ui) fn ask_context_parts(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.talk(cx).is_some_and(|talk| talk.shows_context()) {
+            return false;
+        }
+        self.say_again("/context".to_string(), Vec::new(), cx)
     }
 
     /// `Insert`: the words of the prompt go into the field, in the place of what was there, and the field has the keyboard. Nothing is sent. What was

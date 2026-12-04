@@ -2725,20 +2725,26 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 })
                 .collect(),
         },
-        // What a slash command replied is a finished call of its own kind, titled with the command (`slash_call`), and no message of the agent.
+        // What a slash command replied is a finished call of its own kind, titled with the command (`slash_call`), and no message of the agent. omp draws the bars of `/context` in colours. What
+        // this bridge says reaches the engine as it is made and not through `wire::parse`, which makes the words of an agent's line inert and tells their colours beside them, so the same is done here:
+        // the words carry no escape, and the colours stand in the update's table (`wire::INK`) for the card to draw. A card never shows the bytes of an escape.
         RpcEvent::CommandOutput { command, text } => slash_call(command.as_deref(), text)
             .map(|(id, title)| {
-                session_update_notice(
-                    session_id,
-                    json!({
-                        "sessionUpdate": "tool_call",
-                        "toolCallId": id,
-                        "title": title,
-                        "kind": crate::activity::SLASH,
-                        "status": "completed",
-                        "content": [{"type": "content", "content": {"type": "text", "text": text}}],
-                    }),
-                )
+                let mut update = json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": id,
+                    "title": title,
+                    "kind": crate::activity::SLASH,
+                    "status": "completed",
+                    "content": [{"type": "content", "content": {"type": "text", "text": super::wire::inert(text)}}],
+                });
+                let inks = crate::escapes::inked_lines(text);
+                if !inks.is_empty()
+                    && let Ok(table) = serde_json::to_value(&inks)
+                {
+                    update[super::wire::INK] = table;
+                }
+                session_update_notice(session_id, update)
             })
             .into_iter()
             .collect(),
@@ -3186,12 +3192,21 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                     .collect()
             }
         },
-        // The same call as on the ACP path: begun and ended at once, titled with the command, its lines the reply as it came.
+        // The same call as on the ACP path: begun and ended at once, titled with the command, its lines the reply as it came. omp draws the bars of `/context` in colours: the words
+        // of a call are plain and the colours are told beside them (`Event::Ink`), as `wire::parse` does for the line of an agent that speaks ACP, so a card never shows the bytes of an escape.
         RpcEvent::CommandOutput { command, text } => match slash_call(command.as_deref(), text) {
-            Some((id, title)) => vec![
-                chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: crate::activity::SLASH.to_string(), parent: None, agent: None, args: None },
-                chat::Event::ToolEnded { id, title, ok: true, details: text.lines().map(|line| Detail::Output(super::transcript::held_line(line))).collect(), stopped: false },
-            ],
+            Some((id, title)) => {
+                let inks = crate::escapes::inked_lines(text);
+                let details = text.lines().map(|line| Detail::Output(super::wire::inert(&super::transcript::held_line(line)).into_owned())).collect();
+                let mut told = vec![
+                    chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: crate::activity::SLASH.to_string(), parent: None, agent: None, args: None },
+                    chat::Event::ToolEnded { id: id.clone(), title, ok: true, details, stopped: false },
+                ];
+                if !inks.is_empty() {
+                    told.push(chat::Event::Ink { id, lines: inks });
+                }
+                told
+            }
             None => Vec::new(),
         },
         RpcEvent::HostToolCall { tool_name, .. } => vec![chat::Event::Note {

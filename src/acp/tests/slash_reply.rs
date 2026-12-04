@@ -117,3 +117,56 @@ fn a_reply_of_nothing_is_no_card_on_either_path() {
         assert!(translate_event_to_chat(&reply(Some("clear"), text), 0).is_empty(), "{text:?}");
     }
 }
+
+/// omp draws the bars of `/context` in colours (X10 of the parity study: the escapes are in the event). The terminal session path told those lines with the bytes of the escapes in them, and
+/// the card showed `[38;5;75m` where a bar stood. The words are plain, as every call's are, and the colours are told beside them (`Event::Ink`), as `wire::parse` does for an agent that speaks ACP.
+#[test]
+fn on_the_terminal_session_path_the_bars_of_a_reply_are_plain_words_with_their_colours_told_beside_them() {
+    let bar = "\u{2588}\u{2588}";
+    let painted = format!("Context window: 200000 tokens (85% used)\n\u{1b}[38;5;75m{bar}\u{1b}[0m System prompt  1755 tokens\n\u{1b}[2m\u{2591}\u{1b}[0m Free  0 tokens\nhalf \u{1b}[38;5;7\nthe last line");
+    let events = translate_event_to_chat(&reply(Some("context"), &painted), 0);
+    let [chat::Event::ToolBegan { id, .. }, chat::Event::ToolEnded { id: ended, details, .. }, chat::Event::Ink { id: inked, lines }] = events.as_slice() else {
+        panic!("a call that began, ended and was told its colours: {events:?}")
+    };
+    assert_eq!((ended, inked), (id, id), "the colours are the call's own");
+    let said: Vec<Detail> = [
+        "Context window: 200000 tokens (85% used)".to_string(),
+        format!("{bar} System prompt  1755 tokens"),
+        "\u{2591} Free  0 tokens".to_string(),
+        "half ".to_string(),
+        "the last line".to_string(),
+    ]
+    .into_iter()
+    .map(Detail::Output)
+    .collect();
+    assert_eq!(*details, said, "no escape and no part of one is left in a line, and a cut-off one never takes the words after it");
+    let words: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(words, [format!("{bar} System prompt  1755 tokens").as_str(), "\u{2591} Free  0 tokens"], "the lines that have a colour, as the card says them");
+    assert_eq!(lines[0].runs.iter().map(|(from, to, _)| (*from, *to)).collect::<Vec<_>>(), [(0, bar.len())], "the colour stands on the bar and not on the words after it");
+}
+
+/// The way that omp's Threads really run is the bridge's (`translate_event_to_acp`), whose messages reach the engine as they are made and not through `wire::parse`: the escapes were in the
+/// words of the call and the card showed `[38;5;75m` where a bar stood (the picture of the `/context` door). The words of the call reach the engine plain, and the colours as the table that
+/// `wire::parse` makes for an agent that speaks ACP, so that the engine tells the window the same two things for either.
+#[test]
+fn on_the_acp_path_the_bars_of_a_reply_reach_the_engine_as_plain_words_and_a_table_of_colours() {
+    let bar = "\u{2588}\u{2588}";
+    let painted = format!("Context window: 200000 tokens (85% used)\n\u{1b}[38;5;75m{bar}\u{1b}[0m System prompt  1755 tokens\n\u{1b}[2m\u{2591}\u{1b}[0m Free  0 tokens");
+    let told = translate_event_to_acp("s1", &reply(Some("context"), &painted), 0);
+    let update = update_of(&told[0]).clone();
+    let words = update["content"][0]["content"]["text"].as_str().expect("the words").to_string();
+    assert!(!words.chars().any(|ch| ch.is_control() && ch != '\n') && !words.contains("38;5;75"), "{words:?}");
+    // The engine is handed the message as the bridge made it, which is how it runs (`cli.rs` hosts the bridge in the engine's own process); `Talk::update` would send it through `wire::parse`, as an
+    // agent's pipe does, and `parse` makes the table of colours from the words again.
+    let mut talk = thread();
+    talk.ev(Ev::Agent(told[0].clone()));
+    let heard = talk.heard();
+    let Some(chat::Event::ToolEnded { details, .. }) = heard.iter().find(|event| matches!(event, chat::Event::ToolEnded { .. })) else { panic!("the call ended: {heard:?}") };
+    let said: Vec<&str> = details.iter().filter_map(|detail| if let Detail::Output(text) = detail { Some(text.as_str()) } else { None }).collect();
+    assert_eq!(said, ["Context window: 200000 tokens (85% used)", format!("{bar} System prompt  1755 tokens").as_str(), "\u{2591} Free  0 tokens"]);
+    let Some(chat::Event::Ink { lines, .. }) = heard.iter().find(|event| matches!(event, chat::Event::Ink { .. })) else { panic!("its colours were told: {heard:?}") };
+    assert_eq!(lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), [format!("{bar} System prompt  1755 tokens").as_str(), "\u{2591} Free  0 tokens"]);
+    // A reply with no colour tells no table.
+    let plain = translate_event_to_acp("s1", &reply(Some("context"), TABLE), 0);
+    assert!(update_of(&plain[0]).get(crate::acp::wire::INK).is_none());
+}

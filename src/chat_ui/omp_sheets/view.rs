@@ -63,6 +63,8 @@ pub(super) enum SheetEvent {
     Glance(String),
     /// The window that only tells asks for the agent's own words on the same thing (`Do::Ask`).
     Ask,
+    /// The Usage window asks omp what its context is made of (`Do::AskContext`).
+    AskContext,
 }
 
 /// What the list is doing: reading, or has what it lists, or could not.
@@ -1095,6 +1097,7 @@ impl PickerSheet {
                         Do::Close => cx.emit(SheetEvent::Close),
                         Do::Copy(at) => this.copy(at, cx),
                         Do::Ask => cx.emit(SheetEvent::Ask),
+                        Do::AskContext => cx.emit(SheetEvent::AskContext),
                     }
                 },
             )),
@@ -1113,6 +1116,7 @@ fn part_of(what: Do) -> String {
         Do::Close => "close-button".to_string(),
         Do::Copy(at) => format!("copy-{at}"),
         Do::Ask => "ask".to_string(),
+        Do::AskContext => "ask-context".to_string(),
     }
 }
 

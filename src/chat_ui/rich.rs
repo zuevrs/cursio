@@ -713,19 +713,19 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
 
 /// The lines of a card, as the code view sets them, bounded, in the well that stands at the two edges of the row's header (`hung`).
 fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
-    hung(look.ix, well_of_lines(lines, most, look, lang))
+    hung(look.ix, well_of_lines(lines, most, look, lang, &[]))
 }
 
 /// A well of lines, as it stands where another box holds it (`scrolled` clips it to its own, and `slash` hangs that one). A line that is a picture the tool sent
-/// (`pictures::picture_line`) is not a line of text: the picture is drawn under the others, in the same well, and the address is not read out.
-fn well_of_lines(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
+/// (`pictures::picture_line`) is not a line of text: the picture is drawn under the others, in the same well, and the address is not read out. `inked` is what the call printed in
+/// colour, none for a card that was not told any.
+fn well_of_lines(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>, inked: &[Inked]) -> AnyElement {
     // A call of any card that printed bytes and no text is the one line that says so (`binary_el`).
     if let Some(words) = tools::binary_words(lines) {
         return binary_el(words, look);
     }
     // The row is given also where no line was printed in colour: the rule of the lines (`chat-well-rule-ROW-N`) is named by it.
-    let none: &[Inked] = &[];
-    let ink = Some((look.ix, none));
+    let ink = Some((look.ix, inked));
     if !pictures::carries(lines) {
         return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).child(rim(look.theme)).into_any_element();
     }
@@ -1083,11 +1083,13 @@ fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla,
 /// scrolled past `SHELL_MOST`. It is a row of the list as a tool's is, so the find and the selection read it as one, and a press on its title shuts it. The command is its
 /// title and its first word, in the quiet colour of a command; it has no verb, because nothing ran.
 fn slash(look: &Look, cx: &App) -> AnyElement {
-    let lines = lines_of(&look.tool.details);
+    // The words of a reply are plain, as a command's are (`plain`), and the bars that omp draws in colours (`/context`) are drawn in them where the log was told them.
+    let lines = plain(lines_of(&look.tool.details));
+    let ink = inks_of(look, cx);
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
     // A reply is `SHELL_MOST` tall at most, as it was (b1813); the box that scrolls it is what stands at the header's edges.
-    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(lines, MOST_CARD, look, None), ix, all_open, well_ground(look.theme), look.view, cx))), None, cx)
+    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(&lines, MOST_CARD, look, None, &ink), ix, all_open, well_ground(look.theme), look.view, cx))), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
