@@ -1670,6 +1670,12 @@ pub trait VendorHooks: Send + Sync {
     /// Runs `install`, `uninstall`, or `status` inside `folder` (`trust` applies to Codex's `config.toml`).
     fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, trust: bool) -> (Vec<String>, Option<String>);
 
+    /// Whether the program that is on this computer reads the extension of Cursio's as a folder of files and not as one file (`extension::FolderForm`; OpenCode 2 does, and
+    /// OpenCode 1 reads the folder for nothing). It is read from what the program is, as it is known without waiting, and it is false for every card that has one form.
+    fn extension_in_a_folder(&self) -> bool {
+        false
+    }
+
     /// Why Cursio sets nothing of this agent up on the system it runs on, in the words that the refusal of every verb says (Hermes on Windows); none where it does. What is offered is read from
     /// the same answer as what is refused, so that a head, a page or a list never shows a `Set up` that a press then turns down.
     fn refusal_here(&self) -> Option<&'static str> {

@@ -1423,6 +1423,16 @@ pub fn hooks_command(args: &[String]) -> i32 {
             crate::install::shown(&kind.path()),
             kind.source()
         );
+        if let Some((place, files)) = kind.form_listing() {
+            println!(
+                "\n{}'s newer line reads it as a folder, {} (the file above is its `index.js`; a program of the older line reads the one file and no folder):",
+                kind.title(),
+                crate::install::shown(&place)
+            );
+            for (name, text) in files.iter().filter(|(name, _)| *name != "index.js") {
+                println!("\n{name}:\n\n{text}");
+            }
+        }
         return 0;
     }
     if which == Some("dsh") {

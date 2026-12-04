@@ -172,6 +172,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         file_rel: &["extensions", "cursio.ts"],
         noun: "extensions",
         when_read: "a pi that is running reads its extensions when it starts, or at /reload",
+        folder_form: None,
     }),
     hook_words: super::hook_words::HookWords::NONE,
     launch_folder: super::launch_folder::LaunchFolder::STAYS,

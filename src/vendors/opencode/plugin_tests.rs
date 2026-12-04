@@ -337,9 +337,10 @@ fn the_note_is_put_after_what_was_said_for_an_opencode_of_the_2_line_and_for_no_
     assert_eq!(problem, None);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(lines[0], said().0[0]);
-    // The note says which OpenCode it is about, that the file is read there too, and what that line tells less of. It never says that the
-    // file is not read: it is, and a person told otherwise would go looking for a fault that is not there.
-    for words in ["OpenCode 2.2.7", "is of the 2 line", "reads this file too", "a few of the rail's states are not told"] {
+    // The note says which OpenCode it is about, that the plugin is put in as a folder there (mended to this fact: it used to say that the one file is read
+    // there too, before the 2 line had a folder of its own), and what that line does not tell. It never says that the plugin is not read: it is, and a person
+    // told otherwise would go looking for a fault that is not there.
+    for words in ["OpenCode 2.2.7", "is of the 2 line", "put in as a folder", "does not hear the words of the prompt"] {
         assert!(lines[1].contains(words), "{words}: {}", lines[1]);
     }
     assert!(!lines[1].contains("stays dark") && !lines[1].contains("not heard"), "{}", lines[1]);

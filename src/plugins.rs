@@ -11,6 +11,7 @@
 //! row in the patch file that dsh reads, which is `plugins/dsh.rs`.
 
 pub mod dsh;
+mod folder_form;
 
 use crate::install::{Hooked, shown};
 use crate::procinfo;
@@ -124,11 +125,24 @@ pub fn hooked(which: Which) -> (Hooked, String) {
 pub fn refresh_if_old(which: Which) {
     let folder = which.folder();
     if matches!(hooked_in(which, &folder).0, Hooked::Old) {
-        let _ = write(&which.file_in(&folder), which.source());
+        if which.in_a_folder() {
+            let _ = command_in_form("install", which, &folder, false, true);
+        } else {
+            let _ = write(&which.file_in(&folder), which.source());
+        }
     }
 }
 
+/// How the extension stands in `folder`, in the form that the program on this computer reads (`Which::in_a_folder`).
 pub(crate) fn hooked_in(which: Which, folder: &Path) -> (Hooked, String) {
+    hooked_in_form(which, folder, which.in_a_folder())
+}
+
+/// The same for a form that is given: `as_folder` is true for the folder of files (`vendors::extension::FolderForm`), false for the one file.
+pub(crate) fn hooked_in_form(which: Which, folder: &Path, as_folder: bool) -> (Hooked, String) {
+    if as_folder && which.has_a_folder_form() {
+        return folder_form::hooked(which, folder);
+    }
     let path = which.file_in(folder);
     let place = shown(&path);
     if !folder.exists() {
@@ -152,6 +166,22 @@ pub fn command(verb: &str, which: Which, dry: bool) -> (Vec<String>, Option<Stri
 }
 
 pub(crate) fn command_in(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<String>, Option<String>) {
+    command_in_form(verb, which, folder, dry, which.in_a_folder())
+}
+
+/// The same for a form that is given (`hooked_in_form`). Taking the extension out takes out both forms, whichever one stands.
+pub(crate) fn command_in_form(verb: &str, which: Which, folder: &Path, dry: bool, as_folder: bool) -> (Vec<String>, Option<String>) {
+    if which.has_a_folder_form() {
+        match verb {
+            "status" | "install" if as_folder => return folder_form::command(verb, which, folder, dry),
+            "status" | "install" => {}
+            _ => return folder_form::uninstall(which, folder, dry),
+        }
+    }
+    command_one_file(verb, which, folder, dry)
+}
+
+fn command_one_file(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<String>, Option<String>) {
     let path = which.file_in(folder);
     let place = shown(&path);
     let text = match read(&path) {

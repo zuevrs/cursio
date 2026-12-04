@@ -19,10 +19,31 @@ pub struct Extension {
     pub noun: &'static str,
     /// When a program that is running reads such files again, for the words said after `install`.
     pub when_read: &'static str,
+    /// The other form in which a newer line of the agent reads the same extension, where there is one (`FolderForm`).
+    pub folder_form: Option<FolderForm>,
+}
+
+/// A form of the extension that is a folder of files and not one file: OpenCode 2 reads the part of a plugin that runs in its own screen only from a folder that has the part for its
+/// server (`index.js`) beside it, and reads a plugin of one file for its server alone, which has no terminal to tell. Which of the two forms a program reads is a fact about the
+/// program that is on the computer (`VendorHooks::extension_in_a_folder`), so a card has both and says, when asked, which one stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FolderForm {
+    /// The folder, under the agent's own: `plugins/cursio`.
+    pub folder_rel: &'static [&'static str],
+    /// Each file in the folder by its name, with what it says (the mark of Cursio's on the first line of each).
+    pub files: &'static [(&'static str, &'static str)],
 }
 
 impl Extension {
     /// What says nothing: the answer for a card that has no extension, which a `plugins::Which` is never made of.
-    pub const NONE: Extension =
-        Extension { source: "", folder_var: None, xdg_subdir: None, home_rel: &[], file_rel: &[], noun: "", when_read: "" };
+    pub const NONE: Extension = Extension {
+        source: "",
+        folder_var: None,
+        xdg_subdir: None,
+        home_rel: &[],
+        file_rel: &[],
+        noun: "",
+        when_read: "",
+        folder_form: None,
+    };
 }

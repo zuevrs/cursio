@@ -207,6 +207,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         file_rel: &["plugins", "cursio.js"],
         noun: "plugins",
         when_read: "an OpenCode that is running reads its plugins when it starts",
+        // OpenCode 2 reads the part of a plugin that runs in its own screen (the one with the terminal of the pane) only from a folder that has the part for its server, `index.js`,
+        // beside it. The server part is the file of the 1 line as it stands (it carries the shape that each line reads), so the folder holds that text and the part for the screen.
+        folder_form: Some(super::extension::FolderForm {
+            folder_rel: &["plugins", "cursio"],
+            files: &[("index.js", include_str!("../../extensions/opencode.js")), ("tui.js", include_str!("../../extensions/opencode_tui.js"))],
+        }),
     }),
     hook_words: super::hook_words::HookWords::NONE,
     launch_folder: super::launch_folder::LaunchFolder::STAYS,
@@ -586,13 +592,13 @@ fn plugin_form_of(version: Option<&str>) -> PluginForm {
     if Line::of(version).is_two() { PluginForm::Object } else { PluginForm::Function }
 }
 
-/// What a person is told after the other lines of `cursio hooks install` and `status` when their OpenCode is of the 2 line. The file carries
-/// both shapes (`extensions/opencode.js`), so nothing is wrong; but OpenCode 2 has less to tell of a turn than OpenCode 1 has, and a person
-/// whose rail looks quieter than a colleague's should know why rather than think the file was not put in.
+/// What a person is told after the other lines of `cursio hooks install` and `status` when their OpenCode is of the 2 line. The plugin is put in
+/// there as a folder (`extension_in_a_folder`), whose part for OpenCode's own screen tells the pane; nothing is wrong, but that screen has less to tell
+/// of a turn than OpenCode 1's plugin has, and a person whose rail looks quieter than a colleague's should know why rather than think it was not put in.
 fn two_line_note(version: &str) -> String {
     format!(
-        "(OpenCode {version} is of the 2 line: it reads this file too, but it tells a plugin less than OpenCode 1 does (no question of its own, \
-         no event when a turn fails as OpenCode 1 words it), so a few of the rail's states are not told there)"
+        "(OpenCode {version} is of the 2 line: the plugin is put in as a folder, which its own screen reads, and the rail hears when a turn begins, ends or \
+         fails and when a permission is asked; it does not hear the words of the prompt, or each tool as it is used)"
     )
 }
 
@@ -641,14 +647,25 @@ impl VendorHooks for OpenCodeHooks {
         plugins::hooked_in(Which::OpenCode, folder)
     }
 
+    /// OpenCode 2 reads a plugin's part for its own screen only from a folder; the 1 line reads one file. What a window asks does not wait for the program: the line is
+    /// what is known of it now (`Line::here`).
+    fn extension_in_a_folder(&self) -> bool {
+        Line::here().is_two()
+    }
+
     /// The person's own command: it asks the program for its version, so that a person whose OpenCode is of the 2 line is told what that line
     /// tells less of. What a window does for a folder it names (`install_or_remove_in`) starts no program and says nothing of it.
     fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
-        let said = plugins::command(verb, Which::OpenCode, dry);
+        // Taking the plugin out takes out both of its forms and asks no program; the other two commands are done in the form that this OpenCode reads.
+        if !matches!(verb, "install" | "status") {
+            return plugins::command(verb, Which::OpenCode, dry);
+        }
+        let version = opencode_version_asked();
+        let said = plugins::command_in_form(verb, Which::OpenCode, &Which::OpenCode.folder(), dry, Line::of(version.as_deref()).is_two());
         if !tells_the_form(verb, &said) {
             return said;
         }
-        with_the_two_line_note(said, opencode_version_asked().as_deref())
+        with_the_two_line_note(said, version.as_deref())
     }
 
     /// The same as in the agent's own folder: a file there that is not Cursio's own is somebody's, and is neither written over nor taken away.
@@ -718,5 +735,7 @@ mod provider_retry;
 mod read_words;
 #[cfg(test)]
 pub(crate) use here::forced;
+#[cfg(test)]
+mod tui_tests;
 #[cfg(test)]
 mod two_line_tests;
