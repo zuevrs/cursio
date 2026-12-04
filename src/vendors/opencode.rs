@@ -398,6 +398,12 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         read_words::without_header_and_numbers(text)
     }
 
+    /// OpenCode 2 retries a request that its provider refused ten times before it fails the turn, and says each wait in `session_info_update` (`_meta["opencode/retry"]`, 2.4.4): the window
+    /// says it, so that the minute and a half of a provider that is down is not a silence (`provider_retry`).
+    fn provider_retry(&self, update: &Value, now: i64) -> Option<Option<crate::acp::omp_rpc::RetryNotice>> {
+        provider_retry::wait_of(update, now)
+    }
+
     /// Found with a real OpenCode on 2026-10-22: with a config that names no provider it says nothing at all to a Thread, not even an error,
     /// and with one it starts at once. The Thread says it while it waits, and the engine says it when its wait ends in the failure to start
     /// (`fix193`, b819), where it said a question about the protocol. The words name the command that sets a provider up, which is the line of the card's own `sign_in` (b4751): a person who is sent to
@@ -708,6 +714,7 @@ mod tests {
 mod plugin_tests;
 
 mod here;
+mod provider_retry;
 mod read_words;
 #[cfg(test)]
 pub(crate) use here::forced;

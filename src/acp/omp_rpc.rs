@@ -2434,10 +2434,14 @@ impl RetryNotice {
         crate::accounts::is_rate_limit_error(&self.reason)
     }
 
-    /// What the working line of a Thread says while omp waits: the seconds are the delay rounded, and nothing counts them down.
+    /// What the working line of a Thread says while omp waits: the seconds are the delay rounded, and nothing counts them down. An agent that does not say how many
+    /// attempts it makes (`of` is 0: OpenCode 2) is told by the attempt alone.
     pub fn line(&self) -> String {
         let secs = (self.delay_ms / 1000 + u64::from(self.delay_ms % 1000 >= 500)).max(1);
         let what = if self.limited() { "The provider is limiting requests." } else { "The provider did not answer." };
+        if self.of == 0 {
+            return format!("{what} Trying again in {secs} s (attempt {}).", self.attempt);
+        }
         format!("{what} Trying again in {secs} s ({} of {}).", self.attempt, self.of)
     }
 

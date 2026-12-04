@@ -85,7 +85,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `starts_own_turns` says that the 2 line begins turns of its own that no prompt of ours opened (a helper's report, a queued message) and the Thread follows them.
     // Mended to the new fact: `asks_by_itself` says that the 2 line puts its questions with `elicitation/create`, which the Thread shows as its card, so it is given no question tool of ours.
     // Mended to the new fact: `read_result_without_numbers` is OpenCode 2's header and numbered lines of a read (`1: alpha`), of which the row of the call keeps the lines of the file.
-    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
+    // Mended to the new fact: `provider_retry` is OpenCode 2's own wait before it asks its provider again, which the working line says.
+    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
     (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer"]),
     (VendorId::Grok, &[]),

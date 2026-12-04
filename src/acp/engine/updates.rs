@@ -262,6 +262,7 @@ impl Engine {
             }
             Some("session_info_update") => {
                 self.learn_title(update, out);
+                self.learn_provider_retry(update, out);
                 if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
                     self.learn_usage(update, out);
                 }

@@ -1159,3 +1159,5 @@ mod opencode_own_turns;
 mod opencode_asks_two;
 // The answer of OpenCode 2's read tool is shown as the lines of the file, without its header and the numbers of its lines.
 mod opencode_read;
+// OpenCode 2 says its own waits before it asks its provider again (`_meta["opencode/retry"]`), and the Thread says them on its working line.
+mod opencode_retry;

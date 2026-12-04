@@ -1073,6 +1073,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// What an update says of the agent's own wait before it asks its model's provider again (OpenCode 2 says it in `session_info_update`, `_meta["opencode/retry"]`: the attempt that comes, when, and
+    /// why the last one failed, and `null` once that wait is over): `Some(Some(wait))` for a wait, `Some(None)` for the end of one and `None` where the update says nothing of the kind, as
+    /// every agent's update does but that one's. `now` is the time in Unix seconds, for a card that is told when the next attempt is. The window says it as it says omp's.
+    fn provider_retry(&self, _update: &serde_json::Value, _now: i64) -> Option<Option<crate::acp::omp_rpc::RetryNotice>> {
+        None
+    }
+
     /// Whether a message taken into the turn that is at work moves the command that the turn waits for to the background and lets it go on, as Claude Code's adapter does
     /// (`steer_into_turn_request`: the result of the command begins `Command was moved to the background`, seen with the real adapter): the Thread then offers `Move to background`
     /// on the row of that command (b1699). `false` is the default: the steer of another agent is a message, and what it does to a command that runs is not said.

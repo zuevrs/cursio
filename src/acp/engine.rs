@@ -45,6 +45,7 @@ mod subagent_update;
 mod room;
 // A turn that the agent begins by itself, which nothing says began and nothing says ended (`own_turn.rs`).
 mod own_turn;
+mod provider_retry;
 mod secret_ask;
 mod helper_record;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
