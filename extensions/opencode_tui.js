@@ -33,9 +33,8 @@ const short = (text, most = 200) => {
 // The event that the screen is told of, whichever way the host wraps it: `{ details: { type, data } }` or the event itself.
 const detailsOf = (event) => event?.details ?? event ?? {};
 
-// What a question that the agent asks of the person, and the end of it, are called by the server is read from the docs of the events that a screen hears and not from a run, so a name
-// is taken by its shape: a question or a form that is asked or requested, and one that is answered, rejected or cancelled.
-const ASKED = /^(session\.)?(question|form)\.(asked|requested)$/;
+// A question that the agent asks of the person is a form that 2.4.4 raises as `form.created`, with `metadata.kind` `question` and its session inside the form, and the answer is
+// `form.replied` (both seen in a real run). The other ends of a question or a form (rejected, cancelled, answered) were not seen, and are taken by their shape.
 const ANSWERED = /^(session\.)?(question|form)\.(replied|rejected|cancelled|answered)$/;
 
 const setup = (context) => {
@@ -122,10 +121,14 @@ const setup = (context) => {
         }
         return say("stop_failure", session, { response, error_type: "error" });
       }
-      // The user's own Escape is no failure of the agent's.
+      // A turn that a hand ended: the person's double Escape (`user`) or their No to a command (`shutdown`, as 2.4.4 words it). The agent did not fail, so the turn is done, of
+      // whatever reason it says.
       case "session.execution.interrupted":
-        if (data.reason === "user") return;
-        return say("stop_failure", session, { response: short(data.reason ?? "Stopped", 160), error_type: "error" });
+        if (child(session)) {
+          begin(session);
+          return say("subagent_stop", session, { response: "" });
+        }
+        return say("stop", session, { query: "", response: "" });
       // The turn is done: what the agent answered.
       case "session.execution.succeeded":
         if (child(session)) {
@@ -133,8 +136,13 @@ const setup = (context) => {
           return say("subagent_stop", session, { response: short(answered.get(session) ?? "", 120) });
         }
         return say("stop", session, { query: "", response: short(answered.get(session) ?? "") });
+      // A question: the form is the agent's, and its session is in it. A form of another kind was not seen, and is left alone.
+      case "form.created": {
+        const form = data.form ?? {};
+        if (form.metadata?.kind !== "question") return;
+        return say("question_asked", form.sessionID ?? session, { tool_name: "question" });
+      }
       default:
-        if (ASKED.test(type)) return say("question_asked", session, { tool_name: "question" });
         if (ANSWERED.test(type)) return say("permission_replied", session);
     }
   };

@@ -619,15 +619,45 @@ fn with_the_two_line_note(said: (Vec<String>, Option<String>), version: Option<&
     (lines, problem)
 }
 
+/// What `what` says, asked up to twice: the second time only when the first gave none. A busy computer (a load of thirty and more was seen) can keep a program
+/// past the time that the reader waits for it, and a second ask finds it warm; a version taken for unread on the first ask would put the plugin in the form of the
+/// 1 line, which OpenCode 2 reads none of.
+fn asked_up_to_twice(mut what: impl FnMut() -> Option<String>) -> Option<String> {
+    what().or_else(what)
+}
+
 /// The version of the OpenCode on this computer, asked of its program now (`--version`, by the reader that the Agents page and the update pass
-/// share, `update_check::agents::read_again`). None where it is not found or does not say. A program is started, so this is for a command that a
-/// person gave (`cursio hooks install`, `status`) and never for a page that is only drawn. A test starts none: it gives the version to
-/// `plugin_form_of` as a string.
+/// share, `update_check::agents::read_again`, up to twice: `asked_up_to_twice`). None where it is not found or does not say. A program is started, so
+/// this is for a command that a person gave (`cursio hooks install`, `status`) and never for a page that is only drawn. A test starts none: it gives the
+/// version to `plugin_form_of` as a string.
 fn opencode_version_asked() -> Option<String> {
     if cfg!(test) {
         return None;
     }
-    crate::update_check::agents::read_again(VendorId::OpenCode, &crate::agents::search_dirs()).ok()
+    let dirs = crate::agents::search_dirs();
+    asked_up_to_twice(|| crate::update_check::agents::read_again(VendorId::OpenCode, &dirs).ok())
+}
+
+/// Whether the program of OpenCode is on this computer. A test starts nothing and looks at nothing: it says so to `with_the_unread_note`.
+fn opencode_is_here() -> bool {
+    !cfg!(test) && crate::agents::find(SPEC.tui_binary, &crate::agents::search_dirs()).is_some()
+}
+
+/// What a person is told after the other lines of `cursio hooks install` and `status` when the program is here and its version could not be read, though it
+/// was asked twice: a version that is not read is taken for the 1 line, so what was put in (or is looked at) is its one file, which OpenCode 2 reads none of.
+/// Nothing is wrong with the file; the program only did not say, and the next command asks again.
+fn unread_note() -> &'static str {
+    "(OpenCode's version could not be read, so the plugin is the one file that OpenCode 1 reads and not the folder that OpenCode 2 reads; \
+     run `cursio hooks install opencode` again when `opencode --version` answers)"
+}
+
+/// `said`, and after its lines the note of `unread_note` when the program is `here` and `version` is none. Both are given, so that a test says them.
+fn with_the_unread_note(said: (Vec<String>, Option<String>), version: Option<&str>, here: bool) -> (Vec<String>, Option<String>) {
+    let (mut lines, problem) = said;
+    if here && version.is_none() {
+        lines.push(unread_note().to_string());
+    }
+    (lines, problem)
 }
 
 impl VendorHooks for OpenCodeHooks {
@@ -665,7 +695,8 @@ impl VendorHooks for OpenCodeHooks {
         if !tells_the_form(verb, &said) {
             return said;
         }
-        with_the_two_line_note(said, version.as_deref())
+        let said = with_the_two_line_note(said, version.as_deref());
+        with_the_unread_note(said, version.as_deref(), opencode_is_here())
     }
 
     /// The same as in the agent's own folder: a file there that is not Cursio's own is somebody's, and is neither written over nor taken away.

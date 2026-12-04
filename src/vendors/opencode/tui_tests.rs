@@ -67,13 +67,54 @@ fn a_permission_that_is_asked_is_told_and_so_is_its_answer_but_a_refusal_is_not(
 }
 
 #[test]
-fn a_failure_is_told_and_the_escape_key_of_the_person_is_no_failure() {
+fn a_turn_that_failed_is_told_as_a_failure_and_that_is_the_only_event_that_is() {
     let Some(failure) = seen("failure") else { return };
+    assert_eq!(*failure, json!([report("stop_failure", "s1", json!({"response": "boom", "error_type": "error"}))]));
+}
+
+#[test]
+fn a_no_to_a_command_ends_the_turn_as_done_and_not_as_an_error() {
+    let Some(decline) = seen("decline") else { return };
     assert_eq!(
-        *failure,
+        *decline,
         json!([
-            report("stop_failure", "s1", json!({"response": "boom", "error_type": "error"})),
-            report("stop_failure", "s1", json!({"response": "shutdown", "error_type": "error"})),
+            report("prompt_submit", "s3", json!({})),
+            report("permission_request", "s3", json!({"summary": "Wants to run shell: touch hooks-check-opencode.txt", "tool_name": "shell"})),
+            report("stop", "s3", json!({"query": "", "response": ""})),
+            report("prompt_submit", "s3", json!({})),
+            report("stop", "s3", json!({"query": "", "response": "PONG"})),
+        ])
+    );
+}
+
+#[test]
+fn a_double_escape_ends_the_turn_as_done_and_does_not_leave_it_working() {
+    let Some(escape) = seen("escape") else { return };
+    assert_eq!(*escape, json!([report("prompt_submit", "s4", json!({})), report("stop", "s4", json!({"query": "", "response": ""}))]));
+}
+
+#[test]
+fn a_question_is_told_from_its_form_and_its_answer_too_and_a_form_of_another_kind_is_not_a_question() {
+    let Some(question) = seen("question") else { return };
+    assert_eq!(
+        *question,
+        json!([
+            report("prompt_submit", "s5", json!({})),
+            report("question_asked", "s5", json!({"tool_name": "question"})),
+            report("permission_replied", "s5", json!({})),
+            report("stop", "s5", json!({"query": "", "response": "You chose red."})),
+        ])
+    );
+}
+
+#[test]
+fn a_helper_that_is_interrupted_is_a_helper_that_stopped_and_not_the_end_of_the_agents_turn() {
+    let Some(helper) = seen("helper_interrupted") else { return };
+    assert_eq!(
+        *helper,
+        json!([
+            report("subagent_start", "h2", json!({"name": "subagent", "query": "Reply with PONG"})),
+            report("subagent_stop", "h2", json!({"response": ""})),
         ])
     );
 }
@@ -154,8 +195,6 @@ send("permission.replied", { sessionID: "s1", reply: "reject" });
 out.permission = taken();
 
 send("session.execution.failed", { sessionID: "s1", error: { message: "boom" } });
-send("session.execution.interrupted", { sessionID: "s1", reason: "user" });
-send("session.execution.interrupted", { sessionID: "s1", reason: "shutdown" });
 out.failure = taken();
 
 send("session.created", { sessionID: "h1", parentID: "s1", title: "Look at it (@explore subagent)" });
@@ -163,6 +202,39 @@ send("session.execution.started", { sessionID: "h1" });
 send("session.text.ended", { sessionID: "h1", text: "found it" });
 send("session.execution.succeeded", { sessionID: "h1" });
 out.helper = taken();
+
+// A helper that a hand interrupts is a helper that stopped (a real helper's title has no name of its agent in it; its agent is in `agent`).
+send("session.created", { sessionID: "h2", parentID: "s7", title: "Reply with PONG", agent: "general" });
+send("session.execution.started", { sessionID: "h2" });
+send("session.execution.interrupted", { sessionID: "h2", reason: "shutdown" });
+out.helper_interrupted = taken();
+
+// A No to a command, as 2.4.4 sends it: the answer, the failed call and the failed step (none of them told), and then the turn interrupted with the reason `shutdown`.
+send("session.execution.started", { sessionID: "s3" });
+send("permission.asked", { id: "per_1", sessionID: "s3", action: "shell", resources: ["touch hooks-check-opencode.txt"], save: ["touch *"], source: { type: "tool", messageID: "msg_1", id: "call_1" } });
+send("permission.replied", { sessionID: "s3", requestID: "per_1", reply: "reject" });
+send("session.tool.failed", { sessionID: "s3", assistantMessageID: "msg_1", id: "call_1", error: { type: "aborted", message: "The user declined this tool call" }, executed: false });
+send("session.step.failed", { sessionID: "s3", assistantMessageID: "msg_1", error: { type: "aborted", message: "Step interrupted" } });
+send("session.execution.interrupted", { sessionID: "s3", reason: "shutdown" });
+send("session.execution.started", { sessionID: "s3" });
+send("session.text.ended", { sessionID: "s3", text: "PONG" });
+send("session.execution.succeeded", { sessionID: "s3" });
+out.decline = taken();
+
+// A double Escape while the agent answers: the step failed, and the turn interrupted with the reason `user`.
+send("session.execution.started", { sessionID: "s4" });
+send("session.step.failed", { sessionID: "s4", assistantMessageID: "msg_2", error: { type: "aborted", message: "Step interrupted" } });
+send("session.execution.interrupted", { sessionID: "s4", reason: "user" });
+out.escape = taken();
+
+// A question, as 2.4.4 sends it: a form whose kind is `question` and whose session is inside it, answered by `form.replied`, whose session is at the top. A form of another kind is no question.
+send("session.execution.started", { sessionID: "s5" });
+send("form.created", { form: { id: "frm_1", sessionID: "s5", title: "Questions", metadata: { kind: "question", tool: { messageID: "msg_3", id: "call_3" } }, fields: [{ key: "q0", title: "Colour", description: "Which colour do you like?", type: "string", options: [{ value: "Red", label: "Red", description: "Choose red" }, { value: "Blue", label: "Blue", description: "Choose blue" }], custom: true }] } });
+send("form.replied", { id: "frm_1", sessionID: "s5", answer: { q0: "Red" } });
+send("form.created", { form: { id: "frm_2", sessionID: "s5", title: "Setup", metadata: { kind: "setup" }, fields: [] } });
+send("session.text.ended", { sessionID: "s5", text: "You chose red." });
+send("session.execution.succeeded", { sessionID: "s5" });
+out.question = taken();
 
 listener({ type: "session.execution.started", data: { sessionID: "s2" } });
 send("something.else", {});

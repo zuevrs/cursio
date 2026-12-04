@@ -351,6 +351,49 @@ fn the_note_is_put_after_what_was_said_for_an_opencode_of_the_2_line_and_for_no_
 }
 
 #[test]
+fn a_version_that_the_program_does_not_say_in_time_is_asked_once_more_and_no_more() {
+    // A loaded computer: the first ask gives up, the second is answered.
+    let mut asked = 0;
+    let version = asked_up_to_twice(|| {
+        asked += 1;
+        (asked == 2).then(|| "2.4.4".to_string())
+    });
+    assert_eq!((version, asked), (Some("2.4.4".to_string()), 2));
+    // One that answers at once is asked once; one that never does is asked twice, and is then none.
+    let mut asked = 0;
+    let version = asked_up_to_twice(|| {
+        asked += 1;
+        Some("2.4.4".to_string())
+    });
+    assert_eq!((version, asked), (Some("2.4.4".to_string()), 1));
+    let mut asked = 0;
+    let version = asked_up_to_twice(|| {
+        asked += 1;
+        None
+    });
+    assert_eq!((version, asked), (None, 2));
+}
+
+#[test]
+fn a_version_that_could_not_be_read_is_told_where_the_program_is_here_and_for_no_other_case() {
+    let said = || (vec!["put Cursio's extension in ~/plugins/cursio.js (a new file)".to_string()], None::<String>);
+    // Here and not read: the note follows what was said, and says which form it is, which one the 2 line reads, and what to do.
+    let (lines, problem) = with_the_unread_note(said(), None, true);
+    assert_eq!(problem, None);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], said().0[0]);
+    for words in ["could not be read", "the one file that OpenCode 1 reads", "the folder that OpenCode 2 reads", "`cursio hooks install opencode` again"] {
+        assert!(lines[1].contains(words), "{words}: {}", lines[1]);
+    }
+    // A version that was read, of either line, and a program that is not here are told nothing of it; and what went wrong is kept as it was.
+    for (version, here) in [(Some("2.4.4"), true), (Some("1.19.5"), true), (None, false), (Some("2.4.4"), false)] {
+        assert_eq!(with_the_unread_note(said(), version, here), said(), "{version:?} {here}");
+    }
+    let wrong = (Vec::new(), Some("~/plugins/cursio.js is somebody else's file, not Cursio's".to_string()));
+    assert_eq!(with_the_unread_note(wrong.clone(), None, true).1, wrong.1);
+}
+
+#[test]
 fn only_the_commands_that_put_the_file_in_or_say_how_it_stands_are_told_with_the_form() {
     let fine = (vec!["installed in ~/plugins/cursio.js".to_string()], None::<String>);
     let wrong = (Vec::new(), Some("~/plugins/cursio.js is somebody else's file, not Cursio's".to_string()));
