@@ -1,10 +1,14 @@
 //! The title row of a list that is SHOWN, under the rule of the pill (`chrome_when_list_away = "hover"`, b3172, his A1065a: Rex hides the title row of its sidebar until the pointer
-//! reaches the top): at rest the row draws no button and the window's own buttons are away, the pointer in the top row of the window brings them, the stack of the list goes down with them
-//! (his A1117, `list_top_stack_tests`) and the panes and the foot of the list stay where they were, and the places that keep the row as it always was (the key at `always`, a window under 700
-//! points, a list at the right edge) are drawn whole. The pill's own rule is `sidebar::reveal_tests`; the pill itself is `chrome_pill_tests`.
+//! reaches the top): at rest the row draws no button and the window's own buttons are away, the pointer that stays in the very top strip of the window brings them over the stack of the list, which
+//! stays where it is (his A1234c, `list_top_stack_tests`; his A1117 had the stack go down with them), and so do the panes and the foot of the list, and the places that keep the row as it always was
+//! (the key at `always`, a window under 700 points, a list at the right edge) are drawn whole. The pill's own rule is `sidebar::reveal_tests` and `reveal_wait_tests`; the pill itself is `chrome_pill_tests`.
 
 use super::*;
 use crate::config::TabsSide;
+
+/// A place in the very top strip of the window over the list, where the pointer brings the row of the list: the top `design::list_rest` points only (`Zone::with_strip`, his A1234c). The corner's
+/// pill is brought by the whole row of the bar (`IN_THE_STRIP`).
+const ON_THE_VERY_TOP: (f32, f32) = (40.0, 3.0);
 
 /// How far in the title row of the list was in the last frame: none where the frame did not hide it.
 fn head(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<f32> {
@@ -61,15 +65,17 @@ fn at_rest_a_shown_list_has_no_button_in_its_title_row_and_the_windows_own_are_a
     assert!(said.contains("list row down") && said.contains("lights 0.00"), "{said}");
 }
 
-// Mended to the new fact (his A1117): the row no longer keeps its height at rest, so "nothing in the list moves" is not true of the stack, which goes down with the buttons (`list_top_stack_tests`);
-// what stays is that the foot of the list and the panes are not laid out again for the buttons.
+// Mended to the new fact (his A1234c, rule 8): the row is brought by the very top strip alone (it was the whole row of the bar, 44 points, at y 20 here), and nothing in the list moves for it
+// (his A1117 had the stack go down with the buttons: `list_top_stack_tests` says the stack stays); the foot of the list and the panes are not laid out again for the buttons.
 #[gpui_kit::test]
-fn the_pointer_in_the_top_row_brings_the_buttons_and_the_foot_of_the_list_and_the_panes_stay_where_they_were(cx: &mut TestAppContext) {
+fn the_pointer_in_the_very_top_strip_brings_the_buttons_and_the_foot_of_the_list_and_the_panes_stay_where_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100, 101]);
     let rest = names(cx, handle);
     let cards = panes(cx, &workspace);
     assert_eq!(buttons(cx, handle), (false, false));
     point_at(cx, handle, IN_THE_STRIP);
+    assert!(!head_up(cx, &workspace), "the row is not brought by the pointer in the bar's row under the strip: the chip and the first rows of the list are there");
+    point_at(cx, handle, ON_THE_VERY_TOP);
     assert!(head_up(cx, &workspace), "the rule has the row up");
     assert_eq!(head(cx, &workspace), Some(1.0), "and whole at once with motion off");
     assert_eq!(lights(cx, &workspace), 1.0, "the window's own buttons come with it");
@@ -77,7 +83,7 @@ fn the_pointer_in_the_top_row_brings_the_buttons_and_the_foot_of_the_list_and_th
     assert!(up.contains_key("side-hide"), "the button that puts the list away is drawn: {up:?}");
     assert!(!up.contains_key("chrome-pill"), "and no pill");
     for name in ["side-eye", "new-tab"] {
-        assert_eq!(up.get(name), rest.get(name), "{name} of the foot of the list stands where it stood: the stack goes down, the foot is at the window's bottom");
+        assert_eq!(up.get(name), rest.get(name), "{name} of the foot of the list stands where it stood: the row lies over the stack, the foot is at the window's bottom");
     }
     assert_eq!(panes(cx, &workspace), cards, "a row that comes lays nothing out again");
     let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
@@ -99,15 +105,20 @@ fn the_margin_under_the_band_holds_the_row_and_brings_nothing_and_a_press_outsid
     // In the margin the row is not brought ...
     point_at(cx, handle, (300.0, zone.height + zone.margin / 2.0));
     assert!(!head_up(cx, &workspace), "the margin brings nothing");
-    // ... but, once it is up, it is held.
+    // ... nor is it by the band under the strip, where the chip of the projects and the first rows stand (his A1234c: it was, and the chip went away from the pointer) ...
     point_at(cx, handle, (300.0, zone.height / 2.0));
-    assert!(head_up(cx, &workspace));
+    assert!(!head_up(cx, &workspace), "the band under the strip brings nothing");
+    // ... but, once the strip has brought it, the band and the margin hold it.
+    point_at(cx, handle, (300.0, zone.bring / 2.0));
+    assert!(head_up(cx, &workspace), "the strip at the very top brings it");
+    point_at(cx, handle, (300.0, zone.height / 2.0));
+    assert!(head_up(cx, &workspace), "the band under the strip holds it");
     point_at(cx, handle, (300.0, zone.height + zone.margin / 2.0));
     assert!(head_up(cx, &workspace), "the margin holds it");
     point_at(cx, handle, (300.0, zone.height + zone.margin + 4.0));
     assert!(!head_up(cx, &workspace), "and it goes the moment the pointer is past the margin");
-    // A press outside the band puts a row that is up away. (One that is still down holds the stack of the list where it is, `list_top_stack_tests`; a click is over in its own frame.)
-    point_at(cx, handle, (300.0, zone.height / 2.0));
+    // A press outside the band puts a row that is up away. (One that is still down holds the row where it is, `list_top_stack_tests`; a click is over in its own frame.)
+    point_at(cx, handle, (300.0, zone.bring / 2.0));
     assert!(head_up(cx, &workspace));
     press_at(cx, handle, MouseButton::Left, OVER_THE_PANES, 1);
     assert!(!head_up(cx, &workspace), "a press on a pane puts it away");
@@ -119,18 +130,26 @@ fn with_motion_the_row_comes_in_and_goes_out_and_the_windows_own_buttons_are_as_
     assert!(motion(cx, true), "motion is on");
     names(cx, handle);
     assert_eq!(head(cx, &workspace), Some(0.0));
-    point_at(cx, handle, IN_THE_STRIP);
+    // Mended to the new fact (his A1234c, rule 8): the row waits for the pointer in the very top strip (`reveal::Wait`, a fifth of a second in and two fifths out) before its glide of 120 ms
+    // begins, so the glide is read from the frame in which the wait is out. The rule itself still answers at once.
+    point_at(cx, handle, ON_THE_VERY_TOP);
     assert!(head_up(cx, &workspace), "the rule has it up at once");
     assert_eq!(head(cx, &workspace), Some(0.0), "and the row has not begun to come in the frame that started it");
+    pass(cx, handle, 150);
+    assert_eq!(head(cx, &workspace), Some(0.0), "the pointer has not stayed long enough in 150 ms: nothing has come");
+    pass(cx, handle, 100);
     pass(cx, handle, 60);
     let half = head(cx, &workspace).expect("hidden at rest");
-    assert!(half > 0.0 && half < 1.0, "half way in after 60 ms: {half}");
+    assert!(half > 0.0 && half < 1.0, "half way in 60 ms after the wait: {half}");
     assert_eq!(lights(cx, &workspace), half, "the window's own buttons are as clear as the row");
     assert!(buttons(cx, handle).0, "a button that can be seen is drawn, and can be pressed");
     pass(cx, handle, 60);
-    assert_eq!(head(cx, &workspace), Some(1.0), "all the way in by 120 ms");
+    assert_eq!(head(cx, &workspace), Some(1.0), "all the way in by 120 ms after it");
     point_at(cx, handle, OVER_THE_PANES);
-    assert!(!head_up(cx, &workspace), "the rule puts it away in the frame of the pointer: nothing waits");
+    assert!(!head_up(cx, &workspace), "the rule puts it away in the frame of the pointer: it is the row that waits");
+    pass(cx, handle, 300);
+    assert_eq!(head(cx, &workspace), Some(1.0), "the pointer that has left is waited for 400 ms: the row is still all in");
+    pass(cx, handle, 150);
     pass(cx, handle, 60);
     let going = head(cx, &workspace).expect("hidden at rest");
     assert!(going > 0.0 && going < 1.0, "on its way out after 60 ms: {going}");
@@ -169,7 +188,7 @@ fn the_list_put_away_by_its_button_in_the_row_hands_the_buttons_to_the_pill_wher
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100]);
     names(cx, handle);
     let seen = {
-        point_at(cx, handle, IN_THE_STRIP);
+        point_at(cx, handle, ON_THE_VERY_TOP);
         names(cx, handle)
     };
     assert!(head_up(cx, &workspace) && seen.contains_key("side-hide"), "the pointer in the row has it up: {seen:?}");

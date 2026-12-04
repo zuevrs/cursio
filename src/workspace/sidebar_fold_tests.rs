@@ -38,8 +38,9 @@ const FRAMES: u64 = 24;
 /// How far from the place that the curve gives an element may be in a frame, in points: the rounding of a probe and of a spring's last digit.
 const OFF_CURVE: f32 = 2.0;
 
-/// A place in the strip at the top left corner, where the pointer brings the pill and the title row of the list.
-const IN_THE_STRIP: (f32, f32) = (40.0, 20.0);
+/// A place in the very top strip at the top left corner, where the pointer that stays brings the pill and the title row of the list. MENDED to the new fact (his A1234c, rule 8): it was a place 20
+/// points down, in the whole row of the bar; the row of a shown list is brought by the top few points alone now, after a wait (`reveal::Wait`).
+const IN_THE_STRIP: (f32, f32) = (40.0, 3.0);
 
 /// The first pane as a box, as the layout gives it (it is not a control that a script can name, so it is put among the others under this name).
 const PANE: &str = "pane-100";
@@ -257,7 +258,9 @@ fn fold(cx: &mut TestAppContext, buttons: ChromeWhenListAway, door: Door) -> Vec
         if hovers && matches!(door, Door::Button) {
             // The buttons are under the pointer: they come with it in the strip, and are pressed when they are whole.
             point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
-            pass(cx, handle, 400);
+            // The wait of the title row (a fifth of a second) is out in the first frame, and the glide of its buttons (120 ms) is over in the second.
+            pass(cx, handle, 250);
+            pass(cx, handle, 200);
         }
         let before = frame(cx, handle, &workspace, -(FRAME as i64));
         match door {

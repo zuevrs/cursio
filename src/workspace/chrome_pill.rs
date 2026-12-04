@@ -12,17 +12,19 @@
 //! nothing waits. The cards do not move for it: nothing is laid out again when it comes. The keys and the commands that bring the list back work as they did.
 //!
 //! The list's own title row does the same while the list is SHOWN at the left edge (his A1065a, b3172: Rex hides the title row of its sidebar until the pointer reaches the top): the
-//! window's own buttons, the button that puts the list away and the search are not drawn at rest and take no press, and come with the same rule, the same band and margin and the same
-//! glide (`Chrome::head`, a second `Revealed` beside the corner's) while the pointer is in the top row of the window. The stack of the list (its chip row, its rows and its foot) stands at the
-//! window's top at rest, `design::list_rest` down as Rex's does, and goes down by the rest of the row's height as the buttons come, on the same glide and in the same frames, and up again the
-//! same way (his A1117, `head_height`): the row of buttons stays where it always stood, over the stack. A press that is down, a row that is carried and a menu of the list or of the corner keep
-//! the stack where it is, and it goes when they are over and the pointer is past the margin. There is no capsule to draw. A list at the right edge, a list in its drawer, a window under
+//! window's own buttons, the button that puts the list away and the search are not drawn at rest and take no press, and come with the same glide (`Chrome::head`, a second `Revealed` beside the
+//! corner's) and the same band and margin to keep them. The stack of the list (its chip row, its rows and its foot) stands at the window's top, `design::list_rest` down as Rex's does, at rest
+//! AND with the row in: the row of buttons comes OVER the stack and nothing under it moves (`head_height`; his A1117 had the stack go down with the row, and the chip of the projects went away
+//! from the pointer that came for it, his A1234c). What is under the row's buttons fades while they are in and stays where it is and pressable. The row is BROUGHT by the very top of the band
+//! alone (`Zone::with_strip`, as high as the stack's rest), never by the pointer that comes to the chip or the rows, and only after the pointer has stayed there a moment; it is kept by the
+//! band and its margin as before and goes a moment after the pointer has left (`reveal::Wait`). A press that is down, a row that is carried and a menu of the list or of the corner keep the
+//! row where it is, and it goes when they are over and the pointer is past the margin. There is no capsule to draw. A list at the right edge, a list in its drawer, a window under
 //! `reveal::NARROW`, full screen and a window of Windows keep the row as it was, and so does the key `always`.
 //!
 //! The window's own buttons are the system's views (GPUI moves them and does not hide them): `macos::set_lights_alpha` makes them as clear as the pill is, and hides them when it is
 //! away, so that they take no press either. A window that is not a Mac's has none, and what it shows is the caption's three buttons, with no capsule.
 //!
-//! The drawer of a list at the LEFT edge lies over the same corner with a head of its own: the pin that holds it, the Sessions clock and the search stand where the second capsule would be, and
+//! The drawer of a list at the LEFT edge lies over the same corner with a head of its own: the pin that holds it and the search stand where the second capsule would be, and
 //! a pill over them took the press of the pin for the door of the list (`pack_tab_list_one_rule_1202`, his A1212c: «кнопка при этом там ничего не регулирует»). So while the drawer is drawn the
 //! pill is the window's own buttons alone (`drawer_has_the_corner`); the door and the plus come back with the pill when the drawer is gone, and the drawer's own foot has a plus.
 //!
@@ -45,7 +47,7 @@
 use super::*;
 use crate::config::ChromeWhenListAway;
 use crate::design;
-use crate::sidebar::reveal::{self, Glide, Moment, Pill, Shape, Zone};
+use crate::sidebar::reveal::{self, Glide, Moment, Pill, Shape, Wait, Zone};
 use gpui_kit::{AnyElement, MouseExitEvent, MouseUpEvent, Pixels, Point};
 
 /// How far clear of the pill's right edge the mark and the name of the first head begin (fix390, A786): the room that is left between the buttons and the words.
@@ -97,11 +99,18 @@ struct Revealed {
     glide: Option<Glide>,
     /// How far in they were in the last frame, 0 to 1: 1 while the buttons are not hidden.
     shown: f32,
+    /// The wait between what the rule says and what is drawn, for the set that has one (the title row of the list, `reveal::Wait`); the corner's pill takes none.
+    wait: Option<Wait>,
 }
 
 impl Revealed {
     fn new() -> Self {
-        Revealed { pill: Pill::default(), applies: false, was_up: false, glide: None, shown: 1.0 }
+        Revealed { pill: Pill::default(), applies: false, was_up: false, glide: None, shown: 1.0, wait: None }
+    }
+
+    /// A set that waits: it comes after the pointer has stood in its strip a moment and goes a moment after the pointer has left its reach (`reveal::Wait`).
+    fn waiting() -> Self {
+        Revealed { wait: Some(Wait::default()), ..Revealed::new() }
     }
 
     /// Everything that belongs to buttons that are not hidden now: the rule's state and the glide. Where the pointer is stays known.
@@ -111,12 +120,31 @@ impl Revealed {
         self.glide = None;
         self.shown = 1.0;
         self.applies = false;
+        self.wait = self.wait.map(|_| Wait::default());
+    }
+
+    /// The buttons are up now, with no wait for a pointer to stand somewhere: a key asked for them, or they take the place of buttons that were up (the list comes back by the pill's own button).
+    /// The rule takes them away as it takes any, once nothing holds them and the pointer is not in their reach.
+    fn bring_at_once(&mut self) {
+        self.pill.glance();
+        if let Some(wait) = self.wait.as_mut() {
+            wait.put(true);
+        }
     }
 
     /// One frame of it, `moment` being what the window knows now: the rule's answer and the glide that carries the buttons in or out. The first frame of buttons that are hidden has them
-    /// away, or, where the pointer is in the band, where they were (nothing blinks). While a glide runs, the next frame is asked for.
+    /// away, or, where the pointer is in the band, where they were (nothing blinks). A set that waits holds what is drawn until the rule's answer has stood for its time; a window that does
+    /// not move (reduced motion, a scripted run) waits for nothing, as it glides for nothing. While a glide runs or a wait is out, the next frame is asked for.
     fn frame(&mut self, moment: &Moment, now: Instant, moves: bool, window: &mut Window) -> Frame {
-        let up = self.pill.settle(moment);
+        let wants = self.pill.settle(moment);
+        let up = match self.wait.as_mut() {
+            Some(wait) if moves && self.applies => wait.settle(wants, now),
+            Some(wait) => {
+                wait.put(wants);
+                wants
+            }
+            None => wants,
+        };
         if !self.applies {
             self.applies = true;
             self.was_up = up;
@@ -128,18 +156,22 @@ impl Revealed {
             self.was_up = up;
             self.glide = moves.then(|| Glide::new(from, if up { 1.0 } else { 0.0 }, now));
         }
+        let mut asks = moves && self.wait.is_some_and(|wait| wait.waiting());
         let reveal = match self.glide {
             Some(glide) if moves => {
                 if glide.over(now) {
                     self.glide = None;
-                } else if !widgets::step_mode() {
-                    window.request_animation_frame();
+                } else {
+                    asks = true;
                 }
                 glide.at(now)
             }
             _ if up => 1.0,
             _ => 0.0,
         };
+        if asks && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
         self.shown = reveal;
         Frame { reveal, up }
     }
@@ -154,7 +186,7 @@ pub(super) struct Chrome {
     view: View,
     /// A button was down at the last event of the pointer.
     pressed: bool,
-    /// A button went down in the window and has not come up: a press in progress, or a row that is carried. The stack of the list stays where it is while that lasts (`list_head_moment`).
+    /// A button went down in the window and has not come up: a press in progress, or a row that is carried. The title row of the list stays where it is while that lasts (`list_head_moment`).
     down: bool,
     /// How far in the list's title row was when the list began to go: the column that fades out keeps its stack where it stood, whether the buttons were up or not (`head_shown_while`).
     gone: Option<f32>,
@@ -180,7 +212,7 @@ impl super::sidebar::SidebarState {
 
 impl Chrome {
     pub(super) fn new() -> Self {
-        Chrome { corner: Revealed::new(), head: Revealed::new(), view: View::default(), pressed: false, down: false, gone: None, lights: 1.0 }
+        Chrome { corner: Revealed::new(), head: Revealed::waiting(), view: View::default(), pressed: false, down: false, gone: None, lights: 1.0 }
     }
 
     /// Whether the last frame was drawn with the window's top buttons away at rest, as the pill has them (the list is put away, or the window is a Windows one). The title row of a list that is
@@ -213,7 +245,8 @@ impl Chrome {
             self.corner.pill.glance();
         }
         if self.head.applies && !self.head.pill.is_up() {
-            self.head.pill.glance();
+            // A key asked for it: the row comes at once, with no wait for a pointer.
+            self.head.bring_at_once();
         }
     }
 
@@ -289,23 +322,33 @@ pub(super) fn hides_list_head(key: ChromeWhenListAway, windows: bool, window_wid
 
 /// A button of the list's title row, `shown` of the way in (`Chrome::head_shown`: none where the row is not hidden at rest). Where nothing hides the row, or the buttons are all in, it is
 /// the button itself. While they are all the way out it is nothing: a button that is not drawn takes no press. In between it fades and slides with the window's own buttons, which the system
-/// moves by the same `reveal::lift`, so that the row comes as one thing.
+/// moves by the same `reveal::lift`, so that the row comes as one thing. Where the row is hidden at rest it lies over the chip of the projects and the first rows, so a button of it takes
+/// the press alone (`occlude`): a press on the button that puts the list away must not open the menu of the chip that stands under it.
 pub(super) fn in_the_list_head(shown: Option<f32>, button: AnyElement) -> Option<AnyElement> {
     match shown {
         None => Some(button),
-        Some(shown) if shown >= 1.0 => Some(button),
         Some(shown) if shown <= 0.0 => None,
-        Some(shown) => Some(div().relative().top(px(reveal::lift(shown))).opacity(shown).child(button).into_any_element()),
+        Some(shown) if shown >= 1.0 => Some(div().occlude().child(button).into_any_element()),
+        Some(shown) => Some(div().relative().top(px(reveal::lift(shown))).opacity(shown).occlude().child(button).into_any_element()),
     }
 }
 
 /// How tall the first row of the list is, in design points, when its buttons are `shown` of the way in (`Chrome::head_shown_while`): the bar's row where nothing hides the row, and where the window
-/// hides it the stack of the list begins `design::list_rest` from the window's top with the buttons away and the bar's row down with all of them in, between the two by the same share, so the stack
-/// goes down and up on the glide of the buttons and in the same frames (his A1117: Rex's sidebar stands at the top and moves with its title row).
+/// hides it the stack of the list begins `design::list_rest` from the window's top, whether the buttons are in or not. The row of buttons comes OVER the stack and moves nothing under it: his
+/// A1117 had the stack go down with the row, and the chip of the projects went away from the pointer that came for it (his A1234c, 2026-12-03: «когда я пытаюсь на него навести ... он уплывает»).
+/// `shown` says only whether the row is hidden at rest; how far in it is changes no height.
 pub(super) fn head_height(shown: Option<f32>) -> f32 {
-    let rest = design::list_rest().min(bar_row());
-    shown.map_or(bar_row(), |shown| rest + (bar_row() - rest) * shown.clamp(0.0, 1.0))
+    shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()))
 }
+
+/// How clear what stands under the row's buttons (the chip of the projects) is while they are `shown` of the way in, 0 to 1: the row lies over it and it stays where it is and stays
+/// pressable, but it fades as the buttons come, so that they are read over it. Clear whole where the row is not hidden at rest.
+pub(super) fn left_under_the_row(shown: Option<f32>) -> f32 {
+    1.0 - UNDER_THE_ROW * shown.map_or(0.0, |shown| shown.clamp(0.0, 1.0))
+}
+
+/// How much of its clearness what stands under the row's buttons loses when they are all the way in (`left_under_the_row`).
+const UNDER_THE_ROW: f32 = 0.7;
 
 /// Where the pointer is for the rule, in design points from the corner that the pill is at: the window's top left one on a Mac, its top right one on Windows.
 fn chrome_place(at: Point<Pixels>, view: View) -> (f32, f32) {
@@ -325,7 +368,7 @@ impl Workspace {
     }
 
     /// Whether the window draws the title row of its list only under the pointer now: the key says `hover` and the list is shown at the left edge of a Mac's window that is wide enough and
-    /// not in full screen (`hides_list_head`). The stack of the list moves with the row: it begins at the window's top at rest and goes down as the buttons come (`head_height`).
+    /// not in full screen (`hides_list_head`). The stack of the list begins at the window's top whether the row is in or not (`head_height`): the row comes over it.
     pub(super) fn chrome_hides_list_head(&self, window_width: f32, fullscreen: bool) -> bool {
         let shown_at_left = self.side_width(window_width) > 0.0 && !self.list_at_right();
         hides_list_head(self.config.chrome_when_list_away(), crate::caption::windows_window(), window_width, fullscreen, shown_at_left)
@@ -374,10 +417,11 @@ impl Workspace {
         Zone::across(self.sidebar.chrome.view.width, bar_row().max(foot))
     }
 
-    /// The band that brings the title row of the list: as wide as the window and as high as its row (`bar_row`), with the margin under it that keeps the row while it is up. There is no
-    /// capsule to reach down to, so it is the row's own height.
+    /// The band of the title row of the list: as wide as the window and as high as its row (`bar_row`), with the margin under it that keeps the row while it is up. There is no capsule to reach
+    /// down to, so it is the row's own height. The row is BROUGHT only by the very top of that band, the strip over the stack (`design::list_rest`): the chip of the projects and the rows stand
+    /// where the pointer goes for them, and a pointer that comes to them brings nothing (his A1234c).
     pub(super) fn list_head_zone(&self) -> Zone {
-        Zone::across(self.sidebar.chrome.view.width, bar_row())
+        Zone::across(self.sidebar.chrome.view.width, bar_row()).with_strip(design::list_rest())
     }
 
     /// The strip of a Windows window, measured from its top right corner (`chrome_place`): while the pill is away, the free band along the top edge above the buttons of the row, so that the
@@ -411,8 +455,8 @@ impl Workspace {
         self.chrome_moment_in(self.chrome_zone(), cx)
     }
 
-    /// The same question for the title row of the list, which has its own band. The stack of the list goes with the row (his A1117), so a press that is down and a row that is carried hold it
-    /// where it is, as a menu does: the list under the pointer does not move away from it. They let it go when they are over, if the pointer is past the margin by then.
+    /// The same question for the title row of the list, which has its own band. A press that is down and a row that is carried hold the row where it is, as a menu does: the buttons under the
+    /// pointer do not go from it in the middle of a press. They let it go when they are over, if the pointer is past the margin by then.
     fn list_head_moment(&self, cx: &gpui_kit::App) -> Moment {
         let mut moment = self.chrome_moment_in(self.list_head_zone(), cx);
         moment.held |= self.sidebar.chrome.down || cx.has_active_drag();
@@ -512,7 +556,7 @@ impl Workspace {
         self.end_the_bar_glance();
         let chrome = &mut self.sidebar.chrome;
         chrome.view = view;
-        // The press holds the stack of the list where it is until it is over (`list_head_moment`), so the press that is made on a row is made on the row that is there.
+        // The press holds the title row of the list where it is until it is over (`list_head_moment`), so the press that is made on a button is made on the button that is there.
         chrome.down = true;
         let place = Some(chrome_place(at, view));
         chrome.corner.pill.point(place);
@@ -535,7 +579,7 @@ impl Workspace {
         }
     }
 
-    /// A button came up: the press that held the stack of the list is over, and the frame that follows asks the rule again (not this event: a row that was carried is dropped after it).
+    /// A button came up: the press that held the title row of the list is over, and the frame that follows asks the rule again (not this event: a row that was carried is dropped after it).
     fn hear_chrome_release(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.sidebar.chrome.down) {
             cx.notify();
@@ -632,6 +676,11 @@ impl Workspace {
         if !active {
             // A window that is behind has no pointer in it.
             self.sidebar.chrome.head.pill.point(None);
+        }
+        // The list comes back by the button of the pill: the row takes the pill's place with the same buttons under the same pointer, up from its first frame, so that they do not blink (b3172); the pointer
+        // is in the band and not in the strip, which is all that brings a row that is away.
+        if !self.sidebar.chrome.head.applies && self.sidebar.chrome.corner.applies && self.sidebar.chrome.corner.pill.is_up() {
+            self.sidebar.chrome.head.bring_at_once();
         }
         let moment = self.list_head_moment(cx);
         let frame = self.sidebar.chrome.head.frame(&moment, widgets::now(), widgets::moves(), window);

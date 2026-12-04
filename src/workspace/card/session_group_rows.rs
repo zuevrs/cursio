@@ -8,7 +8,7 @@
 use super::session_drop::DraggedSession;
 use super::session_groups::{self, Entry, GroupBy, Input, Kind, Layout, Mine, Phase, Row, Section, Where};
 use super::session_marks::{Edit, GroupEdit, Standing};
-use super::session_rows::{SessionDo, SessionMenu, SessionsCache, filter_line, funnel_caption, rest_shown};
+use super::session_rows::{SessionDo, SessionMenu, SessionsCache, filter_line, funnel_caption, list_rest_shown, rest_shown};
 use super::*;
 use crate::design::{Form, Shaped};
 
@@ -104,7 +104,12 @@ impl Workspace {
         let card = &self.files.card;
         let (arranged, items) = (&cached.arranged, &cached.items);
         let view = &card.groups;
-        let most = rest_shown(card.more, &cached.filter, arranged.rest.len());
+        // The past rows of the list of tabs list the first three of a project and all of them once its `More (N)` was pressed, each project by itself (`list_rest_shown`); the card of the strip lists a batch more with each press.
+        let most = if self.sessions_are_rows() {
+            list_rest_shown(self.sidebar.past_open.contains(&cached.root), &cached.filter, arranged.rest.len())
+        } else {
+            rest_shown(card.more, &cached.filter, arranged.rest.len())
+        };
         let mine: Vec<Mine> = card.marks.groups().iter().map(|group| Mine { id: group.id.clone(), name: group.name.clone() }).collect();
         if (view.by == GroupBy::Off && mine.is_empty()) || self.sessions_are_rows() {
             // A list that is not in groups is the pinned rows and the first of the others, and needs nothing of what a row is.

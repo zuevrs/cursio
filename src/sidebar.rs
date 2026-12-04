@@ -743,6 +743,9 @@ pub mod reveal;
 pub mod glance;
 #[cfg(test)]
 mod reveal_tests;
+// The title row of the list is brought by the very top alone and after a wait (`reveal::Zone::with_strip`, `reveal::Wait`, his A1234c).
+#[cfg(test)]
+mod reveal_wait_tests;
 // The numbers of Rex's window for the list's zone: one curve and time for the list, the swipe, the top buttons' glide (his A1044a-b, rule 18).
 #[cfg(test)]
 mod zone_rex_tests;

@@ -6,7 +6,7 @@
 //! a restart has the list again. The windows are GPUI's test platform and nothing is saved anywhere.
 //!
 //! His A1212c (`pack_tab_list_one_rule_1202`): the bar along the top or at the foot has the same button, the same two commands and the same key, and the pin of the drawer HOLDS it out instead of writing a word
-//! (`tab_control_tests.rs` has the windows of the bar and of the hold, `sidebar/hide_pin_tests.rs` the rule of the hold). The head of the list has the Sessions clock that the bar has.
+//! (`tab_control_tests.rs` has the windows of the bar and of the hold, `sidebar/hide_pin_tests.rs` the rule of the hold). The head of the list has no Sessions clock (his A1234d); the strip's bar has it.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
@@ -138,11 +138,9 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     // The head: the hide button first. Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the head;
     // the funnel of the filter is in the foot of the list now (at the left of the plus). Mended again by fix417 (his A852, rule 8): the layout button is gone; and by
     // `build297_sessions_in_the_list` (his A857, rule 8): Sessions open inside the list, so the head has no Sessions button after the hide button.
-    // MENDED to the new fact (his A1212a and A1212c, rule 8): the head has the Sessions clock again, the same door as the bar's (`sessions`: `assets::HISTORY`, `toggle_sessions`), after the hide button; it had none from
-    // `build297_sessions_in_the_list` (his A857) on, and the person looked for it where the bar has it.
+    // MENDED to the new fact (his A1234d, rule 8): the clock of the Sessions that his A1212a put second in the head is out of the vertical list again; the strip's bar keeps it.
     let (hide, eye) = (listed["side-hide"], listed["side-eye"]);
-    let clock = *listed.get("sessions").unwrap_or_else(|| panic!("the head has the Sessions clock the bar has: {:?}", names(&listed)));
-    assert!(clock[0] >= hide[0] + hide[2] && clock[0] + clock[2] <= wide, "after the hide button and inside the column: {clock:?} {hide:?}");
+    assert!(!listed.contains_key("sessions"), "the head has no Sessions clock: {:?}", names(&listed));
     assert!(!listed.contains_key("tabs-layout"), "and no layout button: {:?}", names(&listed));
     assert!(hide[0] + hide[2] <= wide, "the hide button is inside the column: {hide:?}");
     assert!(eye[1] >= hide[1] + hide[3], "and the funnel is not in the head's row: it is the foot's, under the tabs: {hide:?} {eye:?}");
@@ -177,7 +175,7 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     let back = boxes(cx, handle);
     assert!(!away(cx, &workspace) && column(cx, &workspace, 1000.0) == wide, "the list is back as wide as it was");
     assert!(back.contains_key("side-list") && back.contains_key("side-hide") && !back.contains_key("side-show"), "{:?}", names(&back));
-    assert!(near(back["side-hide"][0], hide[0]) && back.contains_key("sessions"), "the hide button is where it was, and the clock is back after it");
+    assert!(near(back["side-hide"][0], hide[0]) && !back.contains_key("sessions"), "the hide button is where it was, and the head still has no clock");
 }
 
 #[gpui_kit::test]
@@ -265,17 +263,15 @@ fn the_view_menus_line_does_what_the_buttons_do_for_the_list_and_for_the_bar_alo
 
 // Mended to the new fact by design36 (his A762, rule 8): the head counted four buttons (the eye was the fourth, at the far end) and had three, the funnel of the filter being the
 // foot's. Mended again by `build297_sessions_in_the_list` (his A857, rule 8): Sessions open inside the list, so the head has no Sessions button at any column, and the hide
-// button and the funnel in the foot stay inside the least one. MENDED again to the new fact (his A1212a and A1212c, rule 8): the head has the clock the bar has, after the hide button, and where the
-// column is too narrow for the clock beside its neighbours it is left out rather than laid over them (the palette, ⌥⌘S and the lines of the menus are the doors then).
+// button and the funnel in the foot stay inside the least one. MENDED again to the new fact (his A1234d, rule 8): the clock that his A1212a put after the hide button is out of the head, at every column;
+// the hide button and the funnel stay inside the least one as they did.
 #[gpui_kit::test]
-fn the_head_has_the_sessions_clock_after_the_hide_button_and_leaves_it_out_where_it_would_not_fit(cx: &mut TestAppContext) {
+fn the_head_has_no_sessions_clock_at_any_width_and_its_buttons_stay_inside_the_column(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, |_| {});
     let rest = boxes(cx, handle);
-    assert!(["side-hide", "sessions", "side-eye"].iter().all(|name| rest.contains_key(*name)), "{:?}", names(&rest));
+    assert!(["side-hide", "side-eye"].iter().all(|name| rest.contains_key(*name)) && !rest.contains_key("sessions"), "{:?}", names(&rest));
     assert!(near(rest["side-eye"][0], 14.0) && rest["side-eye"][1] >= rest["side-hide"][1] + rest["side-hide"][3], "the funnel stands in the foot, 14 in from the column's edge at 240: {:?}", rest["side-eye"]);
-    // Every column from the least to a wide one: the clock is after the hide button and inside the column, never over the button or the search that stand beside it, or it is not drawn; the hide button
-    // and the funnel in the foot stay inside the column whatever happens to the clock.
-    let mut drawn = Vec::new();
+    // Every column from the least to a wide one: the hide button and the funnel in the foot stay inside the column, and no clock is drawn in the head.
     for width in [crate::sidebar::LEAST, 210.0, 220.0, 240.0, 300.0, 400.0] {
         cx.update(|cx| workspace.update(cx, |ws, cx| {
             ws.sidebar.width = Some(width);
@@ -286,17 +282,8 @@ fn the_head_has_the_sessions_clock_after_the_hide_button_and_leaves_it_out_where
         let (hide, eye) = (seen["side-hide"], seen["side-eye"]);
         assert!(hide[0] + hide[2] <= width - 12.0 + 0.5, "the head's first button is inside the column at {width}: {hide:?}");
         assert!(near(eye[0], 14.0) && eye[0] + eye[2] <= width - 12.0 + 0.5, "and the funnel is inside it at {width}: {eye:?}");
-        drawn.push((width, seen.contains_key("sessions")));
-        if let Some(clock) = seen.get("sessions") {
-            assert!(hide[0] + hide[2] <= clock[0] + 0.5, "the clock is after the hide button at {width}: {clock:?} {hide:?}");
-            assert!(clock[0] + clock[2] <= width - 12.0 + 0.5, "and inside the column at {width}: {clock:?}");
-            if let Some(search) = seen.get("side-search") {
-                assert!(clock[0] + clock[2] <= search[0] + 0.5, "and not over the search at {width}: {clock:?} {search:?}");
-            }
-        }
+        assert!(!seen.contains_key("sessions"), "the head has no clock at {width}: {:?}", names(&seen));
     }
-    assert!(drawn.contains(&(240.0, true)), "the column at rest has the clock: {drawn:?}");
-    assert!(drawn.windows(2).all(|pair| pair[0].1 <= pair[1].1), "a column that has the room has it for every wider one too: {drawn:?}");
 }
 
 #[gpui_kit::test]
@@ -348,9 +335,8 @@ fn the_panel_sign_is_the_hide_button_and_the_sessions_button_wears_the_clock() {
     assert!(control.contains("self.tabs_sign()") && !control.contains("Pick::") && !control.contains("config"), "one control for the bar and the list asks the rule and writes nothing: {control}");
     let press = body_of(include_str!("strip_hide.rs"), "pub(super) fn press_the_tabs_control(");
     assert!(!press.contains("Pick::") && !press.contains("RailPick"), "and a press never asks the shell for a word: {press}");
-    // The clock in the list's head is the bar's door: the same picture, the same toggle.
-    let clock = body_of(include_str!("bar.rs"), "pub(super) fn sessions_head_toggle");
-    assert!(clock.contains("assets::HISTORY") && clock.contains("toggle_sessions"), "{clock}");
+    // MENDED to the new fact (his A1234d, rule 8): the list's head has no clock of its own any more, so there is no second door of the Sessions to compare with the bar's.
+    assert!(!include_str!("bar.rs").contains("fn sessions_head_toggle"), "the clock of the list's head is gone");
     // The menu line of the same button in the bar's menu wears the same sign.
     assert!(include_str!("bar_menu.rs").contains("\"sessions\" => assets::HISTORY"));
 }
@@ -442,12 +428,13 @@ fn the_drawer_has_its_other_buttons_and_its_sessions_as_it_had_and_the_pin_is_on
     assert!(hiding::read(cx, &workspace, |ws| ws.sessions_door(860.0) == super::sessions_door::Door::Drawer), "the Sessions are the last group of the drawer while the list hides");
     hiding::point_at(cx, handle, hiding::AT_THE_EDGE, hiding::MIDDLE);
     let seen = boxes(cx, handle);
-    // The search in the head, the chip of the projects under it, the funnel, the one menu and the plus in the foot (`sidebar_hide_tests` reads where they stand), the pin, and the Sessions clock
-    // that stands beside it (his A1212a: the head of the drawer is the head of the list).
-    for door in ["side-search", "strip-scope-chip", "side-eye", "side-more", "new-tab", "side-keep", "sessions"] {
+    // The search in the head, the chip of the projects under it, the funnel, the one menu and the plus in the foot (`sidebar_hide_tests` reads where they stand), and the pin. MENDED to the new fact (his A1234d,
+    // rule 8): the Sessions clock that stood beside the pin (his A1212a: the head of the drawer is the head of the list) is out of the vertical list and of its drawer.
+    for door in ["side-search", "strip-scope-chip", "side-eye", "side-more", "new-tab", "side-keep"] {
         let at = *seen.get(door).unwrap_or_else(|| panic!("{door} is not in the drawer: {:?}", names(&seen)));
         assert!(in_the_column(at), "{door} is in the drawer's own column: {at:?}");
     }
+    assert!(!seen.contains_key("sessions"), "the drawer's head has no Sessions clock: {:?}", names(&seen));
     for gone in ["tabs-layout", "side-show", "side-hide"] {
         assert!(!seen.contains_key(gone), "{gone}: the drawer has no layout button and no hide button of the list's: {:?}", names(&seen));
     }

@@ -56,6 +56,31 @@ pub(super) fn folds_back(more: usize, filter: &Filter, rest: usize) -> bool {
 pub(super) fn next_batch(more: usize, filter: &Filter, rest: usize) -> usize {
     rest_shown(more.saturating_add(MORE_STEP), filter, rest) - rest_shown(more, filter, rest)
 }
+
+/// How many of a project's past sessions the list of tabs lists under its tabs while its `More (N)` is shut: the three newest, the same for every project in the list and not more for
+/// the one in front (his A1234b: «почему когда в табе другого проекта - там показывает один таб. а когда на него перехожу - все»).
+pub(super) const LIST_SHOWN: usize = 3;
+
+/// How many of the `rest` sessions that a project's heading lists under its tabs: the first `LIST_SHOWN`, or all of them once its `More (N)` was pressed (`open`) or while a filter is at
+/// work (it looks through all that were read). One row is never left out under a line of its own, as `rest_shown` has it: where a single row would stay behind, it is listed.
+pub(super) fn list_rest_shown(open: bool, filter: &Filter, rest: usize) -> usize {
+    if open || filter.narrows() {
+        return rest;
+    }
+    let shown = LIST_SHOWN.min(rest);
+    if rest - shown == 1 { rest } else { shown }
+}
+
+/// Whether the rows that `More (N)` listed have a way back, `Show fewer`: they are listed, more than the first `LIST_SHOWN` (and the one row that is never left behind) are there, and no
+/// filter is at work, for the filter looks through all of them and there is no shorter list to go back to.
+pub(super) fn list_folds_back(open: bool, filter: &Filter, rest: usize) -> bool {
+    open && !filter.narrows() && rest > LIST_SHOWN + 1
+}
+
+/// What the row that lists the rest of a project's past sessions in the list of tabs says: `More (N)`, N being how many it lists.
+pub(super) fn list_more_words(count: usize) -> String {
+    tr_f!("More ({count})", count = count)
+}
 /// How many of them are read for what they used and how they ended: the newest ones, which are the ones that are seen.
 pub(super) const DIGESTS: usize = 24;
 /// How long a click on a row waits to see whether it is the first of two: a double click names the session, and a click goes back to it.
@@ -2202,7 +2227,7 @@ impl Workspace {
                     self.session_go(&go, window, cx);
                 } else if let Some(stop) = tail.get(pick - sessions) {
                     self.press_tail(stop, cx);
-                    if matches!(stop, Tail::More) && self.files.card.more == 0 {
+                    if matches!(stop, Tail::More) && self.more_is_shut(&root) {
                         // `Show fewer` was pressed: the rows it folded away were under the ring, and `More sessions` is where they began.
                         self.ring_follows(&root, running.len(), &Tail::More, cx);
                     }
@@ -3072,6 +3097,10 @@ mod past_rows_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_rows_cut_tests.rs"]
 mod past_rows_cut_tests;
+// The arrow of a project's heading folds its past sessions with its tabs, and every project lists the same under its tabs (his A1234b).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "past_fold_tests.rs"]
+mod past_fold_tests;
 // The palette lines of his b4163 in a window: the keyboard to the foot's filter, the sessions read again, the lists of the updates and the report of Diagnostics.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "palette_words_tests.rs"]

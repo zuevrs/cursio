@@ -345,16 +345,11 @@ fn the_key_lets_go_of_the_pin_of_the_lists_drawer_and_puts_the_drawer_away(cx: &
 }
 
 #[gpui_kit::test]
-fn the_head_of_the_list_and_of_its_drawer_has_the_sessions_clock_the_bar_has_and_the_one_row_has_none(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = list::open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never);
+fn the_head_of_the_list_has_no_sessions_clock_and_the_one_row_has_none_either(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1234d, rule 8): the clock that his A1212a put second in the head of the list is out of the vertical list; the strip's bar keeps it.
+    let (_guard, handle, _workspace) = list::open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never);
     let seen = all_boxes(cx, handle);
-    let (hide, clock) = (seen["side-hide"], *seen.get("sessions").unwrap_or_else(|| panic!("the list's head has the clock: {:?}", list::names(&seen))));
-    assert!(clock[0] >= hide[0] + hide[2], "after the hide button, at the left edge's head: {clock:?} {hide:?}");
-    assert!(!read(cx, &workspace, |ws| ws.sessions_shown()), "the Sessions are not shown yet");
-    press_named(cx, handle, "sessions");
-    assert!(read(cx, &workspace, |ws| ws.sessions_shown()), "the clock shows the Sessions: the same door as the bar's, where they are rows of the list");
-    press_named(cx, handle, "sessions");
-    assert!(!read(cx, &workspace, |ws| ws.sessions_shown()), "and a second press puts them away");
+    assert!(seen.contains_key("side-hide") && !seen.contains_key("sessions"), "the list's head has the hide button and no clock: {:?}", list::names(&seen));
 
     // The list put away is one row with no clock: its door is the list that the button brings back, ⌥⌘S and the palette.
     press_named(cx, handle, "side-hide");
@@ -362,13 +357,12 @@ fn the_head_of_the_list_and_of_its_drawer_has_the_sessions_clock_the_bar_has_and
 }
 
 #[gpui_kit::test]
-fn the_drawer_of_a_list_that_hides_has_the_sessions_clock_in_its_head_too(cx: &mut TestAppContext) {
+fn the_drawer_of_a_list_that_hides_has_no_sessions_clock_in_its_head_either(cx: &mut TestAppContext) {
+    // MENDED to the new fact (his A1234d, rule 8): the drawer is the list's column laid over the panes, so it lost the clock with the list.
     let (_guard, handle, _workspace) = list::open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
     point_at(cx, handle, list::AT_THE_EDGE, list::MIDDLE);
     let seen = all_boxes(cx, handle);
-    let clock = *seen.get("sessions").unwrap_or_else(|| panic!("the drawer's head has the clock: {:?}", list::names(&seen)));
-    assert!(in_the_column(clock), "inside the drawer's own column: {clock:?}");
-    assert!(clock[0] > seen["side-keep"][0], "after the pin, where the list has it after its hide button: {clock:?} {:?}", seen["side-keep"]);
+    assert!(seen.contains_key("side-keep") && !seen.contains_key("sessions"), "the drawer's head has the pin and no clock: {:?}", list::names(&seen));
 }
 
 #[gpui_kit::test]
@@ -436,7 +430,8 @@ fn the_buttons_of_the_drawers_head_stand_on_the_middle_of_the_first_head_which_i
     let seen = all_boxes(cx, handle);
     let head = *seen.get("pane-head-100").unwrap_or_else(|| panic!("the first pane has its head: {:?}", list::names(&seen)));
     let middle = head[1] + head[3] / 2.0;
-    for name in ["side-keep", "sessions"] {
+    // MENDED to the new fact (his A1234d, rule 8): the drawer's head has no Sessions clock any more, so the pin is the one button of it that must stand on the middle.
+    for name in ["side-keep"] {
         let button = *seen.get(name).unwrap_or_else(|| panic!("{name} is in the drawer's head: {:?}", list::names(&seen)));
         assert!((button[1] + button[3] / 2.0 - middle).abs() < 0.5, "{name} stands on the middle of the first head: {button:?} against {head:?}");
     }

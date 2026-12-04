@@ -1,8 +1,8 @@
 //! The past sessions of the list of tabs (his A1089a, the form `sessions_way`, way b, «как у курсора»): where the group `Earlier` of `build130_tab_list_one_list` stood. The sessions that are
 //! over are plain rows of the list, in the group of the project they belong to and after the live rows of that group: newest first, each with its agent's mark, its title and its age at the
 //! right, in a quieter ink than a live row. A click on one goes back to it exactly as a click on the same row did in the card (`session_rows::session_row`, not a copy of it, so the
-//! buttons, the menu, the note and the naming are the same), and the foot's words narrow them as they narrow the tabs. The list shows twelve and `Show 8 more` lists the next
-//! batch, the cap that the card has.
+//! buttons, the menu, the note and the naming are the same), and the foot's words narrow them as they narrow the tabs. Every project of the list has the same under its tabs (his A1234b): its three
+//! newest and one row, `More (N)`, that lists the rest in place; the arrow of its heading puts them away with its tabs, and the project in front has no more than the others (`past_blocks`).
 //!
 //! One switch puts them in or out: the line `Past sessions` of the funnel's menu (`SidebarState::past`, kept with the window). The live rows are there either way. What the rows have no
 //! place for is the CARD's: the group's word and its fold, the field and the funnel of their own, the person's own groups, the fold of the sessions with no title and the choices of agent,
@@ -17,7 +17,7 @@
 //! panel's.
 
 use super::session_note_rows::{run_height, visible_run};
-use super::session_rows::{Sight, SessionsCache, folds_back, next_batch, scroll_to_show_clear, seen_of_section};
+use super::session_rows::{Sight, SessionsCache, folds_back, list_folds_back, list_more_words, next_batch, scroll_to_show_clear, seen_of_section};
 use super::*;
 use crate::workspace::sessions_door::Door;
 use crate::workspace::sidebar::SIDE;
@@ -35,9 +35,9 @@ const HEAD_FLOOR: f32 = crate::design::rhythm::CONTROL + crate::design::SM;
 enum Foot {
     /// Every row there is is listed: no line.
     None,
-    /// `Show N more`: N is what a press lists.
+    /// `More (N)`: N is what a press lists, all that the first rows leave out.
     More(usize),
-    /// Some presses listed all the rest: `Show fewer` folds the list back to its first rows.
+    /// The press listed all the rest: `Show fewer` folds the list back to its first rows.
     Fewer,
 }
 
@@ -45,6 +45,10 @@ enum Foot {
 pub(in crate::workspace) struct PastBlock {
     /// The project the rows are of: the group of its own tabs is where they stand (`sidebar::past_place`).
     pub(in crate::workspace) root: PathBuf,
+    /// Whether it is the project in front: the keys of the list, its ring and a door to the sessions are its alone, and the rows of the others are only there to be pressed.
+    pub(in crate::workspace) front: bool,
+    /// The number of the first of its rows among the rows that a frame draws, for their names (`session-row-N`): the rows of the project in front come first.
+    first_ix: usize,
     /// What was read and arranged (the items and what each was told by), as the rows are built from.
     cached: SessionsCache,
     /// The rows that are listed (places in `cached.items`): the pinned ones first, then the first of the others, newest first.
@@ -54,14 +58,21 @@ pub(in crate::workspace) struct PastBlock {
     foot: Foot,
     /// How many sessions the read kept where it was stopped by that number with more behind it: a quiet line under the rows says it (`cut_words`). None where nothing was left out.
     cut: Option<usize>,
-    /// How tall the block is as the list counts it, and as it is drawn.
+    /// How tall the block is when it is whole.
     pub(in crate::workspace) height: f32,
+    /// How much of it the list draws: whole, or while the heading of its project folds or unfolds the share that the move has now (`FoldMove::share`); a folded project has none.
+    pub(in crate::workspace) share: f32,
 }
 
 impl PastBlock {
     /// How tall the part is that a door to the sessions brings into view: the first two rows.
     pub(in crate::workspace) fn first_look(&self) -> f32 {
         self.height.min(2.0 * super::calm::session_row_height())
+    }
+
+    /// How tall the block is as the list counts it and draws it now: its height, or the share of it that a fold of its heading has left.
+    pub(in crate::workspace) fn drawn_height(&self) -> f32 {
+        self.height * self.share
     }
 
     /// How far under the top of the block a stop of the walk is, and how tall it is: a row, or the line at the foot (the one stop after the rows).
@@ -97,12 +108,17 @@ impl Workspace {
     }
 
     /// Has the sessions read for the list, out of the way of the window, while the list is there (in the layout, put away or hiding: its drawer has the rows too), the switch is on and no
-    /// door asked for them (an asked door's own `card_follow` does it, and asks the agents as well). Called with every frame; it does something only when the reading is due.
+    /// door asked for them (an asked door's own `card_follow` does it, and asks the agents as well). Called with every frame; it does something only when the reading is due. The other
+    /// projects of the list have theirs read too, one at a time, whether or not a door was asked for the one in front (`glimpse_follow`).
     pub(in crate::workspace) fn earlier_follow(&mut self, cx: &mut Context<Self>) {
-        if !self.vertical() || self.files.sessions.open || !self.sidebar.past {
+        if !self.vertical() || !self.sidebar.past {
             return;
         }
         if self.machine.is_some() && self.far.is_none() {
+            return;
+        }
+        self.glimpse_follow(cx);
+        if self.files.sessions.open {
             return;
         }
         let Some(root) = self.earlier_root() else { return };
@@ -115,14 +131,67 @@ impl Workspace {
         }
     }
 
-    /// The past sessions as this frame has them: none while the switch is off, while the sessions are not read yet, or while the project has no row to list (the foot's words let none
-    /// through, or it has only archived ones and no switch for them). They are rows of the list and say nothing of what is not there.
-    pub(in crate::workspace) fn past_block(&self, cx: &gpui_kit::App) -> Option<PastBlock> {
+    /// The past sessions of every project that the list shows a group for, as this frame has them (his A1234b: «почему когда в табе другого проекта - там показывает один таб. а когда на
+    /// него перехожу - все»): the project in front first, then the others in the order of their groups. Each is what its own heading says: the arrow of the heading puts the group's
+    /// past sessions away with its tabs (folded, it has none, and while it folds or unfolds, the share that the move has now), and open, it has the first three and `More (N)`. None
+    /// while the switch is off, and for a project whose sessions have not been read yet, which shows no row rather than a wrong count.
+    pub(in crate::workspace) fn past_blocks(&self, sections: &[crate::sidebar::Section], cx: &gpui_kit::App) -> Vec<PastBlock> {
         if !self.sidebar.past || (self.machine.is_some() && self.far.is_none()) {
-            return None;
+            return Vec::new();
         }
-        let root = self.earlier_root()?;
-        let cached = self.cached_sessions(&root, cx)?;
+        let now = widgets::now();
+        let share_of = |root: &Path, folded: bool| -> f32 {
+            match self.sidebar.folds.iter().find(|one| one.root == root && !one.is_over(now)) {
+                Some(moving) => moving.share(now),
+                None if folded => 0.0,
+                None => 1.0,
+            }
+        };
+        let front = self.earlier_root();
+        let mut blocks: Vec<PastBlock> = Vec::new();
+        let mut next_ix = 0;
+        if let Some(root) = front.as_deref() {
+            let folded = crate::sidebar::past_place(sections, root).is_some_and(|(at, group)| sections[at].groups[group].folded);
+            let share = share_of(root, folded);
+            if share > 0.0
+                && let Some(mut block) = self.past_block(root, next_ix, cx)
+            {
+                block.share = share;
+                next_ix += block.rows.len();
+                blocks.push(block);
+            }
+        }
+        // The other projects that have a group of their own: a pinned group and a section of the person's hold tabs of any project, and are no project's.
+        if self.machine.is_none() && !self.session_all() {
+            for group in sections.iter().flat_map(|section| section.groups.iter()) {
+                let Some(root) = group.project.as_deref().filter(|_| !group.pinned && group.section.is_none()) else { continue };
+                if Some(root) == front.as_deref() {
+                    continue;
+                }
+                let share = share_of(root, group.folded);
+                if share > 0.0
+                    && let Some(mut block) = self.glimpse_block(root, next_ix, cx)
+                {
+                    block.share = share;
+                    next_ix += block.rows.len();
+                    blocks.push(block);
+                }
+            }
+        }
+        blocks
+    }
+
+    /// The past sessions of the project in front as this frame has them: none while they are not read yet, or while the project has no row to list (the foot's words let none through, or
+    /// it has only archived ones and no switch for them). They are rows of the list and say nothing of what is not there. `first_ix` is the number of the first row among all that are drawn.
+    pub(in crate::workspace) fn past_block(&self, root: &Path, first_ix: usize, cx: &gpui_kit::App) -> Option<PastBlock> {
+        let cached = self.cached_sessions(root, cx)?;
+        let cut = self.read_cut(root);
+        self.past_block_from(root, cached, cut, true, first_ix)
+    }
+
+    /// The block of rows that `cached` makes for the project at `root`: what is listed, how tall each row is, the line at the foot and what it says when the read stopped at its bound
+    /// (`cut`). The same for the project in front and for the others, so that none has more than another.
+    pub(super) fn past_block_from(&self, root: &Path, cached: SessionsCache, cut: Option<usize>, front: bool, first_ix: usize) -> Option<PastBlock> {
         let layout = self.earlier_layout(&cached);
         if layout.rows.is_empty() {
             return None;
@@ -130,16 +199,57 @@ impl Workspace {
         let (row_h, quiet) = (super::calm::session_row_height(), self.session_quiet_room());
         let heights: Vec<f32> = layout.rows.iter().map(|&at| row_h + quiet + self.note_room(&cached.items[at].key)).collect();
         let (more, filter, rest) = (self.files.card.more, &cached.filter, cached.arranged.rest.len());
-        let foot = if layout.hidden > 0 {
+        let foot = if self.sessions_are_rows() {
+            // The list of tabs: `More (N)` lists everything that the first rows leave out, and `Show fewer` puts it back, for each project by itself (`past_open`).
+            if layout.hidden > 0 {
+                Foot::More(layout.hidden)
+            } else if list_folds_back(self.sidebar.past_open.contains(root), filter, rest) {
+                Foot::Fewer
+            } else {
+                Foot::None
+            }
+        } else if layout.hidden > 0 {
             Foot::More(next_batch(more, filter, rest))
         } else if folds_back(more, filter, rest) {
             Foot::Fewer
         } else {
             Foot::None
         };
-        let cut = self.read_cut(&root);
         let height = heights.iter().sum::<f32>() + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H } + if cut.is_some() { super::CUT_ROW_H } else { 0.0 };
-        Some(PastBlock { root, cached, rows: layout.rows, heights, foot, cut, height })
+        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows: layout.rows, heights, foot, cut, height, share: 1.0 })
+    }
+
+    /// The line at the foot of a project's past rows was pressed (`More (N)` or `Show fewer`): the project lists all of its sessions, or the first three again. Only that project's
+    /// block changes; the list is not scrolled, so what the person was looking at stays where it was.
+    pub(in crate::workspace) fn toggle_past_open(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if !self.sidebar.past_open.remove(root) {
+            self.sidebar.past_open.insert(root.to_path_buf());
+        }
+        cx.notify();
+    }
+
+    /// The line at the foot of the past rows of the project at `root`: `More (N)` or `Show fewer`, a press of which lists the rest of its sessions or puts them away. `first_ix` names it
+    /// (the one in front has the names `session-more` and `session-fewer`, as the card's has), and `focused` is the ring of a key that walked to it.
+    fn past_foot_row(&self, root: &Path, foot: Foot, front: bool, first_ix: usize, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (kind, words) = match foot {
+            Foot::More(count) => ("session-more", list_more_words(count)),
+            _ => ("session-fewer", tr!("Show fewer").to_string()),
+        };
+        let name = if front { kind.to_string() } else { format!("{kind}-{first_ix}") };
+        let root = root.to_path_buf();
+        probe::named(
+            div()
+                .id(SharedString::from(name.clone()))
+                .cursor_pointer()
+                .shaped(Form::Control)
+                .hover_tone(&theme, Tone::Raised)
+                .when(focused, |row| super::session_rows::ringed_stop(row, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_past_open(&root, cx)))
+                .child(super::fold_row(words, theme)),
+            move || name.clone(),
+        )
+        .into_any_element()
     }
 
     /// How many sessions the project has put away that the rows would list, for the line `Show archived` of the funnel's menu. Zero while the sessions are not read.
@@ -187,21 +297,36 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The past rows as text, for a scripted run: whether the switch has them, how many rows stand in the list, and what the line at its foot says.
+    /// The past rows as text, for a scripted run: whether the switch has them, how many rows stand in the list under the project in front and what the line at its foot says, and a line
+    /// for each other project that has some (`past of NAME`). A project whose heading is folded says so, where the list draws none of its rows.
     pub(in crate::workspace) fn describe_past(&self, cx: &gpui_kit::App) -> String {
         if !self.sidebar.past {
             return "  past: off\n".to_string();
         }
-        let Some(block) = self.past_block(cx) else {
-            return "  past: on | none\n".to_string();
+        let rows = self.sidebar_rows(cx);
+        let (sections, _) = self.sidebar_sections_counted(&rows, self.list_narrowed_now(), cx);
+        let blocks = self.past_blocks(&sections, cx);
+        // What follows the number of rows: the line at the foot and what the read left out. Every whole line of the dump ends in its newline, as the lines of a dump do.
+        let tail = |block: &PastBlock| -> String {
+            let foot = match block.foot {
+                Foot::None => String::new(),
+                Foot::More(count) => format!(" | {count} more"),
+                Foot::Fewer => " | fewer".to_string(),
+            };
+            let cut = block.cut.map(|bound| format!(" | {}", cut_words(bound))).unwrap_or_default();
+            [foot, cut].concat()
         };
-        let foot = match block.foot {
-            Foot::None => String::new(),
-            Foot::More(count) => format!(" | {count} more"),
-            Foot::Fewer => " | fewer".to_string(),
+        let mut out = match blocks.iter().find(|block| block.front) {
+            Some(block) => format!("  past: on | {} rows{}\n", block.rows.len(), tail(block)),
+            None if self.earlier_root().is_some_and(|root| crate::sidebar::past_place(&sections, &root).is_some_and(|(at, group)| sections[at].groups[group].folded)) => {
+                "  past: on | folded\n".to_string()
+            }
+            None => "  past: on | none\n".to_string(),
         };
-        let cut = block.cut.map(|bound| format!(" | {}", cut_words(bound))).unwrap_or_default();
-        format!("  past: on | {} rows{foot}{cut}\n", block.rows.len())
+        for block in blocks.iter().filter(|block| !block.front) {
+            out.push_str(&format!("  past of {}: {} rows{}\n", self.config.project_label(&block.root), block.rows.len(), tail(block)));
+        }
+        out
     }
 
     /// The place the rows of the Sessions list are heard in, a stop of the Tab key (`sessions-list`): the keys of the list (`sessions_list_key`) and the pointer's move (the buttons of the
@@ -220,6 +345,11 @@ impl Workspace {
             .flex_col()
     }
 
+    /// The place the rows of a project that is not in front stand in: the pointer's move of the list's rows (`pointer_over_rows`), and no stop of the Tab key and no keys of its own.
+    fn sessions_glimpse_div(&self, first_ix: usize, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
+        div().id(SharedString::from(format!("card-sessions-glimpse-{first_ix}"))).on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.pointer_over_rows(event.position, cx))).flex().flex_col()
+    }
+
     /// The past rows in the column: the rows that the list's window shows (and a space for the rest), and under them the line `Show N more` or `Show fewer`. `width` is how wide the column
     /// is, `top` how far down the list's content the block begins and `view` how tall the list's window is (both in the sizes the sidebar is laid out in), which say which of the rows are seen.
     /// `fade` is which edges of the list's window fade, for the rows to be as clear as the rows of the tabs over them (`sidebar_fade.rs`).
@@ -228,16 +358,19 @@ impl Workspace {
         let card = &self.files.card;
         let (items, seen) = (&past.cached.items, &past.cached.rows);
         let count = past.rows.len();
+        // The keys of the list and the ring are the project in front's: the rows of the others are there to be pressed.
+        let ring_here = past.front;
         let row_h = super::calm::session_row_height();
         // The rows tell the room they have from the width of the column: the list's rows stand 8 points in from the column's edge, so it is told 4 less. A tip that clears the column at
         // its right clears a list at the right edge at the left instead (`calm::beside` is told where the edge is).
         let rect = Rect::new(if self.list_at_right() { -width } else { 0.0 }, 0.0, width - 4.0, view);
         let focus = self.card_stop_handle("sessions-list", cx);
-        let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
+        let ringed = ring_here && focus.is_focused(window) && window.last_input_was_keyboard();
         let mut scroll_top = crate::scale::design((-f32::from(self.sidebar.scroll.offset().y)).max(0.0));
         // A key walked to a row or to the line at the foot (`walked_to`): the list is turned by the least that shows it whole and clear of the fade at the list's edge (`scroll_to_show_clear`). The
         // place of the row is worked out from the heights laid out above, because only this frame knows where it is.
-        if let Some(pick) = card.bring_pick.take()
+        if ring_here
+            && let Some(pick) = card.bring_pick.take()
             && let Some((from, high)) = past.stop_place(pick)
             && let Some(to) = scroll_to_show_clear(scroll_top, view, top + from, high)
         {
@@ -247,25 +380,33 @@ impl Workspace {
         let (vis_top, vis_bottom) = seen_of_section(scroll_top, view, Some(top), 2.0 * row_h);
         let (first, last) = visible_run(&past.heights, vis_top, vis_bottom);
         let now = sessions::wall_now();
-        let mut list = self.sessions_list_div(&focus, cx).px(px(SIDE));
+        // The stop of the Tab key and the keys of the list are the project in front's alone: a second place that tracked the same focus would take them from it.
+        let mut list = if past.front { self.sessions_list_div(&focus, cx) } else { self.sessions_glimpse_div(past.first_ix, cx) }.px(px(SIDE));
         if first > 0 {
             list = list.child(div().h(px(run_height(&past.heights, 0, first))).flex_none());
         }
         for ix in first..last {
             let at = past.rows[ix];
-            let row = self.session_row(ix, &items[at], &seen[at], now, rect, ringed && card.session_pick == ix, window, cx);
+            let row = self.session_row(past.first_ix + ix, &items[at], &seen[at], now, rect, ringed && card.session_pick == ix, window, cx);
             list = list.child(fade.wrap(top + run_height(&past.heights, 0, ix), past.heights[ix], row));
         }
         if last < count {
             list = list.child(div().h(px(run_height(&past.heights, last, count))).flex_none());
         }
-        card.sessions_rows_drawn.set(last - first);
+        if ring_here {
+            card.sessions_rows_drawn.set(last - first);
+        }
         let foot_top = top + run_height(&past.heights, 0, count);
         let on_foot = ringed && card.session_pick == count;
-        match past.foot {
-            Foot::None => {}
-            Foot::More(more) => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.more_row(more, on_foot, cx))),
-            Foot::Fewer => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.fewer_row(on_foot, cx))),
+        if past.foot != Foot::None {
+            if self.sessions_are_rows() {
+                list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.past_foot_row(&past.root, past.foot, past.front, past.first_ix, on_foot, cx)));
+            } else {
+                match past.foot {
+                    Foot::More(more) => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.more_row(more, on_foot, cx))),
+                    _ => list = list.child(fade.wrap(foot_top, super::FOLD_ROW_H, self.fewer_row(on_foot, cx))),
+                }
+            }
         }
         // Under the rows and their foot: the list is the newest of what the files have, and says so where the read stopped at its bound.
         if let Some(bound) = past.cut {
@@ -273,7 +414,8 @@ impl Workspace {
             let line = probe::named(super::cut_row(bound, self.theme), || "side-past-cut".to_string()).into_any_element();
             list = list.child(fade.wrap(cut_top, super::CUT_ROW_H, line));
         }
-        probe::named(div().w_full().flex_none().child(probe::named(list, || "card-sessions-list".to_string())), || "side-past".to_string()).into_any_element()
+        let (inner, outer) = if past.front { ("card-sessions-list".to_string(), "side-past".to_string()) } else { (format!("card-sessions-list-{}", past.first_ix), format!("side-past-{}", past.first_ix)) };
+        probe::named(div().w_full().flex_none().child(probe::named(list, move || inner.clone())), move || outer.clone()).into_any_element()
     }
 
     /// The body of the sessions as the card of the tabs along the top holds it (`sessions_door.rs`): the head (the filter and its funnel, the accounts' chips) and the rows, in a scroll

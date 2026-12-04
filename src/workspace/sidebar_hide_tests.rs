@@ -1231,8 +1231,8 @@ fn in_full_screen_the_drawers_first_row_covers_the_bars_buttons_and_leaves_them_
     pass(cx, handle, 300);
     assert!(up(cx, &workspace), "the edge brings the drawer in full screen as it does in a window");
     let seen = spots(cx, handle, "");
-    // MENDED to the new fact (his A1212a and A1212c, rule 8): the drawer's head is the list's head, so it has the clock the strip's bar has; the vertical bar under it has none (the check above).
-    assert!(seen.contains_key("sessions"), "and the drawer has the clock in its head: {:?}", names(&seen));
+    // MENDED to the new fact (his A1234d, rule 8): the clock of the Sessions is out of the vertical list and of its drawer, so the drawer's head has none either, and neither has the bar under it (the check above).
+    assert!(!seen.contains_key("sessions"), "and the drawer has no clock in its head: {:?}", names(&seen));
     // Mended to the new fact by his A1018 (rule 8): the drawer's first row used to carry the same button, and `seen["tabs-list"]` was the drawer's own, put where the bar's stood. The drawer is
     // the list's own column now and has no such button, so the one that is read is still the bar's, under the drawer, and it stands where it stood; what the first row holds is the head's
     // search, the same box that the list in the layout has there.

@@ -197,6 +197,8 @@ pub(super) struct SidebarState {
     /// The past sessions of the project in front are rows of the list, after the live ones of that project (his A1089a): the one switch for them, the line
     /// `Past sessions` of the funnel's menu. On unless the window kept it off (`State::list_past_off`).
     pub(super) past: bool,
+    /// The projects whose `More (N)` was pressed: the list lists all of their past sessions under their tabs and not the first three (`list_rest_shown`). Each project by itself, in memory, never saved.
+    pub(super) past_open: HashSet<PathBuf>,
     /// Its edge is being dragged.
     resizing: bool,
     /// The menu of a tab, while it is open.
@@ -403,6 +405,7 @@ impl SidebarState {
             width_right: None,
             activity,
             past: true,
+            past_open: HashSet::new(),
             resizing: false,
             menu: None,
             menu_focus: None,
@@ -2316,17 +2319,16 @@ impl Workspace {
     /// The column of the list at `width`: the first row, the rows of the tabs with the past sessions of the project at the end of its group, the foot (the filter and the plus) and the edge
     /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a list that hides or was put away is the SAME column laid
     /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the past sessions too (his A1089a). Its first button's place is the list's own hide button's:
-    /// the pin that holds the drawer out where the list hides itself (`tabs_control`, his A1179a, since his A1212c a hold and no longer a write of `never`), and nothing where a hand put it away. Then the Sessions clock, the same door as the bar's (`sessions_head_toggle`).
+    /// the pin that holds the drawer out where the list hides itself (`tabs_control`, his A1179a, since his A1212c a hold and no longer a write of `never`), and nothing where a hand put it away. The head has no Sessions clock: that is the strip's.
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let overview_open = self.overview.is_some();
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
         let viewport = crate::scale::viewport(window);
-        // What the list has to show of the project's past sessions: plain rows at the end of that project's group (`card::past_rows`), as the switch `Past sessions` of the funnel's menu says.
-        // The drawer has them too (his A1089a: the sessions have no panel beside the panes in any layout): a drawer that a hand brought for them stays until Escape or a press in a pane, and
-        // one that the pointer brought stays while the filter has the keyboard (`drawer_is_held`).
-        let past = if draw_rows { self.past_block(cx) } else { None };
+        // What the list has to show of the projects' past sessions: plain rows at the end of each project's group (`card::past_rows`), as the switch `Past sessions` of the funnel's menu says,
+        // is made once the groups are known (`past_blocks`). The drawer has them too (his A1089a: the sessions have no panel beside the panes in any layout): a drawer that a hand brought for them
+        // stays until Escape or a press in a pane, and one that the pointer brought stays while the filter has the keyboard (`drawer_is_held`).
         // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
         // foot while the list is in the layout, in the bar everywhere else. The drawer is this column laid over the panes (his A1018: «она же должна быть в футтере»), so it holds
         // them as the list does, and the bar, which lies whole beneath it, draws none of them while the drawer is drawn (`drawn_column`).
@@ -2342,9 +2344,9 @@ impl Workspace {
         // The second row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a), and the list is narrowed by what the chip
         // says. The frames in which the list fades out keep the row (the plan has already moved the chip to the bar then), so that the rows do not jump up while the column goes.
         let with_chip = doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some();
-        // Where the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, `chrome_pill.rs`), the stack of the list begins at the window's top at rest and goes
-        // down with the row as its buttons come (his A1117): the first row is as tall as the stack leaves it. The drawer's head and a list at the right edge are not that row, and a column that
-        // is going keeps the stack and the buttons it had (`head_shown_while`).
+        // Where the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, `chrome_pill.rs`), the stack of the list begins at the window's top, with the
+        // row away AND with it in: the row comes over the stack and nothing under it moves (his A1234c; his A1117 had the stack go down with it and the chip of the projects ran away from the pointer).
+        // The drawer's head and a list at the right edge are not that row, and a column that is going keeps the stack and the buttons it had (`head_shown_while`).
         let head_shown = (!in_drawer && !self.list_at_right()).then(|| self.sidebar.chrome.head_shown_while(self.sidebar_leaving().is_some())).flatten();
         let head_h = super::chrome_pill::head_height(head_shown);
         // The limits of the agents that have told stand over the foot, a line for each (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
@@ -2403,8 +2405,13 @@ impl Workspace {
                 (machines.chips.len(), machines.active)
             };
             let (sections, front_away, shares) = self.sidebar_sections_drawn(&rows, with_chip, cx);
-            // Where the project's past sessions stand: at the end of the group of its own tabs, or after the last group of the computer when it has none (`model::past_place`).
-            let past_in = past.as_ref().and_then(|past| model::past_place(&sections, &past.root));
+            // The past sessions of each project the list has them for, and where each stands: at the end of the group of its own tabs, or after the last group of the computer when it has none
+            // (`model::past_place`; only the project in front can have none). A project whose heading is folded has none drawn (`past_blocks`).
+            let pasts = if draw_rows { self.past_blocks(&sections, cx) } else { Vec::new() };
+            let past_places: Vec<Option<(usize, usize)>> = pasts.iter().map(|past| model::past_place(&sections, &past.root)).collect();
+            if !pasts.iter().any(|past| past.front) {
+                self.files.card.sessions_rows_drawn.set(0);
+            }
             // Words are typed in the foot: what the list says when no tab has them is its own (`foot_filter.rs`).
             let filtering = !self.foot_text(cx).is_empty();
             // The tabs that are carried are not in the list: a hole stands where a drop would put them, and the line of a move is not drawn where the hole shows the place (`list_gap.rs`).
@@ -2553,12 +2560,13 @@ impl Workspace {
                                 want += h;
                             }
                         }
-                        // The past sessions of the project stand at the end of its group, as tall as their rows and the `More` row make them (`PastBlock::height`).
-                        if past_in == Some((section_at, group_at))
-                            && let Some(past) = &past
-                        {
-                            past_at = Some((want - LIST_END, past.first_look()));
-                            want += past.height;
+                        // The past sessions of the project stand at the end of its group, as tall as their rows and the `More (N)` row make them (`PastBlock::drawn_height`).
+                        if let Some(at) = past_places.iter().position(|place| *place == Some((section_at, group_at))) {
+                            let past = &pasts[at];
+                            if past.front && past.share >= 1.0 {
+                                past_at = Some((want - LIST_END, past.first_look()));
+                            }
+                            want += past.drawn_height();
                         }
                     }
                 }
@@ -2566,11 +2574,9 @@ impl Workspace {
                     want += pane_place::GAP;
                 }
                 // A project with no group of its own in the list (all its tabs pinned or in a section of the person's) has its past sessions after the last group.
-                if past_in.is_none()
-                    && let Some(past) = &past
-                {
+                for past in pasts.iter().zip(&past_places).filter(|(_, place)| place.is_none()).map(|(past, _)| past) {
                     past_at = Some((want - LIST_END, past.first_look()));
-                    want += past.height;
+                    want += past.drawn_height();
                 }
             }
 
@@ -2788,17 +2794,19 @@ impl Workspace {
                                 y += h;
                             }
                         }
-                        // The past sessions of the project: plain rows at the end of its group, the rows in view built and the rest a space (`side_past`).
-                        if past_in == Some((section_at, group_at))
-                            && let Some(past) = &past
-                        {
-                            if row_in_view(y, past.height, view_top, view_height) {
+                        // The past sessions of the project: plain rows at the end of its group, the rows in view built and the rest a space (`side_past`). While the heading of the group folds or
+                        // unfolds they are cut to the share of it that the move has now, as its tabs are (`side_folding`).
+                        if let Some(at) = past_places.iter().position(|place| *place == Some((section_at, group_at))) {
+                            let past = &pasts[at];
+                            let shown = past.drawn_height();
+                            if row_in_view(y, shown, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_past(past, width, y, view_height, fade, window, cx));
+                                let block = self.side_past(past, width, y, view_height, fade, window, cx);
+                                list.push(if past.share < 1.0 { Self::side_folding(block, None, past.height, past.share) } else { block });
                             } else {
-                                spacer += past.height;
+                                spacer += shown;
                             }
-                            y += past.height;
+                            y += shown;
                         }
                     }
                 }
@@ -2809,16 +2817,15 @@ impl Workspace {
                     y += pane_place::GAP;
                 }
                 // A project with no group of its own in the list has its past sessions after the last group, as the count above has them.
-                if past_in.is_none()
-                    && let Some(past) = &past
-                {
-                    if row_in_view(y, past.height, view_top, view_height) {
+                for past in pasts.iter().zip(&past_places).filter(|(_, place)| place.is_none()).map(|(past, _)| past) {
+                    let shown = past.drawn_height();
+                    if row_in_view(y, shown, view_top, view_height) {
                         flush_spacer(&mut list, &mut spacer);
                         list.push(self.side_past(past, width, y, view_height, fade, window, cx));
                     } else {
-                        spacer += past.height;
+                        spacer += shown;
                     }
-                    y += past.height;
+                    y += shown;
                 }
                 block.1 = if machine + 1 == fars.len() { f32::INFINITY } else { y };
             }
@@ -2889,18 +2896,12 @@ impl Workspace {
         // The drawer's head has no panel sign (his A1085h, 2026-11-24, «зачем там показывать иконку сайдбара»; it was asked for by his A1018): the search is the one button in it but for that pin, which is no
         // sign of the panel and is there for the one list that goes again by itself. A drawer is no second sidebar and has no sign of a menu of its own either (the three-line list `tabs-list` is the bar's
         // button for a drawer that is down, and the bar keeps it). The list that a hand put away comes back by the bar's own `side-show` once the pointer has left the drawer, the palette's `Show the tab
-        // list`, the View menu's `Show or Hide Tab List` or a swipe (`bring_back_the_list`). The Sessions' clock is the second button of the head, beside the first (his A1212a, «часы слева ... в вертикальном
-        // виде её нет там, где я ожидаю»): the same door as the strip's, `sessions_head_toggle`, in the drawer as in the list. The place at the far end of the head is the search's.
+        // list`, the View menu's `Show or Hide Tab List` or a swipe (`bring_back_the_list`). The head has no clock of the Sessions, in the list or in the drawer (his A1234d, 2026-12-03, «часы не нужны в
+        // вертикальном списке»; it stood second there from his A1212a): the strip's bar keeps it, and the list's past rows are folded with their heading, opened in place by `More`, or shown by ⌥⌘S, the
+        // palette and the menus. The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
-        // The room the row has for the clock: the window's own buttons' reserve, the first button, the clock, the capsule of Back and Forward where it is drawn, the search, and the gaps between them. A list
-        // as narrow as the least one with all of them drawn leaves the clock out rather than lay it over a neighbour: the palette, ⌥⌘S and the lines of the menus are the doors to the sessions then.
-        let nav_room = if !in_drawer && !at_right && self.nav_buttons_shown() { 2.0 * design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 };
-        let search_room = if search.is_some() { design::rhythm::CONTROL } else { 0.0 };
-        let clock_room = head_left + head_right + 3.0 * design::rhythm::CONTROL + 2.0 * design::rhythm::BETWEEN_THINGS + nav_room + search_room;
-        let clock = (width >= clock_room).then(|| self.sessions_head_toggle(cx).into_any_element());
         // The buttons of that row are drawn as far as the row has come in (`head_shown`): none at rest, so that they take no press, and the window's own buttons in the row are as clear.
         let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button));
-        let clock = clock.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button));
         let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         // The capsule of Back and Forward (`nav_buttons.rs`, b4145) stands in this head, after the button that puts the list away, while the list is in the layout at the left; the bar has it
         // everywhere else (a drawer is no head of its own, and a list at the right edge leaves the bar's left to the lights and the capsule).
@@ -2924,11 +2925,16 @@ impl Workspace {
             .when(turned_head, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
-            // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
-            .children(crate::caption::drag_under_row())
-            // Rex's first row: the button that puts the list away at the left. The drawer, which is a list that is away already, has the pin of a list that hides itself there instead. The Sessions' clock
-            // follows it, as the strip's clock follows the lights.
-            .child(div().flex().when(turned_head, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(clock).children(nav))
+            // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows). A row that comes over the stack
+            // (`head_shown`) takes that press at its very top only: what is under the rest of it, the chip of the projects, takes its own presses (his A1234c).
+            .children(if head_shown.is_some() {
+                (!crate::caption::windows_window()).then(|| crate::caption::drags_the_window(div().absolute().top_0().left_0().w_full().h(px(design::list_rest()))))
+            } else {
+                crate::caption::drag_under_row()
+            })
+            // Rex's first row: the button that puts the list away at the left. The drawer, which is a list that is away already, has the pin of a list that hides itself there instead. The capsule of Back and Forward
+            // follows it where it is drawn.
+            .child(div().flex().when(turned_head, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(nav))
             .children(crate::caption::drag_between())
             // The search is the last button of the head, at the end away from the one that puts the list away (design: Rex's first row has the search at its right).
             .children(search);
@@ -2940,7 +2946,8 @@ impl Workspace {
             let control = design::rhythm::CONTROL;
             let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(head_h + (CHIP_ROW + control) / 2.0 + 2.0));
             let chip = self.scope_chip_in_list(width - 2.0 * CHIP_SIDE, hangs, &self.agents(cx), cx);
-            div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip)
+            // The row's buttons come over the chip where it stands (the chip does not go anywhere for them, his A1234c): it fades while they are in, and takes its press between them.
+            div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip).when(head_shown.is_some(), |row| row.opacity(super::chrome_pill::left_under_the_row(head_shown)))
         });
         // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
         // A new tab that the person hid has no plus in the foot, as the strip and the capsule have none (`chrome_buttons::offered` lists it for the list too): its key and the palette's line stay.
@@ -3082,8 +3089,8 @@ impl Workspace {
                 ),
             || "side-edge".to_string(),
         );
-        // Where the row is hidden at rest the column's first child only holds the stack's place (`head_h` tall, which is all of the row once its buttons are in) and the row itself, with the buttons
-        // that are drawn, stands over the stack where it always stood: the buttons fade and come down, the stack goes down under them. At rest there is no row to draw, and what is at the
+        // Where the row is hidden at rest the column's first child only holds the stack's place (`head_h` tall, the same whether the buttons are in or not) and the row itself, with the buttons
+        // that are drawn, is laid over the stack, last, over the window's top: the buttons fade and come down, and nothing under them moves. At rest there is no row to draw, and what is at the
         // window's top is the stack.
         let (first, over) = match head_shown {
             None => (top, None),

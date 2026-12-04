@@ -504,10 +504,9 @@ fn a_list_at_the_right_stands_at_the_windows_right_edge_and_the_panes_have_the_r
     assert!(hide[0] >= 860.0 - list && hide[0] + hide[2] <= 860.0 + 0.01, "the hide button is in the list's head: {hide:?}");
     assert!(!seen.contains_key("tabs-layout"), "and no layout button is drawn: {:?}", names(&seen));
     // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the bar kept the lights and the Sessions button at its left for a list at the right (the panel
-    // opened at the left); the Sessions are the list's last group at either edge now and no button of the BAR opens them. MENDED again to the new fact (his A1212a and A1212c, rule 8): the head of the list has the
-    // clock the strip's bar has (`sessions`), after the hide button, so a person finds the door where the bar has it; at the right edge the head is the mirror, so the clock stands between the panes and the hide button.
-    let clock = *seen.get("sessions").unwrap_or_else(|| panic!("the head of the list has the Sessions clock: {:?}", names(&seen)));
-    assert!(clock[0] >= 860.0 - list && clock[0] + clock[2] <= hide[0] + 0.01, "in the list's head, between the column's edge and the hide button: {clock:?} {hide:?}");
+    // opened at the left); the Sessions are the list's last group at either edge now and no button of the BAR opens them. MENDED again to the new fact (his A1234d, rule 8): the clock that his A1212a put in
+    // the head of the list is out of it again, at either edge: the strip's bar has the clock, the vertical list has none.
+    assert!(!seen.contains_key("sessions"), "the head of the list has no Sessions clock: {:?}", names(&seen));
     // The list says where it is for a script, in words only when it is the right.
     let said = cx.update(|cx| workspace.read(cx).describe_sidebar(cx));
     assert!(said.starts_with("sidebar: 240 wide at the right, 0 unread\n"), "{said}");
@@ -524,11 +523,10 @@ fn a_list_at_the_left_is_where_it_always_was(cx: &mut TestAppContext) {
     // Mended to the new fact by design34 (rule 8; see the test above): the card touches the list's edge and keeps the gutter of 8 at the right (it was the rim of 12 at both).
     assert_eq!((pane.x, pane.right()), (list, 860.0 - GUTTER));
     // Mended to the new fact by build297_sessions_in_the_list (his A857, rule 8): the Sessions are the list's last group (`Earlier`, opened in place), no button of its head, so
-    // the head keeps the hide button and has no Sessions button. MENDED again to the new fact (his A1212a and A1212c, rule 8): it has the clock the bar has, after the hide button.
+    // the head keeps the hide button and has no Sessions button. MENDED again to the new fact (his A1234d, rule 8): the clock that his A1212a put after the hide button is out of the head again.
     let hide = seen["side-hide"];
     assert!(hide[0] < list, "the hide button is in the head of the list: {hide:?}");
-    let clock = *seen.get("sessions").unwrap_or_else(|| panic!("the head has the Sessions clock: {:?}", names(&seen)));
-    assert!(clock[0] >= hide[0] + hide[2] && clock[0] + clock[2] <= list, "after the hide button, inside the head: {clock:?} {hide:?}");
+    assert!(!seen.contains_key("sessions"), "the head has no Sessions clock: {:?}", names(&seen));
     let said = cx.update(|cx| workspace.read(cx).describe_sidebar(cx));
     assert!(said.starts_with("sidebar: 240 wide, 0 unread\n"), "a list at the left reads as it always did: {said}");
 }

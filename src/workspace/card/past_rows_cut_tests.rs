@@ -27,5 +27,6 @@ fn the_line_of_the_cap_is_under_the_past_rows_at_201_sessions_and_is_not_there_a
     settle(cx, handle);
     assert!(drawn(cx, handle, "side-past-cut").is_empty(), "{cap} sessions: no line");
     assert!(!described(cx, &view).contains(&cut_words(cap)), "nor in the harness: {}", described(cx, &view));
-    assert!(described(cx, &view).contains("past: on | 12 rows"), "the rows are there, as they were: {}", described(cx, &view));
+    // Mended to the new fact (his A1234b, rule 8): a project lists its three newest and `More (N)`, where it listed twelve.
+    assert!(described(cx, &view).contains("past: on | 3 rows"), "the rows are there, as they were: {}", described(cx, &view));
 }

@@ -55,6 +55,8 @@ mod session_stands;
 mod session_tail;
 // The past sessions as plain rows of the list of tabs, and the body of the card of the strip (his A1089a).
 mod past_rows;
+// The past sessions of the projects of the list that are not in front: what is read for them and the rows made of it (his A1234b).
+mod past_glimpse;
 // A row of an earlier session carried onto a pane: the session goes back there (b1662).
 mod session_drop;
 pub(in crate::workspace) use session_drop::DraggedSession;
@@ -179,6 +181,9 @@ pub(super) struct Card {
     /// their answers is read when the sessions are shown, and the agents that are due are asked in the background.
     heard: Option<Heard>,
     hearing: Option<Task<()>>,
+    /// What was read of the past sessions of the other projects of the list, by project (`past_glimpse`), and the read of one of them that is under way: never two at once.
+    glimpses: HashMap<PathBuf, past_glimpse::Glimpse>,
+    glimpsing: Option<Task<()>>,
     /// The sessions that run now, as the files of the agents said: the group `Running` over the earlier ones (`running_group`).
     running: running_group::Group,
     /// A `Join a session...` that is going on: the readers being asked, and the door of the session that was picked (`join`).
@@ -704,6 +709,34 @@ fn count_in(far: Option<&Arc<Far>>, root: &Path, changes: &[crate::disk::Change]
             .map(|told| told.counts)
             .unwrap_or_default(),
     }
+}
+
+/// What the agents said the last time they were asked about the project at `root`, as the disk has it, and the project as an agent may say where it was: as it is written, and as the system
+/// tells it (a link, and the folders of the project's copies). Nobody is asked; this reads files, so it is for a thread that is not the window's (`card_hear`, `past_glimpse`).
+fn heard_in(root: &Path, askers: &[asked::Asker], machine: Option<&str>) -> (Vec<PathBuf>, Vec<asked::Cache>) {
+    let dir = crate::config::data_dir();
+    let mut roots = vec![root.to_path_buf()];
+    // (Over there a link is for the computer there to say: it tells the folder as it was asked about.)
+    if machine.is_none() {
+        if let Ok(real) = crate::os_fs::canonical(root)
+            && real != root
+        {
+            roots.push(real);
+        }
+        for copy in projects::copies_of(root) {
+            if let Ok(real) = crate::os_fs::canonical(&copy.root)
+                && real != copy.root
+                && !roots.contains(&real)
+            {
+                roots.push(real);
+            }
+            if !roots.contains(&copy.root) {
+                roots.push(copy.root);
+            }
+        }
+    }
+    let caches: Vec<asked::Cache> = askers.iter().filter_map(|asker| asked::load(&dir, machine, &asker.name, root)).collect();
+    (roots, caches)
 }
 
 /// The sessions of a project that are over, where the project is: on this
@@ -1578,37 +1611,7 @@ impl Workspace {
         let root = root.to_path_buf();
         self.files.card.hearing = Some(cx.spawn(async move |this, cx| {
             let asked_of = root.clone();
-            let (roots, caches) = cx
-                .background_executor()
-                .spawn(async move {
-                    let dir = crate::config::data_dir();
-                    let mut roots = vec![asked_of.clone()];
-                    // (Over there a link is for the computer there to say: it tells the folder as it was asked about.)
-                    if machine.is_none() {
-                        if let Ok(real) = crate::os_fs::canonical(&asked_of)
-                            && real != asked_of
-                        {
-                            roots.push(real);
-                        }
-                        for copy in projects::copies_of(&asked_of) {
-                            if let Ok(real) = crate::os_fs::canonical(&copy.root)
-                                && real != copy.root
-                                && !roots.contains(&real)
-                            {
-                                roots.push(real);
-                            }
-                            if !roots.contains(&copy.root) {
-                                roots.push(copy.root);
-                            }
-                        }
-                    }
-                    let caches: Vec<asked::Cache> = askers
-                        .iter()
-                        .filter_map(|asker| asked::load(&dir, machine.as_deref(), &asker.name, &asked_of))
-                        .collect();
-                    (roots, caches)
-                })
-                .await;
+            let (roots, caches) = cx.background_executor().spawn(async move { heard_in(&asked_of, &askers, machine.as_deref()) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.hearing = None;
                 let same = this

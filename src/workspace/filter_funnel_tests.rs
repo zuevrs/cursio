@@ -124,7 +124,7 @@ fn assert_the_foot(seen: &BTreeMap<String, [f32; 4]>, asked: f32, column: f32) {
 
 /// The widths of the foot: a list is never narrower than its least or wider than its most, whatever was dragged, so 160 and 420 are asked and the column that comes is the bound.
 /// At each of the four the funnel stands at the left of the foot row and the plus at the right, inside the column, under the last row of the tabs and far from the head, which has the
-/// button that puts the list away and, where the column has the room, the Sessions clock after it (`build297_sessions_in_the_list` took it out, his A1212a put it back), no layout button and no funnel.
+/// button that puts the list away, no Sessions clock (`build297_sessions_in_the_list` took it out, his A1212a put it back, his A1234d took it out of the vertical list again), no layout button and no funnel.
 #[gpui_kit::test]
 fn the_funnel_stands_at_the_left_of_the_foot_and_the_plus_at_the_right_at_every_width_of_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, |_| {});
@@ -145,11 +145,8 @@ fn the_funnel_stands_at_the_left_of_the_foot_and_the_plus_at_the_right_at_every_
         assert!(!seen.contains_key("tabs-layout"), "the layout button is no button (fix417)");
         assert!(head.iter().all(|at| at[1] + at[3] <= funnel[1]), "the head is over the funnel and has no funnel of its own: {head:?} {funnel:?}");
         // Mended to the new fact by `build297_sessions_in_the_list` (his A857, rule 8): Sessions open inside the list, as its group `Earlier`, so the head had no Sessions button
-        // at any width; the funnel never gives way either. MENDED again (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the head has the clock the bar has, after the hide button, where the column has the room
-        // for it (`tab_list_hide_tests` pins where), over the funnel, and the funnel never gives way for it.
-        if let Some(clock) = seen.get("sessions") {
-            assert!(clock[1] + clock[3] <= funnel[1], "the clock is in the head, over the funnel, at {column}: {clock:?} {funnel:?}");
-        }
+        // at any width; the funnel never gives way either. MENDED again (his A1234d, rule 8): the head has no clock at any width, the one his A1212a had put after the hide button is out of the vertical list.
+        assert!(!seen.contains_key("sessions"), "the head has no clock at {column}: {:?}", seen.keys().collect::<Vec<_>>());
     }
 }
 

@@ -466,26 +466,6 @@ impl Workspace {
         )
     }
 
-    /// The same door in the head of the list of the vertical tabs, beside its first button (his A1212a, 2026-12-02, «часы слева ... в вертикальном виде её нет там, где я ожидаю»): the clock, the
-    /// same sign, the same words and keys in its tip, the same `toggle_sessions`, and the same name for a script, so one script clicks the clock in either layout. Where the strip's clock opens a
-    /// card, this one shows the rows of the list or of its drawer (`sessions_door.rs`), and it is lit while they are shown. It has no right press to hide it: the vertical list has no row in Customize
-    /// View to bring a hidden one back (`chrome_buttons::MOVED_INTO_THE_LIST`), and a head has no button that a person could lose.
-    pub(super) fn sessions_head_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let open = self.sessions_shown();
-        probe::named(
-            controls::bar_button("sessions", assets::HISTORY, self.theme)
-                .selected(open)
-                .tooltip(widgets::tip(
-                    if open { tr!("Hide Sessions") } else { tr!("Show Sessions") },
-                    None,
-                    tip_keys("focus-sessions", "\u{2325}\u{2318}S"),
-                    self.theme,
-                ))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx))),
-            || "sessions".to_string(),
-        )
-    }
-
     /// The new tab's plus in the capsule beside the traffic lights, where the Sessions button stood (`build311_horizontal_project_chip`, his A914c): the strip's plus without the drag
     /// and drop of the strip, with the same name for a script, the same words and the same way back (a right press lists the tabs that were closed). A new tab opens a Thread or
     /// a Terminal as `⌘T` says (`open_new_tab`); there is only ever one plus on the screen (`capsule_plus`). It is a disc where it stands in the plate of the pill

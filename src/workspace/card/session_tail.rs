@@ -63,7 +63,11 @@ impl Workspace {
         let Some(cached) = self.cached_sessions(root, cx) else { return Vec::new() };
         let (filter, arranged) = (&cached.filter, &cached.arranged);
         let hidden = self.hidden_rest(&cached);
-        let folds = session_rows::folds_back(self.files.card.more, filter, arranged.rest.len());
+        let folds = if self.sessions_are_rows() {
+            session_rows::list_folds_back(self.sidebar.past_open.contains(root), filter, arranged.rest.len())
+        } else {
+            session_rows::folds_back(self.files.card.more, filter, arranged.rest.len())
+        };
         if self.sessions_are_rows() {
             // The past rows of the list have `Show N more` at their foot and no other row to press: the archived and the untitled sessions, an agent's own line and what a search found
             // only among the archived ones are the card's (`past_rows.rs`).
@@ -87,9 +91,21 @@ impl Workspace {
     /// A press on `More sessions` lists another batch of the rows that are left out (`MORE_STEP`); a press on `Show fewer`, the line that stands where all of them are
     /// listed, folds the list back to its first rows. Which of the two it is, is what the list is now: the one stop is both lines.
     fn press_more(&mut self, cx: &mut Context<Self>) {
+        // In the list of tabs the line is `More (N)` of the project in front, which lists all of what its first rows leave out, and `Show fewer`, which puts it back (`toggle_past_open`).
+        if self.sessions_are_rows() {
+            if let Some(root) = self.sessions_root() {
+                self.toggle_past_open(&root, cx);
+            }
+            return;
+        }
         let hidden = self.sessions_root().and_then(|root| self.cached_sessions(&root, cx)).map_or(0, |cached| self.hidden_rest(&cached));
         let card = &mut self.files.card;
         card.more = if hidden > 0 { card.more.saturating_add(session_rows::MORE_STEP) } else { 0 };
+    }
+
+    /// Whether the line at the foot of the list of `root` is the one that lists more, and not `Show fewer`: no press has listed the rest of what the first rows leave out.
+    pub(super) fn more_is_shut(&self, root: &Path) -> bool {
+        if self.sessions_are_rows() { !self.sidebar.past_open.contains(root) } else { self.files.card.more == 0 }
     }
 
     /// The ring stays on the row that a key pressed after the press changed the list: `Show fewer` takes the rows it folds away from under the ring; the place that the key was on is

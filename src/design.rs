@@ -1894,8 +1894,8 @@ pub fn top_row() -> TopRow {
 }
 
 /// How far from the window's top edge the stack of the list begins while the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, his A1117,
-/// rule 18): Rex Beta's own distance for its sidebar with the title row hidden, read from its build 2077 (8 points in the comfortable look, 10 in the compact one). With the row shown the stack
-/// begins under it, `top_row().title` down, and it goes between the two with the buttons of the row (`workspace::chrome_pill::head_height`).
+/// rule 18): Rex Beta's own distance for its sidebar with the title row hidden, read from its build 2077 (8 points in the comfortable look, 10 in the compact one). The row that comes under the
+/// pointer lies over the stack and moves nothing of it (his A1234c, `workspace::chrome_pill::head_height`); this is also how high the strip is that brings that row.
 pub fn list_rest() -> f32 {
     match pane_style() {
         PaneStyle::Comfortable => 8.0,

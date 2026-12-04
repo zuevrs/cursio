@@ -1,6 +1,6 @@
 //! Where the sessions of the project are shown (his A1089a, the form `sessions_way`: «не нативно реализован. как третья нога», and the way he took, «b_cursor»). The past sessions are plain rows
 //! of the list of tabs, in the group of their project and after its live rows, in every layout that has a list (`past_rows.rs`), and no panel stands beside the panes for them. The doors to
-//! the sessions (the clock of the strip's bar and the same clock in the head of the list and of its drawer, his A1212c; ⌥⌘S, the palette, the View menu, a line of the `...` menu, the chip's menu) show them wherever the window keeps its list:
+//! the sessions (the clock of the strip's bar, which the head of the vertical list has no more since his A1234d; ⌥⌘S, the palette, the View menu, a line of the `...` menu, the chip's menu) show them wherever the window keeps its list:
 //!
 //! - the list stands in the layout: the rows are there already; the door turns the switch `Past sessions` on if it was off, scrolls the list to them and takes the keyboard to the foot's
 //!   filter (`Door::List`);
@@ -149,11 +149,15 @@ impl Workspace {
         self.ask_to_see_the_sessions(window);
     }
 
-    /// A door to the sessions was used where they are rows of the list: the switch `Past sessions` is on, as a hand that asks to see them means (it stays on, and is kept with the window).
+    /// A door to the sessions was used where they are rows of the list: the switch `Past sessions` is on, as a hand that asks to see them means (it stays on, and is kept with the window),
+    /// and the heading of the project in front is open, for the arrow of a heading puts away the sessions with the tabs (`past_blocks`) and a hand that asks for them means to see them.
     fn want_past_rows(&mut self, cx: &mut Context<Self>) {
         if !self.sidebar.past {
             self.sidebar.past = true;
             self.touch(cx);
+        }
+        if let Some(root) = self.earlier_root().filter(|root| self.folded.contains(root)) {
+            self.toggle_list_fold(&root, cx);
         }
     }
 

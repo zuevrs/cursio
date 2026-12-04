@@ -250,8 +250,9 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
 fn put_away(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     // MENDED to the new fact (b3172, his A1065a, rule 8): with the key at `hover` the title row of a shown list is hidden at rest, so the button is not drawn until the pointer is in the top
     // row, where a hand finds it.
+    // MENDED to the new fact (his A1234c, rule 8): the row is brought by the top few points alone now, so the hand finds it there (motion is off here: nothing waits).
     if read(cx, workspace, |ws| ws.config.chrome_when_list_away()) == ChromeWhenListAway::Hover {
-        point_at(cx, handle, OVER_THE_LIST, 20.0);
+        point_at(cx, handle, OVER_THE_LIST, 3.0);
     }
     press_named(cx, handle, "side-hide");
     assert!(away(cx, workspace), "the button of the head put the list away");

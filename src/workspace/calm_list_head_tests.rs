@@ -1,6 +1,6 @@
 //! The head of the list at the side for a person who never opened Customize View (`build149_one_row_chrome`, his A570 «пока не понимаю удобства этих
-//! иконок. у рекса вообще ничего такого нет»): the head draws the buttons that no set hides, the one that puts the list away and the Sessions clock that the bar has after it (it was no button of the
-//! head from `build297_sessions_in_the_list`, his A857, until his A1212a, `pack_tab_list_one_rule_1202`: «часы ... в вертикальном виде её нет там, где я ожидаю»; the group `Earlier` of the list is the other door). The layout button is no button
+//! иконок. у рекса вообще ничего такого нет»): the head draws the buttons that no set hides, the one that puts the list away (the Sessions clock was no button of the
+//! head from `build297_sessions_in_the_list`, his A857, until his A1212a put it after that one, and it is out of the vertical list again by his A1234d; the past rows of the list are the door). The layout button is no button
 //! of the chrome since fix417 (his A852, rule 8: "the tab layout is not needed at all"): the head of every list, calm or not, is that one, and the way to the tabs along the
 //! top is the palette, the View menu and the `tabs` setting. The filter's funnel is no choice and is not in the head at all since design36 (his A735 and A762: the filter
 //! button into the sidebar, at the foot, as Rex has it): it stands at the left of the foot row in every list, calm or not; the funnel has its palette command. The windows are GPUI's test platform. The calm set is written here
@@ -100,8 +100,8 @@ fn away(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<&'static 
 fn the_head_of_a_calm_list_has_the_button_that_puts_the_list_away_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, calm());
     let seen = boxes(cx, handle);
-    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the calm head has the Sessions clock after the button that puts the list away, as the bar has it.
-    assert_eq!(of_the_head(&seen), ["side-hide", "sessions"], "the calm head: the one that puts the list away, and the Sessions clock after it: {:?}", seen.keys().collect::<Vec<_>>());
+    // MENDED to the new fact (his A1234d, rule 8): the Sessions clock that his A1212a put after the button that puts the list away is out of the vertical list's head again, so the calm head is that one button.
+    assert_eq!(of_the_head(&seen), ["side-hide"], "the calm head: the one that puts the list away and no clock: {:?}", seen.keys().collect::<Vec<_>>());
     let at = seen["side-hide"];
     assert!(at[1] >= 0.0 && at[1] + at[3] <= BAR_HEIGHT, "side-hide stands in the head's first row: {at:?}");
     assert!(foot_of(&seen), "the funnel is in the foot, at the left of the plus: {:?} {:?}", seen.get("side-eye"), seen.get("new-tab"));
@@ -114,8 +114,8 @@ fn the_head_of_a_calm_list_has_the_button_that_puts_the_list_away_and_the_funnel
 fn the_head_of_a_person_who_turned_everything_on_has_the_one_button_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, Some(Vec::new()));
     let seen = boxes(cx, handle);
-    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the clock is the list's own door, as the hide button is, and no set hides it.
-    assert_eq!(of_the_head(&seen), ["side-hide", "sessions"], "a written empty list is a choice, and the layout button is no button of the head: the hide button and the Sessions clock are");
+    // MENDED to the new fact (his A1234d, rule 8): the head has the hide button alone; the clock is the strip's, and the list has none to hide or to show.
+    assert_eq!(of_the_head(&seen), ["side-hide"], "a written empty list is a choice, and the layout button is no button of the head: the hide button is");
     assert!(!seen.contains_key("tabs-layout"), "no layout button anywhere: {:?}", seen.keys().collect::<Vec<_>>());
     assert!(foot_of(&seen), "the funnel is in the foot: {:?}", seen.get("side-eye"));
 }
@@ -126,8 +126,8 @@ fn the_head_of_a_person_who_turned_everything_on_has_the_one_button_and_the_funn
 fn a_saved_list_that_names_the_funnel_does_not_hide_it(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, Some(vec!["side-eye".to_string()]));
     let seen = boxes(cx, handle);
-    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the head has the Sessions clock after the hide button.
-    assert_eq!(of_the_head(&seen), ["side-hide", "sessions"]);
+    // MENDED to the new fact (his A1234d, rule 8): the head has the hide button and no Sessions clock.
+    assert_eq!(of_the_head(&seen), ["side-hide"]);
     assert!(foot_of(&seen), "the funnel is drawn in the foot: {:?}", seen.get("side-eye"));
 }
 
@@ -135,8 +135,8 @@ fn a_saved_list_that_names_the_funnel_does_not_hide_it(cx: &mut TestAppContext) 
 fn a_saved_list_that_names_the_layout_button_changes_nothing_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, Some(vec!["tabs-layout".to_string()]));
     let seen = boxes(cx, handle);
-    // MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212a, rule 8): the head has the Sessions clock after the hide button.
-    assert_eq!(of_the_head(&seen), ["side-hide", "sessions"]);
+    // MENDED to the new fact (his A1234d, rule 8): the head has the hide button and no Sessions clock.
+    assert_eq!(of_the_head(&seen), ["side-hide"]);
     assert!(foot_of(&seen), "the funnel is in the foot: {:?}", seen.get("side-eye"));
 }
 

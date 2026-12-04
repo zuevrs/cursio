@@ -167,21 +167,22 @@ pub(super) fn foot_has_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHa
 
 /// The whole of it: the sessions that are over are rows under the tabs, in the column, one under the other, the newest first; no word, no count, no field and no funnel of their own and no
 /// panel stand with them, and no door had to be asked for them. (DELETED with the group, rule 8: `shut_the_group_is_one_row_and_a_press_on_the_word_opens_the_sessions_in_place`, which
-/// pinned the word, its press and the body under it.)
+/// pinned the word, its press and the body under it.) Mended to the new fact (his A1234b, rule 8): a project lists its three newest and `More (N)` for the rest, so the three sessions here
+/// are the rows of the whole.
 #[gpui_kit::test]
 fn past_sessions_are_plain_rows_under_the_tabs_newest_first_and_no_group_or_word_stands_over_them(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, false, sessions_of("place", 8));
+    let (_guard, handle, view) = column(cx, false, sessions_of("place", 3));
     settle(cx, handle);
     let all = spots(cx, handle, "");
     let side = all["side-list"];
-    assert_eq!(rows(cx, handle), (0..8).map(|n| format!("session-earlier-{n}")).collect::<Vec<_>>(), "the eight sessions are rows");
+    assert_eq!(rows(cx, handle), (0..3).map(|n| format!("session-earlier-{n}")).collect::<Vec<_>>(), "the three sessions are rows");
     for gone in ["side-earlier-head", "side-earlier-count", "side-earlier-body", "session-filter", "sessions-filter", "sessions-project", "sessions-close", "session-more"] {
         assert!(!all.contains_key(gone), "{gone} is not drawn: {:?}", all.keys().collect::<Vec<_>>());
     }
     // They stand under the last tab, inside the column, each under the one before it.
     let last_tab = all["side-tab-2"];
     let mut under = last_tab[1] + last_tab[3] - 0.5;
-    for n in 0..8 {
+    for n in 0..3 {
         let row = all[&format!("session-earlier-{n}")];
         assert!(row[1] >= under, "row {n} stands under the one before it: {under} {row:?}");
         assert!(row[0] >= side[0] - 0.5 && row[0] + row[2] <= side[0] + side[2] + 0.5, "row {n} is in the column: {side:?} {row:?}");
@@ -192,7 +193,7 @@ fn past_sessions_are_plain_rows_under_the_tabs_newest_first_and_no_group_or_word
     let first = text.lines().find(|line| line.starts_with("session 0:")).unwrap_or_default();
     assert!(first.contains("\"Session place 0\""), "{text}");
     assert!(!sessions_open(cx, &view), "no door was asked for, and the rows are there");
-    assert!(described(cx, &view).contains("past: on | 8 rows"), "{}", described(cx, &view));
+    assert!(described(cx, &view).contains("past: on | 3 rows"), "{}", described(cx, &view));
 }
 
 /// A project with no session has no row and says nothing: not a word, not an empty line (the card says that there is none; the list does not draw a place for it).
@@ -236,27 +237,23 @@ fn press_at_the_foot(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
     settle(cx, handle);
 }
 
-/// The cap is the card's: twelve rows and, under them, `Show 8 more`; a press lists the next eight, and when the rest is all listed `Show fewer` takes the place of the line and goes back.
-/// (Mended to the new fact: the word of the group stood over the twelve in the old counts, and the batch is eight and not ten (`MORE_STEP`, b3722), so thirty sessions are listed 12, 20, 28 and
-/// 30 and the third press lists two. The list builds only the rows that are in view, so what is listed is read from the list's own words (`describe_past`) and not from the rows that
-/// a frame happens to draw, and each press is on a line that the list was turned to.)
+/// Every project lists its three newest and, under them, one row `More (N)` (his A1234b; the list listed twelve and `Show 8 more` a batch at a time before): a press lists all the rest in place,
+/// and then `Show fewer` takes the place of the line and goes back. The list builds only the rows that are in view, so what is listed is read from the list's own words (`describe_past`) and
+/// not from the rows that a frame happens to draw, and each press is on a line that the list was turned to. (The test was `twelve_rows_show_and_show_n_more_lists_the_next_batch_and_show_fewer_goes_back`,
+/// mended to the new fact, rule 8.)
 #[gpui_kit::test]
-fn twelve_rows_show_and_show_n_more_lists_the_next_batch_and_show_fewer_goes_back(cx: &mut TestAppContext) {
+fn three_rows_show_and_more_lists_all_the_rest_in_place_and_show_fewer_goes_back(cx: &mut TestAppContext) {
     let (_guard, handle, view) = column(cx, false, sessions_of("page", 30));
     settle(cx, handle);
-    assert_eq!(rows(cx, handle).len(), 12, "twelve rows");
-    assert!(spots(cx, handle, "session-").contains_key("session-more"), "with `Show 8 more` under them");
-    assert!(described(cx, &view).contains("past: on | 12 rows | 8 more"), "{}", described(cx, &view));
+    assert_eq!(rows(cx, handle).len(), 3, "three rows");
+    assert!(spots(cx, handle, "session-").contains_key("session-more"), "with `More (27)` under them");
+    assert!(described(cx, &view).contains("past: on | 3 rows | 27 more"), "{}", described(cx, &view));
     press_at_the_foot(cx, handle, &view, "session-more");
-    assert!(described(cx, &view).contains("past: on | 20 rows | 8 more"), "the next eight are listed in place: {}", described(cx, &view));
-    press_at_the_foot(cx, handle, &view, "session-more");
-    assert!(described(cx, &view).contains("past: on | 28 rows | 2 more"), "and the next eight, with two left for the line: {}", described(cx, &view));
-    press_at_the_foot(cx, handle, &view, "session-more");
-    assert!(described(cx, &view).contains("past: on | 30 rows | fewer"), "and the last two: {}", described(cx, &view));
+    assert!(described(cx, &view).contains("past: on | 30 rows | fewer"), "one press lists all the rest in place: {}", described(cx, &view));
     let all = spots(cx, handle, "session-");
     assert!(all.contains_key("session-fewer") && !all.contains_key("session-more"), "the way back takes the place of the line: {:?}", all.keys().collect::<Vec<_>>());
     press_at_the_foot(cx, handle, &view, "session-fewer");
-    assert!(described(cx, &view).contains("past: on | 12 rows | 8 more"), "`Show fewer` goes back to the first twelve: {}", described(cx, &view));
+    assert!(described(cx, &view).contains("past: on | 3 rows | 27 more"), "`Show fewer` goes back to the first three: {}", described(cx, &view));
 }
 
 // ---- the switch -------------------------------------------------------------------------------------------------------------------------
@@ -289,9 +286,9 @@ fn the_funnels_line_past_sessions_puts_the_rows_out_and_in_the_tabs_stay_and_the
 /// of every folder).
 #[gpui_kit::test]
 fn the_foots_words_narrow_the_past_rows_and_the_switch_off_leaves_nothing_to_find(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, false, sessions_of("words", 5));
+    let (_guard, handle, view) = column(cx, false, sessions_of("words", 4));
     settle(cx, handle);
-    assert_eq!(rows(cx, handle).len(), 5);
+    assert_eq!(rows(cx, handle).len(), 4);
     type_in_the_pill(cx, handle, "words 3");
     settle(cx, handle);
     assert_eq!(typed(cx, &view), "words 3");
@@ -419,11 +416,13 @@ fn the_rows_list_what_agents_said_before_any_door_was_used_and_ask_nobody(cx: &m
 // ---- the list scrolls as one --------------------------------------------------------------------------------------------------------------
 
 /// The rows are part of the list's own scroll area: with thirty tabs the list scrolls, the rows are far under the tabs and none is built while they are out of sight, and at the foot of
-/// the list the rows that are in view are built and no more, with `Show 8 more` under them. (Mended to the new fact: the word of the group stood between the tabs and the rows, and the
-/// window is a short one, 360 points: in a tall window all twelve rows are in view at the foot of the list, and a window that shows them all builds them all.)
+/// the list the rows that are in view are built and no more, with `Show fewer` under them once `More (N)` listed them all. (Mended to the new fact: the word of the group stood between the tabs
+/// and the rows, and the window is a short one, 360 points: in a tall window all the rows are in view at the foot of the list, and a window that shows them all builds them all. The project's
+/// `More (N)` is pressed first, for the list lists three rows and a list of three is in view whatever it is scrolled to: his A1234b, rule 8.)
 #[gpui_kit::test]
 fn the_list_scrolls_the_tabs_and_the_rows_as_one_and_builds_only_the_rows_in_view(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window_sized(cx, 1280.0, 360.0, TabsLayout::Vertical, false, 30, sessions_of("scroll", 40));
+    cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.past_open.insert(PathBuf::from(ROOT)); cx.notify(); }));
     settle(cx, handle);
     assert_eq!(scrolled(cx, &view), 0.0, "the list is at its top");
     assert!(rows(cx, handle).is_empty(), "the rows are far under thirty tabs, and the list builds none of them: {:?}", rows(cx, handle));
@@ -433,12 +432,12 @@ fn the_list_scrolls_the_tabs_and_the_rows_as_one_and_builds_only_the_rows_in_vie
     let all = spots(cx, handle, "");
     let side = seen(cx, &view);
     let built: Vec<&String> = all.keys().filter(|name| name.starts_with("session-earlier-")).collect();
-    assert!(!built.is_empty() && built.len() < 12, "only the rows that are in view are built: {built:?}");
+    assert!(!built.is_empty() && built.len() < 30, "only the rows that are in view are built: {built:?}");
     for name in built {
         let row = all[name];
         assert!(row[1] + row[3] >= side[1] - 80.0 && row[1] <= side[1] + side[3] + 80.0, "{name} is in view or within the overscan: {side:?} {row:?}");
     }
-    assert!(all.contains_key("session-more"), "the line under the rows is reached by scrolling the list: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(all.contains_key("session-fewer"), "the line under the rows is reached by scrolling the list: {:?}", all.keys().collect::<Vec<_>>());
 }
 
 // ---- the keys ---------------------------------------------------------------------------------------------------------------------------

@@ -1,22 +1,23 @@
-//! The stack of the tab list stands at the window's top and moves with the row (his A1117, 2026-11-26 14:48: «в Rex при курсоре вверху список уезжает вниз вместе с кнопками, а в покое стоит
-//! у самого верха; у нас там пустая строка»), in a window of GPUI's test platform with motion on and the clock stepped by hand.
+//! The stack of the tab list stands at the window's top and the title row comes OVER it (his A1234c, 2026-12-03, about the chip of the projects: «когда я пытаюсь на него навести - постоянно
+//! вылезает светофор и он уплывает»; his A1117 of 2026-11-26 had the stack go down with the row, and the chip ran away from the pointer that came for it), in a window of GPUI's test platform
+//! with motion on and the clock stepped by hand.
 //!
 //! With `chrome_when_list_away = "hover"` and the list shown at the left edge (wide enough, not in full screen) the list's own first row is away at rest, and with it goes the room it kept: the
-//! stack (the chip of the projects, the rows of the tabs and the foot's rows under them) begins where the window's top is, as Rex's does. The pointer at the top (the same band and margin as before)
-//! brings the buttons in AND the stack down by the row's height, on the same clock as the buttons' fade (`sidebar::reveal::Glide`, nothing waits), and past the margin it goes back the same way.
-//! `always` keeps the reserved row, and a stack never moves under a pointer that is working on a row: a press in progress, a drag and a menu hold it where it is.
+//! stack (the chip of the projects, the rows of the tabs and the foot's rows under them) begins where the window's top is, as Rex's does (his A1065a). The row of buttons is laid over it. It is
+//! brought by the very top of the window alone, after the pointer has stayed there a moment, and by nothing else: a pointer that comes to the chip brings nothing, and nothing under the row moves
+//! while it comes, stays or goes. It is kept by the band under the strip and held by a press, a drag and a menu, and goes a moment after the pointer has left. `always` keeps the reserved row.
 //!
-//! Nothing here says how tall the row is or how far the stack stands from the top: only that it is higher at rest than where `always` keeps it, that the pointer at the top brings it to that very place,
-//! that the way there is one move with the buttons (the same share of each in every frame) and what holds it (rule 8: no pin of a size).
+//! Nothing here says how tall the row is or how far the stack stands from the top: only that it is higher at rest than where `always` keeps it, that it is at that very place with the row in
+//! and in every frame between, and what brings, keeps and holds the row (rule 8: no pin of a size).
 
 use super::popover_kit::spots;
-use super::sidebar_hide_tests::{draw, here, motion, open_with, pass, point_at, send, settle, Scene};
+use super::sidebar_hide_tests::{draw, here, motion, open_with, pass, point_at, press_at, send, settle, Scene};
 use super::*;
 use crate::config::{ChromeWhenListAway, TabsHide, TabsLayout};
 use gpui_kit::{AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, TestAppContext};
 
-/// A place in the strip at the top left corner, where the pointer brings the buttons and the stack goes down for them.
-const IN_THE_STRIP: (f32, f32) = (40.0, 20.0);
+/// A place in the very top strip of the window, over the corner of the list: where a pointer that stays brings the row.
+const IN_THE_STRIP: (f32, f32) = (40.0, 3.0);
 
 /// A place on the panes, well clear of the strip and the margin under it.
 const ON_THE_PANES: (f32, f32) = (700.0, 400.0);
@@ -27,8 +28,11 @@ const ON_A_ROW: (f32, f32) = (100.0, 300.0);
 /// A frame every 16 ms.
 const FRAME: u64 = 16;
 
-/// How far apart the share of the stack's way and the share of the buttons' way may be in one frame: one curve on one clock, to a rounding of the probe.
-const ONE_MOVE: f32 = 0.03;
+/// How long the pointer stays in the strip before the row begins to come, and how long it is out of the row's reach before the row begins to go, and the glide of either (`reveal::Wait`,
+/// `design::motion::CHROME_IN`): the tests pass each of them whole and a frame more.
+const WAIT_IN: u64 = 200;
+const WAIT_OUT: u64 = 400;
+const GLIDE: u64 = 120;
 
 /// A window `width` points wide, the tabs in the list that is shown, the buttons as `buttons` says; motion is on.
 fn scene(cx: &mut TestAppContext, width: f32, buttons: ChromeWhenListAway) -> Scene {
@@ -48,12 +52,18 @@ fn stack_top(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
     crate::probe::drawn_of("side-list").map(|(_, y, ..)| y).unwrap_or_else(|| panic!("the list's rows are drawn; seen:\n{}", crate::probe::all()))
 }
 
+/// Where the chip of the projects stands, as the last frame drew it: left, top, width and height.
+fn chip(cx: &mut TestAppContext, handle: AnyWindowHandle) -> [f32; 4] {
+    spots(cx, handle, "strip-scope");
+    crate::probe::drawn_of("strip-scope-chip").map(|(x, y, w, h, ..)| [x, y, w, h]).unwrap_or_else(|| panic!("the list's head has the chip of the projects; seen:\n{}", crate::probe::all()))
+}
+
 /// How far in the list's buttons were in the last frame, 0 to 1.
 fn buttons_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
     cx.update(|cx| workspace.read(cx).sidebar.chrome.head_shown()).expect("the window hides the row of the list on hover")
 }
 
-/// Where the stack stands when the row is kept (`always`), in a window as wide: the place that the pointer at the top brings it to.
+/// Where the stack stands when the row is kept (`always`), in a window as wide: the place that is reserved for the row.
 fn kept(cx: &mut TestAppContext, width: f32) -> f32 {
     let (_guard, handle, _workspace) = scene(cx, width, ChromeWhenListAway::Always);
     settle(cx);
@@ -65,93 +75,167 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() <= 0.5
 }
 
-/// The pointer comes to the strip and the time of the glide passes (and then some).
+/// The pointer comes to the very top and stays: the wait is out in the first frame after the time of it, and the glide is over in the second.
 fn to_the_strip(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
-    pass(cx, handle, 400);
+    pass(cx, handle, WAIT_IN + FRAME);
+    pass(cx, handle, 2 * GLIDE);
 }
 
+/// The pointer goes to the panes and stays: the same two frames, the other way.
 fn to_the_panes(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     point_at(cx, handle, ON_THE_PANES.0, ON_THE_PANES.1);
-    pass(cx, handle, 400);
+    pass(cx, handle, WAIT_OUT + FRAME);
+    pass(cx, handle, 2 * GLIDE);
 }
 
 #[gpui_kit::test]
-fn on_hover_the_stack_stands_above_the_kept_row_at_rest_and_comes_to_its_place_with_the_pointer_at_the_top(cx: &mut TestAppContext) {
+fn on_hover_the_stack_stands_above_the_kept_row_at_rest_and_the_row_that_comes_over_it_moves_nothing_under_it(cx: &mut TestAppContext) {
     let reserved = kept(cx, 1000.0);
-    let (_guard, handle, _workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
+    let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
     settle(cx);
     draw(cx, handle);
     let rest = stack_top(cx, handle);
     assert!(rest < reserved, "at rest the list has no empty first row: the stack begins at {rest}, where the kept row has it at {reserved}");
     assert!(rest >= 0.0, "and not above the window: {rest}");
     to_the_strip(cx, handle);
-    let up = stack_top(cx, handle);
-    assert!(near(up, reserved), "with the pointer in the strip the stack is where the kept row has it: {up} and {reserved}");
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "the pointer that stayed in the strip has the row all the way in");
+    assert!(near(stack_top(cx, handle), rest), "and the stack is where it rested, the row lies over it: {} and {rest}", stack_top(cx, handle));
     to_the_panes(cx, handle);
-    let back = stack_top(cx, handle);
-    assert!(near(back, rest), "and when the pointer goes the stack goes back to where it rested: {back} and {rest}");
+    assert_eq!(buttons_in(cx, &workspace), 0.0, "the pointer is gone and the row with it");
+    assert!(near(stack_top(cx, handle), rest), "and the stack is where it rested");
 }
 
-/// One move on one clock: in every frame of the way in and the way out, the stack is the same share of its way as the buttons are of theirs, and some frame is part way (it is a move, not a jump).
+/// His A1234c, the one test of it: the chip of the projects stands at the very place where it stood at rest in every frame of the row coming, standing and going, and the row does come, in a move.
 #[gpui_kit::test]
-fn the_stack_goes_down_and_up_in_one_move_with_the_buttons_on_hover(cx: &mut TestAppContext) {
+fn the_chip_of_the_projects_stays_where_it_is_in_every_frame_while_the_row_comes_stays_and_goes(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
     settle(cx);
     draw(cx, handle);
-    let rest = stack_top(cx, handle);
-    to_the_strip(cx, handle);
-    let up = stack_top(cx, handle);
-    assert!(up - rest > 1.0, "the stack has some way to go: from {rest} to {up}");
-    to_the_panes(cx, handle);
-    for (label, going_in) in [("comes down", true), ("goes back", false)] {
-        let door = if going_in { IN_THE_STRIP } else { ON_THE_PANES };
-        point_at(cx, handle, door.0, door.1);
-        let mut part_way = 0;
-        let mut last_share = if going_in { 0.0 } else { 1.0 };
-        for k in 0..12 {
-            let (share_of_stack, share_of_buttons) = ((stack_top(cx, handle) - rest) / (up - rest), buttons_in(cx, &workspace));
+    let at_rest = chip(cx, handle);
+    let (mut came, mut part_way) = (false, false);
+    for (label, to) in [("comes", IN_THE_STRIP), ("goes", ON_THE_PANES)] {
+        point_at(cx, handle, to.0, to.1);
+        for k in 0..60 {
+            let now = chip(cx, handle);
             assert!(
-                (share_of_stack - share_of_buttons).abs() <= ONE_MOVE,
-                "the stack {label}: {} ms after the pointer, it is {share_of_stack:.2} of its way and the buttons are {share_of_buttons:.2} of theirs",
-                k as u64 * FRAME
+                near(now[0], at_rest[0]) && near(now[1], at_rest[1]),
+                "the row {label}: {} ms after the pointer the chip is at {now:?}, where it stood at rest {at_rest:?}",
+                k * FRAME
             );
-            let step = if going_in { share_of_stack - last_share } else { last_share - share_of_stack };
-            assert!(step >= -ONE_MOVE, "the stack {label}: it went back a step at {} ms ({last_share:.2} to {share_of_stack:.2})", k as u64 * FRAME);
-            part_way += usize::from(share_of_stack > 0.05 && share_of_stack < 0.95);
-            last_share = share_of_stack;
+            let share = buttons_in(cx, &workspace);
+            came |= share >= 1.0;
+            part_way |= share > 0.05 && share < 0.95;
             pass(cx, handle, FRAME);
         }
-        assert!(part_way > 0, "the stack {label} in a move: no frame has it part way");
-        settle(cx);
     }
+    assert!(came && part_way, "the row came all the way and in a move, not in a jump (all in: {came}, seen part way: {part_way})");
+    assert_eq!(buttons_in(cx, &workspace), 0.0, "and it went");
 }
 
-/// A press that is under way keeps the stack where it is: the stack never moves under a pointer that is on a row. The press is let go and the pointer moves, and then it goes.
+/// The pointer that comes to the chip is going for the chip: it brings nothing, however long it stays, and the press on the chip is the chip's.
 #[gpui_kit::test]
-fn a_press_in_progress_holds_the_stack_and_the_end_of_it_lets_it_go(cx: &mut TestAppContext) {
-    let (_guard, handle, _workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
+fn a_pointer_that_comes_to_the_chip_brings_no_row_and_the_press_is_the_chips(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
     settle(cx);
     draw(cx, handle);
-    let rest = stack_top(cx, handle);
+    let at_rest = chip(cx, handle);
+    let (x, y) = (at_rest[0] + at_rest[2] / 2.0, at_rest[1] + at_rest[3] / 2.0);
+    point_at(cx, handle, x, y);
+    for _ in 0..30 {
+        pass(cx, handle, 4 * FRAME);
+        assert_eq!(buttons_in(cx, &workspace), 0.0, "the pointer rests on the chip at ({x}, {y}) and the row stays away");
+    }
+    assert!(near(chip(cx, handle)[1], at_rest[1]), "and the chip stays where it was");
+    assert!(!cx.update(|cx| workspace.read(cx).sidebar.menu.is_some()), "no menu is open yet");
+    press_at(cx, handle, x, y, 1);
+    settle(cx);
+    draw(cx, handle);
+    assert!(cx.update(|cx| workspace.read(cx).sidebar.menu.is_some()), "the press went to the chip: its menu is open");
+}
+
+/// With the row over the chip the chip still takes a press where no button of the row is: the row's own place to take the window is the strip at the very top, not the whole of it.
+#[gpui_kit::test]
+fn the_chip_under_the_row_still_takes_its_press_where_no_button_of_the_row_stands(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
+    settle(cx);
+    draw(cx, handle);
+    let at_rest = chip(cx, handle);
     to_the_strip(cx, handle);
-    let up = stack_top(cx, handle);
-    assert!(up > rest, "the pointer in the strip has the stack down: {rest} and {up}");
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "the row is in");
+    let seen = spots(cx, handle, "side-");
+    let hide = *seen.get("side-hide").unwrap_or_else(|| panic!("the row's button that puts the list away is drawn: {:?}", seen.keys().collect::<Vec<_>>()));
+    let (x, y) = (at_rest[0] + 6.0, at_rest[1] + at_rest[3] / 2.0);
+    assert!(x < hide[0], "the left end of the chip, {x}, is before the row's first button, {hide:?}, so that a press there is on the chip and on no button");
+    press_at(cx, handle, x, y, 1);
+    settle(cx);
+    draw(cx, handle);
+    assert!(cx.update(|cx| workspace.read(cx).sidebar.menu.is_some()), "the press at ({x}, {y}) went to the chip under the row and opened its menu");
+}
+
+/// The wait (`reveal::Wait`): a pointer that only crosses the strip brings nothing, one that stays brings the row after a fifth of a second, one that slips out and in keeps it, and one that is gone
+/// drops it after two fifths of a second.
+#[gpui_kit::test]
+fn the_row_waits_for_the_pointer_that_stays_and_for_the_one_that_leaves(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
+    settle(cx);
+    draw(cx, handle);
+    // Across the strip in 100 ms: nothing comes.
+    point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
+    pass(cx, handle, 100);
+    point_at(cx, handle, ON_THE_PANES.0, ON_THE_PANES.1);
+    pass(cx, handle, 1000);
+    assert_eq!(buttons_in(cx, &workspace), 0.0, "the pointer crossed the top in 100 ms and nothing came");
+    // Staying: not before the wait is out, and then in a move.
+    point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
+    pass(cx, handle, 100);
+    assert_eq!(buttons_in(cx, &workspace), 0.0, "100 ms: the wait is not out");
+    pass(cx, handle, 150);
+    pass(cx, handle, GLIDE / 2);
+    let part = buttons_in(cx, &workspace);
+    assert!(part > 0.0 && part < 1.0, "the wait is out and the row is coming in: {part}");
+    pass(cx, handle, 2 * GLIDE);
+    assert_eq!(buttons_in(cx, &workspace), 1.0);
+    // Out of the reach and back before the wait is out: the row stayed.
+    point_at(cx, handle, ON_THE_PANES.0, ON_THE_PANES.1);
+    pass(cx, handle, 300);
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "300 ms out of reach: the row is still in");
+    point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
+    pass(cx, handle, 500);
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "the pointer came back in time and the row never went");
+    // Out of reach for good: it goes after the wait, in a move.
+    point_at(cx, handle, ON_THE_PANES.0, ON_THE_PANES.1);
+    pass(cx, handle, WAIT_OUT + FRAME);
+    pass(cx, handle, GLIDE / 2);
+    let going = buttons_in(cx, &workspace);
+    assert!(going > 0.0 && going < 1.0, "the wait is out and the row is going: {going}");
+    pass(cx, handle, 2 * GLIDE);
+    assert_eq!(buttons_in(cx, &workspace), 0.0);
+}
+
+/// A press that is under way keeps the row where it is: the buttons never go from a pointer that is working on a row. The press is let go and the pointer moves, and then it goes.
+#[gpui_kit::test]
+fn a_press_in_progress_holds_the_row_and_the_end_of_it_lets_it_go(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
+    settle(cx);
+    draw(cx, handle);
+    to_the_strip(cx, handle);
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "the pointer in the strip has the row in");
     let button = |position: (f32, f32), pressed: Option<MouseButton>| {
         PlatformInput::MouseMove(MouseMoveEvent { position: here(position.0, position.1), pressed_button: pressed, modifiers: Modifiers::none() })
     };
-    // The press goes down on a row, at once and far from the strip: the stack stays.
+    // The press goes down on a row, at once and far from the strip: the row stays.
     send(
         cx,
         handle,
         vec![PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: here(ON_A_ROW.0, ON_A_ROW.1), modifiers: Modifiers::none(), click_count: 1, first_mouse: false })],
     );
-    pass(cx, handle, 400);
-    assert!(near(stack_top(cx, handle), up), "a press on a row does not move the stack under it");
-    // It is dragged a little with the button down: the stack stays.
+    pass(cx, handle, 2 * WAIT_OUT);
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "a press on a row does not take the row away");
+    // It is dragged a little with the button down: the row stays.
     send(cx, handle, vec![button((ON_A_ROW.0 + 30.0, ON_A_ROW.1 + 30.0), Some(MouseButton::Left))]);
-    pass(cx, handle, 400);
-    assert!(near(stack_top(cx, handle), up), "a drag from a row does not move the stack under it");
+    pass(cx, handle, 2 * WAIT_OUT);
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "a drag from a row does not take it away");
     // The button is let go and the pointer moves with no button down: now nothing holds it, and it goes.
     send(
         cx,
@@ -159,21 +243,20 @@ fn a_press_in_progress_holds_the_stack_and_the_end_of_it_lets_it_go(cx: &mut Tes
         vec![PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: here(ON_A_ROW.0 + 30.0, ON_A_ROW.1 + 30.0), modifiers: Modifiers::none(), click_count: 1 })],
     );
     send(cx, handle, vec![button((ON_A_ROW.0 + 31.0, ON_A_ROW.1 + 30.0), None)]);
-    pass(cx, handle, 400);
-    assert!(near(stack_top(cx, handle), rest), "the press is over and the pointer is on the rows: the stack goes back to where it rested");
+    pass(cx, handle, WAIT_OUT + FRAME);
+    pass(cx, handle, 2 * GLIDE);
+    assert_eq!(buttons_in(cx, &workspace), 0.0, "the press is over and the pointer is on the rows: the row goes");
 }
 
-/// A menu of the list holds the stack where it is, as a menu holds the pill: the list that the pointer worked on does not move away from it while the menu is open, and goes back once it is shut and
-/// the pointer is far from the top.
+/// A menu of the list holds the row where it is, as a menu holds the pill: the buttons that the pointer worked with do not go while the menu is open, and go once it is shut and the pointer is
+/// far from the top.
 #[gpui_kit::test]
-fn a_menu_of_a_row_holds_the_stack_until_it_is_shut(cx: &mut TestAppContext) {
+fn a_menu_of_a_row_holds_the_row_until_it_is_shut(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 1000.0, ChromeWhenListAway::Hover);
     settle(cx);
     draw(cx, handle);
-    let rest = stack_top(cx, handle);
     to_the_strip(cx, handle);
-    let up = stack_top(cx, handle);
-    assert!(up > rest, "the pointer in the strip has the stack down: {rest} and {up}");
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "the pointer in the strip has the row in");
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             let tab = ws.tabs[0].id;
@@ -184,18 +267,21 @@ fn a_menu_of_a_row_holds_the_stack_until_it_is_shut(cx: &mut TestAppContext) {
     cx.run_until_parked();
     draw(cx, handle);
     assert!(cx.update(|cx| workspace.read(cx).sidebar.menu.is_some()), "the menu of the row is open");
-    // The pointer goes over the panes: the menu holds the stack for as long as it is open.
+    // The pointer goes over the panes: the menu holds the row for as long as it is open.
     to_the_panes(cx, handle);
     pass(cx, handle, 2000);
-    assert!(near(stack_top(cx, handle), up), "a menu of the list holds the stack where it is");
+    assert_eq!(buttons_in(cx, &workspace), 1.0, "a menu of the list holds the row where it is");
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.sidebar.menu = None;
             cx.notify();
         })
     });
-    pass(cx, handle, 400);
-    assert!(near(stack_top(cx, handle), rest), "the menu is shut and the pointer is away: the stack goes back to where it rested");
+    // The frame in which the menu is gone is the one in which the wait begins.
+    draw(cx, handle);
+    pass(cx, handle, WAIT_OUT + FRAME);
+    pass(cx, handle, 2 * GLIDE);
+    assert_eq!(buttons_in(cx, &workspace), 0.0, "the menu is shut and the pointer is away: the row goes");
 }
 
 /// With the buttons always drawn the row is kept and nothing moves for the pointer.

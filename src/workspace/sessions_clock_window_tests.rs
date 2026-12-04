@@ -116,12 +116,12 @@ fn with_the_tabs_along_the_top_the_clock_follows_the_one_control_of_the_tabs_and
 }
 
 #[gpui_kit::test]
-fn a_list_in_the_layout_draws_the_clock_in_its_head_and_a_list_put_away_none_and_a_window_too_narrow_for_the_list_draws_it_in_the_bar(cx: &mut TestAppContext) {
-    // The vertical layout: the head of the list has the clock, and there is no line of the menu for a button that is drawn (MENDED to the new fact, `pack_tab_list_one_rule_1202`, his A1212a, rule 8: the list's own
-    // group `Earlier` was the only door while the list stood, so there was no button). A list that is put away is the window in one row, where the capsule keeps its plus and the way back (his A914c) and the
+fn a_list_in_the_layout_and_a_list_put_away_draw_no_clock_and_a_window_too_narrow_for_the_list_draws_it_in_the_bar(cx: &mut TestAppContext) {
+    // The vertical layout: the head of the list has no clock, and there is no line of the menu for a door that the list holds (MENDED to the new fact, his A1234d, rule 8: the clock that his A1212a put
+    // in the head is out of the vertical list again; the list's own rows are the door while it stands). A list that is put away is the window in one row, where the capsule keeps its plus and the way back (his A914c) and the
     // Sessions are a line of the menu. A window under 480 points has no room for the list: its tabs are along the top, whatever the setting says, and the bar draws the clock.
     for (what, width, put_away, column_is, clock) in [
-        ("a list in the layout", 1000.0, false, Column::Shown, true),
+        ("a list in the layout", 1000.0, false, Column::Shown, false),
         ("a list put away", 1000.0, true, Column::Away, false),
         ("a window under 480 points", 410.0, false, Column::Strip, true),
     ] {

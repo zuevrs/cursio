@@ -1952,6 +1952,7 @@ Copy pull request link	Копировать ссылку на пулл-рекв�
 # src/workspace/card/session_rows.rs
 Archived, not deleted: Show archived in the funnel lists it again.	Заархивировано, не удалено: «Показать архивные» в фильтре покажет её снова.
 Show {count} more	Показать ещё {count}
+More ({count})	Ещё ({count})
 This pane has no session yet to put away	В этой панели ещё нет сессии, которую можно архивировать
 This pane has no session yet to take out of the fold	В этой панели ещё нет сессии, которую можно вернуть из архива
 # src/workspace/card/session_rows.rs

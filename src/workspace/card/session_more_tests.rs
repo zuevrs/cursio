@@ -1,6 +1,7 @@
 //! `More sessions` as Cursor's list does it (b3722, his A1065a-b; Cursor's list shows five rows at first, twenty in the flat mode and eight more at each press): a press lists a batch of rows and not every
 //! row there is, the line stays while some are not listed, and when all are `Show fewer` folds them back. A key presses the line and the ring goes to the first row that came.
-//! The window is a real one, with the real input path.
+//! The window is a real one, with the real input path. This is the card of the strip (its tabs are along the top): the list of tabs lists three rows of a project and ONE press lists all the rest
+//! (his A1234b, `list_rest_shown`, the pure test below; its window is `past_rows_tests`), and the card keeps its batches.
 
 use super::session_archive_tests::{panel, past, settle};
 use super::*;
@@ -56,6 +57,27 @@ fn each_press_of_more_sessions_lists_eight_more_rows_and_when_all_are_there_show
     settle(cx, handle);
     assert_eq!(listed(cx, &view), 12, "Show fewer folds the list back to its first rows");
     assert!(spots(cx, handle, "session-").contains_key("session-more"), "and `More sessions` is there again");
+}
+
+/// What a project lists under its tabs while `More (N)` is shut and once it is pressed, and when the way back is there.
+#[test]
+fn a_project_lists_three_rows_a_press_lists_the_rest_and_one_row_is_never_left_alone() {
+    let free = Filter::default();
+    let words = Filter { text: "loader".into(), ..Filter::default() };
+
+    // (rows under the pinned ones, whether `More (N)` was pressed) -> rows listed.
+    for (rest, open, listed) in [(30, false, 3), (30, true, 30), (5, false, 3), (4, false, 4), (3, false, 3), (2, false, 2), (0, false, 0), (0, true, 0)] {
+        assert_eq!(list_rest_shown(open, &free, rest), listed, "{rest} rows, pressed: {open}");
+    }
+    assert_eq!(list_rest_shown(false, &words, 200), 200, "a filter looks through every row that was read");
+    assert_eq!(LIST_SHOWN, 3, "the same three for every project, the one in front too");
+
+    // The way back stands only where the rest is listed, more than the first rows (and the one that is never left behind) are there and no filter is at work.
+    assert!(list_folds_back(true, &free, 30));
+    assert!(!list_folds_back(false, &free, 30), "nothing was pressed");
+    assert!(!list_folds_back(true, &words, 30), "a filter has no shorter list to go back to");
+    assert!(!list_folds_back(true, &free, LIST_SHOWN + 1), "the first rows are all there are: the fourth is listed with them");
+    assert!(list_folds_back(true, &free, LIST_SHOWN + 2));
 }
 
 // DELETED (his A1089a, rule 8): panel-only behaviour: the paging of the panel's list with `More sessions` and `Show fewer`, its fold at the foot, the click on the room under its rows, and its rows' own sizes. The list's group `Earlier` shows its rows whole and keeps archived ones behind the funnel's switch.
