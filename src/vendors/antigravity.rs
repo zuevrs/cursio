@@ -726,6 +726,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "antigravity",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     // True (SEEN, 2026-11-22, A1061b item 2): Cursio's tools are put on its list by its own command, `agy mcp add cursio -- PROGRAM mcp`, which wrote the entry and which `agy mcp list` then showed as `enabled`, and
     // taken off by `agy mcp remove cursio`; the entry is read back from the file that `mcp_config_rel` names. It was off while the only way in was Cursio's own writer, whose `{"command","args"}` no run had shown to be

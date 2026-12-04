@@ -9,6 +9,12 @@ use crate::handoff::{Brief, Origin, View};
 
 pub const RESTART_NOTE: &str = "Went back to before this message. The agent was started again and told what was said before it";
 
+/// The note of a Thread that went back by forking the agent's own session (`fork_at`): the agent has the real history up to the cut.
+pub const FORK_NOTE: &str = "Went back to before this message. The agent forked its session there, so it remembers what came before and nothing after it";
+
+// The message of the agent that a Thread is forked at, and the start line that says so.
+pub mod fork_at;
+
 const PRELUDE_HEAD: &str = "Context from earlier in this conversation before it was rewound:\n\n";
 const PRELUDE_DIVIDER: &str = "\n\n---";
 const PRELUDE_JOIN: &str = "\n\n---\n\n";
@@ -220,3 +226,5 @@ mod continued_tests;
 mod checkpoint_tests;
 #[cfg(test)]
 mod shown_words_tests;
+#[cfg(test)]
+mod fork_at_tests;

@@ -25,6 +25,34 @@ impl Approve {
     }
 }
 
+/// The message of the agent that a fork is made at (`--fork-point`): the new session keeps what was said up to that message, and none of what came after it. The agent's bridge reads it from
+/// `_meta.jetbrains.air.fork` of `session/fork` (Claude Code's and Codex's do, `SessionFacts::fork_at_a_message`). The message is named the way a client that kept no id of it can: by the SHA-256 of
+/// its text and by how many messages before it have the very same text, which the bridge uses when no message has the id that goes with them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForkPoint {
+    /// The SHA-256 of the message's text, as 64 lower-case hex digits.
+    pub fingerprint: String,
+    /// Which of the messages that have that very text it is, counting from the first one (1 for the first), as the bridge counts them on the branch of the message.
+    pub occurrence: usize,
+}
+
+impl ForkPoint {
+    /// The point as the line that starts the Thread says it: `--fork-point FINGERPRINT:OCCURRENCE`.
+    pub fn flag_word(&self) -> String {
+        format!("{}:{}", self.fingerprint, self.occurrence)
+    }
+
+    /// The point that a word of the line names, or none for a word that is not one: 64 hex digits, a colon and a whole number that is not 0.
+    pub fn from_flag_word(word: &str) -> Option<ForkPoint> {
+        let (fingerprint, occurrence) = word.split_once(':')?;
+        if fingerprint.len() != 64 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let occurrence: usize = occurrence.parse().ok().filter(|occurrence| *occurrence > 0)?;
+        Some(ForkPoint { fingerprint: fingerprint.to_ascii_lowercase(), occurrence })
+    }
+}
+
 #[derive(Debug)]
 pub struct Options {
     /// The agent: the program and what it is run with.
@@ -53,6 +81,8 @@ pub struct Options {
     /// A session of the agent's to make another from (`session/fork`), by the id the agent gave it, instead of beginning one: the chat
     /// goes on in the session that the agent makes of it, with what was said in it shown again. For the agents that say they can.
     pub fork: Option<String>,
+    /// The message of the session to fork at (`--fork-point`, with `--fork`): the fork keeps the history up to it and no more (`ForkPoint`). None forks the whole session, as it always did.
+    pub fork_at: Option<ForkPoint>,
     /// Ask the agent which sessions it has in the folder, say them as one JSON array, and end (see `list`).
     pub list: bool,
     /// How many of Cursio's tools the agent is given (`--tools`): none, unless it is asked.
@@ -199,6 +229,10 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       gave it) and go on in that, with what was said in it shown;
                       the first stays as it was; for the agents that say they can
                       (`session/fork`)
+  --fork-point HASH:N with --fork: keep only what was said up to one message of
+                      the agent, the one whose text has this SHA-256 (64 hex
+                      digits) and is the Nth with that very text; for the agents
+                      that read it (`_meta.jetbrains.air.fork`)
   --model MODEL       the model it starts with, if the agent offers it (a start
                       that is refused says what the agent does offer)
   --effort LEVEL      the effort it starts with, as the agent words its levels:
@@ -262,8 +296,8 @@ pub fn folder_line(cwd: &Path) -> Option<String> {
 
 /// The options of `cursio acp` that take the next word for their value, WHATEVER the word is: `--name --` is a name, and the `--` that stands there ends nothing. They are the arms of
 /// `parse_args` that ask for a value, and a test holds the two together (`vendors::power_acp_cut_tests`).
-const TAKE_A_WORD: [&str; 15] = [
-    "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--side", "--tools", "--warm-take", "--add-dir",
+const TAKE_A_WORD: [&str; 16] = [
+    "--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--fork-point", "--side", "--tools", "--warm-take", "--add-dir",
 ];
 
 /// The words that follow `cursio acp`, cut where `cursio acp` cuts them (`walk_options`).
@@ -326,6 +360,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         chat: false,
         resume: None,
         fork: None,
+        fork_at: None,
         list: false,
         tools: ChatTools::None,
         mcp_servers: Vec::new(),
@@ -397,6 +432,10 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 }
                 options.fork = Some(id);
             }
+            "--fork-point" => {
+                let word = value("--fork-point")?;
+                options.fork_at = Some(ForkPoint::from_flag_word(&word).ok_or_else(|| format!("`{word}` is not a message to fork at, as in --fork-point HASH:2 (64 hex digits, a colon and a number)"))?);
+            }
             "--side" => {
                 let word = value("--side")?;
                 let plain = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'));
@@ -459,6 +498,12 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     }
     if options.fork.is_some() && options.resume.is_some() {
         return Err("--fork makes a session of one, and --resume goes back to one: not both".to_string());
+    }
+    if options.fork_at.is_some() && options.fork.is_none() {
+        return Err("--fork-point names the message of a --fork: give the session to fork too".to_string());
+    }
+    if options.fork_at.is_some() && options.side.is_some() {
+        return Err("--fork-point is for a fork that goes on as a Thread: a side forks the whole session".to_string());
     }
     if options.once && options.prompt.is_none() {
         return Err("--once is for --prompt: it answers that, and ends".to_string());

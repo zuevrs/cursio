@@ -63,15 +63,27 @@ fn initialize_params(card: Option<&'static crate::vendors::VendorSpec>, interact
 /// `with_thinking_summaries`, both ask for them). None only where `params` is no object and cannot be made one, which a request of the engine never is: the callers then say nothing, and the
 /// request goes as it was.
 fn claude_options(params: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
-    fn object(slot: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
-        if !slot.is_object() {
-            *slot = Value::Object(serde_json::Map::new());
-        }
-        slot.as_object_mut()
+    // The adapter's own keys are put in as keys (`entry`), like the other words of its protocol: they are no text that a person reads.
+    let code = nested(params, &["_meta"])?.entry("claudeCode".to_string()).or_insert(Value::Null);
+    object(object(code)?.entry("options".to_string()).or_insert(Value::Null))
+}
+
+/// `slot` as the object it is, made one (empty) where it was none.
+fn object(slot: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+    if !slot.is_object() {
+        *slot = Value::Object(serde_json::Map::new());
     }
-    let meta = object(&mut params["_meta"])?;
-    let claude = object(meta.entry("claudeCode").or_insert(Value::Null))?;
-    object(claude.entry("options").or_insert(Value::Null))
+    slot.as_object_mut()
+}
+
+/// The object that stands at `path` under the request's `params`, made (with the ones above it) where there is none: what one part of the engine puts in a request is put beside what another part put
+/// already, never in its place. None under the same condition as `claude_options`.
+fn nested<'a>(params: &'a mut Value, path: &[&str]) -> Option<&'a mut serde_json::Map<String, Value>> {
+    let mut map = object(params)?;
+    for key in path {
+        map = object(map.entry(key.to_string()).or_insert(Value::Null))?;
+    }
+    Some(map)
 }
 
 /// The first line that a Thread of this program says to its agent: `initialize`, with the number of a request that begins the count (`next_id`). A Thread that
@@ -756,6 +768,23 @@ impl Engine {
         }
     }
 
+    /// The message that a fork is made at, in the words of the AIR bridges (`_meta.jetbrains.air.fork`, read from `session/fork` only): the bridge keeps the history up to that message. A client
+    /// that kept no id of the message names it by the SHA-256 of its text and by how many messages before it have the same text, which the bridge uses when no message has the id; the object is read only
+    /// with an id that is not blank, so the id is one that no message has (the real check of 2026-12-05 forked at the right message on both bridges so).
+    fn with_fork_point(&self, params: &mut Value, method: &str) {
+        let (Some(point), "session/fork") = (&self.opts.fork_at, method) else { return };
+        let id = format!("text:{}", point.fingerprint.get(..16).unwrap_or(&point.fingerprint));
+        // Built key by key, as the other words of the adapter's protocol are: they are no text that a person reads.
+        let mut fork = serde_json::Map::new();
+        fork.insert("version".to_string(), json!(1));
+        fork.insert("messageId".to_string(), json!(id));
+        fork.insert("messageFingerprint".to_string(), json!(format!("sha256:{}", point.fingerprint)));
+        fork.insert("messageOccurrence".to_string(), json!(point.occurrence));
+        if let Some(air) = nested(params, &["_meta", "jetbrains", "air"]) {
+            air.insert("fork".to_string(), Value::Object(fork));
+        }
+    }
+
     /// Makes the requests that begin a session of Claude Code ask for summaries of its thoughts when `by` says the switch is on, asked at the same requests (the config's `thinking_summaries`).
     pub(crate) fn asks_thinking_summaries_by(&mut self, by: fn() -> bool) {
         self.thinking_summaries = by;
@@ -791,7 +820,8 @@ impl Engine {
                 } else {
                     json!({"sessionId": source, "cwd": cwd, "mcpServers": servers})
                 };
-                let params = self.with_extra_dirs(params);
+                let mut params = self.with_extra_dirs(params);
+                self.with_fork_point(&mut params, method);
                 self.enter(Phase::Session(id));
                 out.push(Out::Agent(request(id, method, params)));
                 return;
@@ -853,7 +883,8 @@ impl Engine {
         self.forked = Some(made);
         // A side is not shown what was said in the session it was forked from: the agent has all of it, and the replay would be told to a card that
         // shows only what is asked on the side.
-        if self.can_load && self.opts.side.is_none() {
+        // A fork at a message is told no history either: the window put the rows up to that message in the Thread before the program started (`workspace::handoff`), and a replay would put them twice.
+        if self.can_load && self.opts.side.is_none() && self.opts.fork_at.is_none() {
             return self.new_session(out);
         }
         // The window says of a session that is not shown what the agent remembers of it (`chat_states`): nothing to add here.
@@ -1145,6 +1176,12 @@ impl Engine {
             }
             return;
         }
+        // A fork at a message that the bridge could not place (no message has that text, or not so many of them) is never made into a fork of the whole session, which would keep what the person
+        // cut away, nor into a new session that knows nothing of it: the Thread ends and says so, and the session it came from is as it was.
+        if self.opts.fork_at.is_some() && self.opts.fork.is_some() && self.forked.is_none() {
+            let words = tr_f!("{} could not branch the session at that message: {}", self.who, failure.said());
+            return self.fatal(words, out);
+        }
         // If `unstable_forkSession` (or a fork with a transcript-replay handoff prompt, or a method-not-found fork) fails,
         // fall back to starting a new session and replaying the handoff prompt.
         if self.opts.fork.is_some()
@@ -1318,6 +1355,7 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
         chat: true,
         resume: None,
         fork: None,
+        fork_at: None,
         side: None,
         client_terminal: false,
         list: false,

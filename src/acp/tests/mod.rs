@@ -167,6 +167,7 @@ pub(super) fn options(interactive: bool) -> Options {
         chat: false,
         resume: None,
         fork: None,
+        fork_at: None,
         side: None,
         list: false,
         tools: crate::config::ChatTools::None,
@@ -1164,6 +1165,8 @@ mod queue_move_words;
 mod claude_delivery;
 // While the switch `Thinking summaries` is on, each request that begins a session of Claude Code asks for a summary of each thought, beside the keys above, and no other agent is asked.
 mod thinking_summaries;
+// A Thread forked at one message of the agent (`--fork-point`): the fork request names the message in the words of the AIR bridges, the fork is not replayed, and a message that the bridge cannot place ends the Thread in words.
+mod fork_point;
 // The mandate that a superagent gave a dsh worker is the first words of its Thread, said as one quiet note and not as a message of the person's (b3851).
 mod mandate_note;
 // The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are left out.

@@ -489,6 +489,7 @@ mod tests {
             chat: true,
             resume: None,
             fork: None,
+            fork_at: None,
             side: None,
             list: false,
             tools: crate::config::ChatTools::None,

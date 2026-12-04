@@ -299,6 +299,7 @@ mod tests {
             chat: true,
             resume: None,
             fork: None,
+            fork_at: None,
             side: None,
             client_terminal: false,
             list: false,

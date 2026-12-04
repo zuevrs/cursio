@@ -376,6 +376,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "grok",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     // False: the Tools page puts Cursio's own tools on the list of an agent whose card says how (`mcp_setup`), and for Grok that is not written: whether Grok starts the program that a server of its list names and
     // talks to it was not seen (`tools_door` above). The page says so in the sentence for a card with a file and no way in, and `grok mcp add` is the way in for a person.

@@ -51,6 +51,10 @@ pub struct SessionFacts {
     pub wire: &'static str,
     /// Which sessions a Thread of it that is up can be sent to (`fix198`); `opening_from` is the one reader.
     pub in_a_thread: InAThread,
+    /// Whether its ACP bridge forks a session at one message of it (`_meta.jetbrains.air.fork` of `session/fork`: the history up to that message and no more). A bridge that does not read the key forks the WHOLE
+    /// session, which is what a person who cut it at an earlier answer must never be given, so a Thread asks this before it makes a fork at a message (`handoff::Route::AcpForkAt`) and the others keep the
+    /// brief that starts a new session.
+    pub fork_at_a_message: bool,
 }
 
 /// What a file name begins and ends with: `state_` and `.sqlite` is `state_5.sqlite`, and the number may change with the agent's version.
@@ -166,5 +170,6 @@ impl SessionFacts {
         native_source: None,
         wire: "",
         in_a_thread: InAThread::Never,
+        fork_at_a_message: false,
     };
 }

@@ -195,6 +195,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "omp",
         // omp's `switch_session` takes the session's file and answers `cancelled` for one of another folder (`way_not_to_open`).
         in_a_thread: super::session_facts::InAThread::SameFolder,
+        fork_at_a_message: false,
     },
     mcp_install: true,
     extension: None,

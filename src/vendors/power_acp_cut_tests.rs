@@ -178,7 +178,7 @@ fn the_walker_cuts_the_words_as_cursio_acp_does() {
 #[test]
 fn the_walker_takes_a_value_for_exactly_the_options_that_parse_args_asks_one_of() {
     // The flags that `parse_args` asks a word of: without it, it says `wants a value`.
-    let with_a_value = ["--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--side", "--tools", "--warm-take", "--add-dir"];
+    let with_a_value = ["--cwd", "--approve", "--prompt", "--prompt-file", "--auth", "--name", "--model", "--effort", "--mode", "--resume", "--fork", "--fork-point", "--side", "--tools", "--warm-take", "--add-dir"];
     for flag in with_a_value {
         let alone = parse_args(&[flag.to_string()], false, false, 80).expect_err(flag);
         assert_eq!(alone, format!("{flag} wants a value"), "{flag}");

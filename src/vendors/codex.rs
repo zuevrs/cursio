@@ -167,6 +167,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Codex),
         wire: "codex",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: true,
     },
     mcp_install: true,
     extension: None,

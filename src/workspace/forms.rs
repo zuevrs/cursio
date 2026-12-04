@@ -1748,6 +1748,10 @@ mod switch_back_tab_chips_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "restart_picks_tests.rs"]
 mod restart_picks_tests;
+// A Thread of Claude Code or Codex that is taken back to before a message, or forked at an earlier turn, forks the agent's own session at its last answer before the cut.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "fork_at_window_tests.rs"]
+mod fork_at_window_tests;
 
 // What a person set on the agent's own screen is what the Thread shows when it comes back.
 #[cfg(all(test, feature = "offscreen"))]

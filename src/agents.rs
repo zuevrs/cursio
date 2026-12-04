@@ -401,7 +401,8 @@ pub fn chat_line_reads_threads(command: &str) -> bool {
 }
 
 /// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
-/// running it again starts a fresh session of the same agent. A first message that came in a file (`--prompt-file`, `start_prompt`) is taken out
+/// running it again starts a fresh session of the same agent. The message that a fork was made at (`--fork-point`) goes with its `--fork`: left alone, a line kept for a later start would be refused
+/// as a point with nothing to fork, or would fork at the old message again. A first message that came in a file (`--prompt-file`, `start_prompt`) is taken out
 /// too: the file is gone once it was read, and it was the first message of that Thread and of no other. The folders that were added for a Thread (`--add-dir`) are
 /// of that Thread and of no other, as the menu line says (`applies to the next Thread`).
 pub fn fresh_chat_command(command: &str) -> Option<String> {
@@ -411,7 +412,7 @@ pub fn fresh_chat_command(command: &str) -> Option<String> {
     let mut head = command[..at].to_string();
     let tail = &command[at..];
     // `--warm-take` is no part of what a chat IS: it names an adapter that was held for one start (`workspace/warm_watch.rs`), and a line that is run again is not given it.
-    for flag in [" --resume ", " --fork ", " --warm-take ", " --prompt-file ", " --add-dir "] {
+    for flag in [" --resume ", " --fork ", " --fork-point ", " --warm-take ", " --prompt-file ", " --add-dir "] {
         while let Some(pos) = head.find(flag) {
             let arg_len = word_len(&head[pos + flag.len()..]);
             head.replace_range(pos..pos + flag.len() + arg_len, "");

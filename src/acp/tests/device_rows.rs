@@ -66,13 +66,14 @@ fn write_to_xd_device_is_a_call_with_quiet_intent_and_never_an_edit() {
     // (`chat_tools/call_verbs_tests.rs` pins the verbs for each state).
     #[cfg(feature = "gui")]
     {
+        // Mended to the new fact: what a Manager starts is called a worker in every word a person reads, and this row says it so too.
         assert_eq!(
             crate::chat_tools::words(&tool, chat::ToolState::Running),
-            ("Starting".to_string(), "a helper".to_string())
+            ("Starting".to_string(), "a worker".to_string())
         );
         assert_eq!(
             crate::chat_tools::words(&tool, chat::ToolState::Done),
-            ("Started".to_string(), "a helper".to_string())
+            ("Started".to_string(), "a worker".to_string())
         );
     }
 

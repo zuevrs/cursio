@@ -431,6 +431,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "hermes",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     // True with the YAML shape above: `cursio mcp install hermes` writes the block of `mcp_servers:` (NOT tried on a real Hermes, see `mcp_config_rel`), and `cursio mcp uninstall hermes` takes it out.
     mcp_install: true,

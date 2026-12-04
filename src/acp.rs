@@ -122,7 +122,7 @@ pub(crate) use self::engine::HELD_SESSION_PHRASES;
 #[cfg(test)]
 pub(crate) use self::engine::{Engine, Ev, learned_settings};
 pub use self::list::{Listed, NO_LIST, list_within, seconds_of, usable_id};
-pub(crate) use self::options::{Approve, walk_options};
+pub(crate) use self::options::{Approve, ForkPoint, walk_options};
 #[cfg(test)]
 pub(crate) use self::options::{Options, folder_line, parse_args};
 #[cfg(test)]

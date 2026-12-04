@@ -234,6 +234,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "gemini",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     // True (SEEN, 2026-11-22, A1061b item 2: see `mcp_cli_setup`): `cursio mcp install` puts Cursio's tools on the list by Gemini CLI's own command and the entry is read back from `settings.json`, the file that
     // `mcp_config_rel` names, in the folder that `GEMINI_CLI_HOME` or the home gives.

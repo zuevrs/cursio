@@ -134,6 +134,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "tenth",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     mcp_install: true,
     extension: Some(super::extension::Extension {

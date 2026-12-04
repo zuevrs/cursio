@@ -9272,3 +9272,6 @@ The approval mode was not changed: {why}	Режим одобрения не из
 The approval mode was not changed	Режим одобрения не изменён
 Thinking summaries	Сводки размышлений
 Claude sends a summary of each thought and a Thread shows it as a Thought. Takes effect in the next Thread.	Claude присылает сводку каждого размышления, и Тред показывает её как «Размышлял». Действует со следующего Треда.
+{} could not branch the session at that message: {}	{} не смог ответвить сессию от этого сообщения: {}
+Forked {} into a new tab at turn {}: the agent keeps what was said up to there and nothing after it	{} ответвлён в новую вкладку с хода {}: агент помнит всё сказанное до этого места и ничего после него
+The edited message was not sent. Its words: {words}	Исправленное сообщение не отправлено. Его слова: {words}

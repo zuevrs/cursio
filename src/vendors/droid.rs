@@ -555,6 +555,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "droid",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     // True, as Devin's is: the two commands of `mcp_cli_setup` were RUN against the real program (SEEN, 2026-11-22, A1061b item 2: `droid mcp add cursio -- PROGRAM mcp` wrote `{"type":"stdio","command":...,
     // "args":["mcp"],"disabled":false}` into `mcp.json`, and `droid mcp remove cursio` took it off), so `cursio mcp install` puts Cursio's tools on the list by Droid's own command and the entry is read back from

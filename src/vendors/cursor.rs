@@ -170,6 +170,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Cursor),
         wire: "cursor",
         in_a_thread: super::session_facts::InAThread::Never,
+        fork_at_a_message: false,
     },
     mcp_install: true,
     extension: None,

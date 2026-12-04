@@ -204,17 +204,26 @@ impl Workspace {
                 . filter(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Footer { .. }))
                 .cloned()
                 .collect();
-            Some((is_end, brief, seeded))
+            Some((is_end, brief, seeded, crate::chat_restart::fork_at::point(log, end)))
         });
         // The agent's own fork is a copy of the whole session: where less was chosen to go along, the new tab is seeded with a brief.
-        if let Some((true, _, _)) = &turn_info
+        if let Some((true, _, _, _)) = &turn_info
             && mode == HandoffMode::Full
             && let Some(route) = self.pane_fork_route(id, &source, cx)
         {
             self.fork_from(source, route, window, cx);
             return;
         }
-        let Some((_, brief, seeded)) = turn_info else {
+        // An earlier turn of an agent whose bridge forks at a message (`fork_at_a_message`): the new tab is a branch of the real session up to that turn's last answer, which the agent remembers as it was, where
+        // the others begin a new session from a brief. Where less was chosen to go along, or the answer cannot be named, the brief is what is made.
+        if let Some((_, _, seeded, Some(point))) = &turn_info
+            && mode == HandoffMode::Full
+            && self.can_fork_at(id, &source, cx)
+            && self.fork_at_message(id, &source, point, seeded, ix, window, cx)
+        {
+            return;
+        }
+        let Some((_, brief, seeded, _)) = turn_info else {
             self.fork_pane(id, window, cx);
             return;
         };
@@ -267,6 +276,68 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Tell(told));
     }
 
+    /// Whether the agent in a pane forks its session at one message of it: its Thread has the way to fork over ACP, and its bridge reads the message that the fork is made at (`fork_at_a_message`).
+    fn can_fork_at(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> bool {
+        source.product.spec().session.fork_at_a_message && self.pane_fork_route(id, source, cx).is_some_and(|route| route.is_chat())
+    }
+
+    /// The Thread in pane `id` goes on in a new tab that is a fork of its session at one message of the agent (`--fork-point`): the agent keeps what was said up to that message, the tab shows the same rows
+    /// (`seeded`: the agent is not asked to tell them again), and what came after is in the session it came from only. False where the line that makes the fork cannot be written, and nothing was done.
+    #[allow(clippy::too_many_arguments)]
+    fn fork_at_message(&mut self, id: PaneId, source: &Source, point: &crate::acp::ForkPoint, seeded: &[chat::Item], turn: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(session) = source.session.as_deref() else { return false };
+        let Some(command) = source.product.chat(Some(session)).and_then(|line| crate::chat_restart::fork_at::line(&line, session, point)) else { return false };
+        if !self.folder_is_there(source.cwd.as_deref(), cx) {
+            return true;
+        }
+        let parent = self.inheritance_of(id, cx);
+        self.open_tab(source.cwd.clone(), Some(format!("{command}\r")), window, cx);
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.name = Some(handoff::forked_name(&source.name));
+        }
+        if let Some(new_pane) = self.tabs.get(self.active).map(|tab| tab.focused).filter(|new_pane| *new_pane != id) {
+            self.give_fork_its_parent(new_pane, parent, window, cx);
+            if let Some(pane) = self.panes.get(&new_pane) {
+                pane.terminal.update(cx, |terminal, cx| {
+                    for item in seeded {
+                        terminal.chat_put(item.clone(), cx);
+                    }
+                });
+            }
+        }
+        cx.emit(WorkspaceEvent::Tell(tr_f!("Forked {} into a new tab at turn {}: the agent keeps what was said up to there and nothing after it", source.product.name(), turn + 1)));
+        true
+    }
+
+    /// Goes back to before message `keep` by forking the agent's own session at the answer before it, for the agents that fork at a message (`fork_at_a_message`): the pane's Thread goes on in a branch that has the
+    /// real history up to the cut, the rows before the cut stay as they were, and `say` (an edit's new words) goes to the branch as its first message with nothing told in its place. False where this is not the way (the
+    /// agent does not fork at a message, less than all was chosen to go along, nothing was answered before the cut, or the line cannot be written): the caller starts the agent again with a brief, as it always did.
+    fn restart_by_fork(&mut self, id: PaneId, keep: usize, say: &Option<(String, Vec<String>)>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(source) = self.source_of_pane(id, cx) else { return false };
+        if !self.can_fork_at(id, &source, cx) || self.handoff_choice(id, cx).0 != HandoffMode::Full {
+            return false;
+        }
+        let Some(session) = source.session.clone() else { return false };
+        let Some((command, who, folder, rows)) = self.panes.get(&id).and_then(|pane| {
+            let term = pane.terminal.read(cx);
+            let log = term.chat()?;
+            let point = crate::chat_restart::fork_at::point(log, keep)?;
+            let command = crate::chat_restart::fork_at::line(term.chat_command()?, &session, &point)?;
+            let rows = crate::chat_restart::seed(&log.items, keep).by_authors(log);
+            // What the agent said it works in is words (`~/proj`): the folder of the disk is `ChatLog::folder`, taken while the log is in hand.
+            let folder = source.cwd.clone().or_else(|| term.cwd.clone()).or_else(|| log.folder());
+            Some((command, if log.who.is_empty() { source.product.name().to_string() } else { log.who.clone() }, folder, rows))
+        }) else {
+            return false;
+        };
+        let parent = self.inheritance_of(id, cx);
+        let first_prompt = say.as_ref().map(|(words, files)| (words.clone(), files.clone(), unsent_edit_words(words)));
+        if let Some(new_pane) = self.replace_chat_in_pane(id, &command, folder, who, &rows, crate::chat_restart::FORK_NOTE.to_string(), None, first_prompt, window, cx) {
+            self.carry_options_into(new_pane, parent.settings, window, cx);
+        }
+        true
+    }
+
     /// Starts the agent of `id` again in-place as a new session, seeded with the turns before `keep` and told what was said before
     /// the cut (`say` is `None` for the arrow, where the prelude waits for the next message, and `Some((words, files))` for an inline
     /// edit's Send, where the brief and the new words go together in the first prompt).
@@ -294,6 +365,9 @@ impl Workspace {
                 }
                 return;
             }
+        }
+        if self.restart_by_fork(id, keep, &say, window, cx) {
+            return;
         }
         let source = self.source_of_pane(id, cx);
         let Some((term_cmd, term_cwd, log_who, log_cwd, log_folder, log_session, mut seed, rows)) = self.panes.get(&id).and_then(|pane| {
@@ -850,6 +924,11 @@ pub(super) fn unsent_brief_words(saved: Option<&Path>) -> String {
         Some(path) => tr_f!("The hand-off brief could not be sent in time: it is saved at {}", path.display()),
         None => tr!("The hand-off brief could not be sent in time").to_string(),
     }
+}
+
+/// What is said where an edited message never reached the branch that was made for it: the words are the person's, and are given back.
+pub(super) fn unsent_edit_words(words: &str) -> String {
+    tr_f!("The edited message was not sent. Its words: {words}", words = words)
 }
 
 pub(super) fn chat_is_working(log: &chat::ChatLog) -> bool {

@@ -1,0 +1,53 @@
+//! Going back to before a message by forking the agent's own session, for the agents whose bridge forks a session at one message of it (`SessionFacts::fork_at_a_message`: Claude Code
+//! and Codex, `_meta.jetbrains.air.fork` of `session/fork`): the Thread goes on in a branch that has the real history up to the cut, where the other agents are told a brief of it in a new session.
+//! The rows keep no id of a message, so the message is named by its text and by how many messages of the agent up to it have that very text, which is what the bridges take in place of an id
+//! (`acp::ForkPoint`). Nothing here touches a window, so the headless session server compiles it too.
+
+use crate::acp::ForkPoint;
+use crate::chat::{ChatLog, Item};
+use sha2::{Digest as _, Sha256};
+
+/// The SHA-256 of the words of a message, as 64 lower-case hex digits: what the bridges call the fingerprint of a message.
+pub fn fingerprint(words: &str) -> String {
+    Sha256::digest(words.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The message of the agent that a fork keeping `log.items[..keep]` and nothing after them is made at: the last thing that the agent said before the cut, and which of the messages with those very
+/// words it is. None where the Thread has no such message: nothing was answered before the cut (it is the first turn that is taken back), the last answer before it is blank, or it is another
+/// agent's (a Thread that went on with this agent after another: the session that is forked is this agent's own and has none of what the first one said).
+pub fn point(log: &ChatLog, keep: usize) -> Option<ForkPoint> {
+    let rows = &log.items[..keep.min(log.items.len())];
+    let own = log.who.trim();
+    let at = rows.iter().rposition(|item| matches!(item, Item::Said(_)))?;
+    let Item::Said(words) = &rows[at] else { return None };
+    if words.trim().is_empty() || log.author_of(at).trim() != own {
+        return None;
+    }
+    // The bridge counts the equal messages of the branch up to the message and with it, from the first: so does this, over the agent's own words only.
+    let occurrence = rows.iter().enumerate().filter(|(ix, item)| matches!(item, Item::Said(other) if other == words) && log.author_of(*ix).trim() == own).count();
+    Some(ForkPoint { fingerprint: fingerprint(words), occurrence })
+}
+
+/// The line that runs a Thread, `command`, changed to fork the session `id` at `point` (`--fork ID --fork-point HASH:N`) in place of whatever it did with a session before it (go back to one with
+/// `--resume`, or fork another with `--fork`): the words that Cursio puts before the `--` that begins the agent (its tools, its folders, its name) stay as they are. None for a line that is not a
+/// chat of Cursio's, and for an id that no agent writes (a word that begins with a dash would be taken for an option, a space for two words).
+pub fn line(command: &str, id: &str, point: &ForkPoint) -> Option<String> {
+    if id.starts_with('-') || !crate::acp::usable_id(id) {
+        return None;
+    }
+    let at = command.find(" -- ")?;
+    let (head, agent) = command.split_at(at);
+    if !head.split_whitespace().any(|word| word == "acp") {
+        return None;
+    }
+    let mut head = head.to_string();
+    for flag in ["--resume", "--fork", "--fork-point"] {
+        let needle = format!(" {flag} ");
+        while let Some(start) = head.find(&needle) {
+            let after = start + needle.len();
+            let end = head[after..].find(' ').map_or(head.len(), |gap| after + gap);
+            head.replace_range(start..end, "");
+        }
+    }
+    Some(format!("{head} --fork {id} --fork-point {}{agent}", point.flag_word()))
+}

@@ -976,6 +976,7 @@ mod tests {
                 chat: true,
                 resume: Some(session_id.to_string()),
                 fork: None,
+                fork_at: None,
                 side: None,
                 client_terminal: false,
                 list: false,

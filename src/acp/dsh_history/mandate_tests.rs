@@ -242,6 +242,7 @@ fn the_thread_that_goes_back_into_such_a_session_opens_with_the_mandate() {
         chat: true,
         resume: Some(session.to_string()),
         fork: None,
+        fork_at: None,
         side: None,
         client_terminal: false,
         list: false,
