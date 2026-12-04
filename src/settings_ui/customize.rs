@@ -22,6 +22,7 @@ use gpui_kit::App;
 use std::time::Instant;
 
 mod empty;
+mod trust;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_tests;
 // A rule is read in the window by the `Open file` of its row (build195, h1).
@@ -34,7 +35,7 @@ use crate::design::{Form, Shaped};
 /// What the page says of itself, at its head.
 const LEAD: &str = tr_const!("What your agents can use, in one place.");
 /// The one rule of what Cursio writes, under the list.
-const FOOT: &str = tr_const!("Cursio changes an agent's own files only when you give a thing or take it back. Everything else on this page is read, never changed.");
+const FOOT: &str = tr_const!("Cursio changes an agent's own files only when you give a thing, take it back or tell Codex to trust a program. Everything else on this page is read, never changed.");
 /// More words that find the page in the settings' own search.
 const WORDS: &str = "customize skills mcp servers rules commands prompts prompt hooks subagents plugins agents claude codex cursor omp pi opencode gemini give take library";
 /// The most rows of a pill that are drawn at once: a search or an agent narrows the rest, and a line under the list says so.
@@ -150,6 +151,10 @@ pub(super) struct CustomizePage {
     adding: bool,
     /// The Computer that the front tab runs on, when it is not this Mac: the files here are not its.
     computer: Option<String>,
+    /// What the last Trust of a hook that Codex skips said, and whether it is a fault (`customize/trust.rs`); let go when the page is opened.
+    trust_said: Option<(String, bool)>,
+    /// The press of Trust while its write is under way.
+    trust_task: Option<gpui_kit::Task<()>>,
 }
 
 #[cfg(test)]
@@ -180,6 +185,8 @@ impl CustomizePage {
             open: None,
             adding: false,
             computer: None,
+            trust_said: None,
+            trust_task: None,
         }
     }
 
@@ -255,6 +262,7 @@ impl SettingsView {
     /// The page is opened: what was said is let go, and the files are looked at again (the list of the last time stays until they are).
     pub(super) fn customize_open(&mut self, cx: &mut Context<Self>) {
         self.customize.open = None;
+        self.customize.trust_said = None;
         self.customize.menu = false;
         self.customize.adding = false;
         self.customize.shelf.look_again();
@@ -427,6 +435,7 @@ impl SettingsView {
                             .filter_map(|&agent| manage_word(agent, *sort, &row.source, row.agents.contains(&agent)).map(|word| format!("{} {word}", agent.spec().key)))
                             .collect();
                         out.push_str(&format!("  customize manage: {}\n", if links.is_empty() { "none".to_string() } else { links.join(", ") }));
+                        out.push_str(&self.customize_trust_describe(&row.name));
                     }
                 }
                 let keys: Vec<&str> = list.here.iter().map(|id| id.spec().key).collect();
@@ -966,6 +975,8 @@ impl SettingsView {
             (Sort::Hooks | Sort::Skills, true) => Some(("customize-set-up", tr!("Set up agents"), Go::Teach)),
             _ => None,
         };
+        // The programs of this event that Codex skips until it is told to trust them, each with its command and a Trust.
+        let trust = self.customize_trust_card(row, cx);
         let foot = div()
             .w_full()
             .px(px(controls::SM))
@@ -981,7 +992,7 @@ impl SettingsView {
                 .w_full()
                 .mb(px(controls::SM))
                 .px(px(controls::XS))
-                .child(div().w_full().py(px(controls::XS)).shaped(Form::Card).tone(&theme, Tone::Well).children(lines).child(foot)),
+                .child(div().w_full().py(px(controls::XS)).shaped(Form::Card).tone(&theme, Tone::Well).children(lines).children(trust).child(foot)),
             || "customize-detail".to_string(),
         )
     }
@@ -1111,3 +1122,8 @@ mod manage_tests;
 // The same link on the closed row, with one agent picked.
 #[cfg(all(test, feature = "offscreen"))]
 mod manage_row_tests;
+// The card of the hooks that Codex skips, in the open row of their event.
+#[cfg(test)]
+mod trust_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod trust_window_tests;

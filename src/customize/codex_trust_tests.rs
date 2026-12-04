@@ -14,7 +14,7 @@ fn put(path: &Path, text: &str) {
 /// What the cell lists as the person's own hooks of Codex in the home: each event with its note, in the order of the file.
 fn notes_of(home: &Path) -> Vec<(String, String)> {
     let (mut out, mut notes) = (Vec::new(), Vec::new());
-    hooks_of(&World::under(home, None), VendorId::Codex.spec(), &[VendorId::Codex], &mut out, &mut notes);
+    hooks_of(&World::under(home, None), VendorId::Codex.spec(), &[VendorId::Codex], &mut out, &mut notes, &mut Vec::new());
     assert!(notes.is_empty(), "{notes:?}");
     out.into_iter().filter(|entry| entry.source == Source::Own).map(|entry| (entry.name, entry.note)).collect()
 }
@@ -100,7 +100,119 @@ fn a_config_that_cannot_be_read_says_nothing_of_trust_and_another_agents_hooks_n
 
     let (mut out, mut notes) = (Vec::new(), Vec::new());
     put(&home.join(".claude/settings.json"), &file);
-    hooks_of(&World::under(&home, None), VendorId::Claude.spec(), &[VendorId::Claude], &mut out, &mut notes);
+    hooks_of(&World::under(&home, None), VendorId::Claude.spec(), &[VendorId::Claude], &mut out, &mut notes, &mut Vec::new());
     let claude: Vec<&str> = out.iter().filter(|entry| entry.source == Source::Own).map(|entry| entry.note.as_str()).collect();
     assert_eq!(claude, ["1 program of yours"], "only Codex asks to be told which hooks to trust: {out:?}");
+}
+
+// ---- the card that asks a person to trust them ----------------------------------------------------------------------------------------
+
+use crate::codex_hooks::Trust;
+use crate::vendors::codex::{Trusted, codex_trust_hooks};
+
+/// What the card lists for the home: the programs that Codex skips, as the read keeps them.
+fn to_trust(home: &Path) -> Vec<HookToTrust> {
+    let (mut out, mut notes, mut trust) = (Vec::new(), Vec::new(), Vec::new());
+    hooks_of(&World::under(home, None), VendorId::Codex.spec(), &[VendorId::Codex], &mut out, &mut notes, &mut trust);
+    trust
+}
+
+#[test]
+fn the_card_lists_each_program_that_codex_skips_with_its_command_its_key_under_the_real_path_and_the_hash_it_would_be_told() {
+    let place = Scratch::new("customize-codex-trust-list");
+    let home = place.create().join("home");
+    let hooks = home.join(".codex/hooks.json");
+    let submit = json!({"hooks": [{"type": "command", "command": "sh -c 'echo fired >> /tmp/log'", "timeout": 10}]});
+    let before = json!({"matcher": "Bash", "hooks": [hook("check-before --strict")]});
+    let stale = json!({"matcher": "Bash", "hooks": [hook("check-before")]});
+    let trusted = json!({"hooks": [hook("log-end")]});
+    put(
+        &hooks,
+        &json!({"hooks": {
+            "UserPromptSubmit": [submit.clone()],
+            "PreToolUse": [before.clone()],
+            "Stop": [trusted.clone()],
+            "SessionStart": [{"hooks": [crate::vendors::codex::codex_hook()]}],
+        }})
+        .to_string(),
+    );
+    // The group of PreToolUse was trusted when it said `check-before`: it was changed since. Stop was trusted as it stands.
+    let table = [told(&hooks, "PreToolUse", "pre_tool_use", &stale, 0, 0, ""), told(&hooks, "Stop", "stop", &trusted, 0, 0, "")].join("\n");
+    put(&home.join(".codex/config.toml"), &table);
+    let found = to_trust(&home);
+    let real = crate::os_fs::canonical(&hooks).unwrap();
+    let described: Vec<(&str, &str, Trust)> = found.iter().map(|one| (one.skipped.event.as_str(), one.skipped.command.as_str(), one.skipped.trust)).collect();
+    assert_eq!(
+        described,
+        [("UserPromptSubmit", "sh -c 'echo fired >> /tmp/log'", Trust::Not), ("PreToolUse", "check-before --strict", Trust::Changed)],
+        "in the order of the file; what was trusted and Cursio's own hook are not listed"
+    );
+    assert_eq!(found[0].skipped.key, format!("{}:user_prompt_submit:0:0", real.display()), "Codex keys a file by its real path");
+    assert_eq!(found[0].skipped.hash, crate::codex_hooks::hash_of("UserPromptSubmit", &submit, &submit["hooks"][0]));
+    assert_eq!((found[0].file.clone(), found[0].config.clone()), (hooks, home.join(".codex/config.toml")));
+}
+
+#[test]
+fn another_agents_hooks_are_never_listed_for_trust() {
+    let place = Scratch::new("customize-codex-trust-claude");
+    let home = place.create().join("home");
+    put(&home.join(".claude/settings.json"), &json!({"hooks": {"Stop": [{"hooks": [hook("notify")]}]}}).to_string());
+    let (mut out, mut notes, mut trust) = (Vec::new(), Vec::new(), Vec::new());
+    hooks_of(&World::under(&home, None), VendorId::Claude.spec(), &[VendorId::Claude], &mut out, &mut notes, &mut trust);
+    assert!(trust.is_empty(), "{trust:?}");
+}
+
+#[test]
+fn a_press_of_trust_tells_codex_to_trust_what_was_shown_and_changes_nothing_else_of_its_config() {
+    let place = Scratch::new("customize-codex-trust-press");
+    let home = place.create().join("home");
+    let hooks = home.join(".codex/hooks.json");
+    let config = home.join(".codex/config.toml");
+    let (first, second) = (json!({"hooks": [hook("log-prompt")]}), json!({"hooks": [hook("notify")]}));
+    put(&hooks, &json!({"hooks": {"UserPromptSubmit": [first.clone()], "Stop": [second.clone()]}}).to_string());
+    let before = "model = \"o3\"\n\n[projects.\"/work\"]\ntrust_level = \"trusted\"\n";
+    put(&config, before);
+    let shown = to_trust(&home);
+    assert_eq!(shown.len(), 2);
+    let asked = vec![(shown[0].skipped.key.clone(), shown[0].skipped.hash.clone())];
+    assert_eq!(codex_trust_hooks(&hooks, &config, &asked), Ok(Trusted { told: 1, gone: 0 }));
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.starts_with(before), "what was in the config stays as it was: {text}");
+    let table = told(&hooks, "UserPromptSubmit", "user_prompt_submit", &first, 0, 0, "");
+    assert!(text.contains(table.trim()), "Codex's own table for the hook, with the hash that was shown: {text}");
+    let left: Vec<String> = to_trust(&home).into_iter().map(|one| one.skipped.event).collect();
+    assert_eq!(left, ["Stop"], "the other program is still skipped");
+    assert_eq!(std::fs::read_to_string(crate::install::backup_path(&config)).unwrap(), before, "the copy beside it is the config as the person had it");
+}
+
+#[test]
+fn a_hook_that_is_not_what_it_was_shown_as_is_left_alone_and_counted() {
+    let place = Scratch::new("customize-codex-trust-stale");
+    let home = place.create().join("home");
+    let hooks = home.join(".codex/hooks.json");
+    let config = home.join(".codex/config.toml");
+    put(&hooks, &json!({"hooks": {"Stop": [{"hooks": [hook("notify")]}]}}).to_string());
+    put(&config, "model = \"o3\"\n");
+    let shown = to_trust(&home).remove(0);
+    // The person changes the program after the card was drawn, and presses Trust on what was drawn.
+    put(&hooks, &json!({"hooks": {"Stop": [{"hooks": [hook("notify --loud")]}]}}).to_string());
+    let asked = vec![(shown.skipped.key.clone(), shown.skipped.hash.clone()), ("/nowhere/hooks.json:stop:0:0".to_string(), "sha256:0".to_string())];
+    assert_eq!(codex_trust_hooks(&hooks, &config, &asked), Ok(Trusted { told: 0, gone: 2 }));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "model = \"o3\"\n", "nothing was written");
+    assert!(!crate::install::backup_path(&config).exists(), "and no copy was made for it");
+}
+
+#[test]
+fn a_config_that_cannot_be_read_is_not_written() {
+    let place = Scratch::new("customize-codex-trust-damaged-press");
+    let home = place.create().join("home");
+    let hooks = home.join(".codex/hooks.json");
+    let config = home.join(".codex/config.toml");
+    put(&hooks, &json!({"hooks": {"Stop": [{"hooks": [hook("notify")]}]}}).to_string());
+    put(&config, "model = \"o3\"\n");
+    let shown = to_trust(&home).remove(0);
+    put(&config, "[hooks.state\n");
+    let done = codex_trust_hooks(&hooks, &config, &[(shown.skipped.key, shown.skipped.hash)]);
+    assert!(done.is_err(), "{done:?}");
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "[hooks.state\n");
 }

@@ -1107,6 +1107,37 @@ pub(crate) fn codex_uninstall(hooks: &Path, config: &Path, dry: bool) -> (Vec<St
     (lines, None)
 }
 
+/// What a press of Trust did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Trusted {
+    /// How many hooks Codex was told to trust.
+    pub told: usize,
+    /// How many of the ones asked for were not as they had been shown (the file was changed, or Codex was told in between): they were left alone.
+    pub gone: usize,
+}
+
+/// Tells Codex to trust the hooks of `hooks.json` that a person looked at and pressed Trust on: each is asked for by its key and the hash it had when it was shown. Both files are read
+/// again here, and a hook that is not among the skipped ones as they stand now, or that is not what it was, is left alone and counted in `gone`: what is trusted is what the person saw. Only
+/// the lines of Codex's own `hooks.state` for those hooks are written (`codex_hooks::trust`, which checks that nothing else of the config changed), and the copy of the config that Cursio
+/// keeps beside it is made the first time (`change_keeping_first`).
+pub(crate) fn codex_trust_hooks(hooks: &Path, config: &Path, asked: &[(String, String)]) -> Result<Trusted, String> {
+    let hooks_text = read_for_status(hooks)?;
+    let config_text = read_for_status(config)?;
+    let now = codex_hooks::skipped_hooks(hooks, hooks_text.as_deref(), config_text.as_deref()).map_err(|problem| format!("{} or {} {problem}", hooks.display(), config.display()))?;
+    let mut wanted = Vec::new();
+    let mut gone = 0;
+    for (key, hash) in asked {
+        match now.iter().find(|one| one.key == *key && one.hash == *hash) {
+            Some(one) => wanted.push(codex_hooks::Mine { event: one.event.clone(), key: one.key.clone(), hash: one.hash.clone() }),
+            None => gone += 1,
+        }
+    }
+    if !wanted.is_empty() {
+        change_keeping_first(config, false, |text| codex_hooks::trust(text, &wanted))?;
+    }
+    Ok(Trusted { told: wanted.len(), gone })
+}
+
 pub(crate) fn status_codex(hooks: &Path, config: &Path) -> Result<String, String> {
     let hooks_text = read_for_status(hooks)?;
     let config_text = read_for_status(config)?;

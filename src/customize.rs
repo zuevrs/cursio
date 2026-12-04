@@ -136,6 +136,16 @@ pub struct World {
     pub folders: Folders,
 }
 
+/// A hook of Codex's that it skips until it is trusted, as the open row of its event shows it to be looked at and trusted (`codex_hooks::Skipped`, and where it was found).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookToTrust {
+    pub skipped: crate::codex_hooks::Skipped,
+    /// The `hooks.json` it is in.
+    pub file: PathBuf,
+    /// Codex's own config, where what Codex is told to trust is kept.
+    pub config: PathBuf,
+}
+
 /// Everything that was read.
 #[derive(Clone, Debug, Default)]
 pub struct Customize {
@@ -145,6 +155,8 @@ pub struct Customize {
     pub entries: [Vec<Entry>; 7],
     pub notes: Vec<Note>,
     pub stamp: Stamp,
+    /// The programs of Codex's hook files that it skips until they are trusted, in the order they were read: the open row of an event draws those of its name.
+    pub hooks_to_trust: Vec<HookToTrust>,
 }
 
 /// One row of a pill: the entries that are one thing.
@@ -738,15 +750,16 @@ fn programs_of(entries: &Value, shape: HookShape, agent: &str) -> usize {
     }
 }
 
-/// How many programs of each event Codex skips: it runs only the hooks that it was told to trust in its own `/hooks`, a new or changed one is skipped, and a Thread says nothing of a skipped
+/// The programs of a hook file that Codex skips: it runs only the hooks that it was told to trust in its own `/hooks`, a new or changed one is skipped, and a Thread says nothing of a skipped
 /// one. Only Codex's folder has that rule; the config is read as its file stands, and one that cannot be read says nothing of trust.
-fn skipped_by_codex(world: &World, card: &VendorSpec, file: &Path) -> BTreeMap<String, usize> {
+fn skipped_by_codex(world: &World, card: &VendorSpec, file: &Path) -> Vec<HookToTrust> {
     if card.id != VendorId::Codex {
-        return BTreeMap::new();
+        return Vec::new();
     }
     let config = world.folder_of(card).join("config.toml");
-    let (Ok(hooks), Ok(config)) = (read_small_text(file), read_small_text(&config)) else { return BTreeMap::new() };
-    crate::codex_hooks::skipped(file, hooks.as_deref(), config.as_deref()).unwrap_or_default()
+    let (Ok(hooks), Ok(text)) = (read_small_text(file), read_small_text(&config)) else { return Vec::new() };
+    let found = crate::codex_hooks::skipped_hooks(file, hooks.as_deref(), text.as_deref()).unwrap_or_default();
+    found.into_iter().map(|skipped| HookToTrust { skipped, file: file.to_path_buf(), config: config.clone() }).collect()
 }
 
 /// What an event's note says of the programs that Codex skips among its `count`: none, the one, or the several.
@@ -760,7 +773,8 @@ fn skipped_words(count: usize, skipped: usize) -> String {
 }
 
 /// The events of one hooks file that the person's own programs are set on, by name and count.
-fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, shape: HookShape, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>, to_trust: &mut Vec<HookToTrust>) {
+    let Shape::HookEvents(shape) = spot.shape else { return };
     let Some(file) = world.root_of(Some(card), spot) else { return };
     let Some(root) = json_or_note(world, card, Kind::Hooks, &file, notes) else { return };
     let Some(events) = root.get("hooks").and_then(Value::as_object) else { return };
@@ -772,7 +786,7 @@ fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, shape: HookShape, 
             continue;
         }
         let note = if count == 1 { "1 program of yours".to_string() } else { format!("{count} programs of yours") };
-        let note = match skipped_words(count, skipped.get(event).copied().unwrap_or(0)) {
+        let note = match skipped_words(count, skipped.iter().filter(|one| one.skipped.event == *event).count()) {
             words if words.is_empty() => note,
             words => format!("{note}, {words}"),
         };
@@ -790,6 +804,7 @@ fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, shape: HookShape, 
             note,
         });
     }
+    to_trust.extend(skipped);
 }
 
 /// How an agent stands with Cursio's hooks, in words: whether they are in, and the line.
@@ -823,7 +838,7 @@ fn cursio_status(card: &VendorSpec, set: bool, note: String) -> Entry {
 }
 
 /// Cursio's own hooks, one entry for each agent here that has a card for them, and the person's own events where the agent's file says them.
-fn hooks_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
+fn hooks_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>, to_trust: &mut Vec<HookToTrust>) {
     if let Some(hooks) = card.hooks {
         let (hooked, _place) = hooks.is_installed_in(&world.folder_of(card));
         let (set, line) = hooked_line(&hooked);
@@ -834,9 +849,7 @@ fn hooks_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<E
     }
     if let Some(place) = card.customize.hooks.place() {
         for spot in place.spots {
-            if let Shape::HookEvents(shape) = spot.shape {
-                hook_events(world, card, spot, shape, here, out, notes);
-            }
+            hook_events(world, card, spot, here, out, notes, to_trust);
         }
     }
 }
@@ -995,6 +1008,7 @@ pub fn read(world: &World) -> Customize {
     let finding = find(world, &cards_here);
     let mut notes = finding.notes;
     let mut entries: [Vec<Entry>; 7] = Default::default();
+    let mut hooks_to_trust = Vec::new();
     // Two places that name the same file (a skill linked into two folders, the AGENTS.md that five read) are one entry with all their marks.
     let mut by_file: HashMap<(Kind, PathBuf), usize> = HashMap::new();
     for found in finding.found {
@@ -1024,7 +1038,7 @@ pub fn read(world: &World) -> Customize {
         if card.customize.servers.place().is_some() {
             servers_of(world, card, &here, &mut entries[Kind::Servers.index()], &mut notes);
         }
-        hooks_of(world, card, &here, &mut entries[Kind::Hooks.index()], &mut notes);
+        hooks_of(world, card, &here, &mut entries[Kind::Hooks.index()], &mut notes, &mut hooks_to_trust);
         if let Some(place) = card.customize.plugins.place() {
             for spot in place.spots {
                 match spot.shape {
@@ -1038,7 +1052,7 @@ pub fn read(world: &World) -> Customize {
     }
     library_servers(world, &here, &mut entries[Kind::Servers.index()], &mut notes);
     let stamp = stamp_with(world, &cards_here, finding.touched);
-    Customize { here, entries, notes, stamp }
+    Customize { here, entries, notes, stamp, hooks_to_trust }
 }
 
 /// The stamp of what a read would look at, without reading a head or parsing a file.

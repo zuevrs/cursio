@@ -31,6 +31,11 @@ impl Stand {
         std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: {about}\n---\nThe body.\n")).expect("a file");
     }
 
+    /// The home that the view looks at.
+    pub(crate) fn home(&self) -> &std::path::Path {
+        &self.0
+    }
+
     pub(crate) fn file(&self, relative: &str, text: &str) {
         let path = self.0.join(relative);
         std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");

@@ -1283,7 +1283,7 @@ Without a line here Cursio starts {line}.	Без строки здесь Cursio 
 
 # Settings: Customize (the sheet of what the agents can use), the Teach rows and the plugins (src/settings_ui/customize.rs, teach_page.rs, plugins_page.rs, catalogue_page.rs)
 What your agents can use, in one place.	Всё, чем могут пользоваться ваши агенты, — в одном месте.
-Cursio changes an agent's own files only when you give a thing or take it back. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте или забираете. Всё остальное на этой странице только читается и никогда не меняется.
+Cursio changes an agent's own files only when you give a thing, take it back or tell Codex to trust a program. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте, забираете или говорите Codex доверять программе. Всё остальное на этой странице только читается и никогда не меняется.
 Add skill	Добавить навык
 Add server	Добавить сервер
 Open folder	Открыть папку
@@ -9226,3 +9226,14 @@ Add Cursio to that list in Settings, Tools.	Добавьте Cursio в этот 
 It starts only the tools on its own list and uses none that a Thread gives it, so Cursio's tools reach it through that list: Give runs its own mcp add.	Он запускает только инструменты из своего списка и не использует те, что даёт Тред, поэтому инструменты Cursio попадают к нему через этот список: «Выдать» запускает его собственную команду mcp add.
 In the settings of this project	В настройках этого проекта
 In the local settings of this project	В локальных настройках этого проекта
+Codex skips these until you trust them	Codex пропускает их, пока вы им не доверитесь
+Trust	Доверять
+Tell Codex to trust it	Сказать Codex, что этой программе можно доверять
+Codex then runs this program with your permissions each time {event} happens. Hash {hash}	Тогда Codex запускает эту программу с вашими правами при каждом событии {event}. Хеш {hash}
+Codex runs a program you trust with your permissions. Its own /hooks lists them too	Codex запускает программу, которой вы доверяете, с вашими правами. В его собственном /hooks они тоже перечислены
+Trust all {count}	Доверять всем: {count}
+Codex trusts it now. A Codex that is open runs it from its next session	Теперь Codex ей доверяет. Открытый Codex запустит её со следующего сеанса
+Codex trusts {count} programs now. A Codex that is open runs them from its next session	Теперь Codex доверяет программам: {count}. Открытый Codex запустит их со следующего сеанса
+That program is not what it was when this was drawn, so Codex was told nothing. Look at it again	Программа изменилась после того, как вы её увидели, поэтому Codex не уведомлён. Посмотрите на неё ещё раз
+Codex trusts {told} of them now; {gone} changed since this was drawn and were left alone	Теперь Codex доверяет {told} из них; {gone} изменились после показа, и их не тронули
+Codex was not told: {problem}	Codex не уведомлён: {problem}
