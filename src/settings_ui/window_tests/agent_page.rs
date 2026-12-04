@@ -81,6 +81,31 @@ pub(super) fn open_agent_more(cx: &mut TestAppContext, handle: AnyWindowHandle, 
     drawn(cx, handle)
 }
 
+/// The fold of the models inside More, open and drawn (More is open already): the typed model id and a chip for each model of the agent's list. It is shut whenever another agent is picked,
+/// and open for one whose lists leave a model out.
+pub(super) fn open_agent_models(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.insert(ADVANCED_AGENT_MODELS);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle)
+}
+
+/// The fold of the program line inside More, open and drawn (More is open already). It is shut whenever another agent is picked, and open for one that has a line saved.
+pub(super) fn open_agent_program(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.insert(ADVANCED_AGENT_PROGRAM);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle)
+}
+
 /// A press on the row of an agent in the list, and then its fold More open.
 pub(super) fn pick_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, key: &str) -> Drawn {
     pick(cx, handle, key);

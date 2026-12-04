@@ -115,8 +115,10 @@ fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &
     // Where the agent has a place for it, the line says where to put one; where it has none, why; nothing is a number that is 0 and nothing is the word None.
     for (kind, place) in [("skills", "~/.codex/skills"), ("commands", "~/.codex/prompts"), ("servers", "~/.codex/config.toml")] {
         assert!(seen.contains(&format!("    has {kind}: - | Add one in {place}\n")), "{kind}: {seen}");
-        assert!(boxes.has(&format!("agent-page-has-{kind}-says")) && !boxes.has(&format!("agent-page-has-{kind}-value")), "{kind}: {:?}", names(&boxes));
+        // Mended to the new fact (the calm More): the kinds with nothing in them are ONE row, not a row each.
+        assert!(!boxes.has(&format!("agent-page-has-{kind}")), "{kind}: {:?}", names(&boxes));
     }
+    assert!(boxes.has("agent-page-has-nothing") && boxes.has("agent-page-has-nothing-says"), "{:?}", names(&boxes));
     let has: Vec<&str> = seen.lines().filter(|line| line.starts_with("    has ")).collect();
     // MENDED to the new fact (the lines of what it has are the kinds that it HAS): the five that Codex has, and not the two that Cursio does not read of it.
     assert_eq!(has.len(), 5, "a line for each of the five kinds that Codex has: {seen}");

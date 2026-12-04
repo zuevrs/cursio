@@ -24,16 +24,17 @@ fn page_of(cx: &mut TestAppContext, home: &TestHome, key: &str) -> (WindowGuard,
 }
 
 #[gpui_kit::test]
-fn the_page_of_an_agent_whose_card_holds_its_rules_says_what_its_file_allows_with_the_file_to_open_and_its_own_screen_to_change_them(cx: &mut TestAppContext) {
+fn the_page_of_an_agent_whose_card_holds_its_rules_says_what_its_file_allows_with_its_own_screen_to_change_them_and_the_file_opens_in_the_group_files(cx: &mut TestAppContext) {
     let home = TestHome::of_all_seven("allowed-claude");
     let before = home.snapshot();
     let (_guard, handle, view, boxes) = page_of(cx, &home, "claude");
     assert!(boxes.has("agent-page-frame-allowed") && boxes.has("agent-page-allowed-own"), "{:?}", boxes.0.keys().filter(|name| name.contains("allowed")).collect::<Vec<_>>());
-    assert!(boxes.has("agent-page-allowed-open-file") && boxes.has("agent-page-allowed-manage"));
+    // Mended to the new fact: the rules are in the settings file, and the group `Files` opens that file, so the row of the rules has the agent's own screen and no second `Open file`.
+    assert!(boxes.has("agent-page-allowed-manage") && !boxes.has("agent-page-allowed-open-file") && boxes.has("agent-page-open-file"));
     let lines = allowed_said(cx, &view);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("allowed own: "), "the file's rules as the card counts them, and no rule's own words: {lines:?}");
-    assert!(lines[0].ends_with("| open file | screen /permissions"), "the file can be opened and the agent's own screen is the one that changes them: {lines:?}");
+    assert!(lines[0].ends_with("| screen /permissions"), "the agent's own screen is the one that changes them: {lines:?}");
     assert!(!said(cx, &view).contains("Bash(ls"), "what a rule says is not on the page");
     // `Manage with WORD` starts the agent in a new tab, typed and not run; `Open file` asks the Mac for the settings file as text.
     let (tabs, _listening) = listen_for_tabs(cx, &view);
@@ -41,7 +42,8 @@ fn the_page_of_an_agent_whose_card_holds_its_rules_says_what_its_file_allows_wit
     scrolled_to(cx, handle, &view, "agent-page-allowed-manage");
     click(cx, handle, "agent-page-allowed-manage");
     assert_eq!(*tabs.borrow(), [("claude".to_string(), false)], "the agent's own program is typed in a new tab, for the person to start");
-    click(cx, handle, "agent-page-allowed-open-file");
+    scrolled_to(cx, handle, &view, "agent-page-open-file");
+    click(cx, handle, "agent-page-open-file");
     assert_eq!(home.snapshot(), before, "nothing of the agent's files was written, made or taken away");
 }
 

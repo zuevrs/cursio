@@ -25,25 +25,23 @@ pub(super) enum Said {
 }
 
 impl SettingsView {
-    /// The lines of the frame `How it starts` that are the rows of what a start is given, with the one sentence of where a pick goes; for omp, the door to its own sheet. The second list is the
-    /// lines of the models (a typed id, and which models the lists show) that stood under the Model row: they are not of the rows that start a Thread and go behind the fold of the page (`frame_files`).
-    pub(super) fn agent_page_start_lines(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> (Vec<AnyElement>, Vec<AnyElement>) {
+    /// The lines of the frame `How it starts` that are the rows of what a start is given, with the one sentence of where a pick goes; for omp, the door to its own sheet. The second is whether the agent
+    /// has a Model row, which the fold of the models in More is for (a typed id, and which models the lists show: not rows that start a Thread, `more_models_fold`).
+    pub(super) fn agent_page_start_lines(&self, row: &Listed<'_>, data: &Data, cx: &mut Context<Self>) -> (Vec<AnyElement>, bool) {
         if data.vendor == VendorId::Omp {
             #[cfg(test)]
             self.catalogue.agent_page.rows_own.set(self.catalogue.agent_page.rows_own.get() + 1);
-            return (vec![self.agent_page_omp_door(row, cx)], Vec::new());
+            return (vec![self.agent_page_omp_door(row, cx)], false);
         }
         let theme = self.theme;
         let rows = model::rows(&self.agent_page_start_inputs(data));
         #[cfg(test)]
         self.catalogue.agent_page.rows_own.set(self.catalogue.agent_page.rows_own.get() + rows.len());
         let mut lines: Vec<AnyElement> = Vec::new();
-        let mut models: Vec<AnyElement> = Vec::new();
+        let mut has_model = false;
         for shown in &rows {
             lines.push(self.agent_page_start_row(data, shown, cx));
-            if matches!(shown.part, model::Part::Model) {
-                models.extend(self.agent_page_model_lines(data, window, cx));
-            }
+            has_model |= matches!(shown.part, model::Part::Model);
         }
         let mut notes: Vec<(&'static str, String)> = model::note(data.vendor, &rows).map(|words| ("agent-page-starts-note", words)).into_iter().collect();
         // Opened from a Thread of this agent, the page says what a Thread does with a change: the one that runs keeps what it began with (the `This Thread uses` lines are what that is). The
@@ -61,7 +59,7 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
-        (lines, models)
+        (lines, has_model)
     }
 
     /// What the rows are made of: what the agent's file says at the keys of its card, what it listed of its models and what the person's table says.

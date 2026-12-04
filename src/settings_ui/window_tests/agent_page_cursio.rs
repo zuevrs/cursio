@@ -21,7 +21,7 @@ fn line_of(seen: &str, start: &str) -> String {
 #[gpui_kit::test]
 fn the_frame_is_called_for_the_agent_and_has_the_hooks_first_and_the_tools_and_helper_in_order_behind_the_fold(cx: &mut TestAppContext) {
     // Mended to the new fact: the frame that the page always shows holds the hooks and skill line (with the health and how it opens, where there are any), and the tools of Cursio and what a
-    // helper may do are lines of the section `Tools, menu and accounts` behind the fold of the page, in this order. The line `Status` is not there any more for an agent that has a line of hooks
+    // helper may do are rows of the first group of the fold of the page (`How Cursio uses it`), in this order. The line `Status` is not there any more for an agent that has a line of hooks
     // and skill: the head says how the agent stands, and a fault was written three times on one page.
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-cursio-rows", &[]);
     pick_open(cx, handle, &view, "claude");

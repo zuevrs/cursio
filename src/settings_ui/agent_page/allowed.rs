@@ -1,8 +1,8 @@
-//! The frame `Allowed` of the page of one agent (`agent_page`): what the agent's own rules let it do without asking, and what Cursio itself was told to allow for the Thread in front.
+//! The group `Allowed` of the fold of the page of one agent (`agent_page`): what the agent's own rules let it do without asking, and what Cursio itself was told to allow for the Thread in front.
 //!
-//! It only reads. The agent's rules are counted from its own settings file where the card holds the place (`PermissionRules`: Claude Code, Cursor Agent, Antigravity), with `Open file` to read them
-//! and the agent's own screen to change them (`vendors::own_screen`: Claude Code's `/permissions`, Gemini's `/policies`); where the card holds no place the line says `Not read yet` and where the
-//! agent lists them, and never an empty list that could be taken for none. Nothing in a vendor's service is revoked and nothing of an agent's own is written: `Forget` is for what Cursio kept,
+//! It only reads. The agent's rules are counted from its own settings file where the card holds the place (`PermissionRules`: Claude Code, Cursor Agent, Antigravity; the file is opened by the row
+//! of the group `Files`) and the agent's own screen changes them (`vendors::own_screen`: Claude Code's `/permissions`, Gemini's `/policies`); where the card holds no place the line says
+//! `Not read yet` and where the agent lists them, and never an empty list that could be taken for none. Nothing in a vendor's service is revoked and nothing of an agent's own is written: `Forget` is for what Cursio kept,
 //! one kind of call that `Always allow` answered for the rest of a Thread, which is then asked about again.
 
 use super::*;
@@ -48,11 +48,9 @@ pub(super) struct Own {
     pub says: String,
     /// The line is a fault: the file is there and cannot be read.
     pub fault: bool,
-    /// The file that holds the rules, where it can be opened.
-    pub file: Option<std::path::PathBuf>,
     /// The word of the agent's own screen that lists them.
     pub screen: Option<&'static str>,
-    /// Where the file is, as the page names it (`~/.claude/settings.json`): said in the tip of `Open file`, as the line has no room for a path beside its buttons.
+    /// Where the file is, as the page names it (`~/.claude/settings.json`): empty where the card holds no place for the rules. The group `Files` says it with the file's own row.
     pub place: String,
 }
 
@@ -68,7 +66,7 @@ pub(super) fn own_of(vendor: VendorId, file: Option<&FileFact>, facts: Option<&F
             (None, Some(word)) => tr_f!("In a Thread, type {word}", word = word),
             (None, None) => return None,
         };
-        return Some(Own { value: tr!("Not read yet").to_string(), says, fault: false, file: None, screen, place: String::new() });
+        return Some(Own { value: tr!("Not read yet").to_string(), says, fault: false, screen, place: String::new() });
     };
     let place = file.map(|file| file.label.clone()).unwrap_or_default();
     let label = place.clone();
@@ -87,8 +85,7 @@ pub(super) fn own_of(vendor: VendorId, file: Option<&FileFact>, facts: Option<&F
         (Some(word), false) => format!("{says} \u{b7} {}", tr_f!("{word} on its own screen lists them", word = word)),
         (None, _) => says,
     };
-    let file = facts.is_some_and(|facts| facts.can_open_file()).then(|| file.map(|file| file.path.clone())).flatten();
-    Some(Own { value, says, fault, file, screen, place: label })
+    Some(Own { value, says, fault, screen, place: label })
 }
 
 /// The words of a kind of call with the first letter in capitals, as a line of the page begins.
@@ -104,55 +101,48 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The frame `Allowed` of the page of `data`'s agent: its own rules on one line, and a line for each kind of call that the Thread in front was told to allow for its session, each with
-    /// `Forget`. None where there is nothing to say of either.
-    pub(super) fn frame_allowed(&self, data: &Data, cx: &mut Context<Self>) -> Option<Item> {
+    /// The group `Allowed` of the page of `data`'s agent: its own rules on one row, and a row for each kind of call that the Thread in front was told to allow for its session, each with
+    /// `Forget`. Nothing where there is nothing to say of either.
+    pub(super) fn more_allowed_rows(&self, data: &Data, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let vendor = data.vendor;
         let own = own_of(vendor, data.file.as_ref(), data.facts.as_ref());
         let kinds = self.catalogue.allowed.of(vendor);
-        if own.is_none() && kinds.is_empty() {
-            return None;
-        }
         let mut lines: Vec<AnyElement> = Vec::new();
         if let Some(own) = &own {
-            lines.push(self.allowed_own_line(vendor, own, cx));
+            lines.push(self.allowed_own_row(vendor, own, cx));
         }
         if !kinds.is_empty() {
-            lines.push(self.agent_page_line(
-                "agent-page-allowed-cursio".to_string(),
-                tr!("Always allowed in this Thread"),
-                Some(kinds.len().to_string()),
-                Some((tr!("Cursio answers these asks for you until the Thread ends").to_string(), self.theme.text_dim)),
-            ));
+            let count = self.more_value("agent-page-allowed-cursio-value", kinds.len().to_string());
+            let head = self.more_row(tr!("Always allowed in this Thread"), self.more_hint(tr!("Cursio answers these asks for you until the Thread ends")), count);
+            lines.push(self.more_line("agent-page-allowed-cursio", head));
             lines.extend(kinds.iter().map(|(key, words)| self.allowed_kind_line(key, words, cx)));
         }
-        Some(self.agent_page_frame_bare(tr!(FRAME_ALLOWED.0), FRAME_ALLOWED.1, "allowed", lines))
+        lines
     }
 
-    /// The line of the agent's own rules: what the file says or that they are not read, with `Open file` and the agent's own screen to change them. Beside buttons the words have only the line under
-    /// the title, so the count is said there and where the file is and which word lists them are said by the buttons; with no button the value stands at the right and the line says the way.
-    fn allowed_own_line(&self, vendor: VendorId, own: &Own, cx: &mut Context<Self>) -> AnyElement {
+    /// The row of the agent's own rules: what the file says or that they are not read, with the agent's own screen to change them. Beside that button the words have only the line under the
+    /// title, so the count is said there; with no button the value stands at the right and the line says where the rules are.
+    fn allowed_own_row(&self, vendor: VendorId, own: &Own, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let open = own.file.clone().map(|path| {
-            let mut button = widgets::button("agent-page-allowed-open-file", tr!("Open file"), Kind::Quiet, theme)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Text)));
-            if !own.place.is_empty() {
-                button.interactivity().tooltip(widgets::tip_with(tr!("Open file").to_string(), own.place.clone(), theme));
-            }
-            named(button, || "agent-page-allowed-open-file".to_string())
-        });
-        let manage = own.screen.map(|word| self.customize_manage(vendor.spec(), word, "agent-page-allowed", cx));
+        let manage = own.screen.map(|word| self.customize_manage_as(vendor.spec(), word, "agent-page-allowed", Kind::Secondary, cx));
         let ink = if own.fault { theme.warn } else { theme.text_dim };
-        let (value, says) = match (open.is_some() || manage.is_some(), own.fault) {
-            (false, _) => (Some(own.value.clone()), own.says.clone()),
+        // The rules are in the agent's settings file, and that file has its row and its `Open file` in the group `Files`: this row says that, and never says the path or the button twice. A fault
+        // (the file is there and cannot be read) is said here too, in its own colour.
+        let (value, says) = match (manage.is_some(), own.fault) {
+            (false, true) => (Some(own.value.clone()), own.says.clone()),
+            (false, false) if !own.place.is_empty() => (Some(own.value.clone()), tr!("In its settings file").to_string()),
+            (false, false) => (Some(own.value.clone()), own.says.clone()),
             (true, true) => (None, own.says.clone()),
             (true, false) => (None, own.value.clone()),
         };
-        let line = self
-            .agent_page_line_div("agent-page-allowed-own", tr!("Its own rules"), value, Some((says, ink)))
-            .children(open.map(|button| div().flex_none().child(button)))
-            .children(manage.map(|button| div().flex_none().child(button)));
-        named(line, || "agent-page-allowed-own".to_string()).into_any_element()
+        let control = div()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .children(value.map(|value| self.more_value("agent-page-allowed-own-value", value)))
+            .children(manage);
+        let row = Row { detail_name: Some("agent-page-allowed-own-says"), ..self.more_row(tr!("Its own rules"), Some((SharedString::from(says), ink)), control) };
+        self.more_line("agent-page-allowed-own", row)
     }
 
     /// One kind of call that Cursio answers for the Thread: what it is in words, and `Forget`, after which the Thread asks about it again. Nothing is sent to the agent.
@@ -173,20 +163,22 @@ impl SettingsView {
         let command = words.strip_prefix('`').and_then(|rest| rest.strip_suffix('`'));
         let said = command.map_or_else(|| capital(words), str::to_string);
         let mono = SharedString::from(self.config.font.family.clone());
+        // The sides, the height and the gap of a row of the kit, with the words of the kind where its title would be.
         let line = div()
+            .w_full()
             .flex_none()
-            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
             .px(px(controls::MD))
-            .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
             .flex()
             .items_center()
-            .gap(px(controls::MD))
+            .gap(px(controls::XL))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(13.0))
+                    .text_size(px(controls::SETTING_TITLE))
                     .text_color(theme.text)
                     .when(command.is_some(), |said| said.font_family(mono))
                     .child(SharedString::from(said)),
@@ -195,14 +187,13 @@ impl SettingsView {
         named(line, move || name).into_any_element()
     }
 
-    /// The lines of the frame for a script and a test: the agent's own rules (`allowed own: VALUE | SAYS`, then `open file` and `screen WORD` where the line has them) and the kinds
+    /// The lines of the frame for a script and a test: the agent's own rules (`allowed own: VALUE | SAYS`, then `screen WORD` where the line has one) and the kinds
     /// that the Thread in front allowed (`allowed thread: KEY | WORDS`).
     pub(super) fn agent_page_allowed_describe(&self, data: &Data) -> String {
         let mut out = String::new();
         if let Some(own) = own_of(data.vendor, data.file.as_ref(), data.facts.as_ref()) {
-            let open = if own.file.is_some() { " | open file" } else { "" };
             let screen = own.screen.map(|word| format!(" | screen {word}")).unwrap_or_default();
-            out.push_str(&format!("    allowed own: {} | {}{open}{screen}\n", own.value, own.says));
+            out.push_str(&format!("    allowed own: {} | {}{screen}\n", own.value, own.says));
         }
         for (key, words) in self.catalogue.allowed.of(data.vendor) {
             out.push_str(&format!("    allowed thread: {key} | {words}\n"));

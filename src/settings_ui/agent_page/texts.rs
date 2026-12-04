@@ -1,4 +1,4 @@
-//! The words that the page of one agent takes from the keyboard, and the lines of the models that go with them. Under the Model row of the frame `How it starts` stand two lines: `Model id`, a
+//! The words that the page of one agent takes from the keyboard, and the rows of the models that go with them. In the fold `Models` of More stand two rows: `Model id`, a
 //! field for a model that the agent's list does not have (what is typed is written as the `model` of the person's own table for the agent, `[agent_start.KEY]`, which a Thread of the agent
 //! starts with; a Thread says so, and ends, where the agent does not offer it), and `Models in the list`, a chip for each model that the agent listed, which leaves the model out of the lists
 //! of models or puts it back (`[model_hidden]`, `Pick::ModelHidden`). One field stands on the page for the agent that is picked, and is emptied when another is picked and by what it writes.
@@ -126,14 +126,15 @@ impl SettingsView {
         self.pick(Pick::AgentStart(vendor.spec().key, StartWord::Model, Some(typed)), cx);
     }
 
-    /// The lines that stand under the Model row: the id typed for a model that the list does not have, and the models that the lists show.
-    pub(super) fn agent_page_model_lines(&self, data: &Data, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut lines = vec![self.agent_page_model_id_line(data, window, cx)];
-        lines.extend(self.agent_page_model_shown_line(data, cx));
+    /// The rows of the fold `Models`: the id typed for a model that the list does not have, and the models that the lists show.
+    pub(super) fn agent_page_model_rows(&self, data: &Data, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut lines = vec![self.agent_page_model_id_row(data, window, cx)];
+        lines.extend(self.agent_page_model_shown_row(data, cx));
         lines
     }
 
-    /// What a line that has a field is made of: its title over the field with its buttons, and one quiet line under them.
+    /// What a line that has a field is made of: its title over the field with its buttons, and one quiet line under them. The rows of the settings that take a typed line of a program (the commands of
+    /// a worktree) are made of it.
     pub(in crate::settings_ui) fn agent_page_field_column(&self, title: &'static str, field: Stateful<Div>, buttons: Vec<AnyElement>, says: String) -> Div {
         let theme = self.theme;
         div()
@@ -146,17 +147,13 @@ impl SettingsView {
             .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)))
     }
 
-    /// A line of the frame that has a field: the same, with the sides and the height that a line of a frame has.
-    fn agent_page_field_line(&self, name: &'static str, title: &'static str, field: Stateful<Div>, buttons: Vec<AnyElement>, says: String) -> AnyElement {
-        named(
-            div().flex_none().px(px(controls::MD)).py(px(crate::scale::row_pad(crate::scale::Row::Listed))).child(self.agent_page_field_column(title, field, buttons, says)),
-            move || name.to_string(),
-        )
-        .into_any_element()
+    /// A field with its buttons at the right of it, in one line: what a row that is typed into is made of under its title.
+    fn agent_page_field_line(&self, field: Stateful<Div>, buttons: Vec<AnyElement>) -> Div {
+        div().flex().items_center().gap(px(controls::SM)).child(field.flex_1().min_w(px(120.0))).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(buttons))
     }
 
-    /// The line `Model id`: a field, `Use`, and what a Thread of the agent starts with now.
-    fn agent_page_model_id_line(&self, data: &Data, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The row `Model id`: a field, `Use`, and what a Thread of the agent starts with now.
+    fn agent_page_model_id_row(&self, data: &Data, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let saved = self.config.agent_start_of(data.vendor).and_then(|start| start.model.clone());
         let field = self.text_box("agent-page-model-id-field", &self.catalogue.texts.model, false, window, cx);
@@ -166,15 +163,15 @@ impl SettingsView {
         )
         .into_any_element();
         let says = match saved {
-            Some(id) => tr_f!("A new Thread starts with {id}. A Thread says so, and ends, if the agent does not offer it.", id = id),
+            Some(id) => tr_f!("A new Thread starts with {id}", id = id),
             None => tr!("For a model that the list does not have: its id as the agent spells it.").to_string(),
         };
-        self.agent_page_field_line("agent-page-model-id", tr!("Model id"), field, vec![button], says)
+        self.more_stacked("agent-page-model-id", tr!("Model id"), self.agent_page_field_line(field, vec![button]), self.more_hint(says))
     }
 
-    /// The line `Models in the list`: a chip for each model that the agent listed, lit while the model is in the lists of models; a press leaves it out or puts it back. `Show all` puts them all back.
+    /// The row `Models in the list`: a chip for each model that the agent listed, lit while the model is in the lists of models; a press leaves it out or puts it back. `Show all` puts them all back.
     /// None where the agent listed none and nothing is left out.
-    fn agent_page_model_shown_line(&self, data: &Data, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn agent_page_model_shown_row(&self, data: &Data, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let key = data.vendor.spec().key;
         let hidden = self.config.hidden_of(key);
@@ -207,24 +204,9 @@ impl SettingsView {
             .into_any_element()
         });
         let left_out = data.models.iter().filter(|(value, _)| hidden.contains(value)).count();
-        let says = tr_f!("{shown} of {count} models are in the lists. The model in use always is.", shown = data.models.len() - left_out, count = data.models.len());
-        Some(
-            named(
-                div()
-                    .flex_none()
-                    .px(px(controls::MD))
-                    .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .child(div().text_size(px(13.0)).text_color(theme.text).child(tr!("Models in the list")))
-                    .child(div().flex().flex_wrap().gap(px(6.0)).children(chips))
-                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)))
-                    .children(all),
-                || "agent-page-model-shown-line".to_string(),
-            )
-            .into_any_element(),
-        )
+        let says = tr_f!("{shown} of {count} models are in the lists", shown = data.models.len() - left_out, count = data.models.len());
+        let control = div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips).children(all);
+        Some(self.more_stacked("agent-page-model-shown-line", tr!("Models in the list"), control, self.more_hint(says)))
     }
 
     /// What was typed is the line that starts the agent: it is written to `[agent_program]`, the field is emptied, and nothing typed writes nothing (`Reset` takes the line out).
@@ -239,12 +221,10 @@ impl SettingsView {
         self.pick(Pick::AgentProgram(vendor.spec().key, Some(typed)), cx);
     }
 
-    /// The line `Program and flags` at the foot of the page of an agent: a field, `Use`, `Reset` where a line is saved, and what starts the agent. It stands on the page of an agent that is not
-    /// here too, which is the agent that it is for: a program that is off the `PATH` is told here, and the agent is here when the program is.
-    pub(super) fn agent_page_program_line(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The field of the program line with its buttons: `Use`, and `Reset` where a line is saved. What is typed in it is the line that starts the agent (`use_agent_program`).
+    fn agent_page_program_controls(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let key = row.agent.spec().key;
-        let saved = self.config.program_of(key).map(str::to_string);
         let field = self.text_box("agent-page-program-field", &self.catalogue.texts.program, false, window, cx);
         let mut buttons = vec![
             named(
@@ -253,7 +233,7 @@ impl SettingsView {
             )
             .into_any_element(),
         ];
-        if saved.is_some() {
+        if self.config.program_of(key).is_some() {
             buttons.push(
                 named(
                     widgets::button("agent-page-program-reset", tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentProgram(key, None), cx))),
@@ -262,8 +242,28 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
-        let says = Self::agent_page_program_says(row.entry, saved.as_deref());
-        named(self.agent_page_field_column(tr!("Program and flags"), field, buttons, says), || "agent-page-program".to_string()).into_any_element()
+        self.agent_page_field_line(field, buttons)
+    }
+
+    /// What starts the agent, as the one line under `Program and flags`: the line that is saved, why a line that is saved is not used, or the line that the agent starts with while none is.
+    pub(super) fn agent_page_program_hint(&self, row: &Listed<'_>) -> Option<(SharedString, Hsla)> {
+        let saved = self.config.program_of(row.agent.spec().key);
+        self.more_hint(Self::agent_page_program_says(row.entry, saved))
+    }
+
+    /// The row `Program and flags` of the page of an agent that is NOT here: a field, `Use`, `Reset` where a line is saved, and what starts the agent. It stands in sight there, for it is how a program
+    /// that is off the `PATH` is told, and the agent is here when the program is. The page of an agent that is here has the field behind a fold (`agent_page_program_open`).
+    pub(super) fn agent_page_program_line(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        self.more_stacked("agent-page-program", tr!("Program and flags"), self.agent_page_program_controls(row, window, cx), self.agent_page_program_hint(row))
+    }
+
+    /// The field of the program line under the open fold `Program and flags` of an agent that is here: the fold's row says the title and what starts the agent, so the field stands alone.
+    pub(super) fn agent_page_program_open(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        named(
+            div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).child(self.agent_page_program_controls(row, window, cx)),
+            || "agent-page-program".to_string(),
+        )
+        .into_any_element()
     }
 
     /// What starts the agent, said under the field: the line that is saved, why a line that is saved is not used, or the line that the agent starts with while none is.

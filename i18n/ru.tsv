@@ -1191,9 +1191,7 @@ Homepage and command	Домашняя страница и команда
 Customize agents…	Настроить агентов…
 Customize agents	Персонализация агентов
 Found	Найден
-Not there yet	Ещё нет
 Not read yet	Ещё не читается
-Unreadable	Не читается
 Open file	Открыть файл
 Settings file	Файл настроек
 Sign in	Войти
@@ -1230,23 +1228,24 @@ Taking out…	Убираем…
 Take out	Убрать
 Hooks and skill	Хуки и навык
 Its tools from Cursio	Его инструменты от Cursio
-{what}, at most. A worker never starts with more power than the Thread that starts it.	Не больше: {what}. Воркер никогда не получает больше возможностей, чем Тред, который его запускает.
 A worker it starts may	Воркер, которого он запускает, может
+{what}, at most	{what} — не больше
 Default agent	Агент по умолчанию
 The agent a new Thread starts with. Without one, the first that is ready starts.	Агент, с которого начинается новый Тред. Если он не выбран, начинается первый готовый.
 For every agent	Для всех агентов
 What holds for all of them. What holds for one is on its page, in the list.	Что действует для всех сразу. Что действует для одного, — на его странице, в списке.
-Settings file and models	Файл настроек и модели
-Tools, menu and accounts	Инструменты, меню и аккаунты
-Its files, tools, menu, what it has, sessions and program	Его файлы, инструменты, меню, что у него есть, сессии и программа
-Left out of the + menu and of the list of agents in a Thread.	Не входит в меню «+» и в список агентов в Треде.
-Listed in the + menu and in the list of agents in a Thread.	Входит в меню «+» и в список агентов в Треде.
+Program and models	Программа и модели
+How Cursio uses it	Как Cursio его использует
+Rarely changed: the menu, tools, files and program	Меняется редко: меню, инструменты, файлы и программа
+In its settings file	В файле его настроек
+Sessions in this project	Сессии в этом проекте
+A model id of your own, and models to leave out of the lists	Свой идентификатор модели и модели, которые не нужны в списках
+Not read yet: {kinds}	Ещё не читается: {kinds}
 In the + menu	В меню «+»
 Move up	Переместить выше
 Move down	Переместить ниже
 Usual order	Обычный порядок
-Place {place} of {count} among the agents that are here. The agent in use and the default come first.	Место {place} из {count} среди имеющихся агентов. Первыми идут используемый агент и агент по умолчанию.
-Place in the + menu	Место в меню «+»
+Place {place} of {count}	Место {place} из {count}
 Add account…	Добавить аккаунт…
 Account: {name}	Аккаунт: {name}
 The account was not switched: {why}	Аккаунт не переключён: {why}
@@ -1257,8 +1256,6 @@ Add one in Customize	Добавить можно в «Персонализаци
 Opens in Customize	Открывается в «Персонализации»
 The newest was {when}	Последний был {when}
 None yet	Пока нет
-In this project	В этом проекте
-Kept in	Хранится в
 A Thread that runs keeps what it began with.	Работающий Тред сохраняет то, с чем начался.
 Applies to the next Thread	Применится к следующему Треду
 Put back. Applies to the next Thread	Возвращено. Применится к следующему Треду
@@ -1270,11 +1267,11 @@ A model id, as the agent spells it	Идентификатор модели, ка
 A model id, like {id}	Идентификатор модели, например {id}
 A program and its flags	Программа и её флаги
 A program and its flags, like {line}	Программа и её флаги, например {line}
-A new Thread starts with {id}. A Thread says so, and ends, if the agent does not offer it.	Новый Тред начинается с {id}. Если агент его не предлагает, Тред сообщает об этом и завершается.
+A new Thread starts with {id}	Новый Тред начинается с {id}
 For a model that the list does not have: its id as the agent spells it.	Для модели, которой нет в списке: её идентификатор в написании агента.
 Model id	Идентификатор модели
 Show all	Показать все
-{shown} of {count} models are in the lists. The model in use always is.	В списках {shown} из {count} моделей. Используемая модель есть всегда.
+{shown} of {count} models are in the lists	В списках {shown} из {count} моделей
 Models in the list	Модели в списке
 Program and flags	Программа и флаги
 Cursio starts {line} for it, in place of its own program.	Cursio запускает для него {line} вместо своей программы.
@@ -4544,7 +4541,6 @@ Text	Текст
 Model for small jobs	Модель для мелких заданий
 Writes the words of a commit and of a pull request	Пишет текст коммита и пулл-реквеста
 Same as the Thread	Как в Треде
-Star a model in a Thread to choose it here	Отметьте модель звёздочкой в Треде, чтобы выбрать её здесь
 Star a model in a Thread's list of models to choose it here.	Отметьте модель звёздочкой в списке моделей Треда, чтобы выбрать её здесь.
 
 # Settings: src/settings_ui/style_cards.rs

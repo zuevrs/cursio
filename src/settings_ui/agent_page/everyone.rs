@@ -26,11 +26,10 @@ const FIRST_READY: &str = tr_const!("First ready");
 
 /// What the page of one agent is made of, as a search is given it while the page for every agent stands: the label and the words of each frame, in the order the page draws them. The
 /// frames of More come after the two that are always drawn.
-pub(in crate::settings_ui) const AGENT_FRAMES: [(&str, &str); 9] =
-    [FRAME_SIGN_IN, FRAME_STARTS, FRAME_CURSIO, FRAME_FILES, FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_SESSIONS, FOOT];
+pub(in crate::settings_ui) const AGENT_FRAMES: [(&str, &str); 8] = [FRAME_SIGN_IN, FRAME_STARTS, FRAME_CURSIO, FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM];
 
 /// The frames that stand behind the fold of the page of an agent: a search that goes to one of them opens the fold.
-pub(in crate::settings_ui) const AGENT_FRAMES_IN_MORE: [(&str, &str); 6] = [FRAME_FILES, FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_SESSIONS, FOOT];
+pub(in crate::settings_ui) const AGENT_FRAMES_IN_MORE: [(&str, &str); 5] = [FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM];
 
 /// The colour of the mark that stands for a Thread of any agent. The tile of the Tools page and the first entry of the list have it from here, so that the two marks are one.
 pub(in crate::settings_ui) fn threads_tint() -> u32 {

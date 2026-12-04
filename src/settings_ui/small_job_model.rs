@@ -13,12 +13,11 @@ use crate::config_edit::Pick;
 
 /// The title of the choice.
 pub(super) const TITLE: &str = tr_const!("Model for small jobs");
-/// What it is for, on the tooltip of the title.
+/// What it is for, in the line under the title where the choice has nothing else to say.
 const WHAT: &str = tr_const!("Writes the words of a commit and of a pull request");
 /// The chip that is how it always was: the model that the Thread started with.
 pub(super) const SAME: &str = tr_const!("Same as the Thread");
-/// What the row says where there is nothing to choose from yet: ONE line, and the whole sentence is its tooltip.
-pub(super) const HOW_TO_STAR: &str = tr_const!("Star a model in a Thread to choose it here");
+/// What the row says where there is nothing to choose from yet.
 const HOW_TO_STAR_WHOLE: &str = tr_const!("Star a model in a Thread's list of models to choose it here.");
 
 /// One chip of the choice.
@@ -41,10 +40,22 @@ pub(super) fn offers(stars: &[String], set: Option<&str>) -> Vec<Offer> {
     chips
 }
 
+/// What the row `Model for small jobs` is made of: the chips, the one line under its title, and the key the model is chosen under.
+pub(super) struct SmallJobs {
+    /// The agent's key in the person's file, which names the row to a script.
+    pub key: &'static str,
+    /// The chips, to wrap where the row has not the room for them in one line.
+    pub chips: AnyElement,
+    /// The words under the title: what the model is for, or, where the choice has a thing to say, what that is (the model that is set and no longer listed, or how to star one).
+    pub hint: (SharedString, Hsla),
+    /// The words are the choice's own thing to say (`settings-small-job-note`) and not what the model is for.
+    pub stated: bool,
+}
+
 impl SettingsView {
-    /// The choice for the agent that goes by `name` in the Agents page, as one block of its panel. None where the agent is none of the cards (its
-    /// models have no key to be starred or chosen under).
-    pub(super) fn small_job_choice(&self, name: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The choice for the agent that goes by `name` in the Agents page, as the parts of one row of its panel. None where the agent is none of the cards (its models have no key to be starred or
+    /// chosen under).
+    pub(super) fn small_job_choice(&self, name: &str, cx: &mut Context<Self>) -> Option<SmallJobs> {
         let theme = self.theme;
         let key = crate::vendors::by_name(name)?.spec().key;
         let set = self.config.small_job_model_of(key);
@@ -60,43 +71,13 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)));
             named(chip, move || id)
         });
-        let title = div()
-            .id(SharedString::from(format!("small-job-title-{key}")))
-            .flex_none()
-            .h(px(26.0))
-            .flex()
-            .items_center()
-            .text_size(px(12.0))
-            .text_color(theme.text_dim)
-            .tooltip(widgets::tip(tr!(TITLE), Some(tr!(WHAT)), None, theme))
-            .child(tr!(TITLE));
-        // A model that is set and not used is a fault and wraps; how to star one is a help text of ONE line (the card's own two shapes of a line).
-        let note_name = format!("settings-small-job-note-{key}");
-        let note = match set.and_then(|set| crate::small_jobs::not_used_words(key, name, set)) {
-            Some(words) => Some(self.card_line(note_name, words, theme.warn, catalogue_page::card::Fit::Wraps)),
-            None if stars.is_empty() && set.is_none() => {
-                Some(self.card_line(note_name, tr!(HOW_TO_STAR), theme.text_dim, catalogue_page::card::Fit::OneWith(tr!(HOW_TO_STAR_WHOLE))))
-            }
-            None => None,
+        // A model that is set and not used is a fault in the colour of one; how to star one is a help text of one line; and where there is nothing to say the line says what the model is for.
+        let (hint, stated) = match set.and_then(|set| crate::small_jobs::not_used_words(key, name, set)) {
+            Some(words) => ((SharedString::from(words), theme.warn), true),
+            None if stars.is_empty() && set.is_none() => ((SharedString::from(tr!(HOW_TO_STAR_WHOLE)), theme.text_dim), true),
+            None => ((SharedString::from(tr!(WHAT)), theme.text_dim), false),
         };
-        let block = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(
-                // The chips go under the title where the card has not the room for them beside it.
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_x(px(controls::SM))
-                    .gap_y(px(4.0))
-                    .child(title)
-                    .child(div().flex().flex_wrap().gap(px(6.0)).max_w(px(420.0)).children(chips)),
-            )
-            .children(note);
-        Some(named(block, move || format!("settings-small-job-{key}")).into_any_element())
+        Some(SmallJobs { key, chips: div().flex().flex_wrap().justify_end().gap(px(6.0)).children(chips).into_any_element(), hint, stated })
     }
 }
 

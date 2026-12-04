@@ -11,8 +11,8 @@
 //! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what it always did (`catalogue_sign_in`, `catalogue_run`,
 //! `catalogue_check`, the card's own line typed into a new tab).
 //!
-//! The frames are one function each (`frame_starts`, `frame_cursio`, `frame_files`, `frame_tools`, `frame_has`, `frame_allowed`, `frame_sessions`): what one of them shows can change without
-//! touching the others.
+//! The frames that are always open are one function each (`frame_starts`, `frame_cursio`), and the fold More is five groups in the same order on every agent (`more`: how Cursio uses the agent,
+//! what it has, what it may do without asking, its files, its program and models), each made by the file that knows its facts: what one of them shows can change without touching the others.
 
 use super::rows::Step;
 use super::*;
@@ -26,17 +26,16 @@ use crate::design::{Form, Shaped};
 #[path = "agent_page/starts.rs"]
 mod starts;
 
-// The frame `Cursio in <Agent>` (its hooks and skill, what is wrong with how it stands, how it opens) and the section behind the fold, `Tools, menu and accounts` (the status, the level of
+// The frame `Cursio in <Agent>` (its hooks and skill, what is wrong with how it stands, how it opens) and the first group behind the fold, `How Cursio uses it` (the status, the level of
 // Cursio's tools for the agent, what a helper may do, its place in the `+` menu, the model for small jobs and the accounts), with the menu of the account for the head.
 #[path = "agent_page/cursio.rs"]
 mod cursio;
 
-// The frames `What it has` (a line for each kind that the agent has, with the names and the count, and a press to Customize on that kind) and `Sessions` (what the project has of the
-// agent's sessions, and where it keeps them).
+// The group `What it has`: a row for each kind that the agent has, with the names and the count, and a press to Customize on that kind.
 #[path = "agent_page/has.rs"]
 mod has;
 
-// The lines of the models (`Model id`, `Models in the list`), which stand in the section of the file behind the fold, and the fields of the page that take a typed word.
+// The rows of the program and of the models (`Program and flags`, `Model id`, `Models in the list`), which stand in the last group of the fold, and the fields of the page that take a typed word.
 #[path = "agent_page/texts.rs"]
 pub(in crate::settings_ui) mod texts;
 
@@ -74,6 +73,10 @@ impl SignInSaid {
     }
 }
 
+// The fold `More`: its groups and the one shape of its rows.
+#[path = "agent_page/more.rs"]
+mod more;
+
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 /// How tall the head of the agent is at the least: it is as tall as its lines need where they are more than one line of the word, one line of the place and the mark.
@@ -90,16 +93,19 @@ pub(in crate::settings_ui) const COLUMN_LEAST: f32 = 480.0;
 pub(in crate::settings_ui) const FRAME_SIGN_IN: (&str, &str) = (tr_const!("Sign in"), "sign in login account");
 pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it starts"), "starts model effort mode");
 pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio hooks skill set up take out opens thread terminal");
-// The frames that stand behind the fold of the page, More: the file of the agent and its models, what Cursio gives it and says of it, and the frames that were always the rest of the page.
-pub(in crate::settings_ui) const FRAME_FILES: (&str, &str) = (tr_const!("Settings file and models"), "settings file open model id models list typed");
+// The groups of the fold of the page, More, in the order they are drawn: how Cursio uses the agent, what it has, what it may do without asking, its files, and its program and models. They are listed
+// by a search as the frames that were always the rest of the page are.
 pub(in crate::settings_ui) const FRAME_TOOLS: (&str, &str) =
-    (tr_const!("Tools, menu and accounts"), "status tools worker helper power level menu place order small jobs model account accounts add sign-in");
+    (tr_const!("How Cursio uses it"), "cursio status tools worker helper power level menu place order small jobs model account accounts add sign-in plus");
 pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
-pub(in crate::settings_ui) const FRAME_SESSIONS: (&str, &str) = (tr_const!("Sessions"), "sessions earlier history project resume");
 pub(in crate::settings_ui) use allowed::FRAME_ALLOWED;
-pub(in crate::settings_ui) const FOOT: (&str, &str) = (tr_const!("Homepage and command"), "homepage command run runs show hide about computers another computer program flags");
+pub(in crate::settings_ui) const FRAME_FILES: (&str, &str) = (tr_const!("Files"), "settings file open sessions earlier history project resume kept");
+pub(in crate::settings_ui) const FRAME_PROGRAM: (&str, &str) = (
+    tr_const!("Program and models"),
+    "program flags model id models list typed homepage command run runs show hide about computers another computer",
+);
 /// What the fold of the page of an agent says is in it, under its title.
-pub(in crate::settings_ui) const AGENT_MORE_ABOUT: &str = tr_const!("Its files, tools, menu, what it has, sessions and program");
+pub(in crate::settings_ui) const AGENT_MORE_ABOUT: &str = tr_const!("Rarely changed: the menu, tools, files and program");
 
 /// The mark of an agent in the list, in the strip and in the head.
 /// The head over how to get an agent that is not here: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
@@ -307,8 +313,18 @@ impl SettingsView {
     /// they have to find (the rule of the fold of the page for every agent, `advanced_set`).
     fn agent_more_shows_what_is_set(&mut self, vendor: Option<VendorId>) {
         self.expanded_advanced.remove(ADVANCED_AGENT);
+        self.expanded_advanced.remove(ADVANCED_AGENT_MODELS);
+        self.expanded_advanced.remove(ADVANCED_AGENT_PROGRAM);
         if vendor.is_some_and(|vendor| self.agent_more_is_set(vendor)) {
             self.expanded_advanced.insert(ADVANCED_AGENT);
+        }
+        // The models that the lists leave out are what the person set in the fold of the models, so that fold is open for them (a model id that is typed is said by the row `Model` above the fold).
+        if vendor.is_some_and(|vendor| !self.config.hidden_of(vendor.spec().key).is_empty()) {
+            self.expanded_advanced.insert(ADVANCED_AGENT_MODELS);
+        }
+        // The line that starts the agent, where one is saved, is what the person set in the fold of the program.
+        if vendor.is_some_and(|vendor| self.config.program_of(vendor.spec().key).is_some()) {
+            self.expanded_advanced.insert(ADVANCED_AGENT_PROGRAM);
         }
     }
 
@@ -695,8 +711,8 @@ impl SettingsView {
         }
         // The list and the head are not in the body, so what a search for an agent, for how it stands or for what can be done with it finds is a block of no height at the top of the page.
         items.push(Item::Block { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: div().into_any_element() });
-        // What is behind the fold of the page: the rows that the person changes rarely, and the frames of what the agent has and may do.
-        let mut more: Vec<Item> = Vec::new();
+        // What is behind the fold of the page: the groups of what is rarely changed, the same on every agent (`more`).
+        let more: Vec<Item>;
         match stand {
             // Nothing of an agent that is not here is shown but how to get it, where its page is on the web and the program that runs it. That is three lines and no more, so there is no fold.
             Stand::NotInstalled => {
@@ -708,21 +724,16 @@ impl SettingsView {
                 items.extend(self.agent_page_sign_in_says(row, stand, cx));
                 items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
-                    let (start, models) = self.agent_page_start_lines(row, data, window, cx);
+                    let (start, has_model) = self.agent_page_start_lines(row, data, cx);
                     items.push(self.frame_starts(start).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_STARTS)));
                     items.push(self.frame_cursio(row, cx).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_CURSIO)));
-                    more.push(self.frame_files(data, models, cx).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_FILES)));
-                    more.push(self.frame_tools(row, data, window, cx));
-                    more.push(self.frame_has(data, cx).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_HAS)));
-                    more.push(self.frame_allowed(data, cx).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_ALLOWED)));
-                    more.push(self.frame_sessions(data).unwrap_or_else(|| Self::agent_page_no_lines(FRAME_SESSIONS)));
+                    more = self.agent_more_items(row, data, has_model, window, cx);
                 } else {
                     items.extend([FRAME_STARTS, FRAME_CURSIO].map(Self::agent_page_no_lines));
-                    more.extend([FRAME_FILES, FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_SESSIONS].map(Self::agent_page_no_lines));
+                    more = Self::agent_more_unread();
                 }
             }
         }
-        more.push(self.agent_page_foot(row, window, cx));
         items.push(self.advanced_titled(ADVANCED_AGENT, tr!("More"), tr!(AGENT_MORE_ABOUT), more, cx));
         items
     }
@@ -736,20 +747,6 @@ impl SettingsView {
     /// A frame of a section: its name over a card of lines. The card is known to a script as `agent-page-frame-NAME`.
     fn agent_page_frame(&self, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
         self.agent_page_frame_as(label.to_string(), label, words, name, lines)
-    }
-
-    /// A section of the fold of the page, More: a quiet caption over its lines, inside the card of the fold and not in a card of its own. The lines are known to a script as `agent-page-frame-NAME`.
-    fn agent_page_frame_bare(&self, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
-        let theme = self.theme;
-        let body = div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::XS))
-            .child(div().px(px(controls::MD)).text_size(px(11.5)).text_color(theme.text_faint).child(label))
-            .child(named(div().w_full().flex().flex_col().children(lines), move || format!("agent-page-frame-{name}")));
-        Item::Block { label, words, body: body.into_any_element() }
     }
 
     /// The same under a heading that is not the label that Search finds the frame by: the name of the agent stands in it (`Cursio in Claude Code`).
@@ -767,71 +764,10 @@ impl SettingsView {
         Item::Block { label, words, body: body.into_any_element() }
     }
 
-    /// One line of a frame: what it is, its value at the right where it has one, and under it a quiet line of what to do or of what is wrong.
-    fn agent_page_line(&self, name: String, title: &'static str, value: Option<String>, says: Option<(String, Hsla)>) -> AnyElement {
-        named(self.agent_page_line_div(&name, title, value, says), move || name).into_any_element()
-    }
-
-    /// The same, as the box that it is made of and not yet named, so that a line that takes a press can be given its id and its press (`has`).
-    fn agent_page_line_div(&self, name: &str, title: &'static str, value: Option<String>, says: Option<(String, Hsla)>) -> Div {
-        let theme = self.theme;
-        let (value_name, says_name) = (format!("{name}-value"), format!("{name}-says"));
-        div()
-            .flex_none()
-            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
-            .px(px(controls::MD))
-            .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(div().text_size(px(13.0)).text_color(theme.text).child(title))
-                    .when_some(says, |words, (text, ink)| {
-                        words.child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(ink).child(SharedString::from(text)), move || says_name))
-                    }),
-            )
-            .when_some(value, |line, value| {
-                line.child(named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(value)), move || value_name))
-            })
-    }
-
     /// The frame of how it starts: the rows of what a Thread of the agent is started with (Model, Effort, Mode) and the sentence of where a pick goes; for omp, the door to its own sheet. None for an
-    /// agent that has none of these. The agent's file and its models are behind the fold (`frame_files`).
+    /// agent that has none of these. The agent's file, its program and its models are behind the fold (`more`).
     fn frame_starts(&self, lines: Vec<AnyElement>) -> Option<Item> {
         (!lines.is_empty()).then(|| self.agent_page_frame(tr!(FRAME_STARTS.0), FRAME_STARTS.1, "starts", lines))
-    }
-
-    /// The section `Settings file and models` that stands behind the fold of the page: the agent's own settings file, with the button that opens it, and under it the id typed for a model that the list
-    /// does not have and the models that the lists show (`models`).
-    fn frame_files(&self, data: &Data, models: Vec<AnyElement>, cx: &mut Context<Self>) -> Option<Item> {
-        let theme = self.theme;
-        let mut lines: Vec<AnyElement> = Vec::new();
-        if let Some(file) = &data.file {
-            let (value, says, ink) = match &file.state {
-                FileState::Found { .. } => (tr!("Found"), file.label.clone(), theme.text_dim),
-                FileState::Missing => (tr!("Not there yet"), file.label.clone(), theme.text_faint),
-                FileState::Unreadable(why) => (tr!("Unreadable"), format!("{} \u{b7} {why}", file.label), theme.warn),
-            };
-            // The file is opened as text, in the editor the Mac has for it, where it is there to be opened: for the keys that no row writes, and to mend one that cannot be read.
-            let open = data.facts.as_ref().is_some_and(|facts| facts.can_open_file()).then(|| {
-                let path = file.path.clone();
-                named(
-                    widgets::button("agent-page-open-file", tr!("Open file"), Kind::Quiet, theme)
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Text))),
-                    || "agent-page-open-file".to_string(),
-                )
-            });
-            let line = self.agent_page_line_div("agent-page-file", tr!("Settings file"), Some(value.to_string()), Some((says, ink))).children(open.map(|button| div().flex_none().child(button)));
-            lines.push(named(line, || "agent-page-file".to_string()).into_any_element());
-        }
-        lines.extend(models);
-        (!lines.is_empty()).then(|| self.agent_page_frame_bare(tr!(FRAME_FILES.0), FRAME_FILES.1, "files", lines))
     }
 
     // ---- the states -----------------------------------------------------------------------------
@@ -1050,55 +986,12 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The foot of the fold of the page of an agent: what the card under its old row had at its end. Its homepage (the address is the tip of the button), `Show the command` with what runs the
-    /// agent in a quiet block behind it, and the line `Program and flags` that says another program for it. The line about the agents on other computers is the same for each of them and is
-    /// on the page for every agent (`everyone_items`).
+    /// What the page of an agent that is not here shows besides how to get it: the program that runs it and its flags, and its homepage and command, in a card of their own (there is no fold: that is
+    /// all there is). The same two rows are the end of the group `Program and models` of an agent that is here (`more_program_rows`). The line about the agents on other computers is the same for each
+    /// of them and is on the page for every agent (`everyone_items`).
     fn agent_page_foot(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Item {
-        let (theme, entry) = (self.theme, row.entry);
-        let mut buttons: Vec<AnyElement> = Vec::new();
-        if !entry.homepage.is_empty() {
-            let url = entry.homepage.clone();
-            let mut button = widgets::button("agent-page-homepage", tr!("Open homepage"), Kind::Quiet, theme).on_click({
-                let url = url.clone();
-                cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))
-            });
-            // The address is where the button goes, said where it is pressed and not in a line of the page.
-            button.interactivity().tooltip(widgets::tip_of(url, None, theme));
-            buttons.push(named(button, || "agent-page-homepage".to_string()).into_any_element());
-        }
-        let open = self.catalogue.command;
-        buttons.push(named(
-            widgets::button("agent-page-command", if open { tr!("Hide the command") } else { tr!("Show the command") }, Kind::Quiet, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.catalogue_toggle_command(cx))),
-            || "agent-page-command".to_string(),
-        )
-        .into_any_element());
-        let who = self.catalogue.checked.get(&entry.id).and_then(|checked| checked.who.clone());
-        let block = open.then(|| {
-            let mut lines: Vec<AnyElement> = vec![self.catalogue_command(entry).into_any_element()];
-            if !entry.notes.is_empty() {
-                lines.push(self.card_line("agent-page-command-notes".to_string(), entry.notes.clone(), theme.text_dim, card::Fit::Wraps));
-            }
-            if entry.needs != entry.command.first().cloned().unwrap_or_default() {
-                lines.push(self.card_line("agent-page-command-needs".to_string(), tr_f!("It needs {what} to be installed", what = entry.needs), theme.text_dim, card::Fit::Wraps));
-            }
-            if let Some(who) = who {
-                lines.push(self.card_line("agent-page-command-who".to_string(), tr_f!("It calls itself {who}", who = who), theme.text_dim, card::Fit::Wraps));
-            }
-            self.card_block("agent-page-command-body".to_string(), lines)
-        });
-        let body = div()
-            .w_full()
-            .max_w(px(COLUMN_MOST))
-            .flex_none()
-            .px(px(controls::MD))
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).children(buttons))
-            .child(self.agent_page_program_line(row, window, cx))
-            .children(block);
-        Item::Block { label: tr!(FOOT.0), words: FOOT.1, body: body.into_any_element() }
+        let card = controls::settings_card(&self.theme).max_w(px(COLUMN_MOST)).children(self.more_program_rows(row, None, window, cx));
+        Item::Card { label: tr!(FRAME_PROGRAM.0), words: FRAME_PROGRAM.1, body: card.into_any_element() }
     }
 
     // ---- what a script and a test read ------------------------------------------------------------

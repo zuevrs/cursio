@@ -74,9 +74,9 @@ const OPEN_DOORS: [(&str, usize, &str); 18] = [
     // the repository is the program's own (`guide::REPO`, or the one that the build says), never a word that a person typed, and `links::open` is the door that lets only a web or mail address through. 18.
     ("src/settings_ui/about_links.rs", 1, "`Send feedback`: the issue page of the project, built from the program's own repository name (`guide::REPO` or the build's)"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
-    // Mended to the new fact (agent_page_retire): the page of one agent has `Open homepage` in the block of how to get an agent that is not installed and at its foot, one button in both
-    // places, and it is the only one: the open card of an agent, which had its own, is gone.
-    ("src/settings_ui/agent_page.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
+    // Mended to the new fact (the calm More of an agent's page): the page of one agent has `Open homepage` in the row of the homepage and the command of the section More, the only one: the call
+    // that stood in the page's own file went with the old drawing.
+    ("src/settings_ui/agent_page/more.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
     // Mended in r258 to the new fact: the Browser card of Settings has `Install Chrome` in its status row (a second call, in `browser_view.rs`, is the same button in the empty block).
     ("src/settings_ui/browser_card.rs", 1, "`Install Chrome`: `browser::CHROME_PAGE`, a fixed https address of the program's own"),
     (

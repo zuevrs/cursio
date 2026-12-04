@@ -887,6 +887,12 @@ const ADVANCED_AGENTS: &str = "agents";
 /// The fold of the page of ONE agent, also called More (what that agent has, may do and is given, its file and models, its program): closed whenever another agent is picked, and open on a
 /// search hit that is behind it (`agent_page_for_row`).
 const ADVANCED_AGENT: &str = "agent";
+/// The fold inside it that holds the typed model id and the models that the lists leave out (`agent_page::more`): its name to the scripts is `settings-advanced-agent-models`, and the page of an
+/// agent opens it where a model is left out (a model id that is saved is said by the row `Model` above it).
+const ADVANCED_AGENT_MODELS: &str = "agent-models";
+/// The fold inside it that holds the field of the program line of an agent that is here: `settings-advanced-agent-program`, open where a line is saved. The page of an agent that is not here has
+/// the field in sight, for it is how a program that is off the `PATH` is told.
+const ADVANCED_AGENT_PROGRAM: &str = "agent-program";
 
 /// The groups of a page that hold something that was set, as the config says it: they are open whenever the page is opened, so
 /// that what a person chose is never behind a line they have to find. This is the one rule of every fold of the pages (`Advanced` and
@@ -3838,7 +3844,8 @@ impl SettingsView {
                 }
                 Item::Advanced(group) => {
                     let at = laid.len();
-                    let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).child(group.header);
+                    // The fold of one agent's page stands in the column that the frames of that page stand in (`COLUMN_MOST`), and not the width of the window: its controls end where theirs do.
+                    let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).when(group.id == ADVANCED_AGENT, |card| card.max_w(px(catalogue_page::agent_page::COLUMN_MOST))).child(group.header);
                     let card = if group.open {
                         card.child(self.fill_card(div().w_full().flex().flex_col(), group.items, at))
                     } else {

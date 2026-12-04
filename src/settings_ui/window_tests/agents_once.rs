@@ -142,13 +142,15 @@ fn a_search_finds_a_row_that_is_for_every_agent_on_the_page_for_every_agent_from
 #[gpui_kit::test]
 fn a_search_for_a_setting_of_one_agent_goes_to_the_agent_that_was_shown_last_with_its_fold_open(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agents-once-search-one", &[]);
-    pick(cx, handle, "codex");
-    everyone(cx, handle);
-    // `Settings file and models` is a frame of one agent's page, behind its fold More.
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_for_row("Settings file and models", window, cx))).unwrap();
-    let (picked, _) = cx.update(|cx| view.read(cx).agent_page_picked());
-    assert_eq!(picked, Some(Agent::Codex.id()), "the agent that was shown last");
-    assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENT)), "its fold is open where the frame is behind it");
+    // The five groups of More are frames of one agent's page, behind its fold: a search that goes to one of them takes the page of the agent that was shown last and opens the fold.
+    for label in ["How Cursio uses it", "What it has", "Allowed", "Files", "Program and models"] {
+        pick(cx, handle, "codex");
+        everyone(cx, handle);
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_for_row(label, window, cx))).unwrap();
+        let (picked, _) = cx.update(|cx| view.read(cx).agent_page_picked());
+        assert_eq!(picked, Some(Agent::Codex.id()), "{label}: the agent that was shown last");
+        assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENT)), "{label}: its fold is open where the frame is behind it");
+    }
     // A frame that is not behind the fold is on the page and the fold stays as it is.
     pick(cx, handle, "claude");
     everyone(cx, handle);

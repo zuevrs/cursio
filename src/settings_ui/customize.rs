@@ -1000,9 +1000,14 @@ impl SettingsView {
     /// `Manage with WORD` on the line of an agent that manages this kind on its own screen: a new tab starts the agent, with Return left to the person, and the button says which word of its screen to
     /// type there. The sheet is put away by the window, which brings the tab forward.
     pub(in crate::settings_ui) fn customize_manage(&self, card: &'static VendorSpec, word: &'static str, line_id: &str, cx: &mut Context<Self>) -> AnyElement {
+        self.customize_manage_as(card, word, line_id, widgets::Kind::Quiet, cx)
+    }
+
+    /// The same button of a kind the caller says: the page of an agent ends a row with a toned button, as the other pages of Settings do, so that its box ends where the other controls of the rows end.
+    pub(in crate::settings_ui) fn customize_manage_as(&self, card: &'static VendorSpec, word: &'static str, line_id: &str, kind: widgets::Kind, cx: &mut Context<Self>) -> AnyElement {
         let id = format!("{line_id}-manage");
         let line = card.tui_binary.to_string();
-        let mut button = widgets::button(SharedString::from(id.clone()), tr_f!("Manage with {word}", word = word), widgets::Kind::Quiet, self.theme)
+        let mut button = widgets::button(SharedString::from(id.clone()), tr_f!("Manage with {word}", word = word), kind, self.theme)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone()))));
         // What it starts and what to do there is said where it is pressed.
         button.interactivity().tooltip(widgets::tip_with(tr_f!("Starts {agent} in a new tab", agent = card.display_name), tr_f!("Press Return there, then type {word}", word = word), self.theme));

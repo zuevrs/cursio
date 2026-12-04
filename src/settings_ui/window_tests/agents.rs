@@ -101,7 +101,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("agent-page-where", "where the agent was found and what version, under its name in the head of its page: words, not a control"),
     // the calm Agents page (build6_settings_agents): words that are named for the page's tests and the scripts, and are not pressed.
     ("agents-other-computers", "the sentence under the list about other computers; its button is agents-open-computers"),
-    ("settings-small-job-note-*", "the line under the row of the model for small jobs (build138, t2): how to star a model, or that the model it was set to is no longer listed: words, not a control"),
+    // MENDED to the new fact (the calm More): the line is the words under the title of the row, named by the row (`settings-small-job-note`, no agent in the name: one agent's page stands at a time).
+    ("settings-small-job-note", "the line under the row of the model for small jobs (build138, t2): how to star a model, or that the model it was set to is no longer listed: words, not a control"),
     ("font-fallback-yes-*", "a family that is installed, said with a tick: words, not a control"),
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),

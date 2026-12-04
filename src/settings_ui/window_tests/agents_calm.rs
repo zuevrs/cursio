@@ -255,6 +255,8 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-effort-says", "the quiet line under a line of how it starts: words, not a control"),
     ("agent-page-file-says", "the quiet line under the line of the settings file: words, not a control"),
     ("agent-page-file-value", "the state of the settings file at the right of its line: words, not a control"),
+    ("agent-page-has-nothing-says", "the kinds named under `Nothing yet`: words, and the row takes the press"),
+    ("agent-page-program-says", "what starts the agent, under the fold row of its program: words, and the row takes the press"),
     ("agent-page-has-commands-says", "the names under a line of what it has: words, and the line takes the press"),
     ("agent-page-has-hooks-says", "the names under a line of what it has: words, and the line takes the press"),
     ("agent-page-has-plugins-says", "the names under a line of what it has: words, and the line takes the press"),

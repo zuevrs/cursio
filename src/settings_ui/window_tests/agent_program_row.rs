@@ -2,7 +2,7 @@
 //! what starts the agent under them. It stands at the foot of the page of every agent, the one that is not here too, which is the agent that it is for, in the fold of the page (More), which these tests open. What a press picks is heard from the
 //! window; nothing is written and no agent is run.
 
-use super::agent_page::{pick_open, set_config, the_page};
+use super::agent_page::{open_agent_program, pick, pick_open, set_config, the_page};
 use super::*;
 use crate::catalogue::State;
 
@@ -27,12 +27,38 @@ fn the_line_stands_at_the_foot_of_the_page_of_an_agent_that_is_not_here_and_of_o
     assert!(boxes.has("agent-page-program") && boxes.has("agent-page-program-field") && boxes.has("agent-page-program-use"), "{:?}", names(&boxes));
     assert!(!boxes.has("agent-page-program-reset"), "nothing is saved, so there is nothing to take out: {:?}", names(&boxes));
     let (command, program) = (boxes.at("agent-page-command"), boxes.at("agent-page-program"));
-    assert!(program.y >= command.bottom() - 0.5, "the line is under the buttons of the foot: {command:?} {program:?}");
+    // Mended to the new fact: the program line is the first row of the group `Program and models`, and the row of the homepage and the command comes after it.
+    assert!(command.y >= program.bottom() - 0.5, "the buttons of the foot are under the line: {command:?} {program:?}");
     assert!(said(cx, &view).contains("    program line: none\n"), "{}", said(cx, &view));
-    // The same line is at the foot of the page of an agent that is here, under its frames.
+    // Mended to the new fact (the calm More): on the page of an agent that is here the field is behind a fold of its own, `Program and flags`, which says what starts the agent and is shut until a
+    // press opens it; the page of an agent that is not here keeps the field in sight, for it is how a program that is off the PATH is told.
     let boxes = pick_open(cx, handle, &view, "codex");
+    assert!(boxes.has("settings-advanced-agent-program") && !boxes.has("agent-page-program-field"), "{:?}", names(&boxes));
+    let boxes = open_agent_program(cx, handle, &view);
     let (frame, program) = (boxes.at("agent-page-frame-cursio"), boxes.at("agent-page-program"));
+    assert!(boxes.has("agent-page-program-field") && boxes.has("agent-page-program-use"), "{:?}", names(&boxes));
     assert!(program.y >= frame.bottom() - 0.5, "the foot is under the frames: {frame:?} {program:?}");
+}
+
+#[gpui_kit::test]
+fn the_fold_of_the_program_of_an_agent_that_is_here_is_shut_until_a_press_and_open_where_a_line_is_saved(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-program-fold", &[]);
+    let shut = pick_open(cx, handle, &view, "codex");
+    assert!(shut.has("settings-advanced-agent-program") && !shut.has("agent-page-program-field") && !shut.has("agent-page-program-use"), "{:?}", names(&shut));
+    // A press on its row opens it, and a second one shuts it again. The page is taken down to the row first, as a hand would.
+    super::agent_list::scrolled_to(cx, handle, &view, "settings-advanced-agent-program");
+    click(cx, handle, "settings-advanced-agent-program");
+    assert!(drawn(cx, handle).has("agent-page-program-field"), "a press opens the field");
+    super::agent_list::scrolled_to(cx, handle, &view, "settings-advanced-agent-program");
+    click(cx, handle, "settings-advanced-agent-program");
+    assert!(!drawn(cx, handle).has("agent-page-program-field"), "a second press shuts it");
+    // A line that is saved is what the person set: the page of that agent opens with the fold open and `Reset` in it; the page of another agent opens it shut.
+    set_config(cx, handle, &view, Config::parse("[agent_program]\ncodex = \"/opt/tools/codex --acp\"\n").unwrap());
+    pick(cx, handle, "claude");
+    let boxes = pick_open(cx, handle, &view, "codex");
+    assert!(boxes.has("agent-page-program-field") && boxes.has("agent-page-program-reset"), "{:?}", names(&boxes));
+    let boxes = pick_open(cx, handle, &view, "claude");
+    assert!(boxes.has("settings-advanced-agent-program") && !boxes.has("agent-page-program-field"), "{:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

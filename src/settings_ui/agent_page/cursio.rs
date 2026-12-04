@@ -1,8 +1,7 @@
-//! The sections of the page of one agent that are about how Cursio stands in it (`agent_page`). The section `Cursio in <Agent>` that the page always shows holds how far Cursio is set up in the
-//! agent (its hooks and skill, with the one button that sets them up or takes them out), what is wrong with how it stands, and how it opens. The section `Tools, menu and accounts`, behind
-//! the fold of the page, holds the rest: the status, the level of Cursio's tools that Threads of this agent are given, what a helper it starts may do, whether and where it stands in the
-//! `+` menu, the model for small jobs and its accounts (the menu of the account is in the head of the page). The functions that draw `Opens as`, the model for small jobs and the accounts
-//! are the ones that drew them in the card that opened under the agent's old row.
+//! The parts of the page of one agent that are about how Cursio stands in it (`agent_page`). The frame `Cursio in <Agent>` that the page always shows holds how far Cursio is set up in the
+//! agent (its hooks and skill, with the one button that sets them up or takes them out), what is wrong with how it stands, and how it opens. The group `How Cursio uses it`, the first behind
+//! the fold of the page, holds the rest, as rows of the kit (`more`): the status, the level of Cursio's tools that Threads of this agent are given, what a helper it starts may do, whether and
+//! where it stands in the `+` menu (one row: a switch and two arrows), the model for small jobs and its accounts (the menu of the account is in the head of the page).
 //!
 //! The level of the tools is a word of the person's own table for the agent (`Pick::AgentStart`, `StartWord::Tools`): nothing of the agent's files is written for it, and the hooks
 //! and the skill are what `setup_change` always wrote. Which agent a new Thread starts with is not here: it is one choice for all of them (`everyone`).
@@ -50,44 +49,38 @@ impl SettingsView {
         Some(self.agent_page_frame_as(heading, tr!(FRAME_CURSIO.0), FRAME_CURSIO.1, "cursio", lines))
     }
 
-    /// The section `Tools, menu and accounts` that stands behind the fold of the page: what the agent is given of Cursio's tools, what a helper it starts may do, its place in the `+` menu, the
-    /// model for small jobs and its accounts. The line `Status` is here only for an agent that has no line of hooks and skill: the head says how the agent stands, and said it again here, a
-    /// fault was written three times on one page.
-    pub(super) fn frame_tools(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Item {
+    /// The group `In Cursio` of the fold of the page: how Cursio uses the agent. The status (only for an agent that has no line of hooks and skill: the head says how the agent stands, and said it
+    /// again here, a fault was written three times on one page), the level of Cursio's tools that its Threads are given, what a helper it starts may do, whether and where it stands in the `+` menu
+    /// (one row), the model for small jobs and its accounts (the menu of the account is in the head of the page). A row that the agent has nothing for is not drawn.
+    pub(super) fn more_cursio_rows(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let ink = if data.status.fault { theme.warn } else { theme.text_dim };
-        // An agent that has no line of hooks and skill (it has nothing of Cursio's to put in) keeps `Heard 2m ago` at the right of `Status`: there is no row that it describes better.
         let mut lines: Vec<AnyElement> = Vec::new();
+        // An agent that has no line of hooks and skill (it has nothing of Cursio's to put in) keeps `Heard 2m ago` at the right of `Status`: there is no row that it describes better.
         if self.cursio_hooks_facts(row).is_none() {
+            let ink = if data.status.fault { theme.warn } else { theme.text_dim };
             let heard = self.agent_heard(row.entry, self.row_stand(row.entry, &row.state, &row.line));
-            lines.push(self.agent_page_line("agent-page-status".to_string(), tr!("Status"), heard, Some((data.status.words.clone(), ink))));
+            let value = heard.map_or_else(|| div().into_any_element(), |heard| self.more_value("agent-page-status-value", heard));
+            let status = Row { detail_name: Some("agent-page-status-says"), ..self.more_row(tr!("Status"), Some((SharedString::from(data.status.words.clone()), ink)), value) };
+            lines.push(self.more_line("agent-page-status", status));
         }
-        lines.extend(self.cursio_account_line(data.vendor));
-        lines.push(self.cursio_tools_line(data.vendor, cx));
-        lines.extend(self.cursio_helper_line(row));
-        lines.extend(self.cursio_menu_line(row, cx));
-        lines.extend(self.cursio_place_line(row, cx));
-        lines.extend(self.cursio_small_jobs_line(row, cx));
+        lines.push(self.cursio_tools_row(data.vendor, cx));
+        lines.extend(self.cursio_helper_row(row));
+        lines.extend(self.cursio_menu_row(row, cx));
+        lines.extend(self.cursio_small_jobs_row(row, cx));
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
-        self.agent_page_frame_bare(tr!(FRAME_TOOLS.0), FRAME_TOOLS.1, "tools", lines)
+        lines.extend(self.cursio_account_note(data.vendor));
+        lines
     }
 
-    /// What a card says of the person's account at its vendor, as a line with no control: Antigravity's, which says how Cursio reaches the program and that it reads no sign-in
-    /// (`vendors::antigravity::ACCOUNT_WORDS`). The other cards have no such words and so no line.
-    fn cursio_account_line(&self, vendor: VendorId) -> Option<AnyElement> {
+    /// What a card says of the person's account at its vendor, as a quiet line with no control: Antigravity's, which says how Cursio reaches the program and that it reads no sign-in
+    /// (`vendors::antigravity::ACCOUNT_WORDS`). It informs and is not a setting, so it is a line of words under the rows and not a row. The other cards have no such words and so no line.
+    fn cursio_account_note(&self, vendor: VendorId) -> Option<AnyElement> {
         let words = (vendor == VendorId::Antigravity).then_some(crate::vendors::antigravity::ACCOUNT_WORDS)?;
-        Some(self.cursio_line("agent-page-account-words", tr!("Sign-in"), vec![(tr!(words).to_string(), self.theme.text_dim)], None))
+        Some(self.more_note("agent-page-account-words", tr!(words)))
     }
 
     /// One line of the frame with a control at its right and quiet lines of words under its title.
     fn cursio_line(&self, name: &str, title: &'static str, says: Vec<(String, Hsla)>, control: Option<AnyElement>) -> AnyElement {
-        self.cursio_line_in(name, title, says, control, false)
-    }
-
-    /// `cursio_line`, and with `stacked` the control stands in a line of its own under the words and not at their right: for a control that is too wide to leave the words a room to be read in.
-    /// The three buttons of `Place in the + menu` (`Move up`, `Move down` and `Usual order`, 80 and 94 and 93 points) left the sentence beside them less than a letter of the frame's 360 once
-    /// the buttons were a little wider, and the line was two thousand points tall, one letter to a row, with its buttons in the middle of it.
-    fn cursio_line_in(&self, name: &str, title: &'static str, says: Vec<(String, Hsla)>, control: Option<AnyElement>, stacked: bool) -> AnyElement {
         let theme = self.theme;
         let lines: Vec<AnyElement> = says
             .into_iter()
@@ -104,8 +97,8 @@ impl SettingsView {
             .px(px(controls::MD))
             .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
             .flex()
+            .items_center()
             .gap(px(controls::MD));
-        let row = if stacked { row.flex_col().items_start() } else { row.items_center() };
         named(
             row.child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).child(div().text_size(px(13.0)).text_color(theme.text).child(title)).children(lines))
                 .children(control.map(|control| div().flex_none().child(control))),
@@ -243,9 +236,9 @@ impl SettingsView {
         }
     }
 
-    /// Its tools from Cursio: the level that Threads of THIS agent are given, a chip of the four levels and the entry that follows the Tools page. The words under it say where the
+    /// Its tools from Cursio: the level that Threads of THIS agent are given, a menu of the four levels and the entry that follows the Tools page. The words under it say where the
     /// level comes from and what lowers it (the rule of the project, the master switch).
-    fn cursio_tools_line(&self, vendor: VendorId, cx: &mut Context<Self>) -> AnyElement {
+    fn cursio_tools_row(&self, vendor: VendorId, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let tools = model::tools(vendor, &self.config, &self.cursio_view());
         let labels: Vec<SharedString> = tools.entries.iter().map(|entry| SharedString::from(entry.shown.clone())).collect();
@@ -259,9 +252,10 @@ impl SettingsView {
                 this.update(cx, |this, cx| this.pick(Pick::AgentStart(vendor.spec().key, StartWord::Tools, level.map(|level| level.word().to_string())), cx));
             }
         };
-        let select = controls::select("agent-page-tools", labels, Some(lit), theme, on_pick).within(self.scroll.bounds()).stop(self.stop("agent-page-tools", cx)).into_any_element();
-        let says = tools.says.iter().map(|words| (words.clone(), theme.text_dim)).collect();
-        self.cursio_line("agent-page-tools", tr!("Its tools from Cursio"), says, Some(select))
+        let select = controls::select("agent-page-tools", labels, Some(lit), theme, on_pick).within(self.scroll.bounds()).stop(self.stop("agent-page-tools", cx));
+        let says = (!tools.says.is_empty()).then(|| SharedString::from(tools.says.join(" ")));
+        let row = Row { detail_name: Some("agent-page-tools-says"), ..self.more_row(tr!("Its tools from Cursio"), says.and_then(|says| self.more_hint(says)), select) };
+        self.more_line("agent-page-tools", row)
     }
 
     /// What a helper that a Thread of this agent starts may do at most, by the line the agent starts with (the person's words for it included): none where the card says nothing of its
@@ -270,13 +264,12 @@ impl SettingsView {
         model::helper_words(model::helper_level(&row.entry.start_line_with_starts(&self.config)))
     }
 
-    /// A worker it starts may: the most that a helper of a Thread of this agent can do.
-    fn cursio_helper_line(&self, row: &Listed<'_>) -> Option<AnyElement> {
-        let theme = self.theme;
+    /// A worker it starts may: the most that a helper of a Thread of this agent can do, as a quiet value, and in one line what that is.
+    fn cursio_helper_row(&self, row: &Listed<'_>) -> Option<AnyElement> {
         let (short, long) = self.cursio_helper_facts(row)?;
-        let says = vec![(tr_f!("{what}, at most. A worker never starts with more power than the Thread that starts it.", what = with_a_capital(long)), theme.text_dim)];
-        let value = named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(short), || "agent-page-helper-value".to_string()).into_any_element();
-        Some(self.cursio_line("agent-page-helper", tr!("A worker it starts may"), says, Some(value)))
+        let says = tr_f!("{what}, at most", what = with_a_capital(long));
+        let row = Row { detail_name: Some("agent-page-helper-says"), ..self.more_row(tr!("A worker it starts may"), self.more_hint(says), self.more_value("agent-page-helper-value", short)) };
+        Some(self.more_line("agent-page-helper", row))
     }
 
     /// Opens as: a Thread or the Terminal, for an agent that can be both. The row of the old card, drawn by its own function.
@@ -304,8 +297,11 @@ impl SettingsView {
         self.catalogue_entries().iter().filter(|entry| here(entry)).map(|entry| entry.id.clone()).collect()
     }
 
-    /// `In the + menu`: whether the `+` menu, the page of a new tab and the list of agents of a Thread list this agent. The button hides it or shows it again; the agent stays in this list of Settings.
-    fn cursio_menu_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// `In the + menu`: whether the `+` menu, the page of a new tab and the list of agents of a Thread list this agent, and where it stands among the agents that are here in the list that the
+    /// `+` menu makes: ONE row, for the two are one decision. The switch hides the agent or shows it again; `Move up` and `Move down` put it one place before or after; `Usual order` takes the
+    /// person's order off for every agent, and is there only while there is an order. The agent stays in this list of Settings, and the agent in use and the default lead the menu whatever the
+    /// order says. None for an agent that is not here: nothing can be hidden or moved in a list that it is not in.
+    fn cursio_menu_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let entry = row.entry;
         if entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
@@ -314,60 +310,72 @@ impl SettingsView {
         let menu = &self.config.agent_menu;
         let hidden = menu.is_hidden(&entry.id);
         let next = menu.with_hidden(&entry.id, !hidden);
-        let button = named(
-            widgets::button("agent-page-menu-shown", if hidden { tr!("Show") } else { tr!("Hide") }, Kind::Secondary, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuHidden(next.clone()), cx))),
-            || "agent-page-menu-shown".to_string(),
-        )
-        .into_any_element();
-        let words = if hidden { tr!("Left out of the + menu and of the list of agents in a Thread.") } else { tr!("Listed in the + menu and in the list of agents in a Thread.") };
-        Some(self.cursio_line("agent-page-menu-line", tr!("In the + menu"), vec![(words.to_string(), theme.text_dim)], Some(button)))
-    }
-
-    /// `Place in the + menu`: where the agent stands among the agents that are here in the list that the `+` menu makes. `Move up` and `Move down` put it one place before or after; `Usual order` takes the
-    /// person's order off for every agent. The agent in use and the default lead the list whatever this says.
-    fn cursio_place_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = self.theme;
-        let entry = row.entry;
-        if entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
-            return None;
-        }
+        let shown = self.switched(
+            SharedString::from("agent-page-menu-shown").into(),
+            "agent-page-menu-shown".to_string(),
+            !hidden,
+            move |this, _, cx| this.pick(Pick::AgentMenuHidden(next.clone()), cx),
+            cx,
+        );
         let ids = self.menu_agent_ids();
-        let menu = &self.config.agent_menu;
-        let place = menu.arranged(&ids).iter().position(|id| *id == entry.id)?;
-        let mut picks: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
-        if place > 0 {
-            picks.push(("agent-page-place-up", tr!("Move up"), menu.moved(&ids, &entry.id, place - 1)));
-        }
-        if place + 1 < ids.len() {
-            picks.push(("agent-page-place-down", tr!("Move down"), menu.moved(&ids, &entry.id, place + 1)));
-        }
-        if !menu.order.is_empty() {
-            picks.push(("agent-page-place-reset", tr!("Usual order"), Vec::new()));
-        }
-        // Buttons with their tone, as `Set up` is: a word with no frame stood at the left of the row and read as text (b3985).
-        let buttons: Vec<AnyElement> = picks
-            .into_iter()
-            .map(|(name, label, order)| {
+        let place = menu.arranged(&ids).iter().position(|id| *id == entry.id);
+        let mut controls_at_right: Vec<AnyElement> = Vec::new();
+        if let Some(place) = place {
+            if !menu.order.is_empty() {
+                controls_at_right.push(
+                    named(
+                        widgets::button("agent-page-place-reset", tr!("Usual order"), Kind::Quiet, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                // The row is pressed anywhere to flip its switch: a press on this button is the button's alone.
+                                cx.stop_propagation();
+                                this.pick(Pick::AgentMenuOrder(Vec::new()), cx)
+                            })),
+                        || "agent-page-place-reset".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
+            // Arrows with a stem, not the chevrons of a fold: a chevron beside a switch reads as "open this". `SEND` is the kit's own `arrow-up` (`assets.rs`, the table of aliases).
+            let mut arrows: Vec<(&'static str, &'static str, &'static str, Vec<String>)> = Vec::new();
+            if place > 0 {
+                arrows.push(("agent-page-place-up", assets::SEND, tr!("Move up"), menu.moved(&ids, &entry.id, place - 1)));
+            }
+            if place + 1 < ids.len() {
+                arrows.push(("agent-page-place-down", assets::ARROW_DOWN, tr!("Move down"), menu.moved(&ids, &entry.id, place + 1)));
+            }
+            controls_at_right.extend(arrows.into_iter().map(|(name, icon, tip, order)| {
                 named(
-                    widgets::button(name, label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuOrder(order.clone()), cx))),
+                    controls::icon_button(name, icon, theme)
+                        .on(Tone::Card)
+                        .tooltip(widgets::tip(tip, None, None, theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.pick(Pick::AgentMenuOrder(order.clone()), cx)
+                        })),
                     move || name.to_string(),
                 )
                 .into_any_element()
-            })
-            .collect();
-        let control = div().flex().items_center().gap(px(controls::SM)).children(buttons).into_any_element();
-        let says = vec![(tr_f!("Place {place} of {count} among the agents that are here. The agent in use and the default come first.", place = place + 1, count = ids.len()), theme.text_dim)];
-        // The buttons stand under the sentence: three of them beside it left it no room (see `cursio_line_in`).
-        Some(self.cursio_line_in("agent-page-place-line", tr!("Place in the + menu"), says, Some(control), true))
+            }));
+        }
+        let says = place.map(|place| tr_f!("Place {place} of {count}", place = place + 1, count = ids.len()));
+        let control = div().flex().items_center().gap(px(controls::SM)).children(controls_at_right).child(shown.el);
+        let row = Row {
+            flip: Some(shown.flip),
+            detail_name: Some("agent-page-menu-line-says"),
+            ..self.more_row(tr!("In the + menu"), says.and_then(|says| self.more_hint(says)), control)
+        };
+        Some(self.more_line("agent-page-menu-line", row))
     }
 
-    /// Model for small jobs: the model that writes the words for the window when this agent is the one. The row of the old card, drawn by its own function.
-    fn cursio_small_jobs_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Model for small jobs: the model that writes the words for the window when this agent is the one, as a row of chips (`small_job_model`). None for an agent that is not here.
+    fn cursio_small_jobs_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         if row.entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
             return None;
         }
-        self.small_job_choice(&row.entry.name, cx).map(|choice| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(choice).into_any_element())
+        let choice = self.small_job_choice(&row.entry.name, cx)?;
+        let detail_name = choice.stated.then_some("settings-small-job-note");
+        let line = Row { fit: RowFit::Chips, detail_name, ..self.more_row(tr!(small_job_model::TITLE), Some(choice.hint), choice.chips) };
+        Some(self.more_line(format!("settings-small-job-{}", choice.key), line))
     }
 
     /// The account menu in the head: a chip with the account in use, a list of the accounts with `Add account` after them. A pick of an account moves to it; `Add account` opens the form of
