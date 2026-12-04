@@ -181,6 +181,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         signed_in: super::first_hour::SignedIn { files: &[".local/share/opencode/auth.json"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },
+    // The 1 line's. OpenCode 2's own screen has no `--model` (nor `--agent`: both are flags of `opencode run`), so a line that begins a screen on this computer asks `terminal_model_flag_here`
+    // and `screen_words`, which set this and the mode flag below aside where the program is of the 2 line (`here.rs`).
     terminal_model_flag: Some("--model"),
     session: super::session_facts::SessionFacts {
         // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
@@ -235,6 +237,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `opencode attach URL --session ID` is a screen onto a server that runs (`serve`, `web`, or a screen begun with `--port`): both read and type, any number of screens. The address is said by
     // the start line alone, and Cursio keeps none yet, so no session of OpenCode is listed and nothing is joined until the start of a server is remembered (`sessions::join::remembered`).
     // A server that was begun with a password asks for it in `OPENCODE_SERVER_PASSWORD`, which a screen reads from its own environment.
+    // The 1 line's: the 2 line has no `attach`, a second screen there being `--server URL --session ID` (`here::JOIN_TWO`, which `join_here` gives where the program is of the 2 line).
     join: super::join::Door::Server { attach: &["attach", "{address}", "--session", "{id}"], password: Some("OPENCODE_SERVER_PASSWORD") },
     air: &[],
     // `opencode models` prints one `provider/model` on each line (its own `--help`) and starts no session. No one-shot: it keeps its sessions where only it can read them
@@ -673,3 +676,7 @@ mod tests {
 
 #[cfg(test)]
 mod plugin_tests;
+
+mod here;
+#[cfg(test)]
+mod two_line_tests;

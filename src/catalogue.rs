@@ -1685,9 +1685,9 @@ pub struct RosterEntry {
     pub models: Option<Vec<String>>,
 }
 
-/// The command-line flag a Terminal helper takes for `--model`, where the agent's CLI has one.
+/// The command-line flag a Terminal helper takes for `--model`, where the agent's CLI has one on this computer (OpenCode's 2 line has none).
 pub fn terminal_model_flag(vendor: crate::vendors::VendorId) -> Option<&'static str> {
-    vendor.spec().terminal_model_flag
+    vendor.spec().terminal_model_flag_here()
 }
 
 fn known_models_for(vendor: crate::vendors::VendorId, home: Option<&Path>) -> Option<Vec<String>> {

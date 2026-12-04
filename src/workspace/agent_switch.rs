@@ -1042,7 +1042,7 @@ impl Workspace {
 pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
     let Some(vendor) = crate::vendors::by_name(&entry.name) else { return false };
     let spec = vendor.spec();
-    crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag.is_some(), crate::small_jobs::is_listed(spec.key, model))
+    crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag_here().is_some(), crate::small_jobs::is_listed(spec.key, model))
 }
 
 #[cfg(test)]

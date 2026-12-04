@@ -111,7 +111,7 @@ pub(super) fn refusal(running: &Running, name: &str, asked: &Asked) -> Option<St
         Asked::Screen(_) => return None,
         Asked::Ended => ended(name),
         Asked::NoServer => no_server(agent, name),
-        Asked::NotHere => not_here(agent, running.product.spec().join),
+        Asked::NotHere => not_here(agent, running.product.spec().join_here()),
         Asked::NoAddress => no_address(agent),
         Asked::Token(variable) => token(agent, variable),
         Asked::Unsaid(why) => unsaid(agent, name, why),

@@ -165,7 +165,7 @@ impl Workspace {
         }
         let given = self.session_given(&sessions::name_key(running.product, &running.id));
         let name = words::name_of(&running, given.as_deref());
-        let door = running.product.spec().join;
+        let door = running.product.spec().join_here();
         if let Door::Nothing { why } = door {
             self.say_here(words::no_door(running.product.name(), why), true, cx);
             return;
