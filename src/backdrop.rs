@@ -176,8 +176,9 @@ struct PopupFrame {
 
 #[cfg(any(windows, test))]
 impl PopupFrame {
-    /// What a panel is given when no word asks (`CURSIO_POPUP_FRAME` is not set): nothing, the window as GPUI made it. The ONE place that turns a cure on for every panel window.
-    const BY_DEFAULT: PopupFrame = PopupFrame { attributes: false, shadow: false, popup: false };
+    /// What a panel is given when no word asks (`CURSIO_POPUP_FRAME` is not set): DWM's line, rounded corners and material off, and its frame and shadow with them. The ONE place that
+    /// turns a cure on for every panel window; `CURSIO_POPUP_FRAME=untouched` is the window as GPUI made it, for looking at the two side by side.
+    const BY_DEFAULT: PopupFrame = PopupFrame { attributes: true, shadow: true, popup: false };
 
     /// The frame a word asks for: no word at all is `BY_DEFAULT`; a word that names none (`untouched`, an empty one, one with a capital) asks for none, which is how a window as GPUI
     /// made it is looked at again once a default has been turned on.
@@ -322,9 +323,9 @@ mod worn {
 
     /// Says in the window's log what the system has made of a panel's window, which is what the rail's plate stands in (a plate in a window that is larger than it, and what DWM draws
     /// round the window is round the window and not round the plate), and, only where `CURSIO_POPUP_FRAME` asks (`PopupFrame`), takes from it what DWM would draw and says it again.
-    /// `dark` is the look's own tone, which DWM's line takes its own from where GPUI set the system's. A panel is left as GPUI made it unless a word asks (`PopupFrame::BY_DEFAULT`
-    /// for no word). The calls are made once the update that opens the window is over: a call that changes the frame sends the window its own messages at once, and the app is not to
-    /// be asked for anything while it is held.
+    /// `dark` is the look's own tone, which DWM's line takes its own from where GPUI set the system's. With no word a panel is given `PopupFrame::BY_DEFAULT`, and the word
+    /// `untouched` leaves it as GPUI made it. The calls are made once the update that opens the window is over: a call that changes the frame sends the window its own messages at once,
+    /// and the app is not to be asked for anything while it is held.
     pub fn dress_popup(window: &Window, dark: bool, cx: &mut App) {
         let Some(handle) = handle_of(window) else { return };
         let frame = PopupFrame::of_word(std::env::var("CURSIO_POPUP_FRAME").ok().as_deref());
@@ -504,6 +505,7 @@ mod tests {
     fn a_panel_is_asked_for_the_cures_that_the_word_lists_and_for_none_by_a_word_that_names_none() {
         let asking = |attributes, shadow, popup| PopupFrame { attributes, shadow, popup };
         assert_eq!(PopupFrame::of_word(None), PopupFrame::BY_DEFAULT, "no word at all is what a panel is given when nothing asks");
+        assert!(PopupFrame::BY_DEFAULT.asks(), "the cure is on for every panel window, and `untouched` is the way back to the window as GPUI made it");
         for none in ["", "untouched", "system", "Popup", "popups"] {
             assert_eq!(PopupFrame::of_word(Some(none)), asking(false, false, false), "{none:?} names no cure, so it asks for none, whatever the default is");
         }
