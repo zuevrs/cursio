@@ -120,17 +120,24 @@ fn ask_in_the_background(program: PathBuf) {
 }
 
 impl Line {
-    /// The line of the OpenCode that is on this computer, as far as it is known now and without waiting: what the kept version says for the file as it is, and the 1 line (what
-    /// Cursio was made for) while nothing is kept, with the question put to the program in the background so that the next time has an answer. Nothing is run on the caller's thread.
+    /// The line of the OpenCode that is on this computer, as far as it is known now and without waiting: what the kept version says for the file as it is, and while nothing is kept
+    /// what this window knew last, or the 1 line (what Cursio was made for) where it knew nothing, with the question put to the program in the background so that the next time has an
+    /// answer. Nothing is run on the caller's thread.
     pub(crate) fn here() -> Line {
         if cfg!(test) {
             return FORCED.with(|forced| forced.get()).unwrap_or(Line::One);
         }
-        if let Ok(memo) = MEMO.lock()
-            && let Some((at, line)) = *memo
+        let last = MEMO.lock().ok().and_then(|memo| *memo);
+        if let Some((at, line)) = last
             && at.elapsed() < MEMO_FOR
         {
             return line;
+        }
+        // While the program is asked again (a kept answer is trusted for a day, and a window that stood open longer finds it gone) what was known goes on being said: a screen that is
+        // begun in those seconds is not given the 1 line's words for a program that was of the 2 line a moment ago. Only a window that knew nothing says the 1 line.
+        let known = last.map_or(Line::One, |(_, line)| line);
+        if ASKING.load(Ordering::Acquire) {
+            return known;
         }
         let Some(program) = program() else {
             remember(Line::One);
@@ -143,7 +150,7 @@ impl Line {
             }
             None => {
                 ask_in_the_background(program);
-                Line::One
+                known
             }
         }
     }
