@@ -98,7 +98,7 @@ pub fn beside(card: &VendorSpec, project: &Path) -> Beside {
 
 /// Whether a card's place is the local file of a project (`.claude/settings.local.json`): the agents that have one name it so.
 fn is_local(path: &str) -> bool {
-    path.rsplit('/').next().is_some_and(|name| name.contains(".local."))
+    crate::os_paths::last_part(path).contains(".local.")
 }
 
 /// Whether the hooks file at `file` has a hook of Cursio's, in the shape that the agent lists the programs of an event in.
