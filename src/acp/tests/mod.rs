@@ -1188,3 +1188,5 @@ mod claude_context_window;
 mod claude_loop_note;
 // The answer of Claude Code's `/list-agents` has the folders of the person's other sessions left out of the rows, and nothing else changed.
 mod claude_list_agents;
+// `/mcp` for a server that needs a sign-in: the Thread says that the sign-in is on the agent's own screen, after Codex's refusal of a login and Claude Code's failure for such a server.
+mod mcp_sign_in;

@@ -399,6 +399,8 @@ impl Engine {
         if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {
             account_moved = self.note_rate_limit(&said, out);
         }
+        // Where an MCP server is signed in to, when the turn was the person's asking for it (`mcp_sign_in.rs`).
+        self.say_mcp_sign_in(out);
         // The plan that was held back while the agent worked is its last, and the turn's row of the plan is what it was left as (`plan_hold`).
         if let Some(steps) = self.plan_hold.ends() {
             self.window(out, chat::Event::Plan { steps });

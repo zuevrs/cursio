@@ -54,6 +54,8 @@ mod list_agents;
 mod context_window;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
 mod wakeups;
+// Where an MCP server is signed in to, said when a Codex or Claude Code Thread was asked to do it and cannot.
+mod mcp_sign_in;
 // How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
 pub(super) mod ticks;
 #[cfg(unix)]
@@ -940,6 +942,10 @@ pub struct Engine {
     turn_command: Option<String>,
     /// The window that Claude Code said in its answer to `/context`, with the model that answered, for the usage ring (`context_window.rs`).
     own_window: Option<(Option<String>, u64)>,
+    /// What stood after the command's name in the text that the turn at work began with (`login scratch` for `/mcp login scratch`), empty when it began with words (`mcp_sign_in.rs`).
+    turn_args: String,
+    /// The line to say at the end of the turn about where an MCP server is signed in to, when the agent's answer called for it (`mcp_sign_in.rs`).
+    sign_in_line: Option<String>,
     /// The way that is gone through at the terminal, while it is.
     signing: Option<Signing>,
     /// Whether it was said that the agent does not read, for the connection that is (it is said once, and not at every line).
@@ -1190,6 +1196,8 @@ impl Engine {
             titled: None,
             typed_commands: Vec::new(),
             turn_command: None,
+            turn_args: String::new(),
+            sign_in_line: None,
             own_window: None,
             signing: None,
             not_read_said: false,
