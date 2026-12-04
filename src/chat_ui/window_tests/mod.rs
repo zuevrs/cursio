@@ -871,6 +871,7 @@ mod queue_walk_held;
 mod draft_keeps_chips;
 // The card over the row of chips takes a press on it for itself: no message that lies under it opens (b3889).
 mod foot_card_press;
+mod foot_card_press_beside;
 // The two keys that step what an agent has a list of from the field: Shift-Tab for the mode, Shift-Command-/ for how much the model thinks (b3576, b3589).
 mod key_steps;
 // The three keys that switch what the footer shows from the field: Option-P the model, Option-T how much it thinks, Option-O fast mode; only where the agent lists the thing.

@@ -38,6 +38,9 @@ pub(super) struct FootHold {
     pub hold: Hold,
     /// Where the row was drawn at the last frame: a press on it is a chip's own, and does not shut the card as a press away from it does.
     row_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// How far to the right the things of the row reach at the last frame (the live line and the chips): a press on the row that lies further right is on nothing, and shuts the card as a
+    /// press away from it does. Without it the whole width of the row, which is the field's, was taken for the chips' own and a press beside them did nothing at all.
+    chips_right: Rc<Cell<Option<gpui_kit::Pixels>>>,
     /// Where the pill `Files` was drawn at the last frame: the popover of the offered files stands over it.
     files_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// Where the Thread's live line was painted at the last frame (`live_line::hang` writes it, `foot` takes it): a tray stands over the line only where the line is right over the pills (`clear_over`).
@@ -436,7 +439,14 @@ impl ChatView {
             spot().child(shell).into_any_element()
         });
         let at = self.pills.foot.row_at.clone();
+        // The children are the canvas that says where the row is (first), then the working line, the chips and `+N`, and the box that a probe names the row by (last, as wide as the row): what stands in
+        // from the row's own left edge is what the row holds, and how far right the last of it reaches is how much of the row is theirs.
+        let reach = self.pills.foot.chips_right.clone();
         let row_el = pills()
+            .on_children_prepainted(move |children, _, _| {
+                let edge = children.first().map_or(gpui_kit::px(0.0), |place| place.left());
+                reach.set(children.iter().filter(|child| child.left() > edge + gpui_kit::px(1.0)).map(|child| child.right()).reduce(|most, right| most.max(right)));
+            })
             .id("chat-foot-row")
             .when(held_back, |row| row.invisible())
             // Where the row is, so that a press on it is not taken for one away from the card.
@@ -596,10 +606,11 @@ impl ChatView {
 
     /// What a press away from an open card does: it shuts it, after the press has done what it was for, unless the press was on the row, whose chips take their own.
     fn shut_by_a_press_away(&self, cx: &mut Context<Self>) -> impl Fn(&gpui_kit::MouseUpEvent, &mut Window, &mut App) + 'static {
-        let at = self.pills.foot.row_at.clone();
+        let (at, reach) = (self.pills.foot.row_at.clone(), self.pills.foot.chips_right.clone());
         let view = cx.entity().downgrade();
         move |event: &gpui_kit::MouseUpEvent, _: &mut Window, cx: &mut App| {
-            if at.get().is_some_and(|row| row.contains(&event.position)) {
+            // On the row, and not in the room that it has to the right of what is in it: that room is no chip's, and a press there is away from the card.
+            if at.get().is_some_and(|row| row.contains(&event.position)) && reach.get().is_none_or(|right| event.position.x <= right) {
                 return;
             }
             let view = view.clone();
