@@ -247,6 +247,8 @@ impl Engine {
         self.steering = false;
         self.starts_own_turns = false;
         self.own = None;
+        // Nor is what it said of asking its own questions.
+        self.asks_itself = false;
         // The process that is left had a door of its own, and the one that comes asks for its own.
         self.doorway.shut();
         self.doorway.forget();
@@ -368,6 +370,8 @@ impl Engine {
         self.steering = steering_said(&result);
         // Whether this agent begins turns by itself: its card tells it from what it answered (OpenCode 2 does, 1 never did).
         self.starts_own_turns = self.vendor().is_some_and(|card| card.acp_quirks.starts_own_turns(&result));
+        // Whether it asks its own questions: OpenCode 2 does, with the protocol's own, and is given none of Cursio's (`thread_asker`, `say_no_address`, the briefing).
+        self.asks_itself = self.vendor().is_some_and(|card| card.acp_quirks.asks_by_itself(&result));
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);

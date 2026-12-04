@@ -101,7 +101,7 @@ impl Engine {
     /// what a person reads and has no `address` and no name of a tool in it; the second is the reason, for the one who opens it. The agent is
     /// named as its card names it (`Codex`), not as the command line spelt it.
     pub(super) fn say_no_address(&mut self, card: Option<&VendorSpec>) {
-        let wanted = card.is_some_and(|card| card.tools_door == ToolsDoor::Http && card.lacks_question_tool && !card.refuses_programs);
+        let wanted = card.is_some_and(|card| card.tools_door == ToolsDoor::Http && card.lacks_question_tool && !card.refuses_programs) && !self.asks_itself;
         if !wanted || self.doorway.takes_an_address || self.doorway.no_address_said || self.own_server().is_none() {
             return;
         }

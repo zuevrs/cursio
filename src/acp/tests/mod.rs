@@ -1155,3 +1155,5 @@ mod mandate_note;
 mod opencode_helpers;
 // OpenCode 2 begins turns by itself (a helper that ended in the background reports to it): the Thread takes them for work, and a message said meanwhile waits or is sent again.
 mod opencode_own_turns;
+// OpenCode 2 asks its own questions, so a Thread of it is given none of Cursio's question tool.
+mod opencode_asks_two;

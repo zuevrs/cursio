@@ -195,10 +195,10 @@ impl Engine {
     }
 
     /// Who the door of this Thread puts the tool's questions to: the Thread, where the agent's card says it has no question tool of its own.
-    /// None for every other agent (it has its own tool, and is given none), and for a Thread that is not listened to.
+    /// None for every other agent (it has its own tool, and is given none), for an agent that says in `initialize` that it asks its own (OpenCode 2), and for a Thread that is not listened to.
     pub(super) fn thread_asker(&self) -> Option<Arc<dyn ask::Asker>> {
         let events = self.events.clone()?;
-        let card = self.vendor().filter(|card| card.lacks_question_tool)?;
+        let card = self.vendor().filter(|card| card.lacks_question_tool && !self.asks_itself)?;
         Some(Arc::new(ThreadAsker { events, next: AtomicU64::new(0), one_mode: card.acp_quirks.question_tool_in_one_mode() }))
     }
 

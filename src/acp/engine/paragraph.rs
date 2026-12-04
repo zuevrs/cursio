@@ -37,7 +37,7 @@ impl Engine {
         let own = params["mcpServers"].as_array().and_then(|servers| servers.iter().find(|server| server["name"] == crate::mcp_setup::NAME));
         let tools = if own.is_some() { self.opts.tools } else { crate::config::ChatTools::None };
         // The tool that asks the user is given by the address of the Thread (a `http` entry) and never by the program, which has no one to ask.
-        let question_tool = own.is_some_and(|server| server["type"] == "http");
+        let question_tool = own.is_some_and(|server| server["type"] == "http") && !self.asks_itself;
         let card = self.vendor()?;
         paragraph_with(card.id, tools, question_tool, (self.tells_visuals)())
     }
@@ -64,7 +64,7 @@ impl Engine {
         }
         let own = !self.servers_refused && self.opts.mcp_servers.iter().any(|server| server.name == crate::mcp_setup::NAME);
         let tools = if own { self.opts.tools } else { crate::config::ChatTools::None };
-        let question_tool = own && self.tools_by_door() && self.doorway_is_open();
+        let question_tool = own && self.tools_by_door() && self.doorway_is_open() && !self.asks_itself;
         Some(thread_briefing(self.vendor(), tools, question_tool, (self.tells_visuals)(), crate::briefing::kept_now()).text())
     }
 

@@ -168,7 +168,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`Engine::say_no_address`); a real OpenCode has not been asked yet which of the two it is.
     tools_door: super::ToolsDoor::Http,
     // `opencode acp` is started with its own question tool switched off (`acp/cli.rs`, `OPENCODE_ENABLE_QUESTION_TOOL`: ACP cannot answer one, and the agent would wait for
-    // ever), so a Thread of it had no way to put a question to the person except in words. Cursio gives it its own, as it does dsh, Codex and Cursor Agent.
+    // ever), so a Thread of it had no way to put a question to the person except in words. Cursio gives it its own, as it does dsh, Codex and Cursor Agent. That is the 1 line's fact: the
+    // 2 line asks with the protocol's own question and says which line it is in `initialize`, so a Thread of it is given none of ours (`asks_by_itself`).
     lacks_question_tool: true,
     // The `curl ... | bash` line needs nothing said; the npm line needs a Node.js, and a computer with no Node.js has no npm: it says so wherever it is shown, as the first line on a PC and as the second on a Mac.
     install: &[
@@ -375,6 +376,11 @@ impl VendorAcpQuirks for OpenCodeQuirks {
     /// OpenCode 2 answers the report of a helper that ended in the background with a turn of its own: its words and calls come with no prompt open, and nothing says that the turn began or ended
     /// (seen with 2.4.4: a command that was declined while a helper ran in the background, and the helper's report). Its 1 line never did.
     fn starts_own_turns(&self, initialize: &Value) -> bool {
+        line_said(initialize).is_two()
+    }
+
+    /// OpenCode 2 needs no switch for its question tool and asks with `elicitation/create` (2.4.4), which the Thread shows as the card that every agent's questions are.
+    fn asks_by_itself(&self, initialize: &Value) -> bool {
         line_said(initialize).is_two()
     }
 
@@ -692,5 +698,7 @@ mod tests {
 mod plugin_tests;
 
 mod here;
+#[cfg(test)]
+pub(crate) use here::forced;
 #[cfg(test)]
 mod two_line_tests;

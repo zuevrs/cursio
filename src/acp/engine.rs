@@ -943,6 +943,9 @@ pub struct Engine {
     /// now (`own_turn.rs`). Read at every `initialize`, as `steering` is.
     starts_own_turns: bool,
     own: Option<own_turn::Own>,
+    /// Whether this agent asks its own questions in a way that the Thread shows, as its card says of what it answered to `initialize` (`VendorAcpQuirks::asks_by_itself`): it is then given none of
+    /// Cursio's question tool. Read at every `initialize`.
+    asks_itself: bool,
     /// Which JSON-RPC method the agent uses to fork (`"session/fork"` or `"unstable_forkSession"`).
     fork_method: Option<&'static str>,
     /// The session that `session/fork` or `unstable_forkSession` made, from the time it was told until the chat is up in it (see `fork_made`).
@@ -1177,6 +1180,7 @@ impl Engine {
             steering: false,
             starts_own_turns: false,
             own: None,
+            asks_itself: false,
             fork_method: None,
             forked: None,
             forked_answer: None,

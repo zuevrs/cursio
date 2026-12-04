@@ -496,13 +496,19 @@ fn lines_in(tx: mpsc::Sender<Ev>) {
 }
 
 /// What the environment of an agent is given besides what it inherits, by the program that is run (by its name, not by where it
-/// is). OpenCode is told that a client speaks to it over ACP, and that it has no question tool: ACP cannot answer one, and the
-/// agent would wait for ever; Droid is told not to update itself; Node, npm and npx are told to believe the roots of the system as well as their own list (a network that re-signs
+/// is). OpenCode is told that a client speaks to it over ACP, and its 1 line that it has no question tool: ACP could not answer one, and the
+/// agent would wait for ever (the 2 line asks with `elicitation/create`, which a Thread shows, so nothing is switched off for it); Droid is told not to update itself; Node, npm and npx are told to believe the roots of the system as well as their own list (a network that re-signs
 /// what it carries is believed by the system and not by Node). What the owner has set himself is left as he set it: `set` says whether he has.
+const OPENCODE_ONE: &[(&str, &str)] = &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")];
+const OPENCODE_TWO: &[(&str, &str)] = &[("OPENCODE_CLIENT", "acp")];
+
 pub(super) fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     // The name is the program's with the ending of a program taken off (`opencode.cmd` is what npm makes on Windows, and `opencode.exe` its own build).
     let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()).map(crate::vendors::without_program_extension) {
-        Some(name) if name.eq_ignore_ascii_case("opencode") => &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")],
+        // The line of the program on this computer, as it was last asked (`vendors::opencode::Line::here`); the 1 line where it is not known yet.
+        Some(name) if name.eq_ignore_ascii_case("opencode") => {
+            if crate::vendors::opencode::Line::here().is_two() { OPENCODE_TWO } else { OPENCODE_ONE }
+        }
         // Droid is not to update itself in the middle of a session: the two variables that its registry entry gives with its line (its card holds them).
         Some(name) if name.eq_ignore_ascii_case("droid") => crate::vendors::droid::START_ENV,
         // The line of a Thread as it was given (`npx -y PACKAGE`, or a `node FILE` of the person's own), and the direct start of an adapter, whose line begins with `npx` too: the npm that
@@ -2091,6 +2097,15 @@ mod tests {
         for program in ["omp", "claude", "codex", "opencode-acp", "my-opencode", "/opt/opencode/bin/run", ""] {
             assert!(agent_env(program, nothing_set).is_empty(), "{program}");
         }
+    }
+
+    /// OpenCode 2 asks its own questions and has none to switch off: it is told only that a client speaks ACP to it, and what the owner set is his.
+    #[test]
+    fn opencode_of_the_2_line_is_told_it_speaks_acp_and_its_question_tool_is_left_on() {
+        let _two = crate::vendors::opencode::forced(crate::vendors::opencode::Line::Two);
+        assert_eq!(agent_env("opencode", |_: &str| false), [("OPENCODE_CLIENT", "acp")]);
+        assert_eq!(agent_env("/Users/me/.opencode/bin/opencode", |_: &str| false), [("OPENCODE_CLIENT", "acp")]);
+        assert!(agent_env("opencode", |name| name == "OPENCODE_CLIENT").is_empty());
     }
 
     /// A program that Windows names by the ending of its file is the program of the bare name to the adapters and to the environment of an agent (`build228` t6): npm makes

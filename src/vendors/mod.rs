@@ -1067,6 +1067,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Whether this agent asks its own questions in a way that the Thread shows (ACP's `elicitation/create`), so that Cursio's tool that asks the person is not given to it although its card says it
+    /// has none (`lacks_question_tool` is the fact of the line that the card was written for). `initialize` is what the agent answered to `initialize`. `false` is the default.
+    fn asks_by_itself(&self, _initialize: &serde_json::Value) -> bool {
+        false
+    }
+
     /// Whether a message taken into the turn that is at work moves the command that the turn waits for to the background and lets it go on, as Claude Code's adapter does
     /// (`steer_into_turn_request`: the result of the command begins `Command was moved to the background`, seen with the real adapter): the Thread then offers `Move to background`
     /// on the row of that command (b1699). `false` is the default: the steer of another agent is a message, and what it does to a command that runs is not said.
