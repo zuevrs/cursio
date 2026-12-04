@@ -738,17 +738,44 @@ fn programs_of(entries: &Value, shape: HookShape, agent: &str) -> usize {
     }
 }
 
+/// How many programs of each event Codex skips: it runs only the hooks that it was told to trust in its own `/hooks`, a new or changed one is skipped, and a Thread says nothing of a skipped
+/// one. Only Codex's folder has that rule; the config is read as its file stands, and one that cannot be read says nothing of trust.
+fn skipped_by_codex(world: &World, card: &VendorSpec, file: &Path) -> BTreeMap<String, usize> {
+    if card.id != VendorId::Codex {
+        return BTreeMap::new();
+    }
+    let config = world.folder_of(card).join("config.toml");
+    let (Ok(hooks), Ok(config)) = (read_small_text(file), read_small_text(&config)) else { return BTreeMap::new() };
+    crate::codex_hooks::skipped(file, hooks.as_deref(), config.as_deref()).unwrap_or_default()
+}
+
+/// What an event's note says of the programs that Codex skips among its `count`: none, the one, or the several.
+fn skipped_words(count: usize, skipped: usize) -> String {
+    match (count, skipped) {
+        (_, 0) => String::new(),
+        (1, _) => tr!("not trusted: Codex skips it until /hooks").to_string(),
+        (_, 1) => tr!("1 not trusted: Codex skips it until /hooks").to_string(),
+        (_, many) => tr_f!("{count} not trusted: Codex skips them until /hooks", count = many),
+    }
+}
+
 /// The events of one hooks file that the person's own programs are set on, by name and count.
 fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, shape: HookShape, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
     let Some(file) = world.root_of(Some(card), spot) else { return };
     let Some(root) = json_or_note(world, card, Kind::Hooks, &file, notes) else { return };
     let Some(events) = root.get("hooks").and_then(Value::as_object) else { return };
     let scope = scope_of(spot.base);
+    let skipped = skipped_by_codex(world, card, &file);
     for (event, entries) in events.iter().take(MOST_PER_AGENT) {
         let count = programs_of(entries, shape, card.key);
         if count == 0 {
             continue;
         }
+        let note = if count == 1 { "1 program of yours".to_string() } else { format!("{count} programs of yours") };
+        let note = match skipped_words(count, skipped.get(event).copied().unwrap_or(0)) {
+            words if words.is_empty() => note,
+            words => format!("{note}, {words}"),
+        };
         out.push(Entry {
             kind: Kind::Hooks,
             name: clean(event, MOST_NAME),
@@ -760,7 +787,7 @@ fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, shape: HookShape, 
             stamp: stat_of(&file),
             file: Some(file.clone()),
             reading: Reading::Read,
-            note: if count == 1 { "1 program of yours".to_string() } else { format!("{count} programs of yours") },
+            note,
         });
     }
 }
@@ -1126,3 +1153,6 @@ mod toml_servers_tests;
 // What the view lists of Grok's servers, read through its own card (b3781).
 #[cfg(test)]
 mod grok_servers_tests;
+// What the view says of the hooks of Codex that it was never told to trust.
+#[cfg(test)]
+mod codex_trust_tests;

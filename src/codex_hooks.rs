@@ -203,6 +203,38 @@ pub fn trust_of(config: &toml::Table, one: &Mine) -> Trust {
     }
 }
 
+/// How many programs of each event of `hooks.json` Codex skips, by the event: every hook with a command that is not Cursio's and that Codex was never told to trust, or was told to
+/// trust when it was something else (`trust_of`, which is the rule for any entry: the hash is of the entry and the key is the file's own path, and a hook that was trusted and then turned
+/// off is the person's own decision and is not counted). A skipped hook gives no sign anywhere in a Thread. Codex keys what it knows by the real path of the file, and a folder that is
+/// itself a link may be given as it stands, so a table under either key is the trust. An event with no skipped hook is not in the answer.
+pub fn skipped(hooks: &Path, hooks_text: Option<&str>, config_text: Option<&str>) -> Result<std::collections::BTreeMap<String, usize>, String> {
+    let settings = install::parse_json(hooks_text)?;
+    let config = parse_config(config_text)?;
+    let real = crate::os_fs::canonical(hooks).unwrap_or_else(|_| hooks.to_path_buf());
+    let mut counted = std::collections::BTreeMap::new();
+    let Some(events) = settings.get("hooks").and_then(Value::as_object) else {
+        return Ok(counted);
+    };
+    for (event, entries) in events {
+        for (entry_at, entry) in entries.as_array().into_iter().flatten().enumerate() {
+            for (hook_at, hook) in entry.get("hooks").and_then(Value::as_array).into_iter().flatten().enumerate() {
+                if hook.get("command").is_none() || install::is_ours(hook, "codex") {
+                    continue;
+                }
+                let hash = hash_of(event, entry, hook);
+                let told = [hooks, real.as_path()].into_iter().any(|file| {
+                    let one = Mine { event: event.clone(), key: key_of(file, event, entry_at, hook_at), hash: hash.clone() };
+                    matches!(trust_of(&config, &one), Trust::Trusted | Trust::Off)
+                });
+                if !told {
+                    *counted.entry(event.clone()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    Ok(counted)
+}
+
 /// How the hooks of Cursio's stand with Codex, counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Standing {
