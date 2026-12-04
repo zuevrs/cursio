@@ -671,6 +671,20 @@ impl Workspace {
         {
             super::cursor_bridge::join_says(&mut held.then_says, words);
         }
+        // The Thread that comes back from such a screen has the tools again, and the model of the screen may have told the person, after a line sent there, that they had gone: the pane says that
+        // they are back once the Thread is up (`switch_tools::given_back`), asked of the line as it is typed, with the level of tools that the Thread is given.
+        if switch.from == Form::Terminal
+            && local
+            && let Some(held) = held.as_mut()
+            && let Some(words) = super::switch_tools::given_back(
+                switch.product,
+                &crate::agents::with_chat_tools(&command, self.tools_for_line(switch.cwd.as_deref(), &command)),
+                !self.screen_sent_nothing(id, cx),
+                || super::switch_tools::not_on_its_list(switch.product),
+            )
+        {
+            super::cursor_bridge::join_says(&mut held.then_says, words);
+        }
         // A screen on another Computer: what the person picked on it (the model, how much it thinks, the mode) is in the agent's files THERE, and `picks_seen_on_screen` reads this Mac's
         // only, so the Thread has the choices it had. Where something may have been picked (the screen is not one that nobody used) and the card has a reader of the agent's files, the
         // pane says so once, in the quiet line that a switch already has for what comes after it.
@@ -1864,6 +1878,10 @@ mod restart_drafts_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "thread_at_once_whole_tests.rs"]
 mod thread_at_once_whole_tests;
+// A Thread of Droid that comes back from Droid's own screen says that Cursio's tools are back, where a line was sent on that screen (`switch_tools::given_back`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_tools_back_window_tests.rs"]
+mod switch_tools_back_window_tests;
 // The Thread of an agent that a person typed in a Terminal pane is offered in the same pane as one quiet line with one button (`thread_offer`, b1588).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "thread_offer_tests.rs"]

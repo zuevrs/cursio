@@ -5,6 +5,9 @@
 //! disconnected or was disabled`) and its model tells the person that the integration broke. So the pane says first, once the screen is up, in the quiet line that a switch already has
 //! (`then_says`), and names the way to have the tools on that screen too: the Tools page puts Cursio on the agent's own list. That is a change for every start of the agent, Threads with
 //! no tools too, so the window never makes it on its own.
+//!
+//! And the Thread that comes back from that screen has the tools again, which a line of the model's on the screen (that Cursio had disconnected) does not say: where a line was sent there the
+//! pane says, once the Thread is up, that the tools are back (`given_back`).
 
 use crate::mcp_setup::{Agent, Listed};
 use crate::sessions::Product;
@@ -21,6 +24,18 @@ pub(super) fn left_behind(product: Product, thread_line: Option<&str>, not_on_it
         return None;
     }
     Some(tr_f!("{agent}'s own screen has none of Cursio's tools: only the Thread has them. Give, in Settings, Tools, puts them on its own list.", agent = product.name()))
+}
+
+/// The words to say once the Thread is up again, for a Thread that comes back from the agent's own screen, or none. The model of a screen that tells it that Cursio's tools went says so to the
+/// person after the first line sent there, and what it said stays among the rows of the Thread that comes back, which has the tools again: left alone it reads as if they were gone now. The pane
+/// says that they are back, once, in its own words and never in the agent's. `thread_line` is the line as it will be typed (with the level of tools that the Thread is given), `sent_on_the_screen` is
+/// whether a line was sent into the agent while its screen was up (a screen where nothing was sent has told its model nothing), and `not_on_its_list` is asked last, and only then, as `left_behind`
+/// asks it. A Thread with no tools, a screen that sent nothing and a list that has Cursio say nothing.
+pub(super) fn given_back(product: Product, thread_line: &str, sent_on_the_screen: bool, not_on_its_list: impl FnOnce() -> bool) -> Option<String> {
+    if !crate::vendors::screen_tools::tells_its_model(product.spec().id) || !sent_on_the_screen || !crate::agents::chat_line_has_tools(thread_line) || !not_on_its_list() {
+        return None;
+    }
+    Some(tr_f!("Cursio's tools are back in this Thread. {agent}'s own screen had none of them.", agent = product.name()))
 }
 
 /// Whether Cursio is known not to be on the agent's own list on this computer, as the Tools page reads it.
@@ -86,6 +101,38 @@ mod tests {
             None
         );
         assert!(!asked.get(), "a Thread with no tools has nothing to lose, so no file is read for it");
+    }
+
+    #[test]
+    fn a_thread_that_comes_back_from_droids_screen_says_its_tools_are_back_only_where_a_line_was_sent_there() {
+        let words = given_back(Product::Droid, WITH_TOOLS, true, || true).expect("a line to say");
+        assert!(words.contains("Droid") && !words.contains('{'), "no hole is left in it: {words}");
+        assert_eq!(given_back(Product::Droid, WITH_TOOLS, false, || true), None, "nothing was sent on the screen, so its model said nothing to the person");
+        assert_eq!(given_back(Product::Droid, WITHOUT, true, || true), None, "a Thread that has no tools has none to say are back");
+        assert_eq!(given_back(Product::Droid, "droid --resume 1", true, || true), None, "a line that is no Thread of Cursio's has none");
+        assert_eq!(given_back(Product::Droid, WITH_TOOLS, true, || false), None, "Cursio is on the agent's own list, so the screen had the tools too");
+    }
+
+    #[test]
+    fn the_list_is_read_last_and_for_no_agent_that_does_not_tell_its_model_when_a_thread_comes_back() {
+        for product in Product::all() {
+            let asked = Cell::new(false);
+            let said = given_back(*product, WITH_TOOLS, true, || {
+                asked.set(true);
+                true
+            });
+            assert_eq!(said.is_some(), *product == Product::Droid, "{}", product.name());
+            assert_eq!(asked.get(), *product == Product::Droid, "{}: the file is read for no other agent", product.name());
+        }
+        for (line, sent) in [(WITHOUT, true), (WITH_TOOLS, false)] {
+            let asked = Cell::new(false);
+            let said = given_back(Product::Droid, line, sent, || {
+                asked.set(true);
+                true
+            });
+            assert_eq!(said, None);
+            assert!(!asked.get(), "a Thread with no tools, or a screen that sent nothing, has nothing to correct, so no file is read for it");
+        }
     }
 
     #[test]
