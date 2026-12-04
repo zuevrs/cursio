@@ -480,8 +480,10 @@ pub(super) struct Pending {
 impl Pending {
     /// What the agent is answered when the user gives the question up.
     fn given_up(&self) -> Value {
-        match self.what {
-            What::Form { .. } | What::Link { .. } => elicit::cancelled(),
+        match &self.what {
+            // A form that a card read from a request of its own is let go of in that card's words.
+            What::Form { form, .. } => form.let_go(),
+            What::Link { .. } => elicit::cancelled(),
             _ => cancelled(),
         }
     }
@@ -968,6 +970,9 @@ pub struct Engine {
     /// Whether the agent said in `initialize` that it takes a message into the turn that runs (`_meta.steering.supported`, at the top of its
     /// answer): read at every `initialize`, so a connection that is begun again asks again. What its card does with it is `steer_into_turn_request`.
     steering: bool,
+    /// Whether the agent said in `initialize`, where its card says to look (`VendorAcpQuirks::prompt_in_turn_flag`), that it takes a second `session/prompt` into the turn that runs: such a message is sent
+    /// at once as a prompt of its own (`SteerWay::Prompt`). Read at every `initialize`, as `steering` is.
+    prompt_in_turn: bool,
     /// Whether this agent begins turns by itself, as its card says of what it answered to `initialize` (`VendorAcpQuirks::starts_own_turns`), and the turn of that kind that is at work
     /// now (`own_turn.rs`). Read at every `initialize`, as `steering` is.
     starts_own_turns: bool,
@@ -1217,6 +1222,7 @@ impl Engine {
             keeping: keep::Keeping::default(),
             can_fork: false,
             steering: false,
+            prompt_in_turn: false,
             starts_own_turns: false,
             own: None,
             asks_itself: false,

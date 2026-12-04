@@ -1,6 +1,7 @@
 Hello who="droid" cwd="/work/project" ready=false session=-
 Early text="list the panes"
 Forkable can=true
+{"t":"takes_in_turn","can":true}
 Takes image=true
 Wakeable can=false
 {"t":"settings","items":[{"id":"autonomy_level","name":"Autonomy Level","category":"mode","current":"auto-medium","choices":[{"value":"normal","name":"Auto (Off)","note":"","group":""},{"value":"spec","name":"Spec","note":"","group":""},{"value":"auto-low","name":"Auto (Low)","note":"","group":""},{"value":"auto-medium","name":"Auto (Medium)","note":"","group":""},{"value":"auto-high","name":"Auto (High)","note":"","group":""}],"note":"Which tool actions the agent may run without confirmation."},{"id":"model","name":"Model","category":"model","current":"custom:Local-Flash-0","choices":[{"value":"auto","name":"Auto Model","note":"1x Factory token rate","group":""},{"value":"custom:Local-Flash-0","name":"Local Flash","note":"","group":""}],"note":"The model used for this session. Changing this may also change the available Reasoning Effort options."},{"id":"reasoning_effort","name":"Reasoning Effort","category":"thought_level","current":"high","choices":[{"value":"low","name":"Low","note":"","group":""},{"value":"high","name":"High","note":"","group":""},{"value":"max","name":"Max","note":"","group":""}],"note":"Controls how much thinking the model performs before responding. The available options depend on the selected model."}]}

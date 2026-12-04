@@ -55,7 +55,7 @@ impl Engine {
                 optional: false,
             })
             .collect();
-        let form = elicit::Form { message: String::new(), fields, pictures: Vec::new(), later: false, secret_to: Some(request.file.clone()) };
+        let form = elicit::Form { message: String::new(), fields, pictures: Vec::new(), later: false, secret_to: Some(request.file.clone()), asked_as: None };
         self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id)
     }
 

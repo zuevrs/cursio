@@ -897,6 +897,9 @@ pub enum VendorRpcAction {
     /// `subagent_spawned` and `subagent_finished`): the helper as the roster holds it, and the note that tells a pane how many helpers there are. The call that started the helper
     /// has its own row, so nothing is drawn and no call is ended (the `ToolEnded` of `HelperTask` belongs to a call that has no row of its own).
     HelperNotice { helper: Box<crate::acp::plan::Subagent>, subagent: crate::wire::SubagentNote },
+    /// A request that this card reads as a FORM (Grok's `_x.ai/ask_user_question`): `form` is the `elicitation/create` params that the card made of it, which the engine asks as it asks any form, and
+    /// `request` is the request as the agent sent it, kept for the answer, which goes back through the card's own `form_reply`.
+    Form { card: VendorId, form: serde_json::Value, request: serde_json::Value },
 }
 
 /// Outcome of a vendor-specific slash command or local setting change (`omp`'s `/modelpreset`, `/smol`, `/slow`, `/role`, `omp_preset`).
@@ -1499,6 +1502,41 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn own_program(&self) -> Option<&'static npm_spec::OwnProgram> {
         None
     }
+
+    /// How the answer of a request goes back to this agent where this card read the request as a form (`VendorRpcAction::Form`): `request` is the request as the agent sent it, which the card made the form
+    /// from, and `outcome` what became of the form (filled in, let go of by the person, or never put to anybody). The protocol's own words are the default, and no card is asked for them that read no
+    /// request as a form.
+    fn form_reply(&self, _request: &serde_json::Value, outcome: crate::elicit::Outcome<'_>) -> serde_json::Value {
+        crate::elicit::protocol_reply(outcome)
+    }
+
+    /// Where in its answer to `initialize` this agent says, with `true`, that it takes a message that comes while its turn runs into that turn, as a JSON pointer into the whole answer: Droid in
+    /// `agentCapabilities._meta.factory.promptWhileRunning`, Devin in `agentCapabilities._meta["cognition.ai/midTurnPrompts"]`. Such an agent reads a second `session/prompt` at its next step and
+    /// answers it at the end of the turn together with the first, so a Thread that was told so sends the message at once, as the prompt that it is, and stops nothing. `None` for every other agent,
+    /// whose second prompt waits behind the turn, ends it, or is refused: they keep the message until the turn is over.
+    fn prompt_in_turn_flag(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The mode that this agent names in a message whose words are nothing else: Gemini CLI says `[MODE_UPDATE] plan` as a whole message after `session/set_mode` and sends no `current_mode_update`.
+    /// `text` is the whole text of one chunk of the agent's words; `Some(mode)` where it is such a message (the chunk is then no words of the agent's, and the mode is the one it names), `None` for words that
+    /// only hold the token among others, and for every agent whose card does not say this.
+    fn mode_said_in_words(&self, _text: &str) -> Option<String> {
+        None
+    }
+
+    /// Whether the words that this agent tells in the voice of the person (`user_message_chunk`) in a LIVE session, not in the replay of one, are the person's only where they are what this window sent. Grok tells its own
+    /// prompts in that voice: the plan writer that `/goal` runs (a prompt of some fifteen thousand characters that says the user never sees it), each fire of a task that `/loop` made, and the prompt of a helper it runs. They
+    /// are no message of the person's, and a Thread that drew them showed a wall of text that nobody wrote. False for every other agent, whose words in that voice are told as they always were.
+    fn live_user_words_are_ours_only(&self) -> bool {
+        false
+    }
+
+    /// The one quiet note that the fire of a scheduled task is, from the words that the agent told for it in the voice of the person (`live_user_words_are_ours_only`): Grok's `/loop` begins each fire with a
+    /// `<system-reminder>` that names the task and how often it runs. `None` for words that are no such fire, which a Thread that asked for this leaves out of its rows altogether.
+    fn scheduled_task_note(&self, _text: &str) -> Option<String> {
+        None
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it
@@ -2063,7 +2101,8 @@ pub fn by_name(name: &str) -> Option<VendorId> {
 pub enum SendNow {
     /// Codex and omp: the agent takes it into the turn.
     IntoTurn,
-    /// Claude Code and OpenCode 2: the card has the request, and the agent takes it only where it said so (`_meta.steering.supported`).
+    /// Claude Code and OpenCode 2: the card has the request, and the agent takes it only where it said so (`_meta.steering.supported`). Droid and Devin: the card says where the agent says it takes a
+    /// second prompt into the turn (`prompt_in_turn_flag`), and the message goes at once as a `session/prompt` of its own.
     IntoTurnWhenAgentSays,
     /// The others: the turn is stopped and the message is its own turn.
     StopsAndSends,
@@ -2095,7 +2134,7 @@ impl VendorSpec {
         let blocks = serde_json::json!([{"type": "text", "text": "."}]);
         if self.acp_quirks.steer_turn_request("s", "t", ".").is_some() || self.acp_quirks.promote_queued_notice(true, ".").is_some() {
             SendNow::IntoTurn
-        } else if self.acp_quirks.steer_into_turn_request("s", &blocks).is_some() {
+        } else if self.acp_quirks.steer_into_turn_request("s", &blocks).is_some() || self.acp_quirks.prompt_in_turn_flag().is_some() {
             SendNow::IntoTurnWhenAgentSays
         } else {
             SendNow::StopsAndSends

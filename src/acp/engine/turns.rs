@@ -214,11 +214,30 @@ impl Engine {
         // The agent that answered the prompt asks nothing more of this turn: what it asked of the window and the files of the turn were being kept for
         // is answered as given up, whether the turn is over or is sent again (`retry`).
         self.keep_answers_held(out);
+        // What the agent did in the turn is read before `try_again` lets go of it: a line that began with a command and that the agent ended well with no word, thought or call is one it answered with nothing.
+        let answered_nothing = matches!(&result, Ok(value) if text(value, "stopReason").unwrap_or("end_turn") == "end_turn")
+            && !self.again.did_something()
+            && !self.compacting
+            && self.cancelling.is_none();
         // A turn that failed in a way that may pass is not over: it waits, and is sent again (`retry`).
         let Some(result) = self.try_again(result, out) else {
             return;
         };
+        if answered_nothing && let Some(command) = self.turn_command.clone() {
+            self.said_nothing_to(&command, out);
+        }
         self.turn_ended(result, out);
+    }
+
+    /// The agent ended a turn that began with its command, `/context`, and sent no word, thought or call: the Thread has the person's line and the end of the turn and would say nothing of the line itself, so one quiet
+    /// note says it, in the agent's name and with the command as it was typed (Grok answers `/context` in a few milliseconds with an end and no frame). A turn that is not a command ends as it always did, and a
+    /// `/compact` says its own end (`shut_compaction`).
+    fn said_nothing_to(&mut self, command: &str, out: &mut Vec<Out>) {
+        let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
+        let words = format!("{who} answered nothing to /{command}");
+        self.window(out, chat::Event::Note { text: words.clone(), bad: false });
+        let line = self.look.dim(&format!("  \u{b7} {words}"));
+        self.note(out, &line);
     }
 
     /// The end of a turn, as it was said by the agent or as the last try failed: its footer, what is told of it, and the next in line.
@@ -260,6 +279,9 @@ impl Engine {
         for steer in std::mem::take(&mut self.pending_steers).into_iter().rev() {
             if steer.way == SteerWay::Session && by_itself {
                 self.give_back_steer(steer, out);
+            } else if steer.way == SteerWay::Prompt && by_itself {
+                // The agent took the prompt into the turn that ended well and answers it with this one: its answer comes right after and is read by nobody (`answered` leaves an answer that nothing waits for), so
+                // this is no message to give back and no fault to tell.
             } else {
                 self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
             }
@@ -714,12 +736,20 @@ impl Engine {
         } else {
             None
         };
-        if notice_msg.is_none() && request_msg.is_none() && into_turn_msg.is_none() {
+        // An agent that said it takes a second prompt into the turn that runs (`prompt_in_turn`: Droid, Devin) is sent the message at once as the `session/prompt` that it is. Nothing is stopped and no command is
+        // moved to the background, whatever runs: the agent reads the message at its next step, which is after a command that runs, and answers it at the end of the turn together with the first prompt.
+        let prompt_msg = if notice_msg.is_none() && request_msg.is_none() && into_turn_msg.is_none() && self.prompt_in_turn && !self.opts.omp_rpc {
+            Some(("session/prompt", json!({"sessionId": session, "prompt": self.prompt_of(&saying)})))
+        } else {
+            None
+        };
+        if notice_msg.is_none() && request_msg.is_none() && into_turn_msg.is_none() && prompt_msg.is_none() {
             return false;
         }
-        let (request_msg, way) = match request_msg {
-            Some(request) => (Some(request), SteerWay::Turn),
-            None => (into_turn_msg, SteerWay::Session),
+        let (request_msg, way) = match (request_msg, into_turn_msg) {
+            (Some(request), _) => (Some(request), SteerWay::Turn),
+            (None, Some(request)) => (Some(request), SteerWay::Session),
+            (None, None) => (prompt_msg, SteerWay::Prompt),
         };
         // It goes first, as the window has the queue, and then it leaves it, as the agent has it.
         for i in (1..=place).rev() {
@@ -743,6 +773,10 @@ impl Engine {
             self.line(out, Block::Prompt, &shown);
             self.pending_steers.push(PendingSteer { id, saying: saying.clone(), asked_at: self.now, way });
             out.push(Out::Agent(request(id, method, params)));
+            // What the agent says from here on answers the message, as it does where the agent says that it took one (`steer_taken`): the answer of a prompt that went into the turn has no word to say so.
+            if way == SteerWay::Prompt {
+                self.transcript.stepped();
+            }
         }
         self.window(out, chat::Event::Started);
         self.window_works(out, self.doing.clone());
@@ -750,11 +784,13 @@ impl Engine {
     }
 
     /// Whether this agent takes a message into the turn that is at work by the request that it said it has (Claude Code's `_session/steering`):
-    /// it said so in `initialize` and its card has the request. Codex and omp are steered in other ways and are not asked here.
+    /// it said so in `initialize` and its card has the request; or by a second prompt that it said it takes while its turn runs (Droid, Devin).
+    /// Codex and omp are steered in other ways and are not asked here.
     pub(super) fn takes_in_turn(&self) -> bool {
-        self.steering
-            && !self.opts.omp_rpc
-            && self.vendor().is_some_and(|vendor| vendor.acp_quirks.steer_into_turn_request("s", &serde_json::json!([{"type": "text", "text": "."}])).is_some())
+        !self.opts.omp_rpc
+            && (self.prompt_in_turn
+                || self.steering
+                    && self.vendor().is_some_and(|vendor| vendor.acp_quirks.steer_into_turn_request("s", &serde_json::json!([{"type": "text", "text": "."}])).is_some()))
     }
 
     /// Tells a window whether this agent takes a message into the turn that is at work (`Event::TakesInTurn`), when that is not what it was last
@@ -810,6 +846,9 @@ impl Engine {
                 // `injected`: the message is in the turn that goes on.
                 _ => self.steer_taken(out),
             },
+            // The answer of a prompt that went into the turn: it comes with the answer that ends the turn, which is told once, by the first prompt's own answer. This one is no end of a turn, and the message is
+            // the agent's (`SteerWay::Prompt`).
+            SteerWay::Prompt => {}
         }
     }
 
@@ -1338,7 +1377,8 @@ impl Engine {
                     let now = self.now;
                     let mut late = Vec::new();
                     self.pending_steers.retain(|s| {
-                        if now.saturating_sub(s.asked_at) > SEND_NOW_WITHIN {
+                        // A prompt that went into the turn is answered when the turn ends, which may be minutes off: it is not late for that.
+                        if s.way != SteerWay::Prompt && now.saturating_sub(s.asked_at) > SEND_NOW_WITHIN {
                             late.push(s.clone());
                             false
                         } else {
@@ -1593,6 +1633,9 @@ pub(crate) enum SteerWay {
     Turn,
     /// The steering request of an agent that said it has one (`_session/steering`, Claude Code): the answer says what became of the message.
     Session,
+    /// A `session/prompt` of its own, for an agent that said it takes a second prompt into the turn that runs (Droid, Devin): the agent reads it at its next step and answers it at the end of the turn,
+    /// together with the first prompt. That answer is the steer's, no end of a turn, and it is waited for as long as the turn runs.
+    Prompt,
 }
 
 /// A steer request (`turn/steer`, `_session/steering`) sent to the agent whose answer has not arrived yet.

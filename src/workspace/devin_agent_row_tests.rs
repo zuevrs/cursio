@@ -56,11 +56,9 @@ fn the_threads_list_has_devin_as_one_row_with_the_mark_and_the_tip_that_its_card
     assert_eq!(names, ["Claude Code", "Devin"], "the agent in use first, then Devin, once");
     let devin = list.rows.iter().find(|row| row.name == "Devin").expect("Devin is a row");
     assert!(devin.word.is_empty() && !devin.in_use, "a program that is here and has said nothing is ready: no word at its right");
-    // What its card lacks: no side questions (`side` is none), `Send now` stops its turn (no quirk steers it), and no numbers of its plan.
-    assert_eq!(devin.lacks, "no side questions \u{b7} stops to send \u{b7} no usage numbers");
-    assert_eq!(
-        devin.tip_lines(),
-        [crate::testkit::PROGRAM_HERE, "Ask on the side is not offered for Devin", "Send now stops Devin's turn and sends the message as a new one", "Devin does not tell how much of its plan is left"]
-    );
+    // What its card lacks: no side questions (`side` is none) and no numbers of its plan. Mended to the new fact: its card says where `initialize` tells that a second prompt is taken into the turn that runs
+    // (`prompt_in_turn_flag`), so `Send now` no longer stops its turn and the line has no third fact.
+    assert_eq!(devin.lacks, "no side questions \u{b7} no usage numbers");
+    assert_eq!(devin.tip_lines(), [crate::testkit::PROGRAM_HERE, "Ask on the side is not offered for Devin", "Devin does not tell how much of its plan is left"]);
     assert!(matches!(crate::chat_ui::agent_list::face_of("Devin"), crate::widgets::Face::Logo("cursio/logo-devin.svg")), "its mark is the logo that its card names");
 }

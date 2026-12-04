@@ -20,13 +20,14 @@ const TABLE: [(VendorId, &str); 13] = [
     (VendorId::Gemini, "stops to send \u{b7} no usage numbers"),
     (VendorId::Grok, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     (VendorId::Dsh, "stops to send \u{b7} no usage numbers"),
-    (VendorId::Droid, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
+    // Mended to the new fact: Droid says in `initialize` that it takes a second prompt into the turn that runs, so it no longer stops to send.
+    (VendorId::Droid, "no side questions \u{b7} no usage numbers"),
     // Hermes Agent, the eleventh card: no side question (its card has no way for one), no request for a message into the turn, and no plan usage that it tells.
     (VendorId::Hermes, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     // Antigravity: no side question is known of it, it has no request for a message into the turn, and nothing of its usage is read.
     (VendorId::Antigravity, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
-    // Devin CLI: its card has no side (`NO_SIDE`), no word that steers a message into its turn and no read of its plan.
-    (VendorId::Devin, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
+    // Devin CLI: its card has no side (`NO_SIDE`) and no read of its plan. Mended to the new fact: it says in `initialize` that it takes a second prompt into the turn that runs, so it no longer stops to send.
+    (VendorId::Devin, "no side questions \u{b7} no usage numbers"),
 ];
 
 #[test]

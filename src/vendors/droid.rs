@@ -142,6 +142,13 @@ impl VendorAcpQuirks for DroidQuirks {
         }
         Reworded::mcp(factory.get("server")?.as_str()?, factory.get("tool")?.as_str()?)
     }
+
+    /// Droid says in `initialize` that it takes a message that comes while its turn runs: `agentCapabilities._meta.factory.promptWhileRunning` is true (SEEN on a real run, with the other two flags of its
+    /// `factory` object). A second `session/prompt` that was sent two seconds after a command began was read at the agent's next step, and both prompts were answered `end_turn` at the same instant at the end of
+    /// the turn, so a Thread sends such a message at once as the prompt that it is.
+    fn prompt_in_turn_flag(&self) -> Option<&'static str> {
+        Some("/agentCapabilities/_meta/factory/promptWhileRunning")
+    }
 }
 
 // ---- the hooks ------------------------------------------------------------------------------

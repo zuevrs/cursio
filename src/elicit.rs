@@ -71,6 +71,66 @@ pub struct Form {
     /// not given what is typed: the card says so (`chat::Shape::path`) in the place of the words that say that it goes to the agent. Never read from
     /// the agent's form by `form_of`: the engine sets it.
     pub secret_to: Option<String>,
+    /// Where a card read a request of its agent as this form (`vendors::VendorRpcAction::Form`: Grok's question tool is a request of its own, no `elicitation/create`), the request and
+    /// the card: the answer is worded by that card (`Form::filled`, `let_go` and `not_shown`) and not in the protocol's words, which every other form is answered in. Never read from the
+    /// agent's form by `form_of`: the engine sets it.
+    pub asked_as: Option<Box<Asked>>,
+}
+
+/// A request that a card read as a form: the card, and the request as the agent sent it, which the card words the answer from (`vendors::VendorAcpQuirks::form_reply`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub card: crate::vendors::VendorId,
+    pub request: Value,
+}
+
+/// What became of a form that was asked: it was filled in (what each field was given, by the key of the field), the person let go of it, or it was never put to anybody.
+#[derive(Debug, Clone, Copy)]
+pub enum Outcome<'a> {
+    Filled(&'a Map<String, Value>),
+    LetGo,
+    NotShown,
+}
+
+/// The protocol's own words for what became of a form: the answer of every form that no card read as a request of its own.
+pub fn protocol_reply(outcome: Outcome<'_>) -> Value {
+    match outcome {
+        Outcome::Filled(content) => accepted(content.clone()),
+        Outcome::LetGo => cancelled(),
+        Outcome::NotShown => declined(),
+    }
+}
+
+impl Asked {
+    /// The answer for `outcome`, in the words of the card that read the request.
+    pub fn reply(&self, outcome: Outcome<'_>) -> Value {
+        self.card.spec().acp_quirks.form_reply(&self.request, outcome)
+    }
+}
+
+impl Form {
+    /// What goes back to the agent for `outcome`: the card's words where a card read the request as this form, the protocol's where none did.
+    fn reply(&self, outcome: Outcome<'_>) -> Value {
+        match &self.asked_as {
+            Some(asked) => asked.reply(outcome),
+            None => protocol_reply(outcome),
+        }
+    }
+
+    /// The answer of a form that was filled in: `content` is what each field was given, by its key.
+    pub fn filled(&self, content: Map<String, Value>) -> Value {
+        self.reply(Outcome::Filled(&content))
+    }
+
+    /// The answer of a form that the person let go of (a Stop, Escape on a field that is required, a card taken away).
+    pub fn let_go(&self) -> Value {
+        self.reply(Outcome::LetGo)
+    }
+
+    /// The answer of a form that nobody was there to be asked.
+    pub fn not_shown(&self) -> Value {
+        self.reply(Outcome::NotShown)
+    }
 }
 
 /// How the words that go with an option are made: `label`, and `description` after it when there is one.
@@ -356,7 +416,7 @@ pub fn form_cut(params: &Value) -> Option<(Form, usize)> {
     {
         only.secret = true;
     }
-    Some((Form { message, fields, pictures: Vec::new(), later: false, secret_to: None }, left_out))
+    Some((Form { message, fields, pictures: Vec::new(), later: false, secret_to: None, asked_as: None }, left_out))
 }
 
 impl Field {

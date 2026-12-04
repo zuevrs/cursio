@@ -387,6 +387,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Never("`session/load` replays a session of it (seen), but no Thread of it was seen to come back with the agent going on from it, and its start takes seconds"),
     // The baseline of the protocol: a program on stdio. It says no `mcpCapabilities`.
     tools_door: super::ToolsDoor::Stdio,
+    // It has NO question tool of its own (SEEN in a real run of 2026-12-06, the cell X3 C08: it searched its tools twice, `ask user multiple choice question` and `ask_user`, found none among 24 and asked in
+    // plain text), so `true` is the fact about the agent. It stays `false` because `true` is a promise that Cursio gives it its own `ask_user_question`, which is listed only by the address of the Thread
+    // (`mcp/ask.rs`: the program of the door `Stdio` has no one to ask), and this card cannot say `Http`: its real answer to `initialize` has no `mcpCapabilities` (`traces/hermes/hermes_read.jsonl`), and
+    // an agent that says no address is given the program (`door.rs`). A card with `true` and `Stdio` would claim a tool that is never in the list (`tools_door_tests`). What it needs: that its `initialize`
+    // says `mcpCapabilities.http`, or that a real Hermes is seen to take an `http` entry of `session/new` all the same (not seen yet); then the two fields change together.
     lacks_question_tool: false,
     // The installer at its own address, SEEN 2026-11-21: `https://hermes-agent.nousresearch.com/install.sh` answered 200 with a script of 68 KB, which refuses Windows ("On Windows use
     // install.ps1"). Shown, copied or typed into a tab, never run by Cursio. It is a line for a Unix shell, so a PC is told where its installer is, in words (`windows` below), and is shown

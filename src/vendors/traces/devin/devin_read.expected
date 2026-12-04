@@ -1,6 +1,7 @@
 Hello who="devin" cwd="/work/project" ready=false session=-
 Early text="read notes.txt"
 Forkable can=false
+{"t":"takes_in_turn","can":true}
 Takes image=true
 Wakeable can=false
 {"t":"settings","items":[{"id":"mode","name":"Session Mode","category":"mode","current":"accept-edits","choices":[{"value":"accept-edits","name":"Code","note":"Write and edit code","group":""},{"value":"smart","name":"Smart","note":"Auto-approve actions the model judges safe","group":""},{"value":"ask","name":"Ask","note":"Answer questions without code changes","group":""},{"value":"plan","name":"Plan","note":"Plan changes before implementing","group":""},{"value":"bypass","name":"Bypass Permissions","note":"Auto-approve all tool calls unless your organization's policy requires approval","group":""}],"note":""}]}

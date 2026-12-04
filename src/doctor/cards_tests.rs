@@ -77,9 +77,11 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
 }
 
 /// What each card says Send now does, written by hand from what the engine does with a waiting message (`Engine::steer_in_agent`): Codex and omp
-/// take it into the turn, Claude Code and OpenCode do when the agent says it can (OpenCode 2's `_session/steering`; 1.19.0 says nothing, so it is asked to
-/// stop), and the other nine (Droid, Hermes Agent, Antigravity and Devin among them: nothing says that their turn takes a message in) stop the turn and send the message as a turn of its own.
+/// take it into the turn, Claude Code, OpenCode, Droid and Devin do when the agent says it can (OpenCode 2's `_session/steering`, which 1.19.0 does not say, so it is asked to
+/// stop; Droid's and Devin's own flag in `initialize` for a second prompt while the turn runs), and the other seven (Hermes Agent and Antigravity among them: nothing says that
+/// their turn takes a message in) stop the turn and send the message as a turn of its own.
 // Mended to the new fact (the card of Droid): a tenth row, and Droid has no request for a message into the turn: it stops the turn and sends the message.
+// Mended to the new fact: Droid and Devin say in `initialize` that they take a second prompt into the turn that runs (their card names where), so their rows say what Claude Code's card says.
 const SEND_NOW: [(&str, &str, &str); 13] = [
     ("claude", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
     ("codex", "into_turn", "takes the message into the turn"),
@@ -91,11 +93,11 @@ const SEND_NOW: [(&str, &str, &str); 13] = [
     ("gemini", "stops_and_sends", "stops the turn and sends the message"),
     ("grok", "stops_and_sends", "stops the turn and sends the message"),
     ("dsh", "stops_and_sends", "stops the turn and sends the message"),
-    ("droid", "stops_and_sends", "stops the turn and sends the message"),
+    ("droid", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
     // Mended to the new fact: Hermes Agent is the eleventh card; its card has no request for a message into the turn, so the turn is stopped and the message sent.
     ("hermes", "stops_and_sends", "stops the turn and sends the message"),
     ("antigravity", "stops_and_sends", "stops the turn and sends the message"),
-    ("devin", "stops_and_sends", "stops the turn and sends the message"),
+    ("devin", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
 ];
 
 #[test]
@@ -109,13 +111,15 @@ fn each_card_says_in_words_what_send_now_does_with_a_message_that_waits() {
         // Mended to the new fact (b3884): the object has a third key, `press`, what a press does whichever the card, and `words` is what the card's own way does (what `Steer` does).
         assert_eq!(agent["send_now"], json!({"way": way, "words": words, "press": PRESS}), "{key}");
     }
-    // The same words for Codex and omp, and the ones that every other card has: only the cards of Claude Code and OpenCode carry the condition.
+    // The same words for Codex and omp, and the ones that every other card has: only the cards of Claude Code, OpenCode, Droid and Devin carry the condition.
     let by = |key: &str| found.iter().find(|agent| agent["key"] == key).map(|agent| agent["send_now"]["words"].clone()).unwrap();
     assert_eq!(by("codex"), by("omp"));
     assert_ne!(by("claude"), by("codex"));
     assert!(by("claude").as_str().unwrap().contains("only when the agent says it can"));
     assert_eq!(by("opencode"), by("claude"));
-    for other in ["pi", "cursor", "gemini", "grok", "dsh", "droid", "hermes", "devin"] {
+    assert_eq!(by("droid"), by("claude"));
+    assert_eq!(by("devin"), by("claude"));
+    for other in ["pi", "cursor", "gemini", "grok", "dsh", "hermes", "antigravity"] {
         assert_eq!(by(other), "stops the turn and sends the message", "{other}");
     }
 }
@@ -155,7 +159,10 @@ fn a_card_that_has_the_request_for_it_is_the_way_the_doctor_says_and_one_that_do
     assert_eq!(VendorId::Omp.spec().send_now(), SendNow::IntoTurn);
     // Mended to the new fact: OpenCode has the request now, and is asked of the agent first, as Claude Code is.
     assert_eq!(VendorId::OpenCode.spec().send_now(), SendNow::IntoTurnWhenAgentSays);
-    for id in [VendorId::Pi, VendorId::Cursor, VendorId::Gemini, VendorId::Grok, VendorId::Dsh, VendorId::Hermes, VendorId::Devin] {
+    // Mended to the new fact: Droid and Devin name where their `initialize` says that a second prompt is taken into the turn that runs, which is the same condition.
+    assert_eq!(VendorId::Droid.spec().send_now(), SendNow::IntoTurnWhenAgentSays);
+    assert_eq!(VendorId::Devin.spec().send_now(), SendNow::IntoTurnWhenAgentSays);
+    for id in [VendorId::Pi, VendorId::Cursor, VendorId::Gemini, VendorId::Grok, VendorId::Dsh, VendorId::Hermes] {
         assert_eq!(id.spec().send_now(), SendNow::StopsAndSends, "{}", id.spec().key);
     }
     // The three that `Thread`s of Cursio tell a person of Send now by name: the tip is quiet where the agent takes the message into the turn.
@@ -306,10 +313,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Droid: the program line of its Thread, no session files read, and the floor of its power (a plain start only reads). Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `droid_hooks_tests`):
     // its card has hooks now, so its line says `hooks: hooks`; the pin said `hooks: none`. Mended to the new fact again (2026-11-22): its card has three quirks, the ones about a Stop that
     // leaves a command (`stop_leaves_commands_note`, `stop_leaves_commands`, `stop_ends_commands`); the pin said `quirks: 0`. And a fourth (b5380): `reword_call`, the call of a tool of a server named in its `_meta`.
+    // Mended to the new fact again (a message into the turn that runs): a fifth, `prompt_in_turn_flag`, where its handshake says that it takes a second prompt in the turn; the pin said `quirks: 4`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 4")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 5")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );
@@ -322,8 +330,9 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.
+    // Mended to the new fact again (a message into the turn that runs): a second, `prompt_in_turn_flag`, where its handshake says that it takes mid-turn prompts; the pin said `quirks: 1`.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
-    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 1"), "{devin}");
+    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 2"), "{devin}");
 }
 
 #[test]

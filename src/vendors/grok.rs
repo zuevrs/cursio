@@ -21,7 +21,8 @@
 //! A Thread (`agent stdio`) is not asked. Whether the folder of a fresh Worktree asks again is owed.
 
 use super::draft_frame::{DraftFrame, Edge};
-use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorRpcAction, VendorSpec};
+use crate::elicit::Outcome;
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
 use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, parse_json, read_for_status, shown,
@@ -55,6 +56,172 @@ impl VendorAcpQuirks for GrokQuirks {
     fn read_result_without_numbers(&self, text: &str) -> Option<String> {
         without_arrows(text)
     }
+
+    /// Grok's question tool: a REQUEST of the agent (`_x.ai/ask_user_question`, or that name without the underscore) that carries questions with options. It is read as a form with a field for
+    /// each question (`question_form`), so that it is put to the person as every form is, with the words that go with each option and a line for words of their own, and what the person
+    /// answers goes back in the shape that Grok reads (`form_reply`). A notice of that name has nobody to answer, and any other name is not read here.
+    fn handle_custom_rpc(&self, method: &str, id: Option<&Value>, params: &Value) -> Option<VendorRpcAction> {
+        if id.is_none() || !QUESTION_METHODS.contains(&method) {
+            return None;
+        }
+        Some(VendorRpcAction::Form { card: VendorId::Grok, form: question_form(params), request: params.clone() })
+    }
+
+    /// The answer to Grok's question tool in the shape that its program reads (`question_reply`): tagged by `outcome`, which the protocol's `action` is not.
+    fn form_reply(&self, request: &Value, outcome: Outcome<'_>) -> Value {
+        question_reply(request, outcome)
+    }
+
+    /// Grok tells its OWN prompts as the person's message (`user_message_chunk` with no `messageId`, SEEN in a live run of 2026-12-06): the plan writer of `/goal` (a prompt of 15,070 characters that begins `You are the
+    /// Goal Plan Writer for the xAI Grok Build harness` and says the user never sees it), each fire of a task that `/loop` made (it arrives with no `session/prompt` open) and the prompt of a helper. What the person sent
+    /// is what this window sent; every other chunk in a live session is Grok's own. The thoughts and the closing `Done` of the plan writer come in the same session with no id that tells them from the turn's own, and are left
+    /// as they are.
+    fn live_user_words_are_ours_only(&self) -> bool {
+        true
+    }
+
+    /// The fire of a scheduled task, as `/loop` makes it: the words begin with `<system-reminder>` and its first line names the task and how often it runs (`Scheduled task ID (every 1 minute). Earlier iterations, if
+    /// any, appear above.`, SEEN at 609 and 801 characters). The note says that it ran, with the agent's own words for how often when the line has them in brackets after `every`. A `<system-reminder>` that names no
+    /// scheduled task is no fire, and neither is any other text.
+    fn scheduled_task_note(&self, text: &str) -> Option<String> {
+        let first = text.trim_start().strip_prefix("<system-reminder>")?.trim_start().lines().next()?;
+        if !first.starts_with("Scheduled task") {
+            return None;
+        }
+        let often = first
+            .split_once("(every ")
+            .and_then(|(_, after)| after.split_once(')'))
+            .map(|(often, _)| often.trim())
+            .filter(|often| !often.is_empty() && often.len() <= MOST_OFTEN && often.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | ',' | '-' | '.')));
+        Some(match often {
+            Some(often) => format!("Scheduled task ran (every {often})"),
+            None => "Scheduled task ran".to_string(),
+        })
+    }
+}
+
+/// The longest account of how often a scheduled task runs that the note repeats: the agent says a few words (`1 minute`, `5 minutes`, `day at 9am`).
+const MOST_OFTEN: usize = 40;
+
+/// The names under which Grok puts a question of its own to the client: the one in its own namespace, as a real Grok sent it, and the same name without the underscore. A request of any other name is
+/// not its question tool.
+const QUESTION_METHODS: [&str; 2] = ["_x.ai/ask_user_question", "x.ai/ask_user_question"];
+
+/// What Grok's question tool has for words of the person's own: the label `Other` in the place of an option, with the words themselves in the notes of the question.
+const OTHER_LABEL: &str = "Other";
+
+/// One question of a request of Grok's question tool as it is read: what it asks, whether it takes several answers, and each option as its label, the words that go with it and the preview that it may carry.
+struct Question<'a> {
+    asks: &'a str,
+    several: bool,
+    options: Vec<(&'a str, Option<&'a str>, Option<&'a str>)>,
+}
+
+/// The questions of a request that can be asked, in the order that Grok gave them: a question with no words of its own is left out, and so is an option with no label. `multiSelect` that is
+/// `null`, or is not there, is a choice of one.
+fn questions_of(request: &Value) -> Vec<Question<'_>> {
+    let Some(list) = request.get("questions").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|entry| {
+            let asks = text(entry, "question")?;
+            let options = entry
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|options| options.iter().filter_map(|option| Some((text(option, "label")?, text(option, "description"), text(option, "preview")))).collect())
+                .unwrap_or_default();
+            Some(Question { asks, several: entry.get("multiSelect").and_then(Value::as_bool) == Some(true), options })
+        })
+        .collect()
+}
+
+/// The form that a request of Grok's question tool is read as: a field `q0`, `q1` and so on for each question, a choice of one (a choice of several where the question says `multiSelect`) whose options
+/// carry the words that Grok gave them, and beside it the line for words of the person's own (`q0_note`, which the reader of forms takes as the row `Other`, taking away an option that Grok made
+/// for the same purpose). A question with no options is a line of text.
+fn question_form(request: &Value) -> Value {
+    let mut properties = Map::new();
+    for (at, question) in questions_of(request).iter().enumerate() {
+        let key = format!("q{at}");
+        let options: Vec<Value> = question
+            .options
+            .iter()
+            .map(|(label, words, _)| {
+                let mut option = json!({"const": label, "title": label});
+                if let Some(words) = words {
+                    option["description"] = json!(words);
+                }
+                option
+            })
+            .collect();
+        if options.is_empty() {
+            properties.insert(key, json!({"type": "string", "title": question.asks}));
+            continue;
+        }
+        let field = if question.several {
+            json!({"type": "array", "title": question.asks, "items": {"anyOf": options}})
+        } else {
+            json!({"type": "string", "title": question.asks, "oneOf": options})
+        };
+        properties.insert(format!("{key}_note"), json!({"type": "string", "title": OTHER_LABEL}));
+        properties.insert(key, field);
+    }
+    json!({"mode": "form", "requestedSchema": {"type": "object", "properties": properties}})
+}
+
+/// What goes back to Grok for a request of its question tool (`question_form`), in the shape that its program reads, which is tagged by `outcome`: `accepted`, with `answers` (the label that was chosen
+/// for each question, by the words of the question, or the list of labels for a question of several) and `annotations` (the words of the person's own, and the preview of the option that was chosen
+/// where it has one), or `cancelled` where the person let the questions go or nobody could be asked. Words of the person's own are the label `Other` with the words in the notes of their question, and a
+/// question that was not answered is not in the answer.
+fn question_reply(request: &Value, outcome: Outcome<'_>) -> Value {
+    let Outcome::Filled(content) = outcome else {
+        return json!({"outcome": "cancelled"});
+    };
+    let (mut answers, mut annotations) = (Map::new(), Map::new());
+    for (at, question) in questions_of(request).iter().enumerate() {
+        let given = content.get(&format!("q{at}"));
+        let own = content.get(&format!("q{at}_note")).and_then(Value::as_str).map(str::trim).filter(|words| !words.is_empty());
+        let mut note = Map::new();
+        if question.options.is_empty() {
+            // A question with no options was a line of text: the words are the whole answer, and Grok has them as the notes of `Other`.
+            let Some(words) = given.and_then(Value::as_str).map(str::trim).filter(|words| !words.is_empty()) else {
+                continue;
+            };
+            answers.insert(question.asks.to_string(), json!(OTHER_LABEL));
+            note.insert("notes".to_string(), json!(words));
+        } else {
+            let mut labels: Vec<String> = match given {
+                Some(Value::String(label)) => vec![label.clone()],
+                Some(Value::Array(labels)) => labels.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                _ => Vec::new(),
+            };
+            if let Some(words) = own {
+                note.insert("notes".to_string(), json!(words));
+                // The words stand for `Other`: said once, beside the options that were ticked.
+                if labels.is_empty() || question.several && !labels.iter().any(|label| label == OTHER_LABEL) {
+                    labels.push(OTHER_LABEL.to_string());
+                }
+            }
+            if labels.is_empty() {
+                continue;
+            }
+            // A preview belongs to a choice of one: the preview of the option that was chosen.
+            if !question.several
+                && let Some(preview) = question.options.iter().find(|(label, ..)| *label == labels[0]).and_then(|(.., preview)| *preview)
+            {
+                note.insert("preview".to_string(), json!(preview));
+            }
+            answers.insert(question.asks.to_string(), if question.several { json!(labels) } else { json!(labels[0]) });
+        }
+        if !note.is_empty() {
+            annotations.insert(question.asks.to_string(), Value::Object(note));
+        }
+    }
+    let mut reply = json!({"outcome": "accepted", "answers": answers});
+    if !annotations.is_empty() {
+        reply["annotations"] = Value::Object(annotations);
+    }
+    reply
 }
 
 /// The number of a line of a file and the arrow that Grok puts after it (`12→text`), with the rest of the line: `None` for a line that does not begin so. Spaces before the number are the program's padding.

@@ -17,6 +17,10 @@
 //!
 //! Since b1798 the replay of every trace has one line more, right after the first `Hello`: `Early text="..."`, the first message that the Thread was started with, told to the
 //! window before the agent is up so that it stands there as the row of a message that waits. The six `.expected` files were mended to that new fact, by that line only.
+//!
+//! Since the cards of Droid and Devin read where their real handshakes say that a second prompt is taken into the turn that runs (`promptWhileRunning`, `cognition.ai/midTurnPrompts`: both
+//! recordings say true), the replay of `droid_read`, `droid_tools` and `devin_read` has one line more, `{"t":"takes_in_turn","can":true}`, right after `Forkable`. The three `.expected` files were
+//! mended to that new fact, by that line only.
 
 use super::*;
 use crate::handoff::{self, Origin};

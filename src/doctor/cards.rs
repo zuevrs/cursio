@@ -96,12 +96,16 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
     // Mended to the new fact (b5380): Gemini CLI words a tool of a server as `TOOL (SERVER MCP Server)`, and the card says it the way the window reads it (`reword_call`).
-    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call"]),
+    // Gemini CLI tells a change of its mode as a message of its own (`[MODE_UPDATE] plan`) and no `current_mode_update`: the card says the one word of it, and the engine says the mode where a mode is said.
+    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words"]),
     // Grok calls a tool of a server through its own `use_tool` and the card says it the way the window reads it (b5380); a read gives back the number of its first line, which the card leaves out (b5361).
-    (VendorId::Grok, &["read_result_without_numbers", "reword_call"]),
+    // Mended to the new fact: Grok asks its questions with a request of its own (`_x.ai/ask_user_question`), which the card reads as a form (`handle_custom_rpc`) and whose answer it words the way Grok reads it (`form_reply`).
+    // Grok tells its own prompts as the person's message (the plan writer of `/goal`, the fires of `/loop`, a helper's prompt): the card says that only what this window sent is the person's in a live session, and words the fire of a scheduled task as one note.
+    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note"]),
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
     // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
-    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call"]),
+    // Mended to the new fact: `prompt_in_turn_flag` is where Droid's `initialize` says that it takes a second prompt into the turn that runs, so a message that is sent into a turn goes at once as a prompt.
+    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag"]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).
@@ -115,7 +119,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     (VendorId::Antigravity, &["reword_call"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
-    (VendorId::Devin, &["reword_call"]),
+    // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
+    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

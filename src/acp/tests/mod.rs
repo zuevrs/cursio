@@ -1203,3 +1203,15 @@ mod claude_list_agents;
 mod mcp_sign_in;
 // `/recap` in a Codex Thread: offered in the menu and asked of the model in words, where the adapter has no command of the name.
 mod codex_recap;
+// Grok's question tool (`_x.ai/ask_user_question`): one card for the request, and the answer in the shape that Grok reads (`outcome`, `answers`, `annotations`), with a Stop and a dismissed card answered `cancelled`.
+mod grok_ask_question;
+// Droid and Devin take a message into the turn that runs, as a second prompt, when their handshake says so: no stop, both answers together end the turn once; Hermes Agent and Grok keep holding the message.
+mod prompt_in_turn;
+// Gemini CLI is given Cursio's question tool at the Thread's address (its real handshake allows one): a call is a card and its answer the result of the call; Hermes Agent stays without.
+mod gemini_question_tool;
+// Gemini CLI's `[MODE_UPDATE] NAME` message is a change of mode, said where `current_mode_update` says it, and no words of the agent's; the same text inside other words or from another agent stays.
+mod gemini_mode_words;
+// Grok tells its own prompts (the plan writer of `/goal`, the fires of `/loop`) in the voice of the person: in a live session only what this window sent is the person's, a fire is one quiet note, and a replay is untouched.
+mod grok_own_prompts;
+// A line that begins with the agent's command and that the agent ends with no frame at all (Grok's `/context`) is one quiet note, `NAME answered nothing to /context`; a sentence, a compaction, a stop and a failure are not.
+mod answered_nothing;

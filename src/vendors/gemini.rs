@@ -203,8 +203,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`[Function Response: NAME]`), and tells two records of the user in a row as two messages (`acp::transcript`, the `replay_context` tests). But no turn was run after a load, so a go-back that works is not seen and
     // the card does not wake a Thread by loading it.
     wake: super::wake::Wake::Never("its `session/load` replays the history (0.68.0), and no turn after a load was seen"),
-    tools_door: super::ToolsDoor::Stdio,
-    lacks_question_tool: false,
+    // SEEN in a real run of 2026-12-06 (the cell X3 C08, asked «ask me one multiple-choice question with your question tool»): in every mode, `plan` too, it said that it has no question tool («I don't have a dedicated
+    // question tool in this session», `ask_user` is not in its tool list) and asked in plain text. Cursio's own `ask_user_question` is listed only by the address of the Thread (`mcp/ask.rs`: `cursio mcp`, the
+    // program that the door `Stdio` starts, runs away from the Thread and has no one to ask), so the card says `Http`, which its real `initialize` allows (`mcpCapabilities` `{"http": true, "sse": true}`,
+    // `traces/gemini/gemini_read.jsonl`); the person's own tool servers are still given, as programs, beside the address. NOT seen yet: a call of that tool by a real Gemini (owed: X3 C08 in a trial build).
+    tools_door: super::ToolsDoor::Http,
+    lacks_question_tool: true,
     install: &[
         super::first_hour::InstallWay { label: "npm", line: NPM_LINE, note: tr_const!("Gemini CLI needs Node.js.") },
         super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli", note: "" },
@@ -371,7 +375,21 @@ impl VendorAcpQuirks for GeminiQuirks {
         let (tool, server) = inner.split_once(" (")?;
         Reworded::mcp(server, tool)
     }
+
+    /// Gemini CLI tells a change of its mode as a message of its own, `[MODE_UPDATE] plan`, right after `session/set_mode` and again when it switches itself (a person allowed a write for the session: `[MODE_UPDATE]
+    /// autoEdit`), and sends no `current_mode_update` with it (SEEN on 0.68.0 in two runs: the mode was said in one chunk of its words, and a run read `Executing step 1: [MODE_UPDATE] autoEdit Step 1 complete` as the
+    /// agent's own line). The WHOLE trimmed text has to be the token and one name (its modes are `default`, `autoEdit`, `yolo` and `plan`; a name is one word of letters, digits, `_` and `-`): words that only hold the
+    /// token among others, a token with no name and one with more words after it are the agent's own words, as they are.
+    fn mode_said_in_words(&self, text: &str) -> Option<String> {
+        let rest = text.trim().strip_prefix("[MODE_UPDATE]")?;
+        let name = rest.trim();
+        let spaced = rest.starts_with(char::is_whitespace);
+        (spaced && !name.is_empty() && name.len() <= MOST_MODE_NAME && name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-'))).then(|| name.to_string())
+    }
 }
+
+/// The longest name of a mode that `mode_said_in_words` takes for one: the ids of Gemini CLI's modes are a word.
+const MOST_MODE_NAME: usize = 64;
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits
 /// are approved), YOLO `yolo` "auto-approves all tools" and Plan. Its ACP page words the call `setSessionMode` as "the approval level for tool calls, for example

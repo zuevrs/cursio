@@ -616,6 +616,16 @@ impl Again {
     pub(super) fn is_words(&self, text: &str) -> bool {
         self.saying.as_ref().is_some_and(|saying| saying.text.trim() == text.trim())
     }
+
+    /// The words of the turn that is at work, as the person said them.
+    pub(super) fn sent_words(&self) -> Option<&str> {
+        self.saying.as_ref().map(|saying| saying.text.as_str())
+    }
+
+    /// Whether the agent said or did anything in the turn that is at work (a word, a thought, a call, a plan, a question): a turn that ends well and has not is one that the agent answered with nothing.
+    pub(super) fn did_something(&self) -> bool {
+        self.did
+    }
 }
 
 /// The whole seconds that are left of `span`, a part of a second counting for one.

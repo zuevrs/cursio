@@ -723,6 +723,12 @@ impl Engine {
                     }
                     return;
                 }
+                // Gemini CLI tells a change of its mode as a message whose words are the change and nothing else (`[MODE_UPDATE] plan`) and sends no `current_mode_update` with it: that is the
+                // mode, said where a mode is said, and no words of the agent's (a Thread drew it as a line of its answer).
+                if let Some(mode) = self.vendor().and_then(|card| card.acp_quirks.mode_said_in_words(text(&update["content"], "text").unwrap_or_default())) {
+                    self.mode_said(&mode, out);
+                    return;
+                }
             }
             // The summary that an adapter streams while it compacts a session that no turn of ours holds (claude-agent-acp 0.102.0 does, after 54 idle minutes) is
             // no row: the note of the end is the one row of it, and a summary drawn as a thought was a block of the agent's thinking that came out of nowhere
@@ -749,6 +755,27 @@ impl Engine {
             self.show(draw, out);
         }
         self.plan_hold.mark_plan_update(false);
+    }
+
+    /// The mode that an agent said in words (`VendorAcpQuirks::mode_said_in_words`) is its mode now, as what `current_mode_update` says is: the mode chip and the setting take it, and the hold of a mode that the
+    /// person chose is over, as the agent has said it. A name that the modes of this agent do not list is no mode of this Thread, so nothing is set for it; the words that said it were no words of the agent's all the same.
+    fn mode_said(&mut self, mode: &str, out: &mut Vec<Out>) {
+        let listed = self.settings.iter().any(|setting| setting.id == "mode" && setting.choices.iter().any(|choice| choice.value == mode));
+        if listed {
+            self.set_current("mode", mode, out);
+        }
+    }
+
+    /// Whether `words`, told as a message of the person's in a live session, are what this window sent: the words of the turn at work, of a message that waits behind it, or of one that was steered into it. A message
+    /// that the transcript cut to what it keeps (`MOST_ASKED`, an ellipsis at its end) is compared by what is kept of it.
+    fn is_sent_words(&self, words: &str) -> bool {
+        let told = words.trim();
+        let kept = told.strip_suffix('\u{2026}').map(str::trim_end).filter(|kept| !kept.is_empty());
+        let same = |sent: &str| {
+            let sent = sent.trim();
+            sent == told || kept.is_some_and(|kept| sent.starts_with(kept))
+        };
+        self.again.sent_words().is_some_and(same) || self.queue.iter().any(|queued| same(&queued.text)) || self.steered.iter().any(|steered| same(steered))
     }
 
     /// What an update of a tool says of omp's own plan or of todo/subagent updates from Cursor Agent, Codex, OpenCode, and Pi:
@@ -895,6 +922,19 @@ impl Engine {
             && let Some(pos) = self.steered.iter().position(|s| s == words)
         {
             self.steered.remove(pos);
+            return;
+        }
+        // An agent whose card says that its own prompts come in the person's voice (Grok's plan writer, the fires of its `/loop`) has a message of the person's only in what this window sent: any other words in a live
+        // session draw no row, and the fire of a scheduled task is one quiet note. A message with a picture is the person's, as it was. What was told again from a saved session is history and stays as it was.
+        if !self.is_replaying()
+            && let Draw::Asked(words, files) = &draw
+            && files.is_empty()
+            && let Some(card) = self.vendor().filter(|card| card.acp_quirks.live_user_words_are_ours_only())
+            && !self.is_sent_words(words)
+        {
+            if let Some(note) = card.acp_quirks.scheduled_task_note(words) {
+                self.agent_note(note, false, out);
+            }
             return;
         }
         self.window_draws(&draw, false, out);

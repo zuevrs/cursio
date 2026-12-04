@@ -275,6 +275,7 @@ impl Engine {
         self.forked = None;
         // What the process that is left said of taking a message into the turn is not said by the one that comes, nor what it said of beginning turns by itself.
         self.steering = false;
+        self.prompt_in_turn = false;
         self.starts_own_turns = false;
         self.own = None;
         // Nor is what it said of asking its own questions.
@@ -398,6 +399,8 @@ impl Engine {
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
         self.steering = steering_said(&result);
+        // Whether it takes a second prompt into the turn that runs: its card says where in this answer it says so (Droid and Devin do).
+        self.prompt_in_turn = self.vendor().and_then(|card| card.acp_quirks.prompt_in_turn_flag()).is_some_and(|flag| result.pointer(flag).and_then(Value::as_bool) == Some(true));
         // Whether this agent begins turns by itself: its card tells it from what it answered (OpenCode 2 does, 1 never did).
         self.starts_own_turns = self.vendor().is_some_and(|card| card.acp_quirks.starts_own_turns(&result));
         // Whether it asks its own questions: OpenCode 2 does, with the protocol's own, and is given none of Cursio's (`thread_asker`, `say_no_address`, the briefing).

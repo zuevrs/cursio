@@ -127,6 +127,8 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
     // Mended to the new fact again (b5380): a third word is the card's, `reword_call`, which says a call of a tool of a server as the window reads one and a read whose title is only the name of
     // its file as `Read` and the path (b5377). Neither is of this turn: its title is the path of the file as the program trimmed it (`../.../notes.txt`), which names a place and not the file's own
     // name, so the card leaves the row as it came, and the rows told below are the same words as before.
+    // Mended to the new fact again (Gemini's `[MODE_UPDATE] NAME` message): a fourth word is the card's, `mode_said_in_words`, which names the mode where a whole message is that notice and nothing else. Nothing
+    // of it is in this turn either: no mode is changed in it, so no such message comes and the rows told below are the same words as before (`gemini_mode_words` holds the notice).
     let card = include_str!("../../vendors/gemini.rs");
     assert!(!card.contains("acp_quirks: &super::NO_QUIRKS") && card.contains("acp_quirks: &ACP_QUIRKS"), "the card names the quirks of its replay");
     let overridden: Vec<&str> = card
@@ -138,7 +140,11 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
         .filter_map(|line| line.strip_prefix("    fn "))
         .filter_map(|rest| rest.split('(').next())
         .collect();
-    assert_eq!(overridden, ["is_replay_preamble", "is_replay_tool_answer", "reword_call"], "no word of how a turn is told is the card's but the one that says a call by its names");
+    assert_eq!(
+        overridden,
+        ["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words"],
+        "no word of how a turn is told is the card's but the one that says a call by its names and the one that says a mode"
+    );
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");
     assert_eq!(state_of(&talk), Some(AgentState::Working));

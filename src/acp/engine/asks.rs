@@ -391,6 +391,11 @@ impl Engine {
                 }
                 self.tell(Told { subagent: Some(subagent), ..Told::default() }, out);
             }
+            // A request that is a question of the agent's own kind (Grok's `ask_user_question`): asked as a form is, answered as the card words the answer.
+            crate::vendors::VendorRpcAction::Form { card, form, request } => {
+                let Some(id) = id else { return };
+                self.ask_by_card(id, card, &form, request, out);
+            }
         }
     }
 
@@ -411,29 +416,46 @@ impl Engine {
         if text(params, "mode") == Some("url") {
             return self.elicit_link(id, params, out);
         }
-        let Some((mut form, left_out)) = elicit::form_cut(params) else {
+        let Some((form, left_out)) = elicit::form_cut(params) else {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             self.say_unread_ask(params, "", out);
             return;
         };
+        self.ask_form(id, form, left_out, air_later::is_async(params), out);
+    }
+
+    /// A request that a card read as a form (`VendorRpcAction::Form`): asked as any form is, with the answer worded as the card words it (`Form::asked_as`). A request that has nothing in it to ask is
+    /// answered, in the card's words, as one that nobody was there to be put to.
+    fn ask_by_card(&mut self, id: Value, card: crate::vendors::VendorId, params: &Value, request: Value, out: &mut Vec<Out>) {
+        let asked = elicit::Asked { card, request };
+        let Some((mut form, left_out)) = elicit::form_cut(params) else {
+            out.push(Out::Agent(reply(&id, asked.reply(elicit::Outcome::NotShown))));
+            self.say_unread_ask(&asked.request, "", out);
+            return;
+        };
+        form.asked_as = Some(Box::new(asked));
+        self.ask_form(id, form, left_out, false, out);
+    }
+
+    /// A form that was read (`elicit`, `ask_by_card`) put to the person: its pictures taken out, answered at once where nobody is there to ask or too many asks wait, and queued where not. `async_ask` is
+    /// that the agent does not wait for the answer (Codex's `request_user_input_async`): a capsule in the Thread where there is a window to show one, and asked as any form where there is none (`air_later`).
+    fn ask_form(&mut self, id: Value, mut form: elicit::Form, left_out: usize, async_ask: bool, out: &mut Vec<Out>) {
         form.take_pictures(|text| transcript::extract_pictures(text, &self.opts.cwd));
         if !(self.opts.interactive || self.opts.chat && self.opts.omp_rpc) {
-            out.push(Out::Agent(reply(&id, elicit::declined())));
+            out.push(Out::Agent(reply(&id, form.not_shown())));
             let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
             let shown = format!("  {}", self.look.dim(&format!("not answered: {} (nobody to ask)", cut(&what, self.room()))));
             self.line(out, Block::Tool, &shown);
             return;
         }
         let what = first_line(&elicit::title_of(&form)).unwrap_or_default();
-        if self.too_many_waiting(&id, &what, elicit::cancelled(), out) {
+        if self.too_many_waiting(&id, &what, form.let_go(), out) {
             return;
         }
         if left_out > 0 {
             self.say_fields_left_out(left_out, out);
         }
-        // A form that the agent does not wait for (Codex's `request_user_input_async`) is a capsule in the Thread where there is a window to show one, and is asked as any form
-        // where there is none (`air_later`).
-        form.later = self.chat.on && air_later::is_async(params);
+        form.later = self.chat.on && async_ask;
         let later = form.later;
         let chat_id = self.next_ask();
         let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
@@ -894,7 +916,8 @@ impl Engine {
                 Picked::Dismissed | Picked::Text(_) => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
             },
             // A form is settled where it is (`settle_form`), a way to sign in (`settle_sign_in`), and a link (`settle_link`).
-            What::Form { .. } | What::SignIn { .. } | What::Link { .. } => (elicit::cancelled(), String::new()),
+            What::Form { form, .. } => (form.let_go(), String::new()),
+            What::SignIn { .. } | What::Link { .. } => (elicit::cancelled(), String::new()),
         };
         let _ = choice;
         out.push(Out::Agent(reply(&id, answer)));
@@ -1330,7 +1353,7 @@ impl Engine {
             }
             Step::GiveUp => {
                 self.window(out, chat::Event::Answered { id: chat_id, label: Some(chat::SKIPPED.to_string()), ok: false });
-                out.push(Out::Agent(reply(&id, elicit::cancelled())));
+                out.push(Out::Agent(reply(&id, form.let_go())));
                 let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
                 self.line(out, Block::Tool, &shown);
                 self.on_to_the_next_ask(out);
@@ -1363,7 +1386,7 @@ impl Engine {
                     if paged {
                         self.window(out, chat::Event::Answered { id: chat_id, label: Some(chat::SKIPPED.to_string()), ok: false });
                     }
-                    out.push(Out::Agent(reply(&id, elicit::cancelled())));
+                    out.push(Out::Agent(reply(&id, form.let_go())));
                     let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
                     self.line(out, Block::Tool, &shown);
                     self.on_to_the_next_ask(out);
@@ -1373,7 +1396,7 @@ impl Engine {
                     let said: Vec<String> = form.fields.iter().filter_map(|each| said_of(each, &content)).collect();
                     self.window(out, chat::Event::Answered { id: chat_id, label: Some(said.join(" \u{b7} ")), ok: true });
                 }
-                out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                out.push(Out::Agent(reply(&id, form.filled(content))));
                 self.line(out, Block::Tool, &shown);
                 self.on_to_the_next_ask(out);
             }
@@ -1413,7 +1436,7 @@ impl Engine {
                     // The window is told once for the whole form: what each field was answered with, one after the other.
                     let said: Vec<String> = form.fields.iter().filter_map(|each| said_of(each, &content)).collect();
                     self.window(out, chat::Event::Answered { id: chat_id, label: Some(said.join(" \u{b7} ")), ok: true });
-                    out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                    out.push(Out::Agent(reply(&id, form.filled(content))));
                     self.line(out, Block::Tool, &shown);
                     self.on_to_the_next_ask(out);
                     return;
@@ -1427,7 +1450,7 @@ impl Engine {
                     self.draw_ask(out);
                     return;
                 }
-                out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                out.push(Out::Agent(reply(&id, form.filled(content))));
                 self.line(out, Block::Tool, &shown);
                 self.on_to_the_next_ask(out);
             }

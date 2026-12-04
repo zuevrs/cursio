@@ -114,6 +114,7 @@ const TOOL_LISTS: &str = "src/acp/tests/tool_lists.rs";
 const SECRET_REQUEST: &str = "src/acp/tests/secret_request.rs";
 const DOORS: &str = "src/acp/tests/doors.rs";
 const OPENCODE_ASKS: &str = "src/acp/tests/opencode_asks.rs";
+const GEMINI_ASKS: &str = "src/acp/tests/gemini_question_tool.rs";
 
 const CLAUDE_ONE: &[Test] = &[(ASK_CELLS, "claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label")];
 const CLAUDE_FOUR: &[Test] = &[(ASK_CELLS, "claude_code_asks_four_questions_and_the_card_has_the_words_of_each_when_it_comes_to_it")];
@@ -126,7 +127,7 @@ const CODEX_BOTH_WAYS: &[Test] = &[
 const CURSIOS_TOOL_ONE: &[Test] = &[(TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call")];
 const CURSIOS_TOOL_ONE_AND_LIST: &[Test] = &[
     (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
-    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_and_opencode_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_and_gemini_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
 ];
 const CURSIOS_TOOL_SET: &[Test] = &[(TOOL_ASK, "a_set_of_questions_is_paged_and_answered_as_one_set_with_the_persons_own_words")];
 const OMP_ASKS: &[Test] = &[
@@ -145,7 +146,7 @@ const CURSOR_QUESTIONS: &[Test] = &[(DIALECTS, "cursors_questions_are_asked_one_
 const CURSOR_BOTH_WAYS: &[Test] = &[
     (DIALECTS, "cursors_questions_are_asked_one_after_the_other_and_answered_together"),
     (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
-    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_and_opencode_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_and_gemini_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
     (TOOL_LISTS, "cursor_reaches_every_tool_of_its_level_through_the_address_and_the_two_that_ask_the_person_come_last"),
 ];
 const CURSOR_TICKS: &[Test] = &[(DIALECTS, "cursor_ask_question_supports_multi_select_title_step_and_todo_merge_and_raw_output_summaries")];
@@ -155,7 +156,14 @@ const CURSOR_OWN_WORDS: &[Test] = &[(DIALECTS, "a_question_of_cursor_has_the_row
 const OPENCODE_TOOL: &[Test] = &[
     (OPENCODE_ASKS, "a_question_that_opencode_asks_with_cursios_tool_is_a_card_and_its_answer_is_the_result_of_its_call"),
     (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
-    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_and_opencode_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_and_gemini_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
+];
+
+/// Gemini CLI asks with Cursio's tool at the address its card gives it (2026-12-06): a real run said that it has no question tool of its own, in every mode, and its `initialize` says that it takes an address.
+const GEMINI_TOOL: &[Test] = &[
+    (GEMINI_ASKS, "a_question_that_gemini_asks_with_cursios_tool_is_a_card_and_its_answer_is_the_result_of_its_call"),
+    (TOOL_ASK, "a_call_of_the_tool_is_the_card_that_other_agents_questions_are_and_its_answer_goes_to_the_call"),
+    (TOOL_LISTS, "the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_and_gemini_and_in_no_other_and_the_rest_of_each_list_is_the_same"),
 ];
 
 /// The rows, one for each card of `VendorId::ALL`.
@@ -257,12 +265,13 @@ static ROWS: [Row; 13] = [
         card: VendorId::Gemini,
         cells: [
             tested(&[("src/acp/tests/gemini_dialect.rs", "a_thread_of_gemini_takes_its_state_and_its_asks_from_acp_alone_and_waits_for_no_hook")]),
-            unseen(),
+            // Mended to the new fact (2026-12-06): a real run said that it has no question tool of its own, so Cursio gives it its own at the address of the Thread (four cells that were not seen go to tested: 83 - 4).
+            tested_by(GEMINI_TOOL, "Cursio's own tool at the address its card gives it: a real Gemini CLI said that it has no question tool of its own in any mode (src/vendors/gemini.rs)"),
             unseen_but("its mode `plan` is a mode, listed where its plan mode is on (src/vendors/gemini.rs), and no plan ask was seen"),
+            tested_by(CURSIOS_TOOL_ONE, "by Cursio's tool"),
+            tested_by(CURSIOS_TOOL_SET, "by Cursio's tool"),
             unseen(),
-            unseen(),
-            unseen(),
-            unseen(),
+            tested_by(CURSIOS_TOOL_SET, "by Cursio's tool"),
             unseen(),
             unseen(),
             unseen(),
@@ -372,7 +381,8 @@ static ROWS: [Row; 13] = [
 /// with a row of cells that nobody has looked at is the reason for a line, and not for a number that goes up.
 // Mended to the new fact (b4733): 81 + 2 = 83. OpenCode's yes-or-no and number cells were `never` (its question tool was switched off and nothing else of it asks), and are `not seen` as
 // dsh's are now that Cursio's tool is given to it: the tool has no field of either kind, and nobody has seen OpenCode send a form. Its other four `never` cells are tested by that tool.
-const MOST_NOT_SEEN: usize = 83;
+// Mended to the new fact (2026-12-06): Gemini CLI is given Cursio's tool, so its question-tool, one-of, many-of and text cells are tested and not seen: 83 - 4 = 79.
+const MOST_NOT_SEEN: usize = 79;
 
 /// How many cells say `untested`. The same: it only goes down.
 const MOST_UNTESTED: usize = 1;
@@ -380,7 +390,6 @@ const MOST_UNTESTED: usize = 1;
 /// The cards that are not given Cursio's own question tool (their card says `lacks_question_tool: false`, and its words say that "every other card has a way of its own to ask in every
 /// mode") and for which no test shows a question tool of their own, with why. A card that gets such a test takes its line out, and a card that is added without one has to add a line.
 const NO_WAY_SHOWN: &[(VendorId, &str)] = &[
-    (VendorId::Gemini, "nothing of its card or its pages says how it asks a question over ACP, and none of Cursio's tools is given to it"),
     (VendorId::Grok, "nothing says how it asks a question over ACP, and none of Cursio's tools is given to it"),
     (VendorId::Hermes, "no ask-the-person tool of it is on a saved wire, and none of Cursio's tools is given to it"),
     (VendorId::Antigravity, "nothing says how it asks a question over ACP, and none of Cursio's tools is given to it"),
@@ -597,6 +606,8 @@ fn what_the_cards_say_of_asking_is_what_the_cells_say() {
     let listed: Vec<VendorId> = NO_WAY_SHOWN.iter().map(|(card, _)| *card).collect();
     assert!(listed.iter().all(|card| VendorId::ALL.contains(card)), "the list of cards with no way shown names a card that is not one: {listed:?}");
     // Mended to the new fact (b4733): OpenCode is given Cursio's tool and is off the list (it was the first line), so the card that is checked for being on it once is Gemini CLI.
-    assert_eq!(listed.iter().filter(|card| **card == VendorId::Gemini).count(), 1, "Gemini CLI is on the list once");
+    // Mended to the new fact (2026-12-06): Gemini CLI is given Cursio's tool and is off the list as well (it was the first line then), so the card that is checked for being on it once is Grok.
+    assert_eq!(listed.iter().filter(|card| **card == VendorId::Grok).count(), 1, "Grok is on the list once");
     assert!(!listed.contains(&VendorId::OpenCode), "OpenCode is given Cursio's own tool and is not on the list of those with no way shown");
+    assert!(!listed.contains(&VendorId::Gemini), "Gemini CLI is given Cursio's own tool and is not on the list of those with no way shown");
 }
