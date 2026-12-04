@@ -413,12 +413,20 @@ fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<S
             return Some(words);
         }
         if let Some(words) = crate::chat_tools::described_words(tool, log.and(tool.purpose.as_deref())) {
-            return Some(words);
+            return Some(on_one_line(&words));
         }
         let (verb, said) = crate::chat_tools::words(tool, tool.state);
-        return Some(if said.is_empty() { verb } else { format!("{verb} {said}") });
+        return Some(if said.is_empty() { verb } else { format!("{verb} {}", on_one_line(&said)) });
     }
     doing.act_words()
+}
+
+/// What a command says in the line, on ONE line, as its row says it (`Ran python3 - <<'EOF' \u{2026}`): its first line and a mark that more follow. A script that goes on is many lines, and
+/// text that has a break in it is laid out as lines even in a box that is told not to wrap, so the line grew to the height of the script and was drawn over the rows above it and the
+/// chips under it, faded while it came in (the owner's recording of a real run, f05).
+fn on_one_line(said: &str) -> String {
+    let (line, more) = super::rich::first(said);
+    if more { format!("{line} \u{2026}") } else { line }
 }
 
 /// What the line says of the call of a sub-agent of the agent's own that says nothing of what it was sent to do (its title is only the name of the tool that starts one:

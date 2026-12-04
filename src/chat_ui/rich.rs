@@ -414,7 +414,7 @@ fn shell_el(words: &str, mono: &SharedString) -> AnyElement {
 }
 
 /// The first line of some words, and whether there is more of them.
-fn first(words: &str) -> (String, bool) {
+pub(super) fn first(words: &str) -> (String, bool) {
     let mut lines = words.lines().map(str::trim_end).skip_while(|line| line.trim().is_empty());
     let line = lines.next().unwrap_or_default().to_string();
     (line, lines.any(|more| !more.trim().is_empty()))

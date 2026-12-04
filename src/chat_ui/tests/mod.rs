@@ -170,6 +170,7 @@ mod helper_intro;
 mod helper_rows_head;
 mod helpers_standing;
 mod live_line_says;
+mod live_line_one_line;
 mod live_line_described;
 mod model_tab_no_list;
 // The disclosures of rows that the list lays out out of sight (b2475).
