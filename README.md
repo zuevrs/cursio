@@ -15,6 +15,9 @@ Cursio is a terminal for Claude Code, Codex, Antigravity and the other coding ag
 
 [![Release](https://img.shields.io/github/v/release/zuevrs/cursio?include_prereleases&style=flat-square&labelColor=0e1b2b&color=c0561f)](https://github.com/zuevrs/cursio/releases/latest) ![Mac, macOS 15+, Apple silicon](https://img.shields.io/badge/Mac-macOS_15%2B_%C2%B7_Apple_silicon-0e1b2b?style=flat-square) ![Windows 11, first build](https://img.shields.io/badge/Windows-11_%C2%B7_first_build-0e1b2b?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-0e1b2b?style=flat-square)](LICENSE)
 
+<a href="https://github.com/zuevrs/cursio/releases/latest"><img alt="Download for macOS" src="docs/readme/download-macos.svg" width="128" height="42"></a>&nbsp;
+<a href="https://github.com/zuevrs/cursio/releases/latest"><img alt="Download for Windows" src="docs/readme/download-windows.svg" width="128" height="42"></a>
+
 [**Download**](https://github.com/zuevrs/cursio/releases/latest) · [Website](https://cursio.dev) · [Guide](docs/GUIDE.md) · [Reference](docs/REFERENCE.md) · [Issues](https://github.com/zuevrs/cursio/issues)
 
 <picture>
