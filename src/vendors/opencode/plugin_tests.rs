@@ -320,8 +320,17 @@ fn the_line_of_an_opencode_is_told_by_one_function_and_the_form_of_plugin_is_rea
         assert!(!Line::of(Some(version)).is_two(), "{version}");
     }
     // What does not read as a version is the 1 line: nothing is said of an OpenCode that was not seen to be of the 2 line.
-    for not_read in [None, Some(""), Some("latest"), Some("opencode"), Some("2.x"), Some("two"), Some("99999999999999999999.0.0")] {
+    for not_read in [None, Some(""), Some("latest"), Some("opencode"), Some("2.x"), Some("two"), Some("99999999999999999999.0.0"), Some("opencode build 9")] {
         assert_eq!(Line::of(not_read), Line::One, "{not_read:?}");
+    }
+    // What a real program prints for `--version` is a whole line with its name in front of the number: OpenCode 2.4.4 and 2.4.5 print `opencode v2.4.5`, as a pane of 2026-12-05 showed.
+    // It is what the window keeps for the program and asks the line of (`Line::here`), and while it was taken for no version at all a start of the 2 line was given `--model`, which its
+    // screen refuses ("did not open in Terminal").
+    for line in ["opencode v2.4.5", "opencode v2.4.4", "opencode 2.0.0", "OpenCode 2.4.5 (abc123)", "v2.4.5\n"] {
+        assert_eq!(Line::of(Some(line)), Line::Two, "{line:?}");
+    }
+    for line in ["opencode v1.19.6", "opencode 1.2.20", "1.19.6"] {
+        assert_eq!(Line::of(Some(line)), Line::One, "{line:?}");
     }
     // The form of plugin is a reading of the line and of nothing else, so the two never disagree.
     for version in [None, Some("1.19.6"), Some("2.4.4"), Some("v2.0.0"), Some("latest")] {

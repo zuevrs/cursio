@@ -166,3 +166,28 @@ impl Drop for Forced {
         FORCED.with(|forced| forced.set(None));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a real OpenCode 2 prints for `--version` (`opencode v2.4.5`: its whole first line, read from a pane on 2026-12-05) is what is kept for the program, and the line that is read out of
+    /// it is the 2 line. It was the 1 line while `Line::of` took only a bare number, so no real program was ever told to be of the 2 line and a screen begun for it was given `--model`.
+    #[test]
+    fn what_a_real_program_prints_for_its_version_is_kept_and_read_as_its_line() {
+        let dir = crate::testkit::scratch::fresh("opencode-here");
+        let program = dir.join("opencode");
+        std::fs::write(&program, b"not run").unwrap();
+        let file = dir.join("opencode-program-line.json");
+        assert_eq!(kept_with(&file, &program, || Some("opencode v2.4.5".to_string())), Some(Line::Two));
+        // What is kept answers the next ask, and nothing is run for it.
+        assert_eq!(kept_with(&file, &program, || panic!("the kept answer is used")), Some(Line::Two));
+        // A program of the 1 line, and one that says nothing, are the 1 line; one that says nothing keeps nothing.
+        let old = dir.join("opencode-old");
+        std::fs::write(&old, b"not run either").unwrap();
+        assert_eq!(kept_with(&file, &old, || Some("1.19.6".to_string())), Some(Line::One));
+        let mute = dir.join("opencode-mute");
+        std::fs::write(&mute, b"not run at all").unwrap();
+        assert_eq!(kept_with(&file, &mute, || None), None);
+    }
+}

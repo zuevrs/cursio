@@ -570,13 +570,14 @@ pub(crate) enum Line {
 }
 
 impl Line {
-    /// The line that `version` (what the program's `--version` said, as `update_check::agents::installed_in` reads it, or what its `initialize` answered in
-    /// `agentInfo.version`) is of: the 2 line from 2.0.0, the 1 line before. A version that is not read, or does not read as one, is taken for the 1 line, which
-    /// is what the plugin file has always been put in for; an OpenCode that Cursio cannot ask is not told anything it does not know. It is a plain function of a
-    /// string, so that a test says it on both sides of the line and no program starts.
+    /// The line that `version` (what the program's `--version` said, the whole of its first line as the program prints it (`opencode v2.4.5`) or the version read
+    /// out of it, or what its `initialize` answered in `agentInfo.version`) is of: the 2 line from 2.0.0, the 1 line before. A version that is not read, or does not read
+    /// as one, is taken for the 1 line, which is what the plugin file has always been put in for; an OpenCode that Cursio cannot ask is not told anything it does not
+    /// know. The window keeps and asks the first line as it is (`here`), and a name in front of the number is no reason to read none: the first word that reads as a version
+    /// is the version (`update_check::agents::installed_in`). It is a plain function of a string, so that a test says it on both sides of the line and no program starts.
     pub(crate) fn of(version: Option<&str>) -> Line {
         let major = version
-            .and_then(update_version::from_tag)
+            .and_then(|said| crate::update_check::agents::installed_in(said).or_else(|| update_version::from_tag(said)))
             .and_then(|version| version.split(|sign: char| !sign.is_ascii_digit()).next().and_then(|major| major.parse::<u32>().ok()));
         if major.is_some_and(|major| major >= 2) { Line::Two } else { Line::One }
     }
