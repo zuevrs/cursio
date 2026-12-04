@@ -126,7 +126,7 @@ impl SettingsView {
             ));
             lines.extend(kinds.iter().map(|(key, words)| self.allowed_kind_line(key, words, cx)));
         }
-        Some(self.agent_page_frame(tr!(FRAME_ALLOWED.0), FRAME_ALLOWED.1, "allowed", lines))
+        Some(self.agent_page_frame_bare(tr!(FRAME_ALLOWED.0), FRAME_ALLOWED.1, "allowed", lines))
     }
 
     /// The line of the agent's own rules: what the file says or that they are not read, with `Open file` and the agent's own screen to change them. Beside buttons the words have only the line under

@@ -11,8 +11,9 @@ fn opens(file: &str) -> bool {
 }
 
 #[test]
-fn the_more_of_the_agents_page_opens_for_a_switch_of_this_pack_that_is_on() {
-    assert!(opens("agents_name_tabs = true"), "Agents name their tabs is on and More stays shut");
+fn the_more_of_the_agents_page_stays_shut_for_the_switch_of_naming_tabs_because_its_row_is_in_the_card_above_the_fold() {
+    // Mended to the new fact: the row holds for every agent and stands in the card of the page for every agent, so it is never behind a fold and no fold opens for it.
+    assert!(!opens("agents_name_tabs = true"), "Agents name their tabs is in the card, and More opens for it");
 }
 
 #[test]
@@ -31,9 +32,9 @@ fn the_more_of_the_agents_page_opens_for_a_line_of_the_note_that_is_off_and_not_
     }
 }
 
-// t6: the master switch of remote control is a setting that is not as it starts when it is off, so it is never behind a fold that is shut.
+// t6: the master switch of remote control is in the card of the page for every agent, above the fold, so it is never behind a fold that is shut (mended to the new fact: it was the first row of the fold).
 #[test]
-fn the_more_of_the_agents_page_opens_for_a_master_switch_that_is_off_and_not_for_one_that_is_on() {
-    assert!(opens("remote_control = false"), "remote control is off and More stays shut");
+fn the_more_of_the_agents_page_stays_shut_for_the_master_switch_whichever_way_it_is_because_its_row_is_in_the_card() {
+    assert!(!opens("remote_control = false"), "remote control is in the card, and More opens for it");
     assert!(!opens("remote_control = true"), "on is how it starts");
 }

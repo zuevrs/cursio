@@ -4,6 +4,7 @@
 //! test's own, and nothing of this computer's accounts is read.
 
 use super::agent_list::{entries_named, home_of, the_list};
+use super::agent_page::open_agent_more;
 use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
@@ -18,6 +19,8 @@ fn the_page(cx: &mut TestAppContext, base: &std::path::Path) -> (WindowGuard, An
     let (guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.to_path_buf()))).expect("the window is open");
     open_panel(cx, handle, &view, "claude-code");
+    // The lines of the accounts stand in the fold of the page (More), which is open here.
+    open_agent_more(cx, handle, &view);
     (guard, handle, view)
 }
 

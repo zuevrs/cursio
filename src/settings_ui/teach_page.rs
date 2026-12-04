@@ -299,10 +299,11 @@ pub(super) fn focus_words(on: bool) -> &'static str {
 }
 
 impl SettingsView {
-    /// The rows of the Agents page for this: the switch of the note that an agent is told at the start of a session, the three rows that say
-    /// how far agents may go in starting agents of their own, and the one that says whether an agent may bring a tab to the front, each with
-    /// its control.
-    pub(super) fn teach_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    /// The rows of the Agents page for this, in two lists. The first is the rows of the card of the page for every agent (`everyone`), what holds for all of them and is changed now and then: the
+    /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start agents and
+    /// bring a tab to the front, and where a helper opens and when its tab closes. The second is the rows that stand behind the fold, More: the five lines of that note, each its own switch, and the
+    /// three caps on agents that start agents and on the Threads that work at once. Each row has its control.
+    pub(super) fn teach_rows(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
         let theme = self.theme;
         let orchestration = &self.config.orchestration;
         let (enabled, levels, each) = (orchestration.enabled, orchestration.max_depth, orchestration.max_children);
@@ -369,34 +370,25 @@ impl SettingsView {
             Pick::HelpersClose,
             cx,
         );
-        let mut items = vec![
-            Item::Heading(tr!("Remote control")),
-            self.row_told(
-                tr!(REMOTE_CONTROL),
-                Some((SharedString::from(remote_control_words(remote)), theme.text_dim)),
-                REMOTE_CONTROL_WORDS,
-                remote_switch,
-            ),
-            Item::Heading(tr!("What agents are told")),
+        let card = vec![
             self.row_told(
                 tr!(TELL_AGENTS),
                 Some((SharedString::from(tell_agents_words(self.config.tell_agents)), theme.text_dim)),
                 "tell agents hint session start cursio",
                 tell_switch,
             ),
-        ];
-        // The five lines of that note, each its own switch (`build105`, t4): all on is the note as it always was.
-        for line in Line::SWITCHED {
-            items.push(self.tell_line_row(line, self.config.tell_agents, cx));
-        }
-        items.extend([
             self.row_told(
                 tr!(NAME_TABS),
                 Some((SharedString::from(name_tabs_words(name_tabs)), theme.text_dim)),
                 NAME_TABS_WORDS,
                 name_tabs_switch,
             ),
-            Item::Heading(tr!("Agents that start agents")),
+            self.row_told(
+                tr!(REMOTE_CONTROL),
+                Some((SharedString::from(remote_control_words(remote)), theme.text_dim)),
+                REMOTE_CONTROL_WORDS,
+                remote_switch,
+            ),
             if remote {
                 self.row_told(
                     tr!("Agents may start agents"),
@@ -407,6 +399,32 @@ impl SettingsView {
             } else {
                 self.row_told(tr!("Agents may start agents"), Some((SharedString::from(tr!(SHUT_BY_MASTER)), theme.text_dim)), START_AGENTS_WORDS, shut())
             },
+            if remote {
+                self.row_told(
+                    tr!("Let agents bring a tab to the front"),
+                    Some((SharedString::from(focus_words(may_focus)), theme.text_dim)),
+                    BRING_FRONT_WORDS,
+                    focus_switch,
+                )
+            } else {
+                self.row_told(tr!("Let agents bring a tab to the front"), Some((SharedString::from(tr!(SHUT_BY_MASTER)), theme.text_dim)), BRING_FRONT_WORDS, shut())
+            },
+            self.row_told(
+                tr!(HELPERS_OPEN),
+                Some((SharedString::from(helpers_open_words(helpers_open)), theme.text_dim)),
+                HELPERS_OPEN_WORDS,
+                helpers_control,
+            ),
+            self.row_told(
+                tr!(HELPERS_CLOSE),
+                Some((SharedString::from(helpers_close_words(helpers_close)), theme.text_dim)),
+                HELPERS_CLOSE_WORDS,
+                helpers_close_control,
+            ),
+        ];
+        // The five lines of the note, each its own switch (`build105`, t4): all on is the note as it always was.
+        let mut more: Vec<Item> = Line::SWITCHED.into_iter().map(|line| self.tell_line_row(line, self.config.tell_agents, cx)).collect();
+        more.extend([
             self.row(
                 tr!("Levels down"),
                 tr!("One is an agent and the agents it started"),
@@ -420,30 +438,8 @@ impl SettingsView {
                 each_stepper,
             ),
             self.row(work_limit_title(), work_limit_about(), WORK_LIMIT_WORDS, working_stepper),
-            self.row_told(
-                tr!(HELPERS_OPEN),
-                Some((SharedString::from(helpers_open_words(helpers_open)), theme.text_dim)),
-                HELPERS_OPEN_WORDS,
-                helpers_control,
-            ),
-            self.row_told(
-                tr!(HELPERS_CLOSE),
-                Some((SharedString::from(helpers_close_words(helpers_close)), theme.text_dim)),
-                HELPERS_CLOSE_WORDS,
-                helpers_close_control,
-            ),
-            if remote {
-                self.row_told(
-                    tr!("Let agents bring a tab to the front"),
-                    Some((SharedString::from(focus_words(may_focus)), theme.text_dim)),
-                    BRING_FRONT_WORDS,
-                    focus_switch,
-                )
-            } else {
-                self.row_told(tr!("Let agents bring a tab to the front"), Some((SharedString::from(tr!(SHUT_BY_MASTER)), theme.text_dim)), BRING_FRONT_WORDS, shut())
-            },
         ]);
-        items
+        (card, more)
     }
 
     /// The row of one of the five lines of the note: a switch under the note's own, saying what the line tells. While the note is off no line
@@ -478,12 +474,11 @@ impl SettingsView {
         )
     }
 
-    /// The Agents page at what Cursio is in the agent that is picked, with the caps further down: what the palette's Teach My Agents About Cursio asks for, and what the note on
-    /// a row that was refused a start points at. The page is scrolled to that frame, which is lit a moment, as when a search is gone to it.
+    /// The Agents page at what Cursio is in an agent: what the palette's Teach My Agents About Cursio asks for. The frame is on the page of an agent, so the page is of the agent that was shown last
+    /// (the first of the list where none was), and the frame is lit a moment, as when a search is gone to it.
     pub fn show_teach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
-        // The caps are behind More on the calm page: they are open, since that is what a refused start points at.
-        self.open_more();
+        self.agent_page_for_row(tr!(catalogue_page::CURSIO_IN), window, cx);
         window.focus(&self.focus, cx);
         self.flash_cursio_frame(cx);
     }

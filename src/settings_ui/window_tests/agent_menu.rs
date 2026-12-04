@@ -1,10 +1,10 @@
 //! The two lines of the frame `Cursio in <Agent>` that are about the `+` menu (`agent_page::cursio`, the key `[agent_menu]`): `In the + menu`, whose button hides the agent from the menu, the
 //! page of a new tab and the list of agents of a Thread or shows it again, and `Place in the + menu`, whose buttons move it up or down among the agents that are here or give the usual order back.
-//! They stand with their sibling `Default agent`. What a press picks is the list that the key says (`Pick::AgentMenuHidden`, `Pick::AgentMenuOrder`); the effect on the menu is the one of
+//! They stand in the section of the fold of the page that has the tools and the accounts of the agent. What a press picks is the list that the key says (`Pick::AgentMenuHidden`, `Pick::AgentMenuOrder`); the effect on the menu is the one of
 //! `workspace::agent_menu_tests`. Each window has the files of the agents in a home of the test's own.
 
 use super::agent_list::scrolled_to;
-use super::agent_page::{pick, set_config, the_page, the_page_with};
+use super::agent_page::{pick_open, set_config, the_page, the_page_with};
 use super::*;
 use crate::catalogue::State;
 
@@ -24,10 +24,10 @@ fn place_of(seen: &str) -> (usize, usize, bool) {
 }
 
 #[gpui_kit::test]
-fn the_lines_stand_with_the_default_agent_and_say_what_the_file_says_and_a_press_picks_the_list_that_it_changes(cx: &mut TestAppContext) {
+fn the_lines_stand_in_the_section_behind_the_fold_and_say_what_the_file_says_and_a_press_picks_the_list_that_it_changes(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-menu", &[]);
     let (picked, _listening) = listen(cx, &view);
-    pick(cx, handle, "claude");
+    pick_open(cx, handle, &view, "claude");
     let boxes = scrolled_to(cx, handle, &view, "agent-page-menu-line");
     // The file says nothing of the menu: the agent is in it, and the order is the usual one, so there is nothing to put back.
     let seen = said(cx, &view);
@@ -35,9 +35,10 @@ fn the_lines_stand_with_the_default_agent_and_say_what_the_file_says_and_a_press
     let (_, count, usual) = place_of(&seen);
     assert!(usual && count >= 2, "{seen}");
     assert!(boxes.has("agent-page-menu-shown") && boxes.has("agent-page-place-line") && !boxes.has("agent-page-place-reset"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    // They stand with the line that says which agent is the default, in this order.
-    let (default, menu, place) = (boxes.at("agent-page-default-line"), boxes.at("agent-page-menu-line"), boxes.at("agent-page-place-line"));
-    assert!(menu.y > default.y && place.y > menu.y, "the default, then the menu, then the place: {default:?} {menu:?} {place:?}");
+    // Mended to the new fact: the line that says which agent is the default is no line of an agent's page (it is one choice for all agents, on the page for every agent), so the menu line comes
+    // first and the place line under it.
+    let (menu, place) = (boxes.at("agent-page-menu-line"), boxes.at("agent-page-place-line"));
+    assert!(place.y > menu.y && !boxes.has("agent-page-default-line"), "the menu, then the place: {menu:?} {place:?}");
     // The button of the first line hides the agent: the list that the file would have.
     click(cx, handle, "agent-page-menu-shown");
     assert_eq!(*picked.borrow(), [Pick::AgentMenuHidden(ids(&["claude-code"]))]);
@@ -78,14 +79,14 @@ fn the_lines_stand_with_the_default_agent_and_say_what_the_file_says_and_a_press
 
 #[gpui_kit::test]
 fn an_agent_that_is_not_here_has_neither_line(cx: &mut TestAppContext) {
-    // Nothing can be hidden or moved in a list that an agent is not in: the lines follow the line `Default agent`, which an agent that is not here has not either.
+    // Nothing can be hidden or moved in a list that an agent is not in.
     let config = Config::parse("[agent_menu]\nhidden = [\"claude-code\"]\n").unwrap();
     let (_guard, handle, view, _home) = the_page_with(cx, "agent-page-menu-not-here", &[("claude", State::NotFound)], config);
-    let boxes = pick(cx, handle, "claude");
+    let boxes = pick_open(cx, handle, &view, "claude");
     assert!(!boxes.has("agent-page-menu-line") && !boxes.has("agent-page-place-line") && !boxes.has("agent-page-default-line"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!said(cx, &view).contains("cursio menu:"), "{}", said(cx, &view));
     // The agent after it is here: it has both lines, and its own hidden state is the file's word for it, which is none.
-    let boxes = pick(cx, handle, "codex");
+    let boxes = pick_open(cx, handle, &view, "codex");
     assert!(boxes.has("agent-page-menu-line") && boxes.has("agent-page-place-line"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(said(cx, &view).contains("    cursio menu: shown\n"), "{}", said(cx, &view));
 }

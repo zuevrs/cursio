@@ -38,12 +38,14 @@ fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 }
 
 #[gpui_kit::test]
-fn the_three_rows_stand_in_the_frame_of_how_it_starts_one_under_another_after_the_file(cx: &mut TestAppContext) {
+fn the_three_rows_stand_in_the_frame_of_how_it_starts_one_under_another(cx: &mut TestAppContext) {
+    // Mended to the new fact: the line of the agent's settings file is behind the fold of the page (More), so the three rows are the first lines of the frame and no file line stands above them.
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-starts-where", &[]);
     let boxes = pick(cx, handle, "claude");
     let seen = said(cx, &view);
     let (frame, column) = (boxes.at("agent-page-frame-starts"), boxes.at("agent-page-column"));
-    let mut above = boxes.at("agent-page-file").bottom();
+    assert!(!boxes.has("agent-page-file"), "the settings file is in the fold: {:?}", names(&boxes));
+    let mut above = frame.y;
     for row in ["model", "effort", "mode"] {
         let spot = boxes.at(&format!("agent-page-{row}-row"));
         assert!(spot.y >= above - 0.5 && spot.x >= frame.x - 0.5 && spot.right() <= frame.right() + 0.5, "{row}: {spot:?} under {above} in {frame:?}");

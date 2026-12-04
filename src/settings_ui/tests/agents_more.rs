@@ -9,11 +9,11 @@ fn opens(file: &str) -> bool {
     advanced_set(Page::Agents, &config, false) == [ADVANCED_AGENTS]
 }
 
-/// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 29] = [
+/// Every row that `More` has a state of, as a file would move it, with the row it is. Mended to the new fact: `Let agents bring a tab to the front` and `Agents may start agents` hold for every
+/// agent and stand in the card of the page above the fold, so a file that moves them opens nothing (the card is never behind a line).
+const MOVED: [(&str, &str); 27] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
-    ("Let agents bring a tab to the front", "agents_may_focus = true"),
     ("Keep a checkpoint at each turn", "checkpoints = false"),
     ("Checkpoint limits, the files", "checkpoints_max_files = 1000"),
     ("Checkpoint limits, the size", "checkpoints_max_mib = 64"),
@@ -40,7 +40,6 @@ const MOVED: [(&str, &str); 29] = [
     ("Show the status bar in a Thread", "show_status_bar = false"),
     // The key is off until it is said, so `true` is the word that moves it.
     ("Check spelling while typing", "spell_check = true"),
-    ("Agents may start agents", "[orchestration]\nenabled = false"),
     ("Levels down", "[orchestration]\nmax_depth = 2"),
     ("Agents each", "[orchestration]\nmax_children = 3"),
     ("Agents each, in one table with the others", "[orchestration]\nenabled = true\nmax_depth = 1\nmax_children = 12"),

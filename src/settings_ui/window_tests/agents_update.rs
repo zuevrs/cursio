@@ -66,6 +66,7 @@ pub(super) fn the_page(cx: &mut TestAppContext, name: &str, agents: &[&str], new
     }
     let list = entries_named(agents).into_iter().map(|entry| (entry, State::Ready)).collect();
     let (guard, handle, view) = the_list(cx, &Config::default(), list, &home);
+    super::agent_list::first_agent(cx, handle, &view);
     told(cx, &view, news);
     (guard, handle, view)
 }
@@ -131,6 +132,7 @@ fn an_agent_that_still_has_its_step_has_the_update_beside_its_newer_version_all_
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     let agents = entries_named(&["Claude Code"]).into_iter().map(|entry| (entry, State::Ready)).collect();
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
+    super::agent_list::first_agent(cx, handle, &view);
     told(cx, &view, vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);

@@ -261,11 +261,14 @@ fn the_default_agent_of_a_project_is_said_at_the_top_of_the_agents_page_with_a_w
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::parse(general).expect("a config"));
     front(cx, handle, &view, true);
     let boxes = drawn(cx, handle);
-    assert!(!boxes.has("settings-project-default-agent"), "all projects: the list is the only place, as it always was");
+    // Mended to the new fact: the agent a new Thread starts with is one choice in the card of the page for every agent, in both scopes (the line that only said it for a project, and the button of an
+    // agent's row that chose it, are gone), so that `This project` shows the project's agent in the same choice and the way back beside it.
+    assert!(boxes.has("select-agents-default") && !boxes.has("settings-reset-default-chat-agent"), "all projects: the choice, and no way back to anything");
     click(cx, handle, "settings-scope-this");
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("settings-project-default-agent") && !boxes.has("settings-reset-default-chat-agent"), "the general agent, no way back");
-    assert!(boxes.at("settings-project-default-agent").y < boxes.at("settings-body").y + 160.0, "at the top of the page");
+    assert!(boxes.has("select-agents-default") && !boxes.has("settings-reset-default-chat-agent"), "the general agent, no way back");
+    // The pin of 160 points under the top of the body is DELETED, a pin of look (rule 8): the head of the page for every agent is over the card now. What stays is the order: it is the first row of the card.
+    assert!(boxes.at("select-agents-default").y < boxes.at("tell-agents").y, "at the top of the card of the page, over the note");
     let (heard, _listening) = hear(cx, &view);
     show(cx, handle, &view, &project_says(general, "default_chat_agent = \"Other\"\n"));
     let boxes = drawn(cx, handle);

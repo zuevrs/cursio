@@ -883,6 +883,9 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
 /// (what agents are told and may do, Undo, what a Thread shows, the programs that are followed, and the ones the palette starts).
 const ADVANCED_TERMINAL: &str = "terminal";
 const ADVANCED_AGENTS: &str = "agents";
+/// The fold of the page of ONE agent, also called More (what that agent has, may do and is given, its file and models, its program): closed whenever another agent is picked, and open on a
+/// search hit that is behind it (`agent_page_for_row`).
+const ADVANCED_AGENT: &str = "agent";
 
 /// The groups of a page that hold something that was set, as the config says it: they are open whenever the page is opened, so
 /// that what a person chose is never behind a line they have to find. This is the one rule of every fold of the pages (`Advanced` and
@@ -1716,6 +1719,10 @@ impl SettingsView {
     /// found: the doors of the palette's commands that change one setting.
     fn show_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         self.go(page, window, cx);
+        // Agents is more than one page: the one that has the row is the one that stands when it is lit.
+        if page == Page::Agents {
+            self.agent_page_for_row(title, window, cx);
+        }
         window.focus(&self.focus, cx);
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
@@ -1821,6 +1828,10 @@ impl SettingsView {
     fn open_what_is_set(&mut self, page: Page) {
         let groups = self.groups_set(page);
         self.expanded_advanced.extend(groups);
+        // The line that says an account was made (what to do in the tab) is under the accounts of an agent, in the fold of its page: it is not left behind it.
+        if page == Page::Agents && self.catalogue.accounts_said() {
+            self.expanded_advanced.insert(ADVANCED_AGENT);
+        }
     }
 
     /// The line of a group of advanced settings was clicked. What was typed in a group that is shut is not on the screen any
@@ -1974,7 +1985,8 @@ impl SettingsView {
 
     /// Types into the field of the programs, as an input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // A field is typed in where it is seen: its group is open.
+        // A field is typed in where it is seen: its group is open, on the page for every agent that has it.
+        self.agent_page_pick_everyone(window, cx);
         self.expanded_advanced.insert(ADVANCED_AGENTS);
         cx.notify();
         self.program.update(cx, |field, cx| field.type_text(text, window, cx));
@@ -1983,6 +1995,7 @@ impl SettingsView {
     /// Types into the fields of the palette's programs: the name, or what
     /// starts it.
     pub fn type_agent(&mut self, command: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.agent_page_pick_everyone(window, cx);
         self.expanded_advanced.insert(ADVANCED_AGENTS);
         cx.notify();
         let field = if command { &self.agent_command } else { &self.agent_name };
@@ -4236,6 +4249,9 @@ impl SettingsView {
         let link = named(
             widgets::button(id, label, Kind::Quiet, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.go(page, window, cx);
+                if page == Page::Agents {
+                    this.agent_page_for_row(title, window, cx);
+                }
                 // The row is where the pointer says it is: if it is in a fold of that page (the table of the search says which), the
                 // fold is open (the calm Agents page keeps "Carry on agents after a restart" in More).
                 let fold = this.searchable_of(page).into_iter().find(|(row, ..)| *row == title).and_then(|(.., group)| group);
@@ -4720,14 +4736,9 @@ impl SettingsView {
     }
 
     fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        // The page of one agent (`agent_page`), and everything that is not about one agent behind one line, More. The one door to Customize is under the page's list of agents.
-        let mut items = self.catalogue_items(window, cx);
-        items.push(self.agents_more(window, cx));
-        // Where `This project` is chosen the page says first what the default agent comes to for the project (the list below makes the choice).
-        if self.in_project() {
-            items.insert(0, self.default_agent_row(cx));
-        }
-        items
+        // The page that stands (`agent_page`): the one for every agent, with the fold More of what no agent owns at its end, or the page of one agent, with its own fold. The one door to
+        // Customize is under the page's list of agents.
+        self.catalogue_items(window, cx)
     }
 
     /// The searchable entries of a page (`(title, detail, words, group)`) without building any widget tree or control. On Windows the rows that only a Mac
@@ -5221,76 +5232,68 @@ impl SettingsView {
                 let orchestration = &self.config.orchestration;
                 let limits = crate::checkpoint::Limits::from_config(&self.config);
                 let (files, size, one) = crate::chat_checkpoint::limit_words(&limits);
-                // The list is on the page; everything else is behind the fold, More (`catalogue_page::more`), and a row says so, so that the
-                // search opens it on the hit.
+                // The page that opens with the window is the one for every agent (`agent_page::everyone`): its card, what stands under it, and the fold, More (`catalogue_page::more`), which a row says
+                // it is in, so that the search opens it on the hit. The frames of one agent's page are listed here too (`Item::Within`, with no group: a hit on one goes to the page of an agent, which
+                // has the frame and opens its own fold where the frame is behind it).
                 let more = Some(ADVANCED_AGENTS);
                 let mut entries = vec![
-                    // The page as `agent_page_items` lays it out: the row that stands for the list and the head (a search for an agent or for how it stands finds the page by it), the frames
-                    // of the picked agent, then what belongs to the page and to no one agent.
+                    // The row that stands for the list and the head (a search for an agent or for how it stands finds the page by it).
                     (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
-                    // The door `Sign in` that every agent that is here has (b4739), the first block under the head.
-                    (tr!(catalogue_page::agent_page::FRAME_SIGN_IN.0), String::new(), catalogue_page::agent_page::FRAME_SIGN_IN.1, None),
-                    (tr!(catalogue_page::agent_page::FRAME_STARTS.0), String::new(), catalogue_page::agent_page::FRAME_STARTS.1, None),
-                    (tr!(catalogue_page::agent_page::FRAME_CURSIO.0), String::new(), catalogue_page::agent_page::FRAME_CURSIO.1, None),
-                    (tr!(catalogue_page::agent_page::FRAME_HAS.0), String::new(), catalogue_page::agent_page::FRAME_HAS.1, None),
-                    (tr!(catalogue_page::agent_page::FRAME_ALLOWED.0), String::new(), catalogue_page::agent_page::FRAME_ALLOWED.1, None),
-                    (tr!(catalogue_page::agent_page::FRAME_SESSIONS.0), String::new(), catalogue_page::agent_page::FRAME_SESSIONS.1, None),
-                    (tr!(catalogue_page::agent_page::FOOT.0), String::new(), catalogue_page::agent_page::FOOT.1, None),
-                    (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),
-                    (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, None),
+                ];
+                entries.extend(catalogue_page::agent_page::everyone::AGENT_FRAMES.into_iter().map(|(label, words)| (tr!(label), String::new(), words, None)));
+                entries.extend([
                     (
-                        teach_page::REMOTE_CONTROL,
-                        teach_page::remote_control_words(self.config.remote_control).to_string(),
-                        teach_page::REMOTE_CONTROL_WORDS,
-                        more,
+                        tr!(catalogue_page::agent_page::everyone::DEFAULT_AGENT),
+                        tr!(catalogue_page::agent_page::everyone::DEFAULT_AGENT_ABOUT).to_string(),
+                        catalogue_page::agent_page::everyone::DEFAULT_AGENT_WORDS,
+                        None,
                     ),
                     (
                         tr!("Note at the start of a session"),
                         teach_page::tell_agents_words(self.config.tell_agents),
                         "tell agents hint session start cursio",
-                        more,
+                        None,
                     ),
-                ];
-                // The five lines of that note and the sixth, naming tabs (`build105`): rows of the page's own, said by the page's own words.
-                for line in crate::hint::Line::SWITCHED {
-                    let words = teach_page::tell_line_words(line);
-                    entries.push((words.title, teach_page::tell_line_about(line, self.config.tell_agents), words.search, more));
-                }
-                entries.push((
-                    teach_page::NAME_TABS,
-                    teach_page::name_tabs_words(self.config.agents_name_tabs).to_string(),
-                    teach_page::NAME_TABS_WORDS,
-                    more,
-                ));
-                entries.extend([
+                    (teach_page::NAME_TABS, teach_page::name_tabs_words(self.config.agents_name_tabs).to_string(), teach_page::NAME_TABS_WORDS, None),
+                    (teach_page::REMOTE_CONTROL, teach_page::remote_control_words(self.config.remote_control).to_string(), teach_page::REMOTE_CONTROL_WORDS, None),
                     (
                         tr!("Agents may start agents"),
                         teach_page::caps_words_under(self.config.remote_control, orchestration.enabled, orchestration.max_depth, orchestration.max_children),
                         "teach orchestration subagents spawn start agents allow cap limit off on",
-                        more,
-                    ),
-                    (tr!("Levels down"), tr!("One is an agent and the agents it started").to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
-                    (tr!("Agents each"), tr!("How many an agent may have at work at once; finished ones are not counted").to_string(), "teach orchestration children each at once cap limit", more),
-                    (teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more),
-                    (
-                        teach_page::HELPERS_OPEN,
-                        teach_page::helpers_open_words(orchestration.helpers_open).to_string(),
-                        teach_page::HELPERS_OPEN_WORDS,
-                        more,
-                    ),
-                    (
-                        tr!(teach_page::HELPERS_CLOSE),
-                        teach_page::helpers_close_words(orchestration.helpers_close).to_string(),
-                        teach_page::HELPERS_CLOSE_WORDS,
-                        more,
+                        None,
                     ),
                     (
                         tr!("Let agents bring a tab to the front"),
                         teach_page::focus_words_under(self.config.remote_control, self.config.agents_may_focus).to_string(),
                         "teach tab tabs focus front go note move allow agents bring may_focus",
-                        more,
+                        None,
                     ),
-                    (tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, more),
+                    (
+                        teach_page::HELPERS_OPEN,
+                        teach_page::helpers_open_words(orchestration.helpers_open).to_string(),
+                        teach_page::HELPERS_OPEN_WORDS,
+                        None,
+                    ),
+                    (
+                        tr!(teach_page::HELPERS_CLOSE),
+                        teach_page::helpers_close_words(orchestration.helpers_close).to_string(),
+                        teach_page::HELPERS_CLOSE_WORDS,
+                        None,
+                    ),
+                    // What the person tells every agent besides, in their own words: under the card.
+                    (tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, None),
+                    (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),
+                    (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, None),
+                ]);
+                // Behind the fold: the five lines of the note (`build105`), rows of the page's own, said by the page's own words, and the three caps.
+                for line in crate::hint::Line::SWITCHED {
+                    let words = teach_page::tell_line_words(line);
+                    entries.push((words.title, teach_page::tell_line_about(line, self.config.tell_agents), words.search, more));
+                }
+                entries.extend([
+                    (tr!("Levels down"), tr!("One is an agent and the agents it started").to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
+                    (tr!("Agents each"), tr!("How many an agent may have at work at once; finished ones are not counted").to_string(), "teach orchestration children each at once cap limit", more),
+                    (teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more),
                     (tr!(ask_words::ASK_WORDS), String::new(), ask_words::ASK_WORDS_WORDS, more),
                     (
                         tr!("Keep a checkpoint at each turn"),
@@ -5586,6 +5589,10 @@ impl SettingsView {
         let typed = self.search.read(cx).text().to_lowercase();
         self.go(page, window, cx);
         self.open_the_computer_behind(page, title, &typed);
+        // Agents is more than one page: the one that has the row is the one that stands when it is lit.
+        if page == Page::Agents {
+            self.agent_page_for_row(title, window, cx);
+        }
         // What was found in a group of advanced settings is shown there, so the group is open.
         self.expanded_advanced.extend(group);
         self.light_row(page, title, window, cx);

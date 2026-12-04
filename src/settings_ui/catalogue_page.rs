@@ -100,6 +100,13 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
 }
 
+impl CataloguePage {
+    /// Whether the accounts part of the page of an agent has a line to say (an account that was made, a refusal): it stands in the fold of that page, which is open while it has one.
+    pub(in crate::settings_ui) fn accounts_said(&self) -> bool {
+        self.accounts.said.is_some()
+    }
+}
+
 /// The entries to list, in order: the ones of your own first, then what is here in the order of the first screen (which does not change when
 /// a step is taken: an agent that moved when Check or Set up changed how it stood was hard to find again), then what is not installed. What
 /// the first screen does not know follows its agents, as the catalogue has them. What is not found is listed only when it is yours (it is
@@ -226,6 +233,8 @@ impl SettingsView {
     /// palette's Add a Chat Agent asks for.
     pub fn show_chat_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
+        // The form is on the page for every agent: not on an agent's own page, which has no such form.
+        self.agent_page_pick_everyone(window, cx);
         // The form is in the fold, More: it is open, or the keyboard would be sent to a field that is not drawn.
         self.open_more();
         self.catalogue_open_form(window, cx);
@@ -406,11 +415,6 @@ impl SettingsView {
         if let Some(hint) = self.catalogue.entry(id).and_then(|entry| entry.how_to_install.get(at)) {
             cx.emit(SettingsEvent::TypeInNewTab(hint.command.clone()));
         }
-    }
-
-    fn catalogue_default(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
-        let Some(name) = self.catalogue.entry(id).map(|entry| entry.name.clone()) else { return };
-        self.pick(Pick::DefaultChatAgent(if on { name } else { String::new() }), cx);
     }
 
     /// Remove takes two presses: the first says what it will do.

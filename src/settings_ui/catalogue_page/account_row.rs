@@ -224,6 +224,8 @@ impl SettingsView {
         if open {
             let focus = page.name.read(cx).focus.clone();
             window.focus(&focus, cx);
+            // The form stands in the fold of the page of the agent (More): a press on `Add account` in the head opens it, so that the form is where the keyboard is.
+            self.expanded_advanced.insert(ADVANCED_AGENT);
         } else {
             window.focus(&self.focus, cx);
         }

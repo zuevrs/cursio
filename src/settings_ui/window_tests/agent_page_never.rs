@@ -1,9 +1,10 @@
 //! What the page of an agent must NEVER do, said as tests that fail the day it does (the owner chose the way that only reads, 2026-10-21; these tests were the sheet's and came here when
 //! the sheet's body left, `agent_page_retire`): write a byte of any agent's files or make a folder for it, show the value of a key of a file, or hand the Mac a file that is not there.
 //! The writes that the page does make (Codex's four keys, a pick of Cursio's own table) are `agent_page_starts`'s, with the proof that a press writes that key and no other. Each of
-//! these is checked on every agent of the first screen, in a throwaway home (`agent_sheet::test_home`): no test reads the home of whoever runs it.
+//! these is checked on every agent of the first screen, in a throwaway home (`agent_sheet::test_home`): no test reads the home of whoever runs it. The lines that read are behind the fold of the
+//! page (More), which each of them opens.
 
-use super::agent_page::{pick, the_page_at};
+use super::agent_page::{pick_open, the_page_at};
 use super::agents_calm::press_into;
 use super::welcome_settings::narrow;
 use super::*;
@@ -40,7 +41,7 @@ fn opening_and_pressing_what_reads_on_the_page_of_each_agent_writes_no_byte_and_
     let mut pressed = 0;
     for agent in Agent::all() {
         let key = agent.spec().key;
-        let boxes = pick(cx, handle, key);
+        let boxes = pick_open(cx, handle, &view, key);
         assert!(boxes.has("agent-page-head"), "{key}: the page of the agent is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
         for name in reads(&boxes) {
             press_into(cx, handle, &view, &name);
@@ -68,7 +69,7 @@ fn the_page_of_an_agent_that_has_left_nothing_on_this_computer_makes_nothing_for
     narrow(cx, handle, 1000.0, 900.0);
     for agent in Agent::all() {
         let key = agent.spec().key;
-        let boxes = pick(cx, handle, key);
+        let boxes = pick_open(cx, handle, &view, key);
         assert!(!boxes.has("agent-page-open-file"), "{key}: there is no file, so no line opens one: {:?}", boxes.0.keys().collect::<Vec<_>>());
         for name in reads(&boxes) {
             press_into(cx, handle, &view, &name);
@@ -87,7 +88,7 @@ fn a_key_that_a_file_holds_reaches_neither_what_the_page_says_nor_the_names_of_w
     narrow(cx, handle, 1000.0, 900.0);
     for agent in Agent::all() {
         let key = agent.spec().key;
-        let boxes = pick(cx, handle, key);
+        let boxes = pick_open(cx, handle, &view, key);
         let report = said(cx, &view);
         assert!(!report.contains("FAKE-SECRET-VALUE"), "{key}: a secret is in what the page says:\n{report}");
         for name in boxes.0.keys() {
@@ -112,7 +113,7 @@ fn the_line_that_opens_the_settings_file_asks_the_mac_for_that_file_as_text_and_
     ];
     for (key, rel) in files {
         let before = asked_of_the_mac(&home).len();
-        let boxes = pick(cx, handle, key);
+        let boxes = pick_open(cx, handle, &view, key);
         assert!(boxes.has("agent-page-open-file"), "{key}: its file is there, and the page has the line that opens it: {:?}", boxes.0.keys().collect::<Vec<_>>());
         press_into(cx, handle, &view, "agent-page-open-file");
         let asked = asked_of_the_mac(&home);

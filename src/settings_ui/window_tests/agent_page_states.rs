@@ -4,7 +4,7 @@
 //! agents is read, written or run, and a button that would run one is not pressed.
 
 use super::agent_list::entries_named;
-use super::agent_page::{pick, the_page};
+use super::agent_page::{pick, pick_open, the_page};
 use super::agents_update::tabs_asked;
 use super::*;
 use crate::catalogue::State;
@@ -52,7 +52,8 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
     std::fs::create_dir_all(home.join(".codex/skills/one")).unwrap();
     std::fs::write(home.join(".codex/skills/one/SKILL.md"), "---\nname: one\ndescription: a skill\n---\nbody\n").unwrap();
     std::fs::write(home.join(".codex/config.toml"), "model = \"a-model\"\n").unwrap();
-    let boxes = pick(cx, handle, "codex");
+    // What it has and its settings file are behind the fold of the page (More), which this one opens.
+    let boxes = pick_open(cx, handle, &view, "codex");
     let seen = said(cx, &view);
     assert!(boxes.has("agent-page-action-sign-in") && boxes.has("agent-page-says-sign-in"), "{:?}", names(&boxes));
     // One `Sign in` on the page: the head has it, so the door's block does not draw a second, and Codex has a command that says whether it is signed in, so nothing is said of Cursio not seeing it.
@@ -103,7 +104,7 @@ fn every_agent_that_is_here_has_the_door_sign_in_where_the_head_has_none_and_say
 #[gpui_kit::test]
 fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-nothing", &[]);
-    let boxes = pick(cx, handle, "codex");
+    let boxes = pick_open(cx, handle, &view, "codex");
     let seen = said(cx, &view);
     assert!(boxes.has("agent-page-frame-has"), "{:?}", names(&boxes));
     // Where the agent has a place for it, the line says where to put one; where it has none, why; nothing is a number that is 0 and nothing is the word None.
@@ -118,7 +119,7 @@ fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &
     // MENDED to the new fact: an agent that has no such thing at all has no line for it, where it said why (the card's words are Customize's to say).
     // Mended again (2026-12-01): it has no line of what it HAS, and the page says `None` and the card's reason in a line of its own (`agent-page-none-skills`, pinned by
     // `every_kind_is_a_line_for_every_agent_as_its_card_stands...`); the lines that begin `    has ` are still only the ones that Cursio reads.
-    let boxes = pick(cx, handle, "gemini");
+    let boxes = pick_open(cx, handle, &view, "gemini");
     let seen = said(cx, &view);
     assert!(!seen.contains("    has skills:") && !boxes.has("agent-page-has-skills"), "{seen} {:?}", names(&boxes));
 }

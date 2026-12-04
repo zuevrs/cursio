@@ -1,7 +1,6 @@
-//! The fold at the end of the Agents page, `More`: everything that is not the list of agents. What agents are told at the start of a
-//! session and how far they may go in starting agents of their own, Undo's checkpoints, what a Thread shows of the agent's work, whether a
-//! message you send rises to the top of it, the restart, an agent of your own, the programs that are followed and the ones the palette
-//! starts. Nothing is gone from the page: it is behind one line that says what is in it, a search finds each row and opens the fold on the
+//! The fold at the end of the page for every agent, `More`: everything that is not the card of what holds for all of them. The five lines of the note that agents are told and the caps on agents that
+//! start agents, Undo's checkpoints, what a Thread shows of the agent's work, whether a message you send rises to the top of it, the restart, an agent of your own, the programs that are
+//! followed and the ones the palette starts. Nothing is gone from the page: it is behind one line that says what is in it, a search finds each row and opens the fold on the
 //! hit (the group is `ADVANCED_AGENTS`, whose line a script presses as `settings-advanced-agents`), and a fold that holds something the
 //! person set is open when the page is (`more_is_set` says when).
 
@@ -12,7 +11,7 @@ use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
 /// What the line of the fold says is in it, under its title.
-pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("What agents are told, Undo, thinking, restarts, updates, agents of your own");
+pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("The lines of the note, caps, Undo, what a Thread shows, restarts, agents of your own");
 
 /// The rows of the page that are about a Thread and not about an agent: what it shows of the agent's work, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
@@ -184,18 +183,15 @@ pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command s
 
 /// Whether a row inside `More` is not as it starts: that is what makes the fold open when the page is (`advanced_set`, the one rule of every
 /// fold of the Settings pages), so that something a person changed is never behind a line they have to find. Each key is read the way its
-/// row reads it and set beside what an empty file says, so the rule follows a default that moves. `tell_agents` is left out on purpose:
-/// the Set up switch of an agent's row, which is above the fold, writes it, and the fold would open under the hand that pressed there. The
-/// form for an agent of your own has no state, and the limits of the checkpoints (a row of two values) are set in the file only, which is
-/// why a limit that was moved is a reason to open the fold: nothing else on the page says it.
+/// row reads it and set beside what an empty file says, so the rule follows a default that moves. The rows that stand above the fold, in the
+/// card for every agent (`tell_agents`, `agents_name_tabs`, `remote_control`, the agents that start agents, where a helper opens and when its tab
+/// closes, the person's own instructions), are not asked: they are never behind a line. The form for an agent of your own has no state, and the limits
+/// of the checkpoints (a row of two values) are set in the file only, which is why a limit that was moved is a reason to open the fold: nothing else
+/// on the page says it.
 pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
     let start = Config::default();
     !config.agent_programs.is_empty()
         || !config.agents.is_empty()
-        || config.agents_may_focus != start.agents_may_focus
-        || config.agents_name_tabs != start.agents_name_tabs
-        || config.remote_control != start.remote_control
-        || !config.custom_instructions_text().is_empty()
         || config.prompts.get("git_commit").is_some()
         || config.prompts.get("git_pull_request").is_some()
         || crate::hint::Line::SWITCHED.into_iter().any(|line| config.tells(line) != start.tells(line))
@@ -229,12 +225,9 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.show_tips != start.show_tips
         || config.scratch_threads() != start.scratch_threads()
         || config.show_status_bar != start.show_status_bar
-        || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
-        || config.orchestration.helpers_open != start.orchestration.helpers_open
         || config.max_working_threads() != start.max_working_threads()
-        || config.orchestration.helpers_close != start.orchestration.helpers_close
 }
 
 /// Whether the row of `More` that a project may say for itself (the checkpoints' switch) reads otherwise in the folder that `This project`
@@ -247,20 +240,13 @@ pub(in crate::settings_ui) fn more_differs_here(here: &View, general: &View) -> 
 
 impl SettingsView {
     /// The fold: the page's group of advanced settings, called More.
-    pub(in crate::settings_ui) fn agents_more(&self, window: &Window, cx: &mut Context<Self>) -> Item {
+    pub(in crate::settings_ui) fn agents_more(&self, window: &Window, teach: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let config = &self.config;
-        let mut inside: Vec<Item> = Vec::new();
-        // What agents are told at the start of a session, and how far they may go in starting agents of their own; then Undo. A fold is one
-        // card of rows and draws no heading, so the headings of those two groups are not carried in (each row says what it is).
+        // The five lines of the note and the caps on agents (`teach_rows`: the rest of what agents are told and may do is in the card above the fold); then the words of the asks; then Undo. A fold is
+        // one card of rows and draws no heading, so the headings of those groups are not carried in (each row says what it is).
         let rows_of = |items: Vec<Item>| items.into_iter().filter(|item| !matches!(item, Item::Heading(_))).collect::<Vec<_>>();
-        inside.extend(rows_of(self.teach_items(cx)));
-        // What the person tells every agent besides, in their own words: one text, after what Cursio itself tells them (b2751).
-        inside.push(Item::Block {
-            label: tr!(crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS),
-            words: crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS_WORDS,
-            body: self.custom_instructions_block(window, cx).into_any_element(),
-        });
-        // The words of the two asks of the Changes view that are put on the agent's line (`[prompts]`), in the person's own words: after the instructions, which are the same kind of text.
+        let mut inside: Vec<Item> = teach;
+        // The words of the two asks of the Changes view that are put on the agent's line (`[prompts]`), in the person's own words, the same kind of text as the instructions above the fold.
         inside.push(Item::Block {
             label: tr!(crate::settings_ui::ask_words::ASK_WORDS),
             words: crate::settings_ui::ask_words::ASK_WORDS_WORDS,

@@ -4,6 +4,7 @@
 //! give one to, and what cannot be written is said under it and changes nothing. The store is a folder of the test's own. Nothing here pins a size, a colour or a word.
 
 use super::agent_list::{entries_named, home_of, the_list};
+use super::agent_page::open_agent_more;
 use super::agents_calm::{open_panel, press_into};
 use super::your_projects::known;
 use super::*;
@@ -22,6 +23,8 @@ fn the_page(cx: &mut TestAppContext, base: &Path, projects: &[PathBuf]) -> (Wind
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.to_path_buf()))).expect("the window is open");
     known(cx, handle, &view, projects);
     open_panel(cx, handle, &view, "claude-code");
+    // The accounts stand in the fold of the page (More), which is open here.
+    open_agent_more(cx, handle, &view);
     (guard, handle, view)
 }
 

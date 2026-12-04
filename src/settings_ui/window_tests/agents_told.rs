@@ -1,6 +1,6 @@
-//! The switches of the pack "agents you can name and hear" (`build105`) on the Agents page, behind More: each is off until the file says
-//! otherwise, says in its row what it does and what off is, and a press picks its own key. The fold opens by itself for one that is on
-//! (`tests/agents_told.rs`). The walk of the whole pack is one script (`$RUN/agents_told_gui.sh`).
+//! The switches of the pack "agents you can name and hear" (`build105`) on the Agents page, in the card of the page for every agent and behind More (the five lines of the note): each is off
+//! until the file says otherwise, says in its row what it does and what off is, and a press picks its own key. The fold opens by itself for a line that is off (`tests/agents_told.rs`). The
+//! walk of the whole pack is one script (`$RUN/agents_told_gui.sh`).
 
 use super::*;
 
@@ -19,7 +19,7 @@ pub(super) fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
     drawn(cx, handle)
 }
 
-/// The titles of the rows of More on the Agents page, in their order, and the words under the row with this title.
+/// The titles of the rows of More on the Agents page, in their order, and the words under the row with this title, which is a row of More or of the card above it.
 pub(super) fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, title: &str) -> (Vec<&'static str>, Option<String>) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -28,9 +28,18 @@ pub(super) fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
                 panic!("the page has More");
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
-            let words = rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref().map(|(words, _)| words.to_string()));
+            let card: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
+            let words = rows.iter().chain(card.iter()).find(|row| row.title == title).and_then(|row| row.detail.as_ref().map(|(words, _)| words.to_string()));
             (rows.iter().map(|row| row.title).collect(), words)
         })
+    })
+    .expect("the window is open")
+}
+
+/// The titles of the rows of the card of the page for every agent, in their order: the rows that stand on the page itself and not behind More.
+pub(super) fn rows_of_card(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.items(Page::Agents, window, cx).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect())
     })
     .expect("the window is open")
 }
@@ -60,12 +69,12 @@ fn the_switch_for_naming_tabs_is_off_to_begin_with_and_a_press_picks_its_key(cx:
 #[gpui_kit::test]
 fn the_row_of_the_switch_for_naming_tabs_stands_under_the_note_and_says_that_a_typed_name_stays(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (titles, off_words) = rows_of_more(cx, handle, &view, "Agents name their tabs");
-    let note = titles.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
-    // Mended to the NEW fact (build105, t4): the five lines that have a switch of their own come right under the note, and the row for
-    // naming, the sixth line, comes after them; it was right under the note when there were no rows for the five.
-    assert_eq!(titles.get(note + 6), Some(&"Agents name their tabs"), "it comes after the five lines of the note it is a line of: {titles:?}");
-    assert_eq!(titles.iter().filter(|title| **title == "Agents name their tabs").count(), 1, "one row: {titles:?}");
+    let (_, off_words) = rows_of_more(cx, handle, &view, "Agents name their tabs");
+    let card = rows_of_card(cx, handle, &view);
+    let note = card.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
+    // Mended to the NEW fact: the row for naming holds for every agent, so it is in the card of the page, right under the note; the five lines of the note are behind More.
+    assert_eq!(card.get(note + 1), Some(&"Agents name their tabs"), "it comes right under the note: {card:?}");
+    assert_eq!(card.iter().filter(|title| **title == "Agents name their tabs").count(), 1, "one row: {card:?}");
     let off_words = off_words.expect("the row has words under its title");
     assert!(off_words.starts_with("Off:") && off_words.contains("A name that you typed always stays"), "{off_words}");
     drop(_guard);
@@ -85,9 +94,10 @@ fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_li
     use crate::settings_ui::teach_page::tell_line_words;
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (titles, words) = rows_of_more(cx, handle, &view, "Tell it where it is, in the note");
-    let note = titles.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
+    assert!(rows_of_card(cx, handle, &view).contains(&"Note at the start of a session"), "the row of the note is there");
     let rows: Vec<&str> = Line::SWITCHED.iter().map(|line| tell_line_words(*line).title).collect();
-    assert_eq!(&titles[note + 1..note + 6], rows.as_slice(), "the five rows come right under the note, in the order of its lines: {titles:?}");
+    // Mended to the NEW fact: the note's own row is in the card of the page, and the five rows of its lines are the first of More, in the order of its lines.
+    assert_eq!(&titles[..5], rows.as_slice(), "the five rows begin More, in the order of the lines of the note: {titles:?}");
     // The note is off: each says so, so that a switch that is on and tells nothing is not a riddle.
     let words = words.expect("the row has words under its title");
     assert!(words.starts_with("That it is in a Cursio pane") && words.ends_with("Said when the note is on"), "{words}");

@@ -76,7 +76,8 @@ fn an_agent_that_is_being_set_up_says_nothing_of_the_facts_that_were_read_before
     assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n") && seen.contains("  health claude-code: nothing to say\n"), "{seen}");
     // MENDED to the new fact (`agent_page_retire`): the line under the hooks line is the next line of the same frame, and what is measured is how far below it stands. The top of the page is
     // not the place: the line of the settings file in the frame above says `Found` and has `Open file` once the facts are read again after the step, and that is a fact that changed.
-    let gap = |boxes: &Drawn| boxes.at("agent-page-tools").y - boxes.at("agent-page-hooks").y;
+    // Mended again to the new fact: the tools line is behind the fold of the page now, so what stands under the frame of Cursio in the agent is the line of the fold (More), and the gap is measured to it.
+    let gap = |boxes: &Drawn| boxes.at("settings-advanced-agent").y - boxes.at("agent-page-hooks").y;
     let under = gap(&rest);
     let stands = |cx: &mut TestAppContext, when: &str, word: &str| {
         let (seen, boxes) = (said(cx, &view), drawn(cx, handle));

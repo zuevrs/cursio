@@ -15,7 +15,8 @@ fn the_column_of_the_page_of_an_agent_takes_what_the_card_leaves_it(cx: &mut Tes
     let (_guard, handle, _view, _home) = the_page(cx, "sheet-room-column", &[]);
     let start = crate::config::WindowConfig::default();
     let boxes = narrow(cx, handle, start.width, start.height);
-    let (column, has) = (boxes.at("agent-page-column"), boxes.at("agent-page-frame-has"));
+    // Mended to the new fact: the frame of what the agent has is behind the fold of the page (More), so the frame of how it starts, which is always drawn, stands for the frames.
+    let (column, has) = (boxes.at("agent-page-column"), boxes.at("agent-page-frame-starts"));
     assert!(column.w >= COLUMN_LEAST - 0.5, "the column of the page is {} wide at {} x {}", column.w, start.width, start.height);
     assert!(column.w <= COLUMN_MOST + 0.5, "and not wider than the widest card leaves: {column:?}");
     assert!(same(has.w, column.w) && same(has.x, column.x), "the frames have the column of the head: {column:?} {has:?}");

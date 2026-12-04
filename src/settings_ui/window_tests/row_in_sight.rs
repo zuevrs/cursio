@@ -83,7 +83,8 @@ fn a_row_that_a_search_went_to_is_in_sight_when_the_words_of_the_agents_page_com
     super::agent_list::put_in(cx, handle, &view, agents, &home);
     drawn(cx, handle);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-page-frame-cursio") && boxes.has("agent-page-frame-has"), "the frames of the agent are in the page now: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Mended to the new fact: a row that is for every agent is on the page for every agent, which has no frame of an agent, so what comes in over it is the list of the agents.
+    assert!(boxes.has("agent-page-row-claude") && boxes.has("agent-page-row-codex"), "the agents are in the list now: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let (body, title, switch) = (boxes.at("settings-body"), boxes.at("settings-row-search-the-words-of-threads"), boxes.at("search-threads"));
     assert!(inside(title, body), "the row's title is inside the page's window: {title:?} in {body:?}");
     assert!(inside(switch, body), "so is its switch, which a person presses: {switch:?} in {body:?}");

@@ -21,6 +21,7 @@ fn the_sign_in_of_the_line_starts_the_agent_as_the_sign_in_of_the_head_does(cx: 
     let entry = entries_named(&["Claude Code"]).remove(0);
     let (id, start) = (entry.id.clone(), entry.sign_in_line(&[]));
     let (_guard, handle, view) = the_list(cx, &Config::default(), vec![(entry, State::NeedsSignIn)], &home);
+    super::agent_list::first_agent(cx, handle, &view);
     // A version that the card says does not work has the head: its own words and no button (this card has no line to mend it by), so the sign-in that
     // the agent also needs is the line's alone, and the two buttons never stand together.
     cx.update(|cx| {
@@ -50,6 +51,7 @@ fn the_line_leaves_the_update_to_the_head_and_its_own_arm_types_the_cards_line_a
     let agent = agents_page::follows(&entry).expect("Claude Code is an agent of the first screen");
     assert!(agents_page::change(&places, agent, false).is_empty(), "Cursio is set up in it, in the test's own home");
     let (_guard, handle, view) = the_list(cx, &Config::default(), vec![(entry, State::Ready)], &home);
+    super::agent_list::first_agent(cx, handle, &view);
     cx.update(|cx| {
         view.update(cx, |view, cx| {
             view.about.agents = vec![newer(VendorId::Claude, "2.1.2", "2.1.9")];

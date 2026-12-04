@@ -67,6 +67,8 @@ fn the_set_up_button_of_each_agents_page_is_one_kind_and_the_page_fills_no_butto
 #[gpui_kit::test]
 fn the_help_under_profiles_stays_in_the_column_of_the_page_in_at_most_two_lines(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _home) = the_page(cx, "profiles-line", &[]);
+    // Mended to the new fact: the profiles stand on the page for every agent, which the first row of the list opens.
+    super::agent_page::pick(cx, handle, "everyone");
     let boxes = narrow(cx, handle, 1000.0, 800.0);
     let (about, column) = (boxes.at("agents-profiles-about"), boxes.at("agent-page-column"));
     // MENDED to the new fact: the card stands in the column of the page, 360 wide, where the help had a list's width and was one line of 17 points; beside its button it is two lines of 17 at most.

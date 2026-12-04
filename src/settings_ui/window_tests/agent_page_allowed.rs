@@ -4,7 +4,7 @@
 
 use super::accounts_page::listen_for_tabs;
 use super::agent_list::scrolled_to;
-use super::agent_page::{pick, the_page_at};
+use super::agent_page::{pick_open, the_page_at};
 use super::welcome_settings::narrow;
 use super::*;
 use crate::testkit::agent_sheet::test_home::TestHome;
@@ -18,7 +18,8 @@ fn allowed_said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<Str
 fn page_of(cx: &mut TestAppContext, home: &TestHome, key: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, Drawn) {
     let (guard, handle, view) = the_page_at(cx, home.home(), &[], Config::default());
     narrow(cx, handle, 1000.0, 900.0);
-    let boxes = pick(cx, handle, key);
+    // What an agent may do without asking is behind the fold of its page, More: the page is taken with it open.
+    let boxes = pick_open(cx, handle, &view, key);
     (guard, handle, view, boxes)
 }
 

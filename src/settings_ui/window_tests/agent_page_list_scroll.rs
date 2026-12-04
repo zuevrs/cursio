@@ -99,6 +99,7 @@ fn the_row_of_the_agent_that_a_door_picks_is_brought_into_the_list_clear_of_its_
     assert!(within(row, list), "the row of the picked agent is in the list: {row:?} {list:?}");
     assert!(row.bottom() <= list.bottom() - 24.0, "and not under the fade at its foot (24 points): {row:?} {list:?}");
     let up = door(cx, first);
-    let (list, row) = (up.at("agent-page-list"), up.at(&row_of(first)));
-    assert!(same(row.y, list.y + crate::controls::MD), "the first agent takes the list back to its top: {row:?} {list:?}");
+    let (list, row, everyone) = (up.at("agent-page-list"), up.at(&row_of(first)), up.at("agent-page-row-everyone"));
+    // Mended to the new fact: the list begins with the row of the page for every agent, so a list that is back at its top has that row at the top and the first agent's row under it.
+    assert!(same(everyone.y, list.y + crate::controls::MD) && within(row, list), "the first agent takes the list back to its top: {everyone:?} {row:?} {list:?}");
 }

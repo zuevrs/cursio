@@ -14,17 +14,21 @@ fn the_more_of_the_agents_page_opens_for_a_file_that_has_words_for_the_commit_or
 }
 
 #[gpui_kit::test]
-fn the_block_of_the_asks_stands_in_the_fold_more_right_after_the_custom_instructions(cx: &mut TestAppContext) {
+fn the_block_of_the_asks_stands_in_the_fold_more_and_the_custom_instructions_above_it_on_the_page(cx: &mut TestAppContext) {
+    // Mended to the new fact (the page for every agent): the custom instructions are on the page itself now, over the fold, and the asks are the first block that the fold holds.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let at = |title: &str| more.items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == title));
-            let instructions = at("Custom instructions").expect("the block of the custom instructions is there");
-            assert_eq!(at("Commit and pull request asks"), Some(instructions + 1), "the block of the asks stands right after the instructions");
+            let fold = items.iter().position(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)).expect("the page has More");
+            let instructions = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Custom instructions")).expect("the custom instructions are on the page");
+            assert!(instructions < fold, "the custom instructions are over the fold");
+            let Item::Advanced(more) = &items[fold] else { unreachable!() };
+            let first_block = more.items.iter().find_map(|item| match item {
+                Item::Block { label, .. } if !label.is_empty() => Some(*label),
+                _ => None,
+            });
+            assert_eq!(first_block, Some("Commit and pull request asks"), "the block of the asks is the first block of the fold that has a name");
         })
     })
     .unwrap();

@@ -223,28 +223,31 @@ agents	-	Agents on this computer
 agents	-	Sign in
 agents	-	How it starts
 agents	-	Cursio in the agent
+agents	-	Settings file and models
+agents	-	Tools, menu and accounts
 agents	-	What it has
 agents	-	Allowed
 agents	-	Sessions
 agents	-	Homepage and command
+agents	-	Default agent
+agents	-	Note at the start of a session
+agents	-	Agents name their tabs
+agents	-	Let agents control Cursio
+agents	-	Agents may start agents
+agents	-	Let agents bring a tab to the front
+agents	-	Helpers open
+agents	-	Close finished helpers
+agents	-	Custom instructions
 agents	-	Profiles
 agents	-	Find an agent
-agents	agents	Let agents control Cursio
-agents	agents	Note at the start of a session
 agents	agents	Tell it where it is, in the note
 agents	agents	Tell it how to act
 agents	agents	Tell it about plugins
 agents	agents	Tell it about pictures
 agents	agents	Tell it who is writing
-agents	agents	Agents name their tabs
-agents	agents	Agents may start agents
 agents	agents	Levels down
 agents	agents	Agents each
 agents	agents	Threads working at once
-agents	agents	Helpers open
-agents	agents	Close finished helpers
-agents	agents	Let agents bring a tab to the front
-agents	agents	Custom instructions
 agents	agents	Commit and pull request asks
 agents	agents	Keep a checkpoint at each turn
 agents	agents	Checkpoint limits

@@ -40,7 +40,7 @@ impl SettingsView {
                 Hold::NotReadBecause(why) => self.agent_page_has_not_read(data.vendor, has.kind, Some(*why), cx),
             })
             .collect();
-        (!lines.is_empty()).then(|| self.agent_page_frame(tr!(FRAME_HAS.0), FRAME_HAS.1, "has", lines))
+        (!lines.is_empty()).then(|| self.agent_page_frame_bare(tr!(FRAME_HAS.0), FRAME_HAS.1, "has", lines))
     }
 
     /// A kind that the card says the agent has none of: the word `None` at the right and the card's own reason under it, with a capital as the other lines of the page that say a card's reason
@@ -118,7 +118,7 @@ impl SettingsView {
             self.agent_page_line("agent-page-sessions".to_string(), tr!("In this project"), value, Some(says)),
             self.agent_page_line("agent-page-sessions-in".to_string(), tr!("Kept in"), None, Some((place.to_string(), theme.text_dim))),
         ];
-        Some(self.agent_page_frame(tr!(FRAME_SESSIONS.0), FRAME_SESSIONS.1, "sessions", lines))
+        Some(self.agent_page_frame_bare(tr!(FRAME_SESSIONS.0), FRAME_SESSIONS.1, "sessions", lines))
     }
 
     /// The lines of both frames for a script and a test: for each kind that Cursio reads its count, and its names or what it says to do (`has KIND`); for a kind that the card says the agent has

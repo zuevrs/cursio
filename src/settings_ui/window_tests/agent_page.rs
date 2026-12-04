@@ -45,6 +45,8 @@ pub(super) fn the_page_at(cx: &mut TestAppContext, home: &std::path::Path, state
     let (guard, handle, view) = the_list(cx, &config, nine(states), home);
     told(cx, &view, Agent::all().iter().map(|agent| (agent.id(), fine("/stand-in"))).collect());
     cx.update(|cx| view.update(cx, |view, cx| view.agent_page_in(Source::under(home, &project), cx)));
+    // The window opens on the page for every agent; what these tests look at is the page of one agent, the first of the list, until one presses another (or the first row, the page for every agent).
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_pick_first(window, cx))).expect("the window is open");
     (guard, handle, view)
 }
 
@@ -64,6 +66,25 @@ pub(super) fn set_config(cx: &mut TestAppContext, handle: AnyWindowHandle, view:
 pub(super) fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) -> Drawn {
     click(cx, handle, &format!("agent-page-row-{key}"));
     drawn(cx, handle)
+}
+
+/// The fold More of the page of the picked agent, open and drawn: the lines of what it has and may do, its sessions, its files and the rest that is rarely changed stand behind it, and it shuts
+/// again when another agent is picked.
+pub(super) fn open_agent_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.insert(ADVANCED_AGENT);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle)
+}
+
+/// A press on the row of an agent in the list, and then its fold More open.
+pub(super) fn pick_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, key: &str) -> Drawn {
+    pick(cx, handle, key);
+    open_agent_more(cx, handle, view)
 }
 
 fn names(boxes: &Drawn) -> Vec<&String> {
@@ -103,13 +124,16 @@ fn the_list_is_176_wide_and_the_frames_have_the_column_of_the_head(cx: &mut Test
     }
     // The frames of the sections stand in the same column, and the page says whose it is.
     assert!(seen.contains("  agent page: ") && seen.contains(&format!("    picked: {} | ", keys[0])), "{seen}");
-    let has = boxes.at("agent-page-frame-has");
-    assert!(same(has.w, column.w) && same(has.x, column.x), "the frames have the column of the head: {column:?} {has:?}");
+    // Mended to the new fact: the frame `What it has` stands behind the fold More now, so the frame that the page always draws, Cursio's own part, is the one that is measured.
+    let frame = boxes.at("agent-page-frame-cursio");
+    assert!(same(frame.w, column.w) && same(frame.x, column.x), "the frames have the column of the head: {column:?} {frame:?}");
 }
 
 #[gpui_kit::test]
 fn the_list_and_the_head_stay_where_they_are_while_the_page_scrolls(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-pinned", &[]);
+    // Mended to the new fact: the page of an agent is as long as its main part and its fold More is shut, so the fold is opened to have a page that is longer than the window.
+    open_agent_more(cx, handle, &view);
     let before = narrow(cx, handle, 1000.0, 640.0);
     let body = before.at("settings-body");
     let long = page_length(cx, &view, body);
@@ -194,8 +218,10 @@ fn the_door_to_customize_is_one_in_each_shape_of_the_window_and_the_old_row_of_i
     assert!(!wide.has("settings-row-customize") && wide.0.keys().filter(|name| name.contains("customize")).count() == 1, "{:?}", names(&wide));
     click(cx, handle, "agents-customize");
     assert_eq!(*opened.borrow(), 1, "a press asks the window for the sheet of Customize");
-    // Narrow: at the foot of the page, in the body, and not in the strip.
+    // Narrow: at the foot of the page for every agent (the strip's first mark opens it), in the body, and not in the strip.
     narrow(cx, handle, 700.0, 800.0);
+    click(cx, handle, "agent-page-mark-everyone");
+    drawn(cx, handle);
     let foot = super::agent_list::scrolled_to(cx, handle, &view, "agents-customize");
     assert!(foot.has("agents-customize") && !foot.has("agent-page-list"), "{:?}", names(&foot));
     assert!(foot.0.keys().filter(|name| name.contains("customize")).count() == 1, "{:?}", names(&foot));

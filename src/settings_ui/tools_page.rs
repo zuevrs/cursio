@@ -689,7 +689,7 @@ impl SettingsView {
         let flip = switch.flip.clone();
         let tile = widgets::brand_tile(
             MARK,
-            crate::mark::auto_rgb("Threads"),
+            catalogue_page::agent_page::everyone::threads_tint(),
             widgets::Face::Glyph(assets::BOT),
             on.then_some(theme.ok),
             theme,

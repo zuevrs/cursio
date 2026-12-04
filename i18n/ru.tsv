@@ -1229,10 +1229,13 @@ Hooks and skill	Хуки и навык
 Its tools from Cursio	Его инструменты от Cursio
 {what}, at most. A helper never starts with more power than the Thread that starts it.	Не больше: {what}. Помощник никогда не получает больше возможностей, чем Тред, который его запускает.
 A helper it starts may	Помощник, которого он запускает, может
-Not the default	Не по умолчанию
-Make default	Сделать основным
-New Threads start with it. Without one, the first that is ready starts.	Новые Треды начинаются с него. Если его нет, начинается первый готовый.
 Default agent	Агент по умолчанию
+The agent a new Thread starts with. Without one, the first that is ready starts.	Агент, с которого начинается новый Тред. Если он не выбран, начинается первый готовый.
+For every agent	Для всех агентов
+What holds for all of them. What holds for one is on its page, in the list.	Что действует для всех сразу. Что действует для одного, — на его странице, в списке.
+Settings file and models	Файл настроек и модели
+Tools, menu and accounts	Инструменты, меню и аккаунты
+Its files, tools, menu, what it has, sessions and program	Его файлы, инструменты, меню, что у него есть, сессии и программа
 Left out of the + menu and of the list of agents in a Thread.	Не входит в меню «+» и в список агентов в Треде.
 Listed in the + menu and in the list of agents in a Thread.	Входит в меню «+» и в список агентов в Треде.
 In the + menu	В меню «+»
@@ -4132,7 +4135,7 @@ Moving to {to}	Переходим на {to}
 Version {version}	Версия {version}
 
 # Settings: src/settings_ui/catalogue_page/more.rs
-What agents are told, Undo, thinking, restarts, updates, agents of your own	Что сообщается агентам, отмена, размышления, перезапуски, обновления, свои агенты
+The lines of the note, caps, Undo, what a Thread shows, restarts, agents of your own	Строки заметки, лимиты, отмена, что показывает Тред, перезапуски, свои агенты
 What a Thread shows	Что показывает Тред
 No thinking or calls; failures and asks stay	Без размышлений и вызовов; остаются сбои и вопросы
 Calls that worked leave; thinking stays	Удавшиеся вызовы уходят; размышления остаются
@@ -4403,8 +4406,7 @@ Its manifest or its program changed since you turned it on (a new build changes 
 # Settings: src/settings_ui/project_scope.rs
 Same for every project	Одинаково для всех проектов
 Reset to general	Сбросить до общих
-The first that is ready	Первый готовый
-The agent a new Thread in this project starts with. Choose it in the list below	Агент, с которым начинается новый Тред в этом проекте. Выберите его в списке ниже
+First ready	Первый готовый
 
 # Settings: src/settings_ui/rail_page.rs
 Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app	Ctrl-Opt-1 – 9 открывают карточки первых девяти плиток из любого приложения
@@ -4662,9 +4664,6 @@ On: an agent can bring a tab to the front when it asks to.	Включено: а�
 Off: an agent can open a tab, and you get a note with a Go button; it never moves you.	Выключено: агент может открыть вкладку, а вы получаете заметку с кнопкой «Go»; вас он никуда не переносит.
 Beside the Manager	Рядом с Менеджером
 In tabs	Во вкладках
-Remote control	Удалённое управление
-What agents are told	Что сообщается агентам
-Agents that start agents	Агенты, которые запускают агентов
 
 # Settings: src/settings_ui/terminal_command_row.rs
 The program that a new Terminal pane runs in place of your login shell	Программа, которую новая панель Терминала запускает вместо вашей оболочки входа

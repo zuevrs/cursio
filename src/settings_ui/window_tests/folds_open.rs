@@ -182,7 +182,8 @@ fn the_more_of_agents_is_shut_for_a_file_that_says_nothing_or_what_is_so_already
         let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
         let boxes = drawn(cx, handle);
         assert!(boxes.has("settings-advanced-agents"), "{what}: the line of More is there");
-        for row in ["select-settings-thread-calls", "settings-new-page", "resume-agents", "keep-checkpoints", "agents-may-start", "add-program"] {
+        // Mended to the new fact (the page for every agent): `agents-may-start` is a row of the card at the top of the page, which is drawn whether More is shut or not.
+        for row in ["select-settings-thread-calls", "settings-new-page", "resume-agents", "keep-checkpoints", "add-program"] {
             assert!(!boxes.has(row), "{what}: {row} is drawn while More is shut");
         }
         assert!(!is_open(cx, &view, ADVANCED_AGENTS), "{what}: More is shut");

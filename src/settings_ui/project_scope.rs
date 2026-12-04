@@ -104,9 +104,10 @@ impl SettingsView {
 
     /// Whether the page that is open shows the choice at its top: a project is there, the page has a row that may differ, and the window
     /// is not the compact card (a window of 560 x 360 keeps most of its height for the page: the choice would take 32 points of it, and a
-    /// choice that cannot be seen must not change what the page shows).
+    /// choice that cannot be seen must not change what the page shows). On Agents it is the page for every agent that has the rows that
+    /// may differ (the agent a new Thread starts with, Undo): the page of one agent has none.
     pub(super) fn shows_scope(&self) -> bool {
-        self.front.is_some() && self.page.has_project_rows() && !self.scope_hidden.get()
+        self.front.is_some() && self.page.has_project_rows() && !self.scope_hidden.get() && (self.page != Page::Agents || self.agent_page_for_all())
     }
 
     /// What the page reads of the settings that may differ: the project's values over the general ones where `This project` is chosen,
@@ -247,28 +248,6 @@ impl SettingsView {
             )
         };
         Some(div().flex_none().flex().items_center().gap(px(controls::SM)).child(widgets::dot(theme.text_faint, 6.0)).child(link).into_any_element())
-    }
-
-    /// The row at the top of the Agents page where `This project` is chosen: the agent a new Thread in this project starts with. The choice
-    /// itself is made in the list below (`Make default` of an agent), as it is for every project; this row says what it comes to here.
-    pub(super) fn default_agent_row(&self, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let view = self.shown();
-        let said = match view.default_chat_agent.as_deref() {
-            Some(name) => SharedString::from(name.to_string()),
-            None => SharedString::from(tr!("The first that is ready")),
-        };
-        let control = named(
-            div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(said),
-            || "settings-project-default-agent".to_string(),
-        );
-        let row = self.row(
-            tr!("Default agent"),
-            tr!("The agent a new Thread in this project starts with. Choose it in the list below"),
-            "default agent new thread start project first ready",
-            control,
-        );
-        self.differing(&view, Key::DefaultChatAgent, row, cx)
     }
 
     /// The choice at the top of a page with a row that may differ: `All projects` and `This project: NAME`, one stop of the Tab key.

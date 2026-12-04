@@ -1,7 +1,7 @@
 use super::*;
 
 #[gpui_kit::test]
-fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
+fn the_switch_for_tabs_that_agents_bring_forward_is_in_the_card_over_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     // the calm Agents page (build6_settings_agents): the caps and the switch are behind More, which is opened first.
@@ -11,7 +11,8 @@ fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its
     // counted from where the page stands (`scrolled_to`) and not from its top.
     let first = drawn(cx, handle);
     let (body, caps, focus) = (first.at("settings-body"), first.at("agent-each-up"), first.at("agents-may-focus"));
-    assert!(focus.y > caps.y, "under the caps, not above them: {caps:?} {focus:?}");
+    // Mended to the new fact (the page for every agent): the switch is a row of the card at the top of the page, and the caps stand behind More, under it.
+    assert!(focus.y < caps.y, "in the card over the caps, not under them: {caps:?} {focus:?}");
     let down = |cx: &mut TestAppContext, view: &Entity<SettingsView>| super::agent_list::scrolled_to(cx, handle, view, "agents-may-focus");
     let boxes = down(cx, &view);
     let shown = boxes.at("agents-may-focus");

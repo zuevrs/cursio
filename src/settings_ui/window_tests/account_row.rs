@@ -4,6 +4,7 @@
 //! in the menu moves to it. The store is a folder of the test's own, and what a tab is asked to type is only heard, never typed anywhere.
 
 use super::agent_list::{entries_named, home_of, the_list};
+use super::agent_page::open_agent_more;
 use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
@@ -28,13 +29,15 @@ fn listen_for_tabs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tab
     (lines, listening)
 }
 
-/// The page with Claude Code and omp ready, the store in `base`, and the panel of `open` shown.
+/// The page with Claude Code and omp ready, the store in `base`, and the panel of `open` shown, with its fold More open.
 fn the_page(cx: &mut TestAppContext, base: &std::path::Path, open: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let home = home_of("account-row");
     let agents = entries_named(&["Claude Code", "omp"]).into_iter().map(|entry| (entry, State::Ready)).collect();
     let (guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.to_path_buf()))).expect("the window is open");
     open_panel(cx, handle, &view, open);
+    // The accounts, their form and the switch of the rotation stand in the fold of the page (More), which is open here.
+    open_agent_more(cx, handle, &view);
     (guard, handle, view)
 }
 

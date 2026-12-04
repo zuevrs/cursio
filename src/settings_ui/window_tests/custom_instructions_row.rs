@@ -1,7 +1,7 @@
-//! Settings, Agents, the fold `More`: the block `Custom instructions` (b2751; the key `custom_instructions`): a text area, the count of how much of the 4,000 letters is
-//! used, `Use` and `Reset`. What is typed is written trimmed when the keyboard leaves the text area or `Use` is pressed; Return is a new line there and never `Use`; an
-//! empty text takes the key out; more than the most is cut; the limit is in the field and in the sentence beside it; a text that is set opens the fold; and the one search
-//! finds the block.
+//! Settings, Agents, the page for every agent, under its card and above the fold `More`: the block `Custom instructions` (b2751; the key `custom_instructions`): a text area, the count of how much of
+//! the 4,000 letters is used, `Use` and `Reset`. What is typed is written trimmed when the keyboard leaves the text area or `Use` is pressed; Return is a new line there and never `Use`; an
+//! empty text takes the key out; more than the most is cut; the limit is in the field and in the sentence beside it; and the one search finds the block. The block is in no fold, so a text that is
+//! set opens none.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -27,18 +27,18 @@ fn with_text(text: &str) -> Config {
 }
 
 #[gpui_kit::test]
-fn the_block_is_in_the_fold_more_after_what_agents_are_told_and_before_the_checkpoints(cx: &mut TestAppContext) {
-    // Nothing is set, so the fold is shut and none of the block is drawn.
+fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_before_the_fold_and_a_text_opens_no_fold(cx: &mut TestAppContext) {
+    // Mended to the new fact: the block holds for every agent, so it is under the card of what they are told and not in the fold More. Nothing is set, and the fold is shut and the block is drawn.
     {
         let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
         let boxes = drawn(cx, handle);
-        assert!(boxes.has("settings-advanced-agents") && !boxes.has("custom-instructions-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.has("settings-advanced-agents") && boxes.has("custom-instructions-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
         assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)));
     }
-    // A text that is set is a reason for the fold to be open.
+    // A text that is set is in no fold, so it is no reason for one to be open.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
     let boxes = drawn(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "a text that is set opens the fold");
+    assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "a text that is set opens no fold: the block is not in one");
     for name in ["custom-instructions-field", "custom-instructions-count", "custom-instructions-use", "custom-instructions-clear", "settings-header-custom-instructions", "settings-about-custom-instructions"] {
         assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
@@ -55,7 +55,9 @@ fn the_block_is_in_the_fold_more_after_what_agents_are_told_and_before_the_check
     assert!(count.x < used.x && used.x < reset.x && same(used.y, reset.y), "the count, Use, then Reset, on one line: {count:?} {used:?} {reset:?}");
     assert!(field.h >= 5.0 * 18.0, "five lines of room to begin with: {field:?}");
     assert!(boxes.at("agents-may-focus").y < title.y, "the block comes after what agents are told");
-    assert!(reset.bottom() < boxes.at("keep-checkpoints").y, "and before the checkpoints, which keep their order");
+    let reset_bottom = reset.bottom();
+    let boxes = super::agents_calm::open_more(cx, handle, &view);
+    assert!(reset_bottom < boxes.at("keep-checkpoints").y, "and before the checkpoints, which are behind the fold");
 }
 
 #[gpui_kit::test]
@@ -240,5 +242,5 @@ fn the_block_can_be_found_by_the_search_and_a_hit_opens_the_fold(cx: &mut TestAp
         .expect("the block is among the hits");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
     let boxes = drawn(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)) && boxes.has("custom-instructions-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)) && boxes.has("custom-instructions-field"), "the block is on the page, in no fold: {:?}", boxes.0.keys().collect::<Vec<_>>());
 }

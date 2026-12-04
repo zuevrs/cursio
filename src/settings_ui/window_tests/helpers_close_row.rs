@@ -1,6 +1,6 @@
-//! The row `Close finished helpers` on the Agents page behind More, right after `Helpers open` (`helpers_close`): one row, with a sentence under the title that says what the chosen time does,
-//! four words (never and three times, so a select, as the page's choices of four words or more are) of which the one taken from the list is picked (`Pick::HelpersClose`), and the fold
-//! that opens when the file is not as it starts. That the search finds it is the lock-step test of `searchable_of`, which this also reads the place of; what the window does with a tab is
+//! The row `Close finished helpers` on the Agents page, in the card of the page for every agent and right after `Helpers open` (`helpers_close`): one row, with a sentence under the title that says
+//! what the chosen time does, four words (never and three times, so a select, as the page's choices of four words or more are) of which the one taken from the list is picked (`Pick::HelpersClose`),
+//! and no fold that opens for it, as it is in none. That the search finds it is the lock-step test of `searchable_of`, which this also reads the place of; what the window does with a tab is
 //! `workspace/helper_close_window_tests.rs`. Nothing is started and nothing is written.
 
 use super::keyboard_page::touch;
@@ -13,10 +13,7 @@ fn sentence_for(cx: &mut TestAppContext, file: &str) -> String {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let row = more.items.iter().find_map(|item| match item {
+            let row = items.iter().find_map(|item| match item {
                 Item::Row(row) if row.title == "Close finished helpers" => Some(row),
                 _ => None,
             });
@@ -27,23 +24,20 @@ fn sentence_for(cx: &mut TestAppContext, file: &str) -> String {
 }
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_the_row_right_after_where_helpers_open(cx: &mut TestAppContext) {
+fn the_card_of_the_agents_page_has_the_row_right_after_where_helpers_open(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
+            let titles: Vec<&str> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
             assert_eq!(titles.iter().filter(|seen| **seen == "Close finished helpers").count(), 1, "one row, titled Close finished helpers: {titles:?}");
             let open = titles.iter().position(|title| *title == "Helpers open").expect("the row of where helpers open is there");
             assert_eq!(titles.get(open + 1), Some(&"Close finished helpers"), "it stands right after where helpers open, which it is the end of: {titles:?}");
-            // The search is given the row in the same place, and finds the fold it is behind.
+            // The search is given the row in the same place, and it is behind no fold (mended to the new fact: it was behind More).
             let planned = view.searchable_of(Page::Agents);
             let at = planned.iter().position(|(title, ..)| *title == "Close finished helpers").expect("the search has the row");
             assert_eq!(planned[at - 1].0, "Helpers open");
-            assert_eq!(planned[at].3, Some(ADVANCED_AGENTS), "behind More");
+            assert_eq!(planned[at].3, None, "in the card, behind no fold");
         })
     })
     .unwrap();
@@ -68,7 +62,6 @@ fn the_sentence_says_what_the_chosen_time_does_and_that_a_pinned_tab_stays(cx: &
 fn the_four_words_are_a_select_and_a_word_taken_from_its_list_is_picked(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
     assert!(said(cx, &view).contains("helpers close: never\n"), "no tab is closed until the file says a time: {}", said(cx, &view));
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "select-helpers-close");
     assert!(boxes.has("settings-row-close-finished-helpers"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.contains("close")).collect::<Vec<_>>());
@@ -97,10 +90,10 @@ fn the_chosen_word_is_the_one_the_page_tells_and_the_page_is_asked_what_the_file
 }
 
 #[test]
-fn the_more_of_the_agents_page_opens_for_a_file_that_moves_the_choice_and_stays_shut_for_one_that_says_what_is_so() {
+fn the_more_of_the_agents_page_stays_shut_for_a_file_that_moves_the_choice_because_the_row_is_in_the_card() {
+    // Mended to the new fact: the row holds for every agent and stands in the card above the fold, so no file opens the fold for it.
     let opens = |file: &str| advanced_set(Page::Agents, &Config::parse(file).expect("a file"), false) == [ADVANCED_AGENTS];
-    for word in ["5m", "30m", "1h"] {
-        assert!(opens(&format!("[orchestration]\nhelpers_close = \"{word}\"\n")), "{word} is not as it starts");
+    for word in ["5m", "30m", "1h", "never"] {
+        assert!(!opens(&format!("[orchestration]\nhelpers_close = \"{word}\"\n")), "{word}: the row is in the card, and More opens for it");
     }
-    assert!(!opens("[orchestration]\nhelpers_close = \"never\"\n"), "a file that says what is so moves nothing");
 }

@@ -28,6 +28,11 @@ pub(super) fn the_list(cx: &mut TestAppContext, config: &Config, agents: Vec<(En
     (guard, handle, view)
 }
 
+/// The page of the first agent of the list: the window opens on the page for every agent, so a test of one agent's page picks that agent first.
+pub(super) fn first_agent(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_pick_first(window, cx))).expect("the window is open");
+}
+
 /// The agents put in the page, with their files in `home`. The page of the picked agent is read from the same home (and its project folder) with what a look at the
 /// computer would have found of every agent: all in place, so that a test that wants a fault tells the page its own look (`agents_health::told`).
 pub(super) fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, agents: Vec<(Entry, State)>, home: &std::path::Path) {
@@ -266,8 +271,13 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
     for name in ["settings-header-thread-agents", "settings-header-teach-my-agents-about-cursio", "settings-header-how-they-start", "settings-header-setting-up", "settings-row-set-up-your-agents"] {
         assert!(!boxes.has(name), "{name} is gone");
     }
-    // The note, the caps and the checkpoints are behind More while it is shut, and under the head of the page when it is opened.
-    let behind = ["tell-agents", "agents-may-start", "agent-levels-up", "agent-each-up", "agents-may-focus", "keep-checkpoints"];
+    // Mended to the new fact (the page for every agent, the first page of the window): the note, `Agents may start agents` and the tab that an agent brings forward are rows of the card under the
+    // head of that page, and the levels, the number of agents each and the checkpoints are behind its fold More while it is shut.
+    let boxes = drawn(cx, handle);
+    for name in ["tell-agents", "agents-may-start", "agents-may-focus"] {
+        assert!(boxes.has(name), "{name} is in the card of the page for every agent");
+    }
+    let behind = ["agent-levels-up", "agent-each-up", "keep-checkpoints"];
     for name in behind {
         assert!(!boxes.has(name), "{name} is behind More, which is shut");
     }
@@ -350,6 +360,8 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     let on = Config { tell_agents: true, ..Config::default() };
     open_again(cx, handle, &view, &on);
     put_in(cx, handle, &view, agents(), &home);
+    // The window keeps the agent that was picked: the note's switch is on the page for every agent, so that page is picked first.
+    super::agent_page::pick(cx, handle, "everyone");
     open_more(cx, handle, &view);
     // The page has one line more at its head since build172 (C6), which takes the switch under the fold: it is taken down to, as a script would scroll.
     scrolled_to(cx, handle, &view, "tell-agents");

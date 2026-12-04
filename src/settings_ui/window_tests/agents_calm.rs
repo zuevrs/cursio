@@ -4,6 +4,7 @@
 //! says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
 
 use super::agent_list::{entries_named, found, home_of, scrolled_to, the_list};
+use super::agent_page::open_agent_more;
 use super::agents::NOT_PRESSED;
 use super::*;
 use crate::catalogue::State;
@@ -74,14 +75,15 @@ fn mixed(cx: &mut TestAppContext, config: &Config, home: &std::path::Path) -> (W
     the_list(cx, config, agents.into_iter().zip(states).collect(), home)
 }
 
-/// What is behind `More`, by the name each control has: the note, the caps, Undo's checkpoints, the thoughts, the restart, an agent of your
+/// What stands in the card of the page for every agent, by the name each control has: the note that agents are told, and whether they may start agents and bring a tab forward. Mended to the
+/// new fact: they hold for every agent, so they are what the page says first and not behind `More`.
+const IN_CARD: [&str; 3] = ["tell-agents", "agents-may-start", "agents-may-focus"];
+
+/// What is behind `More`, by the name each control has: the caps, Undo's checkpoints, the thoughts, the restart, an agent of your
 /// own, the programs that are followed and the ones the palette starts.
-const IN_MORE: [&str; 14] = [
-    "tell-agents",
-    "agents-may-start",
+const IN_MORE: [&str; 11] = [
     "agent-levels-up",
     "agent-each-up",
-    "agents-may-focus",
     "keep-checkpoints",
     "select-settings-thread-calls",
     "resume-agents",
@@ -99,10 +101,13 @@ fn more_is_shut_at_rest_holds_everything_that_is_not_about_one_agent_and_shuts_a
     let home = home_of("more");
     let (_guard, handle, view) = mixed(cx, &Config::default(), &home);
     let boxes = drawn(cx, handle);
-    // One line, named for the scripts `settings-advanced-agents` (the fold's probe was this before the page was calmed, and still is), under the page of the agent.
+    // One line, named for the scripts `settings-advanced-agents` (the fold's probe was this before the page was calmed, and still is), under the card of the page for every agent.
     let line = boxes.at("settings-advanced-agents");
-    assert!(line.y > boxes.at("agent-page-command").y, "More is at the end of the page: {line:?}");
+    assert!(line.y > boxes.at("select-agents-default").y, "More is at the end of the page: {line:?}");
     assert!(!said(cx, &view).contains("advanced open"), "{}", said(cx, &view));
+    for name in IN_CARD {
+        assert!(boxes.has(name) && boxes.at(name).y < line.y, "{name} is in the card above More");
+    }
     for name in IN_MORE {
         assert!(!boxes.has(name), "{name} is behind More");
     }
@@ -163,12 +168,9 @@ fn the_words_under_the_carry_row_have_their_room_or_the_choice_goes_under_them_a
 }
 
 /// Each row that moved behind `More`, by what a person types and the title it is listed under.
-const SEARCHED: [(&str, &str, &str); 11] = [
-    ("note at the start", "Note at the start of a session", "tell-agents"),
-    ("subagents", "Agents may start agents", "agents-may-start"),
+const SEARCHED: [(&str, &str, &str); 8] = [
     ("levels", "Levels down", "agent-levels-up"),
     ("at once", "Agents each", "agent-each-up"),
-    ("bring a tab", "Let agents bring a tab to the front", "agents-may-focus"),
     ("checkpoint", "Keep a checkpoint at each turn", "keep-checkpoints"),
     ("thinking", "What a Thread shows", "select-settings-thread-calls"),
     ("carry on", "Carry on agents after a restart", "resume-agents"),
@@ -176,6 +178,28 @@ const SEARCHED: [(&str, &str, &str); 11] = [
     ("programs agents follow", "Programs to follow", "program-field"),
     ("palette", "Agents in the palette", "agent-command"),
 ];
+
+/// Each row of the card of the page for every agent, by what a person types and the title it is listed under.
+const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 3] = [
+    ("note at the start", "Note at the start of a session", "tell-agents"),
+    ("subagents", "Agents may start agents", "agents-may-start"),
+    ("bring a tab", "Let agents bring a tab to the front", "agents-may-focus"),
+];
+
+#[gpui_kit::test]
+fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_hit(cx: &mut TestAppContext) {
+    for (typed, title, probe) in SEARCHED_IN_THE_CARD {
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        let rows = found(cx, handle, &view, typed);
+        let wanted = format!("agents/{title}");
+        let at = rows.iter().position(|row| *row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
+        let boxes = drawn(cx, handle);
+        let seen = said(cx, &view);
+        assert!(seen.contains("page: agents\n") && seen.contains("picked: everyone") && !seen.contains("advanced open"), "{typed:?}: {seen}");
+        assert!(boxes.has(probe), "{typed:?}: {probe} is drawn in the card of the page for every agent");
+    }
+}
 
 #[gpui_kit::test]
 fn a_search_finds_each_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
@@ -211,12 +235,16 @@ fn the_door_that_adds_an_agent_and_the_door_that_teaches_agents_open_more(cx: &m
     let boxes = drawn(cx, handle);
     assert!(said(cx, &view).contains("  advanced open: agents\n") && said(cx, &view).contains("catalogue form:"), "{}", said(cx, &view));
     assert!(boxes.has("catalogue-add-name"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    // A start that an agent was refused points at the caps, which are in More too.
+    // The door that teaches agents about Cursio takes the person to the frame of Cursio in an agent, on the page of that agent (mended to the new fact: the caps are the card of the page for every
+    // agent now, and this door is not the one that points at them).
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Rail, window, cx))).unwrap();
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.expanded_advanced.clear())).unwrap();
+    // The page of an agent that is here has the frame; Claude Code is put in the list as here, as the window would find it.
+    let agents = entries_named(&["Claude Code"]).into_iter().map(|entry| (entry, State::Ready)).collect();
+    super::agent_list::put_in(cx, handle, &view, agents, &home_of("door-teach"));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_teach(window, cx))).unwrap();
     let boxes = drawn(cx, handle);
-    assert!(said(cx, &view).contains("page: agents\n") && boxes.has("agents-may-start"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("page: agents\n") && boxes.has("agent-page-frame-cursio"), "{}", said(cx, &view));
 }
 
 /// The words of the lines of the frames of the page of Claude Code: a line is the row that takes the press (or none), its value at the right and the quiet line under it are named for the
@@ -235,7 +263,11 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-has-skills-says", "the names under a line of what it has: words, and the line takes the press"),
     ("agent-page-has-skills-value", "how many there are, at the right of a line of what it has: words, and the line takes the press"),
     ("agent-page-has-subagents-says", "the names under a line of what it has: words, and the line takes the press"),
+    // MENDED to the new fact: the frames of an agent's own rows stand behind its fold at the width of the page, so the quiet line under the line of what a helper may do and the one under the line of
+    // the place in the `+` menu are one line of 17 points where they were two in a column of 360; a line of words is no control, and it is named here as the others are.
+    ("agent-page-helper-says", "the quiet line under the line of what a helper may do: words, not a control"),
     ("agent-page-helper-value", "the word at the right of the line of what a helper may do: words, and the line holds its own menu"),
+    ("agent-page-place-line-says", "the quiet line under the line of the place in the + menu: words, not a control"),
     ("agent-page-hooks-says*", "the quiet words under the title of the line of hooks and skill, the first of them whether a pane of the agent was heard (b3985): words, not a control"),
     ("agent-page-hooks-value", "the word at the right of the line of hooks and skill: words, and the button of the line is held to the rule"),
     // MENDED to the new fact (his A1085j): the column of the page is wider, so the quiet line under the line of the menu and the one under the line of the tools are one line of 17 points
@@ -256,15 +288,24 @@ fn every_control_of_the_calm_page_is_a_hit_high_or_named_as_not_pressed(cx: &mut
     if !crate::testkit::links::allowed() { return; }
     let home = home_of("hit");
     let (_guard, handle, view) = mixed(cx, &with_a_computer(), &home);
-    // The page as full as it gets: the page of Claude Code (every button of the head and the frames), the command shown, More open.
+    // The page of an agent as full as it gets: the page of Claude Code (every button of the head and the frames), its fold open and the command shown.
     open_panel(cx, handle, &view, "claude-code");
+    open_agent_more(cx, handle, &view);
+    scrolled_to(cx, handle, &view, "agent-page-command");
     click(cx, handle, "agent-page-command");
-    open_more(cx, handle, &view);
     let boxes = drawn(cx, handle);
     let named = boxes.0.len();
     assert!(named > 40, "the page is drawn whole before it is measured: {named}");
     let misses = crate::controls::under_hit(&[NOT_PRESSED, PAGE_WORDS].concat());
     assert!(misses.is_empty(), "controls of the calm Agents page that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
+    // And the page for every agent as full as it gets: More open.
+    scrolled_to(cx, handle, &view, "agent-page-row-everyone");
+    click(cx, handle, "agent-page-row-everyone");
+    open_more(cx, handle, &view);
+    let named = drawn(cx, handle).0.len();
+    assert!(named > 20, "the page for every agent is drawn whole before it is measured: {named}");
+    let misses = crate::controls::under_hit(&[NOT_PRESSED, PAGE_WORDS].concat());
+    assert!(misses.is_empty(), "controls of the page for every agent that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -287,19 +328,27 @@ fn take_out_is_on_the_page_of_an_agent_that_cursio_is_in_and_only_there(cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_line_about_other_computers_stands_at_the_foot_of_the_page_only_where_the_config_names_one_and_its_button_goes_to_computers(cx: &mut TestAppContext) {
+fn the_line_about_other_computers_stands_once_on_the_page_for_every_agent_only_where_the_config_names_one_and_its_button_goes_to_computers(cx: &mut TestAppContext) {
+    // Mended to the new fact: the line is the same for every agent, so it is said once, under the cards of the page for every agent, and it is no longer at the foot of the page of each agent.
     if !crate::testkit::links::allowed() { return; }
     let home = home_of("foot");
     let (_guard, handle, view) = mixed(cx, &Config::default(), &home);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-page-command") && !boxes.has("agents-other-computers") && !boxes.has("agents-open-computers"), "no computer, no line about one: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    // With a computer in the config, the line is there, under the buttons of the foot, and its button goes to Computers.
+    assert!(!boxes.has("agents-other-computers") && !boxes.has("agents-open-computers"), "no computer, no line about one: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // With a computer in the config, the line is there, under the card, and its button goes to Computers.
     super::agent_list::open_again(cx, handle, &view, &with_a_computer());
     super::agent_list::put_in(cx, handle, &view, entries_named(&["Claude Code", "Goose"]).into_iter().zip([State::Ready, State::NotFound]).collect(), &home);
     let boxes = drawn(cx, handle);
-    let (buttons, line) = (boxes.at("agent-page-command"), boxes.at("agents-other-computers"));
-    assert!(line.y > buttons.bottom() - 1.0, "the line about computers is under the buttons of the foot: {buttons:?} {line:?}");
+    let (card, line) = (boxes.at("select-agents-default"), boxes.at("agents-other-computers"));
+    assert!(line.y > card.bottom() - 1.0, "the line about computers is under the card: {card:?} {line:?}");
     assert!(same(line.middle(), boxes.at("agents-open-computers").middle()));
+    // It is not on the page of an agent, whose fold is open.
+    open_panel(cx, handle, &view, "claude-code");
+    let boxes = open_agent_more(cx, handle, &view);
+    assert!(!boxes.has("agents-other-computers") && !boxes.has("agents-open-computers"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    scrolled_to(cx, handle, &view, "agent-page-row-everyone");
+    click(cx, handle, "agent-page-row-everyone");
+    drawn(cx, handle);
     press_into(cx, handle, &view, "agents-open-computers");
     assert!(said(cx, &view).contains("page: computers\n"), "{}", said(cx, &view));
     let _ = std::fs::remove_dir_all(&home);

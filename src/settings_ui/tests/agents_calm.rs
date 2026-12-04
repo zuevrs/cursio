@@ -152,7 +152,7 @@ fn the_sentence_over_the_page_is_the_first_screens_without_its_promise_of_a_way_
     assert_eq!(rows::SENTENCE, "Cursio watches your agents to tell you when one needs you, and teaches them to use it.");
     assert!(rows::TAKE_OUT_SAYS.starts_with("Take-out removes only what Cursio added"), "{}", rows::TAKE_OUT_SAYS);
     assert_eq!(rows::TAKE_OUT, "Take Cursio out of it");
-    // The old list's line about another computer is the page's foot, in the same words: the way to set up an agent over there is Computers.
+    // The old list's line about another computer is on the page for every agent, in the same words: the way to set up an agent over there is Computers.
     assert_eq!(rows::COMPUTERS_SAY, "Agents on another computer are set up from Computers.");
 }
 
