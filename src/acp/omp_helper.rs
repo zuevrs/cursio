@@ -574,7 +574,7 @@ impl Held {
             }
             return out;
         }
-        let open = self.open.get_or_insert_with(|| Open { index: 0, kind, text: String::new() });
+        let open = self.open.get_or_insert_with(|| Open { index: 0, kind, text: String::new(), message: None });
         open.text.push_str(text);
         if let Some(at) = sendable(&open.text) {
             let rest = open.text.split_off(at);
