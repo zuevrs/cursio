@@ -513,15 +513,38 @@ enum PluginForm {
     Object,
 }
 
-/// The line of OpenCode that `version` (what its `--version` said, as `update_check::agents::installed_in` reads it) is of: the 2 line from
-/// 2.0.0, the 1 line before. A version that is not read, or does not read as one, is taken for the 1 line, which is what the file has always
-/// been put in for; an OpenCode that Cursio cannot ask is not told anything it does not know. It is a plain function of a string, so that a
-/// test says it on both sides of the line and no program starts.
+/// The line of OpenCode that a program is of. The 2 line speaks the same protocol as the 1 line and words much of it otherwise (it has no `--model` or
+/// `--agent` on its own screen, a helper runs apart from the turn that began it, the agent may begin a turn of its own), so every place that has to tell
+/// them apart asks `Line::of` and none reads a number of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Line {
+    /// Up to 1.99: what Cursio was made for, and what a program that cannot be asked, or does not say a version, is taken for.
+    One,
+    /// From 2.0.0.
+    Two,
+}
+
+impl Line {
+    /// The line that `version` (what the program's `--version` said, as `update_check::agents::installed_in` reads it, or what its `initialize` answered in
+    /// `agentInfo.version`) is of: the 2 line from 2.0.0, the 1 line before. A version that is not read, or does not read as one, is taken for the 1 line, which
+    /// is what the plugin file has always been put in for; an OpenCode that Cursio cannot ask is not told anything it does not know. It is a plain function of a
+    /// string, so that a test says it on both sides of the line and no program starts.
+    pub(crate) fn of(version: Option<&str>) -> Line {
+        let major = version
+            .and_then(update_version::from_tag)
+            .and_then(|version| version.split(|sign: char| !sign.is_ascii_digit()).next().and_then(|major| major.parse::<u32>().ok()));
+        if major.is_some_and(|major| major >= 2) { Line::Two } else { Line::One }
+    }
+
+    /// Whether it is the 2 line.
+    pub(crate) fn is_two(self) -> bool {
+        self == Line::Two
+    }
+}
+
+/// The form of plugin that the OpenCode of `version` reads: the line says it (`Line::of`).
 fn plugin_form_of(version: Option<&str>) -> PluginForm {
-    let major = version
-        .and_then(update_version::from_tag)
-        .and_then(|version| version.split(|sign: char| !sign.is_ascii_digit()).next().and_then(|major| major.parse::<u32>().ok()));
-    if major.is_some_and(|major| major >= 2) { PluginForm::Object } else { PluginForm::Function }
+    if Line::of(version).is_two() { PluginForm::Object } else { PluginForm::Function }
 }
 
 /// What a person is told after the other lines of `cursio hooks install` and `status` when their OpenCode is of the 2 line. The file carries

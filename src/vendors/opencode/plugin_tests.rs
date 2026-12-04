@@ -309,6 +309,28 @@ fn the_form_of_plugin_that_an_opencode_reads_is_told_by_the_major_number_of_its_
 }
 
 #[test]
+fn the_line_of_an_opencode_is_told_by_one_function_and_the_form_of_plugin_is_read_from_it() {
+    // The 2 line begins at 2.0.0, in every spelling that a program says its version in; the 1 line is all that is under it.
+    for version in ["2.0.0", "2.4.4", "v2.4.4", "2.0.0-dev.3+abc", "10.0.0"] {
+        assert_eq!(Line::of(Some(version)), Line::Two, "{version}");
+        assert!(Line::of(Some(version)).is_two(), "{version}");
+    }
+    for version in ["0.15.31", "1.2.20", "1.19.6", "1.99.99-beta.1"] {
+        assert_eq!(Line::of(Some(version)), Line::One, "{version}");
+        assert!(!Line::of(Some(version)).is_two(), "{version}");
+    }
+    // What does not read as a version is the 1 line: nothing is said of an OpenCode that was not seen to be of the 2 line.
+    for not_read in [None, Some(""), Some("latest"), Some("opencode"), Some("2.x"), Some("two"), Some("99999999999999999999.0.0")] {
+        assert_eq!(Line::of(not_read), Line::One, "{not_read:?}");
+    }
+    // The form of plugin is a reading of the line and of nothing else, so the two never disagree.
+    for version in [None, Some("1.19.6"), Some("2.4.4"), Some("v2.0.0"), Some("latest")] {
+        let two = Line::of(version).is_two();
+        assert_eq!(plugin_form_of(version) == PluginForm::Object, two, "{version:?}");
+    }
+}
+
+#[test]
 fn the_note_is_put_after_what_was_said_for_an_opencode_of_the_2_line_and_for_no_other() {
     let said = || (vec!["put Cursio's extension in ~/plugins/cursio.js (a new file)".to_string()], None::<String>);
     let (lines, problem) = with_the_two_line_note(said(), Some("2.2.7"));
