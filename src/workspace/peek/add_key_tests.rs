@@ -74,9 +74,8 @@ pub(super) struct Scene {
     pub(super) workspace: Entity<Workspace>,
 }
 
-/// A window with one tab that is a Thread, the real keys bound, and the project in `folder`. The lines of a change can be picked out only in the kit's
-/// viewer (`diff_kit`, a prototype that is off unless the config says so), so `kit` turns it on; the comments are the usual view's too.
-pub(super) fn scene(cx: &mut TestAppContext, folder: &Path, kit: bool) -> Scene {
+/// A window with one tab that is a Thread, the real keys bound, and the project in `folder`.
+pub(super) fn scene(cx: &mut TestAppContext, folder: &Path) -> Scene {
     let folder = folder.to_path_buf();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -84,7 +83,6 @@ pub(super) fn scene(cx: &mut TestAppContext, folder: &Path, kit: bool) -> Scene 
         tab_of(&mut ws, &[1], "main", window, cx);
         ws.files.tree = Some(files::Tree::far(folder));
         ws.config.diff_view = crate::config::DiffView::Unified;
-        ws.config.diff_kit = kit;
         ws.active = 0;
         ws.focus_current(window, cx);
         ws
@@ -162,21 +160,20 @@ pub(super) fn notes(cx: &mut TestAppContext, scene: &Scene) -> Vec<diff::Comment
     scene.workspace.read_with(cx, |ws, _| ws.files.card.review.as_ref().map(|review| review.comments.clone()).unwrap_or_default())
 }
 
-/// The lines of the change are picked out as the viewer would hand them over: the line that is put in at 5 (the piece 0, its line 2 after the one that is
-/// taken out and the lines of the surroundings; what is picked is a line of the piece that has `changed 5` in it).
+/// One line of the change is picked, as a press on its numbers picks it: the line that is put in at 5 (the piece 0, the line of it that has `changed 5` in it).
 fn pick_the_changed_line(cx: &mut TestAppContext, scene: &Scene) {
     scene.workspace.update(cx, |ws, _| {
         let peek = ws.files.card.peek.as_mut().expect("a change is looked at");
         let Looked::Shown(shown) = &peek.state else { panic!("the change is shown") };
         let at = shown.hunks[0].lines.iter().position(|line| line.text.contains("changed 5")).expect("the changed line is in the piece");
-        peek.kit.as_mut().expect("the viewer of the kit").keep = vec![(0, at)];
+        peek.draw.pick = Some(pick::Pick::at((0, at)));
     });
 }
 
 #[gpui_kit::test]
 fn command_l_adds_the_picked_lines_to_the_line_of_the_agent_as_the_button_does(cx: &mut TestAppContext) {
     let folder = project("lines");
-    let scene = scene(cx, &folder.0, true);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     pick_the_changed_line(cx, &scene);
     assert!(draft(cx, &scene).is_empty(), "nothing is on the line yet");
@@ -189,7 +186,7 @@ fn command_l_adds_the_picked_lines_to_the_line_of_the_agent_as_the_button_does(c
 #[gpui_kit::test]
 fn command_l_with_nothing_picked_and_no_review_adds_nothing(cx: &mut TestAppContext) {
     let folder = project("nothing");
-    let scene = scene(cx, &folder.0, true);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     press(cx, &scene, "cmd-l");
     assert!(draft(cx, &scene).is_empty(), "nothing is picked and no comment waits: there is nothing to add");
@@ -199,7 +196,7 @@ fn command_l_with_nothing_picked_and_no_review_adds_nothing(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn command_l_adds_the_comments_that_were_written_as_one_message_as_the_button_of_the_review_does(cx: &mut TestAppContext) {
     let folder = project("comments");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     scene.workspace.update(cx, |ws, _| {
         let peek = ws.files.card.peek.as_ref().expect("a change is looked at");

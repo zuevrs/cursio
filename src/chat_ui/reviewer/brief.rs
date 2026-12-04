@@ -6,8 +6,9 @@
 
 /// The one instruction, said last. It asks for what the reviewer finds and does not say what it is to find: the agent whose turn this is is not told to be wrong, and the
 /// reviewer is not told that it is (a reviewer that is sent looking for a fault finds one). `Do not edit anything` is said in words as well as held by the way the
-/// reviewer is started (`line`).
-pub(crate) const INSTRUCTION: &str = "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. If you find nothing, say so. Do not edit anything.";
+/// reviewer is started (`line`). What it finds goes on lines of the form `path:line: words`, which the review reads back (`findings::read`) so that each stands on the line it is about; what it
+/// checked and found fine is asked for as sentences that do not begin with a path, so that none of it is taken for a finding.
+pub(crate) const INSTRUCTION: &str = "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. Write each thing you find that is risky or unclear on a line of its own, as `path:line: what you found`, with the path from the top of the project and the line in the file after the change; write what you checked and found fine as plain sentences that do not start with a path. If you find nothing, say so. Do not edit anything.";
 /// How much of the agent's answer goes along: its first characters. The diff is the change; the answer says what the agent meant by it.
 pub(crate) const ANSWER_CHARS: usize = 2_000;
 /// How much of the diff goes along, in bytes: the first part of it, cut at a whole line, with the cut said in words.

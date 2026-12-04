@@ -329,26 +329,32 @@ pub(super) fn scroll_to(view: (f32, f32), row: (f32, f32), scrolled: f32, most: 
     ((to - scrolled).abs() > 0.5).then_some(to)
 }
 
-/// Put in the row of the place that is looked at: when the find asked for the body to go there (`Find::reveal_flag`), the body is moved once the row has
-/// found its place in the frame, and the frame after it is drawn from there. It takes no room and draws nothing.
-fn reveal(scroll: ScrollHandle, asked: Rc<Cell<bool>>) -> gpui_kit::AnyElement {
+/// Put in the row of the place that is looked at: when the find asked for the list to go there (`Find::reveal_flag`), the list is moved once the row has found its place in the frame, and the
+/// frame after it is drawn from there. `head` is how tall the head is that stays at the top of the list, which covers the top of what the list shows. It takes no room and draws nothing.
+fn reveal(list: gpui_kit::ListState, asked: Rc<Cell<bool>>, head: f32) -> gpui_kit::AnyElement {
     gpui_kit::canvas(
-        move |bounds, window, _| {
+        move |bounds, window, cx| {
             if !asked.replace(false) {
                 return;
             }
-            let view = scroll.bounds();
-            let moved = scroll_to(
-                (f32::from(view.origin.y), f32::from(view.size.height)),
-                (f32::from(bounds.origin.y), f32::from(bounds.size.height)),
-                -f32::from(scroll.offset().y),
-                f32::from(scroll.max_offset().y),
-            );
-            if let Some(to) = moved {
-                // Where the body is scrolled to is a place in the window, as `scroll_to` worked it out: the interface's scale is not put on it.
-                scroll.set_offset(point(crate::scale::raw(0.0), crate::scale::raw(-to)));
-                window.refresh();
-            }
+            let row = (f32::from(bounds.origin.y), f32::from(bounds.size.height));
+            let list = list.clone();
+            // The list is held while the cards are built: it is moved when they are.
+            window.defer(cx, move |window, _| {
+                let view = list.viewport_bounds();
+                let scrolled = -f32::from(list.scroll_px_offset_for_scrollbar().y);
+                let moved = scroll_to(
+                    (f32::from(view.origin.y) + head, (f32::from(view.size.height) - head).max(0.0)),
+                    row,
+                    scrolled,
+                    f32::from(list.max_offset_for_scrollbar().y),
+                );
+                if let Some(to) = moved {
+                    // Where the list is scrolled to is a place in the window, as `scroll_to` worked it out: the interface's scale is not put on it.
+                    list.scroll_by(crate::scale::raw(to - scrolled));
+                    window.refresh();
+                }
+            });
         },
         |_, _, _, _| {},
     )
@@ -372,17 +378,22 @@ impl Workspace {
             return Lit { marks: None, go_to: None };
         };
         let marks = peek.find.marks(at, text);
-        let go_to = marks.as_ref().filter(|marks| marks.current.is_some()).map(|_| reveal(peek.scroll.clone(), peek.find.reveal_flag()));
+        let go_to = marks.as_ref().filter(|marks| marks.current.is_some()).and_then(|_| {
+            self.files.card.pile.as_ref().map(|pile| {
+                let head = f32::from(crate::scale::px(Self::card_head_height(&pile.entries[pile.at])));
+                reveal(pile.list.clone(), peek.find.reveal_flag(), head)
+            })
+        });
         Lit { marks, go_to }
     }
 
     /// Command-F with a change over the panes: the bar of the find opens under its head, with the keyboard in the field and what was looked for last
     /// selected, so that typing replaces it; where it is open already, the keyboard comes back to it. Whether the change was the one to ask: one that is being read,
-    /// one with no text to look in, one that stands as the line that says it was viewed and the kit's viewer (which has its own) leave the key to what is behind.
+    /// one with no text to look in and one that stands as the line that says it was viewed leave the key to what is behind.
     pub(crate) fn peek_find_open(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(peek) = self.files.card.peek.as_ref() else { return false };
         let drawn = match &peek.state {
-            Looked::Shown(shown) => peek.kit.is_none() && self.viewed_fold(peek, shown).is_none(),
+            Looked::Shown(shown) => self.viewed_fold(peek, shown).is_none(),
             _ => false,
         };
         if !drawn {
@@ -420,7 +431,7 @@ impl Workspace {
         let Some(peek) = self.files.card.peek.as_ref() else { return false };
         peek.find.is_open()
             || match &peek.state {
-                Looked::Shown(shown) => peek.kit.is_none() && self.viewed_fold(peek, shown).is_none(),
+                Looked::Shown(shown) => self.viewed_fold(peek, shown).is_none(),
                 _ => false,
             }
     }
@@ -450,7 +461,7 @@ impl Workspace {
             return;
         }
         peek.find.close();
-        let focus = self.peek_focus_handle(cx);
+        let focus = self.peek_focus.clone();
         window.focus(&focus, cx);
         cx.notify();
     }

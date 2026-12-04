@@ -29,7 +29,7 @@ fn the_brief_is_the_request_the_answer_the_files_with_their_diff_and_the_one_ins
     // reviewer looking for a fault; it asks for what the reviewer finds, what it checked and found fine, and says that finding nothing is an answer.
     assert_eq!(
         INSTRUCTION,
-        "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. If you find nothing, say so. Do not edit anything."
+        "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. Write each thing you find that is risky or unclear on a line of its own, as `path:line: what you found`, with the path from the top of the project and the line in the file after the change; write what you checked and found fine as plain sentences that do not start with a path. If you find nothing, say so. Do not edit anything."
     );
     assert_eq!(review_brief(&lexer_turn()).matches(INSTRUCTION).count(), 1, "one instruction, said once");
 }

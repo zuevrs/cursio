@@ -1,5 +1,5 @@
 //! Picking lines of the usual view of a change by their numbers, and copying them (b5175). A person who reads what an agent did wants to take a line out of it: to paste a name or a
-//! command into a message, a search or a file. The change was a picture that nothing could be taken from (only the kit's viewer, which is not the default, picked lines), so a
+//! command into a message, a search or a file. The change was a picture that nothing could be taken from, so a
 //! press on the numbers of a line picks it, Shift picks the lines between that one and another, moving over the lines with the press down goes on with the pick, and Command-C
 //! (or `Copy` in the bar that says how many are picked) puts their text on the clipboard. The lines that are picked are the same that Command-L and the pill of the bar hand to the
 //! agent, so the bar under the head is the one place that says how many there are (`selection_bar`).

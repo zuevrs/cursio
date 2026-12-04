@@ -139,7 +139,10 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // build54 (g_asleep): the chip `Asleep` is a state said in a word, the seventh state of a head.
     ("src/workspace/pane_view.rs", "state 7, count 1", "the chips of a pane's head say a state or how many are running"),
     // Mended to the new fact (the three dots in the head of a change): the menu of the file is a third round button of the head, so its keyboard ring is a third 999.
-    ("src/workspace/peek.rs", "dot 1, icon 3", "the marker track along a change, 4 points; the keyboard rings of the round close, step and three-dots buttons, icon only"),
+    // MENDED to the new fact (the review as one list of cards): the bar over the list, with its round close button, is drawn in `peek/cards_view.rs`, so this file keeps the rings of the
+    // step and three-dots buttons: icon 3 to 2, and the close button's ring is the one icon of the new row.
+    ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round step and three-dots buttons, icon only"),
+    ("src/workspace/peek/cards_view.rs", "icon 1", "the keyboard ring of the round close button in the bar over the list of cards, icon only"),
     ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
     // build130_tab_list_one_list: the split line of the Sessions section went with the section.
     // MENDED to the new fact (design36): the news dot on the filter's button went when the funnel moved from the head to the foot (the rows carry the news), so the

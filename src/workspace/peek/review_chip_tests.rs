@@ -26,7 +26,7 @@ fn reviews(files: &[String]) -> Vec<&String> {
 #[gpui_kit::test]
 fn the_comments_of_a_review_are_one_chip_in_the_field_and_no_word_of_them_is_in_the_draft(cx: &mut TestAppContext) {
     let folder = project("review-chip");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     write(cx, &scene, "changed 5", "why was this changed?");
     write(cx, &scene, "line 6", "and this one?");
@@ -43,7 +43,7 @@ fn the_comments_of_a_review_are_one_chip_in_the_field_and_no_word_of_them_is_in_
 #[gpui_kit::test]
 fn a_second_hand_over_is_a_second_chip_with_only_the_notes_that_were_not_handed_over(cx: &mut TestAppContext) {
     let folder = project("review-chips");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     write(cx, &scene, "changed 5", "first words");
     press(cx, &scene, "cmd-l");

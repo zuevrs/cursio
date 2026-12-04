@@ -44,7 +44,8 @@ pub(super) struct Going {
 /// What a row draws of the cards under it: the Thread's own agent, whom `Send to` names, and each card with whether it is open and, for a card that reads, how it goes on.
 pub(super) struct Shown {
     pub main: String,
-    pub cards: Vec<(Verdict, bool, Option<Going>)>,
+    /// Each card, whether it is open, how it goes on if it reads, and how many of its findings stand on lines of the review.
+    pub cards: Vec<(Verdict, bool, Option<Going>, usize)>,
 }
 
 /// What the card shows of an answer: the first paragraph, cut where it is longer than `FIRST_AT_MOST` (with an ellipsis, at a whole letter), or all of the answer once it is open.
@@ -98,10 +99,10 @@ pub(in crate::chat_ui) fn under(ix: usize, theme: Theme, view: &WeakEntity<ChatV
         .cards
         .iter()
         .enumerate()
-        .map(|(n, (card, open, going))| {
+        .map(|(n, (card, open, going, stand))| {
             // The card stands out of the words' edge as every plate of the Thread does (`user_box::OUTDENT`), and a step under the answer, as every row does: the answer's column has `S2`
             // between its children, and the first card takes the rest of the step.
-            let card = div().ml(px(-crate::chat_ui::user_box::OUTDENT)).child(one(card, *open, *going, &shown.main, theme, view));
+            let card = div().ml(px(-crate::chat_ui::user_box::OUTDENT)).child(one(card, *open, *going, *stand, &shown.main, theme, view));
             let card = if n == 0 { card.mt(px(crate::chat_ui::list_slots::STEP - S2)) } else { card };
             // The row's gap lies between its children and not under the last one, so a card that comes after the cards with no room of its own touched the last
             // card (2 points apart, where two cards are 8): the last card carries the gap under it where no row follows to give a step.
@@ -144,7 +145,7 @@ fn counting(id: u64, secs: u64, theme: Theme) -> Vec<AnyElement> {
 const HEAD_LINES_GAP: f32 = 2.0;
 
 /// One card.
-fn one(card: &Verdict, open: bool, going: Option<Going>, main: &str, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+fn one(card: &Verdict, open: bool, going: Option<Going>, stand: usize, main: &str, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let id = card.id;
     let title = title_of(card);
     // Under its name, what it does while it reads: that the reviewer starts until its pane is up, and what it reads after.
@@ -152,6 +153,8 @@ fn one(card: &Verdict, open: bool, going: Option<Going>, main: &str, theme: Them
         State::Reading if going.is_some_and(|going| !going.up) => Some(tr_f!("Starting {who}\u{2026}", who = card.who.as_str())),
         State::Reading => Some(tr!("Reading what this turn changed").to_string()),
         State::Failed(why) => Some(why.clone()),
+        // The findings that name a file and a line stand on that line in the review of the changes; the answer below is what the reviewer said, whole.
+        State::Said(_) if stand > 0 => Some(tr_n!(stand, "{n} finding stands on a line of the review", "{n} findings stand on lines of the review")),
         State::Said(_) => None,
     };
     let line = line.map(|words| {

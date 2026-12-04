@@ -75,6 +75,9 @@ pub const SEND: &str = "cursio/send.svg";
 pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
+/// The two thumbs that a person gives a finding of a review: this helped, this did not (`workspace::peek::finding_view`).
+pub const THUMBS_UP: &str = "cursio/thumbs-up.svg";
+pub const THUMBS_DOWN: &str = "cursio/thumbs-down.svg";
 pub const SCAN: &str = "cursio/scan.svg";
 /// A pointer arrow where the fourth corner of a frame would be: the Annotate button of the browser, which points at an element of the page and
 /// sends it to the Thread as a numbered chip (`browser::annotate`), and the chip itself. Drawn by hand on the grid, beside `SCAN` (Inspect).
@@ -260,6 +263,8 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("open"),
     icon_file!("stop"),
     icon_file!("undo"),
+    icon_file!("thumbs-up"),
+    icon_file!("thumbs-down"),
     icon_file!("scan"),
     icon_file!("annotate"),
     icon_file!("folder"),

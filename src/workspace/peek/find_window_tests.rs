@@ -4,7 +4,7 @@
 //! looked at; Escape shuts the bar before it shuts the change; the keys of the change are left alone while the field has the keyboard; and a switch of the bar
 //! reads the words again.
 
-use super::more_tests::{Scene, frame, press, press_on, project};
+use super::more_tests::{Scene, frame, offset_of, press, press_on, project, view_of};
 use super::more_tests::{open, scene};
 use super::*;
 use crate::workspace::popover_kit::spots;
@@ -41,17 +41,13 @@ fn keyboard_in_the_field(cx: &mut TestAppContext, scene: &Scene) -> bool {
 
 /// How far the body of the change is scrolled, in points.
 fn scrolled(cx: &mut TestAppContext, scene: &Scene) -> f32 {
-    cx.update(|cx| -f32::from(scene.workspace.read(cx).files.card.peek.as_ref().expect("a change is looked at").scroll.offset().y))
+    -offset_of(cx, scene)
 }
 
-/// The cell of the place that is looked at is within what the body shows now. What the body shows is the box of its scroll handle: the box that the body is
-/// named by moves with what it holds as the body is scrolled, so it is no measure of the view.
+/// The cell of the place that is looked at is within what the body shows now: what the list shows under the head that stays at its top.
 fn assert_in_view(cx: &mut TestAppContext, scene: &Scene, what: &str) {
     let current = spots(cx, scene.handle, "peek-find-current").get("peek-find-current").copied().expect("the place that is looked at is drawn");
-    let (top, height) = cx.update(|cx| {
-        let bounds = scene.workspace.read(cx).files.card.peek.as_ref().expect("a change is looked at").scroll.bounds();
-        (f32::from(bounds.origin.y), f32::from(bounds.size.height))
-    });
+    let (top, height) = view_of(cx, scene);
     assert!(current[1] >= top && current[1] + current[3] <= top + height, "{what} is in view: {current:?} in a body that begins at {top} and is {height} high");
 }
 

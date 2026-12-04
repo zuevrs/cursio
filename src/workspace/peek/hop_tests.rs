@@ -1,9 +1,9 @@
-//! `n` and `p` in the body of a change that Cursio draws itself (the kit's viewer has its own, `kit::hop`): the view goes to the start of the next piece
+//! `n` and `p` in the body of a change: the view goes to the start of the next piece
 //! and of the one before it, the way the head's `[` and `]` go from file to file. The places are read off the scroll (the blocks of the body are the pieces
 //! one for one and a last block after them), so the pure parts are pinned on numbers and the whole of it in a window of GPUI's test platform: a folder of the
 //! test's own with real git, the change over the panes, the keys pressed through the window's own dispatch.
 
-use super::more_tests::{Scene, frame, offset_of, open, press, project, scene};
+use super::more_tests::{Scene, offset_for, offset_of, open, press, project, scene, scroll_to};
 use super::*;
 use gpui_kit::TestAppContext;
 
@@ -41,15 +41,6 @@ fn the_block_at_the_top_is_the_last_that_began_and_a_hair_before_a_start_is_the_
     assert_eq!(block_at(&[], 10.0), (0, false), "nothing is drawn yet");
 }
 
-/// The offset of the scroll that puts the block `ix` of the body at the top of the view: what a hop to it leaves.
-fn offset_for(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> f32 {
-    cx.update(|cx| {
-        let peek = scene.workspace.read(cx).files.card.peek.as_ref().expect("a change is looked at");
-        let block = peek.scroll.bounds_for_item(ix).expect("the block is drawn");
-        f32::from(peek.scroll.bounds().top() - block.top())
-    })
-}
-
 /// The view is at the start of block `ix` (to a point).
 fn at_start_of(cx: &mut TestAppContext, scene: &Scene, ix: usize) {
     let (now, want) = (offset_of(cx, scene), offset_for(cx, scene, ix));
@@ -72,11 +63,7 @@ fn n_and_p_hop_from_piece_to_piece_and_p_from_inside_a_piece_goes_to_its_start(c
     at_start_of(cx, &scene, 1);
     // A little way into the piece: p is its start, and from its start the one before it.
     let inside = offset_for(cx, &scene, 1) - 40.0;
-    cx.update(|cx| {
-        let peek = scene.workspace.read(cx).files.card.peek.as_ref().expect("a change is looked at");
-        peek.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(inside)));
-    });
-    frame(cx, &scene);
+    scroll_to(cx, &scene, inside);
     press(cx, &scene, "p");
     at_start_of(cx, &scene, 1);
     press(cx, &scene, "p");

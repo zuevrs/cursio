@@ -165,8 +165,7 @@ impl Verdicts {
         self.cards.is_empty()
     }
 
-    /// Every card, in the order the reviews were asked for: the tests read what each one ended with.
-    #[cfg(test)]
+    /// Every card, in the order the reviews were asked for.
     pub fn all(&self) -> &[Verdict] {
         &self.cards
     }

@@ -8,12 +8,15 @@
 use super::card::{ADD_ICON, Card, counts_text, heading, said, small_button};
 use super::*;
 use crate::{diff, gitops};
-use gpui_kit::Focusable as _;
 
+mod cards;
+mod cards_view;
 mod find;
+mod finding_view;
 mod kit;
 mod more;
 mod near;
+pub(in crate::workspace) mod pile;
 mod trim;
 mod select_all;
 mod pick;
@@ -21,7 +24,7 @@ mod rows;
 mod submodule;
 mod wrap;
 use more::More;
-use kit::{Does, Kit, Mood, composer_row, note_facts, note_row};
+use kit::{Does, Mood, composer_row, note_facts, note_row};
 use crate::design::{Form, Shaped};
 
 /// How often a change that is looked at is read again, while it is.
@@ -268,7 +271,6 @@ pub(super) struct Peek {
     pub(super) path: String,
     mark: files::Mark,
     pub(super) state: Looked,
-    scroll: ScrollHandle,
     _reading: Option<Task<()>>,
     /// When what is shown was read, and the next reading when it is on its way.
     read_at: Instant,
@@ -283,8 +285,6 @@ pub(super) struct Peek {
     /// Which part of the file is shown: what is staged, or what is not yet. None for the whole change since the last commit
     /// (a file that is new, a folder, a file in conflict), which has no piece that is staged alone.
     pub(super) scope: Option<gitops::Scope>,
-    /// The kit's viewer, when `diff_kit` is on: it draws the change in place of Cursio's own rows.
-    kit: Option<Kit>,
     /// The number of the older turn of a Thread that this change is of (`card_peek_past`), none for a change of the working tree. It is
     /// read once and only read: no comment goes on its lines, no piece of it goes to the index, and it is not read again, for a turn does
     /// not change.
@@ -300,7 +300,6 @@ pub(super) struct Peek {
     /// The find in this change (`find`, b3573): its words, its matches and the one that is current. A change that is opened afresh has none.
     find: find::Find,
     /// Command-A was pressed in the usual view, which has no picking of lines of its own: every line of the change counts as picked, and the bar under the head says so (`select_all`).
-    /// The kit's viewer picks in itself and keeps its lines in `Kit::keep`.
     all: bool,
     /// Where a file that was renamed was (`disk::Change::from`): the head says "old to new" (b5168). None for every other change.
     from: Option<String>,
@@ -388,7 +387,7 @@ fn only_whitespace(shown: &diff::Diff) -> bool {
     !shown.binary && shown.counts() != (0, 0) && letters(shown, diff::Side::Added).eq(letters(shown, diff::Side::Removed))
 }
 
-/// Where `n` and `p` go in the body that is drawn here (the kit's viewer has its own, `kit::hop`). The blocks of the body are the pieces of the change
+/// Where `n` and `p` go in the body that is drawn here. The blocks of the body are the pieces of the change
 /// one for one and a last one after them; `top` is the block at the top of the view, `into` whether the view has gone past its start, and `pieces`
 /// how many blocks are pieces. `n` goes to the start of the next piece. `p` goes to the start of the piece that is read, and from its start to the one
 /// before it. An end stays an end (none), and so does a change that has no piece.
@@ -612,201 +611,21 @@ pub(in crate::workspace) fn look_part(
 impl Workspace {
     // ---- looking at a change ----------------------------------------------
 
-    /// Opens a change over the panes. It is read where the project is: on another
-    /// computer, by the Cursio there. A computer that cannot be asked (it is not
-    /// in the config) gets a tab that runs `git diff`, as it did.
-    ///
-    /// `scope` says which part of the file is read: what is staged, or what is not yet, so that a piece of it can be staged
-    /// or unstaged alone (see `ship_hunk`); none for the whole change.
-    pub(super) fn card_peek(&mut self, change: crate::disk::Change, scope: Option<gitops::Scope>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tree) = self.files.tree.as_ref() else { return };
-        let root = tree.root().to_path_buf();
-        self.card_peek_in(root, change, scope, window, cx);
-    }
-
-    /// `card_peek` for a change that is read in `root`: the project's own folder, or the folder of a submodule (`submodule`).
-    pub(super) fn card_peek_in(&mut self, root: PathBuf, change: crate::disk::Change, scope: Option<gitops::Scope>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.machine.is_some() && self.far.is_none() {
-            let path = root.join(change.path.trim_end_matches('/'));
-            self.show_changes(&path, window, cx);
-            return;
-        }
-        let far = self.far.clone();
-        let place = self.ship_target().ok().map(|(place, _)| place);
-        let picked = self.files.card.ship.picked_base(&root);
-        let (path, mark, from) = (change.path, change.mark, change.from);
-        let (state, reading) = if path.ends_with('/') {
-            (
-                Looked::Said(tr!("A folder that git does not know yet: what is in it is not compared with anything.").to_string()),
-                None,
-            )
-        } else {
-            let (asked_root, asked_path) = (root.clone(), path.clone());
-            let (kept_root, kept_path) = (root.clone(), path.clone());
-            let task = cx.spawn(async move |this, cx| {
-                let looked = cx
-                    .background_executor()
-                    .spawn(async move { look_part(far.as_ref(), place.as_ref(), &asked_root, &asked_path, mark, scope, picked.as_deref()) })
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(peek) = this.files.card.peek.as_mut()
-                        && peek.root == kept_root
-                        && peek.path == kept_path
-                    {
-                        peek.see(looked);
-                        this.files.card.follow_comments();
-                        this.kit_sync(cx);
-                        cx.notify();
-                    }
-                    this.peek_submodule_read(cx);
-                    this.card_peek_catch_up(cx);
-                });
-            });
-            (Looked::Reading, Some(task))
-        };
-        self.files.card.close_preview();
-        self.files.card.peek = Some(Peek {
-            root,
-            path,
-            mark,
-            state,
-            scroll: ScrollHandle::new(),
-            _reading: reading,
-            read_at: Instant::now(),
-            again: None,
-            stale: false,
-            updated: None,
-            _flash: None,
-            writing: None,
-            scope,
-            kit: None,
-            turn: None,
-            commit: None,
-            print: None,
-            more: More::default(),
-            find: find::Find::default(),
-            all: false,
-            from,
-            draw: rows::Draw::default(),
-            way: submodule::Way::default(),
-        });
-        self.files_menu = None;
-        self.kit_open(cx);
-        window.focus(&self.peek_focus, cx);
-        cx.notify();
-    }
-
-    /// Opens one file of an older turn over the panes, from the rows of the picker: what that turn did to it, read from the turn's two
-    /// trees out of the way of the window. It is only looked at (see `Peek::turn`).
-    pub(super) fn card_peek_past(&mut self, number: u32, file: super::card::turn_pick::TurnFile, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tree) = self.files.tree.as_ref() else { return };
-        let root = tree.root().to_path_buf();
-        let Some(job) = self.turn_patcher(number, &file) else { return };
-        let (path, kind) = (file.change.path.clone(), file.change.kind);
-        let (kept_root, kept_path) = (root.clone(), path.clone());
-        let task = cx.spawn(async move |this, cx| {
-            let said = cx.background_executor().spawn(async move { job() }).await;
-            let looked = looked_of_past(kind, said);
-            let _ = this.update(cx, |this, cx| {
-                if let Some(peek) = this.files.card.peek.as_mut().filter(|peek| peek.turn == Some(number) && peek.root == kept_root && peek.path == kept_path) {
-                    peek.state = looked;
-                    cx.notify();
-                }
-            });
-        });
-        self.files.card.close_preview();
-        self.files.card.peek = Some(Peek {
-            root,
-            path,
-            mark: super::card::turn_group::mark_of(kind),
-            state: Looked::Reading,
-            scroll: ScrollHandle::new(),
-            _reading: Some(task),
-            read_at: Instant::now(),
-            again: None,
-            stale: false,
-            updated: None,
-            _flash: None,
-            writing: None,
-            scope: None,
-            kit: None,
-            turn: Some(number),
-            commit: None,
-            print: None,
-            more: More::default(),
-            find: find::Find::default(),
-            all: false,
-            from: file.change.from.clone(),
-            draw: rows::Draw::default(),
-            way: submodule::Way::default(),
-        });
-        self.files_menu = None;
-        window.focus(&self.peek_focus, cx);
-        cx.notify();
-    }
-
-    /// Opens one file of a commit over the panes, from the page of that commit in the Branch view: what the commit did to it, read from git out of the way of the window. It is only
-    /// looked at (see `Peek::commit`).
-    pub(super) fn card_peek_commit(&mut self, root: &Path, oid: &str, path: &str, kind: crate::gitops::Kind, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok((place, _)) = self.ship_target() else { return };
-        let (asked_root, asked_oid, asked_path) = (root.to_path_buf(), oid.to_string(), path.to_string());
-        let (kept_root, kept_oid, kept_path) = (asked_root.clone(), asked_oid.clone(), asked_path.clone());
-        let task = cx.spawn(async move |this, cx| {
-            let looked = cx.background_executor().spawn(async move { look_commit(&place, &asked_root, &asked_oid, &asked_path) }).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(peek) = this.files.card.peek.as_mut().filter(|peek| peek.commit.as_deref() == Some(kept_oid.as_str()) && peek.root == kept_root && peek.path == kept_path) {
-                    peek.state = looked;
-                    cx.notify();
-                }
-            });
-        });
-        self.files.card.close_preview();
-        self.files.card.peek = Some(Peek {
-            root: root.to_path_buf(),
-            path: path.to_string(),
-            mark: super::card::commit_page::mark(kind),
-            state: Looked::Reading,
-            scroll: ScrollHandle::new(),
-            _reading: Some(task),
-            read_at: Instant::now(),
-            again: None,
-            stale: false,
-            updated: None,
-            _flash: None,
-            writing: None,
-            scope: None,
-            kit: None,
-            turn: None,
-            commit: Some(oid.to_string()),
-            print: None,
-            more: More::default(),
-            find: find::Find::default(),
-            all: false,
-            from: None,
-            draw: rows::Draw::default(),
-            way: submodule::Way::default(),
-        });
-        self.files_menu = None;
-        window.focus(&self.peek_focus, cx);
-        cx.notify();
-    }
-
+    /// The review is put away, with where the person was in it: the next review of the same project opens there.
     pub(super) fn close_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let had_preview = self.previewing();
         self.files.card.close_preview();
-        if self.files.card.peek.take().is_some() || had_preview {
+        let had_peek = self.files.card.peek.is_some();
+        self.pile_close();
+        if had_peek || had_preview {
             self.focus_current(window, cx);
             cx.notify();
         }
     }
 
-    /// A change that is looked at is read again now and then: what an agent writes while it is looked at is
-    /// in it. Called with every frame; it does something only when it is time. `seen`: the file was seen to change,
-    /// so it is time whenever it was last read.
-    pub(super) fn card_refresh_peek(&mut self, seen: bool, cx: &mut Context<Self>) {
-        if self.machine.is_some() && self.far.is_none() {
-            return;
-        }
+    /// The change of the card in `Card::peek` is read again when it is time (`card_refresh_peek` asks it of each card that is on the screen). `seen`: the file was seen to change, so it is
+    /// time whenever it was last read.
+    pub(super) fn peek_refresh_one(&mut self, seen: bool, cx: &mut Context<Self>) {
         let far = self.far.clone();
         let place = self.ship_target().ok().map(|(place, _)| place);
         let every = self.safety_net(PEEK_EVERY);
@@ -831,20 +650,27 @@ impl Workspace {
             .unwrap_or(peek.mark);
         let (root, path, scope) = (peek.root.clone(), peek.path.clone(), peek.scope);
         let picked = self.files.card.ship.picked_base(&root);
-        let (kept_root, kept_path) = (root.clone(), path.clone());
+        let (kept_root, key) = (root.clone(), pile::Key { path: path.clone(), part: pile::part_of(scope) });
         let task = cx.spawn(async move |this, cx| {
             let looked = cx
                 .background_executor()
                 .spawn(async move { look_part(far.as_ref(), place.as_ref(), &root, &path, mark, scope, picked.as_deref()) })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx);
-                this.card_peek_catch_up(cx);
-            });
+            let _ = this.update(cx, |this, cx| this.peek_read_again_done(&kept_root, &key, mark, looked, cx));
         });
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.again = Some(task);
         }
+    }
+
+    /// A card's change was read again: the card that asked takes it, wherever that card is by now.
+    fn peek_read_again_done(&mut self, root: &Path, key: &pile::Key, mark: files::Mark, looked: Looked, cx: &mut Context<Self>) {
+        let Some(ix) = self.pile_find(root, key) else { return };
+        self.with_peek_at(ix, |this| {
+            this.card_peek_read_again(mark, looked, cx);
+            this.card_peek_catch_up(cx);
+        });
+        self.pile_remeasure(ix);
     }
 
     /// The file that is looked at was seen to change while it was being read: it is read once more, now that it is not.
@@ -856,15 +682,12 @@ impl Workspace {
             .as_mut()
             .is_some_and(|peek| peek.again.is_none() && !matches!(peek.state, Looked::Reading) && std::mem::take(&mut peek.stale));
         if stale {
-            self.card_refresh_peek(true, cx);
+            self.peek_refresh_one(true, cx);
         }
     }
 
-    fn card_peek_read_again(&mut self, root: &Path, path: &str, mark: files::Mark, looked: Looked, cx: &mut Context<Self>) {
+    fn card_peek_read_again(&mut self, mark: files::Mark, looked: Looked, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_mut() else { return };
-        if peek.root != root || peek.path != path {
-            return;
-        }
         peek.again = None;
         peek.read_at = Instant::now();
         peek.mark = mark;
@@ -875,7 +698,6 @@ impl Workspace {
         peek.updated = Some(Instant::now());
         // The comments, and the one that is being written, go with their lines when the lines moved.
         self.files.card.follow_comments();
-        self.kit_sync(cx);
         // What was opened around the pieces stays where the pieces are the same, and is read again where the file is not.
         self.peek_more_follow(cx);
         self.peek_submodule_read(cx);
@@ -984,30 +806,20 @@ impl Workspace {
         if review.comments.is_empty() {
             self.files.card.review = None;
         }
-        let focus = self.peek_focus_handle(cx);
+        let focus = self.peek_focus.clone();
         window.focus(&focus, cx);
         cx.notify();
-    }
-
-    /// What has the keyboard while a change is looked at: the kit's viewer, when it draws the change (it scrolls by the keys
-    /// itself), and else the overlay.
-    fn peek_focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
-        match self.files.card.peek.as_ref().filter(|peek| matches!(peek.state, Looked::Shown(_))).and_then(|peek| peek.kit.as_ref()) {
-            Some(kit) => kit.state.read(cx).focus_handle(cx),
-            None => self.peek_focus.clone(),
-        }
     }
 
     /// The keyboard is not left in the place of a comment that is not there, and a comment that is being
     /// written is let go of when the keyboard went somewhere else. Called with every frame.
     pub(super) fn card_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.kit_take_keyboard(window, cx);
         let Some(field) = self.files.card.field.clone() else { return };
         let here = field.read(cx).focus.is_focused(window);
         let writing = self.files.card.peek.as_ref().is_some_and(|peek| peek.writing.is_some());
         if here && !writing {
             if self.files.card.peek.is_some() {
-                let focus = self.peek_focus_handle(cx);
+                let focus = self.peek_focus.clone();
                 window.focus(&focus, cx);
             } else {
                 self.focus_current(window, cx);
@@ -1025,7 +837,7 @@ impl Workspace {
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.writing = None;
         }
-        let focus = self.peek_focus_handle(cx);
+        let focus = self.peek_focus.clone();
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -1103,7 +915,7 @@ impl Workspace {
                 comment.hand_over(who, at);
             }
         }
-        self.files.card.peek = None;
+        self.pile_close();
         self.focus_current(window, cx);
         cx.notify();
     }
@@ -1157,10 +969,8 @@ impl Workspace {
         // The moves that another editor's diff puts on Alt are the moves that `[` and `n` make here: `⌥H` is the file before this one, and `⌥F5` and `⌥J` the next
         // piece (b3617, b3618, b3615). Only with Alt alone held, and not while a comment is typed (the field has the keys then, and Alt is how some keyboards type).
         if modifiers.alt && !(modifiers.platform || modifiers.control || modifiers.shift) && peek.writing.is_none() {
-            let kit = peek.kit.is_some();
             match event.keystroke.key.as_str() {
                 "h" => self.peek_file(false, window, cx),
-                "f5" | "j" if kit => self.kit_hop(true, cx),
                 "f5" | "j" => self.peek_hop(true),
                 _ => return,
             }
@@ -1186,42 +996,29 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let scroll = peek.scroll.clone();
-        let kit = peek.kit.is_some();
         let find_open = peek.find.is_open();
         // Lines that Command-A or the numbers of a line picked are lines that are picked.
         let all = peek.all || peek.draw.pick.is_some();
         let (path, scope, mark) = (peek.path.clone(), peek.scope, peek.mark);
-        let page = (f32::from(scroll.bounds().size.height) - 60.0).max(120.0);
+        let page = self.pile_page();
         let line = 3.0 * LINE;
-        let go = |to: f32| {
-            let most = f32::from(scroll.max_offset().y);
-            let y = to.clamp(0.0, most);
-            scroll.set_offset(point(px(0.0), px(-y)));
-        };
-        let at = f32::from(scroll.offset().y).abs();
         match event.keystroke.key.as_str() {
             // With the bar of the find open Escape puts the bar away first, and the change at the next press.
             "escape" if find_open => self.peek_find_close(window, cx),
             // Lines that were picked, by Command-A or by their numbers, are let go before the change is put away.
             "escape" if all => self.kit_clear(cx),
             "escape" => self.close_peek(window, cx),
-            // The kit's viewer scrolls by these keys itself.
-            "down" | "j" if !kit => go(at + line),
-            "up" | "k" if !kit => go(at - line),
-            "pagedown" | "space" if !kit => go(at + page),
-            "pageup" if !kit => go(at - page),
-            "home" if !kit => go(0.0),
-            "end" if !kit => go(f32::MAX),
-            "n" if kit => self.kit_hop(true, cx),
-            "p" if kit => self.kit_hop(false, cx),
-            "n" | "p" if !kit => self.peek_hop(event.keystroke.key == "n"),
+            "down" | "j" => self.pile_scroll(line, cx),
+            "up" | "k" => self.pile_scroll(-line, cx),
+            "pagedown" | "space" => self.pile_scroll(page, cx),
+            "pageup" => self.pile_scroll(-page, cx),
+            "home" => self.pile_edge(false, cx),
+            "end" => self.pile_edge(true, cx),
+            "n" | "p" => self.peek_hop(event.keystroke.key == "n"),
             // The differences of whitespace at the edges of a line are hidden, or shown again (`trim`).
-            "w" if !kit && !modifiers.shift => self.files.card.ignore_trim = !self.files.card.ignore_trim,
-            "c" if kit => self.kit_comment_here(window, cx),
-            "s" if kit => self.kit_send_selection(window, cx),
+            "w" if !modifiers.shift => self.files.card.ignore_trim = !self.files.card.ignore_trim,
             // More lines around the piece that is being read: `z` twenty on each side of it, `shift-z` every stretch whole.
-            "z" if !kit => self.peek_more_key(modifiers.shift, cx),
+            "z" => self.peek_more_key(modifiers.shift, cx),
             "]" => self.peek_file(true, window, cx),
             "[" => self.peek_file(false, window, cx),
             // The file is viewed, or is not any more (`card::viewed`): the same press as on its box in the list.
@@ -1233,7 +1030,7 @@ impl Workspace {
     }
 
     /// ⌘L (`add-to-prompt`): the act of the button `Add to prompt` that the change has under its head, as a key and no second button (b509). The lines that are
-    /// picked out in the kit's viewer go when there are any, else the comments that are ready (written and not handed over yet, or written over since
+    /// picked out go when there are any, else the comments that are ready (written and not handed over yet, or written over since
     /// they were: b2081); with neither the head has no such button and the key does nothing, and so while a comment is being typed (the field has the keys then).
     fn peek_add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return cx.propagate() };
@@ -1251,285 +1048,10 @@ impl Workspace {
         cx.propagate();
     }
 
-    /// The change over the panes, with a button for each piece of it that
-    /// hands the piece to the agent in front.
-    pub(super) fn render_peek(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let Some(peek) = self.files.card.peek.as_ref() else {
-            return div().into_any_element();
-        };
-        let mono = SharedString::from(self.config.font.code_mono().to_string());
-        let size = self.code_size();
-        let counts = match &peek.state {
-            // The two lines of a submodule's change, the commit it was at and the one it is at, are no lines to count (`+1 -1` says nothing of it): its card says what happened.
-            Looked::Shown(shown) if submodule::told_of(shown).is_none() => Some(shown.counts()),
-            _ => None,
-        };
-        let target = self.hunk_target(cx);
-        let label = target.label();
-        let (here, review_tally) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root && !peek.past()) {
-            Some(review) => (
-                review.comments.iter().enumerate().filter(|(_, comment)| comment.path == peek.path).collect::<Vec<_>>(),
-                diff::tally(&review.comments),
-            ),
-            None => (Vec::new(), diff::Tally::default()),
-        };
-        let room = head_room(area.w);
-        let words = send_words(target, label, room);
-        let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
-        let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
-        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_tally.total == 0 && room.hint && !peek.past();
-        // The arrows go to the next file of the list that the change is of: the changes of the working tree, or, for an older turn, the
-        // files of that turn (`peek_neighbour`).
-        let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
-        // A viewed file's change stands as one line, with the press that shows it (`card::viewed`).
-        let folded = match &peek.state {
-            Looked::Shown(shown) if kit.is_none() => self.viewed_fold(peek, shown),
-            _ => None,
-        };
-        let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
-        // A file that was renamed has the whole path it had in a row of its own under the head (b5168), where the head holds a part of it.
-        let renamed_strip = self.peek_renamed_strip(peek, &mono);
-        // The find's bar, when it is open (b3573): a row of its own under the head, over the review's.
-        let find_bar = self.peek_find_bar(peek, area.w, cx);
-        let bar = (review_tally.total > 0).then(|| self.review_bar(review_tally, target, &words, cx));
-        let picked = if kit.is_some() || peek.all || peek.draw.pick.is_some() { self.kit_selection() } else { Vec::new() };
-        let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
-        let mut marks: Option<gpui_kit::Div> = None;
-        // The body is a list of blocks that the scroll holds: one for each piece of the change, with the stretch before it (see `more`).
-        let body: Vec<gpui_kit::AnyElement> = match (&peek.state, kit) {
-            (Looked::Reading, _) => vec![div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element()],
-            (Looked::Said(text), _) => vec![div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element()],
-            (Looked::Shown(shown), Some(kit)) => vec![self.render_kit(peek, kit, shown, &here, cx)],
-            (Looked::Shown(_), None) if folded.is_some() => {
-                vec![self.viewed_fold_line(folded.unwrap_or_default(), &peek.path, peek.print.unwrap_or_default(), cx)]
-            }
-            // A submodule's change is a card and not two lines of hashes (b5171).
-            (Looked::Shown(shown), None) if submodule::told_of(shown).is_some() => match submodule::told_of(shown) {
-                Some(told) => vec![self.peek_submodule_card(peek, &told, &mono, cx)],
-                None => Vec::new(),
-            },
-            (Looked::Shown(shown), None) => {
-                let (blocks, along) = self.peek_plain_body(
-                    peek,
-                    rows::Plain { shown, here: &here, target, words: &words, mono: &mono, size, area: (area.w, area.h) },
-                    window,
-                    cx,
-                );
-                marks = along;
-                blocks
-            }
-        };
-        div()
-            .id("peek")
-            .absolute()
-            .left(px(area.x))
-            .top(px(area.y))
-            .w(px(area.w))
-            .h(px(area.h))
-            .occlude()
-            .track_focus(&self.peek_focus)
-            .key_context(crate::keymap::table::PEEK_CONTEXT)
-            .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.peek_add_key(window, cx)))
-            .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.peek_select_all(cx)))
-            // Command-C (and Copy of the Edit menu) copies the lines that are picked; with none picked the key is left to what is behind.
-            .on_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
-                if !this.peek_copy(cx) {
-                    cx.propagate();
-                }
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, _| this.peek_pick_up()))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.peek_key(event, window, cx)))
-            .child(widgets::arrive(
-                widgets::card_of(theme, crate::design::CARD)
-                    .size_full()
-                    .child(header)
-                    .children(renamed_strip)
-                    .children(find_bar)
-                    .children(bar)
-                    .children(picking)
-                    .child(if kit.is_some() {
-                        body.into_iter().next().unwrap_or_else(|| div().into_any_element())
-                    } else {
-                        // The track of marks lies under the scrollbar, which is added after what it holds.
-                        widgets::scrolling(
-                            div()
-                                .relative()
-                                .flex_1()
-                                .min_h_0()
-                                .flex()
-                                .flex_col()
-                                .child(probe::named(
-                                    div()
-                                        .id("peek-body")
-                                        .flex_1()
-                                        .min_h_0()
-                                        .flex()
-                                        .flex_col()
-                                        .overflow_y_scroll()
-                                        .track_scroll(&peek.scroll)
-                                        .children(body),
-                                    || "peek-body".to_string(),
-                                ))
-                                .children(marks),
-                            &peek.scroll,
-                        )
-                        .into_any_element()
-                    }),
-                "peek-card",
-            ))
-            .into_any_element()
-    }
-
-    /// The head of the change: its mark, its path, what it put in and took out, and the way to put it away. One size for the
-    /// title (the name of the file) and one for all the rest; mono for the path and the numbers only. What there is not room for
-    /// goes in the order the width asks (see `head_room`), and the path gives way before the close does. The buttons of it are stops of the
-    /// Tab key, each with the ring of a key (`card_stop`).
-    fn peek_head(
-        &self,
-        peek: &Peek,
-        (width, counts, parts): (f32, Option<(usize, usize)>, Parts),
-        mono: &SharedString,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
-        let theme = self.theme;
-        let counts = counts.map(|(added, removed)| diff::Count { added, removed, binary: false });
-        let room = path_room(width, counts.as_ref(), parts);
-        // A file that was renamed is told "old to new": the name it had, quietly, an arrow, and the path it has; the tip says both whole.
-        let renamed = peek.from.as_deref().filter(|old| *old != peek.path).map(|old| (old, fit_rename(old, &peek.path, room)));
-        let ((folders, name), whole_path) = match &renamed {
-            Some((old, told)) => (told.new.clone(), Some(format!("{} \u{2192} {}", old.trim_end_matches('/'), peek.path.trim_end_matches('/')))),
-            None => {
-                let shown = fit_path(&peek.path, room);
-                let whole = head_path_tip(&peek.path, (shown.0.as_str(), shown.1.as_str()));
-                (shown, whole)
-            }
-        };
-        let (before, after) = self.peek_neighbours(peek);
-        let tint = mark_tint(peek.mark, theme);
-        div()
-            .flex_none()
-            .h(px(HEAD))
-            .overflow_hidden()
-            .pl(px(controls::MD))
-            .pr(px(controls::SM))
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .border_b_1()
-            .border_color(theme.overlay_border)
-            .when(!peek.way.outer.is_empty(), |head| head.child(self.peek_submodule_exit_button(cx)))
-            .child(
-                div()
-                    .id("peek-mark")
-                    .size(px(16.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .shaped(Form::Mark)
-                    .bg(tint.opacity(0.16))
-                    .text_size(px(10.0))
-                    .font_weight(gpui_kit::FontWeight::BOLD)
-                    .text_color(tint)
-                    .tooltip(widgets::tip(peek.mark.title(), None, None, theme))
-                    .child(peek.mark.letter()),
-            )
-            // The file and the folders before it are one line in one size (`name_and_rest`): the folders were `SECOND` beside a name of `TITLE`.
-            // `path_room` counts the letters of this line at `TITLE`, so it is the width that it takes now.
-            // The line holds the room it had, as the wrapper is a row of one that shrinks as it did; the whole path is its tip where the line shows less of it.
-            .child(
-                div()
-                    .id("peek-path")
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .when_some(whole_path, |line, whole| line.tooltip(widgets::tip_of(whole, None, theme)))
-                    .when_some(renamed.as_ref(), |line, (_, told)| {
-                        line.child(
-                            super::name_and_rest::name_and_rest(
-                                TITLE,
-                                6.0,
-                                (SharedString::from(told.old.0.clone()), theme.text_dim, gpui_kit::FontWeight::NORMAL),
-                                told.old.1.clone().map(|folders| (SharedString::from(folders), theme.text_faint)),
-                                ("peek-renamed-from", 0),
-                            )
-                            .font_family(mono.clone()),
-                        )
-                        .child(probe::named(
-                            div().flex_none().text_size(px(TITLE)).text_color(theme.text_faint).font_family(mono.clone()).child("\u{2192}"),
-                            || "peek-renamed-arrow".to_string(),
-                        ))
-                    })
-                    .child(
-                        super::name_and_rest::name_and_rest(
-                            TITLE,
-                            6.0,
-                            (SharedString::from(name), theme.text, gpui_kit::FontWeight::SEMIBOLD),
-                            Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
-                            ("peek-title", 0),
-                        )
-                        .font_family(mono.clone()),
-                    ),
-            )
-            .children(
-                counts
-                    .and_then(|count| counts_text(Some(&count), theme))
-                    .map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))),
-            )
-            .child(div().flex_1())
-            .when(parts.updated, |head| head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_dim).child(tr!("Updated"))))
-            .when(parts.hint, |head| {
-                head.child(div().flex_none().text_size(px(SECOND)).text_color(theme.text_faint).child(tr!("Click a line to comment")))
-            })
-            .when(parts.toggle, |head| head.child(self.view_toggle(window, cx)))
-            .when(parts.steps, |head| {
-                head.child(self.step_button("peek-prev-file", assets::CHEVRON_UP, tr!("Previous file"), "[", before, false, window, cx))
-                    .child(self.step_button("peek-next-file", assets::CHEVRON_DOWN, tr!("Next file"), "]", after, true, window, cx))
-            })
-            .when(parts.menu, |head| head.child(self.menu_button(window, cx)))
-            .child(
-                self.card_stop(
-                    "peek-close",
-                    probe::named(
-                        round_button("peek-close", assets::CLOSE, theme, 22.0)
-                            .tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_peek(window, cx))),
-                        || "peek-close".to_string(),
-                    ),
-                    crate::design::Corner::CAPSULE,
-                    window,
-                    cx,
-                    |this, window, cx| this.close_peek(window, cx),
-                )
-                .flex_none(),
-            )
-    }
-
-    /// Where `[` and `]` go from the file that is looked at: its place, in the list that the keys walk, of the file after it (`forward`) or the one
-    /// before it. The list is the changed files of the working tree, or, for a file of an older turn, the files of THAT turn in the order of its
-    /// rows (the turn is only read, and the arrows stay inside it). The two buttons of the head and the two keys all ask this one function, so
-    /// they never differ about where an end is.
-    pub(super) fn peek_neighbour(&self, peek: &Peek, forward: bool) -> Option<usize> {
-        let paths: Vec<&str> = match (peek.turn, peek.commit.as_deref()) {
-            (Some(number), _) => self.turn_files(number)?.iter().map(|file| file.change.path.as_str()).collect(),
-            (None, Some(oid)) => self.commit_files(&peek.root, oid)?.iter().map(|file| file.path.as_str()).collect(),
-            (None, None) => self.files.tree.as_ref()?.changes().iter().map(|change| change.path.as_str()).collect(),
-        };
-        kit::neighbour(&paths, &peek.path, forward)
-    }
-
     /// The files of the commit that the Branch view's page is open on, in the order of the page: the list that `[` and `]` walk for a file of that commit.
     pub(super) fn commit_files(&self, root: &Path, oid: &str) -> Option<&[crate::gitops::Changed]> {
         let viewing = self.files.card.ship.folders.get(root)?.commit.as_ref().filter(|viewing| viewing.oid == oid)?;
         Some(viewing.got.as_ref()?.as_ref().ok()?.files.as_slice())
-    }
-
-    /// Whether there is a file before this one and after it, as `[` and `]` count them (`peek_neighbour`).
-    fn peek_neighbours(&self, peek: &Peek) -> (bool, bool) {
-        (self.peek_neighbour(peek, false).is_some(), self.peek_neighbour(peek, true).is_some())
     }
 
     /// A round button of the head that goes to the file before or after this one among the changed files. At the end of the list
@@ -1582,22 +1104,6 @@ impl Workspace {
     fn peek_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.files.card.peek.as_ref().map(|peek| peek.root.join(&peek.path)) {
             self.open_files_menu(path, false, at, window, cx);
-        }
-    }
-
-    /// `n` and `p` in the body that Cursio draws: the view goes to the start of the next piece of the change, or of the one that is read and then of the
-    /// one before it (`piece_hop`). The places are read off the scroll, whose first blocks are the pieces one for one, with one more under the last. The
-    /// count of the pieces is the change's (as `more::piece_in_view` goes by it), never the count of the scroll's children: an offscreen build puts the
-    /// probe's mark (`probe::named`) after the blocks, drawn over the whole body, and its top is the top of the view, so it would be taken for the block
-    /// that is read and `n` would have nowhere to go.
-    fn peek_hop(&self, forward: bool) {
-        let Some(peek) = self.files.card.peek.as_ref() else { return };
-        let Looked::Shown(shown) = &peek.state else { return };
-        let scroll = &peek.scroll;
-        let tops: Vec<f32> = (0..=shown.hunks.len()).map_while(|ix| scroll.bounds_for_item(ix)).map(|block| f32::from(block.top())).collect();
-        let (top, into) = block_at(&tops, f32::from(scroll.bounds().top() - scroll.offset().y));
-        if let Some(to) = piece_hop(top, into, tops.len().saturating_sub(1), forward) {
-            scroll.scroll_to_top_of_item(to);
         }
     }
 
@@ -1841,6 +1347,23 @@ impl Workspace {
                 .collect();
             out.push_str(&format!("review: {}: {}\n", review.comments.len(), told.join("; ")));
         }
+        if let Some(pile) = self.files.card.pile.as_ref() {
+            let kind = match &pile.of {
+                pile::Of::Changes => "changes".to_string(),
+                pile::Of::Alone => "alone".to_string(),
+                pile::Of::Turn(number) => format!("turn-{number}"),
+                pile::Of::Commit(oid) => format!("commit-{}", oid.chars().take(7).collect::<String>()),
+            };
+            let (read, folded) = (pile.entries.iter().filter(|entry| entry.peek.is_some()).count() + 1, pile.entries.iter().filter(|entry| entry.folded).count());
+            let view = pile.view.get();
+            out.push_str(&format!(
+                "peek list: {kind}, {} cards, in {}, top {} at {:.0}, {read} read, {folded} folded\n",
+                pile.entries.len(),
+                pile.at,
+                view.top,
+                view.offset,
+            ));
+        }
         if let Some(peek) = &self.files.card.peek {
             if peek.writing.is_some() {
                 out.push_str("writing a comment\n");
@@ -1896,14 +1419,17 @@ impl Workspace {
                 Looked::Shown(shown) => {
                     let (added, removed) = shown.counts();
                     let target = self.hunk_target(cx);
+                    let (scrolled, most) = self.files.card.pile.as_ref().map_or((0.0, 0.0), |pile| {
+                        (-f32::from(pile.list.scroll_px_offset_for_scrollbar().y), f32::from(pile.list.max_offset_for_scrollbar().y))
+                    });
                     format!(
                         "peek: {} {} +{added} -{removed}, {} hunk{}, scrolled {:.0}/{:.0}, button: {}, tip: {}{}\n",
                         peek.path,
                         peek.mark.letter(),
                         shown.hunks.len(),
                         if shown.hunks.len() == 1 { "" } else { "s" },
-                        f32::from(peek.scroll.offset().y).abs(),
-                        f32::from(peek.scroll.max_offset().y),
+                        scrolled,
+                        most,
                         target.label(),
                         self.hunk_help(target, cx).0,
                         if peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR) { ", updated" } else { "" },
@@ -1911,11 +1437,11 @@ impl Workspace {
                 }
             });
             // What was opened around the pieces, and what each stretch offers.
-            if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
+            if let Looked::Shown(shown) = &peek.state {
                 out.push_str(&peek.more.describe(shown));
             }
             // The marks along the edge of the change: how many runs of lines put in and taken out they stand for.
-            if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
+            if let Looked::Shown(shown) = &peek.state {
                 let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split, peek.draw.most()));
                 if !along.is_empty() {
                     let added = along.iter().filter(|tick| tick.added).count();
@@ -1930,28 +1456,13 @@ impl Workspace {
                 None | Some(gitops::Scope::Head) => {}
             }
             // The usual view's own pick, and the rest of a long change (b5170, b5175).
-            if peek.kit.is_none() && matches!(peek.state, Looked::Shown(_)) {
+            if matches!(peek.state, Looked::Shown(_)) {
                 let picked = self.kit_selection().len();
                 if picked > 0 {
                     out.push_str(&format!("peek picked: {picked} lines\n"));
                 }
                 if peek.draw.rest {
                     out.push_str("peek rest: drawn\n");
-                }
-            }
-            if let Some(kit) = &peek.kit
-                && matches!(peek.state, Looked::Shown(_))
-            {
-                out.push_str(&format!(
-                    "kit: {}, hunk {}, {} lines picked\n",
-                    self.config.diff_view.word(),
-                    kit.at.map_or("none".to_string(), |at| at.to_string()),
-                    self.kit_selection().len(),
-                ));
-                // The marks beside the viewer, as the marks along the edge of Cursio's own body are told above.
-                if !kit.marks.is_empty() {
-                    let added = kit.marks.iter().filter(|tick| tick.added).count();
-                    out.push_str(&format!("kit markers: {added} added, {} removed\n", kit.marks.len() - added));
                 }
             }
         }
@@ -2035,7 +1546,7 @@ struct RowMark {
 }
 
 /// The rows of the change as it is drawn, one mark to a row: the head of each piece, then its lines (in the split view its pairs
-/// of lines), as many as are drawn (`most`: Cursio's own body draws `MOST_DRAWN`, the kit's viewer all of them), and the one line
+/// of lines), as many as are drawn (`most`: the body draws `MOST_DRAWN` of them at the most), and the one line
 /// that says the rest is not drawn. The track is by these rows, so that a mark is where the lines it stands for are along the
 /// length of what scrolls.
 fn row_marks(hunks: &[diff::Hunk], split: bool, most: usize) -> Vec<RowMark> {
@@ -2093,25 +1604,6 @@ fn row_marks_tall(hunks: &[diff::Hunk], split: bool, most: usize, extra: &[usize
     }
     around(&mut rows, hunks.len());
     rows
-}
-
-/// How many rows a track tells apart at the most: it is a few hundred points tall, and the runs of a change of many thousands of
-/// rows are looked for in pairs (`ticks`), so a change of more rows than this is reduced to this many first (`coarse`).
-const TRACK_ROWS: usize = 800;
-
-/// `rows` as at most `most` rows, for a change of more rows than the track can tell apart: each row of the result holds what a
-/// stretch of the rows held, so that a run of lines put in or taken out is still where it was along the whole. Fewer rows are
-/// left as they are.
-fn coarse(rows: &[RowMark], most: usize) -> Vec<RowMark> {
-    if rows.len() <= most {
-        return rows.to_vec();
-    }
-    (0..most)
-        .map(|ix| {
-            let stretch = &rows[ix * rows.len() / most..(ix + 1) * rows.len() / most];
-            RowMark { added: stretch.iter().any(|row| row.added), removed: stretch.iter().any(|row| row.removed) }
-        })
-        .collect()
 }
 
 /// A run of lines put in or taken out, as a mark on the track.
@@ -2190,6 +1682,8 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
     track
 }
 
+#[cfg(test)]
+mod pile_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2315,7 +1809,7 @@ mod tests {
 
     #[test]
     fn a_change_that_is_not_cut_has_a_row_for_every_line_and_a_mark_for_the_last_of_them() {
-        // The kit's viewer draws all of a change, so its track is by all the rows, where Cursio's own body is cut at `MOST_DRAWN`.
+        // Where the body is not cut, every line has a row; where it is cut at `MOST_DRAWN`, the lines past the cut have none.
         let long = piece(&format!("{}+", " ".repeat(MOST_DRAWN + 40)));
         let rows = row_marks(std::slice::from_ref(&long), false, usize::MAX);
         assert_eq!(rows.len(), 1 + MOST_DRAWN + 41);
@@ -2324,46 +1818,6 @@ mod tests {
         assert!((found[0].from + found[0].len - 1.0).abs() < 1e-6, "the last line is marked at the end of the track: {:?}", found[0]);
         // Cut where Cursio's own body is cut, that line is not drawn and has no mark.
         assert!(ticks(&row_marks(&[long], false, MOST_DRAWN)).is_empty());
-    }
-
-    #[test]
-    fn rows_are_reduced_to_as_many_as_a_track_tells_apart_with_what_each_stretch_of_them_held() {
-        let mut rows = vec![RowMark::default(); 1000];
-        rows[250..260].fill(RowMark { added: true, removed: false });
-        rows[700..710].fill(RowMark { added: false, removed: true });
-        // Fewer rows than are asked for, and as many, are left as they are.
-        assert_eq!(coarse(&rows, 1000), rows);
-        assert_eq!(coarse(&rows, 5000), rows);
-        assert!(coarse(&[], 5).is_empty());
-        // Ten rows to one: the run put in is the one row 25 and the run taken out the one row 70, where they were along the whole.
-        let few = coarse(&rows, 100);
-        assert_eq!(few.len(), 100);
-        assert_eq!(few.iter().filter(|row| row.added).count(), 1);
-        assert_eq!(few.iter().position(|row| row.added), Some(25));
-        assert_eq!(few.iter().position(|row| row.removed), Some(70));
-        let (whole, reduced) = (ticks(&rows), ticks(&few));
-        assert_eq!(whole.len(), reduced.len());
-        for (whole, reduced) in whole.iter().zip(&reduced) {
-            assert!((whole.from - reduced.from).abs() < 1e-6 && (whole.len - reduced.len).abs() < 1e-6, "{whole:?} {reduced:?}");
-        }
-        // Rows that do not divide evenly: every row is in one stretch and none in two, and none of the stretches is empty.
-        let odd: Vec<RowMark> = (0..1003).map(|ix| RowMark { added: ix == 999, removed: false }).collect();
-        let few = coarse(&odd, 100);
-        assert_eq!(few.len(), 100);
-        assert_eq!(few.iter().filter(|row| row.added).count(), 1, "one row was put in, so one stretch holds it");
-        assert!(few[99].added, "a row near the end is in the last stretch");
-    }
-
-    #[test]
-    fn a_change_of_a_great_many_runs_is_marked_from_the_reduced_rows_and_not_from_all_of_them() {
-        // Four hundred thousand rows with a run of one in every other: looking for the runs that overlap, in pairs, would be
-        // tens of billions of looks. Reduced to what the track tells apart, each stretch holds both, and there are two marks.
-        let rows: Vec<RowMark> = (0..400_000).map(|ix| RowMark { added: ix % 4 == 1, removed: ix % 4 == 3 }).collect();
-        let reduced = coarse(&rows, TRACK_ROWS);
-        assert_eq!(reduced.len(), TRACK_ROWS);
-        let found = ticks(&reduced);
-        assert_eq!(found.len(), 2);
-        assert!(found.iter().all(|tick| tick.shared && tick.from == 0.0 && (tick.len - 1.0).abs() < 1e-6), "{found:?}");
     }
 
     #[test]

@@ -10,15 +10,18 @@
 //! Here: `offer` (what is listed, and whether a turn has anything to review: data), `menu` (the list), `slot` (what a Thread holds of its reviews and the
 //! doors into them), `brief` (the one text that goes to the reviewer, made by one pure function), `gather` (what the window reads of a turn for it), `line` (the line that
 //! starts the reviewer, held to reading), `run` (one review that goes on: the reviewer's pane and what it is told), `verdicts` (the cards, as data, by the turn each is under),
-//! `kept` (the cards in a file of the session, so that they come back) and `card` (the card as it is drawn under the turn, and what its buttons do).
+//! `kept` (the cards in a file of the session, so that they come back), `card` (the card as it is drawn under the turn, and what its buttons do), `findings` (what a reviewer found, read out of its answer as a file, a line and
+//! words, so that each can stand on the line it is about in the review of the changes) and `marks` (what the person did with a finding: put it away, rated it, or told the agent to fix it).
 
 use super::*;
 
 mod brief;
 mod card;
+mod findings;
 mod gather;
 mod kept;
 mod line;
+mod marks;
 mod menu;
 mod offer;
 mod run;
@@ -31,13 +34,16 @@ pub(crate) use kept::forget;
 pub(crate) use kept::use_test_dir;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use verdicts::{State, Verdict};
+pub(crate) use findings::{Stand, code_spans, file_of, stand_on};
 pub(crate) use line::review_line;
+pub(crate) use marks::Rate;
 pub(crate) use offer::{Candidate, in_order};
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use run::Outcome;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use slot::Source;
 pub(in crate::chat_ui) use slot::Slot;
+pub(crate) use slot::Standing;
 
 #[cfg(test)]
 mod tests;
@@ -59,3 +65,9 @@ mod verdicts_tests;
 mod once_tests;
 #[cfg(test)]
 mod menu_words_tests;
+#[cfg(test)]
+mod findings_tests;
+#[cfg(test)]
+mod marks_tests;
+#[cfg(test)]
+mod standing_tests;

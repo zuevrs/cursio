@@ -184,8 +184,49 @@ fn said_lines(cx: &mut TestAppContext, scene: &Scene) -> Vec<Vec<String>> {
     })
 }
 
+/// How far the list of the review is scrolled, as the offset of a scroll is: nothing at the top, and less than nothing once it went down.
 pub(super) fn offset_of(cx: &mut TestAppContext, scene: &Scene) -> f32 {
-    cx.update(|cx| scene.workspace.read(cx).files.card.peek.as_ref().map_or(0.0, |peek| f32::from(peek.scroll.offset().y)))
+    cx.update(|cx| scene.workspace.read(cx).files.card.pile.as_ref().map_or(0.0, |pile| f32::from(pile.list.scroll_px_offset_for_scrollbar().y)))
+}
+
+/// How far the list of the review can be scrolled at most.
+pub(super) fn most_of(cx: &mut TestAppContext, scene: &Scene) -> f32 {
+    cx.update(|cx| scene.workspace.read(cx).files.card.pile.as_ref().map_or(0.0, |pile| f32::from(pile.list.max_offset_for_scrollbar().y)))
+}
+
+/// The list is brought to an offset (less than nothing for a place down in it), as a drag of its scrollbar does, and a frame is drawn from there.
+pub(super) fn scroll_to(cx: &mut TestAppContext, scene: &Scene, offset: f32) {
+    cx.update(|cx| {
+        let pile = scene.workspace.read(cx).files.card.pile.as_ref().expect("a review is open");
+        pile.list.set_offset_from_scrollbar(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(offset)));
+    });
+    frame(cx, scene);
+}
+
+/// What the list shows to the eye: the top of what is under the head that stays at the top of it, in the window, and how tall that is.
+pub(super) fn view_of(cx: &mut TestAppContext, scene: &Scene) -> (f32, f32) {
+    cx.update(|cx| {
+        let workspace = scene.workspace.read(cx);
+        let pile = workspace.files.card.pile.as_ref().expect("a review is open");
+        let head = f32::from(crate::scale::px(Workspace::card_head_height(&pile.entries[pile.at])));
+        let bounds = pile.list.viewport_bounds();
+        (f32::from(bounds.top()) + head, f32::from(bounds.size.height) - head)
+    })
+}
+
+/// Where the block `ix` of the change that is read begins in the window now (the blocks are the pieces one for one and a last one after them).
+pub(super) fn block_top(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> f32 {
+    cx.update(|cx| {
+        let peek = scene.workspace.read(cx).files.card.peek.as_ref().expect("a change is looked at");
+        let tops = peek.draw.tops.borrow();
+        *tops.get(ix).filter(|top| !top.is_nan()).expect("the block is drawn")
+    })
+}
+
+/// The offset of the list that puts the block `ix` of the change that is read at the top of what is seen, under its head: what a hop to it leaves.
+pub(super) fn offset_for(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> f32 {
+    let (under, _) = view_of(cx, scene);
+    offset_of(cx, scene) + (under - block_top(cx, scene, ix))
 }
 
 fn both(first: std::ops::RangeInclusive<usize>, second: std::ops::RangeInclusive<usize>) -> Vec<usize> {
@@ -274,15 +315,8 @@ fn z_opens_twenty_lines_around_the_piece_that_is_read_and_shift_z_opens_every_st
     for _ in 0..3 {
         ask(cx, &scene, more::Ask::Step(2));
     }
-    let (top, third) = cx.update(|cx| {
-        let peek = scene.workspace.read(cx).files.card.peek.as_ref().unwrap();
-        (peek.scroll.bounds().top(), peek.scroll.bounds_for_item(2).expect("the block of the third piece is drawn").top())
-    });
-    cx.update(|cx| {
-        let peek = scene.workspace.read(cx).files.card.peek.as_ref().unwrap();
-        peek.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), top - third));
-    });
-    frame(cx, &scene);
+    let third = offset_for(cx, &scene, 2);
+    scroll_to(cx, &scene, third);
     press(cx, &scene, "z");
     // Twenty more over the third piece (from the stretch before it) and twenty more under it (from the one after it); the first is as it was.
     assert_eq!(
@@ -368,11 +402,7 @@ fn opening_lines_leaves_the_place_in_the_change_and_the_pieces_where_they_were(c
     }
     // Scrolled down by 300 points: lines are opened over what is seen and under it, and the place is the offset of the scroll, which nothing
     // here sets.
-    cx.update(|cx| {
-        let peek = scene.workspace.read(cx).files.card.peek.as_ref().unwrap();
-        peek.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-300.0)));
-    });
-    frame(cx, &scene);
+    scroll_to(cx, &scene, -300.0);
     let before = offset_of(cx, &scene);
     assert_eq!(before, -300.0);
     ask(cx, &scene, more::Ask::Step(0));
@@ -394,11 +424,11 @@ fn a_row_that_is_seen_is_pressed_by_the_mouse_and_what_is_over_it_does_not_move(
     let project = project("mouse", 200, &[50, 150]);
     let scene = scene(cx, project.path(), false);
     open(cx, &scene, "f.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));
-    let first = cx.update(|cx| scene.workspace.read(cx).files.card.peek.as_ref().unwrap().scroll.offset().y);
+    let first = offset_of(cx, &scene);
     press_on(cx, &scene, "peek-more-", "peek-more-1");
     press_on(cx, &scene, "peek-more-", "peek-more-0");
     assert_eq!(more_of(cx, &scene), "peek more: file 200 lines, 40 opened [0: 0+20, row of 26] [1: 10+10, row of 73] [2: 0+0, row of 47]");
-    assert_eq!(offset_of(cx, &scene), f32::from(first), "nothing scrolled");
+    assert_eq!(offset_of(cx, &scene), first, "nothing scrolled");
 }
 
 // ---- what is read, and of what ----------------------------------------------------------------------------------------------------------

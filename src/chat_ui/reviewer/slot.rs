@@ -2,6 +2,8 @@
 //! reviews that were done and what the buttons of a card do.
 
 use super::card::{Act, Going, Shown};
+use super::findings::{self, Finding};
+use super::marks::{self, Marks, Rate};
 use super::offer::{Candidate, has_something, in_order};
 use super::run::Run;
 use super::verdicts::{Asked, State, TurnKey, Verdicts, end_row};
@@ -24,6 +26,8 @@ pub(in crate::chat_ui) struct Slot {
     pub(super) runs: Vec<Run>,
     /// The cards of the reviews, the ones that go on and the ones that ended (`verdicts`).
     pub(super) verdicts: Verdicts,
+    /// What the person did with the findings of those reviews: put away, rated, told to the agent (`marks`).
+    pub(super) marks: Marks,
     /// The cards that show all of the answer and not its first paragraph.
     open: HashSet<u64>,
     /// Whether the end of the Thread is already asked to close the reviewers' panes.
@@ -93,7 +97,8 @@ impl ChatView {
                     Some(run) => Going { secs: now.saturating_duration_since(run.since).as_secs(), up: !matches!(run.phase, Phase::Starting) },
                     None => Going { secs: 0, up: false },
                 });
-                (card.clone(), self.reviewer.open.contains(&card.id), going)
+                let stand = standing_of(card, &self.reviewer.marks, "").len();
+                (card.clone(), self.reviewer.open.contains(&card.id), going, stand)
             })
             .collect();
         (!cards.is_empty()).then(|| Shown { main: log.who.clone(), cards })
@@ -138,10 +143,13 @@ impl ChatView {
             return;
         }
         let cards = kept::load(&session);
+        let marked = self.reviewer.marks.take(marks::load(&session));
         if self.reviewer.verdicts.read_from(&session, cards) {
             for turn in self.reviewer.verdicts.turns() {
                 self.remeasure_turn(turn, cx);
             }
+            cx.notify();
+        } else if marked {
             cx.notify();
         }
     }
@@ -193,5 +201,90 @@ impl ChatView {
                 self.cards_changed(card.turn, cx);
             }
         }
+    }
+}
+
+/// A finding of a review that stands in the review of a project: who found it, which turn it is of and what the person has done with it so far.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Standing {
+    pub turn: TurnKey,
+    /// What the reviewer is called.
+    pub who: String,
+    /// What the Thread's own agent is called: the one that `Fix with Agent` tells.
+    pub to: String,
+    pub finding: Finding,
+    pub rate: Option<Rate>,
+    /// The Thread's agent was told to fix it, in this window.
+    pub sent: bool,
+}
+
+/// The findings of one card that are shown: those that its answer holds (`findings::read`) and that the person has not put away.
+fn standing_of(card: &super::verdicts::Verdict, marks: &Marks, to: &str) -> Vec<Standing> {
+    let Some(answer) = card.answer() else { return Vec::new() };
+    findings::read(answer)
+        .into_iter()
+        .filter(|finding| !marks.is_away(card.turn, finding.key()))
+        .map(|finding| {
+            let mark = marks.of(card.turn, finding.key());
+            Standing { turn: card.turn, who: card.who.clone(), to: to.to_string(), finding, rate: mark.and_then(|mark| mark.rate), sent: mark.is_some_and(|mark| mark.sent) }
+        })
+        .collect()
+}
+
+/// The findings of all the cards of `verdicts` that are shown, in the order of the cards; of two cards that found the same thing in one turn the first shows it.
+pub(super) fn standing_in(verdicts: &Verdicts, marks: &Marks, to: &str) -> Vec<Standing> {
+    let mut all: Vec<Standing> = Vec::new();
+    for card in verdicts.all() {
+        for one in standing_of(card, marks, to) {
+            if !all.iter().any(|have| have.turn == one.turn && have.finding.key() == one.finding.key()) {
+                all.push(one);
+            }
+        }
+    }
+    all
+}
+
+impl ChatView {
+    /// The findings of this Thread's reviews that stand in the review of the project at `root`: none for a Thread that is not on this computer or works in another folder. The window draws
+    /// each on the line it names.
+    pub(crate) fn standing_findings(&self, root: &std::path::Path, cx: &App) -> Vec<Standing> {
+        if self.reviewer.verdicts.is_empty() || !self.local {
+            return Vec::new();
+        }
+        let Some((folder, to)) = self.terminal.read(cx).chat().map(|log| (log.folder(), log.who.clone())) else { return Vec::new() };
+        if folder.is_some_and(|folder| folder == root) { standing_in(&self.reviewer.verdicts, &self.reviewer.marks, &to) } else { Vec::new() }
+    }
+
+    /// The finding `key` of the turn `turn` is put away: it is not shown again, here or in a later review of the turn that finds it again.
+    pub(crate) fn finding_put_away(&mut self, turn: TurnKey, key: u64, cx: &mut Context<Self>) {
+        self.reviewer.marks.put_away(turn, key);
+        self.marks_changed(cx);
+    }
+
+    /// The finding `key` of the turn `turn` is rated. Nothing leaves this computer.
+    pub(crate) fn finding_rated(&mut self, turn: TurnKey, key: u64, rate: Rate, cx: &mut Context<Self>) {
+        self.reviewer.marks.rate(turn, key, rate);
+        self.marks_changed(cx);
+    }
+
+    /// The Thread's agent is told to fix a finding, as a message of the person's own: the Thread's way of sending, so that it goes at once to an agent that is idle and waits its turn in the
+    /// queue of one that is at work. Whether it was told.
+    pub(crate) fn finding_fix(&mut self, turn: TurnKey, finding: &Finding, cx: &mut Context<Self>) -> bool {
+        if !self.say_again(findings::fix_message(finding), Vec::new(), cx) {
+            return false;
+        }
+        self.reviewer.marks.sent(turn, finding.key());
+        cx.notify();
+        true
+    }
+
+    /// What was done with the findings changed: the marks that are kept are filed with the session, and the window is drawn.
+    fn marks_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.terminal.read(cx).chat().and_then(|log| log.session.clone()).filter(|session| !session.is_empty())
+            && let Err(error) = marks::save(&session, &self.reviewer.marks.kept())
+        {
+            eprintln!("cursio: what was done with the findings of the reviews of a Thread could not be kept: {}", crate::io_words::why(&error));
+        }
+        cx.notify();
     }
 }

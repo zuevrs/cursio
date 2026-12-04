@@ -110,7 +110,7 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 /// sets, the names that a script finds a part of the window by, the codes of a plugin's failure, the folder that the walk of a prompt line leaves out, the git
 /// revision that a menu asks for, the words that are handed to an agent as its prompt, and the name of a terminal's power that the pull request loop saves and
 /// compares. A move of the code fails here and does not pass for nothing.
-const BARE: [(&str, &str); 16] = [
+const BARE: [(&str, &str); 15] = [
     ("src/workspace/key_run.rs", "CURSIO_PANE"),
     ("src/workspace/key_run.rs", "CURSIO_FOLDER"),
     ("src/workspace/key_run.rs", "CURSIO_PROJECT"),
@@ -119,7 +119,6 @@ const BARE: [(&str, &str); 16] = [
     ("src/workspace/move_pane.rs", "zoom-pane"),
     ("src/workspace/handoff_door.rs", "handoff-door"),
     ("src/workspace/overview/trays.rs", "overview-lane"),
-    ("src/workspace/peek.rs", "peek-card"),
     ("src/workspace/plugins.rs", "busy_typing"),
     ("src/workspace/plugins.rs", "unknown_method"),
     ("src/workspace/plugins.rs", "Write me a plugin that "),

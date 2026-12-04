@@ -42,7 +42,7 @@ pub enum Left {
 }
 
 /// Where the files are: `kept-verdicts/` in Cursio's own folder, beside `kept-notes/`. A test has no folder until it gives one (`use_test_dir`).
-fn folder() -> Option<PathBuf> {
+pub(super) fn folder() -> Option<PathBuf> {
     #[cfg(not(test))]
     {
         Some(crate::config::data_dir().join("kept-verdicts"))
@@ -150,6 +150,7 @@ pub fn forget(session: &str) {
     if let Some(path) = folder().and_then(|folder| path_in(&folder, session)) {
         let _ = std::fs::remove_file(path);
     }
+    super::marks::forget(session);
 }
 
 /// The files beyond the newest `most`, by their time, go. A folder that cannot be read has nothing taken from it.

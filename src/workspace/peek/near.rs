@@ -44,14 +44,10 @@ impl Workspace {
     /// What the body of the change shows, with the air round it, as its top and bottom in design points from the top of the body; none where every row is to be built: while a
     /// find is open (the row that it takes the body to must be there), with the lines picked, with a comment written or being written (their rows stand between the lines) and
     /// with lines hidden (`apart`, `W`: the rows are not a line each).
-    pub(super) fn peek_near(&self, peek: &Peek, area_h: f32, apart: bool) -> Option<(f32, f32)> {
+    pub(super) fn peek_near(&self, peek: &Peek, (at, seen): (f32, f32), apart: bool) -> Option<(f32, f32)> {
         if peek.find.is_open() || peek.all || peek.writing.is_some() || apart {
             return None;
         }
-        // The first frame of a change has not been drawn, so its scroll has no bounds yet: the card is as tall as the body can be.
-        let seen = f32::from(peek.scroll.bounds().size.height);
-        let seen = if seen > 0.0 { crate::scale::design(seen) } else { area_h };
-        let at = crate::scale::design(-f32::from(peek.scroll.offset().y));
         let air = seen.max(AIR);
         Some((at - air, at + seen + air))
     }

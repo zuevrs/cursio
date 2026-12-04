@@ -210,8 +210,12 @@ pub(super) struct Card {
     /// the one that is going on is over: what it counts may be from before.
     woken: bool,
     recount: bool,
-    /// The change that is looked at over the panes.
+    /// The change that is looked at over the panes: the one of the current card of the review (`pile`), whose other cards keep theirs in their entries.
     pub(super) peek: Option<Peek>,
+    /// The review over the panes as one list of cards, one for each changed file (`peek::pile`); none while nothing is looked at.
+    pub(super) pile: Option<super::peek::pile::Pile>,
+    /// Where the person was in the reviews that were put away, and which cards they folded, for as long as the window runs.
+    pub(super) peek_places: super::peek::pile::Places,
     /// The differences of whitespace at the edges of a line are not shown in a change (the key `W`, b3641): kept with the window, so the files that follow have it too.
     pub(super) ignore_trim: bool,
     /// The file that is read in the panel (see `preview`): not at the same time as a change.
@@ -425,7 +429,7 @@ impl Card {
 
     /// Nothing is looked at.
     pub(super) fn put_away(&mut self) {
-        self.peek = None;
+        self.put_pile_away();
         self.preview = None;
     }
 
@@ -1390,7 +1394,7 @@ impl Workspace {
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         // What is looked at is a change in the project that is shown (a file inside one of its submodules is read in the submodule's folder, and is the project's all the same).
         if self.files.card.peek.as_ref().is_some_and(|peek| Some(peek.project_root()) != root.as_ref()) {
-            self.files.card.peek = None;
+            self.files.card.put_pile_away();
         }
         self.files.card.resumed.retain(|(_, pane)| self.panes.contains_key(pane));
         self.card_refresh_peek(false, cx);
@@ -1425,6 +1429,11 @@ impl Workspace {
             if self.files.card.view == View::Changes {
                 self.ship_follow(&root, cx);
             }
+        }
+        // The review is the Changes list as a list of cards, so what git says of the changes is read while the review is open, whichever view the panel shows and whether it is there at all.
+        let reviewing = self.files.card.pile.as_ref().is_some_and(|pile| pile.of == super::peek::pile::Of::Changes);
+        if reviewing && !(self.files.open && self.files.card.view == View::Changes) {
+            self.ship_follow(&root, cx);
         }
     }
 

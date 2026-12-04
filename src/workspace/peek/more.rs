@@ -166,21 +166,6 @@ impl More {
     }
 }
 
-/// The piece that is being read: the one whose block is at the top of what is seen. The change is a list of blocks, one for each piece with
-/// the stretch before it, and one more for what is under the last piece.
-fn piece_in_view(scroll: &ScrollHandle, pieces: usize) -> usize {
-    let top = scroll.bounds().top() - scroll.offset().y;
-    let mut at = 0;
-    for ix in 0..pieces {
-        if scroll.bounds_for_item(ix).is_some_and(|bounds| bounds.top() <= top + px(1.0)) {
-            at = ix;
-        } else {
-            break;
-        }
-    }
-    at
-}
-
 impl Workspace {
     /// A row was pressed, or a key: the lines are opened. The first time, the file is read for it, and they are opened when it comes.
     pub(super) fn peek_more(&mut self, ask: Ask, cx: &mut Context<Self>) {
@@ -207,16 +192,15 @@ impl Workspace {
         if shown.hunks.is_empty() {
             return;
         }
-        let ask = if everything { Ask::Everything } else { Ask::Around(piece_in_view(&peek.scroll, shown.hunks.len()).min(shown.hunks.len() - 1)) };
+        let ask = if everything { Ask::Everything } else { Ask::Around(self.pile_piece_in_view(shown.hunks.len()).min(shown.hunks.len() - 1)) };
         self.peek_more(ask, cx);
     }
 
     /// Whether the change that is looked at still hides lines that a key would open, which is when a row is drawn somewhere in it: the
-    /// palette lists `Show more lines` for it. Not while a comment is typed (the keys are the field's), not in the kit's viewer, which has
-    /// its own keys, and not when everything is open already, or the file is too long to open, or was refused.
+    /// palette lists `Show more lines` for it. Not while a comment is typed (the keys are the field's), and not when everything is open already, or the file is too long to open, or was refused.
     pub(in crate::workspace) fn peek_can_show_more(&self) -> bool {
         let Some(peek) = self.files.card.peek.as_ref() else { return false };
-        if peek.kit.is_some() || peek.writing.is_some() {
+        if peek.writing.is_some() {
             return false;
         }
         let Looked::Shown(shown) = &peek.state else { return false };
@@ -229,7 +213,7 @@ impl Workspace {
     pub(in crate::workspace) fn peek_show_more_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.peek_can_show_more() {
             self.peek_more_key(false, cx);
-            let focus = self.peek_focus_handle(cx);
+            let focus = self.peek_focus.clone();
             window.focus(&focus, cx);
         }
     }
@@ -245,23 +229,28 @@ impl Workspace {
             return;
         };
         let (root, path) = (peek.root.clone(), peek.path.clone());
+        let key = super::pile::Key { path: path.clone(), part: super::pile::part_of(peek.scope) };
         let scope = peek.scope.unwrap_or(gitops::Scope::Head);
         // What differs from the base is read against the base that a person picked in the Branch view, where one was; no other part is.
         let against = self.files.card.ship.picked_base(&root).filter(|_| scope == gitops::Scope::BranchBase);
-        let (kept_root, kept_path) = (root.clone(), path.clone());
+        let kept_root = root.clone();
         let task = cx.spawn(async move |this, cx| {
             let said = cx.background_executor().spawn(async move { ship::ask(&place, &root, &ship::Do::DiffWide { path, scope, against }) }).await;
-            let _ = this.update(cx, |this, cx| this.peek_more_arrived(&kept_root, &kept_path, said, cx));
+            let _ = this.update(cx, |this, cx| this.peek_more_arrived(&kept_root, &key, said, cx));
         });
         peek.more.file = File::Reading { then, _task: task };
     }
 
-    /// The file came, or the reason that it did not. It is taken only if it is the file that the pieces on the screen were read of.
-    fn peek_more_arrived(&mut self, root: &Path, path: &str, said: Result<serde_json::Value, gitops::Error>, cx: &mut Context<Self>) {
+    /// The file came, or the reason that it did not. It is taken by the card that asked for it, wherever that card is by now, and only if it is the file that the pieces of that card were read of.
+    fn peek_more_arrived(&mut self, root: &Path, key: &super::pile::Key, said: Result<serde_json::Value, gitops::Error>, cx: &mut Context<Self>) {
+        let Some(ix) = self.pile_find(root, key) else { return };
+        self.with_peek_at(ix, |this| this.peek_more_arrived_here(said, cx));
+        self.pile_remeasure(ix);
+    }
+
+    /// `peek_more_arrived` for the card that is in `Card::peek`.
+    fn peek_more_arrived_here(&mut self, said: Result<serde_json::Value, gitops::Error>, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_mut() else { return };
-        if peek.root != root || peek.path != path {
-            return;
-        }
         let then = match std::mem::replace(&mut peek.more.file, File::Unread) {
             File::Reading { then, .. } => then,
             other => {
@@ -289,7 +278,7 @@ impl Workspace {
                 // The file changed between the two readings: the pieces are read again, and what was asked is asked again with them.
                 peek.more.wanted = then.map(|ask| (ask, shown.hunks.len()));
                 peek.stale = true;
-                self.card_refresh_peek(true, cx);
+                self.peek_refresh_one(true, cx);
             }
             Err(Why::TooLong) => peek.more.file = File::Refused(tr!(TOO_LONG).to_string()),
             Err(Why::Unreadable) => peek.more.file = File::Refused(tr!(UNREADABLE).to_string()),

@@ -1,4 +1,4 @@
-//! The rows of the usual view of a change (the view that Cursio draws itself; the kit's viewer has its own): a line of it, or a pair of lines side by side, and the body that holds them.
+//! The rows of a change as a card of the review draws them: a line of it, or a pair of lines side by side, and the body that holds them.
 //!
 //! A line that is wider than the body goes on in the rows under its first (`wrap`, b5173), so a long line is read to its end; the lines that are far from what is seen are stood for by a gap
 //! of their height (`near`), which is the sum of the rows that they take. A change of more than `MOST_DRAWN` lines is drawn to there, with a row that says how many are not and the button
@@ -31,6 +31,10 @@ pub(super) struct Draw {
     /// The lines that were picked by the numbers of a line, and whether the press that began the pick is still down: moving over other lines then goes on with it.
     pub(super) pick: Option<pick::Pick>,
     pub(super) dragging: bool,
+    /// Where the block of each piece began in the window when the card was last painted (`top_mark`), for `n`, `p` and `z`: a block that was not painted has none (NaN).
+    pub(super) tops: std::rc::Rc<std::cell::RefCell<Vec<f32>>>,
+    /// How long what was drawn is, in design points, as far as the heights are known: a card whose change is taller than the list has the track of marks along its edge.
+    pub(super) length: std::cell::Cell<f32>,
 }
 
 impl Draw {
@@ -67,12 +71,16 @@ pub(super) struct Plain<'a> {
     pub(super) shown: &'a diff::Diff,
     /// The comments of this file, with their places in the list of the review.
     pub(super) here: &'a [(usize, &'a diff::Comment)],
+    /// The findings of the reviews that stand under a line of this change: the piece, the line of it and the finding (`finding_view`).
+    pub(super) finds: &'a [(usize, usize, super::finding_view::Placed)],
     pub(super) target: Target,
     pub(super) words: &'a str,
     pub(super) mono: &'a SharedString,
     pub(super) size: f32,
-    /// How wide and how tall the overlay is.
+    /// How wide the overlay is, and how tall the list that holds the cards.
     pub(super) area: (f32, f32),
+    /// Where the eye is in this card's body: how far down the top of the list is, and how tall the list is (`pile_view_of`), in design points.
+    pub(super) seen: (f32, f32),
 }
 
 /// The colour of a line's side as a sign, its ground, and the ground while it is pointed at.
@@ -95,6 +103,17 @@ impl Workspace {
             width - CARD_EDGES - (2.0 * NUMBER + SIGN + TEXT_RIGHT)
         };
         wrap::columns_along(room, wrap::letter(window, mono, size))
+    }
+
+    /// The card that the row now being built is for.
+    fn peek_card_drawn(&self) -> usize {
+        self.files.card.pile.as_ref().map_or(0, |pile| pile.drawing.get())
+    }
+
+    /// Whether the card that a row was built for is the current one. A press that picks lines goes on only over the rows of the card it began in: the numbers it holds are that card's, and a
+    /// row of another card has numbers of its own.
+    fn peek_card_is_current(&self, card: usize) -> bool {
+        self.files.card.pile.as_ref().is_none_or(|pile| pile.at == card)
     }
 
     /// Whether the line `at` is picked out: by its numbers, or by Command-A (the lines that are no lines of a file, the notes, are neither).
@@ -139,6 +158,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let theme = self.theme;
+        let card = self.peek_card_drawn();
         let (sign, tint, ground, hovered) = tones(line, theme);
         let at = click.filter(|_| line.side != diff::Side::Note);
         let picked = at.is_some_and(|at| self.peek_picked(at));
@@ -182,7 +202,7 @@ impl Workspace {
                     .when(!picked, |row| row.hover(|style| style.bg(hovered)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx)))
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                        if event.dragging() {
+                        if event.dragging() && this.peek_card_is_current(card) {
                             this.peek_pick_over((hunk_ix, line_ix), cx);
                         }
                     }))
@@ -205,7 +225,7 @@ impl Workspace {
         probe::named(row, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
     }
 
-    /// Side-by-side row for a pair of lines when `diff_view == DiffView::Split` and `diff_kit` is off. `opened`: it is a line that was opened around the pieces (see `more`), which is
+    /// Side-by-side row for a pair of lines when `diff_view == DiffView::Split`. `opened`: it is a line that was opened around the pieces (see `more`), which is
     /// no line of a piece: it takes no click, `hunk_ix` is not a piece, and the number that stands for its place in the piece is its line in the file. A half whose line goes on in
     /// more rows than the other's is as tall as the row, and the other half's ground goes down to its foot.
     pub(super) fn split_diff_line(
@@ -218,6 +238,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let card = self.peek_card_drawn();
         let row = face.row();
         let ids = if opened { ("peek-ctx-l", "peek-ctx-r", "peek-ctx-row") } else { ("peek-split-l", "peek-split-r", "peek-split-row") };
         let mut cell = |side: Option<(usize, &diff::Line)>, is_right: bool| {
@@ -266,7 +287,7 @@ impl Workspace {
                         .when(!picked, |d| d.hover(|s| s.bg(hovered)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx)))
                         .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                            if event.dragging() {
+                            if event.dragging() && this.peek_card_is_current(card) {
                                 this.peek_pick_over((hunk_ix, line_ix), cx);
                             }
                         }))
@@ -322,8 +343,8 @@ impl Workspace {
     /// The row under the head of a file that was renamed (b5168): `Renamed from` and the path it had, whole, told as the Changes list tells a path (the name, and quietly its folders).
     /// The head holds both paths in what room it has and cuts each of them (`fit_rename`), so a person who wants to know what the file was called, and in which folder, reads it here
     /// and not from a tip. None for a file that was not renamed.
-    pub(super) fn peek_renamed_strip(&self, peek: &Peek, mono: &SharedString) -> Option<gpui_kit::AnyElement> {
-        let old = peek.from.as_deref().filter(|old| *old != peek.path)?;
+    pub(super) fn peek_renamed_strip(&self, path: &str, from: Option<&str>, mono: &SharedString) -> Option<gpui_kit::AnyElement> {
+        let old = from.filter(|old| *old != path)?;
         let theme = self.theme;
         let (folders, name) = fit_path(old, usize::MAX);
         Some(
@@ -369,11 +390,12 @@ impl Workspace {
     /// lines; the track of marks along the edge; and, where the change was cut, the row that says so. The rows far from what is seen are stood for by a gap (`near`).
     pub(super) fn peek_plain_body(&self, peek: &Peek, plain: Plain<'_>, window: &Window, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, Option<gpui_kit::Div>) {
         let theme = self.theme;
-        let Plain { shown, here, target, words, mono, size, area: (area_w, area_h) } = plain;
+        let Plain { shown, here, finds, target, words, mono, size, area: (area_w, _), seen } = plain;
         let split = self.config.diff_view == crate::config::DiffView::Split;
         let face = Face { mono, size, columns: self.peek_columns(window, mono, size, area_w, split) };
         let row = face.row();
         let mut wraps = peek.draw.wraps.borrow_mut();
+        peek.draw.tops.borrow_mut().clear();
         let tall = wraps.tall(face.columns, shown);
         let opened = peek.more.plan(shown);
         let extra: Vec<usize> = opened.as_ref().map(more::Plan::rows).unwrap_or_default();
@@ -384,6 +406,8 @@ impl Workspace {
         let (mut left, mut drawn) = (most, 0);
         let mut flat = 0;
         let mut put = vec![false; here.len()];
+        // Which findings were drawn under their line: a line that is not drawn (cut off, or hidden as whitespace) leaves its finding to the end.
+        let mut stood = vec![false; finds.len()];
         let mut blocks: Vec<gpui_kit::AnyElement> = Vec::new();
         let block = || div().flex_none().w_full().flex().flex_col();
         let mut column = block();
@@ -402,7 +426,7 @@ impl Workspace {
             column = column.child(probe::named(said(said_of, theme), || "peek-trim-hidden".to_string()));
         }
         // The rows are of the height of the lines that they hold, so the ones that are far from what is seen are not built: a gap of their height stands for them (`near`).
-        let nearby = self.peek_near(peek, area_h, !kinds.is_empty() || !here.is_empty());
+        let nearby = self.peek_near(peek, seen, !kinds.is_empty() || !here.is_empty() || !finds.is_empty());
         let mut cut = false;
         for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
             if let Some(plan) = opened.as_ref() {
@@ -441,7 +465,7 @@ impl Workspace {
                     }
                     column = column.child(self.split_diff_line((hunk_ix, false), flat, drawn_left, drawn_right, face, cx));
                     flat += 1;
-                    for (_, line) in [left_side, right_side].into_iter().flatten() {
+                    for (line_at, line) in [left_side, right_side].into_iter().flatten() {
                         if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
                             column = column.child(self.comment_composer(cx));
                         }
@@ -449,6 +473,12 @@ impl Workspace {
                             if !put[at] && comment.is_on(&peek.path, line) {
                                 put[at] = true;
                                 column = column.child(self.comment_row(*ix, comment, cx));
+                            }
+                        }
+                        for (at, (_, _, one)) in finds.iter().enumerate().filter(|(_, (hunk, at, _))| *hunk == hunk_ix && *at == line_at) {
+                            if !stood[at] {
+                                stood[at] = true;
+                                column = column.child(self.finding_row(one, cx));
                             }
                         }
                     }
@@ -482,6 +512,10 @@ impl Workspace {
                             column = column.child(self.comment_row(*ix, comment, cx));
                         }
                     }
+                    for (at, (_, _, one)) in finds.iter().enumerate().filter(|(_, (hunk, at, _))| *hunk == hunk_ix && *at == line_ix) {
+                        stood[at] = true;
+                        column = column.child(self.finding_row(one, cx));
+                    }
                 }
                 if built.end < rows {
                     column = column.child(near::stand_in(heights[built.end..].iter().sum(), row));
@@ -496,11 +530,11 @@ impl Workspace {
             // button that draws them, stands where the drawing stops, as the last of what is drawn.
             if drawn < total && (!whole || left == 0) {
                 column = column.child(self.rest_row(total - drawn, cx));
-                blocks.push(std::mem::replace(&mut column, block()).into_any_element());
+                blocks.push(std::mem::replace(&mut column, block()).child(top_mark(&peek.draw.tops, blocks.len())).into_any_element());
                 cut = true;
                 break;
             }
-            blocks.push(std::mem::replace(&mut column, block()).into_any_element());
+            blocks.push(std::mem::replace(&mut column, block()).child(top_mark(&peek.draw.tops, blocks.len())).into_any_element());
         }
         // Under the last piece: what was opened there, the row that opens more, and why no row is there when none can be.
         if !cut && let Some(plan) = opened.as_ref() {
@@ -518,9 +552,40 @@ impl Workspace {
                 }
             }
         }
-        blocks.push(column.pb(px(12.0)).into_any_element());
+        // What the reviews found about lines that are not drawn now: under their own heading, as the comments are.
+        if stood.contains(&false) {
+            column = column.child(heading(tr!("Findings on lines that are not shown now"), theme));
+            for (at, (_, _, one)) in finds.iter().enumerate() {
+                if !stood[at] {
+                    column = column.child(self.finding_row(one, cx));
+                }
+            }
+        }
+        peek.draw.length.set(y);
+        blocks.push(column.pb(px(12.0)).child(top_mark(&peek.draw.tops, blocks.len())).into_any_element());
         (blocks, marks)
     }
+}
+
+/// A mark at the top of a block of the change that says, once the frame is laid out, where the block begins in the window: `n`, `p` and `z` go by what it tells (`Draw::tops`). It takes no room and draws nothing.
+fn top_mark(tops: &std::rc::Rc<std::cell::RefCell<Vec<f32>>>, ix: usize) -> gpui_kit::AnyElement {
+    let tops = tops.clone();
+    gpui_kit::canvas(
+        move |bounds, _, _| {
+            let mut tops = tops.borrow_mut();
+            if tops.len() <= ix {
+                tops.resize(ix + 1, f32::NAN);
+            }
+            tops[ix] = f32::from(bounds.origin.y);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .w_full()
+    .h(px(1.0))
+    .into_any_element()
 }
 
 /// What a line that is picked is filled with: the fill that the design gives the one that is picked among the rows of a card (`design::selected`: state is told by a lit fill and not by the

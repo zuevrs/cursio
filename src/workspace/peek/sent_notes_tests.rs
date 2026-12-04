@@ -48,7 +48,7 @@ fn agent_of(cx: &mut TestAppContext, scene: &Scene) -> String {
 #[gpui_kit::test]
 fn a_note_stays_on_its_line_after_it_was_handed_over_and_says_to_whom(cx: &mut TestAppContext) {
     let folder = project("note-stays");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     write(cx, &scene, "changed 5", "why was this changed?");
     assert!(told(cx, &scene).is_empty(), "nothing is on the line of the agent yet");
@@ -71,7 +71,7 @@ fn a_note_stays_on_its_line_after_it_was_handed_over_and_says_to_whom(cx: &mut T
 #[gpui_kit::test]
 fn words_written_over_a_sent_note_make_it_ready_again_and_only_what_is_ready_goes_the_second_time(cx: &mut TestAppContext) {
     let folder = project("note-edited");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     write(cx, &scene, "changed 5", "first words about five");
     write(cx, &scene, "line 6", "words about six");
@@ -99,7 +99,7 @@ fn words_written_over_a_sent_note_make_it_ready_again_and_only_what_is_ready_goe
 #[gpui_kit::test]
 fn the_key_does_nothing_when_every_note_went_and_none_was_written_over(cx: &mut TestAppContext) {
     let folder = project("note-twice");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     write(cx, &scene, "changed 5", "words about five");
     press(cx, &scene, "cmd-l");
@@ -115,7 +115,7 @@ fn the_key_does_nothing_when_every_note_went_and_none_was_written_over(cx: &mut 
 #[gpui_kit::test]
 fn edit_on_the_card_of_a_note_opens_its_words_under_its_line_to_be_written_over(cx: &mut TestAppContext) {
     let folder = project("note-edit");
-    let scene = scene(cx, &folder.0, false);
+    let scene = scene(cx, &folder.0);
     open(cx, &scene);
     write(cx, &scene, "changed 5", "words about five");
     cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.comment_edit(0, window, cx))).expect("the window is open");

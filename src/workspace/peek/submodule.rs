@@ -227,20 +227,21 @@ impl Workspace {
             peek.way.inside = Inside::Reading;
         }
         let inner = peek.root.join(peek.path.trim_end_matches('/'));
-        let (root, path) = (peek.root.clone(), peek.path.clone());
+        let (root, key) = (peek.root.clone(), super::pile::Key { path: peek.path.clone(), part: super::pile::part_of(peek.scope) });
         peek.way._reading = Some(cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move { crate::disk::status(&inner) }).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(peek) = this.files.card.peek.as_mut()
-                    && peek.root == root
-                    && peek.path == path
-                {
-                    peek.way.inside = match read {
-                        Ok(changes) => Inside::Read(changes),
-                        Err(why) => Inside::Said(tr_f!("It cannot be read: {why}.", why = why)),
-                    };
-                    cx.notify();
-                }
+                let Some(ix) = this.pile_find(&root, &key) else { return };
+                this.with_peek_at(ix, |this| {
+                    if let Some(peek) = this.files.card.peek.as_mut() {
+                        peek.way.inside = match read {
+                            Ok(changes) => Inside::Read(changes),
+                            Err(why) => Inside::Said(tr_f!("It cannot be read: {why}.", why = why)),
+                        };
+                    }
+                });
+                this.pile_remeasure(ix);
+                cx.notify();
             });
         }));
     }
