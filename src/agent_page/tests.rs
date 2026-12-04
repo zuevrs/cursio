@@ -136,7 +136,8 @@ fn nothing_in_the_file_leaves_every_empty_row_saying_where_to_put_one() {
     for has in &data.has {
         match &has.hold {
             Hold::Reads { count, .. } => assert_eq!(*count, 0, "{:?}", has.kind),
-            Hold::NotRead | Hold::NotReadBecause(_) => assert!(matches!(has.kind, Thing::Subagents | Thing::Plugins), "Codex has two kinds that Cursio does not read yet: {:?}", has.kind),
+            // Mended to the new fact (2026-12-05): Codex's custom agents are read, so its plugins are the one kind left that Cursio does not read.
+            Hold::NotRead | Hold::NotReadBecause(_) => assert!(matches!(has.kind, Thing::Plugins), "Codex has one kind that Cursio does not read yet: {:?}", has.kind),
             Hold::HasNone(_) => panic!("Codex has every kind that it is read for: {:?}", has.kind),
         }
     }

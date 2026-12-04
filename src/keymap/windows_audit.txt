@@ -16,6 +16,9 @@ thread-page-down | Chat: pagedown | Chat: pagedown
 thread-start | Chat: home cmd-shift-up | Chat: home
 thread-end | Chat: end cmd-shift-down | Chat: end
 chat-field-back | Chat: alt-shift-tab | Chat: alt-shift-k
+thread-next-model | Chat: alt-p | no key: alt with a letter alone is a key that a program in a pane uses on a pc and alt with shift has no three letters left so the model chip in the footer of the thread is the way in
+thread-next-thinking | Chat: alt-t | no key: alt with a letter alone is a key that a program in a pane uses on a pc and alt with shift has no three letters left so the thinking chip in the footer of the thread is the way in
+thread-switch-fast | Chat: alt-o | no key: alt with a letter alone is a key that a program in a pane uses on a pc and alt with shift has no three letters left so the switch in the menu of the model is the way in
 select-last-output | Terminal: cmd-shift-up | Terminal: ctrl-alt-up
 copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
 select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down

@@ -346,6 +346,7 @@ impl Workspace {
             moved: Vec::new(),
             giving: Default::default(),
             added_folders: Vec::new(),
+            draft_edits: Vec::new(),
             typed_by_hand: Default::default(),
         }
     }
@@ -765,12 +766,15 @@ impl Workspace {
         let thread_agent = input.as_deref().and_then(Self::thread_agent_of);
         let scrollback = scrollback_for(self.config.terminal.scrollback, thread_agent.is_some());
         let pressed = switch_timeline::Pressed::now();
+        // The folders that the line gives the Thread besides its own, for its head and the tip of its path (`given_folders.rs`).
+        let given = input.as_deref().map(crate::given_folders::in_line).unwrap_or_default();
         let terminal = cx.new(|cx| {
             let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
             terminal.history_at_once = history_at_once;
             terminal.shell_integration = shell_integration;
             terminal.tsp = tsp;
             terminal.program = program;
+            terminal.given_folders = given;
             terminal
         });
         let id = self.add_pane(id, terminal, window, cx);
@@ -908,6 +912,10 @@ impl Workspace {
                 // What the Thread says of its agent's sign-in (the card, the sign-in at the agent's own screen, the agent speaking) is kept by the window (`sign_in_memory.rs`).
                 if matches!(event, TerminalEvent::Chat | TerminalEvent::Status { .. } | TerminalEvent::Asked) {
                     this.look_for_sign_in(id, cx);
+                }
+                // The tab that holds the person's editor for a draft hears its program end here, and does what that ends (`draft_edit.rs`).
+                if this.draft_edit_heard(id, event, window, cx) {
+                    return;
                 }
                 match event {
                     TerminalEvent::Title => {
@@ -1115,6 +1123,7 @@ impl Workspace {
         self.agent_update_pane_gone(id);
         // How long the Thread had been quiet is kept for the look that lets idle Threads sleep (`asleep_watch.rs`): a pane that is gone is not looked at again.
         self.idle_pane_gone(id);
+        self.draft_edit_pane_gone(id);
         // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more, and its notice stays in the list.
         self.notices_list.told.remove(&id);
         // The place that the Tab key stops at in this pane's head is kept by the pane's name (`card_stop_handle`): a pane that is gone needs none, and the focus it was given goes with it.

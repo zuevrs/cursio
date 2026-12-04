@@ -374,8 +374,10 @@ fn escape_that_stops_the_agent_does_not_count_for_a_double_one(cx: &mut TestAppC
     assert!(is_shut(cx, handle, &view), "an Escape that stops the agent is not the first of a pair");
 }
 
+// Mended to the new fact (2026-12-05): a double Escape in the Thread of another agent opens the edit of its last message (`escape_edit.rs`), so what this holds is that it opens none
+// of omp's windows and asks omp nothing.
 #[gpui_kit::test]
-fn escape_twice_in_a_thread_of_another_agent_does_nothing(cx: &mut TestAppContext) {
+fn escape_twice_in_a_thread_of_another_agent_opens_no_window_of_omp_and_asks_it_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = tree_thread(cx, "Claude Code", &["first"]);
     forget_told();
     press_in_the_field(cx, handle, &view, "escape");

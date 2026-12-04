@@ -1,6 +1,7 @@
 //! The commands that an agent's own screen has and that a Thread answers by what the window already holds, never by words for the model (b2398, b2399, b2400, b2401): `/copy` puts the last answer on the
 //! clipboard, as the button under it does; `/skills` opens the sheet of Customize that the link at the foot of the `/` menu opens; `/help` puts a card in the Thread that lists the commands of this
-//! Thread; `/exit` and `/quit` close the pane of the Thread as a press on its x does, asking first where an agent works. The commands of the window's own that ask the agent for something are
+//! Thread; `/exit` and `/quit` close the pane of the Thread as a press on its x does, asking first where an agent works; `/upgrade` runs the update that the Agents page's `Update` runs for the
+//! Thread's agent and says how it went (it is found by typing its word, as `/exit` is: it runs an installer). The commands of the window's own that ask the agent for something are
 //! `chat_offer::Builtin`'s; these do nothing of the kind, so the agent need not be up for them, and the `/` menu lists them with the window's own (`woven`). A command or a skill that the agent
 //! advertises under the same name is the agent's (Codex has a `/skills` of its own): no row and no word of ours takes its place.
 
@@ -23,11 +24,14 @@ pub(super) enum Door {
     Exit,
     /// `/quit`, the same as `/exit`: some agents' screens have the one, some the other.
     Quit,
+    /// The agent of the Thread is updated by the line its card has for it, the one that `Update` on the Agents page runs (`ChatEvent::UpdateAgent`); the Thread says in one line how it went. The cards of some
+    /// agents list `upgrade` among the words of their own screens (`screen_only`); the door takes that row's place, and an agent that advertises an `/upgrade` of its own keeps it (`theirs`).
+    Upgrade,
 }
 
 impl Door {
     /// Every door, in the order the `/` menu lists them.
-    pub(super) const ALL: [Door; 5] = [Door::Copy, Door::Skills, Door::Help, Door::Exit, Door::Quit];
+    pub(super) const ALL: [Door; 6] = [Door::Copy, Door::Skills, Door::Help, Door::Exit, Door::Quit, Door::Upgrade];
 
     /// The name after the slash.
     pub(super) fn name(self) -> &'static str {
@@ -37,13 +41,14 @@ impl Door {
             Door::Help => "help",
             Door::Exit => "exit",
             Door::Quit => "quit",
+            Door::Upgrade => "upgrade",
         }
     }
 
-    /// Whether a bare slash lists it. `/exit` and `/quit` close the pane, so they are found by typing the word and never stand in a list that the arrow keys and Return walk through, where one
-    /// Return too many would close the Thread (`/help` does not list them either: it says what the menu says).
+    /// Whether a bare slash lists it. `/exit` and `/quit` close the pane, and `/upgrade` runs an installer, so they are found by typing the word and never stand in a list that the arrow keys and Return
+    /// walk through, where one Return too many would close the Thread or begin an update (`/help` does not list them either: it says what the menu says).
     pub(super) fn listed_bare(self) -> bool {
-        !matches!(self, Door::Exit | Door::Quit)
+        !matches!(self, Door::Exit | Door::Quit | Door::Upgrade)
     }
 
     /// What its row in the `/` menu says of it.
@@ -53,6 +58,7 @@ impl Door {
             Door::Skills => tr!("Open the skills of this agent"),
             Door::Help => tr!("List the commands of this Thread"),
             Door::Exit | Door::Quit => tr!("Close this Thread"),
+            Door::Upgrade => tr!("Update this agent"),
         }
     }
 

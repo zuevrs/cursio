@@ -149,6 +149,29 @@ pub fn take_parsed_dirs() -> Vec<PathBuf> {
     PARSED_DIRS.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
 
+/// The folders asked for on the line, left where they are for the engine (`take_parsed_dirs`): the start of an agent that takes them by a flag of its own reads them first.
+pub fn parsed_dirs() -> Vec<PathBuf> {
+    PARSED_DIRS.with(|cell| cell.borrow().clone())
+}
+
+/// The words that start an agent, with `flag=FOLDER` added for each folder in `dirs` that the words do not name already (`--add-dir /a` and `--add-dir=/a` both name `/a`). The words are a
+/// list for the program and not a line for a shell, so a folder with a blank in its name is one word. It is for an agent that lists no `additionalDirectories` but has the flag in its own
+/// `--help` (`session_reach::SessionReach::folder_flag`): it works in the folders from its first moment, where the protocol's field tells an agent that is already up.
+pub fn with_folder_flag(command: &[String], flag: &str, dirs: &[PathBuf]) -> Vec<String> {
+    let mut words = command.to_vec();
+    let named = |words: &[String], dir: &str| {
+        let own = format!("{flag}={dir}");
+        words.iter().enumerate().any(|(at, word)| *word == own || (word == flag && words.get(at + 1).is_some_and(|next| next == dir)))
+    };
+    for dir in dirs {
+        let dir = dir.to_string_lossy();
+        if !named(&words, &dir) {
+            words.push(format!("{flag}={dir}"));
+        }
+    }
+    words
+}
+
 /// What the line says of a warm adapter (`warm.rs`, `build226`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WarmWord {

@@ -326,6 +326,9 @@ mod assets;
 mod blocks;
 #[cfg(feature = "gui")]
 mod dictation;
+// The draft of a Thread's field handed to the person's own editor (Control-G): which editor the shell names, the file, what comes back, the line a tab runs.
+#[cfg(feature = "gui")]
+mod draft_editor;
 #[cfg(feature = "gui")]
 mod editor;
 #[cfg(feature = "gui")]
@@ -352,6 +355,9 @@ mod frame_log;
 // A window that is shown and draws nothing: looked at after a wake, a display change and a change to visible, and nudged (b945).
 #[cfg(feature = "gui")]
 mod frame_watch;
+// The folders that a Thread was started with besides its own, read back from the line that started it, for the head and the tip of its path (`Add folder…`).
+#[cfg(feature = "gui")]
+mod given_folders;
 #[cfg(feature = "gui")]
 mod guide;
 #[cfg(all(feature = "gui", target_os = "macos"))]

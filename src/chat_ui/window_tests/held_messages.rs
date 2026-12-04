@@ -157,12 +157,13 @@ fn a_command_of_the_windows_own_cannot_be_run_before_there_is_an_agent_and_is_sa
         assert!(view.read(cx).held_words().is_empty(), "a command of the window is not an agent's: it is not held");
         assert!(told_words().is_empty());
         assert!(quiet_notes(&terminal, cx).iter().any(|note| note == "The Thread is not ready yet."), "{:?}", quiet_notes(&terminal, cx));
-        // The agent's own words are its own: they wait with the rest and go when it is up.
-        say(&view, "/review the diff", window, cx);
+        // The agent's own words are its own: they wait with the rest and go when it is up. Mended to the new fact in Claude's documented names: `/review` is a door to its screen now, so the
+        // words that wait are the ones of a command that the Thread sends (`/init`).
+        say(&view, "/init the notes", window, cx);
     })
     .unwrap();
     hear(cx, handle, &terminal, vec![up()]);
-    assert!(told_words().iter().any(|words| words == "/review the diff"), "{:?}", told_words());
+    assert!(told_words().iter().any(|words| words == "/init the notes"), "{:?}", told_words());
 }
 
 #[gpui_kit::test]

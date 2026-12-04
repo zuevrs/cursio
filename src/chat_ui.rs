@@ -206,6 +206,10 @@ mod still;
 // The beat of a second that counts the seconds of a turn, of a program left running and of a port that is old: it runs only while one of them is there.
 mod time_keeping;
 mod view_draft;
+// A draft put aside in one slot with Control-S in a Thread of Claude Code, and brought back once the next message is sent.
+mod draft_stash;
+// Control-G in the field: the words go to the person's own editor and come back (`draft_editor.rs`, `workspace/draft_edit.rs`).
+mod view_editor;
 mod view_edit;
 mod view_find;
 mod view_hit;
@@ -1309,6 +1313,11 @@ pub enum ChatEvent {
     /// A level was chosen in the foot of ANOTHER agent's tab of the first menu (`model_menu::next_foot`): the word that the next Thread of that agent starts with, by the key of its card. The window
     /// writes it to the config (`[agent_start.KEY]`, `Workspace::start_word_changed`) and tells the Threads; the Thread that is open is not touched.
     StartWith { agent: &'static str, word: crate::config::StartWord, value: Option<String> },
+    /// `/upgrade` in the Thread (`slash_doors::Door::Upgrade`): the window runs the update of the agent whose card has this key, the one that `Update` on the Agents page runs, and says in this Thread
+    /// how it went (`Workspace::agent_update_from_thread`). The Thread has looked at the card first: only an agent whose card has an update line asks.
+    UpdateAgent(&'static str),
+    /// Control-G in the field (`view_editor.rs`): the window is to hand these words, the draft, to the person's own editor, and give back what it leaves (`ChatView::draft_from_editor`).
+    EditDraft(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1469,9 +1478,11 @@ pub struct ChatView {
     /// The session that the window of omp's sessions asked this Thread to open last, with how many rows the Thread had then: a note that says it cannot be
     /// opened here but a new tab opens it has the button of that tab, and the window opens that tab by itself, once for the ask (see `notes/new_tab.rs`).
     refused_open: Option<notes::Refusal>,
-    /// When Escape was last pressed in the field of an omp Thread with nothing in it and nothing to stop: a second one soon after opens the
-    /// rewind (omp's `doubleEscapeAction`).
+    /// When Escape was last pressed in the field of a Thread with nothing in it and nothing to stop: a second one soon after opens the
+    /// rewind in an omp Thread (omp's `doubleEscapeAction`) and the edit of the last message in the Thread of another agent.
     last_escape: Option<Instant>,
+    /// The draft that was put aside with Control-S, while there is one (`draft_stash`): it is brought back into the field once the next message is sent, or at Control-S on an empty field.
+    stash: Option<draft_stash::Stash>,
     /// The message or the goal that the field is changing, while it is (`edit_session`): what the banner over the card says, and what Cancel puts back.
     edit_session: Option<edit_session::Session>,
     /// What the strip over the card shows of the dictation that is going on, while this is the Thread that has the keyboard (`dictation_bar`).
@@ -2242,6 +2253,7 @@ impl ChatView {
             picker_sheet: None,
             refused_open: None,
             last_escape: None,
+            stash: None,
             edit_session: None,
             dictation: None,
             last_typed: None,

@@ -1407,6 +1407,12 @@ pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> S
     }
 }
 
+/// What `/upgrade` says in a Thread whose agent's card has no update line to run (the Agents page says `No command known` for them): that Cursio knows none, and the way to the agent's own screen,
+/// where its own update may be. `way` names that way as the other sentences of the window do (`ScreenWay`).
+pub fn no_update_words(who: &str, way: ScreenWay) -> String {
+    tr_f!("{who} has no update command that Cursio knows. Its own screen may have one: use {way}.", who = who, way = way_to_screen(who, way))
+}
+
 /// The skills and commands that were found in the folders of the agents (and of the project), as the `/` menu offers them: not the
 /// rules, which nobody runs. `who` is the agent of the conversation: what is its own is typed as it is, what is another's has its file
 /// go along with the message.
@@ -1667,6 +1673,9 @@ mod switch_way_tests;
 mod hidden_names_tests;
 #[cfg(test)]
 mod screen_lists_tests;
+// The commands that the agents' own documents name, held against the lists a typed `/name` is answered from.
+#[cfg(test)]
+mod documented_lists_tests;
 #[cfg(test)]
 mod ask_mode_tests;
 #[cfg(test)]

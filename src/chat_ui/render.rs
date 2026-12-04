@@ -938,6 +938,34 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
+            // Option-P, Option-T and Option-O switch the model, how much it thinks and fast mode where the agent lists them (`key_steps`); elsewhere the key goes on and types what the Option key types.
+            .on_action(cx.listener(|this, _: &crate::actions::ThreadNextModel, _, cx| {
+                if !this.step_model(cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::actions::ThreadNextThinking, _, cx| {
+                if !this.step_thinking(cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &crate::actions::ThreadSwitchFast, _, cx| {
+                if !this.switch_fast(cx) {
+                    cx.propagate();
+                }
+            }))
+            // Control-S puts the draft of a Thread of Claude Code aside, or brings it back into an empty field (`draft_stash`); elsewhere, and where there is nothing to do, the key goes on.
+            .on_action(cx.listener(|this, _: &crate::actions::StashDraft, window, cx| {
+                if !this.stash_key(window, cx) {
+                    cx.propagate();
+                }
+            }))
+            // Control-G hands the draft to the person's own editor (`view_editor`); where a queued message or a message is being edited in the field the key goes on.
+            .on_action(cx.listener(|this, _: &crate::actions::EditDraft, window, cx| {
+                if !this.edit_draft_key(window, cx) {
+                    cx.propagate();
+                }
+            }))
             // The keys that bring back what was sent, and the paste of a picture, are asked before the
             // field is: it would move its caret, or take the paste for words, once they got to it.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
@@ -1011,11 +1039,13 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
-                // Escape twice on an empty field of an omp Thread is its rewind (`doubleEscapeAction`). The first one stays what it was: nothing.
-                if this.empty && this.is_omp_thread(cx) {
+                // Escape twice on an empty field goes back to a message: in an omp Thread it is the rewind (`doubleEscapeAction`), in the Thread of any other agent it is the edit of the last
+                // message that can be edited (`open_edit_by_key`). The first one stays what it was: nothing.
+                if this.empty {
                     let now = widgets::now();
                     if omp_sheets::escape_twice(before, now) {
-                        if this.open_rewind_by_key(window, cx) {
+                        let taken = if this.is_omp_thread(cx) { this.open_rewind_by_key(window, cx) } else { this.open_edit_by_key(window, cx) };
+                        if taken {
                             cx.stop_propagation();
                         }
                     } else {

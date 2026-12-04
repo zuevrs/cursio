@@ -3344,6 +3344,9 @@ Custom model	Своя модель
 Folder made {when}	Папка создана {when}
 # src/keymap/table.rs: the key back from the field of a Thread to the chips over it and the strip of the person's messages (his A1131b)
 Go back from the field to the chips and your messages	Вернуться из поля к меткам и вашим сообщениям
+# src/keymap/table.rs: the keys of the field of a Thread that switch the model and how much it thinks (fast mode has its words above)
+Switch to the next model	Переключить на следующую модель
+Switch to the next level of thinking	Переключить на следующий уровень размышления
 # src/transfer.rs
 {path} is there already. Replace it?	{path} уже есть. Заменить?
 This file is {size}. Move it?	Этот файл весит {size}. Переместить?
@@ -6211,6 +6214,8 @@ Updating {at} of {of}	Обновляем {at} из {of}
 Updated to {}	Обновлено до {}
 Update failed: {}	Не удалось обновить: {}
 Could not update automatically	Не удалось обновить автоматически
+It is installed on another computer: update it there	Он установлен на другом компьютере: обновите его там
+Its update line is typed into a new tab for you to run	Строка обновления набрана в новой вкладке: запустите её сами
 Update asks for your password	Обновление просит пароль
 Update asks you a question	Обновление задаёт вопрос
 Update is not allowed to write where it is installed	Обновлению нельзя записывать туда, где установлен агент
@@ -6443,6 +6448,7 @@ Switch {who} to Terminal, in the palette	Переключить {who} на Те�
 {who}'s Plan mode is in its own screen: Switch {who} to Terminal, in the palette, opens it.	Режим плана у {who} — на его собственном экране: «Переключить {who} на Терминал» в палитре открывает его.
 /{name} is a screen of {who}'s terminal: type /{name} and pick {door}, or use {way}.	/{name} — экран терминала {who}: введите /{name} и выберите {door} либо используйте: {way}.
 /{name} is not available in a Thread with {who}.	Команда /{name} недоступна в Треде с {who}.
+{who} has no update command that Cursio knows. Its own screen may have one: use {way}.	У {who} нет команды обновления, которую знает Cursio. Возможно, она есть на его собственном экране: {way}.
 # src/chat_options.rs
 Recommended · {tip}	Рекомендуется · {tip}
 Recommended	Рекомендуется
@@ -7413,6 +7419,7 @@ No level has these words.	Ни у одного уровня нет этих сл
 No mode has these words.	Ни у одного режима нет этих слов.
 # src/chat_ui/slash_doors.rs
 Copy the last answer	Копировать последний ответ
+Update this agent	Обновить этого агента
 List the commands of this Thread	Показать команды этого Треда
 # src/chat_ui/slots.rs
 What did not fit in this width	Что не поместилось по ширине
@@ -9286,3 +9293,11 @@ Show this file	Показать этот файл
 Fix this in {path} at line {line}: {text}	Исправь это в {path}, строка {line}: {text}
 {n} finding stands on a line of the review	{n} замечание стоит на строке проверки	{n} замечания стоят на строках проверки	{n} замечаний стоят на строках проверки
 This change cannot be read now.	Сейчас это изменение прочитать нельзя.
+# src/given_folders.rs
+Also works in {folders}	Также работает в {folders}
+# src/chat_ui/view_editor.rs, src/workspace/draft_edit.rs (Control-G: the draft of the field in the person's own editor)
+No editor is set: name one in $VISUAL or $EDITOR in your shell	Редактор не задан: укажите его в $VISUAL или $EDITOR в вашей оболочке
+The draft could not be put in a file for your editor: {why}	Не удалось положить черновик в файл для вашего редактора: {why}
+Your editor ended with an error, so the draft is as it was	Ваш редактор завершился с ошибкой, поэтому черновик остался как был
+A Thread on another computer cannot open an editor of this Mac	Тред на другом компьютере не может открыть редактор этого Mac
+Waiting for your editor: when you close the file there, the words go back to the Thread	Ждём ваш редактор: когда вы закроете в нём файл, слова вернутся в Тред

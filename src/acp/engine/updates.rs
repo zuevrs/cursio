@@ -337,8 +337,11 @@ impl Engine {
                     .or_else(|| text(update, "taskType"))
                     .or_else(|| text(update, "type"))
                     .map(|name| cut(name, 200));
+                // A helper of a helper is announced on the session of its parent and names no call (Codex's adapter does it so): the card it nests in is the one of that session, as the
+                // standard form of a helper takes it (`subagent_update`), where it would have stood at the top of the Thread.
                 let parent = text(update, "parentToolCallId")
                     .or_else(|| text(update, "toolCallId").filter(|tc| *tc != id))
+                    .or(child_session.filter(|session| *session != id))
                     .map(str::to_string);
                 // The roster is one event with every helper in it, and a window drops one of more than `osc::REPORT_LIMIT` bytes whole: what a helper
                 // is called (above) and what it was sent to do are cut as the readers of a record of one cut them (`plan::snapshot_of`: 200 letters, 2,000).

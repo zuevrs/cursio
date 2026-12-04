@@ -268,6 +268,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         "powerup", "privacy-settings", "pro-trial-expired", "rate-limit-options", "reload-plugins", "remote-env", "scroll-speed", "session",
         "setup-bedrock", "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup",
         "wellbeing", "workflows", "keybindings-help",
+        // What its documented table of commands names and the adapter does not advertise (the table as read on 2026-12-05 against the recorded handshake; `documented_lists_tests`
+        // holds the table to the lists): the commands, then the skills that its screen has bundled, then the other names that the table says a command answers to.
+        "access", "add-dir", "advisor", "chrome", "cost", "design", "import", "install-slack-app", "keybindings", "pr-comments", "radio", "release-notes", "restart", "review",
+        "rewind", "sandbox", "schedule", "ship", "skill-doctor", "stats", "statusline", "stickers", "stop", "ultrareview", "usage-credits", "ship:review",
+        "artifact-capabilities", "artifact-diagramming", "claude-approvals", "claude-in-chrome", "design-sync", "motion", "slides", "steward", "whiteboard",
+        "share", "reset", "app", "checkup", "quit", "proactive", "ios", "android", "allowed-tools", "rc", "continue", "checkpoint", "routines", "ship:steward",
     ],
     // Its way to sign in is a terminal way (`claude auth login`) that a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,

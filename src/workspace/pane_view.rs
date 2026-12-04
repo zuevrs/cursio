@@ -950,7 +950,7 @@ impl Workspace {
             let terminal = pane.terminal.read(cx);
             (
                 terminal.heading(),
-                terminal.short_dir(),
+                crate::given_folders::head_place(terminal.short_dir(), &terminal.given_folders),
                 terminal.exited,
                 terminal.lost,
                 terminal.reconnecting,
@@ -1494,7 +1494,7 @@ impl Workspace {
             let terminal = pane.terminal.read(cx);
             (
                 self.head_title(id, cx),
-                terminal.short_dir(),
+                crate::given_folders::head_place(terminal.short_dir(), &terminal.given_folders),
                 terminal.exited,
                 terminal.lost,
                 terminal.reconnecting,

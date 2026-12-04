@@ -279,7 +279,12 @@ impl ChatView {
         let now = self.where_now(cx);
         let pull_request = self.branch_chip_now(cx);
         let unworked = self.memory.branch.unworked(now.as_ref());
-        chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref(), unworked })
+        let mut found = chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref(), unworked })?;
+        // The folders that the Thread was started with besides its own (`Add folder…`) are named in the tip, after the rest of it: they belong to this Thread and go with it (`given_folders.rs`).
+        if let Some(also) = crate::given_folders::tip_words(&self.terminal.read(cx).given_folders) {
+            found.more = format!("{} \u{b7} {also}", found.more);
+        }
+        Some(found)
     }
 
     /// The tip of the chain as the Thread has it now: what it says of where the work runs (`On Studio` for a Thread on this Mac that the settings gave a name). A tip is no box, so a window test of

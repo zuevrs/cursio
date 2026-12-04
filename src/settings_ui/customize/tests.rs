@@ -202,17 +202,19 @@ fn a_kind_that_cursio_does_not_read_for_an_agent_says_so_under_the_list_and_is_n
     let stand = Stand::new("unread");
     stand.skill(".claude", "review", "Reads a change");
     stand.skill(".codex", "other", "Something else");
-    stand.file(".claude/agents/reviewer.md", "---\nname: reviewer\ndescription: Reads a diff\n---\nThe body.\n");
+    // Mended to the new fact (2026-12-05): Codex's custom agents are read now, so the kind that Codex has and Cursio still does not read is its plugins.
+    stand.file(".claude/plugins/installed_plugins.json", r#"{"version":2,"plugins":{"frontend-design@official":[{"scope":"user","version":"1.2.0"}]}}"#);
     let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
-    click(cx, handle, "customize-pill-subagents");
+    click(cx, handle, "customize-pill-plugins");
     let seen = said(cx, &view);
-    assert!(seen.contains("customize subagents: 1 (reviewer [User; claude])"), "{seen}");
+    assert!(seen.contains("customize plugins: 1 (frontend-design ["), "{seen}");
     assert!(
-        seen.contains("customize unread subagents: Cursio does not read the subagents of Codex yet."),
-        "Codex has subagents that Cursio does not read: the list says so and is not taken for the whole: {seen}"
+        seen.contains("customize unread plugins: Cursio does not read the plugins of Codex yet."),
+        "Codex has plugins that Cursio does not read: the list says so and is not taken for the whole: {seen}"
     );
+    assert!(!seen.contains("customize unread subagents"), "Codex's custom agents are read: {seen}");
 }
 
 #[gpui_kit::test]

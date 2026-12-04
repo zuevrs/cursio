@@ -91,6 +91,10 @@ mod interactions;
 mod interactions_sweep;
 mod quiet_start;
 mod extra_dirs;
+// A helper that a helper starts, in the older form of the helper frames: it nests under the session it was announced on.
+mod nested_helpers;
+// A folder that is added for a Thread of omp reaches omp as its own flag, on the line that starts it.
+mod omp_folders;
 // The paragraph that tells an agent where it runs, as the system prompt of its session (b1544).
 mod system_paragraph;
 mod self_compaction;

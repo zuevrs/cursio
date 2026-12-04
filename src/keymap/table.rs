@@ -157,6 +157,11 @@ pub static ROWS: &[Row] = &[
     // The key back from the field of a Thread to the chips over it and the strip of the person's messages (`chat_ui/key_steps.rs`): Shift-Tab is the agent's mode where it lists one (b3576), and Control-Shift-Tab
     // is the list of the least recent agents (`least-recent-agents`), so it is Option-Shift-Tab, which no row of this table, no key of the fields (`app.rs`) and no key of the system has on a Mac.
     row("chat-field-back", tr_const!("Go back from the field to the chips and your messages"), Group::GoTo, || Box::new(ChatFieldBack), &[at(CHAT, &["alt-shift-tab"])]),
+    // The three keys that Claude Code has in its field for what its footer shows (`chat_ui/key_steps.rs`): Option-P the next model, Option-T the next level of how much it thinks and Option-O fast mode on or off.
+    // Each asks the agent as the menu of the model does, and is the Thread's only where the agent lists the thing to switch: elsewhere the key goes on to the field, which types what the Option key types.
+    row("thread-next-model", tr_const!("Switch to the next model"), Group::App, || Box::new(ThreadNextModel), &[at(CHAT, &["alt-p"])]),
+    row("thread-next-thinking", tr_const!("Switch to the next level of thinking"), Group::App, || Box::new(ThreadNextThinking), &[at(CHAT, &["alt-t"])]),
+    row("thread-switch-fast", tr_const!("Switch fast mode on or off"), Group::App, || Box::new(ThreadSwitchFast), &[at(CHAT, &["alt-o"])]),
     row("select-last-output", tr_const!("Select the output of the last command"), Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", tr_const!("Copy the output of the last command"), Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", tr_const!("Select the output of the command under the pointer"), Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),

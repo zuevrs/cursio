@@ -1,12 +1,15 @@
 //! The key that steps the mode of an agent from the field of the Thread (b3576; Cursor has it as its key for the mode): Shift-Tab asks the agent for the next mode of its list, going round to the
 //! first after the last, and asks the agent as the menu does (`ChatView::set`), so what comes back is what the chips already take and the note in the Thread says it as the menu's pick would.
 //!
+//! Option-P, Option-T and Option-O do the same for the model, for how much it thinks and for fast mode (`step_model`, `step_thinking`, `switch_fast`): each asks the agent as the menu of the model does, and
+//! is the Thread's only where the agent lists the thing, so that on any other the key types what the Option key types.
+//!
 //! The key is the Thread's only where there is something to step: an agent that lists no mode leaves Shift-Tab to the window (it moves the keyboard back, as it did). For every agent, with modes or
 //! none, the keyboard goes back from the field with Option-Shift-Tab (`field_back`, the row `chat-field-back` of the keymap). The mode that asks about
 //! nothing (`ModeKind::FullAccess`) is never stepped into, so that a key that is pressed again and again, and without looking, never takes the questions away; it is taken from the menu only.
 
 use super::*;
-use crate::chat::setting_notes::{Called, WHAT_MODE};
+use crate::chat::setting_notes::{Called, WHAT_MODE, WHAT_MODEL, WHAT_THINKING};
 use crate::vendors::ModeKind;
 
 /// The place that follows `at` in a list of `len`, going round, that `passed` does not say to pass over; none where there is no other place to go to (a list of one, or one in which all the others
@@ -35,6 +38,54 @@ impl ChatView {
         let called = Called { what: WHAT_MODE, title: row.title.clone() };
         let (id, value) = (control.id.clone(), row.value.clone());
         self.access_pick(id, value, Some(called), cx);
+        true
+    }
+
+    /// Option-P in the field: the agent is asked for the model that follows the one that is on in its list, going round to the first after the last, as the menu of the model asks for it (`set`,
+    /// with the note that a pick there leaves). It says whether it asked: where the agent lists no model, or none but the one that is on, the key is for what it was.
+    pub(super) fn step_model(&mut self, cx: &mut Context<Self>) -> bool {
+        let setup = self.setup_for_count(cx);
+        let Some(control) = setup.footer.model.as_ref() else {
+            return false;
+        };
+        let at = control.rows.iter().position(|row| row.current);
+        let Some(next) = after(control.rows.len(), at, |_| false) else {
+            return false;
+        };
+        let row = &control.rows[next];
+        let called = Called { what: WHAT_MODEL, title: row.title.clone() };
+        let (id, value) = (control.id.clone(), row.value.clone());
+        self.set(id, value, Some(called), cx);
+        true
+    }
+
+    /// Option-T in the field: the agent is asked for the level of how much it thinks that follows the one that is on, going round. Where the agent lists none (a level that its own settings force has no
+    /// list either) or has only the one that is on, the key is for what it was.
+    pub(super) fn step_thinking(&mut self, cx: &mut Context<Self>) -> bool {
+        let setup = self.setup_for_count(cx);
+        let Some((control, id)) = setup.footer.model.as_ref().and_then(|control| control.levels_id.clone().map(|id| (control, id))) else {
+            return false;
+        };
+        let at = control.levels.iter().position(|row| row.current);
+        let Some(next) = after(control.levels.len(), at, |_| false) else {
+            return false;
+        };
+        let row = &control.levels[next];
+        let called = Called { what: WHAT_THINKING, title: row.label.clone() };
+        let value = row.value.clone();
+        self.set(id, value, Some(called), cx);
+        true
+    }
+
+    /// Option-O in the field: fast mode is asked for the other way, as the switch in the menu of the model does it (and with no note, as that row leaves none). Where the agent has no fast mode the key is
+    /// for what it was.
+    pub(super) fn switch_fast(&mut self, cx: &mut Context<Self>) -> bool {
+        let setup = self.setup_for_count(cx);
+        let Some(switch) = chat_offer::fast_switch(&setup.footer) else {
+            return false;
+        };
+        let value = if switch.on { switch.off_value } else { switch.on_value };
+        self.set(switch.id, value, None, cx);
         true
     }
 

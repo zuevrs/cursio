@@ -424,3 +424,8 @@ ctrl-cmd-p	zed::NoAction	PopupMenu
 alt-cmd-enter	zed::NoAction	PopupMenu
 ctrl-cmd-t	zed::NoAction	PopupMenu
 alt-cmd-u	zed::NoAction	PopupMenu
+ctrl-s	cursio::StashDraft	Composer > Input
+alt-p	cursio::ThreadNextModel	Chat
+alt-t	cursio::ThreadNextThinking	Chat
+alt-o	cursio::ThreadSwitchFast	Chat
+ctrl-g	cursio::EditDraft	Composer > Input

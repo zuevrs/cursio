@@ -262,6 +262,16 @@ actions!(
         MarkAsUnread,
         // The remark key of a trial window (`remarks.rs`, `remark_ui.rs`): bound only where `CURSIO_HOME` is set, and in no table, menu or page.
         OpenRemark,
+        // Control-S in the field of a Thread of Claude Code: the draft is put aside in one slot and comes back once the next message is sent (`chat_ui/draft_stash.rs`).
+        StashDraft,
+        // Option-P, Option-T and Option-O in the field of a Thread: the next model, the next level of how much it thinks, and fast mode on or off, each asked of the agent as the menu of the model asks
+        // it (`chat_ui/key_steps.rs`; the rows `thread-next-model`, `thread-next-thinking` and `thread-switch-fast` of the keymap).
+        ThreadNextModel,
+        ThreadNextThinking,
+        ThreadSwitchFast,
+        // Control-G in the field of a Thread, Claude Code's own key for the same: the draft goes to the person's editor, `$VISUAL` else `$EDITOR` of their shell, and what it leaves comes back
+        // into the field (`chat_ui/view_editor.rs`, `workspace/draft_edit.rs`). It does nothing, and the key goes on, where the Thread is being edited in another way.
+        EditDraft,
     ]
 );
 

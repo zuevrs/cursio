@@ -158,6 +158,12 @@ mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
 mod draft_carry;
+// Escape twice on the empty field of a Thread of an agent that is not omp: the edit of the last message.
+mod escape_edit;
+// The draft that Control-S puts aside in the field of a Thread of Claude Code: the key, the field and the next message.
+mod draft_stash;
+// Control-G in the field of a Thread: the words go to the window for the person's editor, and what it leaves comes back.
+mod draft_editor;
 mod edit_and_revert;
 mod menus_and_slash;
 mod bang_line;
@@ -654,6 +660,10 @@ mod slash_skills;
 mod slash_help;
 // `/exit` and `/quit` close the pane of the Thread (b2399).
 mod slash_exit;
+// `/upgrade` asks the window to run the update of the Thread's agent, by the key of its card.
+mod upgrade_door;
+// The tip of the Thread's path names the folders that the Thread was started with besides its own.
+mod given_folders_tip;
 // What is typed into the Thread's field is in the draft and drawn, after each state that a Thread goes through (his A998e, fix477).
 mod typing_after_each_state;
 // The door of /settings in a Thread with no sheet of its agent names the way to the agent's screen as the window names it now, as the typed word does.
@@ -858,6 +868,8 @@ mod draft_keeps_chips;
 mod foot_card_press;
 // The two keys that step what an agent has a list of from the field: Shift-Tab for the mode, Shift-Command-/ for how much the model thinks (b3576, b3589).
 mod key_steps;
+// The three keys that switch what the footer shows from the field: Option-P the model, Option-T how much it thinks, Option-O fast mode; only where the agent lists the thing.
+mod model_keys;
 // The status bar of the Thread (the chain of where it works and where it runs) that the setting `show_status_bar` turns off (b3559).
 mod status_bar_off;
 // Find in the plan: the steps of the open plan that say what the Thread's find looks for are lit (b3569).

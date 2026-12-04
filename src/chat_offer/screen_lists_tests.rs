@@ -5,8 +5,9 @@
 use super::*;
 use crate::vendors::{VendorId, VendorSpec};
 
-/// What a stand-in agent says it has: none of it is a name on any card's list (a test that needs an advertised name of a list says so).
-pub(super) const ADVERTISED: [&str; 2] = ["review", "pr-comments"];
+/// What a stand-in agent says it has: none of it is a name on any card's list (a test that needs an advertised name of a list says so). Mended to the new fact: the names were
+/// `review` and `pr-comments`, which Claude Code's card lists since its documented table was held to the lists (`documented_lists_tests`), so a stand-in that advertised them was the agent's.
+pub(super) const ADVERTISED: [&str; 2] = ["stand-in-one", "stand-in-two"];
 
 /// A Thread of the agent of `card`, ready, with one message that the agent has taken and `advertised` as the commands it says it has. The screen is there wherever the
 /// machine is, which is the stand-in's fact (the tests of the menu say it the same way), so that no test reads the home of whoever runs it.
@@ -69,7 +70,9 @@ fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_re
         assert!(card.screen_only.is_empty() || Product::named(card.display_name).is_some(), "{}: a list that no Thread reads", card.display_name);
         for (at, name) in card.screen_only.iter().enumerate() {
             let who = card.display_name;
-            assert!(!name.is_empty() && name.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'), "{who}: /{name} is spelled as a screen spells it: lower case, no slash");
+            // One colon at most, between two words: Claude Code's `/ship:review` and `/ship:steward` are the names that its table gives to two aliases.
+            let spelled = |word: &str| !word.is_empty() && word.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+            assert!(name.split(':').count() <= 2 && name.split(':').all(spelled), "{who}: /{name} is spelled as a screen spells it: lower case, no slash");
             assert!(!card.screen_only[..at].contains(name), "{who}: /{name} is listed twice");
             assert!(!TERMINAL_ONLY.contains(name), "{who}: /{name} is on the common list already, which every agent has");
             // The window's own command of the name is answered first (`said`), so a name that the window runs would never be read from the list: only `/compact`, which the
@@ -139,12 +142,17 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
 /// Claude Code's own screen, as it spells its commands (backlog b2386): the common list has `plugins` and `memories` where its screen has `plugin` and `memory`, which were
 /// said to the model as words. The 48 names that no list of the window had, less `btw`, which is a command of the window's own and is answered before a list is read (b2426,
 /// `side_door_tests`).
-const CLAUDE_SCREEN: [&str; 47] = [
+const CLAUDE_SCREEN: [&str; 96] = [
     "artifacts", "autofix-pr", "background", "brief", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
     "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin", "powerup",
     "privacy-settings", "pro-trial-expired", "rate-limit-options", "reload-plugins", "remote-env", "scroll-speed", "session", "setup-bedrock",
     "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup", "wellbeing",
     "workflows", "keybindings-help",
+    // The 49 that its documented table names and the adapter does not advertise (`documented_lists_tests`): commands, a name with a colon, bundled skills, other names of a command.
+    "access", "add-dir", "advisor", "chrome", "cost", "design", "import", "install-slack-app", "keybindings", "pr-comments", "radio", "release-notes", "restart", "review",
+    "rewind", "sandbox", "schedule", "ship", "skill-doctor", "stats", "statusline", "stickers", "stop", "ultrareview", "usage-credits", "ship:review",
+    "artifact-capabilities", "artifact-diagramming", "claude-approvals", "claude-in-chrome", "design-sync", "motion", "slides", "steward", "whiteboard",
+    "share", "reset", "app", "checkup", "quit", "proactive", "ios", "android", "allowed-tools", "rc", "continue", "checkpoint", "routines", "ship:steward",
 ];
 
 #[test]
@@ -193,11 +201,14 @@ fn the_menu_of_a_claude_thread_has_a_row_for_plugin_where_the_adapter_advertises
 
 /// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them, and less `side` and `btw`, which are
 /// commands of the window's own and are answered before a list is read (b2426, `side_door_tests`). None is on the common list. Mended to the new fact: `recap` left the list, since the
-/// Thread offers it and asks the model for it in words (`codex_recap`), so 35 names stand here and none of them is said to the model.
-const CODEX_SCREEN: [&str; 35] = [
+/// Thread offers it and asks the model for it in words (`codex_recap`), and the nine names that its documented pages say were added (`documented_lists_tests`), so 44 names stand here
+/// and none of them is said to the model.
+const CODEX_SCREEN: [&str; 44] = [
     "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
     "init", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage", "debug-config",
     "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
+    // The nine that its documented pages name and the adapter does not advertise (`documented_lists_tests`).
+    "reasoning", "cloud", "cloud-environment", "ide-context", "local", "project", "clean", "cwd", "pet",
 ];
 
 #[test]

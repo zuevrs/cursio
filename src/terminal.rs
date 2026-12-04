@@ -541,6 +541,9 @@ pub struct Terminal {
     /// The program and its words that this pane is asked to run in place of the login shell (`terminal_command`, build104 t5): none is the login
     /// shell. It is sent once, with the request that starts the pane, and kept to be read.
     pub program: Option<Vec<String>>,
+    /// The folders that the line which started this pane gave it besides its own (`--add-dir`, written by `Add folder…`): read back from that line when the pane is made, so that the head and the tip of the
+    /// Thread's path can name them (`given_folders.rs`). They are the pane's own and no other's: a Thread that begins after it is given none unless the person adds more.
+    pub given_folders: Vec<PathBuf>,
     /// Whether the title that the program set names the pane (`shell`, the usual) or the running program and its folder do (`generated`):
     /// the config's `tab_title`, handed to the pane when it is made and again when the settings change.
     pub tab_title: crate::config::TabTitle,
@@ -805,6 +808,7 @@ impl Terminal {
             _loading_timer: None,
             cede: Default::default(),
             program: None,
+            given_folders: Vec::new(),
             tab_title: crate::config::TabTitle::default(),
         }
     }

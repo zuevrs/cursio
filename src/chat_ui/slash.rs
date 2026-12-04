@@ -200,7 +200,28 @@ impl ChatView {
             Door::Skills => self.open_skills(cx),
             Door::Help => self.put_help(cx),
             Door::Exit | Door::Quit => cx.emit(ChatEvent::CloseThread),
+            Door::Upgrade => self.upgrade_agent(cx),
         }
+    }
+
+    /// `/upgrade`: the window runs the update that `Update` on the Agents page runs for this Thread's agent, by the line its card has (`ChatEvent::UpdateAgent`, `Workspace::agent_update_from_thread`), and
+    /// says in the Thread how it went. The line is the card's and never one that the model wrote. An agent whose card has no line says so in one line and names the way to its own screen, where its
+    /// own update may be; a Thread whose agent is none of the cards' has nothing to update here and says that `/upgrade` is not there.
+    fn upgrade_agent(&mut self, cx: &mut Context<Self>) {
+        self.offering = None;
+        let who = self.terminal.read(cx).chat().map(|chat| chat.who.clone()).unwrap_or_default();
+        let Some(vendor) = crate::vendors::by_name(&who) else {
+            let words = chat_offer::away_words_by(&who, "upgrade", false, self.screen_way(cx));
+            self.quiet(&words, cx);
+            return;
+        };
+        let spec = vendor.spec();
+        if spec.update_line.is_none() {
+            let words = chat_offer::no_update_words(spec.display_name, self.screen_way(cx));
+            self.quiet(&words, cx);
+            return;
+        }
+        cx.emit(ChatEvent::UpdateAgent(spec.key));
     }
 
     /// `/help`: a card at the end of the Thread lists the commands of this Thread, in the two parts that the `/` menu has: the window's own, and the agent's. It is made of the rows that a bare slash lists

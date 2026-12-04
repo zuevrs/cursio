@@ -1582,6 +1582,17 @@ pub(super) fn command_to_start(options: &Options) -> Vec<String> {
     kept_at_home(&command, &options.cwd, options.resume.as_deref().or(options.fork.as_deref()))
 }
 
+/// `command_to_start`, and for omp, which lists no `additionalDirectories` but takes a folder by a flag of its own line (`--add-dir`, `vendors::session_reach`), the folders that were
+/// added for this Thread (`Add folder…`, `dirs`): a program that is started with the flag works in them from its first moment, where the protocol's field is told to an agent that is up. It is
+/// the line the agent is started with and no other: the line it was configured with, which a sign-in and a fall-back to omp's other way read, is left as it was.
+pub(super) fn command_to_start_with_folders(options: &Options, dirs: &[PathBuf]) -> Vec<String> {
+    let command = command_to_start(options);
+    match crate::vendors::session_reach::of(crate::vendors::VendorId::Omp).folder_flag {
+        Some(flag) if options.omp_rpc => super::options::with_folder_flag(&command, flag, dirs),
+        _ => command,
+    }
+}
+
 /// `command` as the card of its agent wants it started in `cwd` (`vendors::launch_folder`): an agent that moves itself away from the person's home folder
 /// is told by its own flag to stay in it, so the Thread that says `~` has an agent that works there, and a side that goes into a copy of its session finds
 /// the agent in the folder the copy's header says. A session that is gone back to (`session`) keeps what its header says: the flag is put only where the
@@ -1648,7 +1659,7 @@ fn run(mut options: Options) -> i32 {
 
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
     // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
-    let mut command = command_to_start(&options);
+    let mut command = command_to_start_with_folders(&options, &super::options::parsed_dirs());
     // What a sign-in runs at the terminal is the agent as it was configured, and the folder it works in.
     let (mut configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();

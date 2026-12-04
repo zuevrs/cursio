@@ -17,7 +17,7 @@
 //!    program in a pane can be sent. The agents one by one are `alt-pagedown` and `alt-pageup`: the Mac has Option with the arrows, which rule 3 keeps for
 //!    the panes. The size of the text is Windows Terminal's too: `ctrl-=`, `ctrl--`, `ctrl-0`; the interface's are the same with Alt and Shift in place of
 //!    Control.
-//! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both.
+//! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both, except Alt with a letter alone, which a program in a pane is given as it is given Control with a letter (rule 1): a Mac key like that has no key here, with its reason.
 //! 7. A chord with a sign or a digit is met on a layout through its twins (`Layout::windows_twins_of`: the key that types the sign, and the key at its place on a US keyboard). On a layout that puts a sign on another key, the twin of one
 //!    chord can be the chord that another command has as it is written, or the twin of another chord: on Dvorak the key at the place of the US `]` types `=`, so Next pane (`ctrl-shift-]`) has the twins `ctrl-}` and `ctrl-+`, and `ctrl-+` is
 //!    Bigger text's chord as it is written, whose own twin `ctrl-}` is the first twin of Next pane. The command that has the chord keeps it, the first twins are bound before any second one, each in the order of the table, and the other
@@ -103,6 +103,23 @@ pub static ENTRIES: &[Entry] = &[
     // The Mac's Option-Shift-Tab has no Command in it, so rule 6 would keep it, but Alt-Shift-Tab is the switcher that Windows keeps for itself (`SYSTEM` in `windows_tests`) and Control-Shift-Tab is the list of the least
     // recent agents (rule 5). So a PC takes Alt-Shift-K, one of the three letters that are still free (I, K and Y): the field is under the chips and the strip of messages, and K is `up` in the editors that move by letters.
     keys("chat-field-back", &[at(CHAT, &["alt-shift-k"])]),
+    // Option with a letter alone has no Command in it, so rule 6 would keep it, but Alt with a letter alone is what a program in a pane uses on a PC (the audit refuses it) and Alt with Shift has one letter left
+    // (Y), not three: the chips in the footer of the Thread are the way in, and a person can give each a key in the file.
+    no_key(
+        "thread-next-model",
+        #[cfg(test)]
+        "alt with a letter alone is a key that a program in a pane uses on a pc and alt with shift has no three letters left so the model chip in the footer of the thread is the way in",
+    ),
+    no_key(
+        "thread-next-thinking",
+        #[cfg(test)]
+        "alt with a letter alone is a key that a program in a pane uses on a pc and alt with shift has no three letters left so the thinking chip in the footer of the thread is the way in",
+    ),
+    no_key(
+        "thread-switch-fast",
+        #[cfg(test)]
+        "alt with a letter alone is a key that a program in a pane uses on a pc and alt with shift has no three letters left so the switch in the menu of the model is the way in",
+    ),
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),

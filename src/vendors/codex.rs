@@ -27,9 +27,10 @@ pub static ACP_QUIRKS: CodexQuirks = CodexQuirks;
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Codex keeps of the seven kinds of the Customize view and where (`customize.rs`). Skills: its own document (`codex_skills.txt`: `.agents/skills`
 /// from the working folder up to the repository root and in the home folder) and the `~/.codex/skills` that Cursio has always read; rules: the agent
-/// sheet's files; commands are its custom prompts. Its subagents and plugins are named in its documents and `--help`, with no folder that was read.
+/// sheet's files; commands are its custom prompts. Its custom agents are TOML files, one agent each, in `agents` of its folder and in `.codex/agents` of a project (the page of its
+/// subagents, read on 2026-12-05); its plugins are named in its documents and `--help`, with no folder that was read.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, MD, Place, Shape, Spot};
+    use super::customize::{Base, Cell, Customize, HOOKS_NESTED, MD, Place, Shape, Spot, TOML};
     Customize {
         skills: Cell::Has(Place::of(&[Spot::slash(Base::Agent, "skills", Shape::SkillDirs), Spot::slash(Base::Project, ".codex/skills", Shape::SkillDirs)]).shared()),
         servers: Cell::Has(Place::FROM_CARD),
@@ -43,7 +44,8 @@ const CUSTOMIZE: super::customize::Customize = {
         ),
         commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "prompts", MD)])),
         hooks: Cell::Has(Place::of(&[Spot::new(Base::Agent, "hooks.json", HOOKS_NESTED)])),
-        subagents: Cell::Unknown,
+        // The agent is called by the `name` in its file, which the page calls the source of truth, and the file's own name is only a convention (`customize::toml_agent`).
+        subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "agents", TOML), Spot::new(Base::Project, ".codex/agents", TOML)])),
         plugins: Cell::Unknown,
         unread: &[],
     }
@@ -241,6 +243,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         "presets", "daybreak", "ide", "keymap", "setup-default-sandbox", "experimental", "approve", "import", "archive", "delete", "worktree", "app",
         "init", "agents", "copy", "export", "raw", "tui", "mention", "daemon", "warnings", "cd", "pwd", "usage",
         "debug-config", "title", "statusline", "pets", "apps", "quit", "exit", "feedback", "ps", "stop", "subagents",
+        // What its documented pages name and the adapter does not advertise (read on 2026-12-05; `documented_lists_tests` holds the pages to the lists): the commands of the desktop
+        // composer that choose where the chat runs, and the other names that a page says a command answers to (`/clean` for `/stop`, `/cwd` for `/pwd`, `/pet` for `/pets`).
+        "reasoning", "cloud", "cloud-environment", "ide-context", "local", "project", "clean", "cwd", "pet",
     ],
     // The agent drives the browser and a page of its own that comes back to a port of this Mac: nothing is pasted, so a Thread signs in by `authenticate` as it did.
     sign_in_route: super::SignInRoute::InThread,

@@ -132,6 +132,9 @@ mod run_commands_late_pane_tests;
 // The row of the Browser's hard reload (b3811): its words, its key in a key context of its own, and no chord bound twice in one context.
 #[cfg(test)]
 mod hard_reload_row_tests;
+// The three keys of the field of a Thread that switch the model, how much it thinks and fast mode: rows of the Thread that a person can move, none on a PC until then.
+#[cfg(test)]
+mod thread_switch_keys_tests;
 // A key as it is typed into the filter of the Keyboard page: `Cmd+K`, `ctrl-shift-p`, `⇧⌘P`, and what is left to the words.
 #[cfg(test)]
 mod typed_chord_tests;

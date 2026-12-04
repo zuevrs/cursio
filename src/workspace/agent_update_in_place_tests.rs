@@ -28,10 +28,10 @@ use std::time::Duration;
 
 /// A stand-in agent: the key of its card, the name after its version, the version it runs and the newest that is out.
 #[cfg(unix)]
-type Stand = (&'static str, &'static str, &'static str, &'static str);
+pub(super) type Stand = (&'static str, &'static str, &'static str, &'static str);
 
 #[cfg(unix)]
-const CLAUDE: Stand = ("claude", "Claude Code", "2.1.2", "2.1.9");
+pub(super) const CLAUDE: Stand = ("claude", "Claude Code", "2.1.2", "2.1.9");
 #[cfg(unix)]
 const CODEX: Stand = ("codex", "Codex", "0.162.0", "0.164.0");
 
@@ -48,6 +48,7 @@ case "$1" in
     case "$(cat '{d}/{key}.mode' 2>/dev/null)" in
       partway) echo '2.1.5 ({label})' > '{d}/{key}.version' ;;
       same) ;;
+      slow) n=0; while [ ! -f '{d}/{key}.go' ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n+1)); done; echo '{newest} ({label})' > '{d}/{key}.version' ;;
       fail) echo 'error: no space left on device' >&2; exit 1 ;;
       password) echo '[sudo] password for someone:' >&2; exit 1 ;;
       denied) echo 'EACCES: permission denied, open /usr/lib/node_modules' >&2; exit 243 ;;
@@ -61,13 +62,13 @@ esac
 
 /// How the update of the stand-in with this key ends.
 #[cfg(unix)]
-fn ends(dir: &Path, key: &str, mode: &str) {
+pub(super) fn ends(dir: &Path, key: &str, mode: &str) {
     std::fs::write(dir.join(format!("{key}.mode")), mode).unwrap();
 }
 
 /// The keys of the stand-ins whose `update` was run, in the order they were.
 #[cfg(unix)]
-fn ran(dir: &Path) -> Vec<String> {
+pub(super) fn ran(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("ran")).map(|text| text.lines().map(str::to_string).collect()).unwrap_or_default()
 }
 
@@ -108,7 +109,7 @@ fn open_with(cx: &mut TestAppContext, name: &str, agents: &[Stand], own_way: boo
 }
 
 #[cfg(unix)]
-fn open_agents(cx: &mut TestAppContext, name: &str, agents: &[Stand]) -> Scene {
+pub(super) fn open_agents(cx: &mut TestAppContext, name: &str, agents: &[Stand]) -> Scene {
     open_with(cx, name, agents, true)
 }
 
@@ -144,7 +145,7 @@ fn toggle_list(cx: &mut TestAppContext, scene: &Scene) {
 
 /// The run of each agent that has one, in the order they were begun.
 #[cfg(unix)]
-fn runs_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, State)> {
+pub(super) fn runs_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, State)> {
     scene.2.read_with(cx, |ws, _| ws.update.runs.iter().map(|run| (run.key, run.state.clone())).collect())
 }
 
@@ -158,13 +159,13 @@ fn row_of(cx: &mut TestAppContext, scene: &Scene, name: &str) -> (String, bool) 
 }
 
 #[cfg(unix)]
-fn tabs_of(cx: &mut TestAppContext, scene: &Scene) -> usize {
+pub(super) fn tabs_of(cx: &mut TestAppContext, scene: &Scene) -> usize {
     scene.2.read_with(cx, |ws, _| ws.tabs.len())
 }
 
 /// The lines go on off the window's thread: waits until no run is going and no `Update all` has an agent left.
 #[cfg(unix)]
-fn finish(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn finish(cx: &mut TestAppContext, scene: &Scene) {
     // A deadline that only ends a hang, stretched on a machine that is busy (testkit/slack.rs), not a count of turns.
     let by = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     while std::time::Instant::now() < by {

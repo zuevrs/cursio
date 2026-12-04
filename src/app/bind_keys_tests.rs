@@ -174,8 +174,15 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b4778 (no key of the window acts behind an open menu): 103 lines more at the end of the list, the quiet line of each chord that is quiet behind the palette (all of
     // those lines but Tab and Shift-Tab, which are the palette's own rule and not a quiet row's) in the context `PopupMenu`, which is the model's menu with its levels of effort and the library's drop-down of
     // the mode and of every other chip: 323 + 103 = 426 on the stack, and the line that closes the offer is still where it was (line 311 of the file).
+    // Mended again to the new fact in Control-S in the field of a Thread of Claude Code (it puts the draft aside): one line more, `ctrl-s` for it in the context of the field (`Composer > Input`), put at the end of the
+    // list (no other line has that chord): 426 + 1 = 427 on the stack, and the line that closes the offer is still where it was (line 311 of the file).
+    // Mended again to the new fact in the three keys of the field of a Thread that switch what the footer shows (`chat_ui/key_steps.rs`): three lines more, `alt-p` for the next model, `alt-t` for the next
+    // level of thinking and `alt-o` for fast mode, each in the context of the Thread (`Chat`), put at the end of the list (no other line has those chords, and a key of the Thread has no quiet line): 427 + 3 = 430
+    // on the stack, and the line that closes the offer is still where it was (line 311 of the file).
+    // Mended again to the new fact in Control-G in the field of a Thread (it hands the draft to the person's editor): one line more, `ctrl-g` for it in the context of the field (`Composer > Input`), put at the
+    // end of the list (the Peek context's `ctrl-g` for Go to line is another context): 430 + 1 = 431 on the stack, and the line that closes the offer is still where it was (line 311 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 426);
+    assert_eq!(lines.len(), 431);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
     assert_eq!(lines[311], "escape\tcursio::OfferClose\tOffering > Input");
 }

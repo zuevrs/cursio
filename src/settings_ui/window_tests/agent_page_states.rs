@@ -121,7 +121,8 @@ fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &
     assert!(boxes.has("agent-page-has-nothing") && boxes.has("agent-page-has-nothing-says"), "{:?}", names(&boxes));
     let has: Vec<&str> = seen.lines().filter(|line| line.starts_with("    has ")).collect();
     // MENDED to the new fact (the lines of what it has are the kinds that it HAS): the five that Codex has, and not the two that Cursio does not read of it.
-    assert_eq!(has.len(), 5, "a line for each of the five kinds that Codex has: {seen}");
+    // Mended again (2026-12-05): its custom agents are read now, so six lines, and its plugins are the one kind that Cursio does not read of it.
+    assert_eq!(has.len(), 6, "a line for each of the six kinds that Codex has: {seen}");
     assert!(has.iter().all(|line| !line.contains("None") && !line.contains(": 0 ")), "{has:?}");
     // MENDED to the new fact: an agent that has no such thing at all has no line for it, where it said why (the card's words are Customize's to say).
     // Mended again (2026-12-01): it has no line of what it HAS, and the page says `None` and the card's reason in a line of its own (`agent-page-none-skills`, pinned by

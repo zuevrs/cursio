@@ -539,18 +539,37 @@ fn name_of(kind: Kind, scope: Scope, own: &str, given: Option<String>) -> String
         .unwrap_or_else(|| clean(own, MOST_NAME))
 }
 
+/// What a custom agent's TOML file says of itself, and nothing else of it: the `name` that Codex calls the agent by (its page calls that the source of truth, and the file's own name a
+/// convention) and its `description`. A file that is not text, is not valid TOML or is not a plain file gives none, and the agent is listed by its file name; the instructions in it are
+/// never read out.
+fn toml_agent(file: &Path) -> Option<(Option<String>, String)> {
+    let text = read_small_text(file).ok().flatten()?;
+    let table: toml::Table = toml::from_str(&text).ok()?;
+    let string = |key: &str| table.get(key).and_then(toml::Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
+    Some((string("name"), string("description").unwrap_or_default()))
+}
+
 fn entry_of(world: &World, here: &[VendorId], found: Found) -> Entry {
     let (reading, text) = match head(&found.file) {
         Ok(text) => (Reading::Read, text),
         Err(why) => (Reading::Unreadable(why), String::new()),
     };
-    let (given, about) = describe(&text);
+    // A subagent that is a TOML file names itself: read as a TOML file and not by its head (the head of a long file is cut inside its instructions), and a file that does not parse says nothing.
+    let in_toml = found.kind == Kind::Subagents && found.file.extension().is_some_and(|word| word == "toml");
+    let (own, given, about) = if in_toml {
+        let (name, about) = toml_agent(&found.file).unwrap_or_default();
+        (name, None, clean(&about, MOST_ABOUT))
+    } else {
+        let (given, about) = describe(&text);
+        (None, given, about)
+    };
     let source = source_of(world, found.kind, &found.file, &found.name, &text);
     // What `find_library` found is the library's, whatever its kind (a prompt has no marker in its head to say so).
     let source = if found.scope == Scope::Library && source == Source::Own { Source::Library } else { source };
     // A thing that the library keeps and an agent was given is the library's, whoever's folder the link is in.
     let scope = if matches!(source, Source::Library) || found.scope == Scope::Library { Scope::Library } else { found.scope };
-    let name = name_of(found.kind, scope, &found.name, given);
+    // The name that the file gives is the agent's as it is written (`pr_explorer`), not made over into a word of dashes as the name of a skill is.
+    let name = own.map_or_else(|| name_of(found.kind, scope, &found.name, given), |own| clean(&own, MOST_NAME));
     // What the library keeps is read by the agents that were given it, not by the agents that read the shared folders.
     let mut readers = if found.owner.is_none() && found.scope == Scope::Library { Vec::new() } else { readers_here(here, found.kind, found.owner) };
     for id in &found.given_to {

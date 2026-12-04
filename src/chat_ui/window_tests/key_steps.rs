@@ -5,11 +5,11 @@
 use super::menus_and_slash::{claude_settings, slash_setting, slash_window};
 use super::*;
 
-fn hello() -> Event {
+pub(super) fn hello() -> Event {
     Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
 }
 
-fn set(id: &str, value: &str) -> chat::Input {
+pub(super) fn set(id: &str, value: &str) -> chat::Input {
     chat::Input::Set { id: id.into(), value: value.into() }
 }
 
@@ -25,7 +25,7 @@ fn models_only() -> Event {
 }
 
 /// A window of the app's own keys with the agent told, drawn, and the keyboard in the field to write in, where it is when a Thread opens.
-fn in_the_field(cx: &mut TestAppContext, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn in_the_field(cx: &mut TestAppContext, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let (guard, handle, terminal, view) = slash_window(cx, said);
     cx.update(crate::app::bind_keys);
     cx.update_window(handle, |_, window, cx| {
@@ -41,14 +41,14 @@ fn in_the_field(cx: &mut TestAppContext, said: Vec<Event>) -> (WindowGuard, AnyW
 }
 
 /// What the agent says after it took a change: its settings as they stand now.
-fn agent_says(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<ChatView>, settings: Event) {
+pub(super) fn agent_says(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<ChatView>, settings: Event) {
     terminal.update(cx, |terminal, cx| terminal.hears(&[settings], cx));
     view.update(cx, |view, cx| view.sync(cx));
     cx.run_until_parked();
 }
 
 /// A key, through the window's own input path, and what it began run before this returns.
-fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| window.press(keys, cx)).unwrap();
     cx.run_until_parked();
 }

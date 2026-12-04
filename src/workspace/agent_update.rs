@@ -78,6 +78,8 @@ pub(super) struct Run {
     task: Option<Task<()>>,
     /// The moments that `Done` is said for (`run::done_shown`), and then the row is made again from the record.
     settle: Option<Task<()>>,
+    /// The Threads that asked for this update with `/upgrade` (`agent_update_from_thread`): each is told in its own line how the run came out, once. Empty for a run that the Agents page or the notice began.
+    pub(super) asked_in: Vec<PaneId>,
 }
 
 impl Workspace {
@@ -161,7 +163,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
         });
-        self.update.runs.push(Run { key, state, seen: false, task: Some(task), settle: None });
+        self.update.runs.push(Run { key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
         self.agent_update_told(cx);
         cx.notify();
         true
@@ -176,6 +178,7 @@ impl Workspace {
         }
         self.update.runs[at].task = None;
         self.update.runs[at].seen = self.update.list;
+        let asked_in = std::mem::take(&mut self.update.runs[at].asked_in);
         if matches!(came, run::State::Stayed { .. }) {
             self.agent_update_stuck(key);
         }
@@ -191,9 +194,51 @@ impl Workspace {
             }
             _ => self.agent_update_run_noted(key, &came, cx),
         }
+        // The Thread that asked for the update with `/upgrade` is told how it came out, in its own line.
+        for pane in asked_in {
+            self.agent_update_says(pane, key, came.sentence(), cx);
+        }
         self.agent_update_batch_went_on(key, cx);
         self.agent_update_told(cx);
         cx.notify();
+    }
+
+    /// `/upgrade` in the Thread at `pane`, whose agent's card has this key: the same update that `Update` on the Agents page runs (`agent_update_by_key`: in place, or in a tab of its own where the row says that it
+    /// needs the person), and the Thread says in one line that it began and, when the run ends, how it came out (`agent_update_ran`). The line is the card's (`agent_update_asked`), never one that a
+    /// model wrote. The agent of a Thread on another computer is installed there and its line would run on this Mac, so that Thread is told to update it there.
+    pub(super) fn agent_update_from_thread(&mut self, pane: PaneId, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agent_update_asked(key).is_none() {
+            return;
+        }
+        if self.machine.is_some() {
+            self.agent_update_says(pane, key, Some(tr!("It is installed on another computer: update it there").to_string()), cx);
+            return;
+        }
+        let tab_way = self.agent_update_opens_a_tab(key);
+        self.agent_update_by_key(key, true, window, cx);
+        if tab_way {
+            let said = tr!("Its update line is typed into a new tab for you to run").to_string();
+            self.agent_update_says(pane, key, Some(said), cx);
+            return;
+        }
+        // The run that began, or the one that was going already (a second `/upgrade` while one runs begins nothing): the result comes to this Thread when it ends.
+        let said = self.update.runs.iter_mut().find(|run| run.key == key && run.state.is_running()).and_then(|run| {
+            if !run.asked_in.contains(&pane) {
+                run.asked_in.push(pane);
+            }
+            run.state.sentence()
+        });
+        self.agent_update_says(pane, key, said, cx);
+    }
+
+    /// One line in the Thread at `pane` about the update of the agent with this key, as a plain note: the agent's name and what `said` says. None says nothing.
+    fn agent_update_says(&mut self, pane: PaneId, key: &str, said: Option<String>, cx: &mut Context<Self>) {
+        let Some(said) = said else { return };
+        let name = crate::vendors::by_key(key).map_or(key, |vendor| vendor.spec().display_name);
+        let words = tr_f!("{agent}: {said}", agent = name, said = said);
+        if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
+            terminal.update(cx, |terminal, cx| terminal.note_plainly(&words, cx));
+        }
     }
 
     /// A line that ended well and left the agent on the version it was on cannot take the newest one: the window keeps that, in the file too, so that the row does not come back for that

@@ -1012,6 +1012,9 @@ mod agent_update_window_tests;
 // The update of an agent that runs where `Update` is pressed, and the row that says how it goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_in_place_tests;
+// `/upgrade` in a Thread: the same update, begun by the Thread, and the lines that the Thread says of it.
+#[cfg(all(test, feature = "offscreen", unix))]
+mod agent_update_thread_tests;
 // The commands a person keeps for a Project in the pane's Services card (`[[service]]`, build145 t5 and t6, R17).
 #[cfg(all(test, feature = "offscreen"))]
 mod own_services_window_tests;
@@ -1840,6 +1843,13 @@ mod asleep_pressure_tests;
 mod add_folder;
 #[cfg(all(test, feature = "offscreen"))]
 mod add_folder_tests;
+// The folders that a Thread was started with besides its own are kept by its pane and named by its head and the tip of its path.
+#[cfg(all(test, feature = "offscreen"))]
+mod given_folders_tests;
+// Control-G in the field of a Thread: the draft goes to the person's own editor in a tab of its own and comes back when the editor ends (`draft_edit.rs`).
+mod draft_edit;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod draft_edit_tests;
 // The speaker in the head of a Thread whose scene has a sound, and the lines of its volume and ambience in the pane's menu (`scene_sound_head.rs`).
 mod scene_sound_head;
 // An agent that a person started by hand comes back with the model, the level of thought and the word of power that it was typed with (`restore_line.rs`).
@@ -3230,6 +3240,8 @@ pub struct Workspace {
     giving: memory_notice::Giving,
     /// The folders that were added from the menu of a Thread, each with the agent it was added for, until the next Thread of that agent begins (`add_folder.rs`); never saved.
     added_folders: Vec<(crate::vendors::VendorId, PathBuf)>,
+    /// The drafts of Threads that are with the person's own editor (Control-G), each with the tab that runs it and the file it was given; never saved, and the file goes with the entry (`draft_edit.rs`).
+    draft_edits: Vec<draft_edit::Edit>,
     /// What was read of the words that an agent started by hand in each pane was typed with, for the program that was in front when it was read, so that the process table is
     /// read once for a program and not at every save of the layout (`restore_line.rs`).
     typed_by_hand: std::cell::RefCell<HashMap<PaneId, restore_line::Read>>,

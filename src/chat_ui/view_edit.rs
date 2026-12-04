@@ -428,6 +428,28 @@ impl ChatView {
         self.open_edit(item, window, cx)
     }
 
+    /// The last message of the person that can be edited where it stands now (`edit_box::editable`, the condition of the arrow back under it): none where the agent is down or at work,
+    /// or where nothing was said that can be taken back.
+    pub(super) fn last_editable(&self, cx: &App) -> Option<usize> {
+        let log = self.terminal.read(cx).chat()?;
+        let now = chat_msgs::Now::of(log);
+        log.items.iter().rposition(|item| edit_box::editable(item, &now))
+    }
+
+    /// Escape twice on the empty field of a Thread whose agent has no window of its own to go back with (the double Escape of Claude Code and of Cursor): the last message of the
+    /// person is opened as the box that edits it, and the list is taken to it first where it is not in sight. Whether a box was opened: the key is taken only then.
+    pub(super) fn open_edit_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.last_editable(cx) else { return false };
+        let in_sight = {
+            let here = self.here(cx);
+            here.rows.iter().any(|&(row, _, bottom)| row == ix && bottom > here.landing)
+        };
+        if !in_sight {
+            self.go_to_message(ix, cx);
+        }
+        self.open_edit(ix, window, cx)
+    }
+
     /// The box lets go of its message, which is shown as it was said; if its words were changed (and not emptied on purpose),
     /// they stay as that message's edit draft for when it is edited again. Where a window is at hand the keyboard goes back to
     /// the field under the conversation.

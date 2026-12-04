@@ -72,8 +72,8 @@ fn a_line_of_what_it_has_says_the_names_and_how_many_and_what_cursio_put_in_is_o
 fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-has-kinds", &[]);
     // Mended to the new fact (the calm More): a row for each kind that has something in it and ONE row, `Nothing yet`, for the kinds that the agent can have and has none of, so that every kind is said
-    // once and the same words are not said five times over.
-    for (key, kinds) in [("claude", 7), ("opencode", 6), ("codex", 5)] {
+    // once and the same words are not said five times over. Mended again (2026-12-05): Codex's custom agents are read now, so its page counts six kinds that it has, not five.
+    for (key, kinds) in [("claude", 7), ("opencode", 6), ("codex", 6)] {
         let boxes = pick_open(cx, handle, &view, key);
         let empty = has_lines(&said(cx, &view)).iter().filter(|line| line.contains(": - | ")).count();
         assert_eq!(drawn_lines(&boxes) + empty, kinds, "{key}: {:?}", names(&boxes));
@@ -82,7 +82,7 @@ fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx:
     // A kind that the card says the agent has none of, or that Cursio does not read of it yet, is no line of what it HAS (no press, no count): a list that is not read must not look like
     // one that is empty. Mended to the new fact (2026-12-01): the page says what it is instead, in a line of its own (`agent-page-none-KIND`, `agent-page-unread-KIND`), which the next test pins.
     let boxes = pick_open(cx, handle, &view, "codex");
-    assert!(!boxes.has("agent-page-has-subagents") && !boxes.has("agent-page-has-plugins"), "Cursio does not read these of Codex: {:?}", names(&boxes));
+    assert!(!boxes.has("agent-page-has-plugins"), "Cursio does not read the plugins of Codex: {:?}", names(&boxes));
     let boxes = pick_open(cx, handle, &view, "gemini");
     assert!(!boxes.has("agent-page-has-skills"), "Cursio has not read where Gemini CLI keeps its skills, so it has none to name: {:?}", names(&boxes));
 }
@@ -150,7 +150,7 @@ fn every_kind_is_said_for_every_agent_as_its_card_stands_a_row_for_what_it_has_a
     // The table of the thirteen cards adds up to what it is: ninety-one lines, in the three ways. (The number of each way is the cards' to change: a card that learns a place moves a line from
     // `unread` to `has`, and this pin says only that every kind of every agent is said, by a row or by the dump or by the one quiet line.)
     assert_eq!(seen_of.values().sum::<usize>(), 13 * 7, "{seen_of:?}");
-    // A row that is not read takes no press: it is no box that Customize is asked for, and a press on one asks for nothing.
+    // A row that is not read takes no press: it is no box that Customize is asked for, and a press on one asks for nothing. Of Codex only the plugins are still not read (2026-12-05).
     pick_open(cx, handle, &view, "codex");
     scrolled_to(cx, handle, &view, "agent-page-unread-plugins");
     click(cx, handle, "agent-page-unread-plugins");
@@ -192,6 +192,8 @@ fn a_row_not_read_yet_ends_in_the_link_to_the_agents_own_screen_where_its_card_h
     // Beside the link the words `Not read yet` are the line under the title, as the line of the agent's own rules has them. Mended to the new fact: a kind with no link and no reason is no row (the
     // one quiet line names it), and a row with a reason and no link says the reason under its title and has nothing at the right: `Not read yet` beside a reason that says it is said twice.
     assert!(boxes.has("agent-page-unread-plugins-says") && !boxes.has("agent-page-unread-plugins-value"), "{:?}", names(&boxes));
+    // Mended to the new fact (2026-12-05): Codex's custom agents are read, so the kind with no link and no reason, which is no row and is named in the one quiet line, is Gemini CLI's subagents now.
+    let boxes = pick_open(cx, handle, &view, "gemini");
     assert!(!boxes.has("agent-page-unread-subagents") && boxes.has("agent-page-unread"), "{:?}", names(&boxes));
     let boxes = pick_open(cx, handle, &view, "hermes");
     assert!(boxes.has("agent-page-unread-skills-says") && !boxes.has("agent-page-unread-skills-value") && !boxes.has("agent-page-unread-skills-manage"), "{:?}", names(&boxes));
@@ -216,12 +218,12 @@ fn the_kinds_with_nothing_in_them_are_one_row_that_says_never_none_and_a_press_o
     // Nothing is laid: every kind of Codex is empty, and the page says it in the one row.
     let boxes = pick_open(cx, handle, &view, "codex");
     let seen = said(cx, &view);
-    // Where the agent has a place for it the dump says where to put one (the lines of Codex's page are the five kinds that it has), and nothing is a number that is 0 or the word None. Mended to
+    // Where the agent has a place for it the dump says where to put one (the lines of Codex's page are the six kinds that it has: its custom agents are read since 2026-12-05), and nothing is a number that is 0 or the word None. Mended to
     // the new fact: the page says it in ONE row for all the kinds with nothing in them (its tip says where each is added), not in a row each.
     assert!(seen.contains("    has skills: - | Add one in ~/.codex/skills\n"), "{seen}");
     assert!(boxes.has("agent-page-has-nothing") && boxes.has("agent-page-has-nothing-says") && drawn_lines(&boxes) == 0, "{:?}", names(&boxes));
     let lines = has_lines(&seen);
-    assert_eq!(lines.len(), 5, "{seen}");
+    assert_eq!(lines.len(), 6, "{seen}");
     assert!(lines.iter().all(|line| !line.contains("None") && !line.contains(": 0 ")), "{lines:?}");
     // A press on the row asks for Customize on the first of the kinds that it names and that agent. The page is taken down to the row first, as a hand would: a press lands on the middle of the
     // box that was drawn last, and a row under the fold of the window is not under the hand.

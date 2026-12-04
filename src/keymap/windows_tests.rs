@@ -127,6 +127,12 @@ fn no_two_commands_share_a_chord_where_both_can_have_the_keyboard() {
     }
 }
 
+/// Whether `chord` is Alt and one letter, nothing else held: the key that a shell or an editor in a pane is given on a PC, so that no command of the table has it there.
+#[cfg(feature = "offscreen")]
+fn alt_with_a_letter_alone(chord: &str) -> bool {
+    Chord::parse(chord).is_some_and(|chord| chord.mods.alt && !chord.mods.ctrl && !chord.mods.shift && !chord.mods.cmd && chord.key.len() == 1 && chord.key.chars().all(|c| c.is_ascii_lowercase()))
+}
+
 #[cfg(feature = "offscreen")]
 #[gpui_kit::test]
 fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has_said_why(cx: &mut gpui_kit::TestAppContext) {
@@ -139,7 +145,13 @@ fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has
                 assert!(binds.iter().all(|bind| !bind.chords.is_empty()), "{} has a context with no chord", row.id);
                 assert!(row.hint < binds[0].chords.len(), "{}: the hint is the chord that is not there", row.id);
             }
-            Plan::NoKey(_) => assert!(row.default_chords().iter().all(|chord| chord.contains("cmd")), "{}: has no key, though its Mac key has no Command in it", row.id),
+            // Mended to the NEW fact of the three Option keys of a Thread (`thread-next-model`, `thread-next-thinking`, `thread-switch-fast`): a Mac key that is Alt with one letter has no Command in it and
+            // yet no key here, for a program in a pane is given that key on a PC (the test of the keys that a hand can press refuses it).
+            Plan::NoKey(_) => assert!(
+                row.default_chords().iter().all(|chord| chord.contains("cmd") || alt_with_a_letter_alone(chord)),
+                "{}: has no key, though its Mac key has no Command in it and is no Alt with a letter alone",
+                row.id
+            ),
         }
     }
     let default = KeysConfig::default();

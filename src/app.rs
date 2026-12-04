@@ -669,6 +669,12 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
         // Cursor's key for the next mode (`cycleMode`): in the Thread's field Shift-Tab asks the agent for the mode that follows the one that is on (`chat_ui::key_steps`). Where the agent lists
         // none to step, or a permission waits for the keyboard, the handler lets the key go on, so that the keyboard goes back or to the card as it did.
         KeyBinding::new("shift-tab", crate::actions::CycleMode, COMPOSER),
+        // Claude Code's own key for putting the draft aside (`chat:stash`): in the field of a Thread of Claude Code Control-S puts the words aside in one slot, and the next message that is sent brings
+        // them back (`chat_ui::draft_stash`). In the Thread of another agent, and where there is nothing to put aside or to bring back, the handler lets the key go on.
+        KeyBinding::new("ctrl-s", crate::actions::StashDraft, COMPOSER),
+        // Claude Code's own key for writing the prompt in an editor (`chat:externalEditor`): in the field of a Thread Control-G hands the words to the person's `$VISUAL` or `$EDITOR` and takes back
+        // what it leaves (`chat_ui::view_editor`). Where the field is being used to change a queued message or a goal, the handler lets the key go on.
+        KeyBinding::new("ctrl-g", crate::actions::EditDraft, COMPOSER),
         // Cursor's key for a paste of the words as they are. In the Thread's field and in the box that edits a message it is the paste that
         // a long text does not fold into a chip; a field that has no use for it takes no action, and the key does nothing there.
         KeyBinding::new(if pc { "ctrl-shift-v" } else { "cmd-shift-v" }, crate::actions::PasteAsText, IN),

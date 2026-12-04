@@ -583,6 +583,8 @@ impl ChatView {
         let words = text.len();
         // What waits for the agent is not lost with the window: it is saved as part of the draft, and comes back into the field (`with_held`).
         let (text, files) = self.with_held(text, files);
+        // A draft that is put aside (`draft_stash`) is not lost with the window either: its words stand in front of these, and come back into the field.
+        let (text, files) = self.with_stash(text, files);
         // It goes in front of the words, so the chips of the field stand as far on as the words went.
         let chips = prompt_chips::kept(self.composer.read(cx).tokens(), text.len().saturating_sub(words));
         let mut edits_map = self.edit_drafts.clone();
@@ -653,6 +655,10 @@ impl ChatView {
         // What waits for the agent stands in the strip, and the draft is saved with it for a window that is gone before the agent is up (`with_held`): read back into
         // this field while it waits, it would be in the field AND told, and stay in the field after it went.
         if self.draft_edited || !self.empty || !self.files.is_empty() || !self.held.is_empty() {
+            return;
+        }
+        // The words of a draft that is put aside are in the saved draft too (`with_stash`): read back, they would be in the field AND in the slot.
+        if self.stash.is_some() {
             return;
         }
         let keys = self.current_draft_keys(cx);
@@ -1275,6 +1281,8 @@ impl ChatView {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
         self.empty = true;
+        // A draft that was put aside (`draft_stash`) comes back into the field now that the message is gone.
+        self.stash_bring(window, cx);
         cx.notify();
     }
 

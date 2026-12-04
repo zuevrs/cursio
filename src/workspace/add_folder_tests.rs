@@ -57,8 +57,8 @@ fn the_menu_of_a_thread_of_an_agent_that_takes_folders_has_the_line_and_says_it_
     let line = line_in_menu(cx, &workspace, thread).expect("and in the menu as it is drawn");
     assert_eq!(line.note, tr!(super::add_folder::NEXT_THREAD), "it says what it does: the Thread that is open is not given the folder");
     assert_eq!(line.icon, Some(assets::FOLDER_PLUS));
-    // Every agent that lists the field has it; one that lists none has not, and says nothing of it.
-    for (who, takes) in [("Codex", true), ("Devin", true), ("Antigravity", true), ("omp", false), ("Gemini CLI", false), ("pi", false)] {
+    // Every agent that lists the field has it, and omp, which has the flag on its own start line (mended to the new fact: its card names `--add-dir`); one that has neither has not, and says nothing of it.
+    for (who, takes) in [("Codex", true), ("Devin", true), ("Antigravity", true), ("omp", true), ("Gemini CLI", false), ("pi", false)] {
         said_by(cx, &workspace, thread, who);
         show(cx, handle, &workspace, 1);
         assert_eq!(has_row(cx, &workspace, thread), takes, "{who}");

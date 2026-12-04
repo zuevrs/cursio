@@ -239,6 +239,9 @@ mod grok_tune_tests;
 mod grok_real_hooks_tests;
 #[cfg(test)]
 mod grok_customize_tests;
+// Codex's custom agents, the TOML files of `agents` and `.codex/agents`, as the Customize view reads them.
+#[cfg(test)]
+mod codex_agents_tests;
 #[cfg(test)]
 mod grok_trust_screen_tests;
 #[cfg(test)]

@@ -180,6 +180,8 @@ mod live_line_room;
 mod slash_doors;
 // `/exit` and `/quit` as doors (b2399): found by typing, never in a bare slash.
 mod slash_exit_doors;
+// `/upgrade` as a door: the update of the Thread's agent, found by typing, never in a bare slash, and left to an agent that has an `/upgrade` of its own.
+mod slash_upgrade_door;
 mod page_over_air;
 // Where the end stood when the page gave it to the follow, for the rows to come to their place as a move (his A1254c).
 mod page_hand_over_stood;
@@ -263,6 +265,8 @@ mod computer_card;
 mod page_picture_names;
 // Where a key that steps a list goes: after the one that is on, round to the first, over the places that are passed (b3576, b3589).
 mod key_steps;
+// The draft that Control-S puts aside: what the key does from what the field and the slot hold, and how a second draft joins the first.
+mod draft_stash;
 // Which message of the person the key that edits the nearest one opens, from the rows of the last frame (b3594).
 mod nearest_message;
 // The AltGr key of a PC keyboard types a character: the card of a question that waits gives it to the person's message and not to the keys that Control and Alt name.

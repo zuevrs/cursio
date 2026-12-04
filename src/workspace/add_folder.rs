@@ -14,14 +14,14 @@ use crate::vendors::{VendorId, session_reach};
 pub(super) const NEXT_THREAD: &str = tr_const!("applies to the next Thread");
 
 impl Workspace {
-    /// The agent of the Thread in the pane `id`, when that agent takes more folders than the one it works in: it lists `additionalDirectories` (`session_reach`). None for a Terminal, for a
+    /// The agent of the Thread in the pane `id`, when that agent takes more folders than the one it works in: it lists `additionalDirectories`, or its own start line has a flag for them (`session_reach`). None for a Terminal, for a
     /// Thread of any other agent, and in the window of another computer, whose agent could not see a folder chosen on this Mac.
     pub(super) fn folder_taker_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Product> {
         if self.machine.is_some() || !self.panes.get(&id)?.shows_chat() {
             return None;
         }
         let product = self.product_of_pane(id, cx)?;
-        session_reach::of(product.id()).folders.then_some(product)
+        session_reach::of(product.id()).takes_folders().then_some(product)
     }
 
     /// `Add folder…`: the system's dialog for folders (more than one may be chosen), and what it answers goes to `folders_chosen`. A pane whose agent takes none asks nothing.
