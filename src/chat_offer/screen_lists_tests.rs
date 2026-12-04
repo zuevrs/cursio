@@ -298,9 +298,11 @@ fn every_alias_of_cursor_agents_screen_commands_is_said_where_it_is_and_none_is_
 /// OpenCode's own screen (backlog b2390) less `thinking`, which is a command of the window's own and is answered before a list is read (`thinking_is_not_denied_...`). OpenCode's
 /// ACP ends the turn with no prompt and no answer for a `/name` that it does not advertise, so a line typed with one of these showed as sent and nothing came back.
 /// Mended to the new fact: `highlights` is one more of its screen's commands, so the list has 22 (`small_screen_doors_tests`).
-const OPENCODE_SCREEN: [&str; 22] = [
-    "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "highlights", "mcps", "move", "org", "redo", "rename", "sessions", "skills", "themes",
-    "timeline", "timestamps", "variants", "warp", "workspaces",
+// Mended to the new fact again (b5524): `stats` and `usage` are commands of OpenCode 2.4.x's screen (`/stats`, "Usage statistics"; `/usage`, "View usage") that its ACP does not advertise, so a line
+// typed with one of them showed as sent and nothing came back. The card lists them now, and the list is 24 names.
+const OPENCODE_SCREEN: [&str; 24] = [
+    "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "highlights", "mcps", "move", "org", "redo", "rename", "sessions", "skills", "stats",
+    "themes", "timeline", "timestamps", "usage", "variants", "warp", "workspaces",
 ];
 
 #[test]

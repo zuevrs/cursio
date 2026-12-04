@@ -1716,6 +1716,9 @@ mod fork_door_tests;
 // The refusal of `/thinking` in a Thread of OpenCode names the command of its screen that sets the level (b4770).
 #[cfg(test)]
 mod thinking_door_tests;
+// `/usage` and `/stats` of OpenCode's screen, which a Thread of it says where they are (b5524).
+#[cfg(test)]
+mod opencode_usage_tests;
 // The commands of Droid's and Hermes Agent's own screens: said where the screen is, never sent to the agent as words.
 #[cfg(test)]
 mod droid_hermes_screen_tests;

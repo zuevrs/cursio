@@ -294,7 +294,7 @@ pub fn unasked(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, s
     div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).child(line)
 }
 
-/// The card of an agent whose plan windows nothing here reads and whose own screen says what it used (`limits::own_usage`, b4767: Cursor Agent, Devin, Gemini CLI and Grok): its head and one quiet line that names
+/// The card of an agent whose plan windows nothing here reads and whose own screen says what it used (`limits::own_usage`, b4767: Cursor Agent, Devin, Gemini CLI, Grok and OpenCode): its head and one quiet line that names
 /// the command of its screen and the way to it. What that screen says is the agent's own output, which the card never reads or asks for. `mark` and `stem` are as `body` has them; the line is named `{stem}-own`.
 pub fn own_word(name: &str, commands: &str, mark: AnyElement, stem: &str, theme: &Theme) -> Div {
     let head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));

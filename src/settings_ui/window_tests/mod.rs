@@ -819,7 +819,7 @@ mod tab_list_chrome_line;
 mod older_titles_found;
 // The two sheets that take Cursio out (b4685): `Take Cursio out of all my agents` at the foot of More and `Remove Cursio from this Mac…` in About: what each says before it begins, the order of the steps, what it says of each agent after, and the one button at the end of the second.
 mod leave_sheets;
-// The cards of the agents that say what they used in their own screen (Cursor Agent, Devin, Gemini CLI, Grok): the page names the command and the way to the screen, and asks nothing (b4767).
+// The cards of the agents that say what they used in their own screen (Cursor Agent, Devin, Gemini CLI, Grok, OpenCode): the page names the command and the way to the screen, and asks nothing (b4767).
 mod subscriptions_own_usage;
 // `Restore all defaults` of the Keyboard page asks first, as the Reset of the Browser does: the first press picks nothing, the second puts the keys back, and anything else on the page drops the question.
 mod keyboard_restore_asks;

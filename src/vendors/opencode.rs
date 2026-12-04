@@ -258,9 +258,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The commands of OpenCode's own screen, but `/thinking`, which the window's own command answers first (`chat_offer::cannot`). OpenCode's ACP ends the turn with no answer
     // for a `/name` that it does not advertise (`compact` apart), so a line typed with one of these showed as sent and nothing came back. `agents` is the window's `/mode` where the
     // Thread has a mode to change (`Builtin::alias_in`, b2397), and stays here for the Thread that has none. `highlights` is one more of its screen's commands that no Thread answers.
+    // `usage` (its limits: the Go allowance and the budgets of its Console workspace, `usage.show`, "View usage") and `stats` (`stats.open`, "Usage statistics") are the two that say what a
+    // person has used: the build of 2.4.x registers both under these slashes in its screen, and its ACP carries neither the limits (`usage_update` has `used`, `size` and `cost`) nor a
+    // command of either name.
     screen_only: &[
-        "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "highlights", "mcps", "move", "org", "redo", "rename", "sessions", "skills",
-        "themes", "timeline", "timestamps", "variants", "warp", "workspaces",
+        "agents", "connect", "copy", "debug", "editor", "exit", "export", "help", "highlights", "mcps", "move", "org", "redo", "rename", "sessions", "skills", "stats",
+        "themes", "timeline", "timestamps", "usage", "variants", "warp", "workspaces",
     ],
     // Its way to sign in is a terminal way of its own (`opencode auth login`), which a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,

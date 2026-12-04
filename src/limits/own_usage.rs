@@ -1,5 +1,5 @@
-//! The agents whose plan windows nothing here reads, but whose own screen says what they have used (b4767): Cursor Agent, Devin, Gemini CLI and Grok keep it behind a command of their own screen
-//! (`/usage`, `/session-stats`, `/stats`). Their files carry no plan window that Cursio could read, and a call to a service of theirs with the person's login is never made (Cursio reaches an agent only through the agent's own program), so the
+//! The agents whose plan windows nothing here reads, but whose own screen says what they have used (b4767): Cursor Agent, Devin, Gemini CLI, Grok and OpenCode keep it behind a command of their own
+//! screen (`/usage`, `/session-stats`, `/stats`). Their files carry no plan window that Cursio could read, and a call to a service of theirs with the person's login is never made (Cursio reaches an agent only through the agent's own program), so the
 //! Subscriptions page does what it can truthfully do: it names the word, for each of them that is on this computer, and the Thread says where that screen is when the word is typed
 //! (`chat_offer::Said::Away`). The numbers stay the agent's own output: nothing is read, fetched or kept here.
 
@@ -12,6 +12,8 @@ const WORDS: &[(VendorId, &[&str])] = &[
     (VendorId::Devin, &["usage", "session-stats"]),
     (VendorId::Gemini, &["stats"]),
     (VendorId::Grok, &["usage"]),
+    // OpenCode's `/usage` is its limits dialog and its `/stats` the statistics of what was used; its ACP carries neither (a Thread of it has only the cost and the context of the session).
+    (VendorId::OpenCode, &["usage", "stats"]),
 ];
 
 /// An agent that says what it used in its own screen.
@@ -105,6 +107,13 @@ mod tests {
         let _here = present_in_test(&[VendorId::Cursor, VendorId::Devin]);
         let said: Vec<(&str, String)> = installed().iter().map(|own| (own.name, own.typed())).collect();
         assert_eq!(said, [("Cursor Agent", "/usage".to_string()), ("Devin", "/usage or /session-stats".to_string())]);
+    }
+
+    #[test]
+    fn opencode_names_its_limits_and_its_statistics_as_a_person_types_them_after_the_agents_that_sort_before_it() {
+        let _here = present_in_test(&[VendorId::OpenCode, VendorId::Gemini]);
+        let said: Vec<(&str, String)> = installed().iter().map(|own| (own.name, own.typed())).collect();
+        assert_eq!(said, [("Gemini CLI", "/stats".to_string()), ("OpenCode", "/usage or /stats".to_string())]);
     }
 
     #[test]
