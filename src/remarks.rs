@@ -61,8 +61,14 @@ fn said_by_a_test() -> bool {
     AS_TRIAL.with(std::cell::Cell::get)
 }
 
-/// What a build without the test hook above says: it is no trial. That includes a headless test build on Windows (no window, no Unix), which had no function of this name and did not compile.
-#[cfg(not(all(test, any(feature = "gui", unix))))]
+/// What a build that is no test says: it is no trial.
+#[cfg(not(test))]
+fn said_by_a_test() -> bool {
+    false
+}
+
+/// A test build with neither a window nor Unix (a headless test build on Windows) has no hook above and so no trial: it had no function of this name and did not compile.
+#[cfg(all(test, not(any(feature = "gui", unix))))]
 fn said_by_a_test() -> bool {
     false
 }
