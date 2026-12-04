@@ -1184,6 +1184,8 @@ impl Workspace {
         // pane that takes its place.
         super::panes::forget_pane_hud(&self.hud_key(id));
         self.idle_pane_gone(id);
+        // The Thread that goes may have asked its agent to be signed in: the window remembers it, as it does for a tab that is closed (`sign_in_memory.rs`).
+        self.look_for_sign_in(id, cx);
         if let Some(old_pane) = self.panes.remove(&id)
             && let Some(chat) = &old_pane.chat
         {

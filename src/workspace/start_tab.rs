@@ -88,8 +88,8 @@ impl Workspace {
         let cwd = self.current_directory(cx);
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        // An agent whose Thread here ended at the card that asks to sign in (this Thread may be that one) is not the one for a new Thread (`as_asked`).
-        let signed_out = self.signed_out_here(cx);
+        // An agent that asked to sign in in a Thread here (this Thread may be that one) and has said nothing since is not the one for a new Thread (`as_asked`).
+        let signed_out = self.signed_out_here(&merged.entries, cx);
         let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
         // The Thread's own agent where it can still be started, unless it asks to sign in while another agent can be started with none to do (`has_spare_agent`): a second Thread of it
         // would meet the same card, as a new tab's would. Else the one a new Thread takes in that folder. An agent that asks and is all there is keeps its Thread, and its card.

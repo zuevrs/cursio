@@ -327,6 +327,7 @@ impl Workspace {
             pointer: Default::default(),
             foot_menus: Default::default(),
             start_kept: Default::default(),
+            sign_ins: Default::default(),
             empty_page: None,
             pending_pages: HashSet::new(),
             head_revealed: HashSet::new(),
@@ -904,6 +905,10 @@ impl Workspace {
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {
                 // A row of the update notice that follows this pane's tab hears what the pane says (`agent_update.rs`).
                 this.agent_update_heard(id, event, cx);
+                // What the Thread says of its agent's sign-in (the card, the sign-in at the agent's own screen, the agent speaking) is kept by the window (`sign_in_memory.rs`).
+                if matches!(event, TerminalEvent::Chat | TerminalEvent::Status { .. } | TerminalEvent::Asked) {
+                    this.look_for_sign_in(id, cx);
+                }
                 match event {
                     TerminalEvent::Title => {
                         // What runs in it, or the folder it is in, is
@@ -1116,6 +1121,8 @@ impl Workspace {
         self.files.card.stops.borrow_mut().remove(&format!("pane-head-{id}"));
         // The folder made for a Thread that said nothing (`scratch_threads`) is asked before its pane goes, and taken away after.
         let scratch = self.scratch_of_silent_pane(id, cx);
+        // The window remembers that the agent of this Thread asked to sign in, when it did and has said nothing since: the next new Thread need not meet the card again.
+        self.look_for_sign_in(id, cx);
         if let Some(pane) = self.panes.remove(&id) {
             if let Some(chat) = &pane.chat {
                 chat.read(cx).draft_save_now(cx);

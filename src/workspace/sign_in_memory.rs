@@ -1,0 +1,162 @@
+//! What the window remembers of the agents that were asked to sign in (his A1273, 2026-12-06: a plain new Thread opened Gemini again and again while Gemini could not sign in. The
+//! panes were the whole memory, so a tab that was closed, a pane that was turned into the agent's own screen and a card that a way was chosen on all gave the agent back to the choice).
+//!
+//! The memory is the window's and not a pane's. An agent goes into it when a Thread of it shows the card that says it is not signed in, and it stays through a way that was chosen on
+//! the card (a way chosen is no proof of a sign-in: Gemini's own screen can say that Google refuses the account after the browser said the sign-in succeeded), through a pane that is
+//! turned into the agent's own screen and through a tab that is closed. It comes out when the agent says or does something in a Thread after that (`Said`, `Tool`, `Plan`), or when a
+//! check that was made after the card finds the agent ready (`catalogue::found_ready_since`). `Workspace::signed_out_here` hands the names to `agent_switch::as_asked`, which every
+//! choice of a new Thread's agent asks (a new tab, the page's agent, the split of a Thread whose own agent asks), so those cannot part. The person's own pick of the agent, an agent that
+//! the settings name and an agent that is all there is are not touched by it: they still start the agent and show its card.
+
+use super::agent_switch::same_agent;
+use super::*;
+use crate::catalogue;
+use crate::chat;
+use crate::sessions::Product;
+
+/// What one Thread's log says of the sign-in of its agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Sight {
+    /// The agent, as its Thread names it (`ChatLog::who`).
+    pub(super) who: String,
+    /// How many things the agent has said or done in the Thread (`Said`, `Tool` and `Plan` rows): more than at the last look is the agent speaking.
+    pub(super) signs: usize,
+    /// The newest sign of the agent in the Thread is the card that says it is not signed in, whether a way was chosen on it or not, or the sign-in goes on at the agent's own screen.
+    pub(super) asking: bool,
+}
+
+/// What a Thread's log says of its agent's sign-in; none where the Thread has not heard its agent's name yet.
+pub(super) fn sight_of(log: &chat::ChatLog) -> Option<Sight> {
+    let who = log.who.trim();
+    if who.is_empty() {
+        return None;
+    }
+    let (mut signs, mut card_is_last) = (0, false);
+    for item in &log.items {
+        match item {
+            chat::Item::Ask(ask) if ask.shape.sign_in => card_is_last = true,
+            chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) => {
+                signs += 1;
+                card_is_last = false;
+            }
+            _ => {}
+        }
+    }
+    Some(Sight { who: who.to_string(), signs, asking: card_is_last || log.login })
+}
+
+/// Whether two names that Threads tell are the same agent: in any case, by the slug of the name, or as the same program (`Claude` and `Claude Code`).
+fn same_name(one: &str, other: &str) -> bool {
+    let (one, other) = (one.trim(), other.trim());
+    one.eq_ignore_ascii_case(other)
+        || crate::catalogue::slug(one) == crate::catalogue::slug(other)
+        || matches!((Product::named(one), Product::named(other)), (Some(first), Some(second)) if first == second)
+}
+
+/// An agent that asked, by the name its Thread told, and the last time a Thread of it was seen asking.
+#[derive(Clone, Debug)]
+struct Asked {
+    who: String,
+    at: Instant,
+}
+
+/// What a pane's Thread had said and done when it was last looked at.
+#[derive(Clone, Debug)]
+struct Seen {
+    who: String,
+    signs: usize,
+}
+
+/// The agents that asked to sign in here and have said nothing since, and what each pane's Thread had said and done at its last look (so that only a Thread that goes on after the
+/// card takes an agent back, and not an old one that has said much for a long time).
+#[derive(Default)]
+pub(super) struct Memory {
+    asked: Vec<Asked>,
+    seen: HashMap<PaneId, Seen>,
+}
+
+impl Memory {
+    /// Takes in what the Thread of one pane says now (none: the pane has no Thread, as a shell or the agent's own screen has none). What the Thread asked stays remembered
+    /// when the Thread is gone.
+    pub(super) fn look(&mut self, pane: PaneId, sight: Option<Sight>, now: Instant) {
+        let spoke = self.take_in(pane, sight.as_ref());
+        let Some(sight) = sight else { return };
+        if sight.asking {
+            self.ask(&sight.who, now);
+        } else if spoke {
+            self.clear(&sight.who);
+        }
+    }
+
+    /// Takes in every pane at once: first what the agents said, then what they ask, so that the answer does not depend on which pane is looked at first.
+    pub(super) fn look_all(&mut self, panes: Vec<(PaneId, Option<Sight>)>, now: Instant) {
+        let spoke: Vec<bool> = panes.iter().map(|(pane, sight)| self.take_in(*pane, sight.as_ref())).collect();
+        for ((_, sight), spoke) in panes.iter().zip(spoke) {
+            if let Some(sight) = sight.as_ref().filter(|sight| spoke && !sight.asking) {
+                self.clear(&sight.who);
+            }
+        }
+        for sight in panes.iter().filter_map(|(_, sight)| sight.as_ref()).filter(|sight| sight.asking) {
+            self.ask(&sight.who, now);
+        }
+    }
+
+    /// Lets go of the panes that are not in the window any more; the agents they asked stay remembered.
+    pub(super) fn keep_panes(&mut self, open: impl Fn(PaneId) -> bool) {
+        self.seen.retain(|pane, _| open(*pane));
+    }
+
+    /// The agents that asked to sign in and have not been cleared, by the names their Threads told. `ready_since` says whether a check made after the time (the last time a Thread of
+    /// the agent was seen asking) found the agent ready: that check is newer than the card and takes it back.
+    pub(super) fn asked(&self, ready_since: impl Fn(&str, Instant) -> bool) -> Vec<String> {
+        self.asked.iter().filter(|asked| !ready_since(&asked.who, asked.at)).map(|asked| asked.who.clone()).collect()
+    }
+
+    /// Notes what a pane's Thread says, and whether its agent said or did more than at the last look of the same Thread. The first look of a pane is its beginning and says no.
+    fn take_in(&mut self, pane: PaneId, sight: Option<&Sight>) -> bool {
+        let Some(sight) = sight else {
+            self.seen.remove(&pane);
+            return false;
+        };
+        let spoke = self.seen.get(&pane).is_some_and(|seen| same_name(&seen.who, &sight.who) && sight.signs > seen.signs);
+        self.seen.insert(pane, Seen { who: sight.who.clone(), signs: sight.signs });
+        spoke
+    }
+
+    fn ask(&mut self, who: &str, now: Instant) {
+        match self.asked.iter_mut().find(|asked| same_name(&asked.who, who)) {
+            Some(asked) => asked.at = now,
+            None => self.asked.push(Asked { who: who.to_string(), at: now }),
+        }
+    }
+
+    fn clear(&mut self, who: &str) {
+        self.asked.retain(|asked| !same_name(&asked.who, who));
+    }
+}
+
+impl Workspace {
+    /// Looks at the Thread of one pane for the memory of the agents that asked to sign in: where the pane says something of it (the card, the sign-in at the agent's own screen, the agent
+    /// speaking) and just before the pane is let go of or turned into the agent's own screen, whose Thread is gone with it.
+    pub(super) fn look_for_sign_in(&self, pane: PaneId, cx: &gpui_kit::App) {
+        let sight = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat().and_then(sight_of));
+        self.sign_ins.borrow_mut().look(pane, sight, Instant::now());
+    }
+
+    /// The agents whose Thread in this window asked to sign in, and have said nothing since, by the names their Threads tell (`sign_in_memory.rs`). A new Thread passes them over while
+    /// another agent can be started (`agent_for_new_thread`, `as_asked`). Every open pane is looked at first, so what a Thread shows now is in the answer.
+    pub(super) fn signed_out_here(&self, entries: &[catalogue::Entry], cx: &gpui_kit::App) -> Vec<String> {
+        let sights = self.panes.iter().map(|(id, held)| (*id, held.terminal.read(cx).chat().and_then(sight_of))).collect();
+        {
+            let mut memory = self.sign_ins.borrow_mut();
+            memory.look_all(sights, Instant::now());
+            memory.keep_panes(|id| self.panes.contains_key(&id));
+        }
+        self.signed_out_names(entries)
+    }
+
+    /// The same without looking at the panes, for what is drawn at every frame (the page's lit agent): the panes tell the memory when they change.
+    pub(super) fn signed_out_names(&self, entries: &[catalogue::Entry]) -> Vec<String> {
+        self.sign_ins.borrow().asked(|who, since| entries.iter().any(|entry| same_agent(entry, who) && catalogue::found_ready_since(entry, since)))
+    }
+}

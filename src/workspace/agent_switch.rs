@@ -145,8 +145,8 @@ pub(super) fn has_spare_agent(entries: &[catalogue::Entry], state_of: &dyn Fn(&c
 /// else the first that is ready, and else the first that is found (the order of `catalogue::default_of`). An agent that cannot be started is skipped at every step,
 /// and the rule goes on to the next. None where no agent can be started.
 ///
-/// An agent that asks for a sign-in (`State::NeedsSignIn`: a check found it so, or its Thread in this window ended with the card that says it,
-/// `Workspace::signed_out_here`) is passed over by the two steps of memory and by the last step too, while another agent can be started: the Thread that was
+/// An agent that asks for a sign-in (`State::NeedsSignIn`: a check found it so, or a Thread of it in this window showed the card that says it and the agent has said nothing
+/// since, `Workspace::signed_out_here`) is passed over by the two steps of memory and by the last step too, while another agent can be started: the Thread that was
 /// opened for it would meet the same card again, tab after tab. The agent that the config names is still taken, and so is one that is all there is.
 pub(super) fn agent_for_new_thread<'a>(
     entries: &'a [catalogue::Entry],
@@ -170,23 +170,8 @@ pub(super) fn agent_for_new_thread<'a>(
         .or_else(|| entries.iter().filter(wanted).min_by_key(|entry| state_of(entry).rank()))
 }
 
-/// Whether the Thread ended with the card that says its agent is not signed in (`chat::Shape::sign_in`): the card has no answer, or it was left with no way
-/// chosen. The newest sign of the agent in the Thread settles it: something the agent said or did after the card means that it was signed in since, and a way
-/// that was chosen is a sign-in that is gone through, which the next Thread need not step aside for. Nothing of this is kept anywhere: it is read from the Thread.
-fn waits_for_a_sign_in(log: &chat::ChatLog) -> bool {
-    log.items
-        .iter()
-        .rev()
-        .find_map(|item| match item {
-            chat::Item::Ask(ask) if ask.shape.sign_in => Some(ask.answer.as_ref().is_none_or(|answer| !answer.ok)),
-            chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
-}
-
-/// How an agent stands for the choice of a new Thread's agent: as the quick look found (`seen`), but an agent that is in `signed_out` (`Workspace::signed_out_here`)
-/// asks for a sign-in whatever the look found, so long as it can be started at all.
+/// How an agent stands for the choice of a new Thread's agent: as the quick look found (`seen`), but an agent that is in `signed_out` (`Workspace::signed_out_here`, what the
+/// window remembers of the agents that asked to sign in, `sign_in_memory.rs`) asks for a sign-in whatever the look found, so long as it can be started at all.
 pub(super) fn as_asked(entry: &catalogue::Entry, seen: catalogue::State, signed_out: &[String]) -> catalogue::State {
     if seen.can_start() && signed_out.iter().any(|who| same_agent(entry, who)) {
         catalogue::State::NeedsSignIn
@@ -377,13 +362,6 @@ impl Workspace {
         }
     }
 
-    /// The agents whose Thread in this window ended with the card that says they are not signed in (`waits_for_a_sign_in`), by the names their Threads tell. A new Thread
-    /// passes them over while another agent can be started (`agent_for_new_thread`, `as_asked`). The panes are the whole memory: a Thread that is closed, or that went on
-    /// after the card, gives its agent back to the choice.
-    pub(super) fn signed_out_here(&self, cx: &gpui_kit::App) -> Vec<String> {
-        self.panes.values().filter_map(|pane| pane.terminal.read(cx).chat().filter(|log| waits_for_a_sign_in(log)).map(|log| log.who.clone())).collect()
-    }
-
     /// Opens a tab that is a Thread from its first frame, in the folder of the pane in front. `agentless_ok` is whether a Thread with no
     /// agent may open where none is found (the plus and the New Tab key: the person asked for a Thread and has to be told why it has none);
     /// without it nothing opens and the window says so in a line (New Thread, and a Thread that a quick entry starts for words that are
@@ -405,8 +383,8 @@ impl Workspace {
         let root = self.memory_key_of(cwd);
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        // An agent whose Thread here ended at the card that asks to sign in is not the one for the next (`as_asked`).
-        let signed_out = self.signed_out_here(cx);
+        // An agent that asked to sign in in a Thread here, and has said nothing since, is not the one for the next (`as_asked`).
+        let signed_out = self.signed_out_here(&merged.entries, cx);
         let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
         // The agent that the settings name is the one of the folder the Thread starts in: a project may say its own.
@@ -635,7 +613,12 @@ impl Workspace {
         let mut list = agent_rows_arranged(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0, &self.config.agent_menu);
         let chosen = match lit {
             Lit::Thread(_) | Lit::Shell => None,
-            Lit::NewTab { last } => agent_for_new_thread(&kept.merged.entries, named, last, self.projects.agents.latest(), &state_of).map(|entry| entry.id.clone()),
+            // The page lights the agent that a new tab takes: one that asked to sign in here and has said nothing since stands aside for the page as it does for the tab (`as_asked`).
+            Lit::NewTab { last } => {
+                let signed_out = self.signed_out_names(&kept.merged.entries);
+                let asked = |entry: &catalogue::Entry| as_asked(entry, state_of(entry), &signed_out);
+                agent_for_new_thread(&kept.merged.entries, named, last, self.projects.agents.latest(), &asked).map(|entry| entry.id.clone())
+            }
         };
         for row in &mut list.rows {
             row.in_use = match lit {
@@ -1262,18 +1245,25 @@ mod tests {
         }
     }
 
+    // MENDED to a new fact (his A1273, 2026-12-06): a way chosen on the card is NO proof of a sign-in (Gemini's own screen printed that Google refuses the account after the browser
+    // said the sign-in had succeeded), so the Thread still asks to be signed in after one was chosen. The old pin read a chosen way as a sign-in that was gone through.
     #[test]
     fn a_thread_that_ended_at_the_sign_in_card_is_read_from_its_log() {
-        assert!(!waits_for_a_sign_in(&heard(Vec::new())), "a Thread with nothing in it asks for nothing");
-        assert!(waits_for_a_sign_in(&heard(vec![sign_in_card(1)])), "the card has no answer");
-        let left = heard(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: None, ok: false }]);
-        assert!(waits_for_a_sign_in(&left), "left with Escape: no way was chosen, and the agent is still not signed in");
-        let chosen = heard(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: Some("Sign in".into()), ok: true }]);
-        assert!(!waits_for_a_sign_in(&chosen), "a way was chosen: the sign-in is gone through, and the next Thread need not step aside");
-        let again = heard(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: Some("Sign in".into()), ok: true }, sign_in_card(2)]);
-        assert!(waits_for_a_sign_in(&again), "the sign-in failed and the card came again: it is the newest sign of the agent");
-        let spoke = heard(vec![sign_in_card(1), chat::Event::Said { text: "Hello".into(), fresh: true }]);
-        assert!(!waits_for_a_sign_in(&spoke), "the agent said something after the card: it is signed in");
+        let asks = |events: Vec<chat::Event>| {
+            let mut log = heard(events);
+            log.who = "pi".into();
+            super::sign_in_memory::sight_of(&log).is_some_and(|sight| sight.asking)
+        };
+        assert!(!asks(Vec::new()), "a Thread with nothing in it asks for nothing");
+        assert!(asks(vec![sign_in_card(1)]), "the card has no answer");
+        assert!(asks(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: None, ok: false }]), "left with Escape: no way was chosen, and the agent is still not signed in");
+        assert!(
+            asks(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: Some("Sign in".into()), ok: true }]),
+            "a way was chosen: that is no proof of a sign-in, and the next Thread still steps aside until the agent has said something"
+        );
+        let again = vec![sign_in_card(1), chat::Event::Answered { id: 1, label: Some("Sign in".into()), ok: true }, sign_in_card(2)];
+        assert!(asks(again), "the sign-in failed and the card came again: it is the newest sign of the agent");
+        assert!(!asks(vec![sign_in_card(1), chat::Event::Said { text: "Hello".into(), fresh: true }]), "the agent said something after the card: it is signed in");
     }
 
     #[test]

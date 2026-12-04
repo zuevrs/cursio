@@ -3190,6 +3190,8 @@ pub struct Workspace {
     foot_menus: std::cell::RefCell<std::collections::HashMap<String, bool>>,
     /// What the page's tiles found of the agents a moment ago, so that the page does not look at every frame (`agent_switch.rs`).
     start_kept: std::cell::RefCell<agent_switch::StartKept>,
+    /// The agents that were asked to sign in in a Thread of this window and have said nothing since, kept when the Thread is gone (`sign_in_memory.rs`).
+    sign_ins: std::cell::RefCell<sign_in_memory::Memory>,
     /// The page that the window with no tab shows in place of its card, made at its first frame and kept (`start_tab.rs`).
     empty_page: Option<start_tab::EmptyPage>,
     /// The panes that a layout was saved with as a page that nobody answered, and whose Thread is not up yet: each is the page again as soon as it is (`start_tab.rs`).

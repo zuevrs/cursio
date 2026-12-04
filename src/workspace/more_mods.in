@@ -6,3 +6,6 @@ mod tab_group;
 mod nav_buttons;
 #[cfg(all(test, feature = "offscreen"))] mod nav_buttons_tests;
 #[cfg(all(test, feature = "offscreen"))] mod tab_tear_kinds_tests;
+mod sign_in_memory;
+#[cfg(test)] mod sign_in_memory_tests;
+#[cfg(all(test, feature = "offscreen"))] mod sign_in_memory_window_tests;

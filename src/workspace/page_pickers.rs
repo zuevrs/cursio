@@ -408,11 +408,11 @@ impl Workspace {
     }
 
     /// The agent that a new Thread takes in the folder `dir`: the one last used in its project, else the one the settings of the folder name, else the first that is ready
-    /// (`agent_for_new_thread`), the rule that a new tab follows; an agent whose Thread here ended at the card that asks to sign in is passed over (`as_asked`).
+    /// (`agent_for_new_thread`), the rule that a new tab follows; an agent that asked to sign in in a Thread here and has said nothing since is passed over (`as_asked`).
     fn entry_for_new_thread_in(&self, dir: Option<&Path>, cx: &gpui_kit::App) -> Option<catalogue::Entry> {
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        let signed_out = self.signed_out_here(cx);
+        let signed_out = self.signed_out_here(&merged.entries, cx);
         let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
         let root = self.memory_key_of(dir);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));

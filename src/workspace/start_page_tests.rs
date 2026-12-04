@@ -338,9 +338,11 @@ fn the_page_is_the_tab_of_the_first_window_and_the_tab_that_a_window_puts_back(c
     assert!(is_page(cx, &ws, shown), "New Tab of the menu bar: the page");
 }
 
-// A789a: the agent whose Thread asked to sign in was taken again by the next new tab, and the card with it. The window learns of it from the Thread's own card; nothing is kept.
+// A789a: the agent whose Thread asked to sign in was taken again by the next new tab, and the card with it. The window learns of it from the Thread's own card.
+// MENDED to a new fact (his A1273, 2026-12-06): a way chosen on the card is no proof of a sign-in (Gemini's own screen can say that Google refuses the account after the browser said
+// it succeeded), so the agent stays aside after a way was chosen and comes back only when it has said something in a Thread; before, the answered card gave it back.
 #[gpui_kit::test]
-fn a_new_tab_passes_over_the_agent_whose_thread_is_at_the_sign_in_card_and_takes_it_again_once_the_card_is_answered(cx: &mut TestAppContext) {
+fn a_new_tab_passes_over_the_agent_whose_thread_is_at_the_sign_in_card_and_takes_it_again_once_it_has_said_something(cx: &mut TestAppContext) {
     use crate::chat::{AskKind, Event as Said, Shape};
     let home = TestHome::new("page-signed-out");
     let (_guard, handle, ws) = opened(cx, &home);
@@ -381,8 +383,12 @@ fn a_new_tab_passes_over_the_agent_whose_thread_is_at_the_sign_in_card_and_takes
     hears(cx, Said::Answered { id: 7, label: None, ok: false });
     alpha_was_last(cx);
     assert!(warm(cx).1.contains("--name \"Beta\""), "a card that was left is the same card");
-    // The sign-in is done: the card is answered with a way, and there is nothing to forget.
+    // The card is answered with a way: that is no proof of a sign-in, and the next tab still passes the agent over.
     hears(cx, Said::Answered { id: 7, label: Some("Sign in in a terminal".into()), ok: true });
+    alpha_was_last(cx);
+    assert!(warm(cx).1.contains("--name \"Beta\""), "a way was chosen: no proof of a sign-in, Alpha still stands aside");
+    // The agent says something in its Thread: it is signed in, and Alpha is taken again.
+    hears(cx, Said::Said { text: "Hello".into(), fresh: true });
     alpha_was_last(cx);
     assert!(warm(cx).1.contains("--name \"Alpha\""), "signed in: Alpha is taken again");
 }

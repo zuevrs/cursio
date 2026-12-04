@@ -1599,14 +1599,14 @@ fn learned_key(entry: &Entry) -> LearnedKey {
 /// What Check learned of each agent, kept while Cursio runs: the window of the settings is made new each time it is opened, and
 /// the palette lists the agents that are ready first by what was learned. Keyed by the launch that was checked so an agent whose
 /// command, arguments, folder or environment variables changed does not keep its old standing.
-static LEARNED: std::sync::Mutex<Vec<(LearnedKey, Checked)>> = std::sync::Mutex::new(Vec::new());
+static LEARNED: std::sync::Mutex<Vec<(LearnedKey, Checked, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
 
-/// Keeps what a check found, in the place of what was found before for that agent.
+/// Keeps what a check found, in the place of what was found before for that agent, with the time it was found.
 pub fn remember(entry: &Entry, checked: &Checked) {
     let key = learned_key(entry);
     if let Ok(mut learned) = LEARNED.lock() {
-        learned.retain(|(known, _)| known.id != key.id);
-        learned.push((key, checked.clone()));
+        learned.retain(|(known, _, _)| known.id != key.id);
+        learned.push((key, checked.clone(), std::time::Instant::now()));
     }
 }
 
@@ -1616,7 +1616,17 @@ pub fn remembered_for(entry: &Entry) -> Option<Checked> {
     LEARNED
         .lock()
         .ok()
-        .and_then(|learned| learned.iter().find(|(known, _)| *known == key).map(|(_, checked)| checked.clone()))
+        .and_then(|learned| learned.iter().find(|(known, _, _)| *known == key).map(|(_, checked, _)| checked.clone()))
+}
+
+/// Whether a check that was made after `since` found `entry` ready: the one fact that takes back what a Thread told of its agent before it (`workspace::sign_in_memory`: the card
+/// that said it was not signed in is older than a check that says nothing more is wanted).
+pub fn found_ready_since(entry: &Entry, since: std::time::Instant) -> bool {
+    let key = learned_key(entry);
+    LEARNED
+        .lock()
+        .ok()
+        .is_some_and(|learned| learned.iter().any(|(known, checked, at)| *known == key && checked.state == State::Ready && *at > since))
 }
 
 /// How an agent stands: not found where its program is not, else what a check learned of it, else that it is found.
