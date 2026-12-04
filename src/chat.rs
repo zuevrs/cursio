@@ -2758,9 +2758,14 @@ impl ChatLog {
                 }
             }
             Event::Said { text, fresh } => {
+                let told_fresh = fresh;
                 let fresh = fresh || std::mem::take(&mut self.after_hushed);
                 match self.last_mut() {
                     Some(Item::Said(said)) if !fresh => said.push_str(&text),
+                    // Codex tells the finding of `/review` and `/review-branch` twice: as the message that holds it and again as the last message of the turn, the same words as a
+                    // message of their own (a real run). Words that the agent marks as new but that are the very words of the message just above them, with no row between, are
+                    // that message told again, and the person would read the finding twice.
+                    Some(Item::Said(said)) if told_fresh && !text.trim().is_empty() && said.as_str() == text => {}
                     _ => self.add(Item::Said(text)),
                 }
             }
@@ -4405,6 +4410,10 @@ mod mandate_note_tests;
 /// The end of the program is the end of the turn that it cut (b5041).
 #[cfg(test)]
 mod over_footer_tests;
+
+/// The finding of Codex's review told twice is read once.
+#[cfg(test)]
+mod said_twice_tests;
 
 #[cfg(test)]
 mod tests {
