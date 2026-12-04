@@ -136,7 +136,9 @@ impl Tip {
         std::iter::once(first).chain(self.rows.iter().cloned()).map(|words| (SharedString::from(words), None)).collect()
     }
 
-    /// The line under the rows: what the tooltip said under its first row already (`details`, which may be nothing), and these sentences after it.
+    /// The line under the rows: what the tooltip said under its first row already (`details`, which may be nothing), and these sentences after it. The tip of the ring says its sentences through
+    /// `cursor::tray::tip_print` now, so only the tests that hold the one against the other read this.
+    #[cfg(test)]
     pub(super) fn paragraph(&self, details: &str) -> String {
         let details = details.trim().trim_end_matches('.');
         let sentences = self.sentences.join(" ");

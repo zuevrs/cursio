@@ -419,7 +419,7 @@ pub(in crate::chat_ui) fn usage_ring(
         .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
     let menu = usage_menu(usage.clone(), turn, compact, live, view.clone());
-    let said = tip_of(&usage)?;
+    let said = tip_of(usage)?;
     let tip: RingTip = match cache {
         Some(cache) => Box::new(widgets::tip_stack_of(cache.all_rows(said.head), said.dim, Some(SharedString::from(tip_print(cache, turn.as_ref()))), theme)),
         None => Box::new(widgets::tip_stack_of(vec![(SharedString::from(said.head), None)], said.dim, None, theme)),
