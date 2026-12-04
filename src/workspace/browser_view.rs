@@ -309,6 +309,22 @@ fn drain_queued_images<I>(queue: &mut VecDeque<Event<I>>) -> Vec<I> {
         .collect()
 }
 
+/// Whether a picture that says it is of a page window of `shown` is of the one that the browser was last asked for (`asked`, which is zero until a
+/// view was opened). The browser aims at the size it is asked for within the least and the most (`stream::aim_size`) and says that of every picture, so
+/// the two are compared through the same limits.
+fn picture_is_of_what_was_asked(shown: (u32, u32), asked: (u32, u32)) -> bool {
+    asked.0 == 0 || asked.1 == 0 || shown == stream::aim_size(asked)
+}
+
+/// The size of the page's window that a view is opened with while the panel has no place to measure yet (a pane that was only just made).
+const MADE_UP_VIEWPORT: (u32, u32) = (900, 640);
+
+/// The size a view is opened with for a panel whose place is `area` (width and height), and whether it was made up: a panel with no place has no size to ask for,
+/// so the view is opened at `MADE_UP_VIEWPORT` and the panel's own is asked for as soon as it has one (`browser_size`).
+fn first_viewport(area: (f32, f32)) -> ((u32, u32), bool) {
+    if area.0 < 50.0 || area.1 < 50.0 { (MADE_UP_VIEWPORT, true) } else { (stream::viewport_for(area), false) }
+}
+
 /// Where the page is and what it is called.
 #[derive(Clone, Default)]
 struct At {
@@ -355,6 +371,9 @@ pub(super) struct Browser {
     /// The size of the page's window that the browser was last asked for, and the one the panel's size comes to.
     asked: (u32, u32),
     wanted: (u32, u32),
+    /// Whether `asked` is a size that was made up because the panel had no place yet (`first_viewport`): a picture of it is not of the page's window that the panel will have, and is put away
+    /// when the panel's own size is asked for (`browser_put_away_made_up`).
+    made_up: bool,
     resizing: Option<Task<()>>,
     /// An address that was typed while the browser was not running: it is opened as soon as it is.
     pending: Option<String>,
@@ -419,6 +438,7 @@ impl Browser {
             moved_at: None,
             asked: (0, 0),
             wanted: (0, 0),
+            made_up: false,
             resizing: None,
             pending: None,
             seen_open: None,
@@ -1226,9 +1246,10 @@ impl Workspace {
     /// The panel looks for the browser, opens a view of it (starting it when `start` says so), and shows what it finds.
     fn browser_begin(&mut self, start: bool, cx: &mut Context<Self>) {
         let (_, _, width, height) = self.browser.area.get();
-        let viewport = if width < 50.0 || height < 50.0 { (900, 640) } else { stream::viewport_for((width, height)) };
+        let (viewport, made_up) = first_viewport((width, height));
         self.browser.asked = viewport;
         self.browser.wanted = viewport;
+        self.browser.made_up = made_up;
         self.browser.conn = Conn::Starting;
         self.browser.starting = Some(cx.spawn(async move |this, cx| {
             let reached = cx.background_executor().spawn(async move { reach(start, viewport) }).await;
@@ -1359,8 +1380,16 @@ impl Workspace {
         match event {
             Event::Frame { picture, tab, url, title, loading } => {
                 let seq = picture.seq;
-                if let Some(old) = self.browser.picture.replace(picture) {
-                    cx.drop_image(old.image, None);
+                // A picture of another page window than the one the browser was last asked for was made before it took that size (a view that is
+                // opened before the panel is measured is aimed at a size of its own, and the first pictures are of that): drawn, it would be the page
+                // letterboxed and every point of the mouse mapped by the wrong size. The one on show stays until the browser has aimed again; the
+                // address and the title ride on it all the same, and the browser is told it can go on.
+                if picture_is_of_what_was_asked((picture.vw, picture.vh), self.browser.asked) {
+                    if let Some(old) = self.browser.picture.replace(picture) {
+                        cx.drop_image(old.image, None);
+                    }
+                } else {
+                    cx.drop_image(picture.image, None);
                 }
                 self.browser_agent_at(At { tab, url, title, loading }, cx);
                 self.browser_send(Cmd::ViewFrameAck { seq });
@@ -1595,6 +1624,7 @@ impl Workspace {
             if !self.edge_is_dragged() {
                 self.browser.resizing = None;
                 self.browser.asked = want;
+                self.browser_put_away_made_up(cx);
                 self.browser_send(Cmd::ViewResize { width: want.0, height: want.1 });
             } else if self.browser.resizing.is_none() {
                 self.browser.resizing = Some(cx.spawn(async move |this, cx| {
@@ -1604,12 +1634,26 @@ impl Workspace {
                         if this.browser.wanted != this.browser.asked {
                             let (width, height) = this.browser.wanted;
                             this.browser.asked = this.browser.wanted;
+                            this.browser_put_away_made_up(cx);
                             this.browser_send(Cmd::ViewResize { width, height });
                         }
                         cx.notify();
                     });
                 }));
             }
+        } else {
+            // The size that was made up is the panel's own, and its pictures are of the page's window as it is.
+            self.browser.made_up = false;
+        }
+    }
+
+    /// The panel's own size is asked for in the place of one that was made up for it: a picture of the made-up one is not of the page's window that the panel will have (the page
+    /// was laid out at a size that nothing measured), so it is put away and the pane shows its own ground until the next picture, which is of the size asked for.
+    fn browser_put_away_made_up(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.browser.made_up)
+            && let Some(old) = self.browser.picture.take()
+        {
+            cx.drop_image(old.image, None);
         }
     }
 
@@ -3431,6 +3475,28 @@ mod tests {
         assert_eq!(button_of(MouseButton::Left), Some((1, "left")));
         assert_eq!(button_of(MouseButton::Right), Some((2, "right")));
         assert_eq!(button_of(MouseButton::Middle), Some((4, "middle")));
+    }
+
+    #[test]
+    fn a_picture_of_another_page_window_than_the_one_asked_for_is_not_the_page() {
+        // The first pictures of a start that was opened before the panel was measured: the browser's own size, then the panel's.
+        assert!(!picture_is_of_what_was_asked((900, 640), (786, 759)));
+        assert!(picture_is_of_what_was_asked((786, 759), (786, 759)));
+        // The browser aims within its limits and says so, so what was asked beyond them is the limit.
+        assert!(picture_is_of_what_was_asked((640, stream::AIM_MOST), (640, 9000)));
+        // Nothing was asked yet: nothing is refused.
+        assert!(picture_is_of_what_was_asked((900, 640), (0, 0)));
+    }
+
+    #[test]
+    fn a_view_opened_before_the_panel_has_a_place_is_given_a_made_up_size_and_says_so() {
+        // A pane that was only just made has no place yet: the size is made up, and what it was made for is known when the panel's own is asked for.
+        assert_eq!(first_viewport((0.0, 0.0)), (MADE_UP_VIEWPORT, true));
+        assert_eq!(first_viewport((49.0, 700.0)), (MADE_UP_VIEWPORT, true));
+        assert_eq!(first_viewport((700.0, 49.0)), (MADE_UP_VIEWPORT, true));
+        // A panel that has a place is asked for the size that its place comes to, and nothing was made up.
+        assert_eq!(first_viewport((786.0, 759.0)), (stream::viewport_for((786.0, 759.0)), false));
+        assert_eq!(first_viewport((50.0, 50.0)), (stream::viewport_for((50.0, 50.0)), false));
     }
 
     #[test]

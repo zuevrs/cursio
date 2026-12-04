@@ -1433,7 +1433,7 @@ impl Host {
 
     /// Frames, tabs and the agent's words, to the window, until it goes or the browser does. What it ended for is the result.
     fn pump(&self, out: &Arc<Mutex<UnixStream>>, woken: &mpsc::Receiver<Wake>, view_id: u64, tab: Option<usize>, first_size: (u32, u32), quality: u8) -> String {
-        let mut size = (first_size.0.clamp(100, 4000), first_size.1.clamp(100, 4000));
+        let mut size = stream::aim_size(first_size);
         if let Some(index) = tab
             && let Err(error) = self.run_from_at(Some(view_id), Cmd::Tab { index }, Instant::now())
         {
@@ -1442,6 +1442,8 @@ impl Host {
         let mut gate: Gate<Shot> = Gate::new(FRAME_GAP);
         // The tab that is looked at, and when it began to be (a page that paints nothing is photographed once, soon).
         let mut aimed: Option<(String, Instant, bool)> = None;
+        // The frames of this aim that were kept from the window because the page had not taken its size yet (`Stale`).
+        let mut stale = Stale::default();
         let mut resized = false;
         let mut sent = Sent { seq: 0 };
         let mut now_at = Where { tab: 1, url: String::new(), title: String::new(), loading: false };
@@ -1495,6 +1497,7 @@ impl Host {
                     break;
                 }
                 aimed = Some((session.clone(), Instant::now(), true));
+                stale = Stale::default();
                 now_at.loading = false;
                 looked_at = Instant::now() - LOOK_EVERY;
                 look_now = true;
@@ -1545,16 +1548,24 @@ impl Host {
                                     Ok(())
                                 }
                                 Some(jpeg) => {
-                                    if let Some(aimed) = aimed.as_mut() {
-                                        aimed.2 = false;
-                                    }
-                                    let due = gate.offer(Shot { jpeg, ack }, Instant::now());
-                                    for shot in gate.take_given_up() {
-                                        self.let_go(&session, shot.ack);
-                                    }
-                                    match due {
-                                        Some(shot) => self.deliver(out, &session, shot, &mut sent, size, &now_at),
-                                        None => Ok(()),
+                                    // A frame of another shape than the page's window was made before the page took the size it was aimed at:
+                                    // the browser's own window, or a part of the page. It is let go of and the window is not shown it, and since
+                                    // it is no sign that the page painted, a page that paints no more is photographed all the same (`aimed.2`).
+                                    if stale.keeps_from_the_window(stream::jpeg_size(&jpeg), size) {
+                                        self.let_go(&session, ack);
+                                        Ok(())
+                                    } else {
+                                        if let Some(aimed) = aimed.as_mut() {
+                                            aimed.2 = false;
+                                        }
+                                        let due = gate.offer(Shot { jpeg, ack }, Instant::now());
+                                        for shot in gate.take_given_up() {
+                                            self.let_go(&session, shot.ack);
+                                        }
+                                        match due {
+                                            Some(shot) => self.deliver(out, &session, shot, &mut sent, size, &now_at),
+                                            None => Ok(()),
+                                        }
                                     }
                                 }
                             }
@@ -1660,10 +1671,15 @@ impl Host {
                         None => Ok(()),
                     },
                     Wake::Resize(width, height) => {
-                        let wanted = (width.clamp(100, 4000), height.clamp(100, 4000));
+                        let wanted = stream::aim_size((width, height));
                         if wanted != size {
                             size = wanted;
                             resized = true;
+                            // What the gate holds was made for the size before this one: it is let go of now, or it would go to the window
+                            // under the name of the new size before the page is aimed again.
+                            for (old_session, ack) in drain_session_acks(Some(&session), &mut gate) {
+                                self.let_go(&old_session, Some(ack));
+                            }
                         }
                         Ok(())
                     }
@@ -1808,6 +1824,35 @@ fn drain_session_acks(old_session: Option<&str>, gate: &mut Gate<Shot>) -> Vec<(
 /// How many frames have gone.
 struct Sent {
     seq: u64,
+}
+
+/// How many frames of one aim are kept from the window for being of another shape than the page's window (`Stale`), at most.
+const STALE_AT_MOST: u8 = 8;
+
+/// The frames that the browser made before a page took the size it was aimed at. The browser is told the size and the screencast in two calls, so the first
+/// frames of an aim can be the old surface's, whole or in part (the browser's own window, or the page at the size before this): a window that drew one would
+/// show the page letterboxed or cut and map every point of the mouse wrong, and a part of a page that paints nothing more would stay so. They are kept from
+/// the window, and the page is photographed at its size instead (`FIRST_WITHIN`). A browser that never makes the shape asked for is not kept from the window
+/// for good: after `STALE_AT_MOST` in a row what it sends is taken for its own picture of the page.
+#[derive(Default)]
+struct Stale {
+    in_a_row: u8,
+}
+
+impl Stale {
+    /// Whether a frame of `pixels` is kept from the window, for a page window of `size`. A frame whose size cannot be read is not.
+    fn keeps_from_the_window(&mut self, pixels: Option<(u32, u32)>, size: (u32, u32)) -> bool {
+        let Some(pixels) = pixels else { return false };
+        if stream::shows_whole(pixels, size) {
+            self.in_a_row = 0;
+            return false;
+        }
+        if self.in_a_row >= STALE_AT_MOST {
+            return false;
+        }
+        self.in_a_row += 1;
+        true
+    }
 }
 
 /// Where the page is, as the frames say it.
@@ -2746,6 +2791,7 @@ mod tests {
     mod passkey_tests;
     mod chooser_tests;
     mod annotate_tests;
+    mod first_picture_tests;
 }
 
 #[cfg(test)]

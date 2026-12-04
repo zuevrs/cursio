@@ -428,6 +428,32 @@ pub fn viewport_for(area: (f32, f32)) -> (u32, u32) {
     (width, height.clamp(120, 4000))
 }
 
+/// The page's window is never aimed at less than this many (CSS) pixels each way, nor at more than `AIM_MOST`, whatever a window asks for.
+pub const AIM_LEAST: u32 = 100;
+/// ... and no more than this.
+pub const AIM_MOST: u32 = 4000;
+
+/// The size the browser is aimed at for a size that a window asked for. The host aims at it and says every picture is of it, so a window that
+/// wants to know whether a picture is of what it asked for puts the two through this and compares them.
+pub fn aim_size(asked: (u32, u32)) -> (u32, u32) {
+    (asked.0.clamp(AIM_LEAST, AIM_MOST), asked.1.clamp(AIM_LEAST, AIM_MOST))
+}
+
+/// How far, in a hundred, the shape of a picture may be from the shape of the page's window and still show it whole: what rounding takes.
+const SHAPE_SLACK: u64 = 4;
+
+/// Whether a picture of `pixels` shows a page window of `page` whole: the same shape, however many pixels go to a point (the screen's density
+/// makes a page of 786 by 759 a picture of 786 by 759 or of 1572 by 1518). A picture that is not was made before the page took the size it was
+/// aimed at: the browser's own window, or a part of the page. Drawn as it is it is not the page, and a point of it is not a point of the page.
+pub fn shows_whole(pixels: (u32, u32), page: (u32, u32)) -> bool {
+    if pixels.0 == 0 || pixels.1 == 0 || page.0 == 0 || page.1 == 0 {
+        return false;
+    }
+    // The shapes are compared by crossing them (width over height of each), which needs no division: `pixels.0 * page.1` against `pixels.1 * page.0`.
+    let (across, down) = (u64::from(pixels.0) * u64::from(page.1), u64::from(pixels.1) * u64::from(page.0));
+    across.abs_diff(down) * 100 <= across.max(down) * SHAPE_SLACK
+}
+
 // ---- keys --------------------------------------------------------------------------------
 
 /// A key of the window as the page is to hear of it. Nothing here is GPUI's: the window fills it in from a keystroke.
@@ -995,6 +1021,35 @@ mod tests {
         assert_eq!(viewport_for((4000.0, 2000.0)), (1600, 800));
         let (w, h) = viewport_for((0.0, 0.0));
         assert!(w >= VIEW_LEAST_WIDTH && h >= 120);
+    }
+
+    #[test]
+    fn a_picture_shows_the_page_whole_when_it_has_the_shape_of_the_pages_window_at_any_density() {
+        // The page's window as the window asked for it, at one pixel to a point and at two.
+        assert!(shows_whole((786, 759), (786, 759)));
+        assert!(shows_whole((1572, 1518), (786, 759)));
+        // What rounding takes is not a part of the page.
+        assert!(shows_whole((1571, 1518), (786, 759)));
+        assert!(shows_whole((641, 120), (640, 120)));
+        // The first pictures of a start, as they were seen: the browser's own window, and parts of the page.
+        assert!(!shows_whole((900, 640), (786, 759)), "the browser's own window");
+        assert!(!shows_whole((786, 465), (786, 759)), "a part of the page");
+        assert!(!shows_whole((786, 559), (786, 759)), "a part of the page");
+        assert!(!shows_whole((1572, 930), (786, 759)), "a part of the page at two pixels to a point");
+        // A shape that is made of nothing shows nothing.
+        assert!(!shows_whole((0, 759), (786, 759)));
+        assert!(!shows_whole((786, 759), (0, 0)));
+    }
+
+    #[test]
+    fn what_a_window_asks_for_is_aimed_at_within_the_least_and_the_most() {
+        assert_eq!(aim_size((786, 759)), (786, 759));
+        assert_eq!(aim_size((10, 90_000)), (AIM_LEAST, AIM_MOST));
+        // Whatever `viewport_for` makes of a panel is aimed at as it is: the two agree, so a window can tell a picture of what it asked for.
+        for area in [(0.0, 0.0), (1.0, 1.0), (320.0, 480.0), (900.0, 450.0), (4000.0, 2000.0), (30.0, 9000.0)] {
+            let viewport = viewport_for(area);
+            assert_eq!(aim_size(viewport), viewport, "{area:?}");
+        }
     }
 
     // ---- keys
