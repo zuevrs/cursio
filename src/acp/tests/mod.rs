@@ -1157,3 +1157,5 @@ mod opencode_helpers;
 mod opencode_own_turns;
 // OpenCode 2 asks its own questions, so a Thread of it is given none of Cursio's question tool.
 mod opencode_asks_two;
+// The answer of OpenCode 2's read tool is shown as the lines of the file, without its header and the numbers of its lines.
+mod opencode_read;

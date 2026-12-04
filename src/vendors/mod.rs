@@ -1363,7 +1363,8 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// What the read tool of this agent gave back, without the numbers of the lines of the file, or `None` where the words are not of the shape that this agent gives (b4737). Hermes Agent words an answer of a read as
     /// a header that says what was read and how long it is, then the lines of the file in a fence of their own with the number of each in front (`1|one`): the numbers are the agent's way of citing a line and no part of
-    /// what a read shows, so the row of the Thread keeps the header and leaves the fence out. Asked of the answer of every call of kind `read`, so it must leave alone, and say `None` of, any words that it does not know to the
+    /// what a read shows, so the row of the Thread keeps the header and leaves the fence out. OpenCode 2 words it as a header with the path and the lines that were read, then each line of the file after its number
+    /// (`1: alpha`): the row has the path already, so it keeps the lines of the file. Asked of the answer of every call of kind `read`, so it must leave alone, and say `None` of, any words that it does not know to the
     /// byte. `None` for every other agent: what they say of a read is shown as it was said.
     fn read_result_without_numbers(&self, _text: &str) -> Option<String> {
         None

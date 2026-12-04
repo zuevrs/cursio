@@ -392,6 +392,12 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         subagent_from_task(update, raw)
     }
 
+    /// OpenCode 2's answer of a read is a header with the path and the lines that were read, then each line of the file after its number (`1: alpha one`, 2.4.4): the row of the call has the path already, so it
+    /// keeps the lines of the file (`read_words`). The 1 line's answer is another shape and is shown as it was said.
+    fn read_result_without_numbers(&self, text: &str) -> Option<String> {
+        read_words::without_header_and_numbers(text)
+    }
+
     /// Found with a real OpenCode on 2026-10-22: with a config that names no provider it says nothing at all to a Thread, not even an error,
     /// and with one it starts at once. The Thread says it while it waits, and the engine says it when its wait ends in the failure to start
     /// (`fix193`, b819), where it said a question about the protocol. The words name the command that sets a provider up, which is the line of the card's own `sign_in` (b4751): a person who is sent to
@@ -702,6 +708,7 @@ mod tests {
 mod plugin_tests;
 
 mod here;
+mod read_words;
 #[cfg(test)]
 pub(crate) use here::forced;
 #[cfg(test)]
