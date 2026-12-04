@@ -1162,6 +1162,8 @@ mod omp_settle;
 mod queue_move_words;
 // Where the Thread of Claude Code runs the person's own `claude` that Cursio found, each request that begins a session asks for the MCP servers and the settings as flags, and nothing else is told this.
 mod claude_delivery;
+// While the switch `Thinking summaries` is on, each request that begins a session of Claude Code asks for a summary of each thought, beside the keys above, and no other agent is asked.
+mod thinking_summaries;
 // The mandate that a superagent gave a dsh worker is the first words of its Thread, said as one quiet note and not as a message of the person's (b3851).
 mod mandate_note;
 // The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are left out.

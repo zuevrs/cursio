@@ -40,6 +40,7 @@ impl SettingsView {
         lines.extend(self.cursio_hooks_line(row, heard, cx));
         lines.extend(self.cursio_health_line(row, cx));
         lines.extend(self.cursio_opens_line(row, cx));
+        lines.extend(self.cursio_thinking_line(row, cx));
         if lines.is_empty() {
             return None;
         }
@@ -268,6 +269,18 @@ impl SettingsView {
         Some(div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(self.opens_choice(&row.entry.id, &row.entry.name, thread, cx)).into_any_element())
     }
 
+    /// `Thinking summaries`, on the page of Claude Code alone: whether a new Thread asks Claude for a summary of each thought, so that its Thought rows have text (`thinking_summaries`, `acp::thinking_summaries`).
+    /// Recent Claude models send a thought with no text unless they are asked, and the Thread shows a thought only where it has some. The switch writes the key at once (`Pick::ThinkingSummaries`), nothing of
+    /// Claude's own files is touched, and a Thread that runs keeps what it began with. The line stands where the agent can be started as a Thread; the other agents send the text of a thought as it is.
+    fn cursio_thinking_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if VendorId::from(row.agent) != VendorId::Claude || row.entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
+            return None;
+        }
+        let switch = self.switch("agent-page-thinking-switch", self.config.thinking_summaries, Pick::ThinkingSummaries, cx).into_any_element();
+        let says = vec![(tr!("Claude sends a summary of each thought and a Thread shows it as a Thought. Takes effect in the next Thread.").to_string(), self.theme.text_dim)];
+        Some(self.cursio_line("agent-page-thinking-line", tr!("Thinking summaries"), says, Some(switch)))
+    }
+
     /// The ids of the agents that the `+` menu lists here when the person has hidden none (`workspace::agent_switch::is_a_row`: the ones that can be started and that Cursio has a card for,
     /// or that the person added), in the order of the catalogue: the agents that `Place in the + menu` counts.
     fn menu_agent_ids(&self) -> Vec<String> {
@@ -392,6 +405,9 @@ impl SettingsView {
         out.push_str(&format!("    cursio tools: {} | {}\n", tools.entries[tools.lit].shown, tools.says.join(" | ")));
         if let Some((short, _)) = self.cursio_helper_facts(row) {
             out.push_str(&format!("    cursio helper: {short}\n"));
+        }
+        if VendorId::from(row.agent) == VendorId::Claude && row.entry.kind == catalogue::Kind::Acp && row.state != State::NotFound {
+            out.push_str(&format!("    cursio thinking summaries: {}\n", if self.config.thinking_summaries { "on" } else { "off" }));
         }
         if row.entry.kind == catalogue::Kind::Acp && row.state != State::NotFound {
             let menu = &self.config.agent_menu;

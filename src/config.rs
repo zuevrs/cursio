@@ -5063,6 +5063,10 @@ pub struct Config {
     /// Thread in a web view that has no network, no files, no clipboard and no way to start a program. Off unless the file says `true`: the block stays the code it was
     /// written as, and the agents that take a system prompt (Claude Code and Codex) are not told of it. A window whose build has no web view shows the source either way.
     pub draw_visuals: bool,
+    /// Whether a Thread of Claude Code asks for a summary of each thought, so that its `Thought` rows have text (`acp::thinking_summaries`): the requests that begin a session say adaptive thinking with summaries. Off unless
+    /// the file says `true`: nothing is asked, and Claude Code thinks as its own settings and its default say. Settings, Agents, Claude Code has the switch `Thinking summaries`. A person's own `MAX_THINKING_TOKENS` or
+    /// `CLAUDE_CODE_THINKING_DISPLAY` stands over it.
+    pub thinking_summaries: bool,
     /// Whether the empty Thread has a quiet line of tips under its field (b3395): one tip of Cursio at a time, in the faintest ink, changing by itself, with a cross that sends it
     /// away. On unless the file says `false`. A Thread that has said something, one that waits for its agent and one that has a state over it never have it, whatever this says.
     /// Settings, Agents, More has the switch `Show tips in a new Thread`, and the cross of the line writes this key off.
@@ -5823,6 +5827,7 @@ impl Default for Config {
             chat_tools: None,
             client_prompt: ClientPrompt::default(),
             draw_visuals: false,
+            thinking_summaries: false,
             show_tips: true,
             show_status_bar: true,
             new_tab: None,
@@ -7733,6 +7738,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # chart, a mockup, a demo), shown in the Thread in a view that has no network, no files and no clipboard. false (the
 # default): the block stays code, and Claude Code and Codex are not told of it. (The settings, Agents, More, switch it.)
 # draw_visuals = false
+# Whether a thread of Claude Code asks for a summary of each thought, so that the Thought rows of a thread have text: recent Claude
+# models send a thought with no text unless asked. false (the default): nothing is asked and Claude Code thinks as its own settings say.
+# true: new threads ask for adaptive thinking with summaries. A MAX_THINKING_TOKENS or CLAUDE_CODE_THINKING_DISPLAY that you set in
+# your environment stands over it. (The settings, Agents, Claude Code, switch it.)
+# thinking_summaries = false
 # Whether the empty Thread has a quiet line of tips under its field: one tip of Cursio at a time (a key, a command, what a / or an @ in the
 # field opens), in the faintest ink, changing by itself, with a cross that sends it away. true (the default) or false. It is only ever under
 # the field of a Thread that has said nothing, and where the pane has room for it. (The settings, Agents, More, switch it; the cross writes false.)
@@ -12234,6 +12244,10 @@ mod custom_instructions_tests;
 // `draw_visuals`: a reply draws its visuals only when the person turned them on.
 #[cfg(test)]
 mod draw_visuals_tests;
+
+// `thinking_summaries`: a Thread of Claude Code asks for summaries of its thoughts only when the person turned the switch on.
+#[cfg(test)]
+mod thinking_summaries_tests;
 
 // The key `thread_background` when it names a scene that a plugin gives: read as it stands, kept as written, and any other word a fault of that key alone (b2695).
 #[cfg(test)]

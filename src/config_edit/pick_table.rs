@@ -235,6 +235,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("MostWorking", vec![Pick::MostWorking(Some(1)), Pick::MostWorking(Some(2)), Pick::MostWorking(Some(5)), Pick::MostWorking(Some(10)), Pick::MostWorking(Some(20)), Pick::MostWorking(Some(50)), Pick::MostWorking(Some(100)), Pick::MostWorking(Some(150)), Pick::MostWorking(Some(200)), Pick::MostWorking(Some(300)), Pick::MostWorking(Some(1000)), Pick::MostWorking(None)]),
         ("TaskBudget", vec![Pick::TaskBudget(Some(1)), Pick::TaskBudget(Some(2)), Pick::TaskBudget(Some(5)), Pick::TaskBudget(Some(10)), Pick::TaskBudget(Some(20)), Pick::TaskBudget(Some(50)), Pick::TaskBudget(Some(100)), Pick::TaskBudget(Some(150)), Pick::TaskBudget(Some(200)), Pick::TaskBudget(Some(300)), Pick::TaskBudget(Some(1000)), Pick::TaskBudget(None)]),
         ("DrawVisuals", vec![Pick::DrawVisuals(true), Pick::DrawVisuals(false)]),
+        ("ThinkingSummaries", vec![Pick::ThinkingSummaries(true), Pick::ThinkingSummaries(false)]),
         ("ShowTips", vec![Pick::ShowTips(true), Pick::ShowTips(false)]),
         ("ShowStatusBar", vec![Pick::ShowStatusBar(true), Pick::ShowStatusBar(false)]),
         ("StripAt", vec![Pick::StripAt(config::StripAt::Top), Pick::StripAt(config::StripAt::Bottom)]),

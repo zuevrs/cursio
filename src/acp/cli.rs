@@ -1795,6 +1795,8 @@ fn run(mut options: Options) -> i32 {
     engine.custom_instructions_by(super::system_paragraph::custom_text_by_config);
     // The same paragraph says what a reply may draw while the config's `draw_visuals` is on.
     engine.tells_visuals_by(super::system_paragraph::tells_visuals_by_config);
+    // A Thread of Claude Code asks for summaries of its thoughts while the config's `thinking_summaries` is on (`thinking_summaries`), asked at the same requests.
+    engine.asks_thinking_summaries_by(super::thinking_summaries::by_config);
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let mut out_buf = Vec::with_capacity(64 * 1024);
     // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).

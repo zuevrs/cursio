@@ -908,6 +908,9 @@ pub struct Engine {
     note_spent: bool,
     /// Whether the paragraph also says what a reply may draw (the config's `draw_visuals`), asked at the same requests. `cursio acp` sets it (`tells_visuals_by`); an engine that nobody set it for says nothing of it.
     tells_visuals: fn() -> bool,
+    /// Whether the requests that begin a session of Claude Code ask for summaries of its thoughts (the config's `thinking_summaries`, `thinking_summaries.rs`), asked at the same requests. `cursio acp`
+    /// sets it (`asks_thinking_summaries_by`); an engine that nobody set it for asks for none.
+    thinking_summaries: fn() -> bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -1185,6 +1188,7 @@ impl Engine {
             custom: std::sync::OnceLock::new(),
             note_spent: false,
             tells_visuals: super::system_paragraph::never,
+            thinking_summaries: super::system_paragraph::never,
             can_image: false,
             can_embed: false,
             replaying: false,

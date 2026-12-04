@@ -9270,3 +9270,5 @@ Ask and remember	Спрашивать и запоминать
 Approval mode	Режим одобрения
 The approval mode was not changed: {why}	Режим одобрения не изменён: {why}
 The approval mode was not changed	Режим одобрения не изменён
+Thinking summaries	Сводки размышлений
+Claude sends a summary of each thought and a Thread shows it as a Thought. Takes effect in the next Thread.	Claude присылает сводку каждого размышления, и Тред показывает её как «Размышлял». Действует со следующего Треда.

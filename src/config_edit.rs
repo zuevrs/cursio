@@ -770,6 +770,8 @@ pub enum Pick {
     TaskBudget(Option<u32>),
     /// Whether a reply draws the visuals that an agent wrote as a `visual` block (`draw_visuals`: off unless the file says on).
     DrawVisuals(bool),
+    /// Whether a Thread of Claude Code asks for a summary of each thought (`thinking_summaries`: off unless the file says on), so that its `Thought` rows have text.
+    ThinkingSummaries(bool),
     /// Whether the empty Thread has its quiet line of tips under the field (`show_tips`, on unless the file says off, b3395): written both ways, as the other switches are. The cross of the
     /// line writes it off too (`Workspace::tips_dismissed`).
     ShowTips(bool),
@@ -1417,6 +1419,7 @@ impl Pick {
             Pick::TaskBudget(Some(dollars)) => one("", "task_budget", Setting::Int(i64::from(*dollars))),
             Pick::TaskBudget(None) => vec![Change::Unset { table: "", key: "task_budget" }],
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
+            Pick::ThinkingSummaries(on) => one("", "thinking_summaries", Setting::Bool(*on)),
             Pick::ShowTips(on) => one("", "show_tips", Setting::Bool(*on)),
             Pick::ScratchThreads(on) => one("", "scratch_threads", Setting::Bool(*on)),
             Pick::PalettePanes(on) => one("", "palette_panes", Setting::Bool(*on)),

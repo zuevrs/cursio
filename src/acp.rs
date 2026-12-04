@@ -51,6 +51,8 @@ mod preview;
 mod stages;
 // The paragraph that tells an agent where it runs, as the system prompt of its session, and what an agent says that decides whether it is given one.
 mod system_paragraph;
+// Whether a Thread of Claude Code asks for summaries of its thoughts (the switch `Thinking summaries`), and the option that says so in the request that begins a session.
+mod thinking_summaries;
 #[cfg(test)]
 pub(crate) mod tests;
 mod tools;

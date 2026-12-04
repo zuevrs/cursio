@@ -563,6 +563,8 @@ mod app_icon_row;
 mod plugin_luau_card;
 // The lines `In the + menu` and `Place in the + menu` of the frame of an agent: what the file says of the menu, and the list that a press of each picks.
 mod agent_menu;
+// The line `Thinking summaries` of the frame `Cursio in Claude Code`: off until the file says on, a press picks the other end, and no other agent has it.
+mod thinking_summaries_row;
 // The lines `Model id` and `Models in the list` under the Model row of the frame of an agent: a typed id written to the agent's table, and the chips that leave a model out of the lists of models.
 mod agent_model_rows;
 // The line `Program and flags` at the foot of the page of an agent: the field, `Use` and `Reset`, and what the dump says of the line that is saved.

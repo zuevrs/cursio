@@ -280,6 +280,7 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-sessions-says", "the quiet line under the line of the sessions of the project: words, not a control"),
     ("agent-page-status-says", "the quiet line under the line of status: words, not a control"),
     ("agent-page-status-value", "the word at the right of the line of status: words, not a control"),
+    ("agent-page-thinking-line-says", "the quiet line under the line of the thinking summaries of Claude Code: words, not a control"),
     ("agent-page-tools-says", "the quiet line under the line of the tools: words, not a control"),
 ];
 

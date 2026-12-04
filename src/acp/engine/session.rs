@@ -58,6 +58,22 @@ fn initialize_params(card: Option<&'static crate::vendors::VendorSpec>, interact
     })
 }
 
+/// The options that the adapter of Claude Code hands the Claude Code SDK for a session (`_meta.claudeCode.options` of a request that begins one), made where the request has none yet, so that
+/// each key that Cursio puts in is added to the others and never takes the place of them (the delivery of the servers and the settings, `with_argv_delivery`, and the summaries of thoughts,
+/// `with_thinking_summaries`, both ask for them). None only where `params` is no object and cannot be made one, which a request of the engine never is: the callers then say nothing, and the
+/// request goes as it was.
+fn claude_options(params: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+    fn object(slot: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+        if !slot.is_object() {
+            *slot = Value::Object(serde_json::Map::new());
+        }
+        slot.as_object_mut()
+    }
+    let meta = object(&mut params["_meta"])?;
+    let claude = object(meta.entry("claudeCode").or_insert(Value::Null))?;
+    object(claude.entry("options").or_insert(Value::Null))
+}
+
 /// The first line that a Thread of this program says to its agent: `initialize`, with the number of a request that begins the count (`next_id`). A Thread that
 /// is started with these words says exactly it, which is how an adapter that was started and asked ahead (`acp::warm`) can be handed to a Thread whose own first
 /// line would have been the same: the holder says it, and the Thread that takes the adapter does not say it again. A test starts a real engine and compares
@@ -710,6 +726,7 @@ impl Engine {
         }
         self.with_system_paragraph(&mut params);
         self.with_argv_delivery(&mut params);
+        self.with_thinking_summaries(&mut params);
         params
     }
 
@@ -720,13 +737,28 @@ impl Engine {
     fn with_argv_delivery(&self, params: &mut Value) {
         if self.argv_delivery && self.vendor().is_some_and(|card| card.id == crate::vendors::VendorId::Claude) {
             // Built key by key: these are the adapter's own protocol words, not text that a person reads.
-            let (mut options, mut claude, mut meta) = (serde_json::Map::new(), serde_json::Map::new(), serde_json::Map::new());
-            options.insert("mcpServersDelivery".to_string(), json!("argv"));
-            options.insert("settingsDelivery".to_string(), json!("argv"));
-            claude.insert("options".to_string(), Value::Object(options));
-            meta.insert("claudeCode".to_string(), Value::Object(claude));
-            params["_meta"] = Value::Object(meta);
+            if let Some(options) = claude_options(params) {
+                options.insert("mcpServersDelivery".to_string(), json!("argv"));
+                options.insert("settingsDelivery".to_string(), json!("argv"));
+            }
         }
+    }
+
+    /// While the switch `Thinking summaries` is on (`thinking_summaries.rs`), the request says that Claude Code is to think adaptively and send a summary of each thought, which the adapter
+    /// then streams as the text of a `Thought` row; a client's option wins over what the adapter works out for itself. Only the adapter of Claude Code is told, and where the person set a word of
+    /// their own about how it thinks nothing is said. Off, the request is as it was.
+    fn with_thinking_summaries(&self, params: &mut Value) {
+        if self.vendor().is_some_and(|card| card.id == crate::vendors::VendorId::Claude)
+            && (self.thinking_summaries)()
+            && let Some(options) = claude_options(params)
+        {
+            options.insert("thinking".to_string(), super::super::thinking_summaries::option());
+        }
+    }
+
+    /// Makes the requests that begin a session of Claude Code ask for summaries of its thoughts when `by` says the switch is on, asked at the same requests (the config's `thinking_summaries`).
+    pub(crate) fn asks_thinking_summaries_by(&mut self, by: fn() -> bool) {
+        self.thinking_summaries = by;
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
