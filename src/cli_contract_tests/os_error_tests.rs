@@ -6,7 +6,7 @@
 // `spawn_failure_events` is the window build's (the headless server has no Thread to tell), so the test of it is too.
 #[cfg(feature = "gui")]
 #[cfg(unix)]
-use crate::acp::{parse_args as parse_acp_args, spawn_failure_events};
+use crate::testkit::acp::{parse_args as parse_acp_args, spawn_failure_events};
 use crate::completions::{Plan, Shell, put_in_place};
 use std::io::{Error, Write};
 use std::path::PathBuf;

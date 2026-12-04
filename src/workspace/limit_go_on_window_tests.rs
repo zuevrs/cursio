@@ -53,7 +53,7 @@ fn store(name: &str) -> (std::path::PathBuf, impl Drop) {
     let dir = crate::testkit::scratch::fresh(name);
     // The guard borrows its argument for as long as it lives; the name of a scratch folder is a few bytes.
     let leaked: &'static std::path::Path = Box::leak(dir.clone().into_boxed_path());
-    (dir, crate::accounts::accounts_dir_for_test(leaked))
+    (dir, crate::testkit::accounts::accounts_dir_for_test(leaked))
 }
 
 /// What the program of a Thread tells when it is up and has been asked to run the tests; each pane has a session of its own.

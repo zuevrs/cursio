@@ -48,7 +48,7 @@ fn check_wants_one_folder_and_reads_call_and_with_as_a_pair() {
 
 #[test]
 fn check_is_one_of_the_subcommands_and_the_usage_has_its_line() {
-    // The completions, `cursio --help` and docs/REFERENCE.md are held to the table by their own tests (`new_verbs_tests`, `plugin_teaching_tests`).
+    // The completions, `cursio --help` and docs/REFERENCE.md are held to the table by their own tests (`new_verbs_tests`, `cli_tests::plugin_teaching_tests`).
     assert!(SUBCOMMANDS.iter().any(|(name, _)| *name == "check"));
     assert!(USAGE.contains("cursio plugin check DIR [--call NAME [--with JSON]] [--json]"), "the usage has its line");
 }

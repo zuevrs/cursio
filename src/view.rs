@@ -4091,7 +4091,7 @@ mod tests {
         use super::{Terminal, TerminalView, Theme};
         use crate::session::Session;
         use crate::theme::Appearance;
-        use crate::wire::pane_info_for_test;
+        use crate::testkit::wire::pane_info_for_test;
         use gpui_kit::{AppContext as _, ClipboardItem, MouseButton, MouseUpEvent, point, px};
 
         let session = Session::connect(false).expect("a server inside the test");

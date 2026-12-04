@@ -3,7 +3,7 @@
 //! in its nominative, or in the order of English, is found here.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 /// The twelve months as a number puts them: `25 января`, in the order of the year.
 const GENITIVE: [&str; 12] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
@@ -23,7 +23,7 @@ fn utc(_: SystemTime) -> i64 {
 
 #[test]
 fn a_month_after_a_day_is_in_the_genitive_and_the_day_comes_first() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let today = zone::days_from_civil(2026, 11, 28);
     for month in 1..=12_i64 {
         let ix = usize::try_from(month - 1).expect("a month");
@@ -35,7 +35,7 @@ fn a_month_after_a_day_is_in_the_genitive_and_the_day_comes_first() {
 
 #[test]
 fn a_date_of_another_year_says_the_year_after_the_month_and_one_of_this_year_does_not() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let today = zone::days_from_civil(2026, 11, 28);
     assert_eq!(date_words(zone::days_from_civil(2025, 9, 23), today).split(' ').collect::<Vec<_>>(), ["23", "сентября", "2025"]);
     assert_eq!(date_words(zone::days_from_civil(2026, 1, 1), today).split(' ').collect::<Vec<_>>(), ["1", "января"], "the first day of this year has no year");
@@ -44,7 +44,7 @@ fn a_date_of_another_year_says_the_year_after_the_month_and_one_of_this_year_doe
 
 #[test]
 fn the_line_between_two_days_and_the_stamp_of_a_message_say_the_date_in_the_same_words() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let now = utc_at(2026, 11, 28, 9, 22);
     let said = utc_at(2026, 11, 25, 14, 53);
     let line = day_words(said, now, &utc);

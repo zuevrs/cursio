@@ -12,7 +12,7 @@ use crate::sessions::Product;
 fn switch_account_asks_for_a_new_agent_with_the_summary_and_says_nothing_to_the_one_that_hit_the_limit(cx: &mut TestAppContext) {
     // The window's own store is the person's real one: this test names its own for its thread, so it never reads or writes the real one.
     let store = crate::testkit::scratch::fresh("carry-account");
-    let _store = crate::accounts::accounts_dir_for_test(&store);
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&store);
     let now = crate::limits::now();
     crate::accounts::add_in(&store, Product::Claude, "alpha", now).unwrap();
     crate::accounts::add_in(&store, Product::Claude, "beta", now).unwrap();
@@ -40,7 +40,7 @@ fn switch_account_asks_for_a_new_agent_with_the_summary_and_says_nothing_to_the_
 
     cx.update(|cx| view.update(cx, |view, cx| view.switch_account_and_carry_on("beta".into(), cx)));
 
-    let in_use = crate::accounts::active_profile_in(&store, Product::Claude, now).map(|info| info.profile);
+    let in_use = crate::testkit::accounts::active_profile_in(&store, Product::Claude, now).map(|info| info.profile);
     assert_eq!(in_use.as_deref(), Some("beta"), "the press changes the account that the NEXT agent is started with");
     let asked = asked.borrow();
     assert_eq!(asked.len(), 1, "the window is asked once to start the agent again: {asked:?}");

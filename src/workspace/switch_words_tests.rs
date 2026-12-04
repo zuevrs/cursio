@@ -12,7 +12,7 @@ use super::popover_kit::window;
 use super::switch_unwritten_tests::{Scene, command_of, folder, homes_in, let_card_in, screen_is_up, session_of, stand_in, with};
 use super::*;
 use crate::chat;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -148,10 +148,10 @@ fn draws(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wo
 
 /// The field that the Thread has after one press of `Show Thread` on `screen` of `product`, which is in a folder of its own and goes back to no session.
 fn field_after_press(cx: &mut TestAppContext, label: &str, pane: PaneId, product: Product, screen: &str) -> (String, Vec<String>) {
-    let _drafts = crate::scrollsave::use_test_draft_dir(label);
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
     let dir = folder(label);
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = screen_scene(cx, pane, product, &root, None, screen);
     fit(cx, handle, &workspace, pane);
     let thread = show_thread(cx, handle, &workspace, pane, product, &root, &session_of(product));
@@ -162,11 +162,11 @@ fn field_after_press(cx: &mut TestAppContext, label: &str, pane: PaneId, product
 
 #[gpui_kit::test]
 fn the_words_half_typed_in_claude_codes_box_are_in_the_field_of_the_thread_that_takes_the_pane_over_and_nothing_is_typed_into_the_agent(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("words-claude");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("words-claude");
     let product = Product::Claude;
     let dir = folder("words-claude");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = screen_scene(cx, 500, product, &root, None, CLAUDE_WORDS);
     let thread = show_thread(cx, handle, &workspace, 500, product, &root, &session_of(product));
     cx.update(|cx| {
@@ -237,11 +237,11 @@ fn an_agent_that_completes_the_words_is_not_read_where_its_cursor_is_not_in_the_
 
 #[gpui_kit::test]
 fn a_pane_that_is_scrolled_back_is_not_read(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("scrolled");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("scrolled");
     let product = Product::Claude;
     let dir = folder("scrolled");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     // Sixty rows of the agent's work go up into the history first, then the box is drawn; the person scrolls back to look at the work.
     let history: String = (1..=60).map(|n| format!("row {n} of what the agent did\n")).collect();
     let (_guard, handle, workspace) = screen_scene(cx, 580, product, &root, None, &history);
@@ -259,13 +259,13 @@ fn a_pane_that_is_scrolled_back_is_not_read(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_field_that_has_words_and_a_file_keeps_them_and_has_the_words_of_the_screen_after_them_on_a_new_line(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("words-after");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("words-after");
     for (n, product) in [Product::Claude, Product::Codex].into_iter().enumerate() {
         let dir = folder(&format!("words-after-{n}"));
         let root = dir.join("project");
         let notes = root.join("notes.md");
         std::fs::write(&notes, "a file that goes along\n").unwrap();
-        let _homes = sessions::homes_for_test(homes_in(&dir));
+        let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
         let pane = 600 + 10 * n as PaneId;
         let (_guard, handle, workspace) = thread_scene(cx, pane, product, &root, &session_of(product));
         with(cx, handle, &workspace, |ws, window, cx| {
@@ -295,11 +295,11 @@ fn a_field_that_has_words_and_a_file_keeps_them_and_has_the_words_of_the_screen_
 fn a_thread_that_goes_back_to_its_session_has_the_words_of_the_screen_after_the_words_that_the_session_kept(cx: &mut TestAppContext) {
     // The draft of a Thread is kept under its session too, and a Thread that goes back to the session reads that one first: the words of the screen
     // are put there as well, or the older words of the session would stand in front of them and the box's would be lost.
-    let _drafts = crate::scrollsave::use_test_draft_dir("words-session");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("words-session");
     let product = Product::Claude;
     let dir = folder("words-session");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let session = session_of(product);
     let (_guard, handle, workspace) = thread_scene(cx, 650, product, &root, &session);
     with(cx, handle, &workspace, |ws, window, cx| {

@@ -80,7 +80,7 @@ fn the_field_that_has_the_keyboard_keeps_it_when_the_message_comes_back(cx: &mut
 
 #[gpui_kit::test]
 fn a_saved_draft_comes_back_to_the_field_and_the_keyboard_stays_where_it_was(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("quiet-caret-draft");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("quiet-caret-draft");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
     scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "what was typed before".into(), ..Default::default() }).unwrap();

@@ -5,7 +5,7 @@
 use crate::chat_ui::effort_card::colours::colours;
 use crate::chat_ui::effort_card::paint::{PASSED_SHARE, passed_ink};
 use crate::theme::{self, Theme, schemes};
-use crate::vendors::{self, DEFAULT_EFFORT_LOOK, EffortLook};
+use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 use gpui_kit::Hsla;
 
 /// The least that a dot the fill has passed reads on the fill where it stands: a decoration (the stop's name is in the head of the block and the keys
@@ -13,7 +13,7 @@ use gpui_kit::Hsla;
 const PASSED_SEEN: f32 = 1.6;
 
 fn looks() -> Vec<(String, EffortLook)> {
-    let mut rows: Vec<(String, EffortLook)> = vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
+    let mut rows: Vec<(String, EffortLook)> = crate::testkit::vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
     rows.push(("the default look".to_string(), DEFAULT_EFFORT_LOOK));
     rows
 }

@@ -4,7 +4,7 @@
 //! dsh is a folder made for the test (`vendors::dsh::TestHome`), never the home of the person who runs it.
 
 use super::*;
-use crate::vendors::dsh::TestHome;
+use crate::testkit::vendors::dsh::TestHome;
 
 /// What an agent says when it is up and has taken one turn.
 fn said_by(who: &str) -> Vec<Event> {

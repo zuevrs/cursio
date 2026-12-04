@@ -78,7 +78,7 @@ fn a_compaction_that_was_done_is_one_line_of_words_and_a_hairline_in_a_wide_pane
 /// that was told its past before the window had it is no such Thread (what came with a session is not said to have come now), so the note comes after the window is up.
 #[gpui_kit::test]
 fn the_divider_has_the_time_that_the_window_saw_the_compaction_come(cx: &mut TestAppContext) {
-    let _noon = crate::sessions::pin_wall_in_test(crate::sessions::test_noon());
+    let _noon = crate::testkit::sessions::pin_wall_in_test(crate::testkit::sessions::test_noon());
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     hear(cx, &terminal, &view, turn_with(note("compacted: 84k -> 22k", false)));
     cx.update_window(handle, |_, _, cx| {

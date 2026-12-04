@@ -246,9 +246,9 @@ fn a_pane_of_another_computer_keeps_no_pid_for_what_runs_in_it_is_looked_for_und
     const FAR: PaneId = 67;
     let (_guard, _handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
-        ws.attach_pane(&crate::wire::PaneInfo { pid: 4242, ..crate::wire::pane_info_for_test(HERE) }, window, cx);
+        ws.attach_pane(&crate::wire::PaneInfo { pid: 4242, ..crate::testkit::wire::pane_info_for_test(HERE) }, window, cx);
         ws.machine = Some("devbox".to_string());
-        ws.attach_pane(&crate::wire::PaneInfo { pid: 5151, ..crate::wire::pane_info_for_test(FAR) }, window, cx);
+        ws.attach_pane(&crate::wire::PaneInfo { pid: 5151, ..crate::testkit::wire::pane_info_for_test(FAR) }, window, cx);
         ws
     });
     assert_eq!(super::panes::pane_shell_pid(&(None, HERE)), 4242, "a pane of this Mac has its shell's pid");

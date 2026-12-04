@@ -1,7 +1,7 @@
 //! The first slice of the Workspace area in the language of the window (`i18n_workspace_a`, his A1033): a counted noun, a sentence with a hole and a text that a
 //! `const` keeps are shown in the words of their row when the window speaks Russian and are what the code wrote when it speaks English, and nothing that a machine
 //! reads (a probe's name, a variable of the environment, a key of the keymap, a word of the command line, a key of the config, a tool of the MCP) is put behind the
-//! language in the 38 files of the slice. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows they name are the ones that are in it
+//! language in the 39 files of the slice. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows they name are the ones that are in it
 //! (`{n} tabs`, `{name} is not the name of a variable: ...` and `Empty: automatic name`).
 
 use crate::i18n::{self, Lang};
@@ -12,7 +12,8 @@ use super::nest_rows::helpers_words;
 
 /// The files of the slice: the two of the first group (the app and the catalogue of agents), the thirteen of the second (files, import, projects, quick entry, the
 /// shell's frame) and the twenty-three of the third (the shell's parts, the strips, the view, the workspace's own parts).
-const FILES: [&str; 38] = [
+// MENDED to the new fact (the crate cut, item 2): `src/tab_names.rs` is of the slice, since what a tab is called went there from `tabs.rs`.
+const FILES: [&str; 39] = [
     "src/app.rs",
     "src/catalogue.rs",
     "src/files.rs",
@@ -38,6 +39,7 @@ const FILES: [&str; 38] = [
     "src/shell/watching.rs",
     "src/sidebar.rs",
     "src/statusbar.rs",
+    "src/tab_names.rs",
     "src/tabs.rs",
     "src/view.rs",
     "src/view/app_link.rs",
@@ -112,7 +114,7 @@ fn a_counted_noun_of_the_tab_strip_is_what_the_code_wrote_in_english_and_takes_i
     assert_eq!(tip(1, 1), "1 tabs, 1 ask something of you", "the code never varied the word, so English does not either");
     assert_eq!(tabs::fold_tip(&names(2), 0, 0, 0), "tab 0, tab 1", "nothing asks: the names are the tip, in any language");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // `{n} tabs` and `{n} ask something of you` each have a row of three forms. The second had none when this was written and stayed the English of the code with its number in it:
     // mended to the new fact, which is the row that the Russian words of the window brought.
     for (count, said) in [(1, "1 вкладка"), (2, "2 вкладки"), (4, "4 вкладки"), (5, "5 вкладок"), (11, "11 вкладок"), (21, "21 вкладка"), (22, "22 вкладки"), (112, "112 вкладок")] {
@@ -131,7 +133,7 @@ fn the_helpers_of_a_manager_are_counted_as_the_code_wrote_them_in_english_and_ta
     assert_eq!(helpers_words(3), "3 helpers");
     assert_eq!(helpers_words(0), "0 helpers");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // One form for 1, 21 and 101, a second for 2 to 4 and 22 to 24, and a third for the rest, with 0 and the teens among it.
     let said = [
         (0, "0 помощников"),
@@ -160,7 +162,7 @@ fn a_sentence_of_the_catalogue_with_a_hole_is_made_from_its_row_and_the_name_in_
     assert_eq!(said("lower"), "lower is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY");
     assert_eq!(catalogue::check_env_name("MY_AGENT_API_KEY"), Ok(()), "a name that is one is no sentence in any language");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(said("lower"), "lower — не имя переменной: заглавные буквы, цифры и _, например MY_AGENT_API_KEY");
     // What was typed goes in as it was typed: a `{name}` or a brace in it is not a hole of the row.
     assert_eq!(said("{name}"), "{name} — не имя переменной: заглавные буквы, цифры и _, например MY_AGENT_API_KEY");
@@ -177,7 +179,7 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
     assert_eq!(tabs::tab_name_hint(true), "Empty: automatic name");
     assert_eq!(tabs::tab_name_hint(false), "Name this tab");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(tabs::TAB_NAME_CLEARED, "Empty: automatic name", "the const stays the key: what a pin or a script compares it with is English in every language");
     assert_eq!(tabs::tab_name_hint(true), "Пусто: автоматическое имя", "where it is used the row is found");
     // This one had no row when the test was written and was the English of the code: mended to the new fact, which is the row that the Russian words of the window brought.
@@ -187,7 +189,7 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
 #[test]
 fn no_probe_name_variable_key_or_word_of_a_command_line_of_the_slice_is_put_behind_the_language() {
     let sources = sources();
-    assert_eq!(sources.len(), 38);
+    assert_eq!(sources.len(), 39);
     let mut wrapped = 0;
     for (file, lits) in &sources {
         for lit in lits.iter().filter(|lit| lit.wrapped.is_some()) {

@@ -18,6 +18,14 @@ pub fn build() -> &'static str {
     read(&TOLD)
 }
 
+/// The line of `cursio --wire`: the number of the language that a window and a session server speak to each other (`wire::VERSION`), and nothing else. It is a flag of
+/// its own and not a second line of `--build`, which a script reads whole (`package.ps1` compares it with the build it made, and a Computer's update takes its last line).
+/// The window that updates itself runs it on the build it has put beside the one that runs, and compares it with its own (`win_install::says`): the panes may stay
+/// where they are only when the two numbers are the same.
+pub fn wire_line() -> String {
+    crate::wire::VERSION.to_string()
+}
+
 fn read(slot: &OnceLock<&'static str>) -> &'static str {
     slot.get().copied().unwrap_or(UNTOLD)
 }
@@ -25,10 +33,10 @@ fn read(slot: &OnceLock<&'static str>) -> &'static str {
 #[cfg(not(test))]
 const UNTOLD: &str = "dev";
 
-/// A test is not started by `main`, so it finds the number that the build stamped, as `crate::BUILD` says it: what a test compares with
-/// `crate::BUILD` and what the engine says of itself are one number.
+/// A test is not started by `main`, so it finds the number that the build stamped, as the root's `BUILD` says it (it is this same `env!`): what a
+/// test compares with the stamp and what the engine says of itself are one number.
 #[cfg(test)]
-const UNTOLD: &str = crate::BUILD;
+const UNTOLD: &str = env!("CURSIO_BUILD");
 
 #[cfg(test)]
 mod tests {
@@ -45,7 +53,7 @@ mod tests {
 
     #[test]
     fn the_build_that_a_test_reads_is_the_one_that_was_stamped() {
-        assert_eq!(build(), crate::BUILD);
+        assert_eq!(build(), env!("CURSIO_BUILD"));
         assert!(!build().is_empty() && !build().contains(char::is_whitespace), "{}", build());
     }
 }

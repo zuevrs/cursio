@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "offscreen")]
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 
 #[test]
 fn slice_spans_keeps_total_height_and_item_positions_exact() {

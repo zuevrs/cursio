@@ -98,6 +98,11 @@ mod sheet_over_pages_tests;
 // A page that an agent opened before the pane was made is what the pane shows at its first draw, and the chip of the agent's browser says when the agent is at work in it.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_first_tests;
+// What a screen reader is told of the page's place, and the gates of the native page: read from the code that says them, which is in this folder.
+#[cfg(test)]
+mod native_access_tests;
+#[cfg(test)]
+mod native_gates_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};

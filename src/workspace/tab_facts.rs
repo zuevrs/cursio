@@ -1492,12 +1492,12 @@ mod tests {
             last: said("Нормально — жду задачу."),
             state: None,
         };
-        let rows = facts::card(&found, 160);
+        let rows = crate::testkit::facts::card(&found, 160);
         assert_eq!(rows.iter().map(|row| row.label).collect::<Vec<_>>(), ["Last", "Branch", "Ports"]);
         assert_eq!(rows[0].plain(), "\"Нормально — жду задачу.\" (claude, 1m ago)");
         // Without a message there is no such row, and so the line under the name is the only place for what the tab says.
         let quiet = Facts { last: None, ..found };
-        assert!(facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));
+        assert!(crate::testkit::facts::card(&quiet, 160).iter().all(|row| row.label != "Last"));
         assert!(!said_on_last_row("Нормально — жду задачу.", quiet.last.as_ref()));
     }
 }

@@ -6,7 +6,7 @@
 //! order in which the foot gives things up. No agent runs and no folder of the person's own is read: omp's home is a folder of this run's.
 
 use super::*;
-use crate::acp::omp_rpc::with_test_omp_agent_dir;
+use crate::testkit::acp::omp_rpc::with_test_omp_agent_dir;
 use crate::chat::{ModelFact, TreeTurn};
 use std::time::Duration;
 

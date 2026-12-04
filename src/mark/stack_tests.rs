@@ -123,7 +123,7 @@ fn a_card_behind_that_knows_nothing_of_its_pane_is_a_flat_card_that_deepens_with
 fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_rim_and_a_shade_deeper() {
     use crate::theme::{Appearance, Theme, schemes};
     use crate::widgets::{Face, Tint, quiet_tile, stack_card::DEEPER};
-    let claude = crate::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
+    let claude = crate::testkit::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
     let (tint, face) = (Tint::from(crate::mark::auto_rgb("claude")), Face::Logo(claude.logo));
     assert_eq!(crate::widgets::agent_icons(), crate::config::AgentIcons::Plain, "a test starts in the plain look");
     for appearance in [Appearance::Dark, Appearance::Light] {

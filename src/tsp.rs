@@ -25,6 +25,7 @@ use unicode_width::UnicodeWidthChar as _;
 pub mod blocks;
 pub mod events;
 pub mod panel;
+pub mod transcript;
 
 pub use events::Hears;
 

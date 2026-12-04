@@ -7,7 +7,7 @@ use super::agent_list::{entries_named, home_of, the_list};
 use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::catalogue::State;
 use crate::sessions::Product;
 
@@ -115,7 +115,7 @@ fn renaming_the_account_in_use_keeps_it_in_use_and_the_letters_of_a_name_alone_a
     type_name(cx, handle, &view, "Work");
     press_into(cx, handle, &view, "agent-account-save");
     assert_eq!(names(&base), ["Work", "home"]);
-    assert_eq!(accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("Work".to_string()), "the one in use is still it");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("Work".to_string()), "the one in use is still it");
     assert!(said(cx, &view).contains("  account claude/Work: in-use\n"), "{}", said(cx, &view));
     // The name that it has is no change: the form closes and says nothing.
     press_into(cx, handle, &view, "agent-account-rename-claude-work");
@@ -153,7 +153,7 @@ fn remove_asks_once_and_the_second_press_deletes_that_folder_and_only_it(cx: &mu
     assert!(accounts::profile_dir_in(&base, Product::Claude, "work").is_dir() && accounts::profile_dir_in(&base, Product::Omp, "main").is_dir(), "no other folder is touched");
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude made: Account home is removed.\n") && !said_now.contains("signs in as it does by itself"), "{said_now}");
-    assert_eq!(accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("work".to_string()), "the one in use is still it");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("work".to_string()), "the one in use is still it");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -164,7 +164,7 @@ fn removing_the_account_in_use_says_that_the_agent_is_on_its_own_login_again(cx:
     press_into(cx, handle, &view, "agent-account-remove-claude-work");
     press_into(cx, handle, &view, "agent-account-remove-claude-work");
     assert_eq!(names(&base), ["home"]);
-    assert!(accounts::active_profile_in(&base, Product::Claude, 2).is_none(), "no account is in use");
+    assert!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 2).is_none(), "no account is in use");
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude made: Account work is removed. Claude Code signs in as it does by itself again.\n"), "{said_now}");
     let _ = std::fs::remove_dir_all(&base);

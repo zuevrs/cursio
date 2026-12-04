@@ -251,7 +251,7 @@ fn the_json_is_held_to_its_shape_file_whatever_the_run() {
         Ran { exit: EXIT_TIMEOUT, output: "late".into(), truncated: false, timed_out: true },
     ];
     for ran in runs {
-        let faults = crate::cli_contract_tests::shapes_tests::conforms(&shape, &ran.json());
+        let faults = crate::testkit::shapes::conforms(&shape, &ran.json());
         assert!(faults.is_empty(), "cursio run --json against shapes/run.json: {faults:#?}");
     }
 }

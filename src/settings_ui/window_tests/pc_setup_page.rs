@@ -185,8 +185,8 @@ fn what_the_search_is_given_of_the_page_is_what_its_items_make_of_it(cx: &mut Te
 
 #[gpui_kit::test]
 fn the_page_is_said_in_russian_when_the_window_speaks_it_and_its_controls_are_the_same(cx: &mut TestAppContext) {
-    use crate::i18n::{self, Lang};
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    use crate::i18n::Lang;
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let (_guard, handle, view) = the_page(cx);
     found(cx, handle, &view, &stopped_and_keyless());
     let boxes = drawn(cx, handle);

@@ -2,7 +2,7 @@
 //! is given in the folder and why, and what a helper that the agent starts may do at most. No window and no file of a person's own: a config is read from text and a folder is the test's.
 
 use super::cursio::{LEVELS, helper_level, helper_words, level_words, tools};
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::catalogue::{self, Entry, Kind};
 use crate::config::{ChatTools, Config};
 use crate::vendors::power::Level;

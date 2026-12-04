@@ -382,7 +382,7 @@ fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_set_up_finishes_i
     // The skill is linked and the hooks are not.
     let skills = places.folders.skills_dir(crate::library::Agent::Claude).unwrap();
     std::fs::create_dir_all(&skills).unwrap();
-    crate::library_skills::install(&places.library, crate::library::Agent::Claude, &places.folders, &["cursio".to_string()]);
+    crate::testkit::library_skills::install(&places.library, crate::library::Agent::Claude, &places.folders, &["cursio".to_string()]);
     let agents = || entries_named(&["Claude Code"]).into_iter().map(|entry| (entry, State::Ready)).collect::<Vec<_>>();
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let seen = said(cx, &view);

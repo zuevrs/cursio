@@ -22,7 +22,7 @@ fn edit(id: &str, path: &str) -> Vec<Event> {
 
 #[gpui_kit::test]
 fn always_allow_for_an_edit_is_offered_where_the_thread_says_its_folder_under_home(cx: &mut TestAppContext) {
-    let _home = crate::procinfo::pin_home_in_test(std::path::PathBuf::from(native("/Users/me")));
+    let _home = crate::testkit::procinfo::pin_home_in_test(std::path::PathBuf::from(native("/Users/me")));
     let mut said = vec![
         Event::Hello { who: "Claude".into(), cwd: "~/Projects/x".into(), ready: true, session: Some("s1".into()) },
         Event::User { text: "tidy up".into(), queued: false, files: Vec::new() },
@@ -44,7 +44,7 @@ fn always_allow_for_an_edit_is_offered_where_the_thread_says_its_folder_under_ho
 
 #[gpui_kit::test]
 fn the_banner_of_a_turn_that_went_outside_its_plan_names_the_files_from_the_folder_of_the_thread(cx: &mut TestAppContext) {
-    let _home = crate::procinfo::pin_home_in_test(std::path::PathBuf::from(native("/Users/me")));
+    let _home = crate::testkit::procinfo::pin_home_in_test(std::path::PathBuf::from(native("/Users/me")));
     let step = |what: &str| Step { what: what.into(), status: StepStatus::Done };
     let mut said = vec![
         Event::Hello { who: "Claude".into(), cwd: "~/Projects/x".into(), ready: true, session: Some("s1".into()) },

@@ -14,7 +14,7 @@ use super::door_tests::quiet_workspace;
 use super::limit_continue_window_tests::{Scene, no_accounts};
 use super::popover_kit::window;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Event, How};
 use crate::config::{NodeState, SavedAgent};
 use crate::handoff::{self, CONTINUED};

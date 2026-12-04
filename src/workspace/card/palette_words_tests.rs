@@ -178,7 +178,7 @@ fn copy_debug_info_puts_the_report_of_diagnostics_on_the_clipboard_and_no_word_t
     let o = open(cx, "");
     cx.update(|cx| o.view.update(cx, |ws, cx| ws.panes[&1].terminal.update(cx, |term, _| term.status = Some(asks()))));
     let home = crate::os_paths::home_dir().to_string_lossy().into_owned();
-    let look = crate::doctor::standing::sample_look_at(&home);
+    let look = crate::testkit::doctor::standing::sample_look_at(&home);
     let (told, _listening) = listen_for_tells(cx, &o.view);
     cx.update(|cx| o.view.update(cx, |ws, cx| ws.debug_info_found(&look, &[], false, cx)));
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).expect("text is on the clipboard");

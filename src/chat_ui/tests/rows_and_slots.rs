@@ -556,7 +556,7 @@ use crate::testkit::mutate::thread_cpu_time;
     /// the words that say that (`bypass`, `full access`, `yolo`), and no mode that an agent words as denying is ever Free.
     #[test]
     fn claudes_dont_ask_mode_denies_what_is_not_pre_approved_so_it_is_the_careful_end_and_the_modes_that_run_everything_stay_free() {
-        use crate::chat_options::fixtures;
+        use crate::testkit::chat_options::fixtures;
         let modes_of = |said: &serde_json::Value| {
             fixtures::learned(said).into_iter().find(|setting| setting.category == "mode" || setting.id == "mode").map(|setting| setting.choices).unwrap_or_default()
         };
@@ -645,7 +645,7 @@ use crate::testkit::mutate::thread_cpu_time;
 
     #[test]
     fn the_chip_of_the_model_says_how_much_it_thinks_in_the_words_of_the_agent_and_nothing_where_there_is_no_level_to_choose() {
-        use crate::chat_options::fixtures;
+        use crate::testkit::chat_options::fixtures;
         let level = |who: &str, said: &serde_json::Value| level_words(&chat_options::footer(who, &fixtures::learned(said)).model.expect("a chip of the model"));
         // The agent's own word for the level, with a capital.
         assert_eq!(level("omp", &fixtures::omp_reasoning()).as_deref(), Some("High"));

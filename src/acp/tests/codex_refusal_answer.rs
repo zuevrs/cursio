@@ -243,11 +243,9 @@ fn the_same_words_inside_an_answer_leave_the_turn_done() {
     assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
 }
 
-// The words of a failure are the window's (`chat_states`), which the headless build has not.
-#[cfg(feature = "gui")]
 #[test]
 fn the_window_reads_the_refusal_as_the_state_that_it_means() {
-    use crate::chat_states::{Action, LimitKind, plain_error, words};
+    use crate::thread_states::{Action, LimitKind, plain_error, words};
     let said = refusal(403, "Forbidden", SPENT_BODY);
     let (_, how, said_words) = ends_after(&said);
     assert_eq!(how, chat::How::Failed);

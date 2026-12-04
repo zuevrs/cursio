@@ -7,7 +7,7 @@ use crate::i18n::{self, Lang};
 
 /// What the description of the Welcome over these agents says while the window speaks `lang` (the language is given back when the test ends).
 fn said_in(cx: &mut TestAppContext, lang: Lang, rows: Vec<Row>) -> String {
-    let _speaking = i18n::forced::speak(lang);
+    let _speaking = crate::testkit::i18n::forced::speak(lang);
     let (_guard, _handle, view) = welcome_window(cx, rows, None, WIDE);
     describe(cx, &view)
 }
@@ -59,7 +59,7 @@ fn with_russian_the_words_that_are_drawn_are_russian_and_the_labels_of_the_descr
 
 #[gpui_kit::test]
 fn with_russian_the_welcome_draws_the_same_controls_under_the_same_names(cx: &mut TestAppContext) {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let (_guard, handle, _view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
     for name in ["welcome-switch-words", "welcome-update-line", "welcome-exactly", "welcome-next"] {
         assert!(is_drawn(cx, handle, name), "{name} in {:?}", drawn(cx, handle));
@@ -105,7 +105,7 @@ fn a_failure_is_said_in_russian_with_what_the_system_said_as_it_said_it() {
     let title = Agent::Claude.title();
     let lines = vec![format!("cursio: {title}: could not write settings.json (os error 13)")];
     assert_eq!(why_not(Agent::Claude, &lines), format!("{title} could not be set up: could not write settings.json."));
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(why_not(Agent::Claude, &lines), format!("Не удалось настроить {title}: could not write settings.json."));
     assert_eq!(why_not(Agent::Claude, &[]), format!("Не удалось настроить {title}: не удалось записать его настройки."));
 }
@@ -120,7 +120,7 @@ fn the_reason_that_a_trial_window_gives_for_writing_nothing_is_russian_in_a_russ
     home.create();
     let trial = agents_page::Places::trial_under(data.path(), home.path());
     let title = Agent::Claude.title();
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // The line is made while the window speaks Russian, as it is when Continue is pressed.
     let lines = agents_page::change(&trial, Agent::Claude, false);
     assert_eq!(lines.len(), 1, "the window says once that it leaves the folders as they are: {lines:?}");
@@ -134,7 +134,7 @@ fn the_reason_that_a_trial_window_gives_for_writing_nothing_is_russian_in_a_russ
 fn a_count_of_agents_takes_the_russian_form_of_its_count_and_a_short_list_is_named() {
     let five = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Cursor, Agent::Grok];
     let said = |lang: Lang, agents: &[Agent]| {
-        let _speaking = i18n::forced::speak(lang);
+        let _speaking = crate::testkit::i18n::forced::speak(lang);
         plan::told(agents, &[]).expect("a line")
     };
     assert_eq!(said(Lang::En, &five), "Cursio is set up for 5 agents. You can undo it in Settings, Agents.");

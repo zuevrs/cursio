@@ -364,7 +364,7 @@ impl World {
     fn takes_the_link_away(&self) {
         let (binary, path) = self.the_app();
         let know = Know { binary: Some(&binary), path: Some(&path), home: &self.home };
-        let gone = command_link::remove(&know, &HomeOnly(self.home.clone())).expect("the link is taken away");
+        let gone = crate::testkit::command_link::remove(&know, &HomeOnly(self.home.clone())).expect("the link is taken away");
         assert_eq!(gone.len(), 1, "one link was Cursio's: {gone:?}");
     }
 

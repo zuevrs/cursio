@@ -24,7 +24,7 @@ use serde_json::Value;
 
 /// The lines of the causes that the window had no sentence for before, and the button of a Thread that is too long: a line is what happened, in
 /// sentence case and with no full stop; a button says what to do.
-pub(super) mod say {
+pub(crate) mod say {
     pub const STOPPED: &str = tr_const!("The agent stopped with an error");
     pub const REQUEST_REFUSED: &str = tr_const!("The request was refused");
     pub const TOO_LONG: &str = tr_const!("The messages are too long for this model");
@@ -55,7 +55,7 @@ const LEAST_ID: usize = 6;
 
 /// Why a turn failed, as far as a person needs to know it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Cause {
+pub(crate) enum Cause {
     /// The words say nothing that a person could use.
     NoReason,
     /// The engine's own sentence of a turn that gave up: it is the line as it was written.
@@ -115,7 +115,7 @@ pub(super) enum Cause {
 
 impl Cause {
     /// The one sentence of this cause. `parts` is the text, for the causes whose sentence is the text's (`Told`).
-    pub(super) fn line(self, parts: &Parts) -> String {
+    pub(crate) fn line(self, parts: &Parts) -> String {
         let line = match self {
             Cause::NoReason => tr!(words::NO_REASON).to_string(),
             Cause::Told => own_line(parts),
@@ -149,7 +149,7 @@ impl Cause {
     }
 
     /// The one thing that mends this cause, as the button of its line.
-    pub(super) fn action(self) -> Action {
+    pub(crate) fn action(self) -> Action {
         match self {
             Cause::NoModel | Cause::NoBalance | Cause::NoAccess | Cause::ProviderRefused => Action::SwitchModel,
             Cause::SigningInFailed | Cause::SignedOut => Action::SignIn,
@@ -178,7 +178,7 @@ impl Cause {
 
     /// The second way out, beside the button, where a cause has one (`fix182`, b721): a refusal of the agent's provider is got round with another model (`action`) and with the agent that a Thread
     /// can go on with, where one is ready (`next_agent`). Every other cause has the one thing to do that it always had.
-    pub(super) fn also(self, next_agent: Option<VendorId>) -> Option<Action> {
+    pub(crate) fn also(self, next_agent: Option<VendorId>) -> Option<Action> {
         match self {
             Cause::ProviderRefused => next_agent.map(Action::ContinueWith),
             _ => None,
@@ -188,14 +188,14 @@ impl Cause {
 
 /// The text of a failure, taken apart by form.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Parts {
+pub(crate) struct Parts {
     /// What was said, as far as `MOST_READ`.
-    pub(super) whole: String,
+    pub(crate) whole: String,
     /// The kind names, in lower case: the values of `type`, `code`, `status` and `reason` of the bodies of JSON, and every word of the text that has an
     /// underscore in it (`rate_limit_exceeded`, `EAI_AGAIN`).
-    pub(super) kinds: Vec<String>,
+    pub(crate) kinds: Vec<String>,
     /// The status of HTTP: the one that a body gave, or else the one that stands in a form of a status (see `status_in`).
-    pub(super) status: Option<u16>,
+    pub(crate) status: Option<u16>,
     /// The words: the text and the messages of its bodies, in lower case, a space at each end and one between two words.
     heard: String,
 }
@@ -203,7 +203,7 @@ pub(super) struct Parts {
 impl Parts {
     /// Whether the words have the phrase: lower case words joined by `_`, whole words (`rate_limit` is in `Rate limit reached` and `rate-limit`, not
     /// in `corporate limits`). A phrase with `+` is of phrases that are all there (`model+not_found`).
-    pub(super) fn says(&self, phrase: &str) -> bool {
+    pub(crate) fn says(&self, phrase: &str) -> bool {
         phrase.split('+').filter(|part| !part.is_empty()).all(|part| self.heard.contains(&spoken(part)))
     }
 
@@ -235,7 +235,7 @@ fn spoken(text: &str) -> String {
 }
 
 /// The text of a failure taken apart: its bodies of JSON, its kind names, its status and its words.
-pub(super) fn parts_of(said: &str) -> Parts {
+pub(crate) fn parts_of(said: &str) -> Parts {
     let whole = crate::graphemes::head_bytes(said.trim(), MOST_READ);
     let mut body = Body::default();
     read_bodies(whole, 0, &mut body);
@@ -402,7 +402,7 @@ fn status_of(word: &str) -> Option<u16> {
 /// The status of HTTP that a text says, in the forms that a status is said in: after a word that says it (`HTTP 402`, `status: 402`, `API Error: 402`,
 /// `HTTP/1.1 402`), before one (`402 error`, `429 Too Many Requests`), first in the text (`402 - Insufficient Balance`), or in brackets (`(402)`). A number
 /// that stands in none of these (`took 402 ms`, `port 4040`) is not one.
-pub(super) fn status_in(text: &str) -> Option<u16> {
+pub(crate) fn status_in(text: &str) -> Option<u16> {
     let words: Vec<String> = text.split(|ch: char| !ch.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).take(MOST_READ).map(str::to_ascii_lowercase).collect();
     for (at, word) in words.iter().enumerate() {
         let Some(code) = status_of(word) else { continue };
@@ -495,25 +495,25 @@ fn is_id(word: &str) -> bool {
 
 /// What a cause is made of. A text is in a row when ANY of its parts is there and none of `unless` is: a status in the ranges, a kind name, a phrase,
 /// or what `check` says of the text. It says what the row stands for, so that the table reads as a list of causes and not of words.
-pub(super) struct Row {
+pub(crate) struct Row {
     /// What the row stands for, in plain words: the tests read it, and set a neighbour of the same family beside each row.
     #[cfg(test)]
-    pub(super) stands_for: &'static str,
-    pub(super) cause: Cause,
+    pub(crate) stands_for: &'static str,
+    pub(crate) cause: Cause,
     /// Ranges of status (both ends in) that say it.
-    pub(super) status: &'static [(u16, u16)],
+    pub(crate) status: &'static [(u16, u16)],
     /// Kind names that say it: whole, lower case, the words joined by `_`.
-    pub(super) kinds: &'static [&'static str],
+    pub(crate) kinds: &'static [&'static str],
     /// Phrases that say it, as `Parts::says` reads them.
-    pub(super) words: &'static [&'static str],
+    pub(crate) words: &'static [&'static str],
     /// A form that no phrase can say.
-    pub(super) check: Option<fn(&Parts) -> bool>,
+    pub(crate) check: Option<fn(&Parts) -> bool>,
     /// Phrases that keep the row from saying it, once they are in the text.
-    pub(super) unless: &'static [&'static str],
+    pub(crate) unless: &'static [&'static str],
 }
 
 impl Row {
-    pub(super) fn is_in(&self, parts: &Parts) -> bool {
+    pub(crate) fn is_in(&self, parts: &Parts) -> bool {
         if self.unless.iter().any(|phrase| parts.says(phrase)) {
             return false;
         }
@@ -528,7 +528,7 @@ const NONE: Row = Row { #[cfg(test)] stands_for: "", cause: Cause::Unknown, stat
 
 /// The table of causes, in the order they are asked: the first row that a text is in is its cause. A limit of rate or plan comes before the balance of a
 /// provider (a plan that ran out of credits is a limit, which an account or an agent gets round), and a refusal as it was made is the last of the statuses.
-pub(super) const ROWS: &[Row] = &[
+pub(crate) const ROWS: &[Row] = &[
     // What the engine and the cards say in words of their own comes before every row that reads a shape: these sentences are known by where they come from, and a shape would read a
     // refusal that says `limit` as a limit of an account, or a start that was given up on as a service that did not answer.
     Row { #[cfg(test)] stands_for: "an agent that was given up on for taking too long to start", cause: Cause::DidNotStart, check: Some(is_given_up_on), ..NONE },
@@ -767,7 +767,7 @@ pub(super) const ROWS: &[Row] = &[
 ];
 
 /// The cause of a text: the first row that it is in, and `Unknown` where no row says it.
-pub(super) fn cause_of(parts: &Parts) -> Cause {
+pub(crate) fn cause_of(parts: &Parts) -> Cause {
     ROWS.iter().find(|row| row.is_in(parts)).map_or(Cause::Unknown, |row| row.cause)
 }
 
@@ -875,24 +875,24 @@ const PLAN_WORDS: &[&str] = &[
 ];
 
 /// Which of the two limits the words are of: a plan's (`Plan limit reached`) where a phrase of the plan is there, a rate's otherwise.
-pub(super) fn limit_kind(parts: &Parts) -> LimitKind {
+pub(crate) fn limit_kind(parts: &Parts) -> LimitKind {
     if PLAN_WORDS.iter().any(|phrase| parts.says(phrase)) { LimitKind::Plan } else { LimitKind::Rate }
 }
 
 /// A sentence that the engine writes of a turn that failed: the words that it begins with and the words that it ends with, in lower case, and what it says.
 /// The engine's own words are a channel and not a shape, so they are a table of their own, and the line is the sentence whole or none.
-pub(super) struct Own {
+pub(crate) struct Own {
     /// What the sentence stands for, in plain words: the tests read it.
     #[cfg(test)]
-    pub(super) stands_for: &'static str,
-    pub(super) lead: &'static str,
-    pub(super) end: &'static str,
+    pub(crate) stands_for: &'static str,
+    pub(crate) lead: &'static str,
+    pub(crate) end: &'static str,
 }
 
 /// How long the name of the agent may be, between the lead and the end of an engine's sentence.
 const MOST_NAME: usize = 40;
 
-pub(super) const OWN: &[Own] = &[
+pub(crate) const OWN: &[Own] = &[
     Own { #[cfg(test)] stands_for: "a turn that ran out of tries and has no answer", lead: "the answer did not come after ", end: " tried again" },
     Own { #[cfg(test)] stands_for: "a thread that stopped before it was up", lead: "it stopped before it was up", end: "" },
     // The code that it ended with and what it printed first are behind `more`, as the engine said them.
@@ -955,7 +955,7 @@ fn own_line(parts: &Parts) -> String {
 /// What a failure is told as: the line, the one button and the second way out (where a provider's refusal has one), from the words as the agent said them
 /// (the program's own prefix `it failed:` is gone, `clean_error_words`). `next_profile` and `next_agent` are what a limit is got round with, and `now`
 /// is the time that a limit that lifts at a time is read at.
-pub(super) fn tell(said: &str, next_profile: Option<&str>, next_agent: Option<VendorId>, now: i64) -> (String, Option<Action>, Option<Action>) {
+pub(crate) fn tell(said: &str, next_profile: Option<&str>, next_agent: Option<VendorId>, now: i64) -> (String, Option<Action>, Option<Action>) {
     let parts = parts_of(said);
     let cause = cause_of(&parts);
     if cause != Cause::Limit {

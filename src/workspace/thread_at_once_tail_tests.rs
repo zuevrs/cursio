@@ -9,7 +9,7 @@ use super::thread_at_once::{keep_words, take_words};
 use super::thread_at_once_tests::{Scene, empty_window, folder, new_tab, with};
 use super::*;
 use crate::chat;
-use crate::sessions::opencode_fixture::{Db, can_run};
+use crate::testkit::sessions::opencode_fixture::{Db, can_run};
 use crate::switch_timeline::Stage;
 use crate::testkit::scratch::Scratch;
 use gpui_kit::TestAppContext;
@@ -56,7 +56,7 @@ fn a_thread_that_goes_back_to_an_opencode_session_shows_the_rows_of_its_database
     // The hold on the rows (`PREVIEW_HOLD`) is measured on the clock that is stepped here, so a slow machine does not end it between two looks.
     let _clock = crate::widgets::step_clock_in_test();
     let home = home_with_session("tail-window-home", "oc-win-1").expect("the database is made");
-    let _pin = crate::procinfo::pin_home_in_test(home.path().to_path_buf());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.path().to_path_buf());
     // What the Thread said before the screen is not what the screen did, and is not shown where the record has rows.
     keep_words("oc-win-1", vec![left(true, "stale question"), left(false, "stale answer")]);
     let root = folder("tail-window-rows");
@@ -84,7 +84,7 @@ fn a_session_that_the_database_does_not_hold_shows_the_words_that_the_thread_lef
     // shape that was not seen.
     let _clock = crate::widgets::step_clock_in_test();
     let home = home_with_session("tail-window-other", "oc-other").expect("the database is made");
-    let _pin = crate::procinfo::pin_home_in_test(home.path().to_path_buf());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.path().to_path_buf());
     keep_words("oc-win-2", vec![left(true, "What changed?"), left(false, "Two files.")]);
     let root = folder("tail-window-old");
     let scene = empty_window(cx);
@@ -105,7 +105,7 @@ fn a_session_that_the_database_does_not_hold_shows_the_words_that_the_thread_lef
 fn where_the_agent_has_made_no_database_the_words_that_the_thread_left_are_shown_at_the_first_frame(cx: &mut TestAppContext) {
     // No database, so nothing to wait for: the card reads nothing and the Thread is as it was before the card read a database at all (the stand-in agents of the scripted runs are here).
     let home = Scratch::new("tail-window-nodb");
-    let _pin = crate::procinfo::pin_home_in_test(home.create().to_path_buf());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.create().to_path_buf());
     keep_words("oc-win-4", vec![left(true, "What changed?"), left(false, "Two files.")]);
     let root = folder("tail-window-nodb-root");
     let scene = empty_window(cx);
@@ -121,7 +121,7 @@ fn where_the_agent_has_made_no_database_the_words_that_the_thread_left_are_shown
 #[gpui_kit::test]
 fn a_thread_with_no_words_left_and_no_rows_in_the_record_shows_nothing_and_ends_its_wait(cx: &mut TestAppContext) {
     let home = Scratch::new("tail-window-nothing");
-    let _pin = crate::procinfo::pin_home_in_test(home.create().to_path_buf());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.create().to_path_buf());
     let root = folder("tail-window-none");
     let scene = empty_window(cx);
     let pane = new_tab(cx, &scene, &root, &line("oc-win-3"));

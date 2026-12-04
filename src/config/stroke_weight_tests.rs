@@ -90,19 +90,6 @@ fn a_word_that_is_said_is_the_whole_word_and_the_older_keys_are_not_looked_at() 
     }
 }
 
-// The terminal's drawing is a part of the window, so a build without it has no pane to compare.
-#[cfg(feature = "gui")]
-#[test]
-fn a_pane_is_drawn_by_the_word_as_it_was_by_the_older_key_that_the_word_stands_for() {
-    let look = |text: &str| crate::termfont::Look::of(&font(text), &[]);
-    // Thinner is the lighter face that `thin = "light"` drew, Thicker is the second stroke of `thicken = "light"`, and Normal is neither.
-    assert_eq!(look("stroke_weight = \"thinner\""), look("thin = \"light\""));
-    assert_eq!(look("stroke_weight = \"thicker\""), look("thicken = \"light\""));
-    assert_eq!(look("stroke_weight = \"normal\""), look(""));
-    assert_ne!(look("stroke_weight = \"thinner\""), look(""));
-    assert_ne!(look("stroke_weight = \"thicker\""), look(""));
-}
-
 #[test]
 fn a_press_writes_the_word_and_takes_the_three_older_keys_out_and_the_rest_of_the_file_stays() {
     let own = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14 # points\nweight = \"medium\"\nthicken = \"strong\"\nthin = \"light\"\n\n[terminal]\nscrollback = 5000\n";

@@ -3,7 +3,7 @@
 //! so a key that the command gained and the file did not is a fault there and not here, unless this test reads it first.
 
 use super::*;
-use crate::cli_contract_tests::shapes_tests::conforms;
+use crate::testkit::shapes::conforms;
 
 /// What the command prints with `--dry-run --json`: the document of `json_of`, and the key that the command adds to it.
 fn document(imported: &Imported) -> serde_json::Value {

@@ -4,7 +4,6 @@
 use super::brief::{Turn, review_brief};
 use super::gather::{kept_turn, read_kept, turn_of_rows};
 use crate::chat::{Detail, How, Item, Tool, ToolState};
-use crate::checkpoint;
 use std::path::{Path, PathBuf};
 
 fn user(text: &str) -> Item {
@@ -42,12 +41,12 @@ fn kept_of(dir: &Path, scope: &str) -> crate::chat_checkpoint::Turn {
 fn the_brief_of_a_kept_turn_has_its_own_files_and_diff_and_no_file_that_the_turn_left_alone() {
     let dir = project("kept");
     let scope = "chat-review-brief";
-    checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     // The turn edits one file, with a line that looks like a key, and makes another. README.md, kept.txt and .env are not touched.
     std::fs::write(dir.join("src/lib.rs"), "one\nTWO\nthree\nAPI_KEY=sk-test-0123456789abcdef\n").unwrap();
     std::fs::create_dir_all(dir.join("docs")).unwrap();
     std::fs::write(dir.join("docs/new.md"), "new\n").unwrap();
-    checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let (files, diff) = read_kept(&kept_of(&dir, scope)).unwrap();
     assert_eq!(files, ["docs/new.md", "src/lib.rs"]);

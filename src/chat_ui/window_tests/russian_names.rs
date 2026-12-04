@@ -13,7 +13,7 @@ use crate::widgets;
 #[gpui_kit::test]
 fn the_mark_of_a_message_that_waits_for_the_agent_is_named_in_russian_as_in_english(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let words = "Waiting for the agent";
     assert_ne!(i18n::text(words), words, "{words} has a Russian row, so the window draws it in other letters than its name is made of");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, on_its_way());
@@ -29,7 +29,7 @@ fn the_mark_of_a_message_that_waits_for_the_agent_is_named_in_russian_as_in_engl
 
 #[gpui_kit::test]
 fn the_banner_of_a_message_that_is_being_changed_is_named_in_russian_as_in_english(cx: &mut TestAppContext) {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let words = "Editing queued message";
     assert_ne!(i18n::text(words), words, "{words} has a Russian row, so the window draws it in other letters than its name is made of");
     let user = |text: &str, queued: bool| Event::User { text: text.into(), queued, files: Vec::new() };

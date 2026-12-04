@@ -84,16 +84,15 @@ fn the_first_screen_and_the_agents_page_start_with_the_line_of_the_card_for_each
     }
 }
 
-#[cfg(feature = "gui")]
 #[test]
 fn the_band_of_a_thread_whose_program_is_not_there_starts_with_the_line_of_the_card_by_its_name_and_by_its_command() {
     for vendor in VendorId::ALL {
         let spec = vendor.spec();
         // The band shows what the first screen shows: the first line of the card on this system (`shown_here`).
         let first = windows::install_here(spec).first().map(|way| way.line);
-        assert_eq!(crate::chat_states::install_line_of(spec.display_name, None), first, "{}: by the name the Thread has for it", spec.display_name);
+        assert_eq!(crate::thread_states::install_line_of(spec.display_name, None), first, "{}: by the name the Thread has for it", spec.display_name);
         let command = format!("/tmp/cursio acp -- {} acp", spec.tui_binary);
-        assert_eq!(crate::chat_states::install_line_of("", Some(&command)), first, "{}: by the program its command starts", spec.display_name);
+        assert_eq!(crate::thread_states::install_line_of("", Some(&command)), first, "{}: by the program its command starts", spec.display_name);
     }
 }
 

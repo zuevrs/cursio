@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 /// The cards that have hooks to install: the agents that `cursio hooks install` goes through.
 fn agents_with_hooks() -> Vec<&'static vendors::VendorSpec> {
-    vendors::all().iter().map(|vendor| vendor.spec()).filter(|spec| spec.hooks.is_some()).collect()
+    crate::testkit::vendors::all().iter().map(|vendor| vendor.spec()).filter(|spec| spec.hooks.is_some()).collect()
 }
 
 /// The entry of `cursio hooks [install|...]` in the help: its first line and the lines indented under it, up to the next entry.

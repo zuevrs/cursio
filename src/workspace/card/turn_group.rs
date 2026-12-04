@@ -709,8 +709,7 @@ fn turn_menu_line(one: &turn_pick::Kept, here: bool, ago: &str, theme: Theme) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "offscreen")]
-    use crate::checkpoint;
+    
     use crate::gitops::{File, Kind};
 
     fn row(group: Group, path: &str) -> Row {
@@ -892,10 +891,10 @@ mod tests {
         }
         std::fs::write(dir.join("a.rs"), "one\nmine\n").unwrap();
         let scope = format!("chat-window-{name}");
-        checkpoint::on_turn_start(&scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(&scope, &dir).unwrap();
         std::fs::write(dir.join("b.rs"), "one\nagent\n").unwrap();
         std::fs::write(dir.join("n.rs"), "new\n").unwrap();
-        checkpoint::on_turn_end(&scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(&scope, &dir).unwrap();
         (dir, scope)
     }
 
@@ -1067,11 +1066,11 @@ mod tests {
 
         // The turn edits `b.rs` and `p.rs` (leaving `p.rs` partly staged) and adds `n.rs`.
         let scope = "chat-window-stage".to_string();
-        checkpoint::on_turn_start(&scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(&scope, &dir).unwrap();
         std::fs::write(dir.join("b.rs"), "one\nagent\n").unwrap();
         std::fs::write(dir.join("p.rs"), "one\nstaged-part\nagent-part\n").unwrap();
         std::fs::write(dir.join("n.rs"), "new\n").unwrap();
-        checkpoint::on_turn_end(&scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(&scope, &dir).unwrap();
 
         let show_real_status = |ws: &mut Workspace| {
             let status = crate::gitops::status(&dir).unwrap();

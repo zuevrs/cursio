@@ -2921,7 +2921,7 @@ mod found_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
     use crate::theme::{Appearance, Theme};
     use crate::wire::Incoming as ToServer;
     use alacritty_terminal::term::Config;

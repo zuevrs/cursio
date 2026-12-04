@@ -110,7 +110,8 @@ const HISTORY: &[&str] = &[
 
 #[test]
 fn an_agents_history_file_is_a_history_or_nothing_and_never_a_panic() {
-    use crate::acp::dsh_history::{decode_bytes, parse_jsonl};
+    use crate::acp::dsh_history::parse_jsonl;
+    use crate::testkit::acp::dsh_history::decode_bytes;
     let given = mutate::run("dsh history", &corpus(HISTORY), INPUTS, 0xd51b, |input| {
         let _ = decode_bytes(input);
         let text = String::from_utf8_lossy(input);

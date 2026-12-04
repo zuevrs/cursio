@@ -3,7 +3,7 @@
 //! keeps its words, as the pin in `tests` has it.
 
 use super::*;
-use crate::escapes::corpus;
+use crate::testkit::escapes::corpus;
 use crate::theme::Appearance;
 
 fn read(line: &str) -> (String, usize) {

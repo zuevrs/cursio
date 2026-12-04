@@ -1851,6 +1851,12 @@ mod files_ops_race_tests;
 // The sheet of a pull request goes when another project comes to the front, and a press on Make that comes first makes nothing (b4853).
 #[cfg(all(test, feature = "offscreen"))]
 mod ship_sheet_project_window_tests;
+// The line of a Thread's pane and the card of its agent agree on what is the agent's own program and what is a custom one (the tests of `vendors` used to ask it).
+#[cfg(test)]
+mod custom_acp_line_tests;
+// The notices of these files that name the computer say it through the one word (the files that `os_words` reads for the same are in its own tests).
+#[cfg(test)]
+mod notice_files_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

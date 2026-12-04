@@ -81,7 +81,7 @@ fn the_card_of_codex_says_yes_to_the_four_titles_that_its_adapter_sent_and_no_ot
     for title in ["waiting for your response", "waiting for your answer", "waiting for user input", "waiting for user response"] {
         assert!(codex_words()(title), "{title}");
     }
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         if *id != VendorId::Codex {
             for title in ["waiting for your response", "Waiting for async answer", "Waiting for user input"] {
                 assert!(!id.spec().acp_quirks.waits_for_person(title), "{id:?}: nothing was seen of it, so the line says nothing of it");

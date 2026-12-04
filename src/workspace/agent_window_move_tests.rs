@@ -134,7 +134,7 @@ fn an_agent_that_stands_beside_another_pane_leaves_the_tab_to_it(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn the_red_button_puts_the_agent_back_as_a_tab_at_its_place_with_the_words_in_its_field(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("agent-window-red-button");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("agent-window-red-button");
     let key = "chat-session::session-two".to_string();
     scrollsave::write_chat_draft_in(drafts.path(), std::slice::from_ref(&key), &ChatDraft { text: "half a thought".into(), ..Default::default() }).unwrap();
     let (_guard, handle, first) = three_tabs(cx);

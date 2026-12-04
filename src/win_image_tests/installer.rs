@@ -2,7 +2,8 @@
 //! is held here as text because Inno Setup's compiler (`ISCC.exe`) is on no computer that runs these tests: that it compiles is owed to one that has it.
 
 use super::{STUB, read, unix};
-use crate::win_install::{CURRENT, EXE, LAUNCHER, PREVIOUS, UNDER_LOCAL, pointer_text};
+use crate::win_install::{CURRENT, EXE, LAUNCHER, PREVIOUS, pointer_text};
+use crate::testkit::win_install::UNDER_LOCAL;
 
 const SCRIPT: &str = "release/windows/cursio.iss";
 

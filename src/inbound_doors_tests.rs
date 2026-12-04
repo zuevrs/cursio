@@ -5,20 +5,8 @@
 //! The text of the files is read, not the program run: the claim is about every place in `src/`, the ones that no test reaches too.
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
-pub(crate) fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-    paths.sort();
-    for path in paths {
-        if path.is_dir() {
-            walk(&path, out);
-        } else if path.extension().and_then(|extension| extension.to_str()) == Some("rs") {
-            out.push(path);
-        }
-    }
-}
+pub(crate) use crate::testkit::rs_files::walk;
 
 /// A file's text without the modules of tests that it holds in its own text (`#[cfg(test)]` or `#[cfg(all(test, ...))]` over `mod NAME {`):
 /// a module ends at the first line that is only a closing brace at the left edge (what stands inside it is indented), and the code that

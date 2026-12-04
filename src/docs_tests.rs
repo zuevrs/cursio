@@ -185,7 +185,7 @@ fn the_section_of_the_agents_page_on_hooks_names_every_agent_whose_card_has_hook
     let page = page.replace("\r\n", "\n");
     let heading = page.lines().find_map(|line| line.strip_prefix("## Hooks: ")).expect("the section of docs/agents.md on hooks").trim();
     let named: Vec<&str> = heading.split(", ").collect();
-    for vendor in crate::vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         let has = spec.hooks.is_some();
         assert_eq!(named.contains(&spec.display_name), has, "{}: its card {} hooks, and the heading of the section on hooks says {named:?}", spec.display_name, if has { "has" } else { "has no" });

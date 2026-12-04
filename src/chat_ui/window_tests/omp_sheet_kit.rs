@@ -85,7 +85,7 @@ pub(super) fn open_sheet_over(
     runner: Arc<dyn Runner + Send + Sync>,
 ) {
     cx.update_window(handle, |_, window, cx| {
-        crate::acp::omp_rpc::with_test_omp_agent_dir(dir, || {
+        crate::testkit::acp::omp_rpc::with_test_omp_agent_dir(dir, || {
             view.update(cx, |view, cx| view.open_omp_settings_with_runner(runner, None, None, window, cx));
         });
         window.render_frame(cx);

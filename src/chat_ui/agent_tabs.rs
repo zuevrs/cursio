@@ -394,11 +394,8 @@ fn cut_words(offered: usize, held: usize) -> String {
     tr_f!("The agent offered {} models; the list has the first {}", crate::diff::thousands(offered), crate::diff::thousands(held))
 }
 
-/// What the tab of an agent that has no way to be asked for its models says (the five cards with `ModelList::None`): when they come. A tab never shows this where the read of its agent failed (`Entry::Failed`
-/// says why and has `Try again`) or goes on (`Entry::Reading`); a test that wants this entry asks for the sentence here and never writes it out.
-pub(crate) fn no_list_words() -> String {
-    tr!("Models appear when a Thread opens.").to_string()
-}
+/// What the tab of an agent that has no way to be asked for its models says: the engine's own words (`models_probe::no_list_words`), named here beside `no_list_words_of`.
+pub(crate) use crate::models_probe::no_list_words;
 
 /// `no_list_words` for the tab of `who`: where the agent's card names the command of its program that lists its models and that Cursio never ran (`VendorSpec::menu_notes`), the line says so
 /// in its second sentence, so that a list that is empty has its reason in the tab (a person sees that nothing hid the list, and what would make it come). Nothing is run to find out.

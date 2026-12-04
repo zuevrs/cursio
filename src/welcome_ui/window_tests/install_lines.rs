@@ -38,7 +38,7 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     let (home, places) = home_of("install-controls");
     let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
     let (heard, _listening) = listen(cx, &view);
-    let lines = firstrun::install_lines();
+    let lines = crate::testkit::firstrun::install_lines();
     // Eleven agents have a line that is known on a Mac and Linux (mended to the new fact, with the cards of Droid, Antigravity and Devin, below): Codex and OpenCode have a native build on Windows and their cards give the npm line (`vendors::windows`, `build228` t1b). Mended to the
     // new fact (build264, item 1): on Windows Cursor Agent has none (its card has a line for a Unix shell only, and says where to look), so there seven have a line, and the
     // row of Cursor Agent has its words in the box and no control. Mended again to a deliberate change (2026-11-19): Grok's card has the npm line of its registry entry, which was
@@ -114,7 +114,7 @@ fn the_controls_of_the_install_lines_are_stops_of_the_tab_key_one_for_each_line(
     assert_eq!(without, 2, "Show how to install and Continue");
     click(cx, handle, &view, "first-tab-install");
     let with = stops_of_tab(cx, handle, &view);
-    assert_eq!(with - without, firstrun::install_lines().len(), "each line's control is a stop of its own: {without} stops, then {with}");
+    assert_eq!(with - without, crate::testkit::firstrun::install_lines().len(), "each line's control is a stop of its own: {without} stops, then {with}");
 }
 
 /// The name of the box that holds the agent's name over its line.
@@ -124,7 +124,7 @@ fn name_of(agent: Agent) -> String {
 
 #[gpui_kit::test]
 fn in_a_narrow_card_each_line_is_read_whole_with_the_name_uncut_and_its_control_is_inside_the_window(cx: &mut TestAppContext) {
-    let lines = firstrun::install_lines();
+    let lines = crate::testkit::firstrun::install_lines();
     let mut names: Vec<(f32, Vec<f32>)> = Vec::new();
     for width in [720.0, 360.0, 300.0] {
         let (_guard, handle, view) = welcome_window(cx, none_found(), None, (width, 760.0));

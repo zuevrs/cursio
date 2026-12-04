@@ -3,7 +3,7 @@
 //! tested with no window in `tests/composer_row_rule.rs`; these read what the window draws of it and what a press does. No agent runs: the Thread is told by hand.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::branch_chip::{BranchChip, BranchTone, WhereNow};
 use crate::chat_ui::calm::{self, RingTone};
 use std::cell::{Cell, RefCell};

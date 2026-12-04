@@ -2,7 +2,7 @@
 //! asked, as the strip tells them). The windows are of GPUI's test platform, with plain panes that say how they stand (no program starts).
 
 use super::*;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::popover_kit;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};

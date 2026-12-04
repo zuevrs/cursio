@@ -29,8 +29,6 @@ use crate::chat_states::{self, State};
 #[cfg(unix)]
 use crate::sessions::Product;
 #[cfg(unix)]
-use crate::sessions;
-#[cfg(unix)]
 use gpui_kit::TestAppContext;
 #[cfg(unix)]
 use std::path::Path;
@@ -115,7 +113,7 @@ fn want(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
 fn press(cx: &mut TestAppContext, product: Product, done: Done, pane: PaneId) -> Result<(), String> {
     let dir = folder(&format!("fresh-{}-{done:?}", product.key()));
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let agent = crate::testkit::stage::executable(&dir.join("standin-acp.sh"), NO_SESSIONS);
     let line = format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {}", product.name(), agent.display());
     let (_guard, handle, workspace) = screen(cx, pane, product, done, &root, line);

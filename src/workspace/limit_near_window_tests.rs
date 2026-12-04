@@ -152,7 +152,7 @@ fn a_window_that_was_told_before_the_app_was_closed_is_not_told_again_when_it_op
     let dir = std::env::temp_dir().join(format!("cursio-limit-near-window-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let _kept_in = limits::near::keep_in(&dir);
+    let _kept_in = crate::testkit::limits::near::keep_in(&dir);
     {
         let opened = window_with_thread(cx, "Claude Code", 96, false);
         assert_eq!(look(cx, &opened, &claude_told(85.0, 3600, 10.0), 0), 1);

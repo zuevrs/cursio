@@ -10,7 +10,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{drawn, click, window};
 use super::sidebar::computers_tests::{add, told};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::far::{Far, Line};
 use crate::machines::Status;
 use crate::rail::Look;
@@ -77,7 +77,7 @@ fn watch(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Rc<RefCell<Vec<Str
 
 #[gpui_kit::test]
 fn the_page_of_a_window_with_no_tab_has_no_chip_for_a_computer_and_a_cell_chosen_on_it_starts_here_whatever_computer_is_open(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("start-here-empty");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("start-here-empty");
     let (_guard, handle, ws) = emptied(cx);
     // A Computer that is open, as the list of tabs has it from its window: two tabs, in two folders of its own.
     add(
@@ -133,7 +133,7 @@ const REFUSED: &str = "That agent cannot be started now";
 
 #[gpui_kit::test]
 fn a_start_that_the_window_of_a_computer_is_asked_for_is_judged_by_the_programs_that_computer_says_it_has_and_not_by_those_of_this_mac(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("start-there");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("start-there");
     let home = TestHome::new("start-there");
     // The window of the Computer `build-box`, with a tab of its own.
     let (_guard, handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
@@ -187,7 +187,7 @@ fn a_start_that_the_window_of_a_computer_is_asked_for_is_judged_by_the_programs_
 
 #[gpui_kit::test]
 fn new_tab_on_a_computer_makes_in_its_window_the_tab_that_its_own_plus_makes(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("new-tab-there");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("new-tab-there");
     let home = TestHome::new("new-tab-there");
     let (_guard, handle, ws) = window_of(cx, &home, &[(74, "claude")], true);
     cx.update(|cx| {

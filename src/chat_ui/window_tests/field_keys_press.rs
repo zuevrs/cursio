@@ -3,7 +3,7 @@
 
 use super::model_agent_tabs::{press, seen};
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }

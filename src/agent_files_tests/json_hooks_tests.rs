@@ -252,7 +252,7 @@ fn json_cards_without_a_row() -> Vec<&'static str> {
     let scratch = Scratch::new("agent-files-json-cards");
     let folder = scratch.create().to_path_buf();
     let kinds = json_kinds();
-    crate::vendors::all()
+    crate::testkit::vendors::all()
         .iter()
         .map(|vendor| vendor.spec())
         .filter(|spec| spec.hooks.is_some_and(|hooks| hooks.is_installed_in(&folder).1.ends_with(".json")))
@@ -275,7 +275,7 @@ fn every_card_that_keeps_its_hooks_in_a_json_file_has_a_row_in_the_table_or_a_re
         assert!(place.ends_with(".json"), "{key}: its hooks are in {place:?}, which is no JSON file: take it off the list of the owed");
     }
     // A card that is added is seen: the card of the tests that is not one of the real ones keeps its hooks in a JSON file too.
-    crate::vendors::with_tenth(|| assert_eq!(json_cards_without_a_row(), [crate::vendors::VendorId::Tenth.spec().key]));
+    crate::testkit::vendors::with_tenth(|| assert_eq!(json_cards_without_a_row(), [crate::vendors::VendorId::Tenth.spec().key]));
 }
 
 #[test]
@@ -314,12 +314,12 @@ fn cursor_brings_an_entry_that_an_older_cursio_wrote_up_to_date_and_does_not_add
     let mut older: Value = serde_json::from_str(&(cursor.add)(None).unwrap().unwrap().0).unwrap();
     for list in older["hooks"].as_object_mut().unwrap().values_mut() {
         for hook in list.as_array_mut().unwrap() {
-            hook["command"] = Value::String(crate::vendors::cursor::RUN_CURSOR.to_string());
+            hook["command"] = Value::String(crate::testkit::vendors::cursor::RUN_CURSOR.to_string());
         }
     }
     let older = plain(&older);
     let current = crate::hooks::run_for("cursor");
-    assert_ne!(crate::vendors::cursor::RUN_CURSOR, current, "the two forms are told apart in a test build");
+    assert_ne!(crate::testkit::vendors::cursor::RUN_CURSOR, current, "the two forms are told apart in a test build");
     let (text, brought) = (cursor.add)(Some(&older)).unwrap().expect("an older entry is brought up to date");
     assert_eq!(brought.len(), crate::vendors::cursor::CURSOR_EVENTS.len(), "each event's entry counts as added to");
     let value: Value = serde_json::from_str(&text).unwrap();

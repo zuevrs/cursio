@@ -7,7 +7,7 @@ use super::ended::{DeadEnd, DeadEndButton, action_here, state_buttons, state_but
 use super::window_tests::{room_of, said, spots};
 use super::*;
 use crate::chat::Event;
-use crate::vendors::dsh::TestHome;
+use crate::testkit::vendors::dsh::TestHome;
 use gpui_kit::TestAppContext;
 
 const KINDS: [DeadEnd; 3] = [DeadEnd::DidNotOpen, DeadEnd::Stopped, DeadEnd::NotInstalled];

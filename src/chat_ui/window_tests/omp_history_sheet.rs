@@ -4,7 +4,7 @@
 //! of this run's, and the Thread says it is omp.
 
 use super::*;
-use crate::acp::omp_rpc::with_test_omp_agent_dir;
+use crate::testkit::acp::omp_rpc::with_test_omp_agent_dir;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The Thread of omp, in the folder `/w`, with one turn in it.

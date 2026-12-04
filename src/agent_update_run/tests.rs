@@ -124,7 +124,7 @@ fn nothing_is_run_but_the_line_of_the_card_as_one_argument() {
 
 #[test]
 fn no_card_asks_for_more_than_its_own_program() {
-    for vendor in crate::vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let Some(line) = vendor.spec().update_line else { continue };
         assert!(!line.contains("sudo"), "{}: an update never runs under sudo", vendor.spec().key);
         assert!(!line.contains([';', '&', '|', '`', '$', '>', '<', '\n']), "{}: the line is one program with its arguments", vendor.spec().key);

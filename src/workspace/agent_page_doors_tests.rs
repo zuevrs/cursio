@@ -8,7 +8,7 @@ use super::agent_door_tests::begins_a_thread;
 use super::door_tests::tab_of;
 use super::settings_toggle_tests::{Opened, opened_with, press, settings_handle, settings_open, settle};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::config::Config;
 use crate::palette::Command;
 use crate::vendors::VendorId;

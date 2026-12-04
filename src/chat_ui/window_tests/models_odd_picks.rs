@@ -6,7 +6,8 @@ use super::effort_card::without_motion;
 use super::menus_and_slash::{close_menu, menu_boxes, names_with, open_part};
 use super::models_odd_menu::{asked, chip_at, click, dialects, first_menu, step};
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 
 /// What a script knows a row of the setting `id` by.
 pub(super) fn row_name(id: &str, value: &str) -> String {

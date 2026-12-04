@@ -3,7 +3,7 @@
 //! draws of it and what a hand does: a press, the pointer at rest on a row, the arrows, Right, Left, Return and Escape.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::calm;
 use crate::chat_ui::model_menu::{self, REST};
 use serde_json::json;

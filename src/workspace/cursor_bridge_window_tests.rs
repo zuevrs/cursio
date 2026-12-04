@@ -9,8 +9,8 @@ use super::tests::{Kept, keep_releases};
 use super::*;
 use crate::agents::Form;
 use crate::chat;
-use crate::cursor_store::{Bases, chat_hash};
-use crate::sessions::cursor_live;
+use crate::cursor_store::Bases;
+use crate::testkit::cursor_store::chat_hash;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
@@ -131,7 +131,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wo
 fn a_thread_that_goes_to_its_screen_is_held_until_its_conversation_is_in_the_screens_store(cx: &mut TestAppContext) {
     let place = place("to-screen");
     thread_store(&place);
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 41, &place, Form::Chat);
     let opening = press(cx, handle, &workspace, 41);
@@ -161,7 +161,7 @@ fn a_thread_that_goes_to_its_screen_is_held_until_its_conversation_is_in_the_scr
 fn a_screen_that_goes_to_a_thread_is_held_until_its_conversation_is_in_the_threads_store(cx: &mut TestAppContext) {
     let place = place("to-thread");
     screen_store(&place);
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 42, &place, Form::Terminal);
     let opening = press(cx, handle, &workspace, 42);
@@ -191,7 +191,7 @@ fn a_copy_that_cannot_be_made_is_told_on_the_card_in_plain_words_and_the_screen_
     thread_store(&place);
     // `chats` is a file, so no folder can be made in it for the screen.
     fs::write(place.base.join("chats"), "not a folder").unwrap();
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 43, &place, Form::Chat);
     let opening = press(cx, handle, &workspace, 43);
@@ -213,7 +213,7 @@ fn a_cursor_thread_whose_store_holds_nothing_is_not_taken_for_written_and_the_sc
     // The Thread's store holds nothing the agent has said: a folder with a meta and no store.
     fs::create_dir_all(thread_dir(&place)).unwrap();
     fs::write(thread_dir(&place).join("meta.json"), "{}").unwrap();
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 44, &place, Form::Chat);
     let opening = press(cx, handle, &workspace, 44);
@@ -236,7 +236,7 @@ fn a_cursor_pane_whose_agent_has_filed_nothing_here_goes_to_its_screen_as_it_did
     let place = place("unfiled");
     // The window knows a base for Cursor Agent and neither of its folders is in it: a stand-in, a custom server that is named after it, another
     // version of the agent. What cannot be looked at is left alone, so the screen is asked for the session, as it was.
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 46, &place, Form::Chat);
     let opening = press(cx, handle, &workspace, 46);
@@ -261,7 +261,7 @@ fn a_pane_that_is_not_cursor_agents_or_has_no_store_here_or_is_on_another_comput
     let none = with(cx, handle, &workspace, |ws, _, cx| ws.bridging_for(45, &screen, None, cx).is_none());
     assert!(none, "a window that has no store to look in has no bridge");
 
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let way = with(cx, handle, &workspace, |ws, _, cx| ws.bridging_for(45, &screen, None, cx).map(|bridging| bridging.way));
     assert_eq!(way, Some(crate::cursor_store::Way::ToScreen), "the Thread goes to the screen over the bridge");
 
@@ -282,7 +282,7 @@ fn a_pane_that_is_not_cursor_agents_or_has_no_store_here_or_is_on_another_comput
 fn a_thread_pane_that_does_not_know_its_folder_goes_to_its_screen_in_the_folder_the_agent_said(cx: &mut TestAppContext) {
     let place = place("no-folder");
     thread_store(&place);
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 47, &place, Form::Chat);
     // A pane that was started with no folder has not been told one since (its shell was never looked at); the Thread's agent said where it works.
@@ -300,7 +300,7 @@ fn a_thread_pane_that_does_not_know_its_folder_goes_to_its_screen_in_the_folder_
 fn a_screen_pane_that_does_not_know_its_folder_comes_back_to_its_thread_by_the_id_of_its_session(cx: &mut TestAppContext) {
     let place = place("screen-no-folder");
     screen_store(&place);
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 48, &place, Form::Terminal);
     // A look at the pane's program that could not tell where it works leaves the pane with no folder (it does, under load).
@@ -320,7 +320,7 @@ fn a_screen_pane_that_does_not_know_its_folder_comes_back_to_its_thread_by_the_i
 fn a_screen_that_is_pressed_back_before_the_window_has_learned_its_program_brings_what_was_typed_on_it_to_the_thread(cx: &mut TestAppContext) {
     let place = place("early-back");
     thread_store(&place);
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let kept = keep_releases();
     let (_guard, handle, workspace) = scene(cx, 49, &place, Form::Chat);
     let opening = press(cx, handle, &workspace, 49);
@@ -358,7 +358,7 @@ fn a_screen_that_is_pressed_back_before_the_window_has_learned_its_program_bring
 fn a_pane_that_is_not_switched_and_whose_program_is_not_known_carries_no_bridge(cx: &mut TestAppContext) {
     let place = place("no-card");
     screen_store(&place);
-    let _bases = cursor_live::bases_for_test(Bases::one(&place.base));
+    let _bases = crate::testkit::sessions::cursor_live::bases_for_test(Bases::one(&place.base));
     let (_guard, handle, workspace) = scene(cx, 50, &place, Form::Terminal);
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&50].terminal.update(cx, |terminal, _| terminal.process = None));
     let thread = format!("{}\r", crate::agents::with_chat_tools(&stand_in(), crate::config::ChatTools::None));

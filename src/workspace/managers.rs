@@ -597,7 +597,7 @@ mod tests {
         let stop_writer = stop.clone();
         let keys_writer = keys.clone();
         let writer = std::thread::spawn(move || {
-            let _isolated = crate::scrollsave::use_test_draft_dir("concurrent-writer-12");
+            let _isolated = crate::testkit::scrollsave::use_test_draft_dir("concurrent-writer-12");
             let mut round = 0usize;
             while !stop_writer.load(Ordering::Relaxed) || round < 300 {
                 if let Some(dir) = crate::scrollsave::draft_state_dir() {

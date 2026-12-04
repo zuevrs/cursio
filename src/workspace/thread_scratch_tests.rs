@@ -6,7 +6,8 @@ use super::plus_door_tests::{right_press, two_tabs};
 use super::popover_kit::{click, drawn};
 use super::profile_tab::NoProgramsOnPath;
 use super::*;
-use crate::config::{NewTabOpens, OwnWindow, TabsLayout};
+use crate::config::{NewTabOpens, TabsLayout};
+use crate::testkit::config::OwnWindow;
 use crate::thread_scratch as scratch;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 

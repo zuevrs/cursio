@@ -23,7 +23,7 @@ use super::switch_unwritten_tests::{
 };
 use super::*;
 use crate::chat;
-use crate::sessions::{self, Homes, Product};
+use crate::sessions::{Homes, Product};
 use crate::switch_timeline::{Carried, Why};
 use crate::workspace::switch_timeline::{Seen as Looked, record_now};
 use gpui_kit::TestAppContext;
@@ -157,9 +157,9 @@ const WALKED: [Product; 13] = [
 
 /// dsh has a screen only where the person made the profile `tui` (`vendors::dsh::has_screen`): the home that has it, for as long as the case runs, and never the home of the person who
 /// runs the test. Another agent needs none.
-fn dsh_screen(product: Product) -> Option<crate::vendors::dsh::TestHome> {
+fn dsh_screen(product: Product) -> Option<crate::testkit::vendors::dsh::TestHome> {
     (product == Product::Dsh).then(|| {
-        let home = crate::vendors::dsh::TestHome::new("matrix");
+        let home = crate::testkit::vendors::dsh::TestHome::new("matrix");
         home.make_the_screen();
         home
     })
@@ -211,10 +211,10 @@ fn file_session(homes: &Homes, product: Product, id: &str, setup: &Setup, thread
         other => panic!("{other:?} keeps no files"),
     };
     let path = match product {
-        Product::Claude => homes.claude.join("projects").join(sessions::claude_folder(&place)).join(format!("{id}.jsonl")),
+        Product::Claude => homes.claude.join("projects").join(crate::testkit::sessions::claude_folder(&place)).join(format!("{id}.jsonl")),
         Product::Codex => homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-00-00-{id}.jsonl")),
-        Product::Omp => homes.omp.join("sessions").join(sessions::omp_folder(&place)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")),
-        _ => homes.pi.join("sessions").join(sessions::omp_folder(&place)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")),
+        Product::Omp => homes.omp.join("sessions").join(crate::testkit::sessions::omp_folder(&place)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")),
+        _ => homes.pi.join("sessions").join(crate::testkit::sessions::omp_folder(&place)).join(format!("2026-10-12T10-00-00-000Z_{id}.jsonl")),
     };
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder of the file");
     std::fs::write(&path, lines.join("\n") + "\n").expect("the file");
@@ -297,7 +297,7 @@ fn thread_to_screen(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     let (thread, real) = places(&dir, setup.filed == Filed::RealPath);
     let session = session_of(product);
     let homes = homes_in(&dir);
-    let _homes = sessions::homes_for_test(homes.clone());
+    let _homes = crate::testkit::sessions::homes_for_test(homes.clone());
     let (_guard, handle, workspace) = thread_scene(cx, pane, product, setup, &session, &thread);
     // The agent wrote its file after the pane began, as it does: what a switch finds when nobody said the session is the newest file written SINCE the
     // program began (`Back::Found`), and a file older than the pane is no session that this pane could have begun.
@@ -353,7 +353,7 @@ fn screen_to_thread(cx: &mut TestAppContext, product: Product, setup: &Setup, pa
     let (thread, real) = places(&dir, false);
     let session = session_of(product);
     let homes = homes_in(&dir);
-    let _homes = sessions::homes_for_test(homes.clone());
+    let _homes = crate::testkit::sessions::homes_for_test(homes.clone());
     let (_guard, handle, workspace) = screen_scene(cx, pane, product, setup, &session, &thread);
     // After the screen is up, as the agent writes it (see `thread_to_screen`).
     if product.keeps_files() {
@@ -436,7 +436,7 @@ fn walk(cx: &mut TestAppContext, product: Product, base: PaneId) {
             if screen { screen_to_thread(cx, product, setup, pane) } else { thread_to_screen(cx, product, setup, pane) }
         };
         let before = {
-            let _off = sessions::by_id_off_for_test();
+            let _off = crate::testkit::sessions::by_id_off_for_test();
             run(cx, pane)
         };
         let now = run(cx, pane + 1);
@@ -569,7 +569,7 @@ fn there_and_back(cx: &mut TestAppContext, product: Product, setup: &Setup, pane
     if product.keeps_files() {
         file_session(&homes, product, &session, setup, &thread, &real);
     }
-    let _homes = sessions::homes_for_test(homes);
+    let _homes = crate::testkit::sessions::homes_for_test(homes);
     let (_guard, handle, workspace) = thread_scene(cx, pane, product, setup, &session, &thread);
     let name = product.name();
     let mut said = Vec::new();
@@ -678,7 +678,7 @@ fn back_while_opening(cx: &mut TestAppContext, product: Product, pane: PaneId) -
     if product.keeps_files() {
         file_session(&homes, product, &session, setup, &thread, &real);
     }
-    let _homes = sessions::homes_for_test(homes);
+    let _homes = crate::testkit::sessions::homes_for_test(homes);
     let (_guard, handle, workspace) = thread_scene(cx, pane, product, setup, &session, &thread);
     let opening = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(pane, None, false, window, cx);

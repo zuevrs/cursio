@@ -12,7 +12,7 @@ fn the_key_of_a_const_is_what_the_code_wrote_and_a_russian_window_asks_the_table
     assert_eq!(i18n::lang(), Lang::En);
     assert_eq!((tr!(NO_ANSWER_CHIP), tr!(RETRY_NOW)), ("No answer", "Retry now"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!((tr!(NO_ANSWER_CHIP), tr!(RETRY_NOW)), ("Нет ответа", "Повторить сейчас"));
     // The const is the key of its row, and what a script or a test presses it by: no language changes it.
     assert_eq!((NO_ANSWER_CHIP, RETRY_NOW), ("No answer", "Retry now"));
@@ -32,7 +32,7 @@ fn where_a_computer_goes_is_one_sentence_with_the_jump_put_in_where_the_language
     assert_eq!(host.detail().as_deref(), Some("sergey@10.1.2.3:2222 through bastion"));
     assert_eq!(direct.detail().as_deref(), Some("sergey@10.1.2.3:2222"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(host.detail().as_deref(), Some("sergey@10.1.2.3:2222 через bastion"));
     // What ssh is told is no word of a language, and a computer that goes nowhere special says nothing in any.
     assert_eq!(direct.detail().as_deref(), Some("sergey@10.1.2.3:2222"));

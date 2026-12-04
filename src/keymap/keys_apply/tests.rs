@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::import::KeyPlan;
-use crate::import::{KeySource, tests_folder};
+use crate::import::KeySource;
+use crate::testkit::import::tests_folder;
 
 fn keys_of(rows: &[(&str, &[&str])], prefix: Option<&str>) -> KeysConfig {
     KeysConfig {

@@ -127,7 +127,7 @@ fn a_counted_noun_of_the_changes_line_is_what_the_code_wrote_in_english_and_take
     assert_eq!(said(1432, 0), "1,432 files", "the thousands are told apart in the count, and the form is still told by the number");
     assert_eq!(said(200, 1232), "200 of 1,432 files");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (shown, words) in [(1, "1 файл"), (2, "2 файла"), (4, "4 файла"), (5, "5 файлов"), (11, "11 файлов"), (21, "21 файл"), (22, "22 файла"), (112, "112 файлов"), (1432, "1,432 файла")] {
         assert_eq!(said(shown, 0), words, "{shown} files");
     }
@@ -141,7 +141,7 @@ fn a_sentence_of_the_join_words_with_a_hole_is_made_from_its_row_and_the_name_in
     assert_eq!(i18n::lang(), Lang::En);
     assert_eq!(said("my-agent", "it has no screen of its own"), "my-agent has no second screen: it has no screen of its own");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(said("my-agent", "it has no screen of its own"), "У my-agent нет второго экрана: it has no screen of its own");
     // What was typed goes in as it was typed: a `{why}` or a brace in it is not a hole of the row.
     assert_eq!(said("{why}", "{agent}"), "У {why} нет второго экрана: {agent}");
@@ -156,7 +156,7 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
     assert_eq!(tip(true, ""), "Active again: Its agent wrote to it after you archived it.");
     assert_eq!(tip(false, "3 turns"), "3 turns");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(session_rows::BACK_WORD, "Active again", "the const stays the key: what a pin or a script compares it with is English in every language");
     // The words are the table's (one row for each English text): the test says that the rows are found where the const is used, not which Russian word a row has (a word of the window is no pin).
     let (back, why) = (i18n::text("Active again"), i18n::text("Its agent wrote to it after you archived it."));

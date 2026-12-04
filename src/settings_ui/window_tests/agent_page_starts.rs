@@ -107,7 +107,7 @@ fn the_models_are_those_the_agent_listed_and_a_word_of_the_table_that_it_does_no
     let (_guard, handle, view, _home) = the_page_with(cx, "agent-page-starts-models", &[], config);
     // What agents listed is kept by the process, and the window's lock gives it back as it found it when the test ends: the list is said inside the lock, never before it
     // (a window test that ends while this one waits for the lock gives the store back as it found it, and the list said before would be gone).
-    crate::small_jobs::forget("gemini");
+    crate::testkit::small_jobs::forget("gemini");
     crate::small_jobs::read("gemini", vec![("flash".to_string(), "Flash".to_string()), ("pro".to_string(), "Pro".to_string())]);
     pick(cx, handle, "gemini");
     let seen = said(cx, &view);
@@ -117,7 +117,7 @@ fn the_models_are_those_the_agent_listed_and_a_word_of_the_table_that_it_does_no
 #[gpui_kit::test]
 fn an_agent_that_listed_no_model_says_how_to_have_it_list_them(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _home) = the_page(cx, "agent-page-starts-no-models", &[]);
-    crate::small_jobs::forget("pi");
+    crate::testkit::small_jobs::forget("pi");
     let boxes = pick(cx, handle, "pi");
     assert!(boxes.has("agent-page-model-hint"), "{:?}", names(&boxes));
 }
@@ -125,8 +125,8 @@ fn an_agent_that_listed_no_model_says_how_to_have_it_list_them(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_examples_of_the_two_fields_are_the_picked_agents_own_and_none_where_the_agent_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-examples", &[]);
-    crate::small_jobs::forget("gemini");
-    crate::small_jobs::forget("pi");
+    crate::testkit::small_jobs::forget("gemini");
+    crate::testkit::small_jobs::forget("pi");
     crate::small_jobs::read("gemini", vec![("auto".to_string(), "Auto".to_string()), ("gemini-2.5-pro".to_string(), "Pro".to_string())]);
     // An agent that listed a model with a version has it for the example of the field, and the line of its own card is the example of the program: the page of Gemini CLI says nothing of Claude's or of Pi's.
     pick(cx, handle, "gemini");

@@ -3,7 +3,7 @@
 //! Nothing here pins a size, a colour or a word: the rows are read for the places they name.
 
 use super::*;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use std::path::Path;
 
 fn lines_of(cx: &mut TestAppContext, view: &Entity<SettingsView>, root: &Path) -> Vec<String> {

@@ -50,7 +50,7 @@ fn show_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
 fn back_with_a_fork(cx: &mut TestAppContext, name: &str, pane: PaneId, side_said_it: bool) -> (String, bool) {
     let dir = folder(name);
     let (root, homes) = (dir.join("project"), homes_in(&dir));
-    let _homes = sessions::homes_for_test(homes.clone());
+    let _homes = crate::testkit::sessions::homes_for_test(homes.clone());
     let (_guard, handle, workspace) = screen_and_a_tab(cx, pane, pane + 1, &root);
     with(cx, handle, &workspace, |ws, window, cx| {
         if side_said_it {
@@ -81,7 +81,7 @@ fn a_file_that_a_side_made_is_not_the_screens_though_it_is_the_newest_and_one_th
 fn the_tabs_earlier_session_is_not_the_screens_though_the_agent_filed_it_while_the_screen_was_up(cx: &mut TestAppContext) {
     let dir = folder("guess-earlier");
     let (root, homes) = (dir.join("project"), homes_in(&dir));
-    let _homes = sessions::homes_for_test(homes.clone());
+    let _homes = crate::testkit::sessions::homes_for_test(homes.clone());
     let session = session_of(Product::Claude);
     // The Thread of the tab, in a session that the agent has filed no file of (nothing was asked in it): the Thread said it, so it is noted.
     let (_guard, handle, workspace) = scene(cx, 2300, Product::Claude, &session, &root);

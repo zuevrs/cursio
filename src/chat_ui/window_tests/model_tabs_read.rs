@@ -79,7 +79,7 @@ fn the_tab_of_an_agent_that_never_ran_reads_its_models_and_a_press_on_a_row_swit
     let log = dir.join("told.log");
     let line = stand_in_line(dir, &log);
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    let _allowed = crate::models_probe::allow_in_test();
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     let list = agents(&line);
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
     let (asked, _listening) = watch_picks(&view, cx);
@@ -156,10 +156,10 @@ fn a_read_that_fails_leaves_the_row_that_goes_on_says_why_and_is_not_asked_a_thi
     let dir = scratch.create();
     let line = crate::catalogue::shown_line(&crate::testkit::agent_program::staged(dir, "codex.sh", "read -r init\necho 'not signed in' >&2\nexit 1\n"));
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    let _allowed = crate::models_probe::allow_in_test();
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     // MENDED to the new fact (the owner's A1196: a read that failed is asked once more after a pause, and the tab says why and has `Try again`): the pause is not waited for here, so both tries are over
     // when the test looks. It was `no reading line, no second ask, and the row that goes on is all there is`; the row stays, and the quiet line says why where it said nothing.
-    let _pause = crate::models_probe::retry_after_in_test(std::time::Duration::ZERO);
+    let _pause = crate::testkit::models_probe::retry_after_in_test(std::time::Duration::ZERO);
     let list = agents(&line);
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
     let (asked, _listening) = watch_picks(&view, cx);
@@ -172,7 +172,7 @@ fn a_read_that_fails_leaves_the_row_that_goes_on_says_why_and_is_not_asked_a_thi
     assert!(after.contains_key("chat-model-failed"), "the tab says why the read gave no list: {after:?}");
     assert!(after.contains_key("chat-model-continue-codex"), "the row that goes on with Codex is there: {after:?}");
     assert!(rows_of(&after, "codex").is_empty(), "no model is made up: {after:?}");
-    assert!(crate::models_probe::failed("codex").is_some_and(|why| why.contains("not signed in")), "{:?}", crate::models_probe::failed("codex"));
+    assert!(crate::testkit::models_probe::failed("codex").is_some_and(|why| why.contains("not signed in")), "{:?}", crate::testkit::models_probe::failed("codex"));
     assert!(crate::small_jobs::listed(codex_key()).is_empty(), "a read that found nothing leaves no list");
     // The row is a press that switches with no model, and the tab lit again asks nothing more by itself in this run.
     click(cx, handle, "chat-model-continue-codex");
@@ -192,11 +192,11 @@ fn a_list_that_is_a_week_old_is_shown_at_once_and_asked_again_behind_it(cx: &mut
     let (data, log) = (dir.join("data"), dir.join("told.log"));
     std::fs::create_dir_all(&data).unwrap();
     let line = stand_in_line(dir, &log);
-    let _disk = crate::small_jobs::keep_in(&data);
+    let _disk = crate::testkit::small_jobs::keep_in(&data);
     // An earlier run saw Codex list one model, long ago.
-    crate::small_jobs::keep_for_test(codex_key(), &[("old-model".to_string(), "Old model".to_string())], 1_700_000_000);
+    crate::testkit::small_jobs::keep_for_test(codex_key(), &[("old-model".to_string(), "Old model".to_string())], 1_700_000_000);
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    let _allowed = crate::models_probe::allow_in_test();
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     let list = agents(&line);
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
     opened(cx, handle, &terminal, &view);

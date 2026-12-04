@@ -3,7 +3,8 @@
 //! `Continue with dsh`, and that read as models that did not load. The tab now says why in one quiet line, keeps the row, and has no field (`agent_tabs::shows_field`); a tab that has a
 //! list, one that is being read, the star, the Thread's own agent's tab and the `+` keep the field they had.
 
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
 use crate::chat_ui::agent_tabs::{self, Entry, Facts, Tab, Tabs, Told};
 
@@ -100,7 +101,7 @@ fn the_row_that_goes_on_with_the_agent_says_it_in_the_language_of_the_window() {
     let button = crate::chat_states::Action::ContinueWith(codex);
     let english = button.label().to_string();
     assert_eq!(agent_tabs::continue_words(name), english, "in English the row says what the button says");
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     assert_ne!(button.label(), english, "the button has Russian words, so a row that is equal to it has them too");
     assert_eq!(agent_tabs::continue_words(name), button.label(), "one row of the translation serves both the button of the limit line and this row");
 }

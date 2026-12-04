@@ -409,8 +409,6 @@ mod tests;
 #[cfg(test)]
 mod url_tests;
 #[cfg(test)]
-mod plist_tests;
-#[cfg(test)]
 mod answer_tests;
 #[cfg(test)]
 mod link_tests;

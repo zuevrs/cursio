@@ -26,7 +26,7 @@ fn the_card_that_names_a_long_first_start_says_so_in_minutes_made_from_its_own_n
 
 #[test]
 fn an_agent_whose_card_says_nothing_of_a_long_first_start_is_told_nothing() {
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         let spec = id.spec();
         let words = long_start_words(spec.display_name, None);
         assert_eq!(words.is_some(), spec.initialize_within_secs.is_some(), "{}: the line is there where the card names a long start and nowhere else", spec.display_name);

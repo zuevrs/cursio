@@ -7,7 +7,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::menus::{PaneMenuKind, pane_menu_lines};
 use super::popover_kit::{click, spots, window};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::Event as Said;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};

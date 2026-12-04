@@ -6,7 +6,7 @@ use super::*;
 use crate::ground::{self, Keys};
 use crate::session::Session;
 use crate::theme::{Appearance, to_hsla};
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, px};

@@ -3,8 +3,8 @@
 //! the next, replaced, deleted or cleared) has to give its texture back, or a program that sends a picture after picture (a viewer that
 //! plays a video in the terminal, a file manager's previews) would fill the graphics card for as long as the window lives.
 
-use super::*;
-use crate::picture_cache::{RenderSlot, RetiredTextures};
+use super::{RenderSlot, RetiredTextures};
+use crate::term_images::{DeleteTarget, ImageStore, MAX_IMAGES, PixelFormat};
 use gpui_kit::TestAppContext;
 
 /// A 4 x 4 picture of raw pixels, which the store turns into a PNG.

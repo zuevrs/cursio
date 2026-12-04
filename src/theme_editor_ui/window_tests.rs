@@ -4,7 +4,6 @@
 //! person's own is saved where it stands. The window of the shell is not there, so nothing is worn and no setting is written.
 
 use super::*;
-use crate::import;
 use crate::theme::custom::OwnList;
 use crate::theme::schemes;
 use gpui_kit::test::TestWindowExt as _;
@@ -93,7 +92,7 @@ pub(super) fn press(cx: &mut TestAppContext, sheet: &Sheet, name: &str) {
 
 /// A folder of looks for this test and the list that reads it, empty.
 pub(super) fn folder_of_looks(name: &str) -> (std::path::PathBuf, OwnList) {
-    let dir = import::tests_folder(name);
+    let dir = crate::testkit::import::tests_folder(name);
     let own = OwnList::begin();
     assert!(own.reload(&dir).is_empty(), "an empty folder has no mistake");
     (dir, own)
@@ -174,7 +173,7 @@ fn a_colour_that_is_not_finished_is_refused_and_one_that_is_hard_to_read_is_not(
 
 #[gpui_kit::test]
 fn a_look_of_the_persons_own_is_saved_where_it_stands_and_what_was_there_is_kept_beside_it(cx: &mut TestAppContext) {
-    let dir = import::tests_folder("editor-in-place");
+    let dir = crate::testkit::import::tests_folder("editor-in-place");
     let hand_made = "name = \"Mine Test\"\nextends = \"nord\"\naccent = \"#ff8040\"\n";
     std::fs::write(dir.join("mine-test.toml"), hand_made).expect("a file of a look");
     let own = OwnList::begin();

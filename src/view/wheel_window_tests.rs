@@ -5,7 +5,8 @@
 use super::*;
 use crate::session::Session;
 use crate::theme::Appearance;
-use crate::wire::{PaneInfo, pane_info_for_test};
+use crate::wire::PaneInfo;
+use crate::testkit::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Modifiers, PlatformInput, ScrollDelta, ScrollSource, TestAppContext, TouchPhase};

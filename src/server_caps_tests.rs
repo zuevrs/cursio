@@ -271,11 +271,11 @@ fn a_start_by_launch_is_refused_in_words_for_six_working_helpers_and_let_through
 #[test]
 fn the_rail_reads_the_number_in_both_refusals_as_it_read_it_before() {
     let at_work = check_orchestration_caps(&orch(6), &relations_of_family(&all(6, WORKING)), Some(MANAGER)).unwrap_err();
-    assert_eq!(crate::family::refusal_note(&at_work), "refused: 6 agents already; Settings, Agents");
+    assert_eq!(crate::refusal_words::refusal_note(&at_work), "refused: 6 agents already; Settings, Agents");
     let kept_open = check_orchestration_caps(&orch(6), &relations_of_family(&all(24, DONE)), Some(MANAGER)).unwrap_err();
-    assert_eq!(crate::family::refusal_note(&kept_open), "refused: 24 agents already; Settings, Agents");
+    assert_eq!(crate::refusal_words::refusal_note(&kept_open), "refused: 24 agents already; Settings, Agents");
     let one = check_orchestration_caps(&orch(1), &relations_of_family(&all(1, WORKING)), Some(MANAGER)).unwrap_err();
-    assert_eq!(crate::family::refusal_note(&one), "refused: 1 agent already; Settings, Agents");
+    assert_eq!(crate::refusal_words::refusal_note(&one), "refused: 1 agent already; Settings, Agents");
 }
 
 #[test]

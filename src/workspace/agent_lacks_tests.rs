@@ -8,7 +8,7 @@ use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::agent_switch::agent_rows;
 use super::super::popover_kit::spots;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::catalogue::{Entry, Kind as EntryKind, State};
 use crate::config::AcpAgentConfig;
 use gpui_kit::{AnyWindowHandle, TestAppContext};

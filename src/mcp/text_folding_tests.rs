@@ -15,7 +15,7 @@ fn in_a_pane_name(pair: &Pair) -> Outcome {
 
 #[cfg(feature = "gui")]
 fn in_a_tab_name(pair: &Pair) -> Outcome {
-    let Some(name) = crate::tabs::clean_name(pair.text) else { return Outcome::not_found() };
+    let Some(name) = crate::tab_names::clean_name(pair.text) else { return Outcome::not_found() };
     if tab_panes_meant(&json!([{"tab": 3, "name": name, "panes": [7]}]), pair.query) == Some(vec![7]) { Outcome::found(Vec::new()) } else { Outcome::not_found() }
 }
 

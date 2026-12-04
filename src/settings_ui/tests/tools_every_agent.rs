@@ -5,7 +5,7 @@
 
 use super::tools_page::{Stands, agents_words, apart_words, rows_of, row_stands};
 use super::*;
-use crate::vendors::{self, VendorId};
+use crate::vendors::VendorId;
 use mcp_setup::{Apart, Standing};
 use std::collections::BTreeSet;
 
@@ -14,14 +14,14 @@ const PANES: config::ToolsSet = config::ToolsSet::Panes;
 #[test]
 fn every_card_has_a_row_and_a_card_that_is_added_has_its_row_with_no_edit_of_the_page() {
     let rows = rows_of(mcp_setup::every_card(), |_| true, |_| Standing::Absent);
-    assert_eq!(rows.len(), vendors::all().len(), "one row for each card, and not one for anything else");
-    for card in vendors::all() {
+    assert_eq!(rows.len(), crate::testkit::vendors::all().len(), "one row for each card, and not one for anything else");
+    for card in crate::testkit::vendors::all() {
         assert_eq!(rows.iter().filter(|row| row.agent.id() == *card).count(), 1, "{card:?} has no row, or has two, on the Tools page");
     }
     // The card that only the test build has (`Tenth Agent`) is a card as the rest: it comes into the list by what it says, and its row is there without a line for it in the page.
-    vendors::with_tenth(|| {
+    crate::testkit::vendors::with_tenth(|| {
         let rows = rows_of(mcp_setup::every_card(), |_| true, |_| Standing::Absent);
-        assert_eq!(rows.len(), vendors::all().len());
+        assert_eq!(rows.len(), crate::testkit::vendors::all().len());
         assert!(rows.iter().any(|row| row.agent.id() == VendorId::Tenth), "a card that is added has its row");
         assert!(rows.iter().any(|row| row.agent.id() == VendorId::Droid), "and the cards that were there stay");
     });
@@ -104,7 +104,7 @@ fn the_reason_names_the_agent_each_time_it_is_asked_and_the_two_causes_are_two_s
 
 #[test]
 fn a_card_that_says_how_tools_are_put_on_its_list_is_given_tools_and_one_that_does_not_is_apart_by_what_the_card_names() {
-    for card in vendors::all() {
+    for card in crate::testkit::vendors::all() {
         let spec = card.spec();
         assert_eq!(mcp_setup::apart(*card).is_none(), spec.mcp_install, "{card:?}: a card is apart or given by its own line, and by nothing else");
         assert_eq!(mcp_setup::Agent::try_from(*card).is_ok(), spec.mcp_install, "{card:?}");

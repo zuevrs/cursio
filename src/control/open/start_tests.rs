@@ -157,7 +157,7 @@ fn a_copy_that_is_in_no_install_is_refused_in_words_that_say_what_to_do_and_star
         assert!(words.contains("cursio.exe)") && words.contains("is not an installed one, so it cannot start one"), "it names the copy that asked and says why it cannot: {words}");
         assert!(words.ends_with("start Cursio from the Start menu, then run this again"), "it says what to do, in the words of a PC: {words}");
         assert!(!words.contains("Cursio.app") && !words.contains("(os error"), "those are a Mac's words, or the number of the system: {words}");
-        assert_eq!(crate::win_rules::mac_words_tests::names_the_mac(words), None, "{words}");
+        assert_eq!(crate::testkit::mac_words::names_the_mac(words), None, "{words}");
     }
     // Nothing was started: the layout that has the launcher has the stand-in, and the stand-in writes a file when it runs.
     assert!(!no_pointer.install.root().join("launched.txt").exists() && !no_pointer.install.root().join("launched.part").exists(), "a copy that was refused started the launcher");

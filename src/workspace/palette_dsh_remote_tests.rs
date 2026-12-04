@@ -8,7 +8,8 @@
 use super::*;
 use crate::palette::Choice;
 use crate::sessions::Product;
-use crate::vendors::dsh::{TestHome, screen_command};
+use crate::vendors::dsh::screen_command;
+use crate::testkit::vendors::dsh::TestHome;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 use super::super::door_tests::{quiet_workspace, tab_of};

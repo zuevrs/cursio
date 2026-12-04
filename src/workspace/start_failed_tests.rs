@@ -14,7 +14,7 @@ use super::switch_unwritten_tests::{command_of, folder, homes_in, terminal_comma
 use super::*;
 use crate::adapters::{self, Reason};
 use crate::chat;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 /// What `cursio acp` tells the pane when the adapter of its agent could not be put on this computer (`direct::stopped_events`): the Thread is with the agent but not up, the failure is
@@ -37,7 +37,7 @@ fn told_failed(ws: &Workspace, pane: PaneId, reason: Reason, cx: &mut Context<Wo
 #[gpui_kit::test]
 fn a_thread_that_could_not_start_offers_the_agents_screen_in_the_head_the_menu_and_the_palette_and_it_opens_whatever_the_cause(cx: &mut TestAppContext) {
     let dir = folder("start-failed-switch");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let mut wrong = Vec::new();
     for (n, reason) in Reason::ALL.into_iter().enumerate() {
         let pane = 120 + n as PaneId;
@@ -102,7 +102,7 @@ fn a_thread_that_is_fetching_its_adapter_already_has_the_switch_for_the_key_the_
     // (`direct::prepare`); the seconds carry the agent's name, which the log keeps until the first `Hello` (`ChatLog::apply`), so the pane knows the agent from the first count. The head's own
     // button is one that the calm set of a person's own window hides (`Config::pane_buttons_hidden`; a driven window and a test draw it), so the key, the menu and the palette are what he has.
     let dir = folder("start-fetching-switch");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let pane = 150;
     let (_guard, handle, workspace) = scene(cx, pane, Form::Chat, "fetching", false);
     with(cx, handle, &workspace, |ws, window, cx| {

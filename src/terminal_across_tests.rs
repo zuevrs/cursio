@@ -8,7 +8,7 @@ use super::*;
 use crate::chat::{Event, How, Item};
 use crate::handoff::CONTINUED;
 use crate::theme::{Appearance, Theme};
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
 /// What the pointer to a brief says (`handoff::first_prompt`, which is what the window reads as a pointer, `handoff::carried_from`).

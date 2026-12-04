@@ -4,7 +4,8 @@
 
 use super::omp_sheet_kit::*;
 use super::*;
-use crate::acp::omp_rpc::{OmpModelConfig, with_test_omp_agent_dir};
+use crate::acp::omp_rpc::OmpModelConfig;
+use crate::testkit::acp::omp_rpc::with_test_omp_agent_dir;
 use crate::chat_ui::omp_settings::forget_tabs;
 use crate::probe::slug;
 

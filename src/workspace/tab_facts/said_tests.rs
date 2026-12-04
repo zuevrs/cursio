@@ -129,7 +129,7 @@ fn a_tab_with_a_list_whose_rows_say_what_the_last_row_says_has_no_last_row_and_o
     assert_eq!(labels(&tab_card_rows(&other, &two, 160)), ["Branch", "Changes"]);
     // One program has no list, so nothing else says it: the row is as it was, and so is the card with no list drawn.
     assert_eq!(labels(&tab_card_rows(&found, &[], 160)), ["Last", "Branch", "Changes"]);
-    assert_eq!(tab_card_rows(&found, &[], 160), facts::card(&found, 160));
+    assert_eq!(tab_card_rows(&found, &[], 160), crate::testkit::facts::card(&found, 160));
     // A tab that has said nothing has no row to leave out.
     assert_eq!(labels(&tab_card_rows(&found_saying(None), &two, 160)), ["Branch", "Changes"]);
 }

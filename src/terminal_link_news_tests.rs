@@ -8,7 +8,8 @@
 
 use super::*;
 use crate::theme::{Appearance, Theme};
-use crate::wire::{AgentState, PaneStatus, pane_info_for_test};
+use crate::wire::{AgentState, PaneStatus};
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;

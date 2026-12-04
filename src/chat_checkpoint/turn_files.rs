@@ -47,23 +47,23 @@ mod tests {
     fn the_files_a_stand_in_turn_changed_are_listed_by_path_and_the_ones_it_left_alone_are_not() {
         let dir = project("edits");
         let scope = "chat-turn-files";
-        checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
         // The turn: two files are edited, one is made in a folder that was not there, one is taken away, and kept.txt is not touched.
         std::fs::write(dir.join("src/lib.rs"), "one\nTWO\nthree\n").unwrap();
         std::fs::write(dir.join("README.md"), "read me\nand more\n").unwrap();
         std::fs::create_dir_all(dir.join("docs")).unwrap();
         std::fs::write(dir.join("docs/new.md"), "new\n").unwrap();
         std::fs::remove_file(dir.join("old.txt")).unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
         let changed = changed_files(&turn_of(&dir, scope, 1)).unwrap();
         assert_eq!(changed, ["README.md", "docs/new.md", "old.txt", "src/lib.rs"]);
         assert!(!changed.iter().any(|path| path == "kept.txt"), "a file the turn did not touch is not in the group");
 
         // The next turn is its own: it changed one file, and the first turn's files are not in it.
-        checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
         std::fs::write(dir.join("kept.txt"), "kept\nnow changed\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
         assert_eq!(changed_files(&turn_of(&dir, scope, 2)).unwrap(), ["kept.txt"]);
         assert_eq!(changed_files(&turn_of(&dir, scope, 1)).unwrap(), changed, "the first turn still says what it changed");
 
@@ -76,11 +76,11 @@ mod tests {
     fn a_file_the_turn_moved_is_found_by_either_of_its_names() {
         let dir = project("moved");
         let scope = "chat-turn-moved";
-        checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
         let said = std::fs::read(dir.join("old.txt")).unwrap();
         std::fs::remove_file(dir.join("old.txt")).unwrap();
         std::fs::write(dir.join("renamed.txt"), said).unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
         assert_eq!(changed_files(&turn_of(&dir, scope, 1)).unwrap(), ["old.txt", "renamed.txt"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -89,8 +89,8 @@ mod tests {
     fn a_turn_that_changed_nothing_has_no_files() {
         let dir = project("idle");
         let scope = "chat-turn-idle";
-        checkpoint::on_turn_start(scope, &dir).unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
         assert!(changed_files(&turn_of(&dir, scope, 1)).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

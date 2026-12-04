@@ -12,9 +12,9 @@ use super::update_notice::{Action, Newer};
 #[cfg(unix)]
 use super::update_rows_tests::{boxes, drawn, open};
 #[cfg(unix)]
-use crate::update_check::agents_tests::{agent, curl, feed_url, folder, says};
+use crate::testkit::update_check::agents_tests::{agent, curl, feed_url, folder, says};
 #[cfg(unix)]
-use crate::update_check::real_feeds_tests::{tag_head, DEVIN_BODY, DSH_BODY};
+use crate::testkit::update_check::real_feeds_tests::{tag_head, DEVIN_BODY, DSH_BODY};
 #[cfg(unix)]
 use crate::update_check::{agents, Record};
 #[cfg(unix)]

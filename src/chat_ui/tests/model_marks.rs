@@ -2,7 +2,8 @@
 //! table for each company and each way a row says it, the rows that are NOT told (so that no mark is a wrong one), names made to break the
 //! reading, and the lists of the agents of `chat_options::fixtures`. No window and no agent.
 
-use crate::chat_options::{self, ModelRow, fixtures};
+use crate::chat_options::{self, ModelRow};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::model_marks::{Lead, Provider, any_mark, lead_of, marks_for, provider_of, provider_of_row};
 use gpui_kit::AssetSource as _;
 use serde_json::Value;

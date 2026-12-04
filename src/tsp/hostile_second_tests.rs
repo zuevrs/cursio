@@ -192,9 +192,8 @@ fn one(verb: char, body: &Value) -> Result<(), String> {
     let _ = tsp.ask();
     let _ = tsp.resize(Size { cols: 20, rows: 5, ..SIZE });
     let _ = tsp.paint();
-    #[cfg(feature = "gui")]
     if let Some(surface) = tsp.doc.live() {
-        let _ = crate::tsp_view::transcript(surface);
+        let _ = super::transcript::transcript(surface);
     }
     // Everything that a window is told can be read where it is sent on, the snapshot that a window that comes later is given too.
     let snapshot = tsp.snapshot();

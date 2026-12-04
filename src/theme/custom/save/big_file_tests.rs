@@ -15,7 +15,7 @@ fn plan_for(name: &str, dir: &Path) -> Plan {
 
 #[test]
 fn a_file_that_is_more_than_the_reader_takes_is_not_read_to_be_kept_and_is_not_written_over() {
-    let dir = import::tests_folder("save-over-a-big-file");
+    let dir = crate::testkit::import::tests_folder("save-over-a-big-file");
     let _own = OwnList::begin();
     let plan = plan_for("Big Old", &dir);
     assert_eq!(plan.id, "big-old");
@@ -29,7 +29,7 @@ fn a_file_that_is_more_than_the_reader_takes_is_not_read_to_be_kept_and_is_not_w
 
 #[test]
 fn a_file_of_the_size_of_a_look_is_still_kept_and_written_over_and_a_look_that_is_new_is_just_written() {
-    let dir = import::tests_folder("save-over-a-small-file");
+    let dir = crate::testkit::import::tests_folder("save-over-a-small-file");
     let _own = OwnList::begin();
     let plan = plan_for("Small Old", &dir);
     let nothing_there = write(&dir, &plan).expect("a first save of the look");
@@ -46,7 +46,7 @@ fn a_file_of_the_size_of_a_look_is_still_kept_and_written_over_and_a_look_that_i
 
 #[test]
 fn a_folder_where_the_file_goes_is_no_file_to_keep_and_is_said_so() {
-    let dir = import::tests_folder("save-over-a-folder");
+    let dir = crate::testkit::import::tests_folder("save-over-a-folder");
     let _own = OwnList::begin();
     let plan = plan_for("Folder Look", &dir);
     std::fs::create_dir(dir.join("folder-look.toml")).unwrap();

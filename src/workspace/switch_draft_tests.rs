@@ -14,7 +14,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
 use crate::chat;
-use crate::sessions::{self, Homes, Product};
+use crate::sessions::{Homes, Product};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::{Path, PathBuf};
@@ -66,7 +66,7 @@ fn claude_wrote(homes: &Homes, root: &Path, session: &str) {
         format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"question"}}}}"#),
         format!(r#"{{"type":"assistant","cwd":"{cwd}","message":{{"role":"assistant","content":"answer"}}}}"#),
     ];
-    let file = homes.claude.join("projects").join(sessions::claude_folder(root)).join(format!("{session}.jsonl"));
+    let file = homes.claude.join("projects").join(crate::testkit::sessions::claude_folder(root)).join(format!("{session}.jsonl"));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, lines.join("\n") + "\n").unwrap();
 }
@@ -194,12 +194,12 @@ fn agent_tells(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
 
 #[gpui_kit::test]
 fn the_words_and_the_file_of_a_thread_that_said_nothing_are_in_the_field_of_the_thread_that_comes_back_from_the_agents_screen(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("unspoken-trip");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unspoken-trip");
     for (n, product) in FILE_KEEPERS.into_iter().enumerate() {
         let dir = folder(&format!("unspoken-{}", product.key()));
         let root = dir.join("project");
         // The agent has written nothing: nothing was said in the Thread.
-        let _homes = sessions::homes_for_test(homes_in(&dir));
+        let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
         let pane = 100 + 10 * n as PaneId;
         let (_guard, handle, workspace) = scene(cx, product, &root, &[(pane, session_of(product, 1))]);
         writes(cx, handle, &workspace, pane, WORDS, Some(&root.join("notes.md")));
@@ -232,10 +232,10 @@ fn a_file_alone_and_words_alone_are_carried_as_the_two_of_them_are(cx: &mut Test
     let product = Product::Claude;
     for (n, (words, file)) in [(WORDS, false), ("", true)].into_iter().enumerate() {
         // Each shape has drafts of its own: the sessions of the stand-in are numbered from 1 for each of them.
-        let _drafts = crate::scrollsave::use_test_draft_dir(&format!("unspoken-shapes-{n}"));
+        let _drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("unspoken-shapes-{n}"));
         let dir = folder(&format!("shapes-{n}"));
         let root = dir.join("project");
-        let _homes = sessions::homes_for_test(homes_in(&dir));
+        let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
         let pane = 150 + 10 * n as PaneId;
         let (_guard, handle, workspace) = scene(cx, product, &root, &[(pane, session_of(product, 1))]);
         let notes_file = root.join("notes.md");
@@ -252,13 +252,13 @@ fn a_file_alone_and_words_alone_are_carried_as_the_two_of_them_are(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_thread_whose_session_was_written_has_its_words_and_its_file_back_by_the_session_as_it_had(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("written-trip");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("written-trip");
     let product = Product::Claude;
     let dir = folder("written");
     let root = dir.join("project");
     let session = session_of(product, 1);
     claude_wrote(&homes_in(&dir), &root, &session);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, product, &root, &[(200, session.clone())]);
     writes(cx, handle, &workspace, 200, WORDS, Some(&root.join("notes.md")));
 
@@ -278,11 +278,11 @@ fn a_thread_whose_session_was_written_has_its_words_and_its_file_back_by_the_ses
 
 #[gpui_kit::test]
 fn what_came_back_goes_on_with_the_next_trip_once_and_is_not_there_twice(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("unspoken-twice");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unspoken-twice");
     let product = Product::Omp;
     let dir = folder("twice");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, product, &root, &[(250, session_of(product, 1))]);
     writes(cx, handle, &workspace, 250, WORDS, Some(&root.join("notes.md")));
 
@@ -302,11 +302,11 @@ fn what_came_back_goes_on_with_the_next_trip_once_and_is_not_there_twice(cx: &mu
 
 #[gpui_kit::test]
 fn a_press_that_goes_back_while_the_screen_is_still_opening_brings_the_words_and_the_file_back_too(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("unspoken-back");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unspoken-back");
     let product = Product::Claude;
     let dir = folder("back");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, product, &root, &[(300, session_of(product, 1))]);
     writes(cx, handle, &workspace, 300, WORDS, Some(&root.join("notes.md")));
 
@@ -332,11 +332,11 @@ fn a_press_that_goes_back_while_the_screen_is_still_opening_brings_the_words_and
 
 #[gpui_kit::test]
 fn a_thread_beside_it_keeps_its_own_words_and_one_that_is_opened_after_the_trip_has_none_of_them(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("unspoken-beside");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unspoken-beside");
     let product = Product::Claude;
     let dir = folder("beside");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     // Two Threads of the same agent in the same folder, side by side; the second has words of its own, and no file.
     let (_guard, handle, workspace) = scene(cx, product, &root, &[(350, session_of(product, 1)), (351, session_of(product, 9))]);
     writes(cx, handle, &workspace, 351, "words of the Thread beside it", None);
@@ -359,11 +359,11 @@ fn a_thread_beside_it_keeps_its_own_words_and_one_that_is_opened_after_the_trip_
 #[gpui_kit::test]
 fn words_that_were_taken_out_of_the_field_before_the_trip_do_not_come_back(cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt as _;
-    let _drafts = crate::scrollsave::use_test_draft_dir("unspoken-emptied");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unspoken-emptied");
     let product = Product::Claude;
     let dir = folder("emptied");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, product, &root, &[(400, session_of(product, 1))]);
     writes(cx, handle, &workspace, 400, WORDS, None);
 

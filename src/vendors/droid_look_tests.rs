@@ -31,19 +31,3 @@ fn the_notice_of_the_logos_says_that_the_mark_of_droid_is_factorys_own_favicon_c
     assert!(!paragraph.to_lowercase().contains("original") && !paragraph.contains("drawn"), "it is no drawing of Cursio's: {paragraph}");
     assert!(!paragraph.to_lowercase().contains("lobe"), "it is not a mark of the set that the other logos come from: {paragraph}");
 }
-
-#[cfg(feature = "gui")]
-#[test]
-fn the_file_of_its_mark_is_registered_whole_in_one_ink_and_holds_nothing_that_is_not_a_drawing() {
-    use gpui::AssetSource;
-    let held = crate::assets::Assets.load(droid().logo).expect("the loader answers").expect("the mark of Droid is registered");
-    let svg = String::from_utf8(held.to_vec()).expect("an SVG is text");
-    let on_disk = std::fs::read_to_string(crate::testkit::tree::root().join("assets/logos/droid.svg")).expect("the file of the mark");
-    assert_eq!(svg, on_disk, "the loader holds the file");
-    assert!(svg.contains("viewBox=\"0 0 24 24\"") && svg.contains("fill=\"currentColor\""), "one ink, in a box of 24: {svg}");
-    // A drawing and nothing else: no picture of another file, no text, no link, no script and no colour of its own.
-    for word in ["<image", "<text", "<use", "href", "<script", "<style", "<foreignObject", "fill=\"#", "stroke=\"#", "url("] {
-        assert!(!svg.contains(word), "{word} in {svg}");
-    }
-    assert_eq!(svg.matches("<path").count(), 1, "one path");
-}

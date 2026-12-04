@@ -6,7 +6,8 @@
 //! in) and said no level. `real_levels.txt` and the fixtures of `stops.rs` are older captures; they are not touched here, and what they say beside
 //! these files is in the report of the pack.
 
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::stops::{Stops, takes_a_card};
 use crate::vendors::VendorId;
 use serde_json::Value;

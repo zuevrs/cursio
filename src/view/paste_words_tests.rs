@@ -35,7 +35,7 @@ fn the_card_of_a_paste_that_waits_is_made_for_a_frame_by_the_same_work_whatever_
 
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
-    let info = crate::wire::pane_info_for_test(78);
+    let info = crate::testkit::wire::pane_info_for_test(78);
     let theme = Theme::new(Appearance::Dark);
     let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx)));
     session.unregister(78);

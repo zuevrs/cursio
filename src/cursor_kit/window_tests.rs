@@ -6,7 +6,7 @@ use crate::terminal::Terminal;
 use crate::theme::{Appearance, Theme, to_hsla};
 use crate::view::TerminalView;
 use crate::widgets;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px};

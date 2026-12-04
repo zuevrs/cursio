@@ -135,7 +135,7 @@ fn the_line_is_off_in_a_window_that_a_script_drives_and_with_the_switch_off_no_t
     assert!(!crate::config::Config::default().tab_words(), "a window that a script drives has no lines on its tabs");
     assert!(
         {
-            let _own = crate::config::OwnWindow::now();
+            let _own = crate::testkit::config::OwnWindow::now();
             crate::config::Config::default().tab_words()
         },
         "a person's own window has them"

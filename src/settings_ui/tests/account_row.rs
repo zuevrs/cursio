@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::accounts;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::catalogue::{self, Entry};
 use crate::sessions::Product;
 use crate::os_shell::{Cmd, Posix, PowerShell};
@@ -103,13 +103,13 @@ fn a_profile_that_the_page_makes_is_not_the_one_in_use_and_the_first_is_not_eith
     // Nothing is in use yet: a first account stays out of use, and the agent goes on with its own login.
     let first = accounts::add_in_a_click(&base, Product::Claude, "work", 100).unwrap();
     assert!(!first.active);
-    assert!(accounts::active_profile_in(&base, Product::Claude, 100).is_none());
+    assert!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 100).is_none());
     assert!(first.dir.is_dir(), "the profile's folder is made");
     assert_eq!(std::fs::read_dir(&first.dir).unwrap().count(), 0, "and it is empty: nothing is copied into it");
     // One that is in use stays so when another is added.
     accounts::use_profile_in(&base, Product::Claude, "work", 101).unwrap();
     accounts::add_in_a_click(&base, Product::Claude, "play", 102).unwrap();
-    assert_eq!(accounts::active_profile_in(&base, Product::Claude, 102).unwrap().profile, "work");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 102).unwrap().profile, "work");
     // The CLI's own add keeps its word: the first profile it makes is the one in use.
     let other = kit::folder("account-row-cli");
     assert!(accounts::add_in(&other, Product::Claude, "work", 100).unwrap().active);

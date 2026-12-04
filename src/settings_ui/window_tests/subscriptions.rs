@@ -3,7 +3,7 @@
 //! tells is the stand-in of `limits::told_in_test`, and nothing is written.
 
 use super::*;
-use crate::limits::{self, Pace, Part, Said};
+use crate::limits::{Pace, Part, Said};
 use crate::spend_read::Source;
 
 fn part(percent: u32) -> Part {
@@ -71,7 +71,7 @@ fn an_agent_that_told_its_plan_has_a_card_with_a_block_for_each_window_and_the_r
     for (name, stem, sign, other) in
         [("Claude Code", "card-subscriptions-claude-code", false, "card-subscriptions-codex"), ("Codex", "card-subscriptions-codex", true, "card-subscriptions-claude-code")]
     {
-        let _told = limits::told_in_test(name, told(15, 33));
+        let _told = crate::testkit::limits::told_in_test(name, told(15, 33));
         let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
         let boxes = drawn(cx, handle);
         let names = || boxes.0.keys().collect::<Vec<_>>();
@@ -126,7 +126,7 @@ fn a_search_for_the_plan_or_for_what_was_used_finds_the_page(cx: &mut TestAppCon
     // The Used card is always on the page, so what it is searched by finds the page even when no agent has told.
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
     assert!(rows.iter().any(|row| row.0 == subscriptions_page::USED_LABEL && row.2.contains("tokens") && row.2.contains("cost")), "{rows:?}");
-    let _told = limits::told_in_test("Codex", told(15, 33));
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
     assert!(rows.iter().any(|row| row.0 == "Codex" && row.2.contains("resets") && row.2.contains("five hour")), "a told plan is a row, found by its windows: {rows:?}");
 }

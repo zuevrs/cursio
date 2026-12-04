@@ -1932,10 +1932,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "term_images_retire_tests.rs"]
-mod retire_tests;
-
 #[cfg(test)]
 #[path = "term_images_shared_tests.rs"]
 mod shared_tests;

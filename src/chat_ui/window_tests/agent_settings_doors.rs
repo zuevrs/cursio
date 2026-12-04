@@ -5,7 +5,7 @@
 //! The two helpers at the top, a Thread of an agent in the project of a throwaway home and a window of a size, are the ones that other window tests of the Thread take from here.
 
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 
 /// A Thread of the agent `who`, working in the project folder of `home`.
 pub(super) fn thread_of(cx: &mut TestAppContext, who: &str, home: &TestHome) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {

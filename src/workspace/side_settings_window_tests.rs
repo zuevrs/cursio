@@ -84,7 +84,7 @@ fn every_setting_that_the_loops_give_a_thread_reaches_the_view_of_an_open_side_c
         let theme = workspace.read(cx).theme;
         // The window's own way to start the pane would ask the closed session for a real one: the Thread is given a stand-in that makes a pane the test can see.
         let maker: crate::chat_ui::side::Maker = Rc::new(move |cx, _start| {
-            let info = crate::wire::pane_info_for_test(201);
+            let info = crate::testkit::wire::pane_info_for_test(201);
             let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
             session.unregister(info.id);
             Some(crate::chat_ui::side::Made { terminal, mark: Rc::new(|| {}) })

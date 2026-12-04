@@ -3,7 +3,7 @@
 //! given by `set_model_hidden`.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use serde_json::json;
 use std::collections::BTreeMap;
 

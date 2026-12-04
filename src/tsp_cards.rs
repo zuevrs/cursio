@@ -1243,8 +1243,6 @@ mod cut_tests;
 mod tests {
     use super::*;
     use crate::menu::{Kind as MenuKind, Press};
-    #[cfg(feature = "gui")]
-    use crate::rail;
 
     #[test]
     fn parse_osc_accepts_framed_and_unframed_events_and_ignores_commands() {
@@ -1280,9 +1278,9 @@ mod tests {
         assert_eq!(select_menu.options, vec!["staging", "production", "Canary"]);
         #[cfg(feature = "gui")]
         {
-            assert_eq!(rail::choice_of(&select_menu, "1"), Some(0));
-            assert_eq!(rail::choice_of(&select_menu, "2"), Some(1));
-            assert_eq!(rail::choice_of(&select_menu, "3"), Some(2));
+            assert_eq!(crate::menu::choice_of(&select_menu, "1"), Some(0));
+            assert_eq!(crate::menu::choice_of(&select_menu, "2"), Some(1));
+            assert_eq!(crate::menu::choice_of(&select_menu, "3"), Some(2));
         }
         assert_eq!(
             select_ask.answer(0),
@@ -1303,10 +1301,10 @@ mod tests {
         assert_eq!(confirm_menu.kind, MenuKind::YesNo);
         #[cfg(feature = "gui")]
         {
-            assert_eq!(rail::choice_of(&confirm_menu, "y"), Some(0));
-            assert_eq!(rail::choice_of(&confirm_menu, "n"), Some(1));
-            assert_eq!(rail::choice_of(&confirm_menu, "1"), Some(0));
-            assert_eq!(rail::choice_of(&confirm_menu, "2"), Some(1));
+            assert_eq!(crate::menu::choice_of(&confirm_menu, "y"), Some(0));
+            assert_eq!(crate::menu::choice_of(&confirm_menu, "n"), Some(1));
+            assert_eq!(crate::menu::choice_of(&confirm_menu, "1"), Some(0));
+            assert_eq!(crate::menu::choice_of(&confirm_menu, "2"), Some(1));
         }
         assert_eq!(
             confirm_ask.answer(0),

@@ -1766,20 +1766,7 @@ pub fn jump_words(jump: &Jump, agent: &Agent) -> String {
     tr_f!("{} of {} waiting: {}{place}{machine}{kind}", jump.nth, jump.of, agent.title(), place = place, machine = machine, kind = kind)
 }
 
-/// The choice of a menu that a key picks: the number keys pick by place, `y`
-/// and `n` answer a yes or no. Nothing for a key that is no choice of this
-/// menu.
-pub fn choice_of(menu: &Menu, key: &str) -> Option<usize> {
-    let at = match key {
-        "y" | "Y" if matches!(menu.kind, crate::menu::Kind::YesNo | crate::menu::Kind::Confirm) => 0,
-        "n" | "N" if matches!(menu.kind, crate::menu::Kind::YesNo | crate::menu::Kind::Confirm) => 1,
-        digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
-            usize::from(digit.as_bytes()[0] - b'0').checked_sub(1)?
-        }
-        _ => return None,
-    };
-    (at < menu.options.len()).then_some(at)
-}
+pub use crate::menu::choice_of;
 
 /// How many lines of the screen the card shows.
 pub const TAIL: usize = 6;
@@ -5434,3 +5421,6 @@ mod card_marks_tests;
 mod helpers_row_tests;
 #[cfg(test)]
 mod language_tests;
+// The head of a pane for an agent whose card is silent, which the tests of `vendors` used to ask.
+#[cfg(test)]
+mod vendor_heads_tests;

@@ -9,7 +9,7 @@ use super::switch_unwritten_tests::{command_of, folder, homes_in, let_card_in, n
 use super::switch_words_tests::{CLAUDE_WORDS, SHORT, fit, screen_scene};
 use super::*;
 use crate::chat;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 /// How many panes of the window are in `session`: a session is never in two agents at once.
@@ -37,11 +37,11 @@ fn gone_for(ws: &mut Workspace, pane: PaneId, by: Duration) {
 fn a_thread_that_cannot_start_leaves_the_card_with_the_way_back_the_name_of_the_pane_and_the_words_that_were_in_the_box(cx: &mut TestAppContext) {
     // Claude Code's own screen with words half typed in its box, at a session. `Show Thread` is pressed, and the line that starts the Thread
     // fails at once (what `sh -c 'exit 3'` does): the pane ends before the Thread is up.
-    let _drafts = crate::scrollsave::use_test_draft_dir("failed-start-words");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("failed-start-words");
     let product = Product::Claude;
     let dir = folder("failed-start-words");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = screen_scene(cx, 70, product, &root, Some("kept-words"), CLAUDE_WORDS);
     fit(cx, handle, &workspace, 70);
     let name = with(cx, handle, &workspace, |ws, window, cx| {

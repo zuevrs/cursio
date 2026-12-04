@@ -49,10 +49,10 @@ fn undo_of_a_turn_whose_file_changed_afterwards_asks_what_to_do(cx: &mut TestApp
     std::fs::write(&a, "a-before\n").unwrap();
     std::fs::write(&b, "b-before\n").unwrap();
 
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
     std::fs::write(&b, "b-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     // A later hand edit to a.txt creates a conflict; b.txt is still as the turn left it.
     std::fs::write(&a, "a-later\n").unwrap();
@@ -132,9 +132,9 @@ fn an_undone_turn_is_not_undone_twice(cx: &mut TestAppContext) {
     let a = dir.join("a.txt");
     std::fs::write(&a, "a-before\n").unwrap();
 
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let events = edit_turn_events(&dir, scope, &[("a.txt", "a-before\n", "a-turn\n")]);
     let (_guard, handle, terminal, view) = chat_window(cx, true, events);

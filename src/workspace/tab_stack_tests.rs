@@ -253,7 +253,7 @@ fn the_rule_for_the_colour_of_a_tabs_icons_decides_each_card_and_never_is_a_stac
     }
     // What a card is with that answer: the colour of its program where it is true (the colour look, in which a card has some); where it is false, the quiet card with the muted ink.
     let theme = cx.update(|cx| scene.view.read(cx).theme);
-    let spec = crate::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
+    let spec = crate::testkit::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
     let (tint, face) = (widgets::Tint::from(crate::mark::auto_rgb(spec.key)), widgets::Face::Logo(spec.logo));
     widgets::set_agent_icons(AgentIcons::Colour);
     let paint = |depth: usize, colour: bool| widgets::card_painted(widgets::Place { depth, ..stack::front(stack::STRIP) }, tint, &face, colour, theme);

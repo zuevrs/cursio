@@ -11,14 +11,13 @@ use super::super::limit_continue_window_tests::no_accounts;
 use super::switch_unwritten_tests::{folder, homes_in, let_card_in, screen_is_up, with};
 use super::*;
 use crate::chat::How;
-use crate::sessions;
 use gpui_kit::TestAppContext;
 
 #[gpui_kit::test]
 fn a_thread_that_went_on_and_was_not_spoken_to_keeps_its_rows_over_a_trip_to_the_screen_and_back(cx: &mut TestAppContext) {
     let _store = no_accounts("trip-rows");
     let dir = folder("trip-rows-homes");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let scene = after_a_turn(cx, "trip-rows", How::Fine, "Arithmetic");
     let codex = go_on_with(cx, &scene, "codex");
     comes_up(cx, &scene, codex, "Codex", "trip-rows-codex");

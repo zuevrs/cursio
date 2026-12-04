@@ -7,7 +7,7 @@
 use super::*;
 use crate::progress::{Progress, State};
 use crate::theme::{Appearance, Theme};
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use std::cell::Cell;
 use std::rc::Rc;

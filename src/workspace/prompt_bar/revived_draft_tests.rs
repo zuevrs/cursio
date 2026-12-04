@@ -50,7 +50,7 @@ fn under(drafts: &Path, key: &str) -> Option<String> {
 
 #[gpui_kit::test]
 fn two_bars_whose_numbers_a_restart_swapped_keep_each_its_own_words_and_the_old_number_is_read_once_and_let_go_of(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("prompt-revived");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("prompt-revived");
     let _lock = crate::probe::lock_window();
     let (handle, _root) = cx.update(|cx| {
         gpui_kit::init(cx);

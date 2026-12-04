@@ -10,7 +10,7 @@ use super::fork_carry::asked_in_test;
 use super::limit_continue_window_tests::{Scene, no_accounts, own, settle};
 use super::popover_kit::window;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Choose, Event, How, Item, Setting};
 use crate::config::AcpAgentConfig;
 use gpui_kit::TestAppContext;

@@ -534,8 +534,8 @@ fn every_card_has_a_row_of_asks_and_every_cell_of_it_says_what_it_stands_on() {
 
 #[test]
 fn a_card_that_is_added_without_a_row_of_asks_is_found() {
-    crate::vendors::with_tenth(|| {
-        let found = problems(&ROWS, crate::vendors::all());
+    crate::testkit::vendors::with_tenth(|| {
+        let found = problems(&ROWS, crate::testkit::vendors::all());
         assert!(found.iter().any(|line| line.starts_with("Tenth Agent") && line.contains("0 rows")), "the stand-in card has no row of asks: {found:?}");
     });
 }

@@ -29,13 +29,13 @@ use std::time::{Duration, Instant};
 /// The flags of motion live in the engine (`motion_flags`): it reads some of them. The window's callers say them here.
 pub use crate::motion_flags::{MotionMode, deterministic_clock, fades, moves, parse_motion_mode, step_mode, still};
 #[cfg(test)]
-pub use crate::motion_flags::asked_for_less_in_test;
+pub(crate) use crate::testkit::motion_flags::asked_for_less_in_test;
 
 /// The way back from `follow_the_system` for a window test that turned the flag (the flag is `motion_flags`'). It is a function here and not a re-export because
 /// `probe::flag_rules` reads this file after its first `#[cfg(test)]` as test code, `follow_the_system` with it, and wants the name of a way back in the same file.
 #[cfg(test)]
 pub fn forget_the_ask_for_less_in_test() {
-    crate::motion_flags::forget_the_ask_for_less_in_test();
+    crate::testkit::motion_flags::forget_the_ask_for_less_in_test();
 }
 
 /// How much a button matters. There is no outlined kind: a button is told from what it is on by a tone, and not by a line.
@@ -327,7 +327,7 @@ std::thread_local! {
 pub struct TestStepClockGuard {
     prev: Option<Instant>,
     /// The wall clock that was pinned together with the motion clock (b671); it is put back when the guard is dropped, after `prev`.
-    _wall: crate::sessions::WallPin,
+    _wall: crate::testkit::sessions::WallPin,
 }
 
 #[cfg(test)]
@@ -351,7 +351,7 @@ pub fn step_clock_in_test() -> TestStepClockGuard {
         slot.set(Some(base));
         prev
     });
-    TestStepClockGuard { prev, _wall: crate::sessions::pin_wall_in_test(crate::sessions::test_noon()) }
+    TestStepClockGuard { prev, _wall: crate::testkit::sessions::pin_wall_in_test(crate::testkit::sessions::test_noon()) }
 }
 
 fn virtual_ns() -> u64 {

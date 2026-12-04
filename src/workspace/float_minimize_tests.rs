@@ -11,7 +11,8 @@ use super::popover_kit::{click, drawn, spots, window};
 use super::*;
 use crate::config::{FloatState, TabState};
 use crate::palette::{Choice, Command};
-use crate::wire::{AgentState, PaneStatus, pane_info_for_test};
+use crate::wire::{AgentState, PaneStatus};
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 

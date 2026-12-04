@@ -4,7 +4,7 @@
 
 use super::agent_list::{found, scrolled_to};
 use super::*;
-use crate::limits::{self, Pace, Part, Said};
+use crate::limits::{Pace, Part, Said};
 
 fn part(percent: u32) -> Part {
     Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: "3h 30m".to_string(), at: "17:00".to_string() }
@@ -17,7 +17,7 @@ fn told(five: u32, week: u32) -> Said {
 
 #[gpui_kit::test]
 fn the_row_stands_under_the_row_of_the_bars_before_the_used_block_and_a_press_picks_the_key(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Codex", told(15, 33));
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = scrolled_to(cx, handle, &view, "settings-limits-in-list");

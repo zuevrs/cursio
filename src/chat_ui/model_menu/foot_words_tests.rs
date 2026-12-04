@@ -15,7 +15,7 @@ fn the_line_under_a_tab_with_no_effort_row_says_why_where_it_is_known_and_makes_
 /// Every agent whose card gives a reason says it in a sentence of its own, and none of the three sentences is the one that says nothing is known.
 #[test]
 fn the_cards_reasons_are_sentences_of_their_own() {
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         let Some(why) = id.spec().menu_notes().no_effort else { continue };
         let said = foot_words_of(Some(why), false);
         assert!(!said.is_empty() && said != foot_words_of(None, false) && said != foot_words_of(None, true), "{}: {said}", id.spec().display_name);

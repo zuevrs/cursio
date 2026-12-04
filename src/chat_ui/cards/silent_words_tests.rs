@@ -97,7 +97,7 @@ fn pi_says_the_row_of_its_card_only_when_its_version_is_in_the_window_and_the_ge
 fn a_command_that_a_line_names_is_held_together_at_its_spaces_and_the_words_are_otherwise_as_they_were() {
     // Every card that signs in by a command of more than one word: the command stays one piece for the wrap of the line, and with the no-break spaces put back it is the sentence it was (b4751).
     let mut commands = 0;
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         let line = id.spec().sign_in;
         if !line.contains(' ') {
             continue;

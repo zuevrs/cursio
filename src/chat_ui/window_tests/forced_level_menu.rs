@@ -14,8 +14,8 @@ fn the_menu_of_claude_code_has_one_line_and_no_slider_where_the_persons_file_for
     let dir = crate::testkit::scratch::dir("forced-level-menu");
     std::fs::create_dir_all(dir.join("home/.claude")).unwrap();
     std::fs::write(dir.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
-    let _home = crate::procinfo::pin_home_in_test(dir.join("home"));
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _home = crate::testkit::procinfo::pin_home_in_test(dir.join("home"));
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
         let items = settings_with(&FIVE, "medium");

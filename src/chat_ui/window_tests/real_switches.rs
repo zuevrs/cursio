@@ -7,7 +7,7 @@
 //! is read from `said_so`.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use serde_json::{Value, json};
 
 /// `claude-agent-acp 0.99.0`, as to its options.

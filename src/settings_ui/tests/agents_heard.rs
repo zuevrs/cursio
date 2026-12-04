@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::vendors::VendorId;
-use crate::wire::{AgentState, PaneInfo, PaneStatus, pane_info_for_test};
+use crate::wire::{AgentState, PaneInfo, PaneStatus};
+use crate::testkit::wire::pane_info_for_test;
 use std::time::Duration;
 
 #[test]

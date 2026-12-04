@@ -122,7 +122,7 @@ fn config_of(path: &Path) -> Config {
 #[gpui_kit::test]
 fn the_part_tells_what_each_key_comes_to_before_anything_is_written(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-tells");
+    let folder = crate::testkit::import::tests_folder("keys-part-tells");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     heard(cx, &view);
@@ -141,7 +141,7 @@ fn the_part_tells_what_each_key_comes_to_before_anything_is_written(cx: &mut Tes
 #[gpui_kit::test]
 fn the_button_writes_the_keys_and_the_prefix_they_follow_and_nothing_else(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-writes");
+    let folder = crate::testkit::import::tests_folder("keys-part-writes");
     let config = folder.join("config.toml");
     let before = "# a person's own words\ntheme = \"dark\"\n\n[keys]\nfind = [\"cmd-f\", \"ctrl-alt-q\"]\n";
     std::fs::write(&config, before).expect("a config");
@@ -168,7 +168,7 @@ fn the_button_writes_the_keys_and_the_prefix_they_follow_and_nothing_else(cx: &m
 #[gpui_kit::test]
 fn a_command_the_person_gave_keys_to_keeps_them_and_the_row_says_so(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-theirs");
+    let folder = crate::testkit::import::tests_folder("keys-part-theirs");
     let config = folder.join("config.toml");
     std::fs::write(&config, "[keys]\nsplit-right = [\"cmd-shift-x\"]\n").expect("a config");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
@@ -185,7 +185,7 @@ fn a_command_the_person_gave_keys_to_keeps_them_and_the_row_says_so(cx: &mut Tes
 #[gpui_kit::test]
 fn a_key_that_another_command_has_is_listed_with_the_command_and_not_given_again(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-taken");
+    let folder = crate::testkit::import::tests_folder("keys-part-taken");
     let config = folder.join("config.toml");
     let path = folder.join("kitty.conf");
     // Command-T is New tab's: Previous tab cannot have it as well.
@@ -203,7 +203,7 @@ fn a_key_that_another_command_has_is_listed_with_the_command_and_not_given_again
 #[gpui_kit::test]
 fn a_file_that_is_gone_or_empty_says_so_and_offers_nothing(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-gone");
+    let folder = crate::testkit::import::tests_folder("keys-part-gone");
     let config = folder.join("config.toml");
     let gone = KeyFound { source: KeySource::Zellij, path: folder.join("vanished.kdl") };
     let empty = tmux_in(&folder, "");
@@ -221,7 +221,7 @@ fn a_file_that_is_gone_or_empty_says_so_and_offers_nothing(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn no_file_of_another_terminal_says_so(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-none");
+    let folder = crate::testkit::import::tests_folder("keys-part-none");
     let (handle, view) = open(cx, Vec::new(), &folder.join("config.toml"));
     heard(cx, &view);
     let told = said(cx, &view);
@@ -232,7 +232,7 @@ fn no_file_of_another_terminal_says_so(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_config_that_is_not_toml_is_not_written_over_and_the_dialog_says_why(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-broken");
+    let folder = crate::testkit::import::tests_folder("keys-part-broken");
     let config = folder.join("config.toml");
     let broken = "theme = \n[keys\nthis is not toml";
     std::fs::write(&config, broken).expect("a config");
@@ -249,7 +249,7 @@ fn a_config_that_is_not_toml_is_not_written_over_and_the_dialog_says_why(cx: &mu
 #[gpui_kit::test]
 fn a_config_that_is_a_link_is_written_through_and_stays_a_link(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-link");
+    let folder = crate::testkit::import::tests_folder("keys-part-link");
     let dotfiles = folder.join("dotfiles");
     std::fs::create_dir_all(&dotfiles).expect("a folder");
     let target = dotfiles.join("cursio.toml");
@@ -268,7 +268,7 @@ fn a_config_that_is_a_link_is_written_through_and_stays_a_link(cx: &mut TestAppC
 #[gpui_kit::test]
 fn two_dialogs_that_add_the_same_keys_leave_each_key_once(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-twice");
+    let folder = crate::testkit::import::tests_folder("keys-part-twice");
     let config = folder.join("config.toml");
     let found = tmux_in(&folder, TMUX);
     let (handle, view) = open(cx, vec![found.clone()], &config);
@@ -290,7 +290,7 @@ fn two_dialogs_that_add_the_same_keys_leave_each_key_once(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn a_folder_with_a_family_of_emoji_and_accents_in_its_name_is_shown_and_read(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-e\u{301}-\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}-\u{5E9}\u{5DC}\u{5D5}\u{5DD}");
+    let folder = crate::testkit::import::tests_folder("keys-part-e\u{301}-\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}-\u{5E9}\u{5DC}\u{5D5}\u{5DD}");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     heard(cx, &view);
@@ -303,7 +303,7 @@ fn a_folder_with_a_family_of_emoji_and_accents_in_its_name_is_shown_and_read(cx:
 #[gpui_kit::test]
 fn what_the_config_says_at_the_press_is_what_is_judged_and_not_what_it_said_when_the_files_were_read(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-changed");
+    let folder = crate::testkit::import::tests_folder("keys-part-changed");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     heard(cx, &view);
@@ -315,7 +315,7 @@ fn what_the_config_says_at_the_press_is_what_is_judged_and_not_what_it_said_when
     assert_eq!(read.keys.rows.get("split-right").map(Vec::as_slice), Some(&["cmd-shift-x".to_string()][..]), "the row that was set meanwhile is not replaced");
     assert_eq!(read.keys.prefix.as_deref(), Some("ctrl-a"), "the key that needs the prefix still brings it");
     // And when what was to be added is there by the time of the press, nothing is written and the dialog says so.
-    let folder = crate::import::tests_folder("keys-part-changed-all");
+    let folder = crate::testkit::import::tests_folder("keys-part-changed-all");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     heard(cx, &view);
@@ -356,7 +356,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<ImportView>) -> (Rc<RefCell<Vec
 #[gpui_kit::test]
 fn the_button_for_the_agent_opens_a_choice_and_nothing_starts_until_one_is_chosen(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-agent-choice");
+    let folder = crate::testkit::import::tests_folder("keys-part-agent-choice");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     give_agents(cx, &view, agents_of(&[("Claude Code", "claude"), ("Codex", "codex")]));
@@ -382,7 +382,7 @@ fn the_button_for_the_agent_opens_a_choice_and_nothing_starts_until_one_is_chose
 #[gpui_kit::test]
 fn choosing_an_agent_asks_the_window_to_start_it_with_the_text_that_was_shown(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-agent-asks");
+    let folder = crate::testkit::import::tests_folder("keys-part-agent-asks");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     give_agents(cx, &view, agents_of(&[("Claude Code", "claude"), ("Codex", "codex")]));
@@ -402,7 +402,7 @@ fn choosing_an_agent_asks_the_window_to_start_it_with_the_text_that_was_shown(cx
 #[gpui_kit::test]
 fn with_no_agent_installed_the_button_says_so_and_points_at_where_one_is_set_up_and_nothing_starts(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-agent-none");
+    let folder = crate::testkit::import::tests_folder("keys-part-agent-none");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
     heard(cx, &view);
@@ -421,7 +421,7 @@ fn with_no_agent_installed_the_button_says_so_and_points_at_where_one_is_set_up_
 #[gpui_kit::test]
 fn a_file_with_no_keys_has_nothing_to_hand_over_and_so_no_button_for_an_agent(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-agent-empty");
+    let folder = crate::testkit::import::tests_folder("keys-part-agent-empty");
     let config = folder.join("config.toml");
     let (handle, view) = open(cx, vec![tmux_in(&folder, "# nothing here\n")], &config);
     give_agents(cx, &view, agents_of(&[("Claude Code", "claude")]));
@@ -437,7 +437,7 @@ fn a_file_with_no_keys_has_nothing_to_hand_over_and_so_no_button_for_an_agent(cx
 #[gpui_kit::test]
 fn the_text_for_the_agent_keeps_each_key_of_the_file_and_cuts_a_file_of_hundreds_to_what_a_line_can_hold(cx: &mut TestAppContext) {
     let _guard = lock_window();
-    let folder = crate::import::tests_folder("keys-part-agent-big");
+    let folder = crate::testkit::import::tests_folder("keys-part-agent-big");
     let config = folder.join("config.toml");
     // Distinct keys, so that none of them is a later word for one before it: 3 kinds of modifier times 44 keys.
     let mut text = String::from("set -g prefix C-a\n");

@@ -12,7 +12,7 @@ use std::io::Error;
 #[cfg(unix)]
 use std::io::{ErrorKind, Write as _};
 #[cfg(unix)]
-use crate::os_socket::Listener as UnixListener;
+use crate::testkit::os_socket::Listener as UnixListener;
 #[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]

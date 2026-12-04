@@ -208,7 +208,7 @@ fn the_scenes_that_ship_all_move_and_ask_for_thirty_frames_a_second_at_the_most_
     use crate::config::Config;
     use crate::plugin_host::ApprovalStore;
     use crate::plugin_included::{self, Roots};
-    use crate::plugin_scenes::scenes_in;
+    use crate::testkit::plugin_scenes::scenes_in;
 
     let scratch = crate::testkit::scratch::Scratch::new("scenes-budget");
     let own = scratch.create().join("own");
@@ -294,7 +294,7 @@ fn koi_mosaic_and_aurora_as_they_ship_are_in_three_poses_at_nought_two_and_four_
     use crate::config::Config;
     use crate::plugin_host::ApprovalStore;
     use crate::plugin_included::{self, Roots};
-    use crate::plugin_scenes::scenes_in;
+    use crate::testkit::plugin_scenes::scenes_in;
 
     let scratch = crate::testkit::scratch::Scratch::new("scenes-behind-a-conversation");
     let own = scratch.create().join("own");

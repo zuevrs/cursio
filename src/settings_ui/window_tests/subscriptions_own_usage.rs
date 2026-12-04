@@ -3,7 +3,6 @@
 //! GPUI's test platform: no program is started, and "on the computer" is what the test says (`limits::own_usage::present_in_test`).
 
 use super::*;
-use crate::limits;
 use crate::vendors::VendorId;
 
 fn names_of(boxes: &Drawn) -> Vec<&String> {
@@ -19,7 +18,7 @@ fn an_agent_that_is_here_and_keeps_its_use_in_its_own_screen_has_a_card_that_nam
         let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
         assert!(rows.iter().all(|row| row.0 != "Gemini CLI"), "and the search lists none of them: {rows:?}");
     }
-    let _here = limits::own_usage::present_in_test(&[VendorId::Cursor, VendorId::Devin, VendorId::Gemini]);
+    let _here = crate::testkit::limits::own_usage::present_in_test(&[VendorId::Cursor, VendorId::Devin, VendorId::Gemini]);
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let boxes = drawn(cx, handle);
     for stem in ["card-subscriptions-cursor-agent", "card-subscriptions-devin", "card-subscriptions-gemini-cli"] {
@@ -34,7 +33,7 @@ fn an_agent_that_is_here_and_keeps_its_use_in_its_own_screen_has_a_card_that_nam
 
 #[gpui_kit::test]
 fn the_dump_of_the_page_says_the_command_of_each_screen_as_it_is_typed_and_asks_nothing_of_the_agent(cx: &mut TestAppContext) {
-    let _here = limits::own_usage::present_in_test(&[VendorId::Devin, VendorId::Grok]);
+    let _here = crate::testkit::limits::own_usage::present_in_test(&[VendorId::Devin, VendorId::Grok]);
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     drawn(cx, handle);
     let said = said(cx, &view);

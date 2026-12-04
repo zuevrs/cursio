@@ -110,16 +110,14 @@ fn the_note_is_said_in_every_way_the_start_can_end_and_a_launcher_is_still_told_
     assert!(!words.contains(note), "{words}");
 }
 
-// The words of a failure, and the ways on that its card has, are the window's (`chat_states`), which the headless build has not.
-#[cfg(feature = "gui")]
 #[test]
 fn the_card_that_a_failed_start_has_reads_the_note_as_its_line_and_keeps_the_way_to_the_agents_own_screen() {
-    use crate::chat_states::{DeadEnd, DeadEndButton, state_buttons_of};
+    use crate::thread_states::{DeadEnd, DeadEndButton, state_buttons_of};
     let note = opencode_note();
-    let plain = crate::chat_states::plain_error(note);
+    let plain = crate::thread_states::plain_error(note);
     // The line is the first sentence, as it is for any failure, and nothing in the note is taken for a limit, a sign-in or a missing model.
     assert_eq!(plain.line, "OpenCode says nothing until a provider is set up", "{plain:?}");
-    assert_eq!(plain.action, Some(crate::chat_states::Action::TryAgain), "{plain:?}");
+    assert_eq!(plain.action, Some(crate::thread_states::Action::TryAgain), "{plain:?}");
     // All of it is behind `Details`, where the person finds the way that the note names.
     assert_eq!(plain.details, note, "{plain:?}");
     // The way to the agent's own screen is the card's button for how the Thread ended, not a word of the failure: a Thread that was asked for a

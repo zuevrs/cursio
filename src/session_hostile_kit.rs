@@ -25,7 +25,7 @@ pub(super) fn machine() -> MachineConfig {
 
 /// What the person's window knows of a pane that the server runs.
 pub(super) fn info(id: u32) -> PaneInfo {
-    crate::wire::pane_info_for_test(id)
+    crate::testkit::wire::pane_info_for_test(id)
 }
 
 /// What a server of this build says first, as bytes on the wire: its number, and the panes it runs.
@@ -157,7 +157,7 @@ impl StandIn {
     /// The way a window reaches a computer through it: ssh's own arguments, the wait for the ready line that the window gives, how long a
     /// server found has to answer the greeting, and what is looked for again and again on the pace given.
     pub(super) fn reach(&self, ready_within: Duration, greeting: Duration, pace: Pace) -> Reach {
-        let connect = crate::remote::connector_through(self.program(), &machine(), ready_within);
+        let connect = crate::testkit::remote::connector_through(self.program(), &machine(), ready_within);
         Reach { existing: connect.clone(), start: connect, give_up: GIVE_UP_REMOTE, greeting, pace, host: machine().host }
     }
 

@@ -18,7 +18,7 @@ fn ids(words: &[&str]) -> Vec<String> {
 /// The page of Grok after it listed two models (the page is read when the agent is picked, so another agent is picked and then this one).
 fn grok_with_two_models(cx: &mut TestAppContext, name: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, Drawn) {
     let (guard, handle, view, _home) = the_page(cx, name, &[]);
-    crate::small_jobs::forget("grok");
+    crate::testkit::small_jobs::forget("grok");
     crate::small_jobs::read("grok", vec![("alpha".to_string(), "Alpha".to_string()), ("beta".to_string(), "Beta".to_string())]);
     pick(cx, handle, "codex");
     let boxes = pick(cx, handle, "grok");
@@ -66,7 +66,7 @@ fn a_press_on_a_chip_picks_the_models_that_are_left_out_with_it_and_show_all_put
 #[gpui_kit::test]
 fn an_agent_that_listed_no_model_has_no_chips_until_the_file_leaves_one_out(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-model-rows-none", &[]);
-    crate::small_jobs::forget("pi");
+    crate::testkit::small_jobs::forget("pi");
     let boxes = pick(cx, handle, "pi");
     assert!(boxes.has("agent-page-model-id") && !boxes.has("agent-page-model-shown-line"), "the id has its line, and there is no model to put a chip on: {:?}", names(&boxes));
     // A model that the file leaves out and the agent does not list is still told, so that the last of them can be put back.

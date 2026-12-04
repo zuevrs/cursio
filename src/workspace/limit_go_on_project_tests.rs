@@ -11,7 +11,7 @@ fn the_account_that_a_thread_goes_on_under_is_the_one_its_folder_works_on() {
     let place = crate::testkit::scratch::fresh("go-on-project-account");
     // The guard borrows its argument for as long as it lives; the name of a scratch folder is a few bytes.
     let leaked: &'static std::path::Path = Box::leak(place.clone().into_boxed_path());
-    let _store = accounts::accounts_dir_for_test(leaked);
+    let _store = crate::testkit::accounts::accounts_dir_for_test(leaked);
     let now = crate::limits::now();
     for name in ["alpha", "work", "spare"] {
         accounts::add_in(&place, Product::Claude, name, now).unwrap();

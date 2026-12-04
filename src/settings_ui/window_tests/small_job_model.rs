@@ -36,7 +36,7 @@ fn the_chips_are_the_starred_models_and_a_press_picks_one_for_the_agent(cx: &mut
     let home = home_of("small-job-press");
     let (_guard, handle, view) = the_list(cx, &starred(), agents(&["Claude Code"]), &home);
     // What agents listed is kept by the process, so a test that ran before this one in it may have left a list of Claude Code without Haiku, and the row then says `(not used now)`.
-    crate::small_jobs::forget("claude");
+    crate::testkit::small_jobs::forget("claude");
     let (picked, _listening) = listen(cx, &view);
     let boxes = open_panel(cx, handle, &view, "claude-code");
     for name in ["settings-small-job-claude-same", "settings-small-job-claude-sonnet", "settings-small-job-claude-haiku"] {
@@ -80,7 +80,7 @@ fn a_model_that_the_agent_no_longer_lists_is_said_so_in_the_row_and_one_that_it_
     let _here = crate::testkit::programs_first::with(&["npx"]);
     let (_guard, handle, view) = the_list(cx, &config, agents(&["Claude Code"]), &home);
     // No Thread of the agent has said what it lists: nothing is claimed.
-    crate::small_jobs::forget("claude");
+    crate::testkit::small_jobs::forget("claude");
     let boxes = open_panel(cx, handle, &view, "claude-code");
     let told_before = boxes.has("settings-small-job-note-claude");
     // A Thread says that the agent lists Sonnet only, so Haiku is not used.
@@ -98,7 +98,7 @@ fn a_model_that_the_agent_no_longer_lists_is_said_so_in_the_row_and_one_that_it_
     assert!(!boxes.has("settings-small-job-note-claude"), "listed models are not told against");
     assert!(said(cx, &view).contains("    small jobs: haiku\n"), "{}", said(cx, &view));
     assert!(!told_before, "a list that was not seen is no reason to say it is not listed");
-    crate::small_jobs::forget("claude");
+    crate::testkit::small_jobs::forget("claude");
     let _ = std::fs::remove_dir_all(&home);
 }
 

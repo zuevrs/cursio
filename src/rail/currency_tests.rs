@@ -50,7 +50,7 @@ fn family_sum_shares_the_same_currency_rule_including_empty_currency_and_refusin
 
 #[test]
 fn acp_usage_report_fallback_does_not_turn_cny_or_eur_into_usd() {
-    let cny = crate::acp::usage_of(&json!({
+    let cny = crate::testkit::acp::usage_of(&json!({
         "input_tokens": 1200,
         "output_tokens": 300,
         "cost": { "amount": 2.50, "currency": "CNY" }
@@ -61,7 +61,7 @@ fn acp_usage_report_fallback_does_not_turn_cny_or_eur_into_usd() {
         "a non-USD cost on a UsageReport update must not be rewritten to USD"
     );
 
-    let usd = crate::acp::usage_of(&json!({
+    let usd = crate::testkit::acp::usage_of(&json!({
         "input_tokens": 1200,
         "output_tokens": 300,
         "cost": { "amount": 0.42, "currency": "usd" }

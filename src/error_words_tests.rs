@@ -186,7 +186,7 @@ fn a_folder_that_a_start_is_asked_to_begin_in_and_is_gone_is_told_in_words_by_ev
     // b438: `cursio acp --cwd DIR` said `DIR: No such file or directory (os error 2)` and the whole usage; b436: `spawn`, `agent start` and
     // `tab new` started in the folder of the server and said nothing. Now the doors say one thing, from one function (`start_folder`).
     let gone = "/nonexistent/cursio-error-words/work";
-    let said = crate::acp::folder_line(std::path::Path::new(gone)).expect("a folder that is not there is something to say");
+    let said = crate::testkit::acp::folder_line(std::path::Path::new(gone)).expect("a folder that is not there is something to say");
     assert_eq!(said, format!("cursio: acp: {gone} is not a folder: it is not there"));
     assert!(!said.contains("os error") && !said.contains("usage") && !said.contains('\n'), "{said}");
     assert_eq!(crate::start_folder::check(gone), Err(format!("{gone} is not a folder: it is not there")));

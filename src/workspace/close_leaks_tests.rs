@@ -4,7 +4,7 @@
 //! (a closed tab that stays in memory costs its screen for as long as the window lives). A weak handle for each is kept, and asked.
 
 use super::*;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use crate::config::{Config, State};
 use crate::session::Session;
 use crate::theme::Appearance;
@@ -238,7 +238,7 @@ fn the_card_of_a_side_and_its_pane_are_let_go_of_when_the_card_is_closed_and_whe
             let chat = workspace.read(cx).panes[&id].chat.clone().expect("the pane has a Thread");
             let sides = sides.clone();
             let maker: crate::chat_ui::side::Maker = Rc::new(move |cx, _start| {
-                let info = crate::wire::pane_info_for_test(200 + round);
+                let info = crate::testkit::wire::pane_info_for_test(200 + round);
                 let terminal = cx.new(|cx| crate::terminal::Terminal::attach(&session, &info, theme.term, cx));
                 session.unregister(info.id);
                 sides.borrow_mut().push(terminal.downgrade());

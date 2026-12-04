@@ -15,7 +15,7 @@ use gpui_kit::TestAppContext;
 /// the old width into one.
 #[test]
 fn the_panels_of_every_older_layout_open_as_they_were_left() {
-    for (commit, text) in crate::config::restore_state_tests::HISTORY {
+    for (commit, text) in crate::testkit::config::restore_state_tests::HISTORY {
         let state: State = serde_json::from_str(text).unwrap_or_else(|error| panic!("{commit}: {error}"));
         let (sessions, files) = files_panel::docks_saved(&state);
         let said = (sessions.open, (files.open, files.width));

@@ -84,16 +84,14 @@ fn a_cursor_agent_that_says_its_failure_as_the_answer_and_ends_the_turn_well_has
     }
 }
 
-// The words of a failure are the window's (`chat_states`), which the headless build has not.
-#[cfg(feature = "gui")]
 #[test]
 fn each_failure_that_cursor_agent_says_as_its_answer_is_told_in_the_state_it_means() {
-    use crate::chat_states::{Action, LimitKind, plain_error, words};
+    use crate::thread_states::{Action, LimitKind, plain_error, words};
     let cases = [
         ("Please sign in to continue", words::NOT_SIGNED_IN.to_string(), Some(Action::SignIn)),
         ("Upgrade your plan to continue", words::limit(LimitKind::Plan, None), Some(Action::TryAgain)),
         ("Add a payment method to continue", words::limit(LimitKind::Plan, None), Some(Action::TryAgain)),
-        // MENDED to the new fact (`chat_states::errors_form`): a sentence that no row of its table says is the one line that the agent stopped with an error,
+        // MENDED to the new fact (`thread_states::errors_form`): a sentence that no row of its table says is the one line that the agent stopped with an error,
         // and the sentence itself is behind `more` (it was the sentence as its own line).
         ("Check your settings to continue", "The agent stopped with an error".to_string(), Some(Action::TryAgain)),
         ("Error: the request was refused", "The request was refused".to_string(), Some(Action::TryAgain)),
@@ -198,10 +196,9 @@ fn a_login_that_ran_out_is_told_as_not_signed_in_by_each_agent_that_says_it_by_t
     }
 }
 
-#[cfg(feature = "gui")]
 #[test]
 fn a_login_that_ran_out_is_offered_the_way_to_sign_in_and_not_a_bare_sentence() {
-    use crate::chat_states::{Action, plain_error, words};
+    use crate::thread_states::{Action, plain_error, words};
     for command in [&CLAUDE[..], &CODEX[..], &PI[..]] {
         let mut talk = agent(command);
         say(&mut talk, "fix the build");
@@ -388,10 +385,9 @@ fn a_chunk_that_only_begins_like_pis_retry_line_is_the_answer() {
     }
 }
 
-#[cfg(feature = "gui")]
 #[test]
 fn the_turn_that_pi_gave_up_on_is_told_as_one_line_with_try_again() {
-    use crate::chat_states::{Action, plain_error};
+    use crate::thread_states::{Action, plain_error};
     let mut talk = agent(&PI);
     say(&mut talk, "fix the build");
     talk.update(said(RETRY_BEGINS));
@@ -543,10 +539,9 @@ fn a_failure_with_no_kind_is_told_by_its_words_as_it_was() {
     }
 }
 
-#[cfg(feature = "gui")]
 #[test]
 fn the_state_that_the_kind_says_is_the_state_that_a_thread_shows_whatever_the_words_are() {
-    use crate::chat_states::{Action, LimitKind, plain_error, words};
+    use crate::thread_states::{Action, LimitKind, plain_error, words};
     let cases = [
         (&CLAUDE[..], json!({"errorKind": "authentication_failed"}), words::NOT_SIGNED_IN.to_string(), Some(Action::SignIn)),
         (&CLAUDE[..], json!({"errorKind": "billing_error"}), words::limit(LimitKind::Plan, None), Some(Action::TryAgain)),

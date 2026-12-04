@@ -6,7 +6,8 @@
 use super::effort_card::{settings_with, without_motion};
 use super::effort_menu_block::menu_as;
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::{CARD_PAD, STRIP_PAD, Stops};
 
 /// A name that an agent might give a level in words, longer than the head holds, with a family of emoji in it where it is cut.

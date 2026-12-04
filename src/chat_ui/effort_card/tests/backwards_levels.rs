@@ -2,7 +2,8 @@
 //! `Extra High`, `High`, `Medium`, `Low` on its wire (`acp/tests/grok_dialect.rs`), and its menu kept the row `Effort` with a plain list where every other agent has the track. The track
 //! reads such a list from its other end, the least at the left, each word and value as the agent gave it.
 
-use crate::chat_options::{self, LevelRow, ModelControl, fixtures};
+use crate::chat_options::{self, LevelRow, ModelControl};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::stops::{Stops, takes_a_card};
 
 /// The model control of a stand-in agent, with these levels (value and label) and the one named `lit` in use.

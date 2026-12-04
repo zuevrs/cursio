@@ -29,7 +29,7 @@ fn the_machinery_gives_devin_the_words_that_were_typed_against_the_real_program(
 #[cfg(unix)]
 mod stand_in {
     use super::*;
-    use crate::agent_files_tests::states::{child_folder, run_child_with};
+    use crate::testkit::child_runs::{child_folder, run_child_with};
     use crate::mcp_setup::{self, Line, Standing};
     use crate::testkit::scratch::Scratch;
     use crate::testkit::stage::{executable, first_run};

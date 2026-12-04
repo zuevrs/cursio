@@ -10971,20 +10971,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "gui")]
-    #[test]
-    fn the_ids_the_file_is_read_against_are_those_of_the_catalog_and_choices_give_its_looks() {
-        use crate::theme::{Appearance, SchemeOf, schemes};
-        let catalog: Vec<&str> = schemes::all().iter().map(|scheme| scheme.id).collect();
-        assert_eq!(catalog, SCHEME_IDS, "the list in config.rs has fallen out of step with theme::schemes");
-        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Dark).id, "dark");
-        assert_eq!(ThemeChoice::Auto.scheme(Appearance::Light).id, "light");
-        assert_eq!(ThemeChoice::Scheme("nord").scheme(Appearance::Light).id, "nord");
-        for scheme in schemes::all() {
-            assert_eq!(ThemeChoice::from_word(scheme.id).scheme(Appearance::Dark).id, scheme.id, "{}", scheme.name);
-        }
-    }
-
     // MENDED to the new fact (A979c, his «стиль интерфейса по умолчанию глас»): "the glass is off unless the file asks for it" was said of every window; a person's own window has it on until the
     // file says otherwise (`InterfaceStyle::UNTIL_SAID`, pinned in `config::default_look_tests`). The half that stays is the window of a script and of a unit test, held under
     // `OwnWindow::scripted()` so that it does not depend on how the process was started, and a file that says `glass = false` keeps the solid look in a person's own window.

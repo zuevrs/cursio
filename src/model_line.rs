@@ -70,7 +70,7 @@ fn told(model: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     use crate::sessions::Usage;
     use unicode_segmentation::UnicodeSegmentation;
 

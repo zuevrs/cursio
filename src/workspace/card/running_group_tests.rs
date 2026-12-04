@@ -8,7 +8,8 @@ use super::super::running_group::stand::{self, Stand};
 use super::super::running_group::{COMMAND_EVERY, Found, RUNNING_FOR, since_words, unreadable_words};
 use super::session_archive_tests::{ROOT, panel, past, settle};
 use super::*;
-use crate::sessions::{Homes, Known, Product, Reading, Running};
+use crate::sessions::{Homes, Product, Reading, Running};
+use crate::testkit::sessions::Known;
 use crate::workspace::popover_kit::{drawn};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
@@ -113,7 +114,7 @@ fn a_panel_with_nothing_running_has_no_group_no_word_over_the_earlier_ones_and_n
 fn the_group_is_read_again_every_five_seconds_while_the_panel_is_open_and_not_at_all_while_it_is_closed(cx: &mut TestAppContext) {
     let dir = folder("rhythm");
     let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") };
-    let _homes = sessions::homes_for_test(homes);
+    let _homes = crate::testkit::sessions::homes_for_test(homes);
     let (_guard, handle, view) = panel(cx, 420.0, Vec::new());
     // The reading that the opening of the panel asks for is made and over before anything is put in its place (one that is out would end over it).
     settle(cx, handle);

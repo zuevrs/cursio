@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// A home of its own for this test and a project in it, with the home pinned for this thread (the guard gives it back).
 struct Place {
-    _pin: crate::procinfo::HomePin,
+    _pin: crate::testkit::procinfo::HomePin,
     home: PathBuf,
     cwd: String,
 }
@@ -18,7 +18,7 @@ impl Place {
         let project = home.join("work/proj");
         std::fs::create_dir_all(project.join("src")).unwrap();
         let cwd = project.to_string_lossy().into_owned();
-        Place { _pin: crate::procinfo::pin_home_in_test(home.clone()), home, cwd }
+        Place { _pin: crate::testkit::procinfo::pin_home_in_test(home.clone()), home, cwd }
     }
 
     fn plan(&self) -> String {

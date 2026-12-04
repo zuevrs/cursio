@@ -118,7 +118,7 @@ fn makes_a_path_of_the_words(line: &str) -> bool {
 
 /// The faults of one file: a line to read for each place that makes a path of a Thread's words.
 fn faults_in(path: &str, text: &str) -> Vec<String> {
-    if crate::words_test::is_test_file(path) {
+    if crate::testkit::test_files::is_test_file(path) {
         return Vec::new();
     }
     logical_lines(text)

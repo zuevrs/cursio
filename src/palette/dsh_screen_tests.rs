@@ -3,7 +3,8 @@
 //! looks for the profile in a home made for the test (`vendors::dsh::TestHome`), never the home of the person who runs it.
 
 use super::*;
-use crate::vendors::dsh::{TestHome, screen_command};
+use crate::vendors::dsh::screen_command;
+use crate::testkit::vendors::dsh::TestHome;
 
 /// The row of dsh, as the palette is given it where dsh and `npx` are installed, in a window on this Mac.
 fn dsh_row() -> Agent {

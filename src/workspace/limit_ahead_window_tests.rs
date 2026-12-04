@@ -10,9 +10,9 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::limit_continue_window_tests::{NOT_HERE, PANE, Scene, THREE, continue_with, controls, no_accounts, own, settle, thread_now};
 use super::popover_kit::{click, window};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Event, Item};
-use crate::limits::{self, Pace, Part, Said};
+use crate::limits::{Pace, Part, Said};
 use gpui_kit::TestAppContext;
 
 /// What an agent told of its plan: the five hours this much used with this long to go, and a week with room.
@@ -69,7 +69,7 @@ fn strips(seen: &str) -> usize {
 #[gpui_kit::test]
 fn a_new_thread_of_an_agent_whose_plan_is_full_tells_it_in_one_line_with_the_agent_that_is_ready_and_a_press_goes_on_in_the_same_pane(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-ahead-line");
-    let _told = limits::told_in_test("Claude Code", told(100, "2h 10m"));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, "2h 10m"));
     let scene = new_thread(cx, "limit-ahead-line", "Claude Code", &THREE, false);
     let seen = controls(cx, &scene);
     assert_eq!(strips(&seen), 1, "one line over the field, before a word was written:\n{seen}");
@@ -102,14 +102,14 @@ fn a_new_thread_of_an_agent_whose_plan_is_full_tells_it_in_one_line_with_the_age
 fn no_line_where_no_agent_is_ready_where_the_plan_has_room_or_where_nothing_was_told(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-ahead-none");
     {
-        let _told = limits::told_in_test("Claude Code", told(100, "2h 10m"));
+        let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, "2h 10m"));
         let alone = [("Claude Code", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)];
         let scene = new_thread(cx, "limit-ahead-alone", "Claude Code", &alone, false);
         assert_eq!(ahead(cx, &scene), None, "no other agent is ready: the line would say the way is shut and give no other");
         assert_eq!(strips(&controls(cx, &scene)), 0);
     }
     {
-        let _told = limits::told_in_test("Claude Code", told(40, "2h 10m"));
+        let _told = crate::testkit::limits::told_in_test("Claude Code", told(40, "2h 10m"));
         let scene = new_thread(cx, "limit-ahead-room", "Claude Code", &THREE, false);
         assert_eq!(ahead(cx, &scene), None, "the plan has room");
         assert_eq!(strips(&controls(cx, &scene)), 0);
@@ -126,12 +126,12 @@ fn no_line_for_an_agent_that_does_not_tell_its_plan_for_a_computer_or_after_the_
     let _store = no_accounts("limit-ahead-others");
     {
         // An agent that limits.rs does not know is nothing, whatever a test says it told.
-        let _told = limits::told_in_test("Gemini CLI", told(100, "2h 10m"));
+        let _told = crate::testkit::limits::told_in_test("Gemini CLI", told(100, "2h 10m"));
         let scene = new_thread(cx, "limit-ahead-gemini", "Gemini CLI", &[("Gemini CLI", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE)], false);
         assert_eq!(ahead(cx, &scene), None, "Gemini CLI does not tell its plan");
         assert_eq!(strips(&controls(cx, &scene)), 0);
     }
-    let _told = limits::told_in_test("Claude Code", told(100, "2h 10m"));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, "2h 10m"));
     {
         let scene = new_thread(cx, "limit-ahead-far", "Claude Code", &THREE, true);
         assert_eq!(ahead(cx, &scene), None, "the limits that are read here are not those of the agent on a Computer");

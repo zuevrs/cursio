@@ -1,11 +1,12 @@
 //! The words of the rail, the families, the Board and the managers are asked of the language (`i18n_rail_a`), and what a script, the config, a file, an
-//! environment variable or the command line knows them by is not: the lint below reads the eighteen files of the row `Rail, Manager, Board` of
+//! environment variable or the command line knows them by is not: the lint below reads the nineteen files of the row `Rail, Manager, Board` of
 //! `words_test.rs` and fails when a text of that kind has been put behind `tr!`, and when one that must stay English has moved or has been wrapped.
 
 use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
 
-/// The files of the row, as `words_test.rs` counts them.
-const FILES: [&str; 18] = [
+/// The files of the row, as `words_test.rs` counts them. MENDED to the new fact (the crate cut, item 2): `src/refusal_words.rs` is of the row, since the
+/// words of a parent's row went there from `family.rs`.
+const FILES: [&str; 19] = [
     "src/chat_ui/family_bar.rs",
     "src/family.rs",
     "src/helper_worktree.rs",
@@ -17,6 +18,7 @@ const FILES: [&str; 18] = [
     "src/rail_ui/runs.rs",
     "src/railplan.rs",
     "src/railstatus.rs",
+    "src/refusal_words.rs",
     "src/settings_ui/keyboard_page.rs",
     "src/shell/board_answer.rs",
     "src/waiting.rs",
@@ -50,9 +52,9 @@ const STAYS_BARE: [(&str, &str); 22] = [
     ("src/settings_ui/keyboard_page.rs", "key-preset-apply"),
     ("src/settings_ui/keyboard_page.rs", "key-preset-cancel"),
     ("src/settings_ui/keyboard_page.rs", "key-preset-summary"),
-    ("src/family.rs", "refused: one level only; Settings, Agents"),
-    ("src/family.rs", "agents may not start agents"),
-    ("src/family.rs", "too many agents"),
+    ("src/refusal_words.rs", "refused: one level only; Settings, Agents"),
+    ("src/refusal_words.rs", "agents may not start agents"),
+    ("src/refusal_words.rs", "too many agents"),
     ("src/chat_ui/family_bar.rs", "family bar: put away while the thread asks"),
     ("src/waiting.rs", "{} of {total}: {} | pane {machine}{} | {} | {} | {} | {}{kept}"),
     ("src/workspace/overview/board.rs", "no PR"),
@@ -88,7 +90,7 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 #[test]
 fn no_probe_name_key_variable_or_word_of_a_command_line_is_put_behind_the_language() {
     let sources = sources();
-    assert_eq!(sources.len(), 18);
+    assert_eq!(sources.len(), 19);
     let mut wrapped = 0;
     for (file, lits) in &sources {
         for lit in lits.iter().filter(|lit| lit.wrapped.is_some()) {

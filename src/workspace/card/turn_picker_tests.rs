@@ -14,9 +14,9 @@ const SCOPE: &str = "chat-window-picker";
 
 /// One turn as the engine keeps it: a checkpoint, the work, a checkpoint.
 fn turn(dir: &Path, work: impl FnOnce(&Path)) {
-    checkpoint::on_turn_start(SCOPE, dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(SCOPE, dir).unwrap();
     work(dir);
-    checkpoint::on_turn_end(SCOPE, dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(SCOPE, dir).unwrap();
 }
 
 /// A project in which three turns were kept: the first changed `a.rs` and made `n.rs`, the second changed `b.rs` and took `c.rs` away, the

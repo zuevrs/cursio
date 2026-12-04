@@ -9,7 +9,7 @@ use crate::config::{Config, State};
 use crate::palette::{Choice, Command};
 use crate::session::Session;
 use crate::theme::Appearance;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use crate::workspace::popover_kit;
 
 fn pane_info(id: PaneId) -> PaneInfo {

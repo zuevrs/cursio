@@ -110,7 +110,7 @@ fn a_counted_noun_is_what_the_code_wrote_in_english_and_takes_its_form_by_the_nu
     assert_eq!(staged_said(0, false), "nothing staged");
     assert_eq!(staged_said(500, true), "500+ files staged", "a count that git cut is told as a lower bound, in the plural");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_ne!(quit(1), "End 1 session and quit? Do it again to confirm", "the table has a row for the noun");
     assert_ne!(staged(1), "1 file staged", "the table has a row for the noun of the staged files");
     // The form follows the number as Russian counts: 1, 21 and 101 are one kind, 2 to 4, 22 to 24 and 102 another, and 0, 5 to 20, 25 and 111 to 114 the third. The
@@ -142,7 +142,7 @@ fn a_sentence_of_the_commit_sheet_with_a_hole_is_made_from_its_row_and_what_is_i
     assert_eq!(failure_words(Aim::Commit, "no answer."), "The message was not written: no answer");
     assert_eq!(failure_words(Aim::PullRequest, "no answer"), "The title and text were not written: no answer");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = failure_words(Aim::Commit, "no answer.");
     assert_ne!(said, "The message was not written: no answer", "the table has a row for the sentence");
     assert!(said.contains("no answer") && !said.contains('{'), "the words of the writer stand in the hole of the row: {said}");
@@ -158,7 +158,7 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
     let asked = NOT_A_SHELL.asked();
     assert_eq!((asked.title, asked.says), ("Not a shell", "An agent runs in this pane, not a shell. Close the pane to end it."));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(NOT_A_SHELL.title, "Not a shell", "the const stays the key: what a pin or a script compares it with is English in every language");
     // The words are the table's (one row for each English text): the test says that the row is found where the const is used, not which Russian word it has (a word of
     // the window is no pin).

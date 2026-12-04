@@ -4,9 +4,9 @@
 
 /// The files of these notices, each as the program has it.
 const FILES: [(&str, &str); 4] = [
-    ("src/workspace/thread_link.rs", include_str!("../workspace/thread_link.rs")),
-    ("src/workspace/recent_path_list.rs", include_str!("../workspace/recent_path_list.rs")),
-    ("src/workspace/go_to_directory.rs", include_str!("../workspace/go_to_directory.rs")),
+    ("src/workspace/thread_link.rs", include_str!("thread_link.rs")),
+    ("src/workspace/recent_path_list.rs", include_str!("recent_path_list.rs")),
+    ("src/workspace/go_to_directory.rs", include_str!("go_to_directory.rs")),
     ("src/chat_ui/ask_card.rs", include_str!("../chat_ui/ask_card.rs")),
 ];
 

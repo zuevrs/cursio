@@ -8,7 +8,8 @@ use super::menus_and_slash::{close_menu, drawn_again, names_with};
 use super::models_odd_menu::{asked, click, dialects, first_menu, step, tell};
 use super::models_odd_picks::row_name;
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::Stops;
 
 /// The agent's settings with the levels of the setting `id` said again as `words`, the one called `current` in use.

@@ -6,7 +6,8 @@ use crate::chat_ui::backdrops::{self, Draw, LIST, Name};
 use crate::chat_ui::glyph_field::{background, set_background};
 use crate::config::ThreadBackground;
 use crate::plugin_host::{ApprovalStore, discover_one};
-use crate::plugin_scenes::{SceneData, scenes_on};
+use crate::plugin_scenes::SceneData;
+use crate::testkit::plugin_scenes::scenes_on;
 use crate::testkit::scratch::Scratch;
 use std::sync::Arc;
 

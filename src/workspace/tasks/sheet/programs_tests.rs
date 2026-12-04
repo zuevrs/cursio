@@ -2,7 +2,7 @@
 //! in the words of the window's language. With none running the question says what it said.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 fn state() -> worktree::State {
     worktree::State { branch: Some("cursio/fix".to_string()), base: "main".to_string(), ..Default::default() }
@@ -46,7 +46,7 @@ fn a_list_longer_than_three_names_the_first_three_and_counts_the_rest() {
 
 #[test]
 fn the_count_takes_the_form_of_its_number_in_russian() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(programs_words(&named(&["vite"])).as_deref(), Some("Также остановит 1 программу: vite."));
     assert_eq!(programs_words(&named(&["a", "b"])).as_deref(), Some("Также остановит 2 программы: a, b."));
     assert_eq!(programs_words(&named(&["a", "b", "c", "d", "e"])).as_deref(), Some("Также остановит 5 программ: a, b, c и ещё 2."));

@@ -4,7 +4,6 @@
 use super::super::colours::colours;
 use super::super::name::{GRID_HUE_PER_COLUMN, GRID_HUE_PER_SECOND, grid_hue};
 use crate::theme::{self, Theme, schemes};
-use crate::vendors;
 
 fn luminance(c: gpui_kit::Hsla) -> f32 {
     let rgb = c.to_rgb();
@@ -29,7 +28,7 @@ fn the_hue_of_a_column_goes_up_the_video_s_fifteen_degrees_to_the_right_and_drif
 
 #[test]
 fn a_rainbow_cell_is_lit_by_its_light_and_has_the_hue_of_its_column_on_every_scheme() {
-    let claude = vendors::all().iter().map(|vendor| vendor.spec().effort_look).find(|look| look.rainbow).expect("one look has a rainbow: Claude's");
+    let claude = crate::testkit::vendors::all().iter().map(|vendor| vendor.spec().effort_look).find(|look| look.rainbow).expect("one look has a rainbow: Claude's");
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let palette = colours(&theme, &claude, 1.0);

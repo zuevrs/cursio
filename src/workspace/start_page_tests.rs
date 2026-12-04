@@ -9,7 +9,7 @@ use super::agent_switch_tests::own_catalogue;
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots, window};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::palette::{Choice, Command};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
@@ -604,7 +604,7 @@ fn a_digit_starts_that_tile_and_a_digit_with_no_tile_starts_nothing(cx: &mut Tes
 
 #[gpui_kit::test]
 fn a_letter_starts_the_thread_with_the_agent_that_has_the_ring_and_the_letters_are_in_its_field(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-letter");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-letter");
     let home = TestHome::new("page-letter");
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
@@ -623,7 +623,7 @@ fn a_letter_starts_the_thread_with_the_agent_that_has_the_ring_and_the_letters_a
 
 #[gpui_kit::test]
 fn a_letter_with_the_ring_on_the_lit_tile_takes_the_page_away_and_is_in_the_field_of_the_thread_that_was_warm(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-letter-lit");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-letter-lit");
     let home = TestHome::new("page-letter-lit");
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
@@ -641,7 +641,7 @@ fn a_letter_with_the_ring_on_the_lit_tile_takes_the_page_away_and_is_in_the_fiel
 
 #[gpui_kit::test]
 fn a_ring_on_the_terminal_lets_go_for_a_letter_which_goes_to_the_lit_agent(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-letter-shell");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-letter-shell");
     let home = TestHome::new("page-letter-shell");
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
@@ -668,7 +668,7 @@ fn words_that_are_only_space_and_commands_start_nothing(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn the_paste_keys_of_a_pc_start_the_thread_with_the_words_on_the_clipboard_as_command_v_does_on_a_mac(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-pc-paste");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-pc-paste");
     let home = TestHome::new("page-pc-paste");
     let (_guard, handle, ws) = opened(cx, &home);
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("fix the cache".to_string())));
@@ -703,7 +703,7 @@ fn attached_to(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) ->
 
 #[gpui_kit::test]
 fn a_long_text_pasted_on_a_page_is_one_chip_over_the_field_of_the_thread_that_it_starts_and_not_words_in_it(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-long-paste");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-long-paste");
     let home = TestHome::new("page-long-paste");
     let (_guard, handle, ws) = opened(cx, &home);
     let text = a_long_text(20_000);
@@ -784,7 +784,7 @@ fn the_window_with_no_tab_shows_the_page_where_an_agent_is_here(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn a_tile_of_the_window_with_no_tab_opens_the_tab_and_the_usual_window_is_back(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-press");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-empty-press");
     let (_guard, handle, ws) = emptied(cx);
     click(cx, handle, "chat-start-", "chat-start-tile-beta");
     cx.run_until_parked();
@@ -799,7 +799,7 @@ fn a_tile_of_the_window_with_no_tab_opens_the_tab_and_the_usual_window_is_back(c
 
 #[gpui_kit::test]
 fn the_keys_of_the_window_with_no_tab_start_a_tab_with_the_words(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-keys");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-empty-keys");
     let (_guard, handle, ws) = emptied(cx);
     cx.simulate_keystrokes(handle, "right enter");
     cx.run_until_parked();
@@ -810,7 +810,7 @@ fn the_keys_of_the_window_with_no_tab_start_a_tab_with_the_words(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn typed_words_in_the_window_with_no_tab_start_the_lit_agent_with_them_in_its_field(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-type");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-empty-type");
     let (_guard, handle, ws) = emptied(cx);
     cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("hello", window, cx))).unwrap();
     cx.run_until_parked();
@@ -822,7 +822,7 @@ fn typed_words_in_the_window_with_no_tab_start_the_lit_agent_with_them_in_its_fi
 
 #[gpui_kit::test]
 fn a_long_text_pasted_in_the_window_with_no_tab_is_one_chip_over_the_field_of_the_tab_that_it_opens_and_not_words_in_it(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-long-paste");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-empty-long-paste");
     let (_guard, handle, ws) = emptied(cx);
     let text = a_long_text(20_000);
     cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone())));

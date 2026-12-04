@@ -1232,9 +1232,6 @@ fn clean(text: &str, limit: usize) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
-// It names `crate::keys` and `gpui_kit`, which are the window's: the headless build (the Linux job's clippy of the tests) has neither.
-#[cfg(all(test, feature = "gui"))]
-mod keyboard_flags_tests;
 #[cfg(test)]
 mod graphics_query_tests;
 #[cfg(test)]

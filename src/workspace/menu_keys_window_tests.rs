@@ -10,7 +10,7 @@ use super::popover_kit::{spots, window};
 use super::switch_back_tests::Scene;
 use super::*;
 use crate::chat::Event;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use crate::controls::dropdown::DROPDOWN;
 use crate::testkit::steps::settle;
 use gpui_kit::test::TestWindowExt as _;

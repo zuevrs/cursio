@@ -266,7 +266,7 @@ fn escape_closes_the_box_which_has_no_cancel_and_what_was_written_in_it_stays_as
 
 #[gpui_kit::test]
 fn edit_draft_survives_escape_and_click_at_another_message_and_unchanged_leaves_no_trace(cx: &mut TestAppContext) {
-    let drafts = crate::scrollsave::use_test_draft_dir("edit-escape");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("edit-escape");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_turns(false));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -331,7 +331,7 @@ fn edit_draft_survives_escape_and_click_at_another_message_and_unchanged_leaves_
 
 #[gpui_kit::test]
 fn open_edit_survives_a_switch_and_a_restart(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("open-edit-switch");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("open-edit-switch");
     let mut events = vec![Event::Hello {
         who: "Claude".into(),
         cwd: "/w-edit-persist".into(),
@@ -1209,7 +1209,7 @@ fn the_offers_stand_8_points_over_the_card_when_nothing_is_on_its_edge(cx: &mut 
 
 #[gpui_kit::test]
 fn the_list_of_effort_of_a_model_that_does_not_think_says_so_under_its_two_levels(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     // omp's catalogue marks DeepSeek-V4.1-Flash as a model that does not reason: its two levels, an Off and an Auto, are the two rows of
     // the list of Effort, and the list says why there is so little to choose.
     let items = fixtures::learned(&fixtures::omp_non_reasoning());

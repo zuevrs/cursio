@@ -2,7 +2,7 @@
 //! files. No server is asked: `read` and `printed` are pure, and the server's side is `server_workflow_tests.rs`.
 
 use super::*;
-use crate::cli_contract_tests::shapes_tests::conforms;
+use crate::testkit::shapes::conforms;
 use crate::testkit::hostile;
 use crate::wire::{WorkflowCall, WorkflowPhase, WorkflowRun};
 use crate::workflow_run::{Refusal, State, Step};

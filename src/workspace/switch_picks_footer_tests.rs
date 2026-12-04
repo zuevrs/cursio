@@ -23,10 +23,10 @@ use super::switch_unwritten_tests::{folder, homes_in, screen_is_up, session_of, 
 use super::*;
 use crate::chat::{Event, Setting};
 use crate::cursor_store::Bases;
-use crate::sessions::cursor_live::bases_for_test;
-use crate::sessions::{self, Product};
+use crate::testkit::sessions::cursor_live::bases_for_test;
+use crate::sessions::Product;
 use crate::vendors::dsh::iso_of;
-use crate::vendors::session_picks_fixture::{CursorChat, cursor_base, opencode_home, place, seconds_on, user};
+use crate::testkit::vendors::session_picks_fixture::{CursorChat, cursor_base, opencode_home, place, seconds_on, user};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;
 use std::path::Path;
@@ -95,8 +95,8 @@ struct Trip {
 fn screen_to_thread(cx: &mut TestAppContext, label: &str, dir: &Path, trip: Trip) -> Vec<(String, String)> {
     let Trip { product, draws, held, session, answers } = trip;
     let root = dir.join("project");
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
-    let _homes = session.is_none().then(|| sessions::homes_for_test(homes_in(dir)));
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _homes = session.is_none().then(|| crate::testkit::sessions::homes_for_test(homes_in(dir)));
     let line = match session {
         Some(_) => stand_in(product),
         None => format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {}", product.name(), crate::testkit::stage::executable(&dir.join("standin-acp.sh"), NO_SESSIONS).display()),
@@ -244,9 +244,9 @@ fn rows_to_thread(cx: &mut TestAppContext, label: &str, product: Product, rows: 
     let (root, session) = (dir.join("project"), session_of(product));
     // The person's own homes and settings are never read: the agent's folder and the home are the test's, empty but for what is written here.
     std::fs::create_dir_all(dir.join("home")).unwrap();
-    let _home = crate::procinfo::pin_home_in_test(dir.join("home"));
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _home = crate::testkit::procinfo::pin_home_in_test(dir.join("home"));
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     if !written.is_empty() {
         let file = stand_in_wrote(&homes_in(&dir), &root, product, &session, 1).expect("a message is written");
         let mut text = std::fs::read_to_string(&file).unwrap();

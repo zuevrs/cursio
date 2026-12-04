@@ -10,7 +10,7 @@ const SPLIT: [(&str, &str); 2] = [("Set up", "Is set up"), ("Forward", "Forward 
 
 #[test]
 fn the_state_word_and_the_port_button_have_rows_of_their_own_that_say_other_words_than_the_shared_ones() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (shared, own) in SPLIT {
         let (shared_ru, own_ru) = (i18n::text(shared), i18n::text(own));
         assert_ne!(shared_ru, shared, "{shared}: the shared text has its row");

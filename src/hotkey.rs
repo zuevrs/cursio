@@ -269,7 +269,7 @@ fn spec_named(name: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Resu
     match parse(&spec) {
         Ok(_) => Ok(spec),
         // A PC has no Command: Control is the key to hold there (the Windows key is the system's, and few of its chords are free).
-        Err(_) if crate::keymap::windows::windows_keys() => Err(tr!("Hold Ctrl with the key, so that typing is left alone").to_string()),
+        Err(_) if crate::os_words::windows_keys() => Err(tr!("Hold Ctrl with the key, so that typing is left alone").to_string()),
         Err(_) => Err(tr!("Hold \u{2303} or \u{2318} with the key, so that typing is left alone").to_string()),
     }
 }
@@ -371,7 +371,7 @@ fn pc_label(name: &'static str, label: &'static str) -> &'static str {
 impl Hotkey {
     /// How it is written where the window is: on a Mac ⌃⌥W, and on a PC as a PC says its keys, `Ctrl+Alt+W`.
     pub fn describe(&self) -> String {
-        if crate::keymap::windows::windows_keys() {
+        if crate::os_words::windows_keys() {
             return self.describe_as_a_pc();
         }
         let mut out = String::new();

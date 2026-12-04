@@ -5,7 +5,7 @@ use super::*;
 
 /// A folder with `.gitignore` that leaves out a folder, a kind of file and one file, and with what is never listed.
 fn a_folder_with_ignored_files(name: &str) -> PathBuf {
-    let dir = crate::atomic_file::kit::folder(name);
+    let dir = crate::testkit::atomic_file::kit::folder(name);
     std::fs::write(dir.join(".gitignore"), "target/\n*.log\nsecret.txt\n").unwrap();
     for folder in ["src", "target", ".git"] {
         std::fs::create_dir_all(dir.join(folder)).unwrap();

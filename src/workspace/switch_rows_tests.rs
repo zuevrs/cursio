@@ -9,7 +9,7 @@ use super::switch_picks_tests::comes_up;
 use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Item};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const PANE: PaneId = 774;
@@ -52,7 +52,7 @@ fn a_thread_that_comes_back_from_the_screen_has_no_rows_of_the_one_before_and_th
     let dir = folder("rows-there-and-back");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
     // The Thread has a turn in it (the one it lived).
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[user("first, in the Thread"), said("answer to the first")], cx)));
@@ -92,7 +92,7 @@ fn a_thread_that_opens_on_a_screens_session_shows_the_turns_made_there_and_nothi
     let dir = folder("rows-from-screen");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 2);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = {
         let (root, session) = (root.clone(), session.clone());
         window(cx, move |window, cx| {

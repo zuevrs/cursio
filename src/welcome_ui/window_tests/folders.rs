@@ -423,7 +423,7 @@ fn with_russian_the_page_of_folders_and_the_ages_of_its_rows_are_russian_and_wit
         assert!(english.contains(line), "{line:?} is not in\n{english}");
     }
     let said = {
-        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
         page(cx, "folders-words-ru")
     };
     for line in [

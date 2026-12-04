@@ -5,7 +5,7 @@
 use super::menus_and_slash::models_of;
 use super::omp_sheet_kit::a_profile;
 use super::*;
-use crate::acp::omp_rpc::with_test_omp_agent_dir;
+use crate::testkit::acp::omp_rpc::with_test_omp_agent_dir;
 use crate::chat::ModelFact;
 
 const OPUS: &str = "anthropic/claude-opus-4-5";

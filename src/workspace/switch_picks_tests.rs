@@ -13,7 +13,7 @@ use super::limit_continue_window_tests::settle;
 use super::switch_unwritten_tests::{command_of, folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Choose, Event, Setting};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 /// The pane of the Thread that goes to the screen and back.
@@ -69,7 +69,7 @@ pub(super) fn there_and_back_after(cx: &mut TestAppContext, label: &str, product
         }
         std::fs::write(&file, text).unwrap();
     }
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, PANE, product, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: picks }], cx)));
     // Show Terminal: the screen takes the place of the Thread, comes up, and the card goes out.
@@ -206,8 +206,8 @@ fn a_level_that_the_agents_own_settings_force_is_not_asked_of_the_thread_that_co
     let person = folder("picks-forced-person");
     std::fs::create_dir_all(person.join("home/.claude")).unwrap();
     std::fs::write(person.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
-    let _home = crate::procinfo::pin_home_in_test(person.join("home"));
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _home = crate::testkit::procinfo::pin_home_in_test(person.join("home"));
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let trip = there_and_back(cx, "forced", Product::Claude, 1, picked(), defaults(), None);
     assert_eq!(trip.asked, [pair("model", "opus")], "the level that the agent's settings force is not asked for");
     let _ = std::fs::remove_dir_all(&person);
@@ -215,12 +215,12 @@ fn a_level_that_the_agents_own_settings_force_is_not_asked_of_the_thread_that_co
 
 /// A person's home for one test whose Claude settings file forces `max` (the folder is theirs to remove), held as the home of this test thread, and the environment of the
 /// process held at nothing: where a level is forced by the file and by nothing else.
-fn forced_max(name: &str) -> (std::path::PathBuf, crate::procinfo::HomePin, crate::vendors::forced_effort::EnvPin) {
+fn forced_max(name: &str) -> (std::path::PathBuf, crate::testkit::procinfo::HomePin, crate::testkit::vendors::forced_effort::EnvPin) {
     let person = folder(name);
     std::fs::create_dir_all(person.join("home/.claude")).unwrap();
     std::fs::write(person.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
-    let home = crate::procinfo::pin_home_in_test(person.join("home"));
-    (person, home, crate::vendors::forced_effort::pin_environment_in_test(&[]))
+    let home = crate::testkit::procinfo::pin_home_in_test(person.join("home"));
+    (person, home, crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]))
 }
 
 // ---- the line of the screen where the settings force a level (`fix294_claude_forced_level_respected`) -----------------------------------------

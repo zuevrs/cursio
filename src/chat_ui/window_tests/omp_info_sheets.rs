@@ -4,7 +4,7 @@
 //! is a folder of this run's, and the Thread says it is omp.
 
 use super::*;
-use crate::acp::omp_rpc::with_test_omp_agent_dir;
+use crate::testkit::acp::omp_rpc::with_test_omp_agent_dir;
 use crate::acp::plan::{AgentStatus, Subagent};
 
 /// The Thread of omp in the folder `/w`, in the session `live-0001`, with two turns in it and the commands that omp advertises.

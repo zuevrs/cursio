@@ -122,7 +122,7 @@ fn deleted_words(name: &str, own: &str, was_gone: bool, recycled: bool, window_c
 #[cfg(test)]
 mod deleted_words_tests {
     use super::deleted_words;
-    use crate::i18n::{self, Lang};
+    use crate::i18n::Lang;
 
     #[test]
     fn a_file_that_went_into_the_recycle_bin_is_told_so_and_one_that_went_anywhere_else_is_told_as_it_was() {
@@ -137,7 +137,7 @@ mod deleted_words_tests {
 
     #[test]
     fn the_two_sentences_about_the_recycle_bin_are_said_in_russian() {
-        let _speaking = i18n::forced::speak(Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
         assert_eq!(deleted_words("Midnight", "Cursio Dark", false, true, false), "Оформление Midnight удалено: его файл в Корзине.");
         assert_eq!(deleted_words("Midnight", "Cursio Dark", false, true, true), "Оформление Midnight удалено: его файл в Корзине. Окно снова в Cursio Dark.");
     }

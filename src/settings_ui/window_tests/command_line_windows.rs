@@ -2,7 +2,8 @@
 //! as `cursio doctor` does, and has no button. A made-up Windows (`command_link::world`) draws it on any system, with no real PATH, folder or shell.
 
 use super::*;
-use crate::command_link::world::{Made, World, choose};
+use crate::command_link::world::{Made, World};
+use crate::testkit::command_link::world::choose;
 use crate::command_link::windows_words;
 
 /// A window on the Terminal page of this made-up computer.

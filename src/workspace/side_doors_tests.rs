@@ -193,7 +193,7 @@ fn the_command_and_the_key_open_the_card_over_the_thread_in_front_and_a_second_p
         let (theme, count) = (workspace.read(cx).theme, started.clone());
         let maker: crate::chat_ui::side::Maker = Rc::new(move |cx, _start| {
             count.set(count.get() + 1);
-            let info = crate::wire::pane_info_for_test(200);
+            let info = crate::testkit::wire::pane_info_for_test(200);
             let terminal = cx.new(|cx| Terminal::attach(&session, &info, theme.term, cx));
             session.unregister(info.id);
             Some(crate::chat_ui::side::Made { terminal, mark: Rc::new(|| {}) })

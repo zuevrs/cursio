@@ -790,3 +790,7 @@ mod windows_edit_tests;
 
 #[cfg(test)]
 mod word_tests;
+
+// What a Control-C is told as after a program that died with its keyboard flags on: the emulator of `osc` and the encoding of a key here, read together.
+#[cfg(all(test, feature = "gui"))]
+mod keyboard_flags_tests;

@@ -49,10 +49,10 @@ fn keeping_or_finishing_undo_on_an_edits_card_clears_its_conflict_line_and_undo_
     std::fs::write(&a, "a-before\n").unwrap();
     std::fs::write(&b, "b-before\n").unwrap();
 
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
     std::fs::write(&b, "b-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     // A later hand edit to a.txt creates a conflict when Undo all is pressed.
     std::fs::write(&a, "a-later\n").unwrap();
@@ -130,9 +130,9 @@ fn the_card_of_a_turn_that_was_put_back_has_no_keep_all_and_keeping_it_any_other
     let scope = "chat-keep-after-undo";
     let a = dir.join("a.txt");
     std::fs::write(&a, "a-before\n").unwrap();
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let events = edit_turn_events(&dir, scope, &[("a.txt", "a-before\n", "a-turn\n")]);
     let (_guard, handle, _terminal, view) = chat_window(cx, true, events);
@@ -175,9 +175,9 @@ fn undo_all_pressed_again_while_it_is_at_work_does_nothing_and_the_card_says_so(
     let scope = "chat-twice";
     let a = dir.join("a.txt");
     std::fs::write(&a, "a-before\n").unwrap();
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let events = edit_turn_events(&dir, scope, &[("a.txt", "a-before\n", "a-turn\n")]);
     let (_guard, handle, terminal, view) = chat_window(cx, true, events);
@@ -233,10 +233,10 @@ fn undo_all_that_cannot_put_the_files_back_says_why_and_does_not_try_the_turns_p
     let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
     std::fs::write(&a, "a-before\n").unwrap();
     std::fs::write(&b, "b-before\n").unwrap();
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
     std::fs::write(&b, "b-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
     // A hand edit makes the first press ask what to do: that is this test's pause between the reading and the writing.
     std::fs::write(&a, "a-later\n").unwrap();
 
@@ -325,9 +325,9 @@ fn going_back_to_a_message_puts_its_files_back_off_the_window_thread_and_cuts_th
     let scope = "chat-go-back";
     let a = dir.join("a.txt");
     std::fs::write(&a, "a-before\n").unwrap();
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&a, "a-turn\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let events = edit_turn_events(&dir, scope, &[("a.txt", "a-before\n", "a-turn\n")]);
     let (_guard, handle, terminal, view) = chat_window(cx, true, events);

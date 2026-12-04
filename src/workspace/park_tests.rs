@@ -168,7 +168,7 @@ fn the_request_to_park_round_trips_and_only_it_needs_a_server_that_reads_it() {
 
 #[test]
 fn a_pane_that_is_parked_says_so_and_one_that_is_not_says_nothing() {
-    let plain = crate::wire::pane_info_for_test(4);
+    let plain = crate::testkit::wire::pane_info_for_test(4);
     assert!(!plain.parked);
     assert!(!serde_json::to_string(&plain).unwrap().contains("parked"), "a pane that is not parked adds nothing to what a server says of it");
     let parked = PaneInfo { parked: true, ..plain.clone() };

@@ -4,7 +4,7 @@
 
 use super::welcome_settings::narrow;
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 /// The pages whose label is not inside its row when the window is wide enough for the pages to stand in a list at its side (the narrow shape lays them out as chips that size themselves):
 /// each with its label's box and its row's.
@@ -26,7 +26,7 @@ fn spilling(cx: &mut TestAppContext) -> Vec<String> {
 fn the_label_of_each_page_is_one_line_inside_its_row_at_the_width_the_rail_has_in_the_words_of_each_language(cx: &mut TestAppContext) {
     let mut faults = Vec::new();
     for language in [None, Some(Lang::Ru)] {
-        let _speaking = language.map(i18n::forced::speak);
+        let _speaking = language.map(crate::testkit::i18n::forced::speak);
         faults.extend(spilling(cx).into_iter().map(|fault| format!("{language:?}: {fault}")));
     }
     assert!(faults.is_empty(), "a label that is too long for its row wraps over the rows around it, or is cut in the middle of a word, instead of ending at a whole word: {faults:#?}");

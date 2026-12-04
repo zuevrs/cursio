@@ -56,7 +56,7 @@ fn the_loop_starts_only_in_a_window_of_this_mac_where_reads_are_allowed(cx: &mut
             .expect("the window is open")
     };
     assert!(!start(cx, None), "a test and a scripted run read nothing unless they say so");
-    let _allowed = crate::models_probe::allow_in_test();
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     assert!(!start(cx, Some("elsewhere")), "the agents of another computer are not this window's to read");
     assert!(start(cx, None), "a window of this Mac that may read starts the loop");
 }
@@ -68,9 +68,9 @@ fn a_look_starts_the_read_the_timetable_names_once_and_waits_for_the_head_start(
     let (line, starts) = stand_in(dir);
     let data = dir.join("data");
     std::fs::create_dir_all(&data).unwrap();
-    let _disk = crate::small_jobs::keep_in(&data);
-    crate::small_jobs::forget(codex_key());
-    let _allowed = crate::models_probe::allow_in_test();
+    let _disk = crate::testkit::small_jobs::keep_in(&data);
+    crate::testkit::small_jobs::forget(codex_key());
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
     let ready = vec![(codex_key(), "Codex".to_string(), line)];
     let look = |cx: &mut TestAppContext, since_paint: Duration| {
@@ -86,7 +86,7 @@ fn a_look_starts_the_read_the_timetable_names_once_and_waits_for_the_head_start(
 
     // Then the agent that was never asked is read, on a thread of its own, and the models are kept.
     let wait = look(cx, Duration::from_secs(10));
-    assert!(crate::models_probe::reading(codex_key()), "marked as being read at once");
+    assert!(crate::testkit::models_probe::reading(codex_key()), "marked as being read at once");
     assert_eq!(wait, crate::models_probe::schedule::RECHECK, "and the window looks again soon: one read at a time");
     cx.run_until_parked();
     assert_eq!(started(&starts), 1, "the agent was started once");

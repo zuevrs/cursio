@@ -2,32 +2,9 @@
 
 use super::hermes;
 use crate::vendors::MarkInk;
-#[cfg(feature = "gui")]
-use gpui_kit::AssetSource as _;
 
 /// The file of the mark, as the repository keeps it.
 const MARK: &str = include_str!("../../../assets/logos/hermes.svg");
-
-// The assets and the marks are the window's own (`assets.rs`, `mark.rs`): the server that has no window serves and draws none, so only the window's build asks them.
-#[cfg(feature = "gui")]
-#[test]
-fn its_mark_is_a_file_of_one_colour_that_the_assets_serve_under_the_path_of_its_card() {
-    let spec = hermes();
-    assert_eq!(spec.logo, "cursio/logo-hermes.svg");
-    let served = crate::assets::Assets.load(spec.logo).unwrap().unwrap_or_else(|| panic!("{} is not in the assets", spec.logo));
-    assert_eq!(std::str::from_utf8(&served).unwrap(), MARK, "the assets serve the file as it is");
-    assert!(MARK.contains("fill=\"currentColor\""), "drawn in the colour of the text, as every logo is, so the tabs and the rail can ink it");
-    for forbidden in ["#", "<image", "<text", "<script", "<style", "stroke=", "url(", "gradient", "http://www.w3.org/1999/xlink", "href"] {
-        assert!(!MARK.contains(forbidden), "a mark of one colour has no {forbidden:?}");
-    }
-    assert!(MARK.contains("viewBox=\"0 0 24 24\""), "on the 24 grid");
-    // Mended to the new fact (the real mark of Hermes Agent): the file is the portrait of Lobe Icons' `hermesagent.svg`, its three paths joined into one, 19,666 bytes. The pin said that the mark was a drawing of
-    // a few shapes under 1,500 bytes (the winged staff that Cursio drew for itself); the size is now the file as it was copied, so a change of the file is a change that this line is mended for.
-    assert_eq!(MARK.matches("<path").count(), 1, "the three paths of Lobe's file are joined into one");
-    assert_eq!(MARK.len(), 19_666, "the file as it was copied: {} bytes", MARK.len());
-    assert_eq!(crate::mark::auto_logo("Hermes Agent"), Some(spec.logo), "the name of the agent finds it");
-    assert_eq!(crate::mark::auto_logo("hermes"), Some(spec.logo), "so does the name of its program");
-}
 
 #[test]
 // Mended to the new fact (the real mark of Hermes Agent): the mark is Lobe Icons' `hermesagent.svg` with its paths joined, and the notice says so. It was a mark drawn for Cursio, and the notice said that.

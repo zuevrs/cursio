@@ -4,7 +4,7 @@
 //! be made anew, and this test is where it is seen.
 
 use super::*;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 
 #[test]
 fn the_marks_are_written_without_a_wait_for_the_disk_because_they_are_written_on_the_windows_thread() {

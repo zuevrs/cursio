@@ -9,9 +9,8 @@ use std::path::{Path, PathBuf};
 use crate::config::Config;
 use crate::plugin_host::ApprovalStore;
 use crate::plugin_included::{self, Roots};
-use crate::plugin_install::{MAX_SINGLE_FILE_BYTES, MAX_TOTAL_BYTES, validate_staged_plugin};
-use crate::plugin_proto::PluginManifest;
 use crate::plugin_scenes::{Found, read_pack, scenes_in};
+use crate::testkit::plugin_folders::{bundled, manifest_of, plugins, shipped};
 use crate::testkit::scratch::Scratch;
 
 /// The programs that the repository keeps beside the plugins of Luau code: none of them comes with the app, because a program is started by a person's say-so and never by the app's.
@@ -25,49 +24,6 @@ const PICTURES_TOGETHER: u64 = 10 * 1024 * 1024;
 /// The least a picture of a scene is across and down, so that it covers a pane of an ordinary window without being blown up: of a layer that is the whole picture, its own size, and of a part, the size of the
 /// canvas it is cut from (its own over the share of the canvas that its frame covers).
 const AT_LEAST: (u32, u32) = (1600, 900);
-
-pub(super) fn plugins() -> PathBuf {
-    crate::testkit::tree::root().join("plugins")
-}
-
-/// The ids that `plugins/SHIPPED` names: one a line, and a line that begins with `#` is a note.
-pub(super) fn shipped() -> Vec<String> {
-    let list = fs::read_to_string(plugins().join("SHIPPED")).expect("the list of the plugins that the app carries");
-    list.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_string).collect()
-}
-
-pub(super) fn manifest_of(dir: &Path) -> PluginManifest {
-    validate_staged_plugin(dir, None, MAX_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES).unwrap_or_else(|why| panic!("{}: {why}", dir.display()))
-}
-
-/// What the bundle's script copies of a folder: its manifest, its Luau files (not the ones under `tools`, which holds the scripts that make the pictures) and the files of `img`
-/// that do not begin with a dot.
-pub(super) fn bundled(from: &Path, to: &Path) {
-    fn copy(from: &Path, to: &Path, keep: &dyn Fn(&Path) -> bool) {
-        fs::create_dir_all(to).expect("the folder");
-        for entry in fs::read_dir(from).expect("the folder to copy").flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                copy(&path, &to.join(entry.file_name()), keep);
-            } else if keep(&path) {
-                fs::copy(&path, to.join(entry.file_name())).expect("the file");
-            }
-        }
-    }
-    let luau = |file: &Path| file.extension().is_some_and(|extension| extension == "luau");
-    fs::create_dir_all(to).expect("the folder");
-    fs::copy(from.join("plugin.toml"), to.join("plugin.toml")).expect("the manifest");
-    for entry in fs::read_dir(from).expect("the folder to copy").flatten() {
-        let (name, path) = (entry.file_name(), entry.path());
-        if path.is_dir() && name == "img" {
-            copy(&path, &to.join(&name), &|file| !file.file_name().is_some_and(|file| file.to_string_lossy().starts_with('.')));
-        } else if path.is_dir() && name != "tools" {
-            copy(&path, &to.join(&name), &luau);
-        } else if path.is_file() && luau(&path) {
-            fs::copy(&path, to.join(&name)).expect("the file");
-        }
-    }
-}
 
 /// The files of `img` of a folder, with what each weighs.
 fn pictures_of(folder: &Path) -> Vec<(PathBuf, u64)> {

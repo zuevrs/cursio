@@ -7,7 +7,7 @@ use super::agent_door_tests::{begins_a_thread, window_of};
 use super::agent_switch::{agent_rows, is_a_row, same_agent};
 use super::handoff_door::Door;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::catalogue::{Entry, InstallHint, Kind as EntryKind, State};
 use crate::chat::{Event as Said, How};
 use crate::config::AcpAgentConfig;
@@ -102,7 +102,7 @@ fn the_rows_are_the_agents_that_are_here_and_have_a_card_or_are_the_persons_own(
     // are rows. Here AND a card of `vendors` (all nine of them, by the name the catalogue gives): a program that is installed and that no card knows is not a row,
     // and neither is an agent that is not installed. The agent of the person's own config is a row where its program is found, and the agent a Thread is with is a
     // row whatever the rule says.
-    for vendor in crate::vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let name = vendor.spec().display_name;
         let mut card = entry(name, name, EntryKind::Acp, None);
         card.own = false;

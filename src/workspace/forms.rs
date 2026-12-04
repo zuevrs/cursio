@@ -1836,7 +1836,7 @@ mod switch_back_every_agent_tests;
 mod tests {
     use super::*;
     #[cfg(feature = "offscreen")]
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
     use crate::sessions::Product;
 
     #[test]

@@ -50,7 +50,7 @@ fn every_look_is_a_card_of_the_strip_of_its_own_mode_and_of_no_other_with_cursio
 #[test]
 fn a_look_of_a_persons_own_stands_at_the_head_of_the_strip_of_its_kind_before_cursios_own() {
     let own = crate::theme::custom::OwnList::begin();
-    let dir = crate::import::tests_folder("mode-strips");
+    let dir = crate::testkit::import::tests_folder("mode-strips");
     std::fs::write(dir.join("modestrip-dawn.toml"), "name = \"Dawn Strip\"\nfamily = \"light\"\nbackground = \"#fff4e6\"\naccent = \"#b45309\"\n").expect("a file of the test's own folder");
     own.reload(&dir);
     let (light, dark) = (cards(Appearance::Light, NOTHING_SAID), cards(Appearance::Dark, NOTHING_SAID));

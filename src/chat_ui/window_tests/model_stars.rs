@@ -3,7 +3,7 @@
 //! is read from `said_so`, and what the Thread tells the window from the event it emits.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use serde_json::json;
 use std::cell::RefCell;
 use std::rc::Rc;

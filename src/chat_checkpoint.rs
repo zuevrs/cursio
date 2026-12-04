@@ -511,12 +511,12 @@ mod tests {
         std::fs::write(dir.join("gone.txt"), "old\n").unwrap();
         let scope = "chat-preview";
 
-        checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
         // The turn: one line of a.txt becomes two, a file is made and a file is taken away.
         std::fs::write(dir.join("a.txt"), "one\nTWO\nTWO-B\nthree\n").unwrap();
         std::fs::write(dir.join("new.txt"), "x\ny\n").unwrap();
         std::fs::remove_file(dir.join("gone.txt")).unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
         let turn = Turn { root: dir.clone(), scope: scope.into(), n: 1 };
         let start = start_of(&turn).expect("the turn has its start");
@@ -557,14 +557,14 @@ mod tests {
         let scope = "chat-multi";
 
         // Turn 1: v0 -> v1
-        checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
         std::fs::write(&file, "v1\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
         // Turn 2: v1 -> v2
-        checkpoint::on_turn_start(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
         std::fs::write(&file, "v2\n").unwrap();
-        checkpoint::on_turn_end(scope, &dir).unwrap();
+        crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
         let t1 = Turn { root: dir.clone(), scope: scope.into(), n: 1 };
         let t2 = Turn { root: dir.clone(), scope: scope.into(), n: 2 };

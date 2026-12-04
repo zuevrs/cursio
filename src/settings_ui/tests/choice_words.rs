@@ -14,7 +14,7 @@ fn every_word_of_a_choice_that_is_made_from_a_table_has_a_russian_row() {
         .collect();
     // The tables are what they are: five speeds, nine colours, three strengths and three animations.
     assert_eq!(words.len(), 5 + 9 + 3 + 3);
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     for word in words {
         let said = crate::i18n::text(word);
         assert!(said.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter)), "{word:?} is said as {said:?} in a Russian window");

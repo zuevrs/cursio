@@ -4,7 +4,7 @@
 
 use super::your_projects::{known, opened, scrolled_press, show};
 use super::*;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 
 #[gpui_kit::test]
 fn remove_asks_first_and_names_what_stays_and_only_the_second_press_takes_the_project_out_and_put_back_brings_it_back(cx: &mut TestAppContext) {

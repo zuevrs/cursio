@@ -3,7 +3,7 @@
 //! forced from the real `i18n/ru.tsv`, and one lint that no probe name, config key, word of a command line or name of a tool of these files is behind the language.
 
 use crate::chat_ui::agent_list;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::words_test::{Literal, literals, root, without_test_items};
 
 #[test]
@@ -14,7 +14,7 @@ fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_
     assert_eq!(crate::chat_tools::running_words(1).as_deref(), Some("1 subagent running"));
     assert_eq!(crate::chat_tools::running_words(3).as_deref(), Some("3 subagents running"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (count, words) in [
         (1, "1 вызов"),
         (2, "2 вызова"),
@@ -42,7 +42,7 @@ fn a_sentence_of_the_thread_with_a_hole_is_put_together_by_the_sentence_of_the_t
     assert_eq!(away_words("", "compact", false), "/compact is not available in a Thread.");
     assert_eq!(away_words("omp", "compact", false), "/compact is not available in a Thread with omp.");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // Mended to the new fact: the glossary of the Russian window says Тред for Thread, here in its prepositional case.
     assert_eq!(away_words("", "compact", false), "Команда /compact недоступна в Треде.", "the hole is the name of the command, as the command line knows it");
     // Mended to the new fact: the sentence that names the agent has its row too, and the name of the agent is put in as it is.
@@ -55,7 +55,7 @@ fn the_text_of_a_const_is_asked_for_where_it_is_shown_and_stays_the_english_key_
     assert_eq!(agent_list::NONE_HERE, ENGLISH);
     assert_eq!(tr!(agent_list::NONE_HERE), ENGLISH);
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(agent_list::NONE_HERE, ENGLISH, "the const is the key itself: what compares or looks up by it does not move with the language");
     assert_eq!(tr!(agent_list::NONE_HERE), "Ни один агент ещё не установлен.");
     // Mended to the new fact: this const has its row now, and stays the English key itself.
@@ -82,7 +82,7 @@ fn the_notes_of_the_terminal_and_the_browser_are_asked_for_where_a_new_tab_is_ch
     assert_eq!(tip_of(|tile| tile.browser), tr!(agent_list::BROWSER_NOTE));
     assert_eq!(agent_list::terminal_note(), tr!(agent_list::TERMINAL_NOTE));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for key in [agent_list::TERMINAL_NOTE, agent_list::BROWSER_NOTE] {
         assert_ne!(tr!(key), key, "{key:?} has a row of Russian: a text that is equal to its key was not asked for");
     }

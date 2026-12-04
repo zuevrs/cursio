@@ -69,8 +69,7 @@ fn a_reason_is_told_in_one_plain_line_with_the_name_of_the_agent_and_never_the_o
         assert!(!words.contains('\n') && words.chars().count() < 160, "one short line: {words}");
         // MENDED (the owner's A1196: the sentence of a tab with no way to ask changed): the guard keeps its meaning, a read that failed says why and is never the sentence of a tab that has no way to ask, but
         // it no longer writes the sentence out, a word being a pin of LOOK.
-        #[cfg(feature = "gui")]
-        assert_ne!(words, crate::chat_ui::agent_tabs::no_list_words(), "a read that failed says why, not that there is no list");
+        assert_ne!(words, crate::models_probe::no_list_words(), "a read that failed says why, not that there is no list");
     }
     // What the line carries, and not how it is worded (a word is a pin of look): the limit that was given, and what the agent itself said.
     assert!(Why::TimedOut { secs: 30 }.words("Codex").contains("30"));

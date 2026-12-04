@@ -2,7 +2,7 @@
 //! provider/model ids. Wait for the catalog to load, then pick a model.`, which a Thread showed as the AGENT'S ANSWER under a footer that said `DeepSeek V4 Flash worked for 3s`. Two things
 //! are owed: the engine never sends a model that the Thread's catalog does not list (a name that the list shows is looked up in it and the id is what is sent; a word that no model of the
 //! list has is said so, and nothing is sent), and that sentence, when OpenCode does say it as its answer, is a failure of the model that is not to be had, which the window words as its own
-//! line with the press that picks another model (`chat_states::plain_error`), never a green `Done`. No real agent runs here: the answers are made up in the shape of the sentence that was seen,
+//! line with the press that picks another model (`thread_states::plain_error`), never a green `Done`. No real agent runs here: the answers are made up in the shape of the sentence that was seen,
 //! so that what a real OpenCode does with the catalog of a real account is still to be looked at once.
 
 use super::*;
@@ -124,11 +124,9 @@ fn a_turn_in_which_opencode_says_its_refusal_of_a_model_as_the_answer_is_a_faile
     }
 }
 
-// The words of a failure are the window's (`chat_states`), which the headless build has not.
-#[cfg(feature = "gui")]
 #[test]
 fn the_window_says_the_refusal_in_its_own_line_with_the_press_that_picks_a_model() {
-    use crate::chat_states::{Action, plain_error, words};
+    use crate::thread_states::{Action, plain_error, words};
     let (_, how, said_words) = ends_after(REFUSAL);
     assert_eq!(how, chat::How::Failed);
     let plain = plain_error(&said_words);
@@ -185,11 +183,10 @@ fn a_model_that_the_catalog_does_not_list_is_said_so_and_nothing_is_sent() {
 }
 
 // What the window's own line says of a model that the list does not hold is the line of the same cause as the one of the refusal: the sentence of the note is the one that
-// `chat_states` reads as a model that is not there, so that the Thread's words for it are the window's.
-#[cfg(feature = "gui")]
+// `thread_states` reads as a model that is not there, so that the Thread's words for it are its own.
 #[test]
 fn the_note_of_a_model_that_is_not_listed_is_read_by_the_window_as_a_model_that_is_not_there() {
-    use crate::chat_states::{Action, plain_error, words};
+    use crate::thread_states::{Action, plain_error, words};
     let mut talk = opencode();
     talk.says(chat::Input::Set { id: "model".into(), value: "no/such-model".into() });
     let notes = notes_told(&talk.heard());

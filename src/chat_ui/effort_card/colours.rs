@@ -342,7 +342,7 @@ mod tests {
     use crate::vendors;
 
     fn looks() -> Vec<(String, EffortLook)> {
-        let mut rows: Vec<(String, EffortLook)> = vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
+        let mut rows: Vec<(String, EffortLook)> = crate::testkit::vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
         rows.push(("the default look".to_string(), vendors::DEFAULT_EFFORT_LOOK));
         rows
     }

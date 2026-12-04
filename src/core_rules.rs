@@ -25,60 +25,69 @@ use std::path::{Path, PathBuf};
 
 #[path = "core_rules/scan_tests.rs"]
 mod scan_tests;
+#[path = "core_rules/test_edges.rs"]
+mod test_edges;
+#[path = "core_rules/test_edges_tests.rs"]
+mod test_edges_tests;
 
 /// The modules that are the engine. A module that a test is built with (`#[cfg(test)]`) is on neither side. `small_jobs`, `chat_kept`, `thread_scratch`,
 /// `ssh_ask` and `git_pace` are plain data and files that the engine itself reads and that name nothing of a window, so they are on this side. `watch` is
 /// still declared under `feature = "gui"` in `main.rs` (the libraries that listen to a folder are the window's), and the engine reaches it through `host`.
+/// Some modules stand here that only the window asks for, because they are plain text and files with no window in them: the chores of an agent's page and of the
+/// library (`agent_sheet`, `customize`, `library_*`, `omp_config`, `suggest`, `schedule_*`), the prices (`pricing`), the tools of a chat (`chat_tools`), the finder of a
+/// file (`file_find`), the names of a tab (`tab_names`), the words of a refusal (`refusal_words`), the words of the Thread's states (`thread_states`), the offers of the field (`chat_offer`), the keys of the system-wide
+/// hotkey (`hotkey`) and the installer layout on Windows (`win_install`). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
-    "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agents", "agents_health",
+    "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
     "answer_files", "appearance", "ask", "asked", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
-    "chat", "chat_kept", "chat_options", "chat_restart", "checkpoint", "chrome_buttons", "cli_hooks", "closed_pipe",
-    "cmdblocks", "codex_bridge", "codex_hooks", "command_link", "complete", "completions", "config", "config_edit",
-    "control", "crash_file", "cursor_store", "deeplink", "diff", "disk", "doctor", "dotenv", "elapsed", "elicit",
-    "error_line", "escapes", "facts", "far", "far_path", "fence", "firstrun", "flavour", "fold", "font_cells",
-    "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff", "helper_worktree", "hint", "history", "hooks",
-    "host", "i18n", "import", "install", "io_words", "issue_ref", "json_fold", "kept_pictures", "known_bad_file",
-    "layout", "library", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "luau_host", "machine_order",
+    "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
+    "cli_hooks", "closed_pipe", "cmdblocks", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
+    "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deeplink", "diff", "disk", "doctor",
+    "dotenv", "elapsed", "elicit", "error_line", "escapes", "facts", "far", "far_path", "fence", "file_find",
+    "firstrun", "flavour", "fold", "font_cells", "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff",
+    "helper_worktree", "hint", "history", "hooks", "host", "hotkey", "i18n", "import", "install", "io_words",
+    "issue_ref", "json_fold", "kept_pictures", "known_bad_file", "layout", "library", "library_cmd", "library_import",
+    "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "luau_host", "machine_order",
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
-    "motion_flags", "notify_verb", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs", "os_paths",
-    "os_process", "os_pty", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside", "pane_tape",
-    "peer", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included", "plugin_install",
-    "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "procinfo", "profiles",
-    "program_status", "progress", "project", "projects", "pty", "remarks", "remote", "remote_update",
-    "remote_windows", "report", "resize_look", "running", "runs", "schedule", "scheduler", "screen", "scrollsave",
-    "server", "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "small_jobs",
-    "snapshot", "ssh_agent", "ssh_ask", "start_folder", "start_prompt", "stdio", "stop_watch", "switch_timeline",
-    "term_images", "text_find", "thread_scratch", "thread_titles", "thread_usage", "transfer", "tsp", "tsp_cards",
-    "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "waiting", "wake", "watch",
-    "welcome", "win_exit_words", "win_git", "win_help", "window_log", "wire", "workflow_run", "worktree", "zone",
+    "motion_flags", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
+    "os_paths", "os_process", "os_pty", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
+    "pane_tape", "peer", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included",
+    "plugin_install", "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "pricing",
+    "procinfo", "profiles", "program_status", "progress", "project", "projects", "pty", "refusal_words", "remarks",
+    "remote", "remote_update", "remote_windows", "report", "resize_look", "running", "runs", "schedule",
+    "schedule_agent_word", "schedule_cmd", "schedule_words", "scheduler", "screen", "scrollsave", "server",
+    "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "small_jobs", "snapshot",
+    "ssh_agent", "ssh_ask", "start_folder", "start_prompt", "stdio", "stop_watch", "suggest", "switch_timeline",
+    "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles", "thread_usage", "transfer", "tsp",
+    "tsp_cards", "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "waiting", "wake",
+    "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "workflow_run",
+    "worktree", "zone",
 ];
 
-/// The modules that are the window. `agent_sheet`, `agent_page`, `uninstall` and the twenty that stand with them (`highlight`, `customize`, ...) have no gate in
-/// `main.rs` and are drawn or read by the window alone, so they are on this side whatever the build says; so is `diag_live`, the logic of the cards of the
-/// Diagnostics page, which only a program with a window has.
+/// The modules that are the window. `agent_page`, `uninstall` and the twenty that stand with them (`highlight`, ...) have no gate in `main.rs` and are drawn or
+/// read by the window alone, so they are on this side whatever the build says; so is `diag_live`, the logic of the cards of the Diagnostics page, which only a
+/// program with a window has. `pressure` (what reads the load of the machine) is built for the tests only since the chip that showed it went, so it is on neither
+/// side, and the disk-image installer that `install_from_image` was is gone.
 const WINDOW: &[&str] = &[
-    "access", "acp_registry", "actions", "agent_page", "agent_row", "agent_sheet", "agent_update_run", "alt_click",
-    "app", "assets", "backdrop", "blocks", "caption", "cede", "chat_checkpoint", "chat_msgs", "chat_offer",
-    "chat_states", "chat_tools", "chat_ui", "code_look", "compose", "computer_looks", "controls", "copy_flash",
-    "copy_mode", "cursor_kit", "customize", "design", "diag_live", "diary", "dictation", "dock_icon", "dock_menu",
-    "echo_ahead", "editor", "element", "family", "farwatch", "field", "file_icon_colour", "files", "files_list",
-    "find_kit", "findbar", "font_smoothing", "forced_palette", "forward", "frame_log", "frame_watch", "glass",
-    "glass_style", "glimpse", "ground", "guide", "hang_watchdog", "harness", "highlight", "host_gui", "hotkey", "hud",
-    "import_ui", "jump_button", "keymap", "keys", "launch_reveal",
-    "library_cmd", "library_import", "library_mcp", "lines", "links", "list_memory", "logging", "luau_window",
-    "mac_install", "machines", "macos", "mark", "model_line", "mouse", "notices", "notify", "omp_config",
-    "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel", "pc_setup", "pdf_pages",
-    "pebble", "picture_cache", "pricing", "privacy", "probe", "proc_list", "progress_bar",
+    "access", "acp_registry", "actions", "agent_page", "agent_row", "agent_update_run", "alt_click", "app", "assets",
+    "backdrop", "blocks", "caption", "cede", "chat_checkpoint", "chat_msgs", "chat_states", "chat_ui", "code_look",
+    "compose", "computer_looks", "controls", "copy_flash", "copy_mode", "cursor_kit", "design", "diag_live", "diary",
+    "dictation", "dock_icon", "dock_menu", "echo_ahead", "editor", "element", "family", "farwatch", "field",
+    "file_icon_colour", "files", "files_list", "find_kit", "findbar", "font_smoothing", "forced_palette", "forward",
+    "frame_log", "frame_watch", "glass", "glass_style", "glimpse", "ground", "guide", "hang_watchdog", "harness",
+    "highlight", "host_gui", "hud", "import_ui", "jump_button", "keymap", "keys", "launch_reveal", "lines", "links",
+    "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
+    "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",
+    "pc_setup", "pdf_pages", "pebble", "picture_cache", "privacy", "probe", "proc_list", "progress_bar",
     "progress_ring", "quick_entry", "quick_entry_ui", "quick_terminal", "quicklook", "quiet_start", "rail", "rail_ui",
-    "railplan", "railstatus", "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui",
-    "replay", "replay_ui", "resize_settle", "runs_inbox", "scale", "schedule_agent_word", "schedule_cmd",
-    "schedule_words", "scroll_direction", "search", "secure_input", "selection_look", "services", "session",
-    "session_notes", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest", "sidebar_text",
-    "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage", "strip_nest",
-    "suggest", "summon", "swap_keys", "system_look", "table_file", "tabs", "tailscale", "task_budget", "termfont",
+    "railplan", "railstatus", "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui", "replay",
+    "replay_ui", "resize_settle", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
+    "services", "session", "session_notes", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
+    "sidebar_text", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
+    "strip_nest", "summon", "swap_keys", "system_look", "table_file", "tabs", "tailscale", "task_budget", "termfont",
     "terminal", "terminal_command", "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
     "tsp_cards_view", "tsp_view", "uninstall", "version_info", "view", "voice", "welcome_ui", "wheel", "widgets",
-    "win_install", "window_capture", "windows", "words_running", "work_motion", "workspace",
+    "window_capture", "windows", "words_running", "work_motion", "workspace",
 ];
 
 /// What a finding is about; each kind has its own rows in `ALLOWED`.
@@ -98,6 +107,8 @@ pub(crate) enum Kind {
     Gpui,
     /// `env!("CURSIO_BUILD")` (or `option_env!`) and `env!("CARGO_MANIFEST_DIR")`.
     Env,
+    /// `crate::NAME` where NAME is a module that only tests are built with (`words_test`, `cli_contract_tests`): read in the tests of the engine only.
+    RootTest,
 }
 
 // What takes a row out, each as the sentence of the cut, so that a row whose cut is done is known by it.
@@ -341,10 +352,11 @@ fn item_end(text: &[u8], from: usize) -> usize {
     n
 }
 
-/// Both masked texts with every item that only a test builds taken out (`#[cfg(test)]`, `#[cfg(all(test, ..))]`, at any indentation), blanked.
-pub(crate) fn without_test_items(kept: &str, plain: &str) -> (String, String) {
+/// Where each item that only a test builds stands in the masked text (`#[cfg(test)]`, `#[cfg(all(test, ..))]`, at any indentation): from its attribute to its end,
+/// with the index where the item itself begins after its attributes. In order; an item inside another (a test inside a test module) is part of the outer one.
+pub(crate) fn test_item_spans(plain: &str) -> Vec<(usize, usize, usize)> {
     let bytes = plain.as_bytes();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut spans: Vec<(usize, usize, usize)> = Vec::new();
     for (start, _) in plain.match_indices("#[cfg(") {
         let open = start + "#[cfg".len();
         let close = match_close(bytes, open);
@@ -364,32 +376,56 @@ pub(crate) fn without_test_items(kept: &str, plain: &str) -> (String, String) {
                 break;
             }
         }
-        spans.push((start, item_end(bytes, at)));
+        spans.push((start, item_end(bytes, at), at));
     }
+    spans.sort();
+    let mut merged: Vec<(usize, usize, usize)> = Vec::new();
+    for (from, to, body) in spans {
+        match merged.last_mut() {
+            Some(last) if from < last.1 => last.1 = last.1.max(to),
+            _ => merged.push((from, to, body)),
+        }
+    }
+    merged
+}
+
+/// The text with each span blanked (`inside`) or with everything but the spans blanked, every line break kept where it was.
+fn blank_spans(text: &str, spans: &[(usize, usize, usize)], inside: bool) -> String {
+    let bytes = text.as_bytes();
+    let blank = |out: &mut Vec<u8>, from: usize, to: usize| out.extend(bytes[from..to].iter().map(|&b| if b == b'\n' { b'\n' } else { b' ' }));
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    for &(from, to, _) in spans {
+        if inside {
+            out.extend_from_slice(&bytes[at..from]);
+            blank(&mut out, from, to);
+        } else {
+            blank(&mut out, at, from);
+            out.extend_from_slice(&bytes[from..to]);
+        }
+        at = to;
+    }
+    if inside {
+        out.extend_from_slice(&bytes[at..]);
+    } else {
+        blank(&mut out, at, bytes.len());
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Both masked texts with every item that only a test builds taken out (`#[cfg(test)]`, `#[cfg(all(test, ..))]`, at any indentation), blanked.
+pub(crate) fn without_test_items(kept: &str, plain: &str) -> (String, String) {
+    let spans = test_item_spans(plain);
     if spans.is_empty() {
         return (kept.to_string(), plain.to_string());
     }
-    spans.sort();
-    let mut merged: Vec<(usize, usize)> = Vec::new();
-    for (from, to) in spans {
-        match merged.last_mut() {
-            Some(last) if from < last.1 => last.1 = last.1.max(to),
-            _ => merged.push((from, to)),
-        }
-    }
-    let cut = |text: &str| {
-        let bytes = text.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut at = 0;
-        for &(from, to) in &merged {
-            out.extend_from_slice(&bytes[at..from]);
-            out.extend(bytes[from..to].iter().map(|&b| if b == b'\n' { b'\n' } else { b' ' }));
-            at = to;
-        }
-        out.extend_from_slice(&bytes[at..]);
-        String::from_utf8(out).unwrap_or_default()
-    };
-    (cut(kept), cut(plain))
+    (blank_spans(kept, &spans, true), blank_spans(plain, &spans, true))
+}
+
+/// The other half: both masked texts with everything blanked but the items that only a test builds.
+pub(crate) fn only_test_items(kept: &str, plain: &str) -> (String, String) {
+    let spans = test_item_spans(plain);
+    (blank_spans(kept, &spans, false), blank_spans(plain, &spans, false))
 }
 
 /// A `mod NAME;` of a file: what it is called, whether only a test builds it, and the `#[path = ".."]` it carries.

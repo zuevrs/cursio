@@ -7,7 +7,7 @@ use super::agents::AgentLook;
 #[cfg(unix)]
 use super::Record;
 #[cfg(unix)]
-use crate::program_doors_tests::from_here;
+use crate::testkit::relative_way::from_here;
 #[cfg(unix)]
 use crate::testkit::{scratch::Scratch, stage};
 use crate::vendors::update_feed::Feed;

@@ -5,7 +5,7 @@
 use super::states::links_allowed;
 use crate::os_fs::symlink;
 
-use crate::install::change;
+use crate::testkit::install::change;
 use crate::testkit::scratch::Scratch;
 
 fn says(done: Result<crate::install::Done, String>) -> Option<String> {

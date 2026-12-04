@@ -4,7 +4,7 @@
 //! test here says a word of the window out loud (a word is a look: `words_test` has the rules that every line is held to); what is said is what the table's own function says.
 
 use super::*;
-use crate::acp::{parse_args as parse_acp_args, stopped_events};
+use crate::testkit::acp::{parse_args as parse_acp_args, stopped_events};
 use crate::adapters::{Failed, Reason, Stopped, not_put_in_place_note};
 use crate::chat::{ChatLog, Event};
 

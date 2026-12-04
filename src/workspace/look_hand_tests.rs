@@ -48,7 +48,7 @@ fn open_also(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
 
 /// The folder of a test's looks, with these files in it.
 fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = crate::import::tests_folder(name);
+    let dir = crate::testkit::import::tests_folder(name);
     for (file, text) in files {
         std::fs::write(dir.join(file), text).unwrap();
     }

@@ -3,7 +3,7 @@
 //! many times as the list has folders and not as many as it has rows; and a copy that a Task makes or archives is said at the next frame, with the same words as before.
 
 use super::*;
-use crate::projects::copy_names_tests::{a_project, archive_copy, base, make_copy};
+use crate::testkit::projects::copy_names_tests::{a_project, archive_copy, base, make_copy};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
 use gpui_kit::TestAppContext;
@@ -55,14 +55,14 @@ fn frame(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &gpui
 /// the disk was asked about copies in that first frame, and how many times in each of the three frames after it, in which nothing changed.
 fn drawn_with(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &gpui_kit::Entity<Workspace>, list: Vec<sessions::Past>, app: &Path) -> (usize, usize, Vec<usize>) {
     view.update(cx, |ws, _| ws.files.card.set_test_earlier(app.to_path_buf(), list));
-    let before = crate::disk::asks();
+    let before = crate::testkit::disk::asks();
     let rows = frame(cx, handle, view);
-    let first = crate::disk::asks() - before;
+    let first = crate::testkit::disk::asks() - before;
     let after = (0..3)
         .map(|_| {
-            let before = crate::disk::asks();
+            let before = crate::testkit::disk::asks();
             frame(cx, handle, view);
-            crate::disk::asks() - before
+            crate::testkit::disk::asks() - before
         })
         .collect();
     (rows, first, after)

@@ -14,7 +14,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{self, window};
 use super::*;
 use crate::chat;
-use crate::sessions::{self, Homes, Product};
+use crate::sessions::{Homes, Product};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::{Path, PathBuf};
@@ -109,7 +109,7 @@ pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, sessi
                 lines.push(format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"question {n}"}}}}"#));
                 lines.push(format!(r#"{{"type":"assistant","cwd":"{cwd}","message":{{"role":"assistant","content":"answer {n}"}}}}"#));
             }
-            homes.claude.join("projects").join(sessions::claude_folder(root)).join(format!("{session}.jsonl"))
+            homes.claude.join("projects").join(crate::testkit::sessions::claude_folder(root)).join(format!("{session}.jsonl"))
         }
         Product::Codex => {
             lines.push(format!(r#"{{"type":"session_meta","payload":{{"id":"{session}","cwd":"{cwd}"}}}}"#));
@@ -127,7 +127,7 @@ pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, sessi
                 lines.push(format!(r#"{{"type":"message","id":"a{n}","message":{{"role":"assistant","content":[{{"type":"text","text":"answer {n}"}}]}}}}"#));
             }
             let home = if product == Product::Omp { &homes.omp } else { &homes.pi };
-            home.join("sessions").join(sessions::omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{session}.jsonl"))
+            home.join("sessions").join(crate::testkit::sessions::omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{session}.jsonl"))
         }
         other => panic!("{other:?} keeps no files"),
     };
@@ -246,7 +246,7 @@ fn show_terminal(cx: &mut TestAppContext, product: Product, case: Case, pane: Pa
     let dir = folder(&format!("show-{}-{case:?}", product.key()));
     let (root, session) = (dir.join("project"), session_of(product));
     stand_in_wrote(&homes_in(&dir), &root, product, &session, case.messages());
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, pane, product, &session, &root);
 
     // Show Terminal: the card is up with the Terminal opening, at the session or anew.
@@ -275,7 +275,7 @@ fn show_thread_on_the_screen(cx: &mut TestAppContext, product: Product, case: Ca
     let dir = folder(&format!("thread-{}-{case:?}", product.key()));
     let (root, session) = (dir.join("project"), session_of(product));
     stand_in_wrote(&homes_in(&dir), &root, product, &session, case.messages());
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, pane, product, &session, &root);
     let opening = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(pane, None, false, window, cx);
@@ -301,7 +301,7 @@ fn press_in_the_band(cx: &mut TestAppContext, product: Product, case: Case, pane
     let dir = folder(&format!("band-{}-{case:?}-{button}", product.key()));
     let (root, session) = (dir.join("project"), session_of(product));
     stand_in_wrote(&homes_in(&dir), &root, product, &session, case.messages());
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, pane, product, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| thread_ended(ws, pane, &root, cx));
     cx.update(|cx| {
@@ -405,7 +405,7 @@ fn a_screen_that_stops_at_once_leaves_the_card_that_says_what_did_not_open_and_a
     let dir = folder("stops-at-once");
     let (root, session) = (dir.join("project"), session_of(product));
     stand_in_wrote(&homes_in(&dir), &root, product, &session, case.messages());
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, 500, product, &session, &root);
     let opening = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(500, None, false, window, cx);
@@ -464,7 +464,7 @@ fn a_screen_that_was_asked_for_by_a_thread_with_nothing_written_is_never_typed_a
     let (product, case) = (Product::Omp, Case::NoMessage);
     let dir = folder("never-typed");
     let (root, session) = (dir.join("project"), session_of(product));
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, 510, product, &session, &root);
     let opening = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(510, None, false, window, cx);
@@ -497,7 +497,7 @@ fn a_thread_on_another_computer_goes_back_to_its_session_as_it_did_for_what_is_t
     let (product, case) = (Product::Omp, Case::NoMessage);
     let dir = folder("far-away");
     let (root, session) = (dir.join("project"), session_of(product));
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, 520, product, &session, &root);
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
@@ -528,7 +528,7 @@ fn an_agent_that_is_asked_what_it_has_goes_back_to_its_session_as_it_did(cx: &mu
     // no file of theirs here to find a session missing from. Their screen is typed the session, with or without files.
     let dir = folder("asked");
     let root = dir.join("project");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     for (n, product) in [Product::Cursor, Product::OpenCode].into_iter().enumerate() {
         let pane = 530 + n as PaneId;
         let session = session_of(product);
@@ -553,7 +553,7 @@ fn the_band_of_a_thread_that_ended_with_nothing_written_is_not_ended_for_a_shell
     let (product, case) = (Product::Omp, Case::NoMessage);
     let dir = folder("busy");
     let (root, session) = (dir.join("project"), session_of(product));
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, 540, product, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| {
         thread_ended(ws, 540, &root, cx);

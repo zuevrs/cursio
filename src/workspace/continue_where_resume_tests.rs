@@ -7,7 +7,7 @@ use super::popover_kit;
 use super::switch_unwritten_tests::{folder, homes_in, scene, session_of, stand_in_wrote, thread_ended, with};
 use super::*;
 use crate::chat::{Event, How};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 fn said_in_a_turn() -> Vec<Event> {
@@ -35,7 +35,7 @@ fn resumed_with_the_offer(cx: &mut TestAppContext, product: Product, told: Vec<E
     let dir = folder(&format!("continue-{}-{pane}", product.key()));
     let (root, session) = (dir.join("project"), session_of(product));
     stand_in_wrote(&homes_in(&dir), &root, product, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, pane, product, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| {
         ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));

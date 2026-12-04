@@ -2,7 +2,8 @@
 //! the one that is ticked. What a config with no key gives is pinned by `config::activity_default_tests`, and what the menu writes by `eye_group_tests`.
 
 use super::sidebar::eye_menu_lines;
-use crate::config::{Config, EyeGroup, OwnWindow};
+use crate::config::{Config, EyeGroup};
+use crate::testkit::config::OwnWindow;
 
 #[test]
 fn the_menu_of_the_funnel_keeps_both_words_and_ticks_the_one_a_new_person_has() {

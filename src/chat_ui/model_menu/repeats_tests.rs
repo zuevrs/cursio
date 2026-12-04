@@ -2,7 +2,8 @@
 //! drawn as it was, for every agent of `chat_options::fixtures` and for omp's own list as it was recorded.
 
 use super::repeats::{id_note, repeating};
-use crate::chat_options::{self, ModelRow, fixtures};
+use crate::chat_options::{self, ModelRow};
+use crate::testkit::chat_options::fixtures;
 use serde_json::Value;
 
 fn row(value: &str, title: &str) -> ModelRow {

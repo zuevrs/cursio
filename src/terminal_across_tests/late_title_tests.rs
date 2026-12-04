@@ -47,7 +47,7 @@ fn a_thread_that_went_on_and_was_told_a_name_only_after_the_person_spoke_takes_i
 fn a_name_that_was_let_go_of_before_the_person_spoke_is_let_go_of_again_by_the_window_that_is_opened_again(cx: &mut TestAppContext) {
     // `build258`, F3 over a restart: `Across::stale` lived in the window only. A window that is opened again is told the session from its beginning, the rows and then the name that the
     // session was given before the person spoke, and it took that name for a rename of the Thread (the tab went from the name it wore to an old one).
-    let _folder = crate::thread_usage::use_test_dir("late-title-reopen");
+    let _folder = crate::testkit::thread_usage::use_test_dir("late-title-reopen");
     let (_first, terminal) = switched(cx, 7603, None);
     hear(cx, &terminal, &up("Beta", "late-beta-c"));
     hear(cx, &terminal, &[user(&pointer()), Event::Started]);

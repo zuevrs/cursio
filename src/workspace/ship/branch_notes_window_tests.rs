@@ -55,7 +55,7 @@ impl Gh {
         ]
         .join("\n");
         crate::testkit::stage::executable(&dir.join("bin/gh"), script);
-        gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
+        crate::testkit::gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
         Gh { dir }
     }
 
@@ -76,7 +76,7 @@ impl Gh {
 #[cfg(unix)]
 impl Drop for Gh {
     fn drop(&mut self) {
-        gitops::forget_gh_in_tests();
+        crate::testkit::gitops::forget_gh_in_tests();
         let _ = fs::remove_dir_all(&self.dir);
     }
 }

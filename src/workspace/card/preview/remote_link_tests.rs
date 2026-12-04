@@ -4,7 +4,7 @@
 
 use super::at_revision_tests::{Opened, open, settle, with};
 use super::*;
-use crate::gitops::NoLink;
+use crate::testkit::gitops::NoLink;
 use crate::palette::{Choice, Command};
 use crate::testkit::scratch::Scratch;
 use gpui_kit::TestAppContext;

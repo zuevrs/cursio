@@ -179,7 +179,7 @@ fn an_agent_that_ends_while_it_wakes_leaves_the_thread_its_rows_and_the_card_of_
     talk.ev(Ev::Gone(Some(1)));
     all.extend(talk.heard());
     let log = log_of(all);
-    // `chat_states::did_not_open`: not up, a session that was asked for, no sign-in, over.
+    // `thread_states::did_not_open`: not up, a session that was asked for, no sign-in, over.
     assert!(!log.ready && log.session.is_some() && !log.login && log.over, "the Thread is left with the card of a session that did not open");
     assert!(!log.asleep && !log.waking);
     assert_eq!(said_rows(&log), ["hello"], "its rows stay under the card");

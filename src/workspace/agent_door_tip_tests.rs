@@ -8,7 +8,7 @@ use super::agent_door_tests::{begins_a_thread, window_of};
 use super::agent_switch_tests::own_catalogue;
 use super::popover_kit::{click_at, spots};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::probe;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Modifiers, MouseMoveEvent, TestAppContext, point, px};

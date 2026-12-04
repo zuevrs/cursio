@@ -167,7 +167,7 @@ fn the_polls_of_a_project_start_no_program_that_its_own_git_config_names() {
     check("gitops::diff_all (Unstaged)");
     let _ = crate::gitops::diff_all(&root, None, crate::gitops::Scope::BranchBase);
     check("gitops::diff_all (BranchBase)");
-    let _ = crate::gitops::hunks(&root, "a.txt", crate::gitops::Scope::Unstaged);
+    let _ = crate::testkit::gitops::hunks(&root, "a.txt", crate::gitops::Scope::Unstaged);
     check("gitops::hunks");
     let _ = crate::gitops::branch_changes(&root);
     check("gitops::branch_changes");

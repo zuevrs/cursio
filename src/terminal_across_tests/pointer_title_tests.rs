@@ -33,7 +33,7 @@ fn heading_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> String {
 
 #[gpui_kit::test]
 fn a_cut_of_the_pointer_is_no_title_before_the_person_spoke_or_after(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("pointer-title-quiet");
+    let _titles = crate::testkit::thread_usage::use_test_dir("pointer-title-quiet");
     let (_session, terminal, prelude) = gone_on_quietly(cx, 7600, "p3-quiet");
     let cut = cut_of(&pointer(), 77);
     assert!(pointer().starts_with(cut.trim_end_matches('\u{2026}')), "the stand-in cuts the message where an agent does");
@@ -59,7 +59,7 @@ fn a_cut_of_the_pointer_is_no_title_before_the_person_spoke_or_after(cx: &mut Te
 
 #[gpui_kit::test]
 fn a_cut_of_the_pointer_is_not_kept_for_the_session_and_a_title_is(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("pointer-title-kept");
+    let _titles = crate::testkit::thread_usage::use_test_dir("pointer-title-kept");
     let (_session, terminal, prelude) = gone_on_quietly(cx, 7601, "p3-kept");
     hear(cx, &terminal, &[user(&format!("{prelude}\n\nfix the lexer")), Event::Started]);
     hear(cx, &terminal, &[Event::Titled { title: Some(cut_of(&pointer(), 77)) }]);
@@ -70,7 +70,7 @@ fn a_cut_of_the_pointer_is_not_kept_for_the_session_and_a_title_is(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_cut_that_an_older_cursio_kept_for_the_session_is_not_put_back(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("pointer-title-older");
+    let _titles = crate::testkit::thread_usage::use_test_dir("pointer-title-older");
     // The file of the titles that an older Cursio wrote holds the cut under the session.
     crate::thread_titles::remember("Beta", "p3-older", &cut_of(&pointer(), 77));
     let (_session, terminal, prelude) = gone_on_quietly(cx, 7602, "p3-older");
@@ -92,7 +92,7 @@ fn a_cut_that_an_older_cursio_kept_for_the_session_is_not_put_back(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_thread_that_was_filed_with_a_cut_of_the_pointer_for_its_title_is_called_by_its_agent_again(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("pointer-title-filed");
+    let _titles = crate::testkit::thread_usage::use_test_dir("pointer-title-filed");
     // What an older Cursio filed under the session: the card of the pointer above it and the cut for the Thread's title.
     let card = Item::User { text: pointer(), queued: false, files: Vec::new() };
     let kept = crate::chat_kept::Kept { title: Some(cut_of(&pointer(), 77)), pointer: None, stale: None, carried: Vec::new(), rows: vec![(card, String::new())] };
@@ -107,7 +107,7 @@ fn a_thread_that_was_filed_with_a_cut_of_the_pointer_for_its_title_is_called_by_
 
 #[gpui_kit::test]
 fn a_persons_own_message_that_begins_with_the_same_words_still_gives_the_thread_a_title(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("pointer-title-own");
+    let _titles = crate::testkit::thread_usage::use_test_dir("pointer-title-own");
     let own = "You are continuing work that was started in a new job, and I need a CV that says so. Please begin with the skills.";
     assert!(crate::handoff::carried_from(own).is_none(), "words of the person's: no message of a switch");
     // A Thread that never went on.

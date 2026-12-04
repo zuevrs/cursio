@@ -35,10 +35,10 @@ fn what_a_window_test_told_the_store_is_given_back_and_the_keys_of_other_tests_a
     // What the test finds: a list and a failed try for Claude Code, no list for Codex, and a key that only a test of `small_jobs` would use.
     small_jobs::seen("claude", listing(&["found-a", "found-b"]));
     small_jobs::outcome("claude", "found-a", &ModelUsed::NotListed);
-    small_jobs::forget("codex");
+    crate::testkit::small_jobs::forget("codex");
     small_jobs::seen("small-jobs-test-store-proof", listing(&["first"]));
     {
-        let kept = small_jobs::Kept::take();
+        let kept = crate::testkit::small_jobs::Kept::take();
         // A Thread tells the store other things: another list, a try that used its model, a list for the agent that had none, a new word for the other test's key.
         small_jobs::seen("claude", listing(&["leaked"]));
         small_jobs::outcome("claude", "found-a", &ModelUsed::Own);
@@ -52,15 +52,15 @@ fn what_a_window_test_told_the_store_is_given_back_and_the_keys_of_other_tests_a
     assert!(small_jobs::not_used_words("claude", "Claude Code", "found-a").is_some(), "the failed try that was found is back too");
     assert_eq!(small_jobs::is_listed("codex", "leaked-for-codex"), None, "an agent that had no list has none again");
     assert_eq!(small_jobs::is_listed("small-jobs-test-store-proof", "second"), Some(true), "a key that is no agent's is not the guard's to put back");
-    small_jobs::forget("small-jobs-test-store-proof");
+    crate::testkit::small_jobs::forget("small-jobs-test-store-proof");
 }
 
 #[test]
 fn a_test_that_fails_gives_the_store_back_as_well() {
     let _window = lock_window();
-    small_jobs::forget("claude");
+    crate::testkit::small_jobs::forget("claude");
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _kept = small_jobs::Kept::take();
+        let _kept = crate::testkit::small_jobs::Kept::take();
         small_jobs::seen("claude", listing(&["told-before-the-failure"]));
         panic!("a test of the Thread failed after its menu told the store a list");
     }));

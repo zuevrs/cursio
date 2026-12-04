@@ -22,7 +22,7 @@ fn plan_line(cx: &mut TestAppContext, view: &Entity<SettingsView>, agent: &str) 
 
 #[gpui_kit::test]
 fn the_row_stands_after_the_cards_and_before_the_used_block_and_a_press_picks_the_key(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Codex", told(15, 33));
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = scrolled_to(cx, handle, &view, "settings-limits-left");
@@ -50,7 +50,7 @@ fn with_the_key_on_the_press_picks_off_and_the_row_is_found_by_its_words(cx: &mu
 
 #[gpui_kit::test]
 fn with_the_switch_on_the_cards_of_the_plans_say_what_is_left_and_off_what_is_used(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Codex", told(15, 33));
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     drawn(cx, handle);
     assert_eq!(plan_line(cx, &view, "Codex"), "subscription: Codex: 5h 15%, week 33%, month -", "as it always was");

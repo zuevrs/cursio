@@ -6,7 +6,7 @@
 use super::session_archive_tests::panel;
 use super::*;
 use crate::sessions::Product;
-use crate::vendors::dsh::TestHome;
+use crate::testkit::vendors::dsh::TestHome;
 use crate::workspace::door_tests::tab_of;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::sync::Arc;

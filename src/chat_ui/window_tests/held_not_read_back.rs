@@ -8,7 +8,7 @@ use crate::scrollsave;
 
 #[gpui_kit::test]
 fn a_draft_saved_with_the_words_that_wait_is_not_read_back_into_the_field_of_the_view_that_holds_them(cx: &mut TestAppContext) {
-    let _drafts = scrollsave::use_test_draft_dir("held-not-read-back");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("held-not-read-back");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -28,7 +28,7 @@ fn a_draft_saved_with_the_words_that_wait_is_not_read_back_into_the_field_of_the
 
 #[gpui_kit::test]
 fn a_draft_is_read_back_again_once_nothing_waits_and_the_field_is_empty(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("held-read-back-after");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("held-read-back-after");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
     scrollsave::write_chat_draft_in(drafts.path(), &keys, &scrollsave::ChatDraft { text: "what was typed before".into(), ..Default::default() }).unwrap();

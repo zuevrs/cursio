@@ -4,7 +4,7 @@
 //! Pure: no window and no agent.
 
 use crate::chat_ui::agent_list::{AgentRow, lacks_in, lacks_line, lacks_of};
-use crate::vendors::{self, VendorId};
+use crate::vendors::VendorId;
 
 /// What each of the thirteen cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
 /// follows it; a card that is new has to be put here (`every_card_is_in_the_table`).
@@ -40,7 +40,7 @@ fn each_card_says_what_its_agent_lacks_and_the_two_that_lack_nothing_say_nothing
 #[test]
 fn every_card_is_in_the_table() {
     let in_table: Vec<VendorId> = TABLE.iter().map(|(vendor, _)| *vendor).collect();
-    for vendor in vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         assert!(in_table.contains(vendor), "{} has a card and no row in the table of what the list says it lacks: look at the line it gets", vendor.spec().key);
     }
 }
@@ -48,7 +48,7 @@ fn every_card_is_in_the_table() {
 #[test]
 fn the_line_has_no_word_but_the_three_and_keeps_their_order() {
     let known = ["no side questions", "stops to send", "no usage numbers"];
-    for vendor in vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         let said = lacks_in(spec, crate::limits::tells_plan_usage(spec.display_name));
         let places: Vec<usize> = said.iter().map(|word| known.iter().position(|one| one == word).unwrap_or_else(|| panic!("{} says {word:?}", spec.key))).collect();
@@ -86,7 +86,7 @@ fn only_claude_code_and_codex_tell_how_much_of_their_plan_is_used() {
 #[test]
 fn the_tip_of_a_row_says_each_thing_the_card_says_its_agent_lacks_as_a_sentence_that_names_it() {
     // The row has no line of these facts any more (`build162_agent_list_plain`); the tip of the row is where they are said, and none may be dropped or made up.
-    for vendor in vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         let name = spec.display_name;
         let row = AgentRow { id: spec.key.into(), name: name.into(), word: String::new(), command: "the-command".into(), note: String::new(), lacks: lacks_line(name), in_use: false, open: 0 };

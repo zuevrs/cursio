@@ -2877,13 +2877,13 @@ mod tests {
         let stuck = Condition::Stuck { short: "host key changed", said: "Find out first.".into() };
         let mending = Condition::Mending { tries: 2 };
         for speaking in [crate::i18n::Lang::En, crate::i18n::Lang::Ru] {
-            let _speaking = crate::i18n::forced::speak(speaking);
+            let _speaking = crate::testkit::i18n::forced::speak(speaking);
             assert!(link_is_stuck(&stuck), "{speaking:?}: the banner of a connection that needs a person is the red one");
             assert!(!link_is_stuck(&mending), "{speaking:?}: one that is being mended is not");
             assert!(!link_is_stuck(&Condition::Up));
         }
         // The words on the button are not what tells: in Russian they are not the English of the code.
-        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
         let (_, _, button) = link_words("devbox", &stuck).unwrap();
         assert_ne!(button, "Try again");
     }

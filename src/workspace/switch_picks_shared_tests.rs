@@ -16,8 +16,8 @@ use super::*;
 use crate::chat::{Event, Setting};
 use crate::cursor_store::Bases;
 use crate::sessions::Product;
-use crate::sessions::cursor_live::bases_for_test;
-use crate::vendors::session_picks_fixture::{CursorChat, cursor_base, opencode_home, seconds_ago, seconds_on, user};
+use crate::testkit::sessions::cursor_live::bases_for_test;
+use crate::testkit::vendors::session_picks_fixture::{CursorChat, cursor_base, opencode_home, seconds_ago, seconds_on, user};
 use gpui_kit::TestAppContext;
 use std::time::SystemTime;
 
@@ -100,7 +100,7 @@ type Message = (&'static str, SystemTime, String);
 fn opencode_trip(cx: &mut TestAppContext, label: &str, beside: Beside, messages: &[Message], stored: Option<&str>) -> Option<Vec<(String, String)>> {
     let dir = folder(&format!("shared-{label}"));
     let root = dir.join("project");
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let (home, _pin) = opencode_home(&format!("shared-{label}"), messages, None)?;
     let scene = scene(cx, Product::OpenCode, beside, &root, standing("build", SONNET, "high"));
     if let Some(stored) = stored {
@@ -172,7 +172,7 @@ fn cursor_trip(cx: &mut TestAppContext, label: &str, beside: Beside) -> Option<V
     let chat = CursorChat { facts: &facts, store_at: seconds_ago(3600), turn_at: Some(seconds_ago(3600)) };
     let base = cursor_base(&format!("shared-cursor-{label}"), &root, CHAT, &chat, Some((CURSOR_PICKED, seconds_on(120))))?;
     let _bases = bases_for_test(Bases::one(&base));
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let scene = scene(cx, Product::Cursor, beside, &root, cursor_standing("agent", "claude-opus-4-8", "low"));
     let asked = thread_comes_back(cx, &scene, Product::Cursor, &root, CHAT, cursor_standing("agent", "auto", "high"), label);
     let _ = std::fs::remove_dir_all(&dir);

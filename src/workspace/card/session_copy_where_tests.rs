@@ -68,7 +68,7 @@ fn the_window(cx: &mut TestAppContext, name: &str, says: &str) -> (std::path::Pa
     let dir = std::env::temp_dir().join(format!("cursio-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("plain")).unwrap();
-    crate::gitops::use_gh_in_tests(Some(stand_in(&dir, says)));
+    crate::testkit::gitops::use_gh_in_tests(Some(stand_in(&dir, says)));
     let list = vec![
         session(&format!("{name}-0"), "Open work", 10, &folder_on(&dir, "a", "feat-open")),
         session(&format!("{name}-1"), "Branch used twice", 20, &folder_on(&dir, "b", "feat-again")),
@@ -130,7 +130,7 @@ fn the_menu_offers_the_branch_where_the_folder_is_on_one_and_the_link_where_the_
         }
         close_menu(cx, handle);
     }
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -156,7 +156,7 @@ fn a_press_of_the_line_puts_the_branch_or_the_link_of_the_newest_pull_request_on
     cx.executor().run_until_parked();
     assert_eq!(clipboard(cx).as_deref(), Some("no-pull-request"), "the branch the folder is on, whole");
     assert_eq!(told.borrow().as_slice(), ["Pull request link copied", "Pull request link copied", "Branch copied"]);
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -166,6 +166,6 @@ fn where_github_cannot_be_asked_the_branch_is_still_there_to_copy_and_the_link_i
     let lines = menu_of(cx, handle, 0);
     assert!(lines.iter().any(|name| name == BRANCH), "a branch is read from the folder and needs no GitHub: {lines:?}");
     assert!(!lines.iter().any(|name| name == PULL), "no pull request is known, so no link is offered: {lines:?}");
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(dir);
 }

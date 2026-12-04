@@ -3,7 +3,8 @@
 //! second, the card of its tab opens beside it. A pointer that comes to the first row comes to the top of the window too, and what it brings there must not take the row from under it.
 
 use super::*;
-use crate::config::{ChromeWhenListAway, OwnWindow, TabsLayout};
+use crate::config::{ChromeWhenListAway, TabsLayout};
+use crate::testkit::config::OwnWindow;
 use crate::notify::pretend_active;
 use crate::workspace::popover_kit::spots;
 use crate::workspace::sidebar_hide_tests::{Scene, draw, open_with, pass, point_at, settle};

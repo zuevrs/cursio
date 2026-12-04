@@ -94,19 +94,6 @@ thread_local! {
 }
 
 #[cfg(test)]
-thread_local! {
-    /// The folder that a test's own list was last read from: what the window means by "the folder of looks" while the test has its own list
-    /// (`import::schemes_dir`), so that a look the window deletes is a file of the test's own folder and no other.
-    static OWN_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
-}
-
-/// The folder the test's own list was read from, when it has one.
-#[cfg(test)]
-pub(crate) fn own_dir() -> Option<std::path::PathBuf> {
-    OWN_DIR.with(|dir| dir.borrow().clone())
-}
-
-#[cfg(test)]
 fn own_list() -> Option<&'static [Scheme]> {
     OWN.with(|own| own.borrow().as_ref().map(|own| own.0))
 }
@@ -268,7 +255,8 @@ impl OwnList {
 /// when it was dropped.
 #[cfg(test)]
 fn read_into_own(dir: &Path) -> Vec<String> {
-    OWN_DIR.with(|own| *own.borrow_mut() = Some(dir.to_path_buf()));
+    // What the window means by "the folder of looks" while the test has its own list: `import::schemes_dir` says this one.
+    crate::testkit::import::use_schemes_dir_of_test(dir);
     let good = OWN.with(|own| own.borrow().as_ref().map(|own| own.2.clone()).unwrap_or_default());
     let reading = read_folder(dir, &good);
     let good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
@@ -368,7 +356,7 @@ mod tests {
     #[test]
     fn the_list_has_the_built_in_looks_first_and_what_is_in_the_folder_after() {
         // The folder's own list is checked without touching the one the program has: tests share it.
-        let dir = crate::import::tests_folder("custom-list");
+        let dir = crate::testkit::import::tests_folder("custom-list");
         let good = file("imported-test-one", false, [0x10, 0x10, 0x10], [0xee, 0xee, 0xee]);
         std::fs::write(dir.join("imported-test-one.toml"), good.render()).unwrap();
         std::fs::write(dir.join("imported-test-two.toml"), "name = ").unwrap();

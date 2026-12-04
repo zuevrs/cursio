@@ -240,7 +240,7 @@ pub fn adapter_for(command: &[String]) -> Option<(Adapter, Vec<String>)> {
 
 /// Why npm could not put an adapter on this computer, for the causes that a person can do something about. Each is read from what npm itself printed (`reason_of`: its
 /// codes, `npm error code ENOTFOUND`, and where it printed none the words it uses), never from the words of an agent, and a Thread says it in plain words with what to do
-/// (`chat_states::adapter_words`). A failure that none of these fits has no reason of its own, and what npm said is told as it said it.
+/// (`thread_states::adapter_words`). A failure that none of these fits has no reason of its own, and what npm said is told as it said it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     /// The network re-signs what it carries with a certificate that this computer does not trust: a company's network, or a program that looks into the traffic
@@ -1625,7 +1625,7 @@ pub enum Ready {
 }
 
 /// A start that ends at once because the adapter could not be put on this computer and `npx`, which would ask the same registry through the same network, would not do better:
-/// the reason, and what npm printed. The window says the reason in plain words and offers `Try again` (`chat_states::adapter_words`).
+/// the reason, and what npm printed. The window says the reason in plain words and offers `Try again` (`thread_states::adapter_words`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stopped {
     pub reason: Reason,

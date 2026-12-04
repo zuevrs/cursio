@@ -6,7 +6,8 @@
 //! the models are `model-a` and `model-b`), and nothing is said to an agent.
 
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use serde_json::{Value, json};
 
 /// The `session/new` of `deepseek-harness-acp 0.0.1`: its models in ONE group, and four levels of reasoning; no `modes` key at all.

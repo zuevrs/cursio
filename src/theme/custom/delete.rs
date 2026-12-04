@@ -217,7 +217,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        crate::import::tests_folder(&format!("delete-look-{name}"))
+        crate::testkit::import::tests_folder(&format!("delete-look-{name}"))
     }
 
     fn write(dir: &Path, name: &str) -> PathBuf {

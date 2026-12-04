@@ -72,9 +72,9 @@ fn undo_all_in_a_thread_on_another_computer_does_not_put_back_a_folder_of_this_o
     let scope = "chat-undo-all-remote";
     let file = dir.join("one.txt");
     std::fs::write(&file, "one-before\n").unwrap();
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&file, "one-after\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
     let said = vec![
         Event::Hello { who: "Claude Code".into(), cwd: dir.to_string_lossy().into_owned(), ready: true, session: Some("s-remote-kept".into()) },
         Event::User { text: "update the file".into(), queued: false, files: Vec::new() },

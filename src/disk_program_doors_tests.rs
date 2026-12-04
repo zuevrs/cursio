@@ -9,7 +9,7 @@ fn a_git_in_a_folder_that_is_not_named_from_the_root_is_not_the_git_that_runs() 
     let scratch = Scratch::new("disk-git-relative");
     let folder = scratch.create().to_path_buf();
     let _ = crate::testkit::stage::executable(&folder.join("git"), "#!/bin/sh\nexit 0\n");
-    let near = crate::program_doors_tests::from_here(&folder);
+    let near = crate::testkit::relative_way::from_here(&folder);
     assert!(near.join("git").is_file(), "the way {near:?} must reach the stand-in");
     // The entries that mean "the folder I am in" (an empty one, `.`, a way from here) are no place: what is found is the real git of the
     // system, by a way from the root, or nothing on a machine that has none.

@@ -11,10 +11,10 @@ fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_van
     let created = dir.join("created.rs");
     std::fs::write(&existing, "pub fn one() {}\n").unwrap();
 
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&existing, "pub fn one() {}\npub fn two() {}\n").unwrap();
     std::fs::write(&created, "pub fn made() {}\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let events = vec![
         Event::Hello {
@@ -137,7 +137,7 @@ fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut T
     // Mended to the new fact (fix181, t1): the `~` of a Thread is read from `procinfo::home()` (`ChatLog::folder`), the one place that turns the
     // words of a Thread's folder into a path, and a window test's home is the one it pinned BEFORE its window was opened. The test used to set the
     // process's HOME after the window was open, which a Thread no longer reads (and a test must not set HOME).
-    let _home = crate::procinfo::pin_home_in_test(fake_home.clone());
+    let _home = crate::testkit::procinfo::pin_home_in_test(fake_home.clone());
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

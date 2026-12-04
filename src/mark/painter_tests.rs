@@ -46,7 +46,7 @@ fn opaque(colour: Hsla) -> Hsla {
 fn a_mark_of_an_agent_that_has_a_card_is_never_drawn_in_a_colour_that_is_not_its_cards() {
     for (name, theme) in themes() {
         let (quiet, text) = (quiet_tile(theme), opaque(theme.text));
-        for &id in vendors::all() {
+        for &id in crate::testkit::vendors::all() {
             let spec = id.spec();
             let ink = ink_of(&Face::Logo(spec.logo), Tint::from(auto_rgb(spec.key)));
             assert_eq!(ink, spec.mark.ink, "{name}: {}: the tile reads the card", spec.key);
@@ -165,7 +165,7 @@ fn a_plate_is_tinted_only_where_every_colour_of_the_original_is_seen_on_the_quie
     for (name, theme) in themes() {
         let quiet = quiet_tile(theme);
         let mut inks: Vec<(String, MarkInk)> = TINTS.iter().map(|(colour, rgb)| (colour.to_string(), MarkInk::Solid(*rgb))).collect();
-        inks.extend(vendors::all().iter().map(|id| (id.spec().key.to_string(), id.spec().mark.ink)));
+        inks.extend(crate::testkit::vendors::all().iter().map(|id| (id.spec().key.to_string(), id.spec().mark.ink)));
         for (who, ink) in inks {
             let paint = painted(AgentIcons::Colour, ink, theme);
             let who = format!("{name}: {who}");

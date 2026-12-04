@@ -244,9 +244,9 @@ fn what_a_drag_leaves_is_written_without_a_wait_for_the_disk() {
     let displays = two_displays();
     let mut kept = Kept::default();
     kept.keep(&displays[0], QuickEdge::Top, 100, 30);
-    let before = crate::atomic_file::kit::synced_here();
+    let before = crate::testkit::atomic_file::kit::synced_here();
     kept.write(&path).unwrap();
-    assert_eq!(crate::atomic_file::kit::synced_here(), before, "the write did not wait for the disk");
+    assert_eq!(crate::testkit::atomic_file::kit::synced_here(), before, "the write did not wait for the disk");
     assert_eq!(Kept::read(&path), kept, "and what it wrote is whole");
 }
 

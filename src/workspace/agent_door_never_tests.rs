@@ -5,7 +5,7 @@
 
 use super::agent_door_tests::{menu_of, press_settings_line, settings_asked, window_of};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use gpui_kit::TestAppContext;
 
 const PANE: PaneId = 81;

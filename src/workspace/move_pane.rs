@@ -457,7 +457,7 @@ mod hostile_tests;
 mod tests {
     use super::*;
     #[cfg(feature = "offscreen")]
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
 
     #[test]
     fn the_keyboard_goes_to_the_pane_after_the_one_that_left_else_the_one_before() {

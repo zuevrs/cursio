@@ -94,7 +94,7 @@ impl StandIn {
         ]
         .join("\n");
         crate::testkit::stage::executable(&dir.join("bin/gh"), script);
-        gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
+        crate::testkit::gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
         StandIn { dir }
     }
 
@@ -150,7 +150,7 @@ impl StandIn {
 #[cfg(unix)]
 impl Drop for StandIn {
     fn drop(&mut self) {
-        gitops::forget_gh_in_tests();
+        crate::testkit::gitops::forget_gh_in_tests();
         let _ = fs::remove_dir_all(&self.dir);
     }
 }
@@ -160,14 +160,14 @@ struct NoGh;
 
 impl NoGh {
     fn new() -> NoGh {
-        gitops::use_gh_in_tests(None);
+        crate::testkit::gitops::use_gh_in_tests(None);
         NoGh
     }
 }
 
 impl Drop for NoGh {
     fn drop(&mut self) {
-        gitops::forget_gh_in_tests();
+        crate::testkit::gitops::forget_gh_in_tests();
     }
 }
 

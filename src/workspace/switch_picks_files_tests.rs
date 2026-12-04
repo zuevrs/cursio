@@ -66,8 +66,8 @@ fn a_level_that_the_agents_settings_force_is_not_asked_whatever_was_typed_on_the
     let person = folder("picks-files-forced");
     std::fs::create_dir_all(person.join("home/.claude")).unwrap();
     std::fs::write(person.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
-    let _home = crate::procinfo::pin_home_in_test(person.join("home"));
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _home = crate::testkit::procinfo::pin_home_in_test(person.join("home"));
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let screen = [typed("/model", "opus"), typed("/effort", "low")];
     let trip = there_and_back_after(cx, "claude-forced", Product::Claude, 1, claude_thread(), claude_defaults(), None, &screen);
     assert_eq!(trip.asked, [pair("model", "opus")], "the level in force is not asked for");

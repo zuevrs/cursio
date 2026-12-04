@@ -4,7 +4,8 @@
 
 use super::forced_level_plan::{KEY, Person};
 use crate::chat;
-use crate::chat_options::{self, Footer, ModelControl, Ran, fixtures};
+use crate::chat_options::{self, Footer, ModelControl, Ran};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::model_menu;
 use crate::chat_ui::newroom::menus;
 use crate::chat_ui::{MENU_SMALL_LINE, S1};

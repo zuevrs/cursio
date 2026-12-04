@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn a_pc_writes_a_key_as_it_names_it_and_a_mac_as_it_draws_it() {
         use crate::hotkey::spec_for;
-        use crate::keymap::windows::as_a_pc;
+        use crate::testkit::pc_keys::as_a_pc;
         let key = parse("ctrl-alt-c").unwrap();
         assert_eq!(key.describe(), "\u{2303}\u{2325}C", "the window of a test is a Mac's");
         as_a_pc(|| {

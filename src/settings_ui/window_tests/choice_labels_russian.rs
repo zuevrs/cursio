@@ -17,7 +17,7 @@ const SHOWN_IN_ENGLISH: &[(&str, &str, &str)] = &[
 
 #[gpui_kit::test]
 fn no_word_of_a_choice_on_any_page_is_an_english_text_that_the_table_would_translate_in_a_window_that_speaks_russian(cx: &mut TestAppContext) {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let everything_on = Config::parse("[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[quick_terminal]\nenabled = true\n").expect("a config the test wrote");
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     BUILT_LABELS.with(|built| built.borrow_mut().clear());

@@ -13,7 +13,8 @@
 //! to change a limit (Settings, Agents), is drawn from them still.
 
 use super::*;
-use crate::words_test::{is_test_file, literals, root, without_test_items};
+use crate::testkit::test_files::is_test_file;
+use crate::testkit::words::{literals, without_test_items};
 
 /// A refusal builder and what it says.
 struct Row {
@@ -140,7 +141,7 @@ fn sources() -> Vec<(String, String)> {
             }
         }
     }
-    let src = root().join("src");
+    let src = crate::testkit::tree::root().join("src");
     let mut paths = Vec::new();
     for entry in std::fs::read_dir(&src).expect("the source folder").flatten() {
         let path = entry.path();
@@ -155,7 +156,7 @@ fn sources() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = paths
         .into_iter()
         .map(|path| {
-            let shown = path.strip_prefix(root()).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let shown = path.strip_prefix(crate::testkit::tree::root()).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             (shown, std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{} was not read: {why}", path.display())))
         })
         .filter(|(shown, _)| !is_test_file(shown))
@@ -229,7 +230,7 @@ fn the_check_for_a_word_that_changes_a_limit_finds_the_old_words_and_leaves_the_
 #[cfg(feature = "gui")]
 #[test]
 fn the_note_that_the_window_shows_is_still_made_from_the_new_words() {
-    use crate::family::{refusal_hint, refusal_note};
+    use crate::refusal_words::{refusal_hint, refusal_note};
     for (said, note, hint) in [
         (at_work_refusal(3, 6), "refused: 6 agents already; Settings, Agents", "This agent has 6 helpers at work or still open, as many as it may."),
         (at_work_refusal(3, 1), "refused: 1 agent already; Settings, Agents", "This agent has 1 helper at work or still open, as many as it may."),

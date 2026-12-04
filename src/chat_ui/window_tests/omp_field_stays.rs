@@ -8,7 +8,7 @@
 //! wanted and where the field was drawn, so that a failure says what ended the room and when.
 
 use super::*;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use crate::widgets;
 use std::time::Duration;
 

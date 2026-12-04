@@ -3,7 +3,8 @@
 //! its ways out, and not a bare shell with a line of words. Nothing here runs a program: the Thread is told what the program would tell.
 
 use super::*;
-use crate::acp::{parse_args as parse_acp_args, spawn_failure_events};
+use crate::testkit::acp::{parse_args as parse_acp_args, spawn_failure_events};
+use crate::testkit::thread_states::describe;
 use crate::chat::{ChatLog, Event};
 
 fn told(events: &[Event]) -> ChatLog {

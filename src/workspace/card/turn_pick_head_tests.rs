@@ -56,9 +56,9 @@ fn project_with_a_head(scratch: &Scratch) -> Option<&Path> {
 
 /// One turn as the engine keeps it: a checkpoint, the work, a checkpoint.
 fn turn(dir: &Path, work: impl FnOnce(&Path)) {
-    checkpoint::on_turn_start(SCOPE, dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(SCOPE, dir).unwrap();
     work(dir);
-    checkpoint::on_turn_end(SCOPE, dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(SCOPE, dir).unwrap();
 }
 
 fn turn_of(dir: &Path, n: u32) -> Turn {

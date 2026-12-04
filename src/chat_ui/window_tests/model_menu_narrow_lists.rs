@@ -8,7 +8,7 @@
 
 use super::effort_card::without_motion;
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use gpui_kit::{Context, IntoElement, Render};
 use serde_json::json;
 

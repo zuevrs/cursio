@@ -10,7 +10,7 @@
 //! for through `tr!` wherever the files read it.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::settings_ui::{Page, result_cards};
 use crate::theme::custom::delete::Fate;
 use crate::words_test::{Literal, literals, root, without_test_items};
@@ -21,7 +21,7 @@ fn a_counted_noun_is_asked_for_in_the_form_its_count_takes_and_a_number_said_in_
     assert_eq!(caps_words(true, 3, 6), "Each agent may have up to six agents at work, three levels down");
     assert_eq!(caps_words(true, 3, 40), "Each agent may have up to 40 agents at work, three levels down", "a large number is a number in English too");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // The count stands after `до` and after `на`, and each noun has the forms of the case it is in: 1 and 21, 2 to 4 and 22, and the rest.
     assert_eq!(caps_words(true, 1, 1), "Каждый агент может держать в работе до 1 агента, на 1 уровень вниз");
     assert_eq!(caps_words(true, 2, 6), "Каждый агент может держать в работе до 6 агентов, на 2 уровня вниз");
@@ -35,7 +35,7 @@ fn a_sentence_with_a_name_in_it_is_one_sentence_of_the_table_and_the_name_is_put
     let gone = |name: &str| Fate::Gone { file: std::path::PathBuf::from("/tmp/nord.toml") }.question(name);
     assert_eq!(gone("Nord"), "The file of the look Nord is already gone.");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(gone("Nord"), "Файл оформления Nord уже удалён.");
     assert_eq!(gone("Мой Nord"), "Файл оформления Мой Nord уже удалён.", "the name is put in as it was typed");
 }
@@ -46,7 +46,7 @@ fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
     assert_eq!(focus_words_under(false, true), "Off while remote control is off", "English asks no table");
     assert_eq!(caps_words_under(false, true, 1, 1), "Off while remote control is off");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(focus_words_under(false, true), "Выключено, пока выключено удалённое управление");
     assert_eq!(caps_words_under(false, true, 1, 1), "Выключено, пока выключено удалённое управление");
     assert_eq!(SHUT_BY_MASTER, "Off while remote control is off", "the const is the key and does not move");
@@ -57,7 +57,7 @@ fn a_row_is_found_in_its_card_by_the_english_title_it_has_in_the_table_whatever_
     assert_eq!(result_cards::card_of(Page::Terminal, "Family"), Some("Terminal font"));
     assert_eq!(result_cards::card_of(Page::Terminal, "Nothing of the kind"), None);
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(result_cards::card_of(Page::Terminal, tr!("Family")), Some("Шрифт терминала"), "a title drawn in Russian is looked up by its English key");
     assert_eq!(result_cards::card_of(Page::Terminal, "Family"), Some("Шрифт терминала"), "and so is the English one");
 }

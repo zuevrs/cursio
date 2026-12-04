@@ -5,7 +5,7 @@
 //! (`Event::Fetching`, before a byte has come) until the agent says hello, and it says three things: what is happening (`Preparing Claude Code's Thread`), what is fetched and how
 //! big it is (the whole of the agent's program where there is none of the person's own, only the small part where there is one), and how far it has come, with `Stop`. Nothing in
 //! it is a state of the agent: no word of failure, and the wait is never called an end while the program that fetches is alive; the end is the person's `Stop` or the failure that
-//! the band tells (`chat_states::adapter_words`).
+//! the band tells (`thread_states::adapter_words`).
 
 use super::*;
 use crate::design::{self, Form, Shaped, Tone};

@@ -2,7 +2,8 @@
 //! agent has given a long one, and drawn by the grapheme cluster, so that nothing a person reads is torn (a family of emoji, a flag or a letter
 //! with its accents is one letter to the card, as it is to `src/graphemes.rs`).
 
-use crate::chat_options::{self, ModelControl, fixtures};
+use crate::chat_options::{self, ModelControl};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::card::{NAME_MOST, shown_name};
 use crate::chat_ui::effort_card::stops::Stops;
 use crate::testkit::hostile;

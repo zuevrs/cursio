@@ -28,7 +28,7 @@ fn the_window(cx: &mut TestAppContext, name: &str) -> (std::path::PathBuf, crate
     let dir = std::env::temp_dir().join(format!("cursio-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("bin")).unwrap();
-    crate::gitops::use_gh_in_tests(Some(super::session_prs_tests::gh_in(&dir.join("bin"), LISTS_NONE)));
+    crate::testkit::gitops::use_gh_in_tests(Some(super::session_prs_tests::gh_in(&dir.join("bin"), LISTS_NONE)));
     let list = vec![
         sessions::Past { cwd: folder_on(&dir, "api", "feat-open"), ..past(&format!("{name}-1"), "Add the parser", 10) },
         sessions::Past { cwd: folder_on(&dir, "web", "feat-draft"), ..past(&format!("{name}-2"), "Fix the printer", 20) },
@@ -104,6 +104,6 @@ fn the_funnel_has_five_switches_under_show_and_a_press_puts_a_piece_in_the_line_
     let out = described(cx, &view);
     assert!(!out.contains("[subtitle:") && !out.contains("sessions show:"), "no piece is on, no line, and the report is what it was: {out}");
     assert_eq!(cx.update(|cx| view.read(cx).files.card.groups_saved().show), None, "rows as they begin keep nothing");
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(&dir);
 }

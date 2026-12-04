@@ -66,7 +66,7 @@ pub(super) fn bottom(one: (f32, f32, f32, f32)) -> f32 {
 fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of_its_card(cx: &mut TestAppContext) {
     // The words of the card are the card's own: a quirk of the agent, which no `if` on its name stands in for. No other card knows why
     // its agent would be silent.
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         let note = spec.acp_quirks.silent_start_note();
         // Mended to the new fact (fix164, A3): pi's words are no longer the quirk of its card, which said them for every pi; they are a row of its
@@ -80,7 +80,7 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
         }
     }
     // Which agent says what: the card's words for pi and OpenCode, the general ones for the rest (the Terminal named where the agent has one).
-    let _dsh = crate::vendors::dsh::TestHome::new("silent-start");
+    let _dsh = crate::testkit::vendors::dsh::TestHome::new("silent-start");
     // The wait is counted from the start on the motion clock (`start_age`), and this test says how far that goes: pinned, only `advance_clock` moves it. On the clock of the
     // wall a window that took a second to draw in a loaded gate was a second into the wait that the test thought it was not yet in (b1501).
     let _clock = widgets::step_clock_in_test();
@@ -137,7 +137,7 @@ fn the_wait_is_what_the_agents_card_says_unless_a_script_shortens_it() {
     }
     // What the cards say: omp 45 s, and Hermes Agent 45 s too (mended to the new fact: its `initialize` took 5 to 12 s and a session 5 to 13 s where it was timed, so a start of 25 s is a
     // normal one and the default of 20 s would tell it as silent), all the others the default of 20 s.
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         let want = if spec.display_name == "omp" || spec.display_name == "Hermes Agent" { 45 } else { 20 };
         assert_eq!(spec.typical_start_secs, want, "{}: the seconds that its start may take before its silence is told", spec.display_name);
@@ -192,7 +192,7 @@ fn the_wait_counts_from_the_start_and_begins_again_for_a_start_that_follows(cx: 
 
 #[gpui_kit::test]
 fn dsh_names_its_terminal_once_it_has_one(cx: &mut TestAppContext) {
-    let home = crate::vendors::dsh::TestHome::new("silent-start-screen");
+    let home = crate::testkit::vendors::dsh::TestHome::new("silent-start-screen");
     let (_guard, _handle, _terminal, view) = starting(cx, "dsh");
     assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(WITHOUT_ONE), "dsh with no profile for its screen has no Terminal to name");
     home.make_the_screen();
@@ -316,7 +316,7 @@ fn a_pi_whose_version_is_in_the_window_of_its_card_gets_the_words_of_the_row_and
     use crate::testkit::{scratch::Scratch, stage};
     let scratch = Scratch::new("silent-known-bad");
     let dir = scratch.create().to_path_buf();
-    crate::catalogue::search_in_tests(Some(vec![dir.clone()]));
+    crate::testkit::catalogue::search_in_tests(Some(vec![dir.clone()]));
     for (says, words) in [("0.73.1", PI_WORDS), ("pi 0.9.2", PI_WORDS), ("1.3.0", WITH_A_DOOR), ("pi 2.0.0", WITH_A_DOOR), ("nonsense", WITH_A_DOOR), ("", WITH_A_DOOR)] {
         let pi = stage::executable(&dir.join("pi"), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{says}'; exit 0; fi\nexit 1\n"));
         // The window reads the version with the patience of a list (`VERSION_WITHIN`), and the system looks at a program that was never run the first time it is: that look
@@ -339,5 +339,5 @@ fn a_pi_whose_version_is_in_the_window_of_its_card_gets_the_words_of_the_row_and
     .unwrap();
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(WITH_A_DOOR));
-    crate::catalogue::search_in_tests(None);
+    crate::testkit::catalogue::search_in_tests(None);
 }

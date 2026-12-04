@@ -3,7 +3,7 @@
 //! window. No agent runs and no folder of the person's own is read: omp's home is a folder of this run's, and the Thread says it is omp.
 
 use super::*;
-use crate::acp::omp_rpc::with_test_omp_agent_dir;
+use crate::testkit::acp::omp_rpc::with_test_omp_agent_dir;
 use std::time::Duration;
 
 /// The Thread of omp, in the folder `/w`, with one turn in it.

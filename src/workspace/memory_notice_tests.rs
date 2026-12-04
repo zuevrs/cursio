@@ -6,7 +6,7 @@ use super::door_tests::{pane_info, quiet_workspace, tab_of};
 use super::memory_notice::Giving;
 use super::popover_kit::window;
 use super::*;
-use crate::memory::{self, pressure::Pressure};
+use crate::memory::pressure::Pressure;
 use crate::wire::PaneInfo;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
@@ -85,16 +85,16 @@ fn the_allocator_is_asked_for_its_free_pages_ten_seconds_after_a_tab_is_closed(c
     // times below are after that, so that the order of the two does not matter.
     let start = Instant::now();
     tick(cx, &ws, start);
-    let before = memory::given_back();
+    let before = crate::testkit::memory::given_back();
 
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.close_tab_at(1, window, cx))).expect("the window is open");
     assert!(cx.update(|cx| !ws.read(cx).panes.contains_key(&FRONT)), "the pane of the closed tab is gone");
     tick(cx, &ws, start + secs(3));
-    assert_eq!(memory::given_back(), before, "not at the moment of the close: the rest of what the tab held is still being freed");
+    assert_eq!(crate::testkit::memory::given_back(), before, "not at the moment of the close: the rest of what the tab held is still being freed");
     tick(cx, &ws, start + secs(40));
-    assert_eq!(memory::given_back(), before + 1, "once nothing has gone for ten seconds the allocator is asked");
+    assert_eq!(crate::testkit::memory::given_back(), before + 1, "once nothing has gone for ten seconds the allocator is asked");
     tick(cx, &ws, start + secs(100));
-    assert_eq!(memory::given_back(), before + 1, "and it is asked once");
+    assert_eq!(crate::testkit::memory::given_back(), before + 1, "and it is asked once");
 }
 
 #[gpui_kit::test]
@@ -105,11 +105,11 @@ fn a_window_that_keeps_all_its_panes_never_asks(cx: &mut TestAppContext) {
     // settle that before the count starts, and what is counted is the ten minutes after, in which the two panes stay.
     tick(cx, &ws, start);
     tick(cx, &ws, start + secs(30));
-    let before = memory::given_back();
+    let before = crate::testkit::memory::given_back();
     for step in 2..22u64 {
         tick(cx, &ws, start + secs(step * 30));
     }
-    assert_eq!(memory::given_back(), before, "ten minutes of looks and no pane has gone");
+    assert_eq!(crate::testkit::memory::given_back(), before, "ten minutes of looks and no pane has gone");
 }
 
 /// A tab of one stand-in pane that keeps as many lines of history as a pane of the window does: `pane_info` keeps a hundred, fewer than a pane that is let go of keeps, so no pane of the
@@ -148,11 +148,11 @@ fn a_system_short_of_memory_has_the_history_of_the_tabs_out_of_view_let_go_of_at
     told(cx, handle, &ws, Pressure::Normal);
     assert!(!is_light(cx, &ws, BACK), "a system with room asks nothing");
 
-    let before = memory::given_back();
+    let before = crate::testkit::memory::given_back();
     told(cx, handle, &ws, Pressure::Warn);
     assert!(is_light(cx, &ws, BACK), "the system is short: the history of the tab out of view goes now");
     assert!(!is_light(cx, &ws, FRONT), "and the tab in front is not touched");
-    assert_eq!(memory::given_back(), before + 1, "what that frees goes back to the system");
+    assert_eq!(crate::testkit::memory::given_back(), before + 1, "what that frees goes back to the system");
 
     // The person goes back to the first tab: nothing was lost, the history comes back (the server has it).
     cx.update(|cx| {

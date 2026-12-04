@@ -2702,25 +2702,4 @@ mod tests {
         assert_eq!(acp_vendor(&["cursor-agent".into(), "acp".into()], "agent", false).map(|s| s.id), Some(VendorId::Cursor));
     }
 
-    #[cfg(feature = "gui")]
-    #[test]
-    fn product_adapter_and_custom_acp_after_dash_dash_agree() {
-        for &product in Product::all() {
-            let chat = product.chat(Some("sess-1")).expect("chat command");
-            assert_eq!(
-                crate::workspace::Workspace::custom_acp_after_dash_dash_for_test(&chat),
-                None,
-                "Product::adapter and custom_acp_after_dash_dash drifted for {product:?}"
-            );
-            for &bin in product.spec().binaries {
-                assert_eq!(
-                    crate::workspace::Workspace::custom_acp_after_dash_dash_for_test(&format!(
-                        "\"$CURSIO_BIN\" acp -- {bin}"
-                    )),
-                    None,
-                    "binary {bin:?} of {product:?} must not be treated as custom ACP"
-                );
-            }
-        }
-    }
 }

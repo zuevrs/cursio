@@ -17,7 +17,7 @@ const LIMIT: &str = "rate_limit_error: 5-hour limit reached \u{b7} resets in 2h"
 /// An empty store of accounts that is the test's own: what the person has on this Mac is never read, so no account of the agent is ready and the line has the retry.
 fn no_accounts(name: &str) -> impl Drop {
     let store: &'static std::path::Path = Box::leak(crate::testkit::scratch::fresh(name).into_boxed_path());
-    crate::accounts::accounts_dir_for_test(store)
+    crate::testkit::accounts::accounts_dir_for_test(store)
 }
 
 fn at_a_limit() -> Vec<Event> {

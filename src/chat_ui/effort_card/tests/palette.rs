@@ -4,7 +4,7 @@
 
 use crate::chat_ui::effort_card::colours::{Colours, GLOWS_FROM, colours, heat};
 use crate::theme::{self, Appearance, Theme, schemes};
-use crate::vendors::{self, DEFAULT_EFFORT_LOOK, EffortLook};
+use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 
 /// The most that a cell at no light reads on its ground: it is a faint dot of the grid and not a mark.
 const OFF_AT_MOST: f32 = 1.6;
@@ -20,7 +20,7 @@ const LOOKS_APART: f32 = 0.2;
 /// which no show has been drawn yet: `vendors::effort_look_tests` holds the list of them, and it only shrinks) IS that last row, not a second look that is alike, so it
 /// has no row of its own here; and every rule below holds for it through that row.
 fn looks() -> Vec<(String, EffortLook)> {
-    let mut rows: Vec<(String, EffortLook)> = vendors::all()
+    let mut rows: Vec<(String, EffortLook)> = crate::testkit::vendors::all()
         .iter()
         .map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look))
         .filter(|(_, look)| *look != DEFAULT_EFFORT_LOOK)

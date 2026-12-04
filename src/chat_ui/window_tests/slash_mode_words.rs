@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::chat::Input;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 /// The settings that a handshake of the agent gave, with the mode set to `mode` as the agent says it after it was switched.
 fn settings(handshake: serde_json::Value, mode: &str) -> Event {

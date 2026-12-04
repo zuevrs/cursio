@@ -7,7 +7,8 @@
 //! handle at the level that is in use; and nothing panics.
 
 use crate::chat;
-use crate::chat_options::{self, ModelControl, fixtures};
+use crate::chat_options::{self, ModelControl};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::cards::level_words;
 use crate::chat_ui::effort_card::Stops;
 use crate::chat_ui::model_menu::{self, Opens, Part};

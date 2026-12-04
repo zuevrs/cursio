@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn what_is_saved_is_read_back_as_the_look_that_was_typed_and_nothing_built_in_moves() {
-        let dir = import::tests_folder("save-round-trip");
+        let dir = crate::testkit::import::tests_folder("save-round-trip");
         let own = OwnList::begin();
         let draft = sheet("My Midnight", &colours());
         let plan = plan(&draft, &dir).expect("a name and five colours");
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_name_that_is_written_with_a_quote_and_a_slash_is_read_back_whole() {
-        let dir = import::tests_folder("save-name-escapes");
+        let dir = crate::testkit::import::tests_folder("save-name-escapes");
         let own = OwnList::begin();
         let name = "My \"Q\" \\ look";
         let plan = plan(&sheet(name, &colours()), &dir).expect("a name with a quote in it");
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn an_id_that_a_built_in_look_has_is_refused_in_words_and_nothing_is_written() {
-        let dir = import::tests_folder("save-built-in");
+        let dir = crate::testkit::import::tests_folder("save-built-in");
         let _own = OwnList::begin();
         for name in ["Dark", "light", "Cursio-Dark", "AUTO", "Nord!"] {
             let said = plan(&sheet(name, &[]), &dir).expect_err(name);
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn a_second_look_of_the_same_id_is_refused_and_the_first_is_untouched() {
-        let dir = import::tests_folder("save-duplicate");
+        let dir = crate::testkit::import::tests_folder("save-duplicate");
         let own = OwnList::begin();
         let first = plan(&sheet("My Midnight", &colours()), &dir).unwrap();
         write(&dir, &first).unwrap();
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn a_look_that_is_changed_where_it_stands_keeps_its_file_and_the_old_words_are_kept_beside_it() {
-        let dir = import::tests_folder("save-in-place");
+        let dir = crate::testkit::import::tests_folder("save-in-place");
         // A look that a person wrote by hand: a few words, a comment, and what it extends.
         let hand_made = "# mine\nname = \"Mine A\"\nextends = \"nord\"\naccent = \"#ff8040\"\n";
         std::fs::write(dir.join("mine-a.toml"), hand_made).unwrap();
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_colour_that_is_not_finished_is_refused_and_so_is_a_folder_that_is_full() {
-        let dir = import::tests_folder("save-refusals");
+        let dir = crate::testkit::import::tests_folder("save-refusals");
         let _own = OwnList::begin();
         let said = plan(&sheet("Half", &[(Well::Cursor, "#80ff4")]), &dir).expect_err("half a colour");
         assert_eq!(said, "The cursor colour is not finished: write it as #rrggbb");
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_written_says_why_in_words() {
-        let dir = import::tests_folder("save-not-writable");
+        let dir = crate::testkit::import::tests_folder("save-not-writable");
         let _own = OwnList::begin();
         let plan = plan(&sheet("Nowhere", &colours()), &dir).unwrap();
         // A file where the folder should be: the write cannot make the file's place.

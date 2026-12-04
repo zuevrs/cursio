@@ -12,7 +12,7 @@
 use super::super::switch_timeline::clock_has;
 use super::switch_unwritten_tests::{command_of, folder, goes_back_to, homes_in, let_card_in, note_of, scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use crate::switch_timeline::Stage;
 use gpui_kit::TestAppContext;
 
@@ -52,7 +52,7 @@ fn thread_screen_thread(cx: &mut TestAppContext, product: Product, pane: PaneId)
     if product.keeps_files() {
         stand_in_wrote(&homes_in(&dir), &root, product, &session, 1);
     }
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, pane, product, &session, &root);
 
     // The Thread goes to the screen, which comes up as the program of the agent, in the folder.

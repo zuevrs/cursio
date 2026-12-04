@@ -7,7 +7,7 @@ use super::agent_list::{entries_named, home_of, the_list};
 use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::catalogue::State;
 use crate::sessions::Product;
 
@@ -77,7 +77,7 @@ fn a_name_that_is_refused_says_why_and_makes_nothing_and_a_good_one_makes_the_ac
     press_into(cx, handle, &view, "agent-account-save");
     let made = accounts::list_in(&base, Some(Product::Claude), 1);
     assert_eq!(made.iter().map(|info| info.profile.as_str()).collect::<Vec<_>>(), ["work"], "the account is made, once");
-    assert!(!made[0].active && accounts::active_profile_in(&base, Product::Claude, 1).is_none(), "and it is not the one in use");
+    assert!(!made[0].active && crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).is_none(), "and it is not the one in use");
     let tabs = tabs.borrow().clone();
     assert_eq!(tabs.len(), 1, "one tab: {tabs:?}");
     let (line, run) = &tabs[0];
@@ -120,7 +120,7 @@ fn an_agent_with_no_sign_in_command_is_given_its_line_typed_and_not_run_and_the_
     #[cfg(unix)]
     assert!(tabs[0].0.starts_with("env PI_CODING_AGENT_DIR=") && tabs[0].0.ends_with("/omp/second omp"), "a Mac's line is as it was: {}", tabs[0].0);
     assert!(said(cx, &view).contains("In the new tab press Return, then type /login."), "{}", said(cx, &view));
-    assert_eq!(accounts::active_profile_in(&base, Product::Omp, 2).unwrap().profile, "main", "the one in use does not change");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Omp, 2).unwrap().profile, "main", "the one in use does not change");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -189,7 +189,7 @@ fn the_menu_in_the_head_shows_the_account_in_use_and_a_pick_of_another_moves_to_
     accounts::add_in(&base, Product::Claude, "home", 1).unwrap();
     let (_guard, handle, view) = the_page(cx, &base, "claude-code");
     assert!(drawn(cx, handle).has("select-agent-page-account"), "the menu is in the head");
-    assert_eq!(accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile).as_deref(), Some("work"), "the first account that was made is in use");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile).as_deref(), Some("work"), "the first account that was made is in use");
     // The one in use is lit in the menu and a press on it changes nothing: the store is not written.
     let store_before = std::fs::read_to_string(base.join("accounts.json")).expect("the store is written");
     click(cx, handle, "select-agent-page-account");
@@ -198,7 +198,7 @@ fn the_menu_in_the_head_shows_the_account_in_use_and_a_pick_of_another_moves_to_
     // A pick of the other moves to it.
     click(cx, handle, "select-agent-page-account");
     click(cx, handle, "agent-page-account-home");
-    let moved = accounts::active_profile_in(&base, Product::Claude, 1).expect("an account is in use now");
+    let moved = crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).expect("an account is in use now");
     assert_eq!(moved.profile, "home", "the pick moved to the other account");
     assert!(!said(cx, &view).contains("accounts claude refused"), "{}", said(cx, &view));
     let _ = std::fs::remove_dir_all(&base);

@@ -371,3 +371,7 @@ mod bleed_window_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod same_layer_tests;
+
+// The textures that a pane's pictures give back as the store lets go of them (they were asked in the tests of `term_images`).
+#[cfg(all(test, feature = "offscreen"))]
+mod retire_tests;

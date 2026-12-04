@@ -14,7 +14,7 @@ use super::switch_picks_tests::{asked_for, option, pair};
 use super::switch_unwritten_tests::{folder, homes_in, scene, session_of, with};
 use super::*;
 use crate::chat::{Event, How, Item, Setting};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 /// The pane of the Thread that is started again.
@@ -52,7 +52,7 @@ fn a_thread_started_again_from_a_message_is_asked_for_what_its_person_chose_befo
     // The link of a stand-in takes nothing, so the first words that the window says would wait for it until they were given up.
     let _link = crate::terminal::pretend_link_up();
     let dir = folder("restart-picks");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (root, session) = (dir.join("project"), session_of(Product::Codex));
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Codex, &session, &root);
     // Two messages were answered, and the person chose the options of the Thread meanwhile (the agent says them as they stand).
@@ -111,7 +111,7 @@ fn a_thread_started_again_from_a_message_is_asked_for_what_its_person_chose_befo
 fn the_first_words_said_to_a_new_session_wait_while_its_options_are_still_to_be_asked(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let dir = folder("restart-picks-wait");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (root, session) = (dir.join("project"), session_of(Product::Codex));
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Codex, &session, &root);
     // The agent is up and can be told. The options that the person chose are still to be asked of it, and the window has its own first words for it, as after a restart.

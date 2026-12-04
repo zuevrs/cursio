@@ -641,7 +641,7 @@ mod tests {
         assert!(!editable("nord"), "a built-in look has no file");
         assert!(!editable("dark"));
         assert!(!editable("nothing-of-this-name"));
-        let dir = import::tests_folder("edit-editable");
+        let dir = crate::testkit::import::tests_folder("edit-editable");
         std::fs::write(dir.join("mine-test.toml"), "name = \"Mine\"\nextends = \"nord\"\naccent = \"#ff8040\"\n").expect("a file of a look");
         let own = OwnList::begin();
         assert!(own.reload(&dir).is_empty());

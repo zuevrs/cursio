@@ -84,7 +84,7 @@ fn the_window(cx: &mut TestAppContext, name: &str, says: &str) -> (std::path::Pa
     let dir = std::env::temp_dir().join(format!("cursio-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    crate::gitops::use_gh_in_tests(Some(stand_in(&dir, says)));
+    crate::testkit::gitops::use_gh_in_tests(Some(stand_in(&dir, says)));
     let a = folder_on(&dir, "a", "feat-open");
     let list = vec![
         session(&format!("{name}-1"), "Add the parser", 10, &a),
@@ -116,7 +116,7 @@ fn a_row_says_the_state_of_the_pull_request_of_its_branch_and_the_newest_of_a_br
     let calls = calls_of(&dir);
     assert_eq!(calls.len(), 6, "{calls:?}");
     assert!(calls.iter().all(|call| call.starts_with("pr list --state all")), "{calls:?}");
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -152,7 +152,7 @@ fn the_funnel_lists_the_sessions_in_a_state_of_pull_request_with_how_many_each_h
     settle(cx, handle);
     let out = described(cx, &view);
     assert_eq!(out.lines().filter(|line| line.starts_with("session ")).count(), 3, "the sessions that have no pull request are a state too: {out}");
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -169,6 +169,6 @@ fn a_gh_that_is_not_signed_in_leaves_the_rows_as_they_were_and_the_funnel_has_no
     let before = calls_of(&dir).len();
     after_the_reading(cx, handle);
     assert_eq!(calls_of(&dir).len(), before, "a failure is remembered for a while");
-    crate::gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let _ = fs::remove_dir_all(dir);
 }

@@ -5,7 +5,8 @@
 //! what these two road say must reach it, and what is not a session must not.
 
 use super::*;
-use crate::sessions::{homes_for_test, said_ids, Homes};
+use crate::sessions::{said_ids, Homes};
+use crate::testkit::sessions::homes_for_test;
 
 #[gpui_kit::test]
 fn the_session_a_thread_says_and_the_one_the_hooks_of_a_screen_name_are_noted_as_said(cx: &mut TestAppContext) {

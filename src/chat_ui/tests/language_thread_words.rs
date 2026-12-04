@@ -14,7 +14,7 @@ fn a_text_that_a_const_holds_is_the_key_in_every_language_and_is_asked_for_where
     assert_eq!(i18n::text(undrawable::TITLE), "This Thread could not be drawn");
     assert_eq!(i18n::text(undrawable::RELOAD), "Reload");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(undrawable::TITLE, "This Thread could not be drawn", "the const is the English text of the code, which a row is found by");
     assert_eq!(undrawable::RELOAD, "Reload");
     // Mended to the new fact: the glossary of the Russian window says Тред for Thread, and `Reload` had no row when this was written and was the English of the code; the Russian words of the window brought it one.
@@ -29,7 +29,7 @@ fn a_sentence_of_the_thread_with_holes_is_put_together_by_the_sentence_of_the_ta
     assert_eq!(turn::more_words(1_200), "and 1,200 more in Review");
     assert_eq!(turn::status_line(Some("explore"), ToolState::Running, false, calls(), 1, None), "explore \u{b7} 3 calls, 1 at work");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(turn::more_words(120), "и ещё 120 в Review");
     assert_eq!(turn::more_words(1_200), "и ещё 1,200 в Review", "the count is written with its commas before it is put in");
     assert_eq!(turn::status_line(Some("explore"), ToolState::Running, false, calls(), 1, None), "explore \u{b7} 3 calls, в работе: 1");
@@ -45,7 +45,7 @@ fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_
     assert_eq!(visual::about_words(1, false, 1), "1 row \u{b7} 1 column");
     assert_eq!(visual::about_words(5, true, 3), "5+ rows \u{b7} 3 columns");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (count, words) in [
         (1, "1 файл изменён"),
         (2, "2 файла изменено"),

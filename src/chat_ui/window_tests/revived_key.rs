@@ -33,7 +33,7 @@ fn under(drafts: &Path, key: &str) -> Option<String> {
 
 #[gpui_kit::test]
 fn the_words_left_under_the_old_number_go_to_the_keys_of_the_pane_that_was_made_again_and_the_old_number_is_let_go_of(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("revived-key-adopted");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("revived-key-adopted");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
     scrollsave::write_chat_draft_in(drafts.path(), &["chat-pane::31".to_string()], &ChatDraft { text: "words from before the restart".into(), ..Default::default() }).unwrap();
     let session = Session::connect(false).expect("a server inside the test");
@@ -53,7 +53,7 @@ fn the_words_left_under_the_old_number_go_to_the_keys_of_the_pane_that_was_made_
 
 #[gpui_kit::test]
 fn a_letter_typed_in_the_thread_that_was_made_again_is_not_written_under_the_old_number(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("revived-key-typed");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("revived-key-typed");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
@@ -80,7 +80,7 @@ fn a_letter_typed_in_the_thread_that_was_made_again_is_not_written_under_the_old
 #[gpui_kit::test]
 fn a_pane_that_was_made_again_under_its_own_number_keeps_its_words_where_they_are(cx: &mut TestAppContext) {
     // A restart that gives a pane the number it had has one key for both: it is the pane's own, and it is read and kept as it always was.
-    let drafts = scrollsave::use_test_draft_dir("revived-key-same");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("revived-key-same");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
     scrollsave::write_chat_draft_in(drafts.path(), &["chat-pane::19".to_string()], &ChatDraft { text: "words under the same number".into(), ..Default::default() }).unwrap();
     let session = Session::connect(false).expect("a server inside the test");

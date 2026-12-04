@@ -30,7 +30,7 @@ fn an_antigravity_that_is_on_the_computer_and_has_not_been_asked_has_a_card_with
         let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
         assert!(rows.iter().all(|row| row.0 != "Antigravity"), "and the search does not list it: {rows:?}");
     }
-    let _here = limits::antigravity_present_in_test();
+    let _here = crate::testkit::limits::antigravity_present_in_test();
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let boxes = drawn(cx, handle);
     assert!(boxes.has("card-subscriptions-antigravity"), "Antigravity is here and has said nothing: its card is on the page: {:?}", names_of(&boxes));
@@ -44,12 +44,12 @@ fn an_antigravity_that_is_on_the_computer_and_has_not_been_asked_has_a_card_with
 
 #[gpui_kit::test]
 fn a_press_of_the_sign_of_antigravity_puts_what_it_said_on_its_card_at_once_and_what_went_wrong_is_said_in_its_head(cx: &mut TestAppContext) {
-    let _here = limits::antigravity_present_in_test();
+    let _here = crate::testkit::limits::antigravity_present_in_test();
     let (_guard, handle, _view) = settings_window(cx, Page::Subscriptions, &Config::default());
     drawn(cx, handle);
     // Asked, Antigravity is not signed in: the head says so, and the card is still the one that has no numbers.
     {
-        let _answering = limits::answer_antigravity_in_test(Err(limits::AntigravityFailure::SignIn));
+        let _answering = crate::testkit::limits::answer_antigravity_in_test(Err(crate::testkit::limits::AntigravityFailure::SignIn));
         click(cx, handle, "card-subscriptions-antigravity-refresh");
         let boxes = drawn(cx, handle);
         assert_eq!(limits::ask_state_for("Antigravity"), limits::Ask::Failed("Sign in to Antigravity to refresh".to_string()));
@@ -58,7 +58,7 @@ fn a_press_of_the_sign_of_antigravity_puts_what_it_said_on_its_card_at_once_and_
         assert_eq!(limits::ask_state_for("Codex"), limits::Ask::Idle, "Codex's own question is not the one that went wrong");
     }
     // Asked again, it says the 5 hours and the week: a block for each, and no line that asks to be pressed.
-    let _answering = limits::answer_antigravity_in_test(Ok(said_when_asked()));
+    let _answering = crate::testkit::limits::answer_antigravity_in_test(Ok(said_when_asked()));
     click(cx, handle, "card-subscriptions-antigravity-refresh");
     let boxes = drawn(cx, handle);
     assert_eq!(limits::ask_state_for("Antigravity"), limits::Ask::Idle, "and the sign is as it was");

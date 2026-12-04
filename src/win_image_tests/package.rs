@@ -87,7 +87,7 @@ fn the_tree_that_is_zipped_is_the_install_that_win_install_reads() {
 
 #[test]
 fn the_launcher_file_is_the_launcher_that_win_install_writes_and_is_copied_with_the_line_ends_of_windows() {
-    assert_eq!(unix(&read("release/windows/cursio.cmd")), unix(&crate::win_install::launcher_text()));
+    assert_eq!(unix(&read("release/windows/cursio.cmd")), unix(&crate::testkit::win_install::launcher_text()));
     // A batch file with line feeds only can lose the places that `goto` names, so the script writes it with the line ends of Windows.
     assert!(read(SCRIPT).contains("Write-Crlf (Join-Path $PSScriptRoot 'cursio.cmd') (Join-Path $Stage 'cursio.cmd')"));
 }

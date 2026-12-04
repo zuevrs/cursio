@@ -10,9 +10,9 @@ use gpui_kit::TestAppContext;
 
 /// How many times the rows were read for their blocks while one frame was drawn.
 fn scans_in_a_frame(pane: &Pane, cx: &mut TestAppContext) -> usize {
-    let before = crate::cmdblocks::scans();
+    let before = crate::testkit::cmdblocks::scans();
     cx.update_window(pane.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-    crate::cmdblocks::scans() - before
+    crate::testkit::cmdblocks::scans() - before
 }
 
 #[gpui_kit::test]

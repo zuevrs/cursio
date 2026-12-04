@@ -94,7 +94,7 @@ impl StandIn {
         ]
         .join("\n");
         crate::testkit::stage::executable(&dir.join("bin/gh"), script);
-        crate::gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
+        crate::testkit::gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
         StandIn { dir }
     }
 
@@ -120,7 +120,7 @@ impl StandIn {
 #[cfg(unix)]
 impl Drop for StandIn {
     fn drop(&mut self) {
-        crate::gitops::forget_gh_in_tests();
+        crate::testkit::gitops::forget_gh_in_tests();
     }
 }
 

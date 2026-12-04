@@ -12,7 +12,7 @@ fn a_colour_that_is_left_out_says_its_two_numbers_to_one_place_in_the_sentence_o
     assert_eq!(on_pane.words(), "Reads 2.3 to 1 on the pane; needs 3.0. The look's own fill is used");
     assert_eq!(text_on_pane.words(), "The pane's text reads 1.0 to 1 on it; needs 4.5. The look's own fill is used");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(on_pane.words(), "Контраст 2.3 к 1 на панели, нужно 3.0. Используется заливка самой темы");
     // Mended to the new fact: the second sentence has its row now, and its two numbers are put in by their names, made to one place before.
     assert_eq!(text_on_pane.words(), "Контраст текста панели на нём 1.0 к 1, нужно 4.5. Используется заливка самой темы");

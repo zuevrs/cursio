@@ -1,7 +1,7 @@
 //! The scenes that come with the app are the set of the original and no other: the twenty of its scene files and the nine that a program draws, each by day and by night, thirty-eight in all, in the order
 //! the original lists them, under its titles, each saying which kind of window it is made for and which scene is its twin for the other kind. Nothing from the other folders of `plugins/` comes with the app.
 
-use super::shipped_tests::{manifest_of, plugins, shipped};
+use crate::testkit::plugin_folders::{manifest_of, plugins, shipped};
 
 /// The set of the original, in its own order: the scene's id here, its title, whether it is made for a dark window, and its twin. The id of Block Clouds is ours (`block-clouds`).
 const SET: [(&str, &str, bool, Option<&str>); 38] = [

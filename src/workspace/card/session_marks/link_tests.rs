@@ -4,7 +4,7 @@
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 
 #[cfg(unix)]
 #[test]

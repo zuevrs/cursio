@@ -124,6 +124,3 @@ pub fn command(args: &[String]) -> i32 {
     }
     0
 }
-
-#[cfg(test)]
-mod tests;

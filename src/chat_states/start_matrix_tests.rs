@@ -5,7 +5,8 @@
 use super::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_details_in, ended_line, exit_code_in, install_line_of, install_words_of, not_installed_reason, start_buttons, state_buttons_of};
 use super::window_tests::{click, room_of, spots};
 use super::*;
-use crate::acp::{parse_args as parse_acp_args, spawn_failure_events};
+use crate::testkit::acp::{parse_args as parse_acp_args, spawn_failure_events};
+use crate::testkit::thread_states::describe_with;
 use crate::chat::{ChatLog, Event};
 use crate::vendors::VendorId;
 use gpui_kit::TestAppContext;
@@ -91,7 +92,7 @@ fn the_program_of_each_agent_that_is_not_there_is_an_agent_not_installed_with_th
 
 #[test]
 fn a_program_that_is_there_and_may_not_be_run_is_stopped_with_its_code_for_every_agent_and_is_no_install() {
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-denied");
+    let home = crate::testkit::vendors::dsh::TestHome::new("start-matrix-denied");
     home.make_the_screen();
     for id in AGENTS {
         let who = id.spec().display_name;
@@ -162,7 +163,7 @@ fn a_start_that_was_given_up_on_is_one_sentence_that_names_the_agent_and_a_card_
 
 #[test]
 fn a_session_that_cannot_be_gone_back_to_is_a_card_of_the_agents_own_words_with_try_again_for_every_agent() {
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-gone");
+    let home = crate::testkit::vendors::dsh::TestHome::new("start-matrix-gone");
     home.make_the_screen();
     for id in AGENTS {
         let who = id.spec().display_name;
@@ -179,7 +180,7 @@ fn a_session_that_cannot_be_gone_back_to_is_a_card_of_the_agents_own_words_with_
 
 #[gpui_kit::test]
 fn the_card_of_a_session_that_cannot_be_gone_back_to_is_drawn_with_the_buttons_that_work_for_each_agent(cx: &mut TestAppContext) {
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-card");
+    let home = crate::testkit::vendors::dsh::TestHome::new("start-matrix-card");
     home.make_the_screen();
     for id in AGENTS {
         let who = id.spec().display_name;
@@ -214,7 +215,7 @@ fn card_buttons(id: VendorId, said: &str, local: bool) -> Vec<DeadEndButton> {
 #[test]
 fn a_session_that_the_agent_no_longer_has_offers_a_new_thread_between_try_again_which_asks_for_the_same_one_and_the_screen_for_every_agent() {
     // b2231: `Try again` goes back to the session that is gone, and fails the same way. The new Thread is the way on that works, and it is offered besides.
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-gone-new");
+    let home = crate::testkit::vendors::dsh::TestHome::new("start-matrix-gone-new");
     home.make_the_screen();
     for id in AGENTS {
         let who = id.spec().display_name;
@@ -234,7 +235,7 @@ fn a_session_that_the_agent_no_longer_has_offers_a_new_thread_between_try_again_
 
 #[test]
 fn a_program_too_old_for_cursio_and_a_program_that_is_not_there_with_no_way_to_install_it_offer_the_agents_page_besides_try_again() {
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-open-agents");
+    let home = crate::testkit::vendors::dsh::TestHome::new("start-matrix-open-agents");
     home.make_the_screen();
     for id in AGENTS {
         let who = id.spec().display_name;
@@ -271,7 +272,7 @@ fn a_program_too_old_for_cursio_and_a_program_that_is_not_there_with_no_way_to_i
 
 #[gpui_kit::test]
 fn the_cards_that_got_a_second_way_draw_it_and_a_press_on_it_says_so(cx: &mut TestAppContext) {
-    let home = crate::vendors::dsh::TestHome::new("start-matrix-second-way");
+    let home = crate::testkit::vendors::dsh::TestHome::new("start-matrix-second-way");
     home.make_the_screen();
     let hello = |who: &str, session: Option<&str>| Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: session.map(str::to_string) };
     // An agent whose program is not there and whose way to install it is not known: the engine's own frames for a start that could not run it, in a pane that was started with its line. Mended to the new fact

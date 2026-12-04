@@ -1009,7 +1009,8 @@ mod tests {
     use crate::terminal::Terminal;
     use crate::theme::Theme;
     use crate::welcome_ui::{WelcomeEvent, WelcomeView};
-    use crate::wire::{PaneInfo, pane_info_for_test};
+    use crate::wire::PaneInfo;
+    use crate::testkit::wire::pane_info_for_test;
     use gpui_kit::{Action, Context, Entity, InteractiveElement as _, OwnedMenuItem, ParentElement as _, Render, Styled as _, TestAppContext, Window, div};
     use std::cell::Cell;
     use std::rc::Rc;

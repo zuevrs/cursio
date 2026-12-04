@@ -6,7 +6,8 @@
 use super::menus_and_slash::{close_menu, menu_boxes, names_with, open_part};
 use super::models_odd_menu::{asked, chip_at, click, dialects, first_menu, key, listed, model_id, seen, shut, step, tell, with_sixty};
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 
 /// The agent's settings with the models of another account in the place of its own: two of them, `beta-0` and `beta-1`, the first in use.
 fn another_account(items: &[chat::Setting]) -> Vec<chat::Setting> {

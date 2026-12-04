@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::accounts;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::sessions::Product;
 
 /// The tabs that the window asked for: the line and whether it is run.

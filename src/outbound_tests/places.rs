@@ -12,7 +12,7 @@ use std::io::{BufReader, Write as _};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
-use crate::os_socket::Listener as UnixListener;
+use crate::testkit::os_socket::Listener as UnixListener;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::path::Path;

@@ -21,7 +21,7 @@ fn signing_in(who: &str, ways: &[&str]) -> Ask {
 
 #[test]
 fn the_card_that_asks_to_sign_in_is_a_fact_and_one_button_that_says_sign_in_for_every_agent_with_a_card() {
-    for vendor in crate::vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let who = vendor.spec().display_name;
         for ways in [&["Sign in in a terminal"][..], &["Sign in in a terminal", "API key"][..]] {
             let spec = spec_of(&signing_in(who, ways), "", None, None);

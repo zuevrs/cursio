@@ -150,7 +150,7 @@ fn is_test_file(path: &str) -> bool {
 fn no_file_of_the_program_but_the_page_names_the_writer() {
     let src = crate::testkit::tree::root().join("src");
     let mut files = Vec::new();
-    crate::inbound_doors_tests::walk(&src, &mut files);
+    crate::testkit::rs_files::walk(&src, &mut files);
     assert!(files.len() > 500, "the walk of src finds the program's files; it found {}", files.len());
     let mut found = String::new();
     for file in files {

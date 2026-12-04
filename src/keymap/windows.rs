@@ -395,40 +395,11 @@ pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
     if windows_keys() { table_bindings::assemble(keys, chords_in, cx) } else { table_bindings::bindings(keys, cx) }
 }
 
-/// Whether the window binds the Windows keys: on Windows, and not in the window's own tests. Those press the Mac's keys (`cmd-t`) and pin what the table says
-/// of them, which is true on every system; what this file says is pinned by `windows_tests`, which ask `assemble` for the Windows keys on every system too.
-/// What the window says of its keys (the hints of the palette, the menus and the tooltips, the Keyboard page) asks the same, so that it says what is bound.
-pub(crate) fn windows_keys() -> bool {
-    #[cfg(test)]
-    {
-        AS_A_PC.with(std::cell::Cell::get)
-    }
-    #[cfg(not(test))]
-    {
-        cfg!(windows)
-    }
-}
-
+/// `windows_keys` and `as_a_pc` are the engine's and the test kit's (`os_words::windows_keys`, `testkit::pc_keys`): the words of a system ask the same question as the keys do,
+/// and what they say is one answer. They are named here, where every caller of the window's keys has always found them.
+pub(crate) use crate::os_words::windows_keys;
 #[cfg(test)]
-thread_local! {
-    /// Whether the window of this test thread says and reads its keys as a PC's: no, until `as_a_pc` says so for the while that a body runs.
-    static AS_A_PC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Runs `body` as the window of a PC would: while it runs, `windows_keys` answers yes on this thread, so the hints, the tooltips, the lines of the settings and the keys that a
-/// handler reads are the PC's on every system, and a test of the window can press a PC's key and read a PC's words. The window's other tests stay a Mac's: the flag is this
-/// thread's and goes back to what it was when the body ends or fails.
-#[cfg(test)]
-pub(crate) fn as_a_pc<R>(body: impl FnOnce() -> R) -> R {
-    struct Back(bool);
-    impl Drop for Back {
-        fn drop(&mut self) {
-            AS_A_PC.with(|flag| flag.set(self.0));
-        }
-    }
-    let _back = Back(AS_A_PC.with(|flag| flag.replace(true)));
-    body()
-}
+pub(crate) use crate::testkit::pc_keys::as_a_pc;
 
 /// Whether the key that arrived (`key`, with `held`) is the key that the table writes as `sign` (`.` for `ctrl-.`), held as it is. On a PC a sign is on another key of another
 /// keyboard: the key at the place of the full stop on a Russian one types `ю` and arrives as `ctrl-ю`, which a handler that compares the key with a `.` never meets. The

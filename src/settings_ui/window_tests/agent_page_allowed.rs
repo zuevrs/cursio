@@ -7,7 +7,7 @@ use super::agent_list::scrolled_to;
 use super::agent_page::{pick, the_page_at};
 use super::welcome_settings::narrow;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::vendors::VendorId;
 
 /// The lines that the page says of what is allowed, as a script reads them.

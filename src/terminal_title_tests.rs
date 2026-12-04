@@ -9,7 +9,8 @@
 use super::*;
 use crate::chat::Event;
 use crate::theme::{Appearance, Theme};
-use crate::wire::{PaneInfo, pane_info_for_test};
+use crate::wire::PaneInfo;
+use crate::testkit::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
@@ -46,7 +47,7 @@ fn named(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> (String, Optio
 
 #[gpui_kit::test]
 fn a_session_that_opens_again_in_a_thread_has_its_title_until_the_agent_says_another(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-again");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-again");
     // The first Thread: the agent names the session once, as Cursor Agent does at `session/new`.
     let (_first_session, first) = pane(91, cx);
     opens(cx, &first, "Cursor Agent", "s-1");
@@ -71,7 +72,7 @@ fn a_session_that_opens_again_in_a_thread_has_its_title_until_the_agent_says_ano
 
 #[gpui_kit::test]
 fn a_title_is_for_the_agent_and_the_session_that_said_it_and_for_no_other(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-others");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-others");
     let (_session, first) = pane(94, cx);
     opens(cx, &first, "Claude Code", "s-1");
     titled(cx, &first, "AMBER-7 code word");
@@ -91,7 +92,7 @@ fn a_title_is_for_the_agent_and_the_session_that_said_it_and_for_no_other(cx: &m
 
 #[gpui_kit::test]
 fn a_title_that_the_agent_says_while_a_session_loads_is_not_replaced_by_the_one_that_was_kept(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-wins");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-wins");
     let (_first_session, first) = pane(98, cx);
     opens(cx, &first, "Codex", "s-1");
     titled(cx, &first, "Old name");
@@ -128,7 +129,7 @@ fn a_window_that_names_no_folder_to_keep_titles_in_keeps_none(cx: &mut TestAppCo
 fn a_thread_that_went_on_with_another_agent_keeps_its_own_title_and_not_the_one_kept_for_the_new_agents_session(cx: &mut TestAppContext) {
     // Mended at the merge of r164 (`thread_titles` of fix175 met `across` of fix176): each was right alone, and together a trip to the agent's own
     // screen and back, or a window that is opened again, put the name that the new agent gave its session after the pointer over the Thread's title.
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-carried");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-carried");
     // The third agent named its session after the pointer, and the window wrote that down under the agent and the session.
     let (_first_session, first) = pane(103, cx);
     opens(cx, &first, "OpenCode", "s-3");
@@ -200,7 +201,7 @@ fn waits_behind_another_tab(cx: &mut TestAppContext, terminal: &Entity<Terminal>
 
 #[gpui_kit::test]
 fn a_title_that_was_put_back_stays_while_its_tab_waits_behind_another_and_when_it_is_come_back_to(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-waits");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-waits");
     // The agent named the session once and the window wrote that down: a Thread that went to the agent's screen and came back, or a window opened again.
     crate::thread_titles::remember("Claude Code", "s-1", "PONG reply test");
     let (_first_session, first) = deep_pane(106, cx);
@@ -228,7 +229,7 @@ fn a_title_that_was_put_back_stays_while_its_tab_waits_behind_another_and_when_i
 
 #[gpui_kit::test]
 fn what_the_agent_says_of_the_title_counts_while_the_tab_waits_too(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-says");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-says");
     let (_session, pane) = deep_pane(109, cx);
     opens(cx, &pane, "Claude Code", "s-3");
     // The agent names the session: the title is kept while the tab waits, and until the agent says another.
@@ -252,7 +253,7 @@ fn what_the_agent_says_of_the_title_counts_while_the_tab_waits_too(cx: &mut Test
 fn a_title_that_the_program_said_before_the_tab_waited_is_heard_when_the_tab_waits(cx: &mut TestAppContext) {
     // What lighten takes back is the emulator's own news about its title, made by the change of its options: what the program said before is in the
     // inbox already and the pump has not handed it over yet when the window lets go of the history.
-    let _titles = crate::thread_usage::use_test_dir("thread-titles-said");
+    let _titles = crate::testkit::thread_usage::use_test_dir("thread-titles-said");
     let (_session, pane) = deep_pane(110, cx);
     opens(cx, &pane, "Claude Code", "s-4");
     cx.update(|cx| {

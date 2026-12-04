@@ -7,16 +7,7 @@
 //! What names a Mac is the Mac itself and the places that only it has: Dock, menu bar, Finder, Spotlight, System Settings, macOS. The keys that a Mac calls Option and Command
 //! are the words of the key map (`keymap::windows`, `keymap::live`) and have their own lint (`MAC_KEYS`, in `tests.rs`): they are not read here.
 
-/// The word of a Mac that a line names, if it names one: a word is the word alone (`Mac`, `Macs`, `Mac's`; not `macro`, not a name such as `this_mac_name`, and `Dock` is not `Docker`), and a phrase is found
-/// in any case. This is the one reading of the words, which the palette's test (`palette::mac_only_tests`) uses too.
-pub(crate) fn names_the_mac(line: &str) -> Option<&'static str> {
-    let lower = line.to_lowercase();
-    let words: Vec<&str> = lower.split(|ch: char| !(ch.is_alphanumeric() || ch == '_')).collect();
-    ["dock", "mac", "macs", "macos", "finder", "spotlight"]
-        .into_iter()
-        .find(|word| words.contains(word))
-        .or_else(|| ["menu bar", "system settings"].into_iter().find(|phrase| lower.contains(phrase)))
-}
+pub(crate) use crate::testkit::mac_words::names_the_mac;
 
 /// What is wrong with a screen: each line of `said` (the place that it is a row of, and what the row says there) that names a Mac and whose place is not in `stays`, as a row
 /// that can be pasted into the table; and each place of `stays` that says no Mac now, or has no reason. A place is said once, whatever number of its lines name a Mac.

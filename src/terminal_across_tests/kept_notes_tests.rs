@@ -37,7 +37,7 @@ fn both_notes() -> Vec<(usize, String)> {
 
 #[gpui_kit::test]
 fn the_notes_of_a_thread_are_filed_and_come_back_in_a_window_that_attaches_to_the_program_again(cx: &mut TestAppContext) {
-    let _folder = kept_notes::use_test_dir("pane-attach");
+    let _folder = crate::testkit::chat::kept_notes::use_test_dir("pane-attach");
     let (_one, first) = three_messages(cx, 7600, "kn-attach");
     assert_eq!(words_of(cx, &first), WORDS);
     assert_eq!(kept_notes::load("kn-attach"), Some(both_notes()), "each note is filed as it is put, with the messages that stood before it");
@@ -53,7 +53,7 @@ fn the_notes_of_a_thread_are_filed_and_come_back_in_a_window_that_attaches_to_th
 
 #[gpui_kit::test]
 fn the_notes_come_back_in_a_pane_that_goes_back_to_the_session_in_a_program_of_its_own_with_a_preview_or_without(cx: &mut TestAppContext) {
-    let _folder = kept_notes::use_test_dir("pane-load");
+    let _folder = crate::testkit::chat::kept_notes::use_test_dir("pane-load");
     let (_one, _first) = three_messages(cx, 7610, "kn-load");
     for (round, with_preview) in [false, true].into_iter().enumerate() {
         let (_session, loaded) = pane(7611 + round as u32, cx);
@@ -75,7 +75,7 @@ fn the_notes_come_back_in_a_pane_that_goes_back_to_the_session_in_a_program_of_i
 
 #[gpui_kit::test]
 fn the_file_is_taken_away_when_the_last_note_is_taken_back(cx: &mut TestAppContext) {
-    let _folder = kept_notes::use_test_dir("pane-away");
+    let _folder = crate::testkit::chat::kept_notes::use_test_dir("pane-away");
     let (_one, terminal) = pane(7620, cx);
     hear(cx, &terminal, &up("Beta", "kn-away"));
     assert_eq!(kept_notes::load("kn-away"), None, "a Thread with no note files none");
@@ -113,7 +113,7 @@ fn levels(current: &str) -> Event {
 /// command (`answers`), the one thing that leaves a line there.
 #[gpui_kit::test]
 fn the_file_follows_a_line_whose_words_say_what_the_agent_holds_and_not_what_was_asked(cx: &mut TestAppContext) {
-    let _folder = kept_notes::use_test_dir("pane-held");
+    let _folder = crate::testkit::chat::kept_notes::use_test_dir("pane-held");
     let (_one, terminal) = pane(7621, cx);
     hear(cx, &terminal, &up("Beta", "kn-held"));
     hear(cx, &terminal, &[levels("low")]);

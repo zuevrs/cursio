@@ -989,7 +989,7 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
     use crate::workspace::popover_kit;
 
     fn test_pane_info(id: PaneId) -> PaneInfo {

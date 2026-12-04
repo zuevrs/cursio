@@ -14,7 +14,7 @@ pub(super) const NOTE_LINE: f32 = 14.0;
 /// What each of the seven agents says of its settings (omp twice: with a model that reasons and with one that does not), as the window
 /// is told it: what to call the case, who the agent is, and the settings, as `learn_settings` made them of its real payload.
 pub(super) fn the_seven() -> Vec<(&'static str, &'static str, Vec<chat::Setting>)> {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     vec![
         ("omp, a model that does not reason", "omp", fixtures::learned(&fixtures::omp_non_reasoning())),
         ("omp, a model that reasons", "omp", fixtures::learned(&fixtures::omp_reasoning())),
@@ -306,7 +306,7 @@ fn a_group_of_models_is_told_once_by_a_quiet_label_before_its_first_row_and_a_me
 
 #[gpui_kit::test]
 fn what_a_model_is_for_is_the_tooltip_of_its_row_and_a_row_that_has_no_such_words_has_no_tooltip(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     // Claude Code says what each of its models is for; Cursor Agent says nothing of its own.
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let cases = [("Claude", fixtures::learned(&fixtures::claude_code()), "chat-setting-model-opus", true), ("Cursor", fixtures::learned(&fixtures::cursor_select()), "chat-setting-model-gpt-5-2", false)];
@@ -462,7 +462,7 @@ fn the_tooltip_of_the_dots_does_not_come_back_as_their_list_closes_under_a_point
 
 #[gpui_kit::test]
 fn the_search_is_there_with_thirty_models_and_not_with_three_and_the_rest_of_the_menu_looks_the_same(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     // Each step is a window update of its own: what the menu does when it opens and when a word is typed (the keyboard goes to the
     // field, the menu is made again for the words) is done after the update it was begun in.
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
@@ -699,7 +699,7 @@ fn each_mode_is_a_picture_and_one_column_of_its_name_and_its_note_each_on_one_li
 
 #[gpui_kit::test]
 fn a_menu_that_is_shut_leaves_no_box_of_its_rows_to_be_found_by_a_script(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     // What a script lists (`controls`) is what was drawn last, and only the chat's own render says what is not drawn any more: it forgets
     // names by their beginnings. The name, the dot, the note and the brain of a row have names of their own, and they must go with the menu
     // as its rows do: a shut menu was found with its notes below the window (where the layout lint of the scripts looked) and a script
@@ -876,7 +876,7 @@ fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppConte
 // is the one chip that the bar has for it.
 #[gpui_kit::test]
 fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_of_the_model_and_fast_mode_in_its_list(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     let items = fixtures::learned(&fixtures::codex_new());
     let said = vec![Event::Settings { items }, Event::User { text: "split the parser".into(), queued: false, files: Vec::new() }];
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);

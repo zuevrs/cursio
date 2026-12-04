@@ -13,7 +13,7 @@ use super::page_pickers::{FolderLine, PlaceLine, Picker};
 use super::popover_kit::{arrived, click, drawn, spots, window};
 use super::sidebar::computers_tests::{add, told};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::machines::{Known, Status};
 use crate::palette::Command;
 use crate::rail::Look;
@@ -268,7 +268,7 @@ fn a_folder_of_the_list_goes_on_in_the_same_tab_with_the_page_over_it_again_and_
 
 #[gpui_kit::test]
 fn a_thread_that_has_said_nothing_goes_on_in_the_folder_with_the_words_of_its_field_and_one_that_has_said_something_stays(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("pickers-draft");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("pickers-draft");
     let home = TestHome::new("pickers-thread");
     let recent = folders_in(&home, &["docs", "site"]);
     let (_guard, handle, ws) = opened(cx, &home, &recent);
@@ -534,7 +534,7 @@ fn emptied(cx: &mut TestAppContext, recent: &[PathBuf]) -> Scene {
 
 #[gpui_kit::test]
 fn the_page_of_the_window_with_no_tab_has_the_folders_list_and_no_chip_for_the_place_and_a_folder_makes_its_first_tab_there(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("pickers-empty");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("pickers-empty");
     let home = TestHome::new("pickers-empty");
     let recent = folders_in(&home, &["docs", "site"]);
     let (_guard, handle, ws) = emptied(cx, &recent);

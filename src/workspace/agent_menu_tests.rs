@@ -6,7 +6,7 @@ use super::agent_door_tests::{begins_a_thread, window_of};
 use super::agent_switch::agent_rows_arranged;
 use super::agent_switch_tests::own_catalogue;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::catalogue::{Entry, Kind as EntryKind, State};
 use crate::chat_ui::agent_list::AgentList;
 use crate::config::AgentMenu;

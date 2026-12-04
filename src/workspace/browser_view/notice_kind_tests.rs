@@ -7,7 +7,7 @@ use gpui_kit::TestAppContext;
 #[gpui_kit::test]
 fn a_notice_in_another_language_is_still_drawn_as_information_and_a_refusal_in_it_as_a_refusal(cx: &mut TestAppContext) {
     let ((_guard, _handle, ws), _pane) = native_browser(cx);
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     let said = |cx: &mut TestAppContext, text: &str, kind: Notice| {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.browser_say(text.to_string(), kind, cx)));
         cx.update(|cx| ws.read(cx).browser_foot())

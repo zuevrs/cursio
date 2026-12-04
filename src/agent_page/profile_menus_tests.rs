@@ -25,7 +25,7 @@ fn entries(choices: &[Choice]) -> Vec<(Option<&str>, &str)> {
 #[test]
 fn the_form_has_a_menu_for_each_row_of_the_page_of_its_agent_with_the_entries_of_that_row() {
     let models = listed(&[("flash", "Flash"), ("pro", "Pro")]);
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         let page = page_of(vendor, &models);
         let menus = profile_menus(Some(vendor), &models, [None; 3]);
         assert_eq!(parts(&menus), page.iter().map(|row| row.part).collect::<Vec<_>>(), "{vendor:?}: a menu for each row of the page and for none that the page has not");

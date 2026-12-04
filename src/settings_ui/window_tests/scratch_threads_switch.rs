@@ -6,7 +6,7 @@
 
 use super::agents_told::{page_down_to, rows_of_more};
 use super::*;
-use crate::config::OwnWindow;
+use crate::testkit::config::OwnWindow;
 use crate::config_edit::apply;
 use catalogue_page::more::{SCRATCH_THREADS, SHOW_TIPS};
 

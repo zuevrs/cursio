@@ -5,7 +5,8 @@
 //! keeps the same rule: a page that is hidden or ended while it has the keyboard leaves it with nobody, unless the keyboard was given back first.
 use super::*;
 use crate::browser::native::model::TabId;
-use crate::browser::native::{Go, Holder, Host, seam};
+use crate::browser::native::{Go, Holder, Host};
+use crate::testkit::browser::native::seam;
 use crate::config::BrowserView;
 use crate::palette::Command;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};

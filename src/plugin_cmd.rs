@@ -12,7 +12,7 @@ use crate::server::Line;
 use crate::wire::{Reply, Request};
 use std::io::{IsTerminal, Write};
 
-const USAGE: &str = "\
+pub(crate) const USAGE: &str = "\
 usage: cursio plugin list [--json]
            the plugins in ~/.config/cursio/plugins, and how each stands
        cursio plugin enable ID
@@ -1556,11 +1556,6 @@ mod plugin_cmd_declares_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_printed_tests.rs"]
 mod plugin_cmd_printed_tests;
-
-// The texts that teach the plugin path name only commands and flags that the binary has (fix132 r7).
-#[cfg(test)]
-#[path = "plugin_teaching_tests.rs"]
-mod plugin_teaching_tests;
 
 // What `enable` says of a plugin that gives scenes and of one that has no program (b2697).
 #[cfg(test)]

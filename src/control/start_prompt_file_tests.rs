@@ -174,7 +174,7 @@ fn a_prompt_that_was_not_taken_away_by_a_refused_start_is_discarded() {
 
 #[test]
 fn only_a_server_of_the_same_build_is_taken_to_read_the_flag() {
-    assert!(line_of_build(Some(crate::BUILD)).same_build());
+    assert!(line_of_build(Some(env!("CURSIO_BUILD"))).same_build());
     assert!(!line_of_build(Some("another-build")).same_build(), "a server that was started by an older build");
     assert!(!line_of_build(None).same_build(), "a server that does not say its build");
 }

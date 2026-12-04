@@ -8,7 +8,8 @@ use super::menus_and_slash::{close_menu, drawn_again, levels_of, menu_boxes, mod
 use super::model_agent_tabs::{tell as tell_agents, window_of};
 use super::models_odd_picks::row_name;
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
 use serde_json::Value;
 

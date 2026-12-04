@@ -6,7 +6,7 @@
 use super::agent_door_tests::{begins_a_thread, window_of};
 use super::popover_kit::spots;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Choose, Event, Setting};
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
@@ -43,7 +43,7 @@ fn the_thread_is_drawn_while_the_plan_of_its_menu_counts_the_foot_of_the_other_t
         let items = vec![option("model", "model", "sonnet", &["sonnet", "opus"]), option("effort", "thought_level", "high", &["low", "medium", "high"])];
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx));
     });
-    crate::small_jobs::forget(codex());
+    crate::testkit::small_jobs::forget(codex());
     crate::small_jobs::heard(codex(), Some(option("reasoning_effort", "thought_level", "medium", &["low", "medium", "high", "xhigh"])));
     // The first draw has the button ask the list of agents; the draw after it plans for the tabs that the list named.
     for _ in 0..4 {

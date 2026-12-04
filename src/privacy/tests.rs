@@ -2,7 +2,8 @@
 //! the window knows, and the chip of a Thread says the mask only for a model it has.
 
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 
 #[test]
 fn an_address_is_taken_out_and_the_words_around_it_stay() {

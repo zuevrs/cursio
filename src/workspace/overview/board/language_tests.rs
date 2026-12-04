@@ -3,7 +3,7 @@
 //! test reads the real `i18n/ru.tsv`.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 /// What the card of a tray of the reviews says when it has said nothing of its own, for so many files.
 fn said(files: usize, files_cut: bool) -> String {
@@ -18,7 +18,7 @@ fn the_files_to_look_over_are_said_in_the_form_of_their_count_and_a_cut_count_is
     assert_eq!(said(1, true), "1+ files to look over", "a count that was cut is at least that many, and that is many");
     assert_eq!(said(1200, true), "1,200+ files to look over");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (files, words) in [(1, "1 файл на проверку"), (2, "2 файла на проверку"), (5, "5 файлов на проверку"), (21, "21 файл на проверку"), (22, "22 файла на проверку")] {
         assert_eq!(said(files, false), words);
     }

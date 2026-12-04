@@ -33,7 +33,7 @@ fn broken_off(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Enti
 
 #[gpui_kit::test]
 fn the_messages_that_wait_for_their_turn_are_in_the_field_with_the_words_when_the_turn_is_broken_off_and_the_thread_comes_back(cx: &mut TestAppContext) {
-    let drafts = crate::scrollsave::use_test_draft_dir("at-work-queue");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("at-work-queue");
     let (_guard, handle, workspace) = scene(cx, 140, Form::Chat, "words-at-work", true);
     cx.run_until_parked();
     // Two messages were sent while the agent was busy and wait for it, and a third is typed and not sent.
@@ -77,7 +77,7 @@ fn the_messages_that_wait_for_their_turn_are_in_the_field_with_the_words_when_th
 
 #[gpui_kit::test]
 fn a_thread_with_nothing_waiting_has_only_its_own_words_after_the_turn_is_broken_off(cx: &mut TestAppContext) {
-    let drafts = crate::scrollsave::use_test_draft_dir("at-work-plain");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("at-work-plain");
     let (_guard, handle, workspace) = scene(cx, 141, Form::Chat, "only-words", true);
     cx.run_until_parked();
     with(cx, handle, &workspace, |ws, window, cx| {

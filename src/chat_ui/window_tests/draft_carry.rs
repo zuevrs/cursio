@@ -7,7 +7,8 @@
 use super::*;
 use crate::scrollsave::{self, ChatDraft, SavedEdit};
 use crate::session::Session;
-use crate::wire::{PaneInfo, pane_info_for_test};
+use crate::wire::PaneInfo;
+use crate::testkit::wire::pane_info_for_test;
 
 /// The key of the draft of the Thread in pane `pane`, on this computer (what `ChatView::current_draft_keys` names).
 fn key(pane: u32) -> Vec<String> {
@@ -26,7 +27,7 @@ fn read(state: &std::path::Path, keys: &[String]) -> Option<ChatDraft> {
 
 #[test]
 fn a_draft_goes_to_the_key_of_the_pane_that_takes_the_place_and_is_taken_from_the_key_of_the_one_that_goes() {
-    let drafts = scrollsave::use_test_draft_dir("carry-moves");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("carry-moves");
     let state = drafts.path();
     scrollsave::write_chat_draft_in(state, &key(3), &words_and_a_file()).unwrap();
     ChatView::carry_draft("", 3, 24);
@@ -40,7 +41,7 @@ fn a_draft_goes_to_the_key_of_the_pane_that_takes_the_place_and_is_taken_from_th
 
 #[test]
 fn what_is_carried_a_second_time_from_the_same_pane_is_nothing() {
-    let drafts = scrollsave::use_test_draft_dir("carry-once");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("carry-once");
     let state = drafts.path();
     scrollsave::write_chat_draft_in(state, &key(3), &words_and_a_file()).unwrap();
     ChatView::carry_draft("", 3, 24);
@@ -52,7 +53,7 @@ fn what_is_carried_a_second_time_from_the_same_pane_is_nothing() {
 
 #[test]
 fn what_belongs_to_the_conversation_that_is_left_does_not_go_with_the_words() {
-    let drafts = scrollsave::use_test_draft_dir("carry-edits");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("carry-edits");
     let state = drafts.path();
     // A Thread has the words of a message that is being edited, and the edit of another: they are of its messages, which the next Thread has not.
     let mut draft = words_and_a_file();
@@ -71,7 +72,7 @@ fn what_belongs_to_the_conversation_that_is_left_does_not_go_with_the_words() {
 
 #[test]
 fn nothing_is_made_where_there_was_nothing_to_carry() {
-    let drafts = scrollsave::use_test_draft_dir("carry-nothing");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("carry-nothing");
     let state = drafts.path();
     // A field that is empty is no file at all (an empty field clears its draft), so a switch of a Thread with nothing in its field makes no file.
     ChatView::carry_draft("", 3, 24);
@@ -81,7 +82,7 @@ fn nothing_is_made_where_there_was_nothing_to_carry() {
 
 #[test]
 fn the_drafts_of_other_panes_and_of_another_computer_stay_where_they_are() {
-    let drafts = scrollsave::use_test_draft_dir("carry-others");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("carry-others");
     let state = drafts.path();
     let far = |pane: u32| vec![format!("chat-pane:devbox:{pane}")];
     scrollsave::write_chat_draft_in(state, &key(3), &words_and_a_file()).unwrap();
@@ -124,7 +125,7 @@ fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, session: &Session
 
 #[gpui_kit::test]
 fn what_the_thread_that_came_back_sent_is_not_there_to_be_carried_on_the_next_trip(cx: &mut TestAppContext) {
-    let _drafts = scrollsave::use_test_draft_dir("carry-sent");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("carry-sent");
     let file = a_file("carried_notes.md");
     let (_guard, handle, _terminal, first) = chat_window(cx, true, Vec::new());
     // The Thread of pane 3 (at its session, which nothing has written) has words and a file in the field, and is let go of by a switch, which saves

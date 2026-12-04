@@ -6,7 +6,7 @@ use super::effort_card::without_motion;
 use super::menus_and_slash::{close_menu, drawn_again, names_with, open_part};
 use super::models_odd_menu::{dialects, first_menu, step};
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 /// How near the pane's edge the menu and its lists are kept (`model_menu::EDGE`).
 const EDGE: f32 = 4.0;

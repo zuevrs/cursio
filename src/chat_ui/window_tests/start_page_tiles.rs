@@ -483,7 +483,7 @@ fn the_keys_are_nobodys_when_the_keyboard_is_elsewhere_or_a_command_key_is_held(
 
 #[gpui_kit::test]
 fn a_letter_starts_the_conversation_with_the_agent_that_has_the_ring_and_its_words_are_in_the_field(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-tiles-letter");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-tiles-letter");
     let (_guard, handle, view, _) = page_window(cx, the_list(), 900.0, 700.0);
     let (seen, _listening) = watch_page(&view, cx);
     page_has_the_keyboard(cx, handle, &view);
@@ -503,7 +503,7 @@ fn a_letter_starts_the_conversation_with_the_agent_that_has_the_ring_and_its_wor
 
 #[gpui_kit::test]
 fn a_letter_with_the_ring_on_the_lit_tile_takes_the_page_away_and_is_typed_in_the_field(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-tiles-letter-lit");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-tiles-letter-lit");
     let (_guard, handle, view, _) = page_window(cx, the_list(), 900.0, 700.0);
     let (seen, _listening) = watch_page(&view, cx);
     page_has_the_keyboard(cx, handle, &view);
@@ -516,7 +516,7 @@ fn a_letter_with_the_ring_on_the_lit_tile_takes_the_page_away_and_is_typed_in_th
 
 #[gpui_kit::test]
 fn a_ring_on_the_terminal_is_let_go_for_a_letter_which_goes_to_the_lit_agent(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("page-tiles-letter-shell");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-tiles-letter-shell");
     let (_guard, handle, view, _) = page_window(cx, the_list(), 900.0, 700.0);
     let (seen, _listening) = watch_page(&view, cx);
     page_has_the_keyboard(cx, handle, &view);

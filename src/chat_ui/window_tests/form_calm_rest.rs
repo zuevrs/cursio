@@ -5,7 +5,7 @@
 //! A menu is gone after the update that pressed Escape, so a test that opens one menu after another does each in a step of its own.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 // (Mended for the foot row, A868 to A874: `assert_the_bar` lists the card's row, from the left, and then the foot row's.)
 // (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, so it is the second control of the list.)
@@ -72,7 +72,7 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_
 
 #[gpui_kit::test]
 fn the_first_menu_of_the_model_has_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar_and_not_the_mode_that_the_foot_line_has(cx: &mut TestAppContext) {
-    let _told = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     let said = vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, usage(12_000)];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(vec![plugin_button("demo", "review", "Review this")], cx)));
@@ -147,13 +147,13 @@ fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_me
 #[gpui_kit::test]
 fn the_plan_that_is_nearly_gone_is_a_chip_of_the_foot_line_under_the_card_and_one_that_has_plenty_left_is_not(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
-    let plenty = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
+    let plenty = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert_eq!(assert_the_bar(&boxes, "with plenty left"), WITH_MODE, "{:?}", names_with(&boxes, "chat-"));
     });
     drop(plenty);
-    let _nearly_gone = crate::limits::told_in_test("Claude Code", said_of_the_plan(95, 45));
+    let _nearly_gone = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(95, 45));
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert!(boxes.contains_key("chat-plan-left"), "a plan that is nearly gone is told: {:?}", names_with(&boxes, "chat-"));
@@ -170,7 +170,7 @@ fn the_plan_that_is_nearly_gone_is_a_chip_of_the_foot_line_under_the_card_and_on
 
 #[gpui_kit::test]
 fn every_row_that_the_bar_gave_up_opens_what_the_control_opened_and_by_the_name_that_the_control_had(cx: &mut TestAppContext) {
-    let _told = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     let said = vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, usage(12_000)];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     // (the name of the old control, a name that its list has when it is open)

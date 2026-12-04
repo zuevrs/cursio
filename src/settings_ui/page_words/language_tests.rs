@@ -11,7 +11,7 @@
 //! asked for through `tr!` wherever the files read it.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::settings_ui::{SettingsView, project_scope, rail_page};
 use crate::words_test::{Literal, literals, root, without_test_items};
 
@@ -22,7 +22,7 @@ fn a_label_with_the_name_of_a_project_is_one_sentence_of_the_table_with_the_name
     let cut = project_scope::this_label(long);
     assert!(cut.starts_with("This project: a-project-with-a-very-") && cut.ends_with('\u{2026}'), "{cut}");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(project_scope::this_label("cursio"), "Этот проект: cursio");
     let cut = project_scope::this_label(long);
     assert!(cut.starts_with("Этот проект: a-project-with-a-very-") && cut.ends_with('\u{2026}'), "the name is cut as it was and the ellipsis stands after it: {cut}");
@@ -35,7 +35,7 @@ fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for_and
     let english = SettingsView::pack_searchable(&[rail_page::FILL_ROW]);
     assert_eq!((english[0].0, english[0].1.as_str()), ("Fill the strip", "Tabs along the top share its room; the list at the side is not changed"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(tr!(SENDS_AT_ONCE), "Отправляет сразу");
     assert_eq!(SENDS_AT_ONCE, "Sends them at once", "the const is the key and does not move");
     let russian = SettingsView::pack_searchable(&[rail_page::FILL_ROW]);
@@ -50,7 +50,7 @@ fn a_line_that_says_it_as_the_system_does_is_found_in_the_table_by_the_words_of_
     assert_eq!(keep_awake(), "Keep the Mac awake");
     assert_eq!(this_computer_has_no_name(), "Empty: it is called This Mac.");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(this_computer_has_no_name(), "Пусто: он называется This Mac.");
     // The title has its row now, as the line above it has: it is told in Russian, and the name of its control stays the English one (`source` finds the English by the one row that has the Russian).
     assert_ne!(keep_awake(), "Keep the Mac awake", "a title that says the system's word is found in the table by the words of this Mac too");

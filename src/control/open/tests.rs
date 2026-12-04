@@ -250,7 +250,7 @@ fn a_copy_that_is_in_no_install_cannot_start_a_window_and_a_pc_says_so_in_its_ow
         assert!(said.contains(&program.display().to_string()), "it names the copy that asked: {said}");
         assert!(said.contains("Start menu"), "it says what a PC does: {said}");
         assert!(!said.contains("Cursio.app") && !said.to_lowercase().contains("open cursio first"), "those are a Mac's words: {said}");
-        assert_eq!(crate::win_rules::mac_words_tests::names_the_mac(&said), None, "{said}");
+        assert_eq!(crate::testkit::mac_words::names_the_mac(&said), None, "{said}");
     }
 }
 

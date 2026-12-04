@@ -410,9 +410,9 @@ fn the_card_of_the_changes_with_its_undo_all_stands_below_an_answer_that_was_pac
     assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success(), "git init");
     let (scope, file) = ("chat-reveal-undo", dir.join("a.txt"));
     std::fs::write(&file, "before\n").unwrap();
-    crate::checkpoint::on_turn_start(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap();
     std::fs::write(&file, "after\n").unwrap();
-    crate::checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![user(), Event::Started]);
     open_at(cx, handle, 860.0);

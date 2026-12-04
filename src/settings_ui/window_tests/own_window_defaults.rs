@@ -5,7 +5,7 @@
 //! Mended to the new fact (his A1163d, rule 8): the page has no row for the bar any more, so the word of the bar is read from the line `describe` gives a script, which says what the window does.
 
 use super::*;
-use crate::config::OwnWindow;
+use crate::testkit::config::OwnWindow;
 
 #[gpui_kit::test]
 fn with_an_empty_config_in_a_persons_own_window_the_bar_is_on_hover_the_tabs_are_a_list_and_the_look_is_glass(cx: &mut TestAppContext) {

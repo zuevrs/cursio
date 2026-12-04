@@ -69,7 +69,7 @@ fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_ro
     let before = boxes(cx, handle, &ws);
     assert!(strip_names(&before).is_empty(), "no agent has told: no strip, and no name of one is left behind: {:?}", strip_names(&before));
 
-    let _told = limits::told_in_test("Claude Code", told(62, 38));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(62, 38));
     let after = boxes(cx, handle, &ws);
     let names = strip_names(&after);
     assert!(after.contains_key("side-limits") && after.contains_key("side-limits-claude-code"), "one line for the agent that told: {names:?}");
@@ -93,7 +93,7 @@ fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_ro
 
 #[gpui_kit::test]
 fn the_line_goes_where_the_person_turned_it_off_and_comes_back_with_the_key(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Claude Code", told(62, 38));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(62, 38));
     let (_guard, handle, ws, _clock) = scene(cx);
     let on = boxes(cx, handle, &ws);
     assert!(on.contains_key("side-limits-claude-code"), "{:?}", strip_names(&on));
@@ -123,7 +123,7 @@ fn the_line_goes_where_the_person_turned_it_off_and_comes_back_with_the_key(cx: 
 /// What the window tells every Thread (`list_says_limits`): the plan is said in one place, so the Thread's own line stands down only where this line stands.
 #[gpui_kit::test]
 fn the_list_says_the_plans_for_the_threads_only_while_it_stands_beside_the_panes_with_its_line_on(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Claude Code", told(62, 38));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(62, 38));
     let (_guard, handle, ws, _clock) = scene(cx);
     let says = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).list_says_limits());
     let seen = boxes(cx, handle, &ws);
@@ -168,7 +168,7 @@ fn the_list_says_the_plans_for_the_threads_only_while_it_stands_beside_the_panes
 
 #[gpui_kit::test]
 fn a_press_on_a_line_asks_for_the_page_of_the_plans(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Codex", told(15, 33));
+    let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let (_guard, handle, ws, _clock) = scene(cx);
     let asked = Rc::new(RefCell::new(0_usize));
     let ears = asked.clone();
@@ -186,7 +186,7 @@ fn a_press_on_a_line_asks_for_the_page_of_the_plans(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn in_the_narrowest_column_a_line_never_reaches_out_of_the_column_and_the_first_window_is_always_seen(cx: &mut TestAppContext) {
-    let _told = limits::told_in_test("Claude Code", told(100, 100));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
     let _left = SayingLeft::on();
     let (_guard, handle, ws, _clock) = scene(cx);
     for width in [crate::sidebar::LEAST, crate::sidebar::MOST] {

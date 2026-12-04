@@ -1010,3 +1010,6 @@ mod stack_count_tests;
 // Which states are told by the ring of work, in the one function that says it.
 #[cfg(test)]
 mod work_ring_tests;
+// What the marks of three agents are, as the window serves and draws them (they were asked in the tests of `vendors`).
+#[cfg(test)]
+mod vendor_marks_tests;

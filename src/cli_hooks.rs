@@ -46,18 +46,3 @@ fn untold_usage() -> Option<Usage> {
 fn untold_far() -> Option<FarVerb> {
     Some(|verb| crate::far_verb(verb).is_some())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_test_that_was_told_nothing_finds_the_verbs_of_the_root() {
-        for verb in ["actions", "sessions", "screen", "no-such-verb"] {
-            assert_eq!(usage_of(verb), crate::usage_of(verb), "{verb}");
-            assert_eq!(is_far_verb(verb), crate::far_verb(verb).is_some(), "{verb}");
-        }
-        assert_eq!(usage_of("no-such-verb"), None);
-        assert!(!is_far_verb("no-such-verb"));
-    }
-}

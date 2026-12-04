@@ -27,7 +27,7 @@ fn a_heading_and_a_command_of_the_table_are_said_in_the_words_of_the_window_and_
     let english = by_name();
     assert!(english.len() > 100, "every row of the table and of the palette's commands: {}", english.len());
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // The text of a const is asked for where it is said: the heading and the title are the words of the language's rows for them.
     assert_eq!(Group::More.words(), "Другие команды");
     assert_eq!(reopen.title(), "Вернуть закрытую вкладку");
@@ -54,7 +54,7 @@ fn the_key_called_space_is_said_in_the_words_of_the_window_and_every_other_key_i
     let english = said();
     assert_eq!((english[0].0.as_str(), english[1].1.as_str()), ("\u{21e7}\u{2318}Space", "Ctrl+Space"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let russian = said();
     assert_eq!((russian[0].0.as_str(), russian[1].1.as_str()), ("\u{21e7}\u{2318}Пробел", "Ctrl+Пробел"));
     // A letter, an arrow, a function key and a named key of a PC's keyboard are drawn as they were, and what a file calls a key is what it was.

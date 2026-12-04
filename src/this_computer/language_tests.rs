@@ -11,7 +11,7 @@ fn this_computer_is_the_word_of_the_system_and_a_russian_window_asks_the_table_f
     assert_eq!(i18n::lang(), Lang::En);
     assert_eq!((in_a_list(), in_a_sentence()), ("This Mac", "this Mac"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!((in_a_list(), in_a_sentence()), ("Этот Mac", "этот Mac"));
 }
 
@@ -26,7 +26,7 @@ const NOTICES: [(&str, bool); 4] = [
 
 #[test]
 fn a_pc_says_this_computer_in_russian_and_the_notices_that_hold_the_word_are_russian_through_for_a_mac_and_a_pc() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let mac = (in_a_list(), in_a_sentence());
     let pc = as_a_pc(|| (in_a_list(), in_a_sentence()));
     // The word of a PC has its rows, as a Mac's has: not the English of the code, and not the Mac's word.

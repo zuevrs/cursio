@@ -6,7 +6,8 @@
 
 use super::cursor_rows::into_view;
 use super::*;
-use crate::config::{OwnWindow, TabsHide};
+use crate::config::TabsHide;
+use crate::testkit::config::OwnWindow;
 
 #[gpui_kit::test]
 fn in_a_persons_own_window_the_page_has_one_row_for_the_tab_list_with_three_choices_and_none_for_the_swipe_or_the_auto_hide(cx: &mut TestAppContext) {

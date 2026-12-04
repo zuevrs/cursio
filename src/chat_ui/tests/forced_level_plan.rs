@@ -2,10 +2,11 @@
 //! where `CLAUDE_CODE_EFFORT_LEVEL` is set (in Cursio's own environment, or in the `env` of a settings file) the menu has NO row `Effort` and no block of levels, and
 //! says the level and where it is set in one quiet line in the block's place; where it is not set, or says `auto`, the plan is exactly what it always was.
 
-use crate::chat_options::{self, ModelControl, fixtures};
+use crate::chat_options::{self, ModelControl};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card;
 use crate::chat_ui::model_menu::{self, Part};
-use crate::vendors::forced_effort::{EnvPin, pin_environment_in_test};
+use crate::testkit::vendors::forced_effort::{EnvPin, pin_environment_in_test};
 use std::path::PathBuf;
 
 pub(super) const KEY: &str = "CLAUDE_CODE_EFFORT_LEVEL";
@@ -17,7 +18,7 @@ const IN_SETTINGS: &str = "Set in your Claude settings";
 /// process held at `process` and nothing else. The folder is gone and both are put back when it is dropped, also when the test panics. `ran_level_plan` has the same homes.
 pub(super) struct Person {
     dir: PathBuf,
-    _home: crate::procinfo::HomePin,
+    _home: crate::testkit::procinfo::HomePin,
     _env: EnvPin,
 }
 
@@ -30,7 +31,7 @@ impl Person {
         if let Some(env) = env {
             std::fs::write(dir.join("home/.claude/settings.json"), format!(r#"{{"model":"x","env":{env}}}"#)).unwrap();
         }
-        Person { _home: crate::procinfo::pin_home_in_test(dir.join("home")), _env: pin_environment_in_test(process), dir }
+        Person { _home: crate::testkit::procinfo::pin_home_in_test(dir.join("home")), _env: pin_environment_in_test(process), dir }
     }
 
     /// The folder that a Thread of this person works in: it has no settings of its own.

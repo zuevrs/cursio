@@ -7,7 +7,7 @@ use crate::config::{Config, State};
 use crate::session::Session;
 use crate::theme::Appearance;
 use crate::workspace::popover_kit;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::AnyWindowHandle;
 use gpui_kit::test::TestWindowExt as _;
 use std::cell::RefCell;

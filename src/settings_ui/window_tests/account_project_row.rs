@@ -8,7 +8,7 @@ use super::agents_calm::{open_panel, press_into};
 use super::your_projects::known;
 use super::*;
 use crate::accounts;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::catalogue::State;
 use crate::sessions::Product;
 use crate::settings_ui::catalogue_page::account_project::{SAME_ACCOUNT, selects_of};
@@ -88,7 +88,7 @@ fn a_project_is_given_an_account_by_two_choices_and_the_readers_read_it_there_an
     assert_eq!(reads(&alpha), Some(dir("home")), "the project works on it");
     assert_eq!(reads(&alpha.join("src")), Some(dir("home")), "and so does every folder in it");
     assert_eq!(reads(&beta), Some(dir("work")), "another project works on the one in use");
-    assert_eq!(accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("work".to_string()), "which is still the one in use");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 2).map(|info| info.profile), Some("work".to_string()), "which is still the one in use");
     let said_now = said(cx, &view);
     assert!(said_now.contains(&format!("project {} works on home\n", alpha.display())), "{said_now}");
 

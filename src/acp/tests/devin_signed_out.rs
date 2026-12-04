@@ -85,11 +85,9 @@ fn the_same_refusal_with_nobody_to_ask_ends_the_thread_in_one_line_that_names_th
     assert!(said.contains("sign in with --auth: devin-browser (Log in with browser)"), "it says the one way that `initialize` listed, in its own name: {said}");
 }
 
-// What the window makes of those words is the window's (`chat_states`), which the headless build has not.
-#[cfg(feature = "gui")]
 #[test]
 fn the_window_shows_that_line_with_no_prefix_of_the_engines_and_nothing_of_the_codes_name() {
     let said = the_line_it_ends_in();
-    let shown = crate::chat_states::failure_words(&said, None);
+    let shown = crate::thread_states::failure_words(&said, None);
     assert!(shown.starts_with("Authentication failed:") && !shown.contains("no session"), "{shown}");
 }

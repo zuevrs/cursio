@@ -33,10 +33,10 @@ fn a_folder_of_a_thread_is_drawn_as_a_project_by_its_two_words_and_every_other_f
 #[test]
 fn a_program_that_titles_itself_by_the_name_of_the_folder_on_the_disk_still_says_what_the_folder_is() {
     let words = display_name(&thread_dir()).expect("two words");
-    assert!(crate::tabs::is_default_title("2026-11-26-1922-38f27d", Some(&words)), "the name on the disk is no name that a person gave the tab");
-    assert!(crate::tabs::is_default_title("\u{2838} 2026-11-26-1922-38f27d", Some(&words)), "with the mark of a program at work before it");
-    assert!(crate::tabs::is_default_title(&words, Some(&words)));
-    assert!(!crate::tabs::is_default_title("Fix the login form", Some(&words)));
-    assert!(!crate::tabs::is_default_title("2026-11-26-1922", Some(&words)), "half of a name is a name");
-    assert!(!crate::tabs::is_default_title("2026-11-26-1922-38f27d notes", Some(&words)), "a name with more in it is the person's");
+    assert!(crate::tab_names::is_default_title("2026-11-26-1922-38f27d", Some(&words)), "the name on the disk is no name that a person gave the tab");
+    assert!(crate::tab_names::is_default_title("\u{2838} 2026-11-26-1922-38f27d", Some(&words)), "with the mark of a program at work before it");
+    assert!(crate::tab_names::is_default_title(&words, Some(&words)));
+    assert!(!crate::tab_names::is_default_title("Fix the login form", Some(&words)));
+    assert!(!crate::tab_names::is_default_title("2026-11-26-1922", Some(&words)), "half of a name is a name");
+    assert!(!crate::tab_names::is_default_title("2026-11-26-1922-38f27d notes", Some(&words)), "a name with more in it is the person's");
 }

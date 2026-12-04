@@ -2125,7 +2125,7 @@ impl Engine {
 }
 
 /// Substrings in a lower-cased session error that mean another program has the session open for writing.
-/// Shared by `acp::engine::held_by_another` and `chat_states::is_in_use` so the engine and the window agree on what a held session is.
+/// Shared by `acp::engine::held_by_another` and, through `HELD_SESSION_PHRASES`, `thread_states::is_in_use` so the engine and the window agree on what a held session is.
 #[macro_export]
 macro_rules! held_session_phrases {
     () => {
@@ -2143,7 +2143,7 @@ macro_rules! held_session_phrases {
     };
 }
 
-pub(super) const HELD_SESSION_PHRASES: &[&str] = &crate::held_session_phrases!();
+pub(crate) const HELD_SESSION_PHRASES: &[&str] = &crate::held_session_phrases!();
 
 /// Whether an agent says that the session it was asked for is held by another program that has it open for writing.
 pub(super) fn held_by_another(failure: &Failure) -> bool {

@@ -14,8 +14,6 @@ use super::popover_kit::window;
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use crate::gitops;
-#[cfg(unix)]
 use crate::palette::PaletteEvent;
 #[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -34,7 +32,7 @@ struct Scene {
 #[cfg(unix)]
 impl Drop for Scene {
     fn drop(&mut self) {
-        gitops::forget_gh_in_tests();
+        crate::testkit::gitops::forget_gh_in_tests();
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -66,7 +64,7 @@ fn scene(cx: &mut TestAppContext, name: &str, ends: &str) -> Scene {
          exit 2\n"
     );
     crate::testkit::stage::executable(&base.join("bin/gh"), script);
-    gitops::use_gh_in_tests(Some(base.join("bin/gh")));
+    crate::testkit::gitops::use_gh_in_tests(Some(base.join("bin/gh")));
     let roots = base.join("projects").display().to_string();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -293,13 +291,13 @@ fn a_clone_that_fails_says_why_in_plain_words_and_leaves_nothing(cx: &mut TestAp
     assert!(line.starts_with("window notice: \"owner/repo did not open: there is no repository owner/repo") && line.ends_with("[trouble]\n"), "{line}");
     assert!(!scene.base.join("projects/repo").exists() && scene.tabs(cx) == 1);
     // A private repository that needs a login says so, and offers nothing that this window cannot do.
-    gitops::forget_gh_in_tests();
+    crate::testkit::gitops::forget_gh_in_tests();
     let signed_out = scene.base.join("bin/gh");
     crate::testkit::stage::executable(
         &signed_out,
         "#!/bin/sh\ncase \"$1 $2\" in\n  \"auth status\") exit 0 ;;\nesac\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n",
     );
-    gitops::use_gh_in_tests(Some(signed_out));
+    crate::testkit::gitops::use_gh_in_tests(Some(signed_out));
     scene.with(cx, |ws, window, cx| ws.open_repository(window, cx));
     scene.address(cx, "owner/repo");
     scene.folder(cx, "owner/repo", "");

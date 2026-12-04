@@ -4,7 +4,7 @@
 //! and nothing is picked; and a search finds the fold. Nothing here pins a size, a colour or a word.
 
 use super::*;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use std::path::PathBuf;
 
 fn items_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<Item> {

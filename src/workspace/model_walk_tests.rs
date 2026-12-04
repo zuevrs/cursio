@@ -1247,7 +1247,7 @@ impl Walk {
     #[cfg(unix)]
     fn open(cx: &mut TestAppContext, seed: u64) -> (crate::probe::WindowGuard, Walk) {
         // The window's tasks run on this thread: what they ask git, `gh` and the agents to do is refused and counted, never started.
-        crate::catalogue::refuse_programs(true);
+        crate::testkit::catalogue::refuse_programs(true);
         // Two tests of one binary may walk one seed at the same time (the guard of the window comes after the folders are made), so a walk
         // numbers its folder: a walk that began later must not find its folders removed by one that ended.
         static WALKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1556,7 +1556,7 @@ impl Walk {
                 break;
             }
         }
-        tally.programs_refused = crate::catalogue::programs_refused();
+        tally.programs_refused = crate::testkit::catalogue::programs_refused();
         // The watchdog's own thread ends before the threads are counted.
         drop(watchdog);
         tally.threads_after = threads_now();
@@ -1612,7 +1612,7 @@ fn threads_now() -> usize {
 /// What a walk turned in the process (the size of the interface, the asking for less motion) is put back as it was.
 #[cfg(unix)]
 fn give_back(cx: &mut TestAppContext) {
-    crate::catalogue::refuse_programs(false);
+    crate::testkit::catalogue::refuse_programs(false);
     crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
     cx.update(|cx| {
         cx.set_reduce_motion(false);
@@ -2223,7 +2223,7 @@ fn one_seed_from_the_environment(cx: &mut TestAppContext) {
 #[cfg(unix)]
 fn outside_info(id: PaneId, restarted_from: Option<PaneId>) -> crate::wire::PaneInfo {
     super::panes::set_pane_procs_for_test(id, id + 100, Vec::new());
-    crate::wire::PaneInfo { pid: id + 100, cwd: Some("/tmp/project".to_string()), restarted_from, ..crate::wire::pane_info_for_test(id) }
+    crate::wire::PaneInfo { pid: id + 100, cwd: Some("/tmp/project".to_string()), restarted_from, ..crate::testkit::wire::pane_info_for_test(id) }
 }
 
 // ---- the invariants -------------------------------------------------------------------------------------------------------------------------

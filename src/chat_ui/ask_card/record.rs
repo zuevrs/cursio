@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_question_that_was_closed_or_let_go_is_quiet_in_the_words_of_the_window_too() {
-        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
         let one = ask(AskKind::Question, "Ship?", false, None);
         // The words are the window's (`answer_words`), which in Russian are not the English that the code spells: what says that nothing was chosen is found by its meaning.
         assert_eq!(pairs(&entries(&one, &said(None, false), None, None).unwrap()), [("Ship?", "Без ответа", true)]);

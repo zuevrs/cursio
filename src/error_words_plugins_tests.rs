@@ -112,7 +112,7 @@ fn the_places_that_make_a_folder_a_copy_or_a_snapshot_say_why_in_plain_words() {
     std::fs::write(&file, "x").unwrap();
 
     // The scaffold of a new plugin inside what is not a folder.
-    let said = crate::plugin_scaffold::scaffold_plugin(&file, "demo", None).expect_err("a plugin cannot be made inside a file");
+    let said = crate::testkit::plugin_scaffold::scaffold_plugin(&file, "demo", None).expect_err("a plugin cannot be made inside a file");
     assert_eq!(said, format!("failed to create {}: part of the path is not a folder", file.join("demo").join("src").display()));
 
     // A folder to install from that is not there.

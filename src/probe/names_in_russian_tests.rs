@@ -19,7 +19,7 @@ fn name(text: &str) -> String {
 fn a_name_is_made_of_the_english_of_the_words_in_a_window_that_speaks_russian_as_in_one_that_speaks_english() {
     let in_english: Vec<String> = WORDS.iter().map(|words| name(words)).collect();
     assert_eq!(in_english, ["waiting-for-the-agent", "starting", "not-sent", "reading"], "an English window names a control by its words");
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (&words, expected) in WORDS.iter().zip(&in_english) {
         let shown = i18n::text(words);
         assert_ne!(shown, words, "{words} has a Russian row: the window draws other letters than the name is made of");
@@ -29,7 +29,7 @@ fn a_name_is_made_of_the_english_of_the_words_in_a_window_that_speaks_russian_as
 
 #[test]
 fn a_text_that_the_table_does_not_tell_is_a_name_as_it_stands_in_a_russian_window_and_has_none_where_it_has_no_letters_of_ours() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(name("src/main.rs"), "src-main-rs", "a path is no word of the table");
     assert_eq!(name("Release 2"), "release-2");
     assert_eq!(name("Привет, мир"), "none", "words that no row tells and that have no Latin letters have no name of their own");
@@ -61,7 +61,7 @@ fn every_text_of_the_table_that_only_one_english_text_is_told_by_is_given_back_a
     let (rows, told_by) = the_table();
     // The names of the English texts first: an English text that is also some Russian text of the table is not asked in an English window as it is in a Russian one.
     let english: Vec<String> = rows.iter().map(|(key, _)| name(key)).collect();
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let mut broken = Vec::new();
     for ((key, words), english) in rows.iter().zip(&english) {
         if english == "none" || key == words || told_by[words.as_str()] != 1 {

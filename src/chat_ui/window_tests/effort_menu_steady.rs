@@ -5,7 +5,7 @@
 
 use super::effort_card_frames::{STEP, bring_to_front, key};
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::Stops;
 use crate::widgets;
 use std::time::Duration;

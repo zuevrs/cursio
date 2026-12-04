@@ -3,7 +3,8 @@
 //! with one, and with none that told its models.
 
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
 use std::collections::{BTreeMap, BTreeSet};
 

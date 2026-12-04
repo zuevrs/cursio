@@ -5,7 +5,8 @@
 use super::*;
 use crate::config::TabTitle;
 use crate::theme::{Appearance, Theme};
-use crate::wire::{PaneInfo, pane_info_for_test};
+use crate::wire::PaneInfo;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
 fn attached_pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {

@@ -8,7 +8,7 @@ use super::agent_switch::MANAGER_LINE;
 use super::agent_switch_tests::own_catalogue;
 use super::popover_kit::{click, spots};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Event as Said, How};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 

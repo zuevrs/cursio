@@ -3,7 +3,7 @@
 //! Thread's) and in no other menu; and a window with no pane does not list the command. The window is GPUI's test platform with stand-in panes.
 
 use super::*;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::menus::{PaneMenuKind, pane_menu_lines};
 use crate::workspace::pane_view::HeaderMenuDo;

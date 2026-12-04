@@ -2,7 +2,7 @@
 //! entry stands, where the value comes from, what a pick of it writes, and the words under the rows. No agent is run and no file of the person who runs the test is read.
 
 use super::starts::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::agent_sheet::{Facts, Places};
 use crate::config::{AgentStart, StartWord};
 use crate::vendors::VendorId;
@@ -49,7 +49,7 @@ fn said(model: Option<&str>, effort: Option<&str>, mode: Option<&str>) -> AgentS
 
 #[test]
 fn an_agent_with_nothing_said_is_on_its_own_default_in_every_row() {
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         if vendor == VendorId::Omp {
             continue;
         }
@@ -261,7 +261,7 @@ fn dsh_has_no_mode_row_for_its_adapter_says_none_unless_the_table_says_one() {
 #[test]
 fn an_agent_whose_card_names_no_level_of_effort_has_no_effort_row_until_the_table_says_one() {
     let home = TestHome::new("starts-no-effort");
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         if vendor == VendorId::Omp || vendor.spec().terminal_picks.effort.is_some() || vendor == VendorId::Codex {
             continue;
         }
@@ -333,7 +333,7 @@ fn a_mode_that_the_agent_words_as_default_is_the_entry_for_its_own_default_and_a
 
 #[test]
 fn no_menu_has_two_entries_under_one_word() {
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         let home = TestHome::new("starts-one-word");
         for control in rows_in(&home, vendor, None, &[("a", "A"), ("b", "B")]).iter().flat_map(|row| &row.controls) {
             let mut seen: Vec<String> = Vec::new();

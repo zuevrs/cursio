@@ -12,7 +12,7 @@
 use super::composer_and_bar::{assert_the_bar, boxes_drawn, drawn_with};
 use super::field_glide::settle;
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 /// A control of the row with its box: what the gaps between the controls are read from.

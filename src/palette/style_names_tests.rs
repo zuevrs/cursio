@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::config::InterfaceStyle;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 fn titles() -> [String; 2] {
     [Entry::style(InterfaceStyle::Classic, false).title, Entry::style(InterfaceStyle::Glass, true).title]
@@ -12,6 +12,6 @@ fn titles() -> [String; 2] {
 #[test]
 fn the_two_styles_are_listed_by_the_names_that_the_window_says_them_by() {
     assert_eq!(titles(), ["Classic", "Glass"]);
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(titles(), ["Классический", "Стеклянный"]);
 }

@@ -9,7 +9,7 @@ use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::agent_switch_tests::own_catalogue;
 use super::super::popover_kit::{click, spots};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use std::cell::RefCell;
 use std::rc::Rc;
 use crate::chat::{Event as Said, How};

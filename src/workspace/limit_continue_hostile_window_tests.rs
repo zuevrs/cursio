@@ -26,11 +26,11 @@ fn a_limit_that_lifts_while_the_line_is_shown_takes_the_offer_away_and_the_retry
     let _store = no_accounts("limit-continue-lifts");
     let scene = at_its_limit(cx, "limit-continue-lifts", "Claude Code", &THREE, false, true);
     // The agent says its five hours are used up: the offer is there.
-    let _full = limits::told_in_test("Claude Code", plan_at(100.0));
+    let _full = crate::testkit::limits::told_in_test("Claude Code", plan_at(100.0));
     let held = controls(cx, &scene);
     assert!(held.contains("chat-limit-continue:") && !held.contains("chat-retry:"), "the limit holds, the way on is offered:\n{held}");
     // The window of its plan resets and the agent says it has room: the line goes back to the retry, which works now.
-    let _room = limits::told_in_test("Claude Code", plan_at(12.0));
+    let _room = crate::testkit::limits::told_in_test("Claude Code", plan_at(12.0));
     let lifted = controls(cx, &scene);
     assert!(!lifted.contains("chat-limit-continue:"), "the limit lifted: the offer goes:\n{lifted}");
     assert!(lifted.contains("chat-retry:"), "and the retry is the way on:\n{lifted}");
@@ -44,7 +44,7 @@ fn what_the_agent_told_long_ago_does_not_lift_a_limit(cx: &mut TestAppContext) {
     // A plan that was told twenty minutes ago and had room then says nothing of now: the limit is taken to hold.
     let now = limits::now();
     let told = Limits { five_hour: Some(Used { used: 12.0, resets_at: now + 3600 }), week: None, month: None, seen_at: now - 1200, plan: None };
-    let _old = limits::told_in_test("Claude Code", limits::said(&told, now, 0).expect("said"));
+    let _old = crate::testkit::limits::told_in_test("Claude Code", limits::said(&told, now, 0).expect("said"));
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-limit-continue:"), "an old word of room is not a lifted limit:\n{seen}");
 }
@@ -54,7 +54,7 @@ fn an_agent_that_is_full_itself_is_not_offered(cx: &mut TestAppContext) {
     let _store = no_accounts("limit-continue-full");
     // Codex is the one that told its plan is full, and the one that is here besides Claude Code: nothing is ready.
     let scene = at_its_limit(cx, "limit-continue-full", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)], false, true);
-    let _full = limits::told_in_test("Codex", plan_at(100.0));
+    let _full = crate::testkit::limits::told_in_test("Codex", plan_at(100.0));
     let seen = controls(cx, &scene);
     assert!(!seen.contains("chat-limit-continue:"), "an agent whose plan is used up is no way on:\n{seen}");
     assert!(seen.contains("chat-retry:"), "{seen}");

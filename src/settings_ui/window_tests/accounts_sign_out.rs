@@ -5,7 +5,7 @@
 use super::accounts_page::{accounts_said, listen_for_tabs, the_page};
 use super::*;
 use crate::accounts;
-use crate::atomic_file::kit;
+use crate::testkit::atomic_file::kit;
 use crate::catalogue::State;
 use crate::sessions::Product;
 

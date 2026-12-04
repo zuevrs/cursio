@@ -12,7 +12,7 @@
 use super::popover_kit;
 use super::switch_unwritten_tests::{command_of, folder, goes_back_to, homes_in, scene, session_of, stand_in_wrote, thread_ended, with};
 use super::*;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 use std::path::PathBuf;
 
@@ -39,7 +39,7 @@ fn press_resume_over_a_folder_that_is_gone(cx: &mut TestAppContext, product: Pro
     let dir = folder(&format!("gone-{}", product.key()));
     let (root, session) = (dir.join(NAME), session_of(product));
     stand_in_wrote(&homes_in(&dir), &root, product, &session, messages);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, pane, product, &session, &root);
     std::fs::remove_dir_all(&root).expect("the folder of the Thread is taken away");
     with(cx, handle, &workspace, |ws, _, cx| thread_ended(ws, pane, &dir, cx));

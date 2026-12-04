@@ -20,7 +20,7 @@ const NAMED_AFTER_THE_POINTER: &str = "Continue Claude Code handoff";
 
 #[gpui_kit::test]
 fn the_name_that_the_new_agent_gave_its_session_is_not_put_back_over_the_title_the_thread_carried(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("across-title-kept");
+    let _titles = crate::testkit::thread_usage::use_test_dir("across-title-kept");
     let _store = no_accounts("across-title-kept");
     let scene = after_a_turn(cx, "across-title-kept", How::Fine, "Arithmetic");
     let codex = go_on_with(cx, &scene, "codex");
@@ -44,7 +44,7 @@ fn the_name_that_the_new_agent_gave_its_session_is_not_put_back_over_the_title_t
 #[gpui_kit::test]
 fn a_thread_that_never_went_on_still_has_the_title_its_agent_gave_the_session_put_back(cx: &mut TestAppContext) {
     // The rule of `fix175` stands where nothing was carried: a Thread of one agent that the agent named, told again with no title, is called by that name.
-    let _titles = crate::thread_usage::use_test_dir("across-title-free");
+    let _titles = crate::testkit::thread_usage::use_test_dir("across-title-free");
     let _store = no_accounts("across-title-free");
     let scene = after_a_turn(cx, "across-title-free", How::Fine, "Arithmetic");
     let pane = super::across_window_tests::PANE;
@@ -94,7 +94,7 @@ fn says(cx: &mut TestAppContext, ws: &Entity<Workspace>, ix: usize, pane: PaneId
 
 #[gpui_kit::test]
 fn a_named_thread_keeps_its_name_on_its_tab_and_in_its_head_while_another_thread_of_the_agent_is_in_front(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("across-title-waits");
+    let _titles = crate::testkit::thread_usage::use_test_dir("across-title-waits");
     // The agent named the session and the window wrote that down: a Thread that went to the agent's screen and came back, or a window opened again.
     crate::thread_titles::remember("Claude Code", "waits-1", "PONG reply test");
     let (_guard, handle, ws) = window(cx, |window, cx| {

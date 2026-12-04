@@ -175,7 +175,7 @@ fn a_command_that_works_panes_says_it_with_the_computers_name_once() {
     let stand = Stand::new("login-panes");
     // Endless talk: it is the bound that ends it, so the 25 seconds that a connection is given are not spent.
     let ssh = stand.ssh_looked_at("ssh", "exec yes 'Last login: Tue Oct 28 22:14:03 on ttys001'");
-    let _in_the_place_of_ssh = crate::remote::program_in_test(&ssh);
+    let _in_the_place_of_ssh = crate::testkit::remote::program_in_test(&ssh);
     let started = Instant::now();
     let Err(said) = crate::control::connect_to(Some(&computer(None)), false) else { panic!("it was reached") };
     assert_eq!(said, format!("devbox: {TALKING_LOGIN}"));

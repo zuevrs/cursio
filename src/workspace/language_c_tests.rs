@@ -138,7 +138,7 @@ fn a_counted_noun_of_the_lock_ask_is_what_the_code_wrote_in_english_and_takes_it
     assert_eq!(said(2, 5), "Close 5 tabs, 2 of them locked? Do it again to confirm");
     assert_eq!(bulk_asks(0, 4), None, "a close of tabs that none is locked in has nothing to ask");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_ne!(said(1, 1), "Close 1 locked tab? Do it again to confirm", "the table has a row for the noun");
     // The form follows the number as Russian counts: 1, 21 and 101 are one kind, 2 to 4, 22 to 24 and 102 another, and 0, 5 to 20, 25 and 111 to 114 the third. The
     // test does not say which word a row has (a word of the window is no pin), only that each kind of number gets its own form and that the count is in it.
@@ -162,7 +162,7 @@ fn a_sentence_of_the_lock_with_a_hole_is_made_from_its_row_and_the_name_in_the_h
     assert_eq!(i18n::lang(), Lang::En);
     assert_eq!(said_when("cursio", true), "Locked cursio: its tabs ask before they close");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = said_when("cursio", true);
     assert_ne!(said, "Locked cursio: its tabs ask before they close", "the table has a row for the sentence");
     assert!(said.contains("cursio") && !said.contains('{'), "the name stands in the hole of the row: {said}");
@@ -180,7 +180,7 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
     assert_eq!(chip(false, false), None, "a computer that answers has no chip");
     assert_eq!(chip(true, true), None, "a computer that is gone has its own words and no chip of this one");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(NO_ANSWER, "No answer for a few seconds", "the const stays the key: what a pin or a script compares it with is English in every language");
     // The words are the table's (one row for each English text): the test says that the row is found where the const is used, not which Russian word it has (a word of
     // the window is no pin).

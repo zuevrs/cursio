@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::mcp::base64;
-use crate::term_images_charge_tests::{jpeg, webp};
+use crate::testkit::picture_heads::{jpeg, webp};
 
 /// The head of a PNG that says `width` by `height`, and nothing after it: the signature, the length and the name of the header, and the two sizes (24 bytes).
 fn png_head(width: u32, height: u32) -> Vec<u8> {

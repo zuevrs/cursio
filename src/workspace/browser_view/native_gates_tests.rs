@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-const THE_LIST: &str = include_str!("mod.rs");
-const THE_PANE: &str = include_str!("../../workspace/browser_view/native_pane.rs");
+const THE_LIST: &str = include_str!("../../browser/native/mod.rs");
+const THE_PANE: &str = include_str!("native_pane.rs");
 /// What only the Mac builds and names an event in: its web view, and the window test that stands in for it.
-const THE_MACS: [&str; 2] = [include_str!("macos.rs"), include_str!("../../workspace/browser_view/native_pane/stand_in.rs")];
+const THE_MACS: [&str; 2] = [include_str!("../../browser/native/macos.rs"), include_str!("native_pane/stand_in.rs")];
 
 /// The variants of the list of events, each with whether only Windows has it (it has `#[cfg(windows)]` above it).
 fn variants_written() -> Vec<(String, bool)> {

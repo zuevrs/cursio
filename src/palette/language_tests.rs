@@ -44,7 +44,7 @@ fn with_english_a_row_is_what_its_code_wrote_and_nothing_is_added_to_find_it_by(
 
 #[test]
 fn with_russian_a_row_shows_the_words_of_its_row_and_keeps_its_english_title_as_the_key() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let bigger = Entry::command(Command::Bigger);
     assert_eq!(bigger.title, "Увеличить текст");
     assert_eq!(Command::Bigger.title(), "Bigger text", "the title of the code is the key: the recents, the renamed commands and the tests know a row by it");
@@ -64,7 +64,7 @@ fn with_russian_a_row_shows_the_words_of_its_row_and_keeps_its_english_title_as_
 
 #[test]
 fn with_russian_english_words_find_the_row_by_its_english_title_and_its_english_words_and_russian_words_find_it_too() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let rows = rows();
 
     // The English title, whole and begun: the second title that the ranker holds up to the query.
@@ -98,7 +98,7 @@ fn with_russian_a_name_of_the_glossary_is_found_by_its_russian_word_and_by_the_e
     assert_eq!(found(&english, "thread")[0], THREAD);
 
     // With Russian the row is shown in the words of the glossary (Thread is Тред, a Task is a Задача) and keeps its English title as its key.
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let russian = rows();
     let (thread, task) = (russian[0].title.to_lowercase(), russian[1].title.to_lowercase());
     assert!(thread.contains("тред") && !thread.contains("thread"), "{thread}");
@@ -145,7 +145,7 @@ fn a_counted_noun_of_the_palette_has_the_three_forms_of_russian_and_the_two_that
         assert_eq!(result_count(count), words);
     }
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (count, words) in [
         (1, "ещё 1 файл"),
         (2, "ещё 2 файла"),
@@ -173,7 +173,7 @@ fn a_name_in_a_sentence_of_a_row_is_put_in_by_the_sentence_of_the_table_and_the_
     let english = Entry::ssh_host("mini", "~/.ssh/config");
     assert_eq!(english.title, "Connect to mini");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let russian = Entry::ssh_host("mini", "~/.ssh/config");
     assert_eq!(russian.title, "Подключиться к mini");
     assert_eq!(russian.detail.as_deref(), Some("~/.ssh/config"), "what ssh says is not ours to translate");
@@ -188,7 +188,7 @@ fn a_computer_row_has_its_english_sentence_among_its_words_on_a_russian_window_a
     assert_eq!(Entry::machine("old", "old", None, true).keywords, WORDS);
     assert_eq!(Entry::machine("old", "Old Mac", None, false).keywords, format!("{WORDS} old"));
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let known = Entry::ssh_host("mini", "~/.ssh/config");
     assert_eq!(known.title, "Подключиться к mini");
     // Mended to the new fact: the list of words has its Russian row now, and the English list and the English sentence with the name put in stand after it.
@@ -224,7 +224,7 @@ fn by_name() -> Vec<String> {
 fn what_scripts_the_config_the_recents_and_the_shell_know_a_row_by_is_the_same_in_every_language() {
     let english = by_name();
     assert!(english.len() > 150, "every command and every setup row: {}", english.len());
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(by_name(), english);
 }
 

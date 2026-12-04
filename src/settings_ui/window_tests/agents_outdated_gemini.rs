@@ -21,7 +21,7 @@ struct Searching;
 #[cfg(unix)]
 impl Searching {
     fn in_folder(dir: &Path) -> Searching {
-        crate::catalogue::search_in_tests(Some(vec![dir.to_path_buf()]));
+        crate::testkit::catalogue::search_in_tests(Some(vec![dir.to_path_buf()]));
         Searching
     }
 }
@@ -29,7 +29,7 @@ impl Searching {
 #[cfg(unix)]
 impl Drop for Searching {
     fn drop(&mut self) {
-        crate::catalogue::search_in_tests(None);
+        crate::testkit::catalogue::search_in_tests(None);
     }
 }
 
@@ -42,7 +42,7 @@ fn gemini_that_says(dir: &Path, version: &str) {
 /// The page told what the look at the stand-in found: the card's words for the version, or nothing where no row covers it.
 #[cfg(unix)]
 fn told_by_the_look(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
-    let found = crate::catalogue::known_bad_in(VendorId::Gemini.spec()).map(|words| ("gemini-cli".to_string(), words));
+    let found = crate::testkit::catalogue::known_bad_in(VendorId::Gemini.spec()).map(|words| ("gemini-cli".to_string(), words));
     cx.update(|cx| {
         view.update(cx, |view, cx| {
             view.catalogue_told_bad(found.into_iter().collect());

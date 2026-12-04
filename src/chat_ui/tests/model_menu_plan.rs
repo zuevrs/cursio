@@ -2,7 +2,8 @@
 //! the chip opens (`model_menu::opens`) and the word of effort that the chip says after the name. Every agent of `chat_options::fixtures`
 //! is here; what they say is the agent's own, so a row that an agent has no choice for is not made up.
 
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::model_menu::{self, Opens, Part};
 use crate::chat_ui::slots::{self, Item, Slot};
 use serde_json::{Value, json};

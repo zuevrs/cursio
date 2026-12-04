@@ -4,7 +4,7 @@
 
 use super::tools_calm::press_on;
 use super::*;
-use crate::vendors::{self, VendorId};
+use crate::vendors::VendorId;
 use mcp_setup::Standing;
 
 /// The word that names an agent's controls, as the page makes it from the agent's name.
@@ -46,7 +46,7 @@ fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_i
     mac_with(cx, handle, &view, here, |_| false);
     let boxes = drawn(cx, handle);
     let page: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("tools-")).collect();
-    for card in vendors::all() {
+    for card in crate::testkit::vendors::all() {
         let (slug, given) = (slug_of(*card), mcp_setup::Agent::try_from(*card).is_ok());
         assert!(boxes.has(&format!("tools-row-{slug}")), "{card:?} has no row on the page: {page:?}");
         // The line of why is for an agent that is here and takes none, and for no other row.
@@ -67,7 +67,7 @@ fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_i
     // The readout says them in the order of the page: the agents that are here first, each group in the order of the cards, and one `Not installed` for each that is not here.
     let told = said(cx, &view);
     let rows = rows_said(cx, &view);
-    assert_eq!(rows.len(), vendors::all().len(), "{rows:?}");
+    assert_eq!(rows.len(), crate::testkit::vendors::all().len(), "{rows:?}");
     let mut from = 0;
     for row in &rows {
         let at = told[from..].find(row.as_str()).unwrap_or_else(|| panic!("{row:?} is not said in the page's order: {told}"));
@@ -124,7 +124,7 @@ fn an_agent_that_takes_tools_says_what_they_come_to_for_it_when_its_row_is_open_
 
 #[gpui_kit::test]
 fn the_card_that_only_the_test_build_has_is_a_row_like_the_others_and_is_given_tools(cx: &mut TestAppContext) {
-    vendors::with_tenth(|| {
+    crate::testkit::vendors::with_tenth(|| {
         let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
         mac_with(cx, handle, &view, |_| true, |_| false);
         let boxes = drawn(cx, handle);

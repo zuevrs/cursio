@@ -38,10 +38,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use crate::design::{Form, Shaped};
+pub use crate::tsp::transcript::transcript;
 
-/// A `col` with more children than this is not one row of the transcript but as many as it has: only the rows that are in sight
-/// are made, however long the column is.
-const WIDE: usize = 48;
 /// The most lines of a diff, of code and of rows that are laid out; the rest is said to be there.
 const MOST_LINES: usize = 600;
 /// How tall a list in the middle of the transcript grows before it scrolls inside itself, in rows.
@@ -431,40 +429,6 @@ fn icon_path(name: &str) -> Option<&'static str> {
         "bot" | "agent" => assets::BOT,
         _ => return None,
     })
-}
-
-/// The rows of the transcript: what `main` holds, and what the program put beside the three regions, with a long column read
-/// into the rows it holds.
-pub fn transcript(surface: &tsp::Surface) -> Vec<String> {
-    fn rows(surface: &tsp::Surface, id: &str, depth: usize, out: &mut Vec<String>) {
-        let Some(node) = surface.nodes.get(id) else { return };
-        if node.hidden() {
-            return;
-        }
-        if node.kind == "col" && node.children.len() > WIDE && depth < 4 {
-            for child in &node.children {
-                rows(surface, child, depth + 1, out);
-            }
-        } else {
-            out.push(id.to_string());
-        }
-    }
-    let mut out = Vec::new();
-    let Some(root) = surface.nodes.get(&surface.id) else { return out };
-    for child in &root.children {
-        match child.as_str() {
-            "main" => {
-                if let Some(main) = surface.nodes.get("main") {
-                    for row in &main.children {
-                        rows(surface, row, 0, &mut out);
-                    }
-                }
-            }
-            "dock" | "layer" => {}
-            other => rows(surface, other, 0, &mut out),
-        }
-    }
-    out
 }
 
 /// The nodes of a region of the surface, shown.
@@ -2576,8 +2540,9 @@ mod clip_tests;
 mod tests {
     use super::*;
     #[cfg(feature = "offscreen")]
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
     use crate::theme::Appearance;
+    use crate::tsp::transcript::WIDE;
     use serde_json::json;
 
     fn theme() -> Theme {

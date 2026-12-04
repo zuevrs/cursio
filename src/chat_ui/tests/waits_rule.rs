@@ -98,7 +98,7 @@ fn what_a_machine_gives_and_a_wait_that_is_not_the_persons_is_not_a_thought_that
 
 #[test]
 fn no_other_card_has_a_rule_and_the_line_of_their_agents_never_says_that_they_wait() {
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         if *id != VendorId::Codex {
             for title in FIRST_RUNS.iter().chain(&THE_HUNG_RUN) {
                 assert!(!id.spec().acp_quirks.waits_for_person(title), "{id:?}: nothing was seen of it, so the line says nothing of it ({title})");

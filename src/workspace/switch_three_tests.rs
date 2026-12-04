@@ -16,7 +16,7 @@ use super::switch_picks_tests::{asked_for, comes_up, option, pair};
 use super::switch_unwritten_tests::{folder, homes_in, json_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Item};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use crate::vendors::dsh::iso_of;
 use gpui_kit::TestAppContext;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -137,18 +137,18 @@ fn three_switches(cx: &mut TestAppContext, label: &str, agent: &Agent) {
     let (root, session) = (dir.join("project"), session_of(agent.product));
     // dsh has its screen as a profile in its home, and its log is looked for under the home as well: a home made for the test, never the person's.
     let _dsh = (agent.product == Product::Dsh).then(|| {
-        let home = crate::vendors::dsh::TestHome::new(label);
+        let home = crate::testkit::vendors::dsh::TestHome::new(label);
         home.make_the_screen();
         home
     });
-    let _home = (agent.product == Product::Dsh).then(|| crate::procinfo::pin_home_in_test(dir.join("home")));
+    let _home = (agent.product == Product::Dsh).then(|| crate::testkit::procinfo::pin_home_in_test(dir.join("home")));
     let file = if agent.product == Product::Dsh { dsh_wrote(&root, &session) } else { stand_in_wrote(&homes_in(&dir), &root, agent.product, &session, 1).expect("the agent wrote its session") };
     // Half an hour ago the person picked another model on the first screen, which began an hour ago.
     let mut text = std::fs::read_to_string(&file).unwrap();
     text.push_str(&(agent.line)(secs_ago(1800), screens_pick, agent.picked_level));
     text.push('\n');
     std::fs::write(&file, text).unwrap();
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, PANE, agent.product, &session, &root);
     let options = |model: &str, level: &str| vec![option(agent.model, "model", model, &agent.models), option(agent.level, "thought_level", level, agent.levels)];
     let hello = || Event::Hello { who: agent.product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session.clone()) };

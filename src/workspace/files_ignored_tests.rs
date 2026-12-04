@@ -11,7 +11,7 @@ use std::fs;
 
 /// A folder with a `.gitignore` that leaves out a folder `target` and the files `*.log`, and the files and the folder that stay.
 fn a_project_folder(name: &str) -> PathBuf {
-    let dir = crate::atomic_file::kit::folder(name);
+    let dir = crate::testkit::atomic_file::kit::folder(name);
     fs::write(dir.join(".gitignore"), "target/\n*.log\n").unwrap();
     for folder in ["src", "target"] {
         fs::create_dir_all(dir.join(folder)).unwrap();

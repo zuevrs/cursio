@@ -1,5 +1,5 @@
 //! The pictures that a terminal's program sent (Kitty graphics, iTerm2 files) and that the window drew are in the window's atlas until they are let go of (`App::drop_image`). A picture that
-//! left the store gave its texture back at once (`term_images_retire_tests`); a pane that is closed with pictures still in its store has to give back every one of them too, or each pane that
+//! left the store gave its texture back at once (`picture_cache::retire_tests`); a pane that is closed with pictures still in its store has to give back every one of them too, or each pane that
 //! was closed with a picture on it would leave the picture on the graphics card for as long as the window lives.
 
 use super::*;

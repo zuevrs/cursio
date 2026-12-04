@@ -6,7 +6,8 @@ use super::*;
 use crate::history::{Cache, Place};
 use crate::session::Session;
 use crate::theme::Appearance;
-use crate::wire::{PaneInfo, pane_info_for_test};
+use crate::wire::PaneInfo;
+use crate::testkit::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, point, px};
@@ -135,7 +136,7 @@ impl Drop for Pane {
 #[gpui_kit::test]
 fn a_key_cap_and_its_word_follow_the_grey_rest_until_a_suggestion_was_taken_with_a_key(cx: &mut TestAppContext) {
     let pane = Pane::open(cx, "cap", &lines(), "git st");
-    crate::suggest::learned_here(false);
+    crate::testkit::suggest::learned_here(false);
     let area = pane.settle(cx).expect("the history is read and the rest of the line is drawn");
     assert_eq!(area.text, "atus");
     assert_eq!(area.why, typeahead::Why::History, "nothing was run in this folder yet that Cursio saw: it is from the history");
@@ -146,7 +147,7 @@ fn a_key_cap_and_its_word_follow_the_grey_rest_until_a_suggestion_was_taken_with
     assert!((wide(&area) - (4.0 + 2.0 + 2.0 + 1.0 + 6.0)).abs() < 0.01, "text, gap, cap, gap and word: {} cells", wide(&area));
 
     // Once one was taken with a key it is the quiet grey as it was: the text alone.
-    crate::suggest::learned_here(true);
+    crate::testkit::suggest::learned_here(true);
     let area = pane.area(cx).expect("the rest is still drawn");
     assert!((wide(&area) - 4.0).abs() < 0.01, "the text alone: {} cells", wide(&area));
 }
@@ -154,7 +155,7 @@ fn a_key_cap_and_its_word_follow_the_grey_rest_until_a_suggestion_was_taken_with
 #[gpui_kit::test]
 fn a_line_that_was_run_in_this_folder_says_so_and_a_shells_line_says_it_is_from_the_history(cx: &mut TestAppContext) {
     let pane = Pane::open(cx, "folder", &lines(), "git st");
-    crate::suggest::learned_here(true);
+    crate::testkit::suggest::learned_here(true);
     // Cursio has seen `git stash` run in this folder four times: it is the first, though the shell has run `git status` more.
     for at in 0..4 {
         pane.cache.own().note(crate::marks::now() - 1000 * (at + 1), FOLDER, "git stash", Some(0));
@@ -201,7 +202,7 @@ fn point_to(pane: &Pane, cx: &mut TestAppContext, (x, y): (f32, f32)) {
 #[gpui_kit::test]
 fn a_pointer_that_rests_on_the_grey_rest_is_told_where_it_is_from_and_which_keys_take_it(cx: &mut TestAppContext) {
     let pane = Pane::open(cx, "tip", &lines(), "git st");
-    crate::suggest::learned_here(true);
+    crate::testkit::suggest::learned_here(true);
     for at in 0..12 {
         pane.cache.own().note(crate::marks::now() - 1000 * (at + 1), FOLDER, "git stash", Some(0));
     }
@@ -240,7 +241,7 @@ fn a_pointer_that_rests_on_the_grey_rest_is_told_where_it_is_from_and_which_keys
 #[gpui_kit::test]
 fn the_card_is_not_up_for_a_rest_that_is_another_after_a_key_was_typed(cx: &mut TestAppContext) {
     let pane = Pane::open(cx, "typed", &lines(), "git st");
-    crate::suggest::learned_here(true);
+    crate::testkit::suggest::learned_here(true);
     let area = pane.settle(cx).expect("the rest of the line is drawn");
     let rest = *boxes(&pane, cx, "terminal-hint").get("terminal-hint").expect("an element to rest on");
     point_to(&pane, cx, (rest[0] + rest[2] / 2.0, rest[1] + rest[3] / 2.0));

@@ -68,7 +68,7 @@ fn every_item_of_the_json_says_whether_its_agent_word_is_known_and_null_where_it
 fn the_list_in_json_holds_the_shape_of_its_file_for_an_agent_a_command_and_a_word_that_is_none() {
     let shape: serde_json::Value = serde_json::from_str(include_str!("../cli_contract_tests/shapes/schedule-list.json")).expect("the shape file is read");
     let document = serde_json::Value::Array(items(&schedules()));
-    let faults = crate::cli_contract_tests::shapes_tests::conforms(&shape, &document);
+    let faults = crate::testkit::shapes::conforms(&shape, &document);
     assert!(faults.is_empty(), "cursio schedule list --json against shapes/schedule-list.json: {faults:#?}\n{document:#}");
 }
 

@@ -636,7 +636,7 @@ pub struct WindowGuard {
     _home: Option<crate::testkit::home::ThrowawayHome>,
     /// What the store of model lists (`small_jobs`) held for the agents when the lock was taken: it is the process's, a Thread that opens its model menu writes it, and the window test after this
     /// one would find the list that this one left (`small_jobs::Kept`). It sits before the mutex, so it is given back while the lock is still held, also when the test fails.
-    _models: crate::small_jobs::Kept,
+    _models: crate::testkit::small_jobs::Kept,
     _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
     /// When the lock was taken: how long it was kept is what a window test costs the gate (see `Drop`).
@@ -709,9 +709,9 @@ pub fn lock_window() -> WindowGuard {
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     forget();
     crate::machines::forget_kept_hosts();
-    crate::config::forget_test_marks();
-    let home = (!crate::procinfo::home_is_pinned_in_test()).then(|| crate::testkit::home::ThrowawayHome::new("window-home"));
-    WindowGuard { _home: home, _models: crate::small_jobs::Kept::take(), _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
+    crate::testkit::config::forget_test_marks();
+    let home = (!crate::testkit::procinfo::home_is_pinned_in_test()).then(|| crate::testkit::home::ThrowawayHome::new("window-home"));
+    WindowGuard { _home: home, _models: crate::testkit::small_jobs::Kept::take(), _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
 }
 
 #[cfg(all(test, feature = "offscreen"))]

@@ -32,7 +32,7 @@ fn a_counted_noun_of_the_states_has_the_three_forms_of_russian_and_the_two_that_
         assert_eq!(PROCESSES.count(count), words);
     }
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (count, words) in [
         (1, "1 процесс"),
         (2, "2 процесса"),
@@ -62,7 +62,7 @@ fn a_counted_noun_of_the_states_has_the_three_forms_of_russian_and_the_two_that_
 
 #[test]
 fn a_sentence_with_a_hole_is_the_whole_sentence_of_the_table_with_the_name_put_in() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(PROCESSES.did_not_stop("нет прав"), "Процесс не остановился: нет прав");
     assert_eq!(PROCESSES.did_not_stop(""), "Процесс не остановился", "a reason of nothing leaves no colon hanging");
     assert_eq!(AGENTS_WORKING.roster(1, 2), "Агенты: в работе 1 из 2", "the name of the list is its own row and the sentence puts it in");
@@ -78,7 +78,7 @@ fn the_name_of_the_agent_stands_in_the_place_of_the_words_for_the_agent_that_a_s
     assert_eq!(with_agent("Codex", words::DID_NOT_START), "Codex did not start in time");
     assert_eq!(with_agent("Codex", "A sentence that is not about the agent"), "A sentence that is not about the agent", "left as it is, and not made up");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(did_not_start_line("  "), "Агент не запустился вовремя", "no name, the words of the table");
     assert_eq!(did_not_start_line("Codex"), "Codex не запустился вовремя", "the name takes the place of the words for the agent");
     assert_eq!(did_not_start_line(" Claude Code "), "Claude Code не запустился вовремя");
@@ -96,7 +96,7 @@ fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_th
     }
     assert!(!is_refusal("the agent ended (exit code 1)"), "a note of the engine is no note of the window");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = tr!(NOT_SENT_NOT_OPEN);
     // Mended to the new fact: the glossary of the Russian window says Тред for Thread.
     assert_eq!(said, "Тред не открыт: нажмите «Повторить» выше.");
@@ -107,11 +107,14 @@ fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_th
 
 /// The sources of this slice, as a path from the root of the crate: the Thread's states and the words of an error that it has, the first screen, the
 /// controls that the pages share, the notifications, the check for updates, and the words of what runs.
-// MENDED to the new fact (the crate cut, item 2): `src/motion_flags.rs` is of the slice, since the flags of motion, and the names of the variables that they read, went there from `widgets.rs`.
-const AREA: [&str; 23] = [
+// MENDED to the new fact (the crate cut, item 2): `src/motion_flags.rs` is of the slice, since the flags of motion, and the names of the variables that they read, went there from `widgets.rs`;
+// the words of the dead ends and of an error went from `src/chat_states/` to `src/thread_states/`, and the probe names of the band of a dead end to `chat_states/band.rs`.
+const AREA: [&str; 25] = [
     "src/chat_states.rs",
-    "src/chat_states/ended.rs",
-    "src/chat_states/errors_form.rs",
+    "src/chat_states/band.rs",
+    "src/thread_states.rs",
+    "src/thread_states/ended.rs",
+    "src/thread_states/errors_form.rs",
     "src/chrome_buttons.rs",
     "src/controls.rs",
     "src/controls/limits_card.rs",
@@ -174,8 +177,8 @@ fn no_probe_name_variable_of_the_environment_or_word_of_the_engine_is_put_behind
         ("src/chat_states.rs", "chat-state-retry"),
         ("src/chat_states.rs", "chat-state-fork"),
         ("src/chat_states.rs", "chat-state-details"),
-        ("src/chat_states/ended.rs", "chat-ended-resume"),
-        ("src/chat_states/ended.rs", "chat-ended-terminal"),
+        ("src/chat_states/band.rs", "chat-ended-resume"),
+        ("src/chat_states/band.rs", "chat-ended-terminal"),
         ("src/chrome_buttons.rs", "CURSIO_SCRIPT"),
         ("src/chrome_buttons.rs", "CURSIO_CHROME"),
         ("src/chrome_buttons.rs", "side-eye"),
@@ -185,10 +188,10 @@ fn no_probe_name_variable_of_the_environment_or_word_of_the_engine_is_put_behind
         ("src/motion_flags.rs", "CURSIO_GOLDEN"),
         ("src/welcome_ui.rs", "welcome-switch"),
         ("src/welcome_ui/folders_page.rs", "welcome-folders-start"),
-        ("src/chat_states.rs", "Parse error"),
-        ("src/chat_states.rs", "unknown session"),
-        ("src/chat_states/ended.rs", "no session: session not found"),
-        ("src/chat_states/errors_form.rs", "request id"),
+        ("src/thread_states.rs", "Parse error"),
+        ("src/thread_states.rs", "unknown session"),
+        ("src/thread_states/ended.rs", "no session: session not found"),
+        ("src/thread_states/errors_form.rs", "request id"),
         ("src/welcome.rs", "some {have} {all}"),
         ("src/io_words.rs", "stream did not contain valid UTF-8"),
     ] {

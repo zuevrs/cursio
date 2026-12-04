@@ -6,7 +6,7 @@ use crate::scrollsave::{self, ChatDraft};
 
 #[gpui_kit::test]
 fn a_file_of_a_kept_draft_that_is_gone_is_not_put_back_and_the_others_come_with_their_size(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("draft-gone-file");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-gone-file");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     let dir = crate::testkit::scratch::fresh("draft-gone-file");
     let (kept, gone, folder) = (dir.join("kept.txt"), dir.join("gone.txt"), dir.join("a folder"));

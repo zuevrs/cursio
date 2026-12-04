@@ -106,7 +106,7 @@ fn a_key_file_that_is_not_there_is_missing_and_one_that_is_there_is_read_for_its
 #[test]
 fn a_key_file_that_this_window_may_not_open_is_there_and_closed_with_its_size() {
     use std::os::unix::fs::PermissionsExt as _;
-    if crate::atomic_file::kit::is_root() {
+    if crate::testkit::atomic_file::kit::is_root() {
         return;
     }
     let dir = scratch("closed");

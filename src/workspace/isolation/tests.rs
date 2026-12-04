@@ -186,7 +186,7 @@ fn the_first_message_makes_the_worktree_and_the_thread_goes_on_in_it_with_the_me
 fn the_words_of_a_first_message_that_went_on_in_a_worktree_are_no_draft_of_the_pane_they_left(cx: &mut TestAppContext) {
     let dir = world("draft");
     let app = repo(&dir.join("app"));
-    let drafts = crate::scrollsave::use_test_draft_dir("isolation-first-message");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("isolation-first-message");
     let state = drafts.path().to_path_buf();
     let scene = scene(cx, 72, &app, &dir.join("tasks"));
     ask(cx, &scene, 72, IsolationChoice::Look);
@@ -270,7 +270,7 @@ fn cancel_before_git_began_makes_nothing_and_the_thread_is_back_in_its_field_wit
 
 #[gpui_kit::test]
 fn the_line_under_the_field_while_a_worktree_is_made_or_stopped_is_said_in_the_language_of_the_window(cx: &mut TestAppContext) {
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     let dir = world("words");
     let app = repo(&dir.join("app"));
     let tasks = dir.join("tasks");

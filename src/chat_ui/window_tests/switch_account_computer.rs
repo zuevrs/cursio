@@ -31,7 +31,7 @@ fn controls(cx: &mut TestAppContext, handle: AnyWindowHandle) -> String {
 fn a_thread_of_another_computer_is_offered_try_again_where_a_thread_of_this_one_is_offered_switch_account(cx: &mut TestAppContext) {
     // The window's own store is the person's real one: this test names its own for its thread, so it never reads or writes the real one.
     let store = crate::testkit::scratch::fresh("switch-account-computer");
-    let _store = crate::accounts::accounts_dir_for_test(&store);
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&store);
     let now = crate::limits::now();
     crate::accounts::add_in(&store, Product::Claude, "alpha", now).unwrap();
     crate::accounts::add_in(&store, Product::Claude, "beta", now).unwrap();
@@ -50,5 +50,5 @@ fn a_thread_of_another_computer_is_offered_try_again_where_a_thread_of_this_one_
     let there = controls(cx, handle);
     assert!(!there.contains("chat-error-switch-account:"), "a Thread of another computer is not offered a button that could not work there:\n{there}");
     assert!(there.contains("chat-retry:"), "it is offered the retry that a line of an agent with one login has:\n{there}");
-    assert_eq!(crate::accounts::active_profile_in(&store, Product::Claude, now).map(|info| info.profile).as_deref(), Some("alpha"), "and the store is as it was");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&store, Product::Claude, now).map(|info| info.profile).as_deref(), Some("alpha"), "and the store is as it was");
 }

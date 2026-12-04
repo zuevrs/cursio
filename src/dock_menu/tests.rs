@@ -261,7 +261,7 @@ fn a_task_of_the_jump_list_is_done_by_the_window_that_says_it_did_and_otherwise_
     assert_eq!(asked_at(&path, &[]), Err(None));
     // A window answers with a word: only `opened` is a task done, and the question it was put is the one that the window reads (`open_door::parse`).
     for (word, done) in [("opened\n", true), ("cursio: no\n", false)] {
-        let listener = crate::os_socket::Listener::bind(&path).unwrap();
+        let listener = crate::testkit::os_socket::Listener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut line = String::new();

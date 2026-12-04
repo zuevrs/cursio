@@ -6632,7 +6632,7 @@ mod tests {
     /// where it is not made, and `agents::dsh_remote_tests` the ones of a window on another Computer).
     #[cfg(feature = "offscreen")]
     fn offered(programs: &[&str]) -> Vec<Agent> {
-        let home = crate::vendors::dsh::TestHome::new("palette-forms");
+        let home = crate::testkit::vendors::dsh::TestHome::new("palette-forms");
         home.make_the_screen();
         let found: std::collections::HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
         crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found, true)

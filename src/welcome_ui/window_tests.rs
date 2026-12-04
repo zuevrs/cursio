@@ -881,7 +881,7 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
     // The click shows the lines that install an agent, one for each that has one, and runs, types and copies nothing.
     click(cx, handle, &view, "first-tab-install");
     let said = describe(cx, &view);
-    for (agent, line) in firstrun::install_lines() {
+    for (agent, line) in crate::testkit::firstrun::install_lines() {
         // Each line carries the control that types it into a new tab (build31, ob2): the line is said with it, as the other actions are. Mended to
         // the new fact (fix164, t8): the control says `Install in a terminal`, as it does on the Agents page and in the Thread's band.
         assert!(said.contains(&format!("    install: {}: {line} [Install in a terminal]\n", agent.title())), "{agent:?}\n{said}");

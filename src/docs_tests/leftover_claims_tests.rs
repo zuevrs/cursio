@@ -22,7 +22,7 @@ fn the_page_of_the_agents_names_each_variable_that_moves_the_settings_of_a_card_
     let page = read("docs/agents.md");
     let line = flat(page.lines().find(|line| line.contains("variable that moves")).expect("the line of docs/agents.md that names the variables that move the settings of an agent"));
     let mut named = 0;
-    for vendor in crate::vendors::all() {
+    for vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         for variable in spec.config_env_vars {
             named += 1;
@@ -30,7 +30,7 @@ fn the_page_of_the_agents_names_each_variable_that_moves_the_settings_of_a_card_
         }
     }
     assert!(named >= 9, "the cards name {named} variables, and the page was read against nine: the walk of the cards is not looking where they are");
-    let without: Vec<&str> = crate::vendors::all().iter().map(|vendor| vendor.spec()).filter(|spec| spec.config_env_vars.is_empty()).map(|spec| spec.display_name).collect();
+    let without: Vec<&str> = crate::testkit::vendors::all().iter().map(|vendor| vendor.spec()).filter(|spec| spec.config_env_vars.is_empty()).map(|spec| spec.display_name).collect();
     assert!(without.contains(&"dsh"), "dsh follows a variable now: say it on the page, and mend this test");
     assert!(!line.contains("Each agent has"), "{without:?} follow no variable, and the page says that each agent has one");
     for said in ["`DSH_HOME`", "sessions", "plugin", "`~/.dsh`"] {

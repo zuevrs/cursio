@@ -4,7 +4,7 @@
 
 use super::message_time::{boxes, pass, size_to};
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -21,7 +21,7 @@ fn plenty() -> crate::limits::Said {
 #[gpui_kit::test]
 fn the_line_under_the_field_stands_down_while_the_list_says_the_plan_and_is_there_again_when_it_does_not(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let _told = crate::limits::told_in_test("Claude Code", plenty());
+    let _told = crate::testkit::limits::told_in_test("Claude Code", plenty());
     let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said]);
     size_to(cx, handle, 860.0, 760.0);
@@ -47,7 +47,7 @@ fn the_line_under_the_field_stands_down_while_the_list_says_the_plan_and_is_ther
 fn a_plan_that_is_nearly_gone_still_has_its_chip_in_the_bar_when_the_list_says_the_plan(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "3h 30m".into(), at: "17:00".into() };
-    let _told = crate::limits::told_in_test("Claude Code", crate::limits::Said { five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("17:00".into()), old: None });
+    let _told = crate::testkit::limits::told_in_test("Claude Code", crate::limits::Said { five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("17:00".into()), old: None });
     let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said]);
     size_to(cx, handle, 860.0, 760.0);

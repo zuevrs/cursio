@@ -4,7 +4,7 @@
 //! what the window said to the agent is read from `said_so`.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 /// Codex 2.2.2: a Fast mode that is a boolean with the one note the adapter gives it, and a Collaboration mode that has no chip while it
 /// is on Default and so stays behind the three dots.

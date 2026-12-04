@@ -10,7 +10,7 @@ use super::switch_back_tests::scene;
 use super::switch_picks_tests::{option, there_and_back_after};
 use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene as thread_scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 /// What the pane that took the place of a switched one will say once its form is up.
@@ -23,7 +23,7 @@ fn a_switch_in_a_folder_that_is_gone_says_so_once_the_form_is_up_in_each_directi
     let dir = folder("gone-folder");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = thread_scene(cx, 150, Product::Claude, &session, &root);
     // The folder that the Thread works in is deleted while it is open, and the person presses Show Terminal.
     std::fs::remove_dir_all(&root).unwrap();
@@ -57,7 +57,7 @@ fn a_folder_that_is_there_has_nothing_said_of_it(cx: &mut TestAppContext) {
     let dir = folder("folder-there");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = thread_scene(cx, 151, Product::Claude, &session, &root);
     let screen = with(cx, handle, &workspace, |ws, window, cx| {
         ws.switch_form_with(151, None, false, window, cx);

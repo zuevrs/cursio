@@ -1450,6 +1450,24 @@ mod replay_ui;
 // The quick terminal: ONE terminal in a panel over any app, with a key of its own (`quick_terminal.rs`).
 #[cfg(feature = "gui")]
 mod quick_terminal;
+// What a person typed to find a file, read against a list of paths (the Files panel and the `@` offer of a Thread's field): plain work on paths, split out of `files`.
+#[cfg(any(feature = "gui", test))]
+mod file_find;
+// What a tab is called (the name a person types, the title a program sets, and whether a title is only the agent's own): plain text work, split out of `tabs`.
+#[cfg(any(feature = "gui", test))]
+mod tab_names;
+// What a parent's row says when the server refused to start an agent for it, and what the note means: plain text work, split out of `family`.
+#[cfg(any(feature = "gui", test))]
+mod refusal_words;
+// What a conversation says while it goes back to a session, when it cannot, and when its agent has ended, as words and facts with no drawing in them: split out of `chat_states`, which draws them.
+#[cfg(any(feature = "gui", test))]
+mod thread_states;
+// The tests of the command line that name the root's own tables (`help`, `usage_of`, `far_verb`): the root's test folder, `src/cli_tests/`.
+#[cfg(test)]
+mod cli_tests;
+// What the settings, the first screen and the notices of the window say about the computer, read from their source: the tests of `os_words` that name files of the window.
+#[cfg(test)]
+mod os_words_pages_tests;
 
 #[cfg(test)]
 mod tests {

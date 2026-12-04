@@ -3,7 +3,8 @@
 //! `control::PANE_VERBS`), each verb's `--machine` and `--json` against the usage that says them, and the shape of what is printed. The tools are held
 //! to the server's own `tools/list` in `mcp/listing_tests.rs`.
 
-use super::*;
+use crate::action_list::*;
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// The verbs that `cursio --help` names: the word after `cursio` at the start of an entry (seven blanks, or none where a text that goes on after a

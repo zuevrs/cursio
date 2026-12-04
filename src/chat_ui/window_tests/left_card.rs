@@ -3,7 +3,7 @@
 //! agent runs: the Thread is told by hand, and what the agent told of its plan is what the test says it told.
 
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -37,7 +37,7 @@ fn said_hello() -> Event {
 
 #[gpui_kit::test]
 fn a_press_on_the_plan_chip_opens_the_card_of_what_the_agent_told_a_block_for_each_window_within_the_height_the_window_was_told(cx: &mut TestAppContext) {
-    let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
@@ -90,7 +90,7 @@ fn a_press_on_the_plan_chip_opens_the_card_of_what_the_agent_told_a_block_for_ea
 #[gpui_kit::test]
 fn the_card_of_an_agent_that_told_one_window_has_one_block_and_the_row_of_the_plan_in_the_models_menu_opens_the_same_card_beside_it(cx: &mut TestAppContext) {
     let only_five = crate::limits::Said { week: None, ..told_of_the_plan(30, 0, false) };
-    let _told = crate::limits::told_in_test("Claude Code", only_five);
+    let _told = crate::testkit::limits::told_in_test("Claude Code", only_five);
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
@@ -107,7 +107,7 @@ fn the_card_of_an_agent_that_told_one_window_has_one_block_and_the_row_of_the_pl
 
 #[gpui_kit::test]
 fn a_thread_with_plenty_left_has_the_plan_as_a_quiet_line_under_the_field_and_a_press_opens_the_same_card_over_it(cx: &mut TestAppContext) {
-    let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(46, 71, false));
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(46, 71, false));
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said_hello()]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
@@ -131,7 +131,7 @@ fn a_thread_with_plenty_left_has_the_plan_as_a_quiet_line_under_the_field_and_a_
 #[gpui_kit::test]
 fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_nothing_or_nothing_was_said(cx: &mut TestAppContext) {
     {
-        let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
+        let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said_hello()]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
@@ -141,7 +141,7 @@ fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_noth
     }
     {
         // A plan with plenty left, but no word said in the Thread: the field stands alone, and so does it.
-        let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(46, 71, false));
+        let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(46, 71, false));
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
@@ -171,7 +171,7 @@ fn asked_of_codex(five: f32, week: f32, month: Option<f32>, ago: i64) -> crate::
 #[gpui_kit::test]
 fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on_the_card_at_once_and_the_card_of_claude_code_has_none(cx: &mut TestAppContext) {
     {
-        let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
+        let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
         step(cx, handle, |window, cx| {
             drawn_at(window, cx, 860.0);
@@ -185,7 +185,7 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
         });
     }
     // Codex told, a while ago, that its 5 hours are nearly gone: the chip of the bar, and the card with the sign.
-    let _first = crate::limits::answer_in_test(Ok(asked_of_codex(95.0, 15.0, None, 600)));
+    let _first = crate::testkit::limits::answer_in_test(Ok(asked_of_codex(95.0, 15.0, None, 600)));
     assert!(crate::limits::ask_now("Codex"), "what the sign would have brought is what stands on the card now");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex"), Event::Settings { items: fixtures::learned(&fixtures::codex()) }]);
     step(cx, handle, |window, cx| {
@@ -204,7 +204,7 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
         assert!((sign.2 - 24.0).abs() <= 0.5 && (sign.3 - 24.0).abs() <= 0.5, "an icon button of 24 points: {sign:?}");
     });
     // Asked again, Codex says a month as well: the card has a block for it as soon as the answer is in (nothing is started: the answer is the test's own).
-    let _second = crate::limits::answer_in_test(Ok(asked_of_codex(97.0, 15.0, Some(8.0), 0)));
+    let _second = crate::testkit::limits::answer_in_test(Ok(asked_of_codex(97.0, 15.0, Some(8.0), 0)));
     step(cx, handle, |window, cx| {
         click_on(window, cx, "chat-plan-left-refresh");
     });
@@ -212,16 +212,16 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
         let after = drawn_again(window, cx);
         assert!(is_open(&after), "the card stays open while it is refreshed: {:?}", names_with(&after, "chat-plan-left"));
         assert!(after.contains_key("chat-plan-left-2"), "the month Codex said is a third block: {:?}", names_with(&after, "chat-plan-left"));
-        assert_eq!(crate::limits::ask_state(), crate::limits::Ask::Idle, "and the sign is as it was");
+        assert_eq!(crate::testkit::limits::ask_state(), crate::limits::Ask::Idle, "and the sign is as it was");
     });
     // Asked once more, Codex is not signed in: the head says so, in the place of the age, and the numbers stay.
-    let _third = crate::limits::answer_in_test(Err(crate::limits::Failure::SignIn));
+    let _third = crate::testkit::limits::answer_in_test(Err(crate::testkit::limits::Failure::SignIn));
     step(cx, handle, |window, cx| {
         click_on(window, cx, "chat-plan-left-refresh");
     });
     step(cx, handle, |window, cx| {
         let failed = drawn_again(window, cx);
-        assert_eq!(crate::limits::ask_state(), crate::limits::Ask::Failed("Sign in to Codex to refresh".to_string()));
+        assert_eq!(crate::testkit::limits::ask_state(), crate::limits::Ask::Failed("Sign in to Codex to refresh".to_string()));
         assert!(failed.contains_key("chat-plan-left-head-note") && failed.contains_key("chat-plan-left-2"), "the head says why, and what was told is still there: {:?}", names_with(&failed, "chat-plan-left"));
     });
 }

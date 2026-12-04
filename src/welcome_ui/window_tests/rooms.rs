@@ -39,7 +39,7 @@ fn the_room_that_the_line_in_the_foot_is_balanced_for_is_never_less_than_the_roo
     // No agent here: the line that says Cursio asks for the newest versions is in the foot beside Continue, in the roomy window and in the short one, and in Russian where Continue is longer.
     for russian in [false, true] {
         for size in [WIDE, LOW] {
-            let _speaking = russian.then(|| crate::i18n::forced::speak(crate::i18n::Lang::Ru));
+            let _speaking = russian.then(|| crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru));
             let (_guard, handle, _view) = welcome_window(cx, vec![away(Agent::Claude), away(Agent::Codex)], None, size);
             let spots = spots(cx, handle);
             let [line_x, _, line, high] = spots["welcome-update-line"];

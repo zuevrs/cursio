@@ -280,7 +280,7 @@ fn a_message_said_while_a_thread_wakes_waits_for_the_agent_that_comes_back(cx: &
 
 #[gpui_kit::test]
 fn what_waits_is_saved_with_the_draft_and_a_window_that_is_gone_before_the_agent_is_up_finds_it_in_the_field_again(cx: &mut TestAppContext) {
-    let drafts = scrollsave::use_test_draft_dir("held-draft");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("held-draft");
     let state = drafts.path().to_path_buf();
     let (_guard, handle, terminal, view) = chat_window(cx, true, on_its_way());
     let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));

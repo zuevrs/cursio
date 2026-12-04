@@ -212,7 +212,7 @@ fn the_window_says_what_is_left_alone_as_the_command_line_does_in_english_and_in
     let english = crate::gitops::branches::left_alone_line(&left).expect("something is left alone");
     assert_eq!(super::left_alone_words(&left).as_deref(), Some(english.as_str()), "English is the command line's line");
     assert_eq!(super::left_alone_words(&[]), None, "nothing left alone, no line");
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     let said = super::left_alone_words(&left).expect("something is left alone");
     assert!(!said.contains("left alone") && !said.contains("checked out") && !said.contains("the default branch") && !said.contains("this folder is on it"), "{said}");
     for name in ["main", "wip/notes", "fix-parser", "~/alpha-worktrees/fix-parser", "other"] {

@@ -1,6 +1,7 @@
 //! The stops of a card: which levels of an agent get one, in the agent's own order, and which stop is the agent's own default (`Recommended`).
 
-use crate::chat_options::{self, LevelRow, ModelControl, fixtures};
+use crate::chat_options::{self, LevelRow, ModelControl};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::effort_card::paint::{CARD_PAD, CARD_W, PAD};
 use crate::chat_ui::effort_card::stops::{KNOWN_BEFORE_A_NEW_TOP, LEAST_STOPS, MOST_STOPS, Stops, is_own_choice, takes_a_card};
 

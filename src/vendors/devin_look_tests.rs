@@ -25,14 +25,3 @@ fn devin_is_shown_under_its_own_name_and_the_chip_says_the_same() {
         assert!(!shown.contains("CLI") && !shown.contains("Cognition"), "{shown}: the name a person says, with no vendor and no program word");
     }
 }
-
-#[cfg(feature = "gui")]
-#[test]
-fn a_tab_that_runs_devin_wears_the_mark_of_its_card_in_the_colour_of_the_text() {
-    assert_eq!(crate::mark::auto_logo("Devin"), Some(devin().logo));
-    assert_eq!(crate::mark::auto_logo("devin-cli"), Some(devin().logo));
-    assert_eq!(crate::mark::agent_of("my devin"), Some(VendorId::Devin), "a name that has the word is the card's");
-    assert_eq!(crate::mark::auto_rgb("devin"), crate::workspace::SHELL_GREY, "the number of a mark with no colour is the grey of a shell");
-    let face = crate::widgets::Face::Logo(devin().logo);
-    assert_eq!(crate::mark::ink_of(&face, crate::widgets::Tint::from(crate::mark::auto_rgb("devin"))), MarkInk::Mono);
-}

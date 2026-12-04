@@ -6,7 +6,7 @@
 use super::agent_door_tests::{begins_a_thread, window_of};
 use super::float_window_tests::{Scene, open, run};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::deeplink::Link;
 use crate::palette::{Choice, Command};
 use gpui_kit::TestAppContext;

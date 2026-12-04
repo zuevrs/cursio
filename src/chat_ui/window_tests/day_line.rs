@@ -63,7 +63,7 @@ fn clock_of(at: std::time::SystemTime) -> (u64, i64) {
 
 /// 23:30 on the fixed day that a test that steps the clock starts in (`step_clock_in_test` begins at its 12:00).
 fn half_past_eleven_at_night() -> std::time::SystemTime {
-    crate::sessions::test_noon() + std::time::Duration::from_secs(11 * 3_600 + 30 * 60)
+    crate::testkit::sessions::test_noon() + std::time::Duration::from_secs(11 * 3_600 + 30 * 60)
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn a_test_that_steps_the_clock_starts_at_noon_and_the_wall_is_the_one_it_had_whe
         let _clock = crate::widgets::step_clock_in_test();
         (crate::chat_ui::when::wall(), crate::widgets::clock_ms())
     };
-    assert_eq!(wall, crate::sessions::test_noon() + std::time::Duration::from_millis(moved), "the noon of the fixed day, and what this thread's clock was moved by");
+    assert_eq!(wall, crate::testkit::sessions::test_noon() + std::time::Duration::from_millis(moved), "the noon of the fixed day, and what this thread's clock was moved by");
     assert_eq!(clock_of(wall).0, 12 * 3_600 + moved / 1_000, "that is 12:00 by the clock of this place");
     let after = crate::sessions::wall_now();
     let apart = after.duration_since(before).unwrap_or_else(|error| error.duration());
@@ -83,7 +83,7 @@ fn a_test_that_steps_the_clock_starts_at_noon_and_the_wall_is_the_one_it_had_whe
 #[gpui_kit::test]
 fn an_hour_of_talk_from_half_past_eleven_has_the_line_of_the_new_day_over_the_first_message_after_midnight_and_over_no_other(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let _wall = crate::sessions::pin_wall_in_test(half_past_eleven_at_night());
+    let _wall = crate::testkit::sessions::pin_wall_in_test(half_past_eleven_at_night());
     let (_guard, handle, terminal, view) = live_thread_saying(cx, "It is fixed, and the tests pass.");
     let (second, day) = clock_of(crate::chat_ui::when::wall());
     assert!((23 * 3_600 + 30 * 60..23 * 3_600 + 31 * 60).contains(&second), "the Thread began at 23:30: {second} s into the day {day}");

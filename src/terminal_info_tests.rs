@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::theme::{Appearance, Theme};
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
 /// A terminal that is attached to nothing.

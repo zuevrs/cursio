@@ -20,7 +20,7 @@ use super::switch_picks_tests::{comes_up, option, pair};
 use super::switch_unwritten_tests::{folder, homes_in, scene, screen_is_up, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Setting};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::Path;
 
@@ -63,8 +63,8 @@ fn a_thread_that_comes_back_from_the_screen_is_called_by_its_own_name_and_not_by
     let root = dir.join("gemini_home");
     std::fs::create_dir_all(&root).unwrap();
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
-    let _titles = crate::thread_usage::use_test_dir("back-tab-name");
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let _titles = crate::testkit::thread_usage::use_test_dir("back-tab-name");
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
     with(cx, handle, &workspace, |ws, window, cx| {
         // The tab is named by what runs in it, as a tab is where nobody named it.
@@ -114,7 +114,7 @@ fn there_and_back(cx: &mut TestAppContext, label: &str, told: Vec<Setting>, then
     let (dir, session) = (folder(label), format!("{label}-session"));
     let root = dir.join("project");
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
     if !told.is_empty() {
         with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: told }], cx)));
@@ -227,7 +227,7 @@ fn a_thread_that_never_went_to_the_screen_draws_the_options_its_agent_told_and_h
     let (dir, session) = (folder("back-chips-never"), "back-chips-never-session".to_string());
     let root = dir.join("project");
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, PANE, Product::Claude, &session, &root);
     comes_up(cx, &workspace, handle, PANE, &[Event::Settings { items: had() }]);
     assert!(cx.update(|cx| workspace.read(cx).panes[&PANE].terminal.read(cx).picks().is_none()), "a Thread that was never switched holds no picks");

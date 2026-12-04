@@ -3,24 +3,13 @@
 //! process (or the child, which starts in a project) happens to be in: a cloned repository with a file called `git` or `claude` at its top
 //! would run. The claims are about EVERY place in `src/`, so the text of the files is read and not the program run.
 
+#[cfg(unix)]
+pub(crate) use crate::testkit::relative_way::from_here;
 use crate::agents;
 use crate::inbound_doors_tests::code;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 use std::path::PathBuf;
-#[cfg(unix)]
-use std::path::Path;
-
-/// A way to `target` that does not start at the root, from where the tests run: `../../tmp/x`. What it names is the same folder.
-#[cfg(unix)]
-pub(crate) fn from_here(target: &Path) -> PathBuf {
-    let here = std::env::current_dir().unwrap();
-    let mut way = PathBuf::new();
-    for _ in 1..here.components().count() {
-        way.push("..");
-    }
-    way.join(target.strip_prefix("/").unwrap())
-}
 
 #[cfg(unix)]
 #[test]

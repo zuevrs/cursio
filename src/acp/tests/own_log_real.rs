@@ -171,18 +171,13 @@ fn a_thread_of_opencode_1_19_whose_provider_refused_ends_in_the_providers_words_
 }
 
 /// The window knows that sentence: its line is the agent's words as they stand, and the ways out are another model and another agent.
-#[cfg(feature = "gui")]
 fn the_window_knows_the_sentence(said: &str) {
-    use crate::chat_states::{Action, plain_error_for};
+    use crate::thread_states::{Action, plain_error_for};
     let card = plain_error_for(said, None, Some(crate::vendors::VendorId::Codex), crate::limits::now());
     assert_eq!(card.line, format!("OpenCode's provider refused it: {WORDS}"));
     assert_eq!((card.action, card.also), (Some(Action::SwitchModel), Some(Action::ContinueWith(crate::vendors::VendorId::Codex))));
     assert!(card.details.is_empty(), "the whole of it is the line");
 }
-
-/// The headless build has no window to know it.
-#[cfg(not(feature = "gui"))]
-fn the_window_knows_the_sentence(_said: &str) {}
 
 #[test]
 fn a_thread_whose_real_log_has_only_the_titles_failure_or_another_sessions_is_left_at_its_work() {

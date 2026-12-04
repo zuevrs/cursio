@@ -15,7 +15,7 @@ use super::switch_picks_tests::option;
 use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene as thread_scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Setting};
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -77,7 +77,7 @@ fn a_screen_is_saved_with_the_time_its_program_began(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_screen_that_began_before_the_window_was_closed_began_then_when_it_is_restored(cx: &mut TestAppContext) {
     let dir = folder("quit-began");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let began = now_secs() - 3600;
     let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-began-1", serde_json::json!({ "began_at": began })));
     let terminal = first_terminal(&workspace, cx);
@@ -89,7 +89,7 @@ fn a_screen_that_began_before_the_window_was_closed_began_then_when_it_is_restor
 #[gpui_kit::test]
 fn a_layout_that_says_nothing_of_when_the_screen_began_restores_as_it_did(cx: &mut TestAppContext) {
     let dir = folder("quit-began-none");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-began-2", serde_json::json!({})));
     let terminal = first_terminal(&workspace, cx);
     let at = cx.update(|cx| terminal.read(cx).program_began().duration_since(UNIX_EPOCH).unwrap().as_secs());
@@ -102,7 +102,7 @@ fn the_picks_a_screen_holds_for_its_thread_are_saved_with_it_and_held_again_when
     let dir = folder("quit-picks");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (guard, handle, workspace) = thread_scene(cx, 120, Product::Claude, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&120].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: picked() }], cx)));
     // Show Terminal: the line that starts the screen carries the picks, and a layout saved NOW (the card is up, the screen is not) names that line.
@@ -146,7 +146,7 @@ fn the_picks_a_screen_holds_for_its_thread_are_saved_with_it_and_held_again_when
 #[gpui_kit::test]
 fn the_words_kept_for_the_pane_that_a_restart_made_again_are_in_the_field_of_the_thread_its_screen_goes_to(cx: &mut TestAppContext) {
     use crate::scrollsave::{self, ChatDraft};
-    let drafts = scrollsave::use_test_draft_dir("quit-draft");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("quit-draft");
     // The Thread that went to its screen left its words under the key of the pane that the screen took (pane 77 of the layout); a restart made that pane again (pane 130 now)
     // and it knows which it was made from.
     let (_guard, handle, workspace) = claude_screen(cx, 130, Form::Terminal, "revived-screen", false);
@@ -187,7 +187,7 @@ fn a_screen_that_wears_the_name_of_its_thread_is_saved_with_it_and_one_that_wear
 #[gpui_kit::test]
 fn a_screen_that_wore_the_name_of_its_thread_is_still_called_by_it_when_the_layout_is_restored(cx: &mut TestAppContext) {
     let dir = folder("quit-worn");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-worn-1", serde_json::json!({ "worn": "Arithmetic" })));
     let terminal = first_terminal(&workspace, cx);
     // The program says what Claude Code says of every session (`tabs::is_default_title`), as the new screen of a restart does until it has a word of its own.
@@ -210,7 +210,7 @@ fn a_screen_that_wore_the_name_of_its_thread_is_still_called_by_it_when_the_layo
 #[gpui_kit::test]
 fn a_layout_that_names_no_worn_name_restores_a_screen_that_is_called_by_its_program(cx: &mut TestAppContext) {
     let dir = folder("quit-worn-none");
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-worn-2", serde_json::json!({})));
     let terminal = first_terminal(&workspace, cx);
     let path = "/tmp/project".to_string();

@@ -2,9 +2,9 @@
 //! real ssh and never a real Cursio). Nothing here opens a pseudo-terminal or a window.
 
 use super::*;
-use crate::cli_contract_tests::shapes_tests::conforms;
+use crate::testkit::shapes::conforms;
 #[cfg(unix)]
-use crate::computers_tests::{Stand, computer};
+use crate::testkit::computers::{Stand, computer};
 #[cfg(unix)]
 use std::time::Instant;
 

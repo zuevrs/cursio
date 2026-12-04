@@ -54,7 +54,7 @@ fn rows_of_dsh(boxes: &Boxes) -> Vec<String> {
 #[gpui_kit::test]
 fn the_tab_of_an_agent_with_no_list_has_no_field_says_why_over_its_row_and_the_menu_keeps_its_foot_at_the_chip(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::small_jobs::forget(key_of("dsh"));
+    crate::testkit::small_jobs::forget(key_of("dsh"));
     tell(cx, &view, agents);
     let open = opened(cx, handle, &terminal, &view);
     assert!(open.contains_key("chat-model-search"), "the Thread's own tab has its field, as it had: {open:?}");
@@ -102,7 +102,7 @@ fn with_long_name() -> AgentList {
 #[gpui_kit::test]
 fn the_line_that_says_why_there_is_no_list_is_one_line_for_a_long_name_as_for_a_short_one(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::small_jobs::forget(key_of("dsh"));
+    crate::testkit::small_jobs::forget(key_of("dsh"));
     tell(cx, &view, with_long_name);
     opened(cx, handle, &terminal, &view);
     click(cx, handle, "chat-model-tab-dsh");
@@ -129,7 +129,7 @@ fn with_gemini() -> AgentList {
 #[gpui_kit::test]
 fn the_row_that_goes_on_is_whole_inside_its_list_when_the_line_over_it_runs_to_two_lines(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::small_jobs::forget(key_of("Gemini CLI"));
+    crate::testkit::small_jobs::forget(key_of("Gemini CLI"));
     tell(cx, &view, with_gemini);
     opened(cx, handle, &terminal, &view);
     click(cx, handle, "chat-model-tab-gemini-cli");
@@ -149,7 +149,7 @@ fn the_row_that_goes_on_is_whole_inside_its_list_when_the_line_over_it_runs_to_t
 #[gpui_kit::test]
 fn the_row_that_goes_on_stands_at_the_foot_of_the_card_and_the_line_that_says_why_under_the_strip(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::small_jobs::forget(key_of("Gemini CLI"));
+    crate::testkit::small_jobs::forget(key_of("Gemini CLI"));
     tell(cx, &view, with_gemini);
     let open = opened(cx, handle, &terminal, &view);
     let reached = reach(&open);
@@ -170,7 +170,7 @@ fn the_row_that_goes_on_stands_at_the_foot_of_the_card_and_the_line_that_says_wh
 #[gpui_kit::test]
 fn with_no_field_drawn_escape_still_closes_the_menu_and_return_takes_the_row_that_is_lit(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::small_jobs::forget(key_of("dsh"));
+    crate::testkit::small_jobs::forget(key_of("dsh"));
     tell(cx, &view, agents);
     let (asked, _listening) = watch_picks(&view, cx);
 
@@ -201,7 +201,7 @@ fn with_no_field_drawn_escape_still_closes_the_menu_and_return_takes_the_row_tha
 #[gpui_kit::test]
 fn the_same_tab_has_its_field_once_a_list_is_kept_and_left_and_right_walk_the_tabs_when_the_list_goes(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    crate::small_jobs::forget(key_of("dsh"));
+    crate::testkit::small_jobs::forget(key_of("dsh"));
     tell(cx, &view, agents);
     crate::small_jobs::seen(key_of("dsh"), vec![("m1".to_string(), "Model One".to_string()), ("m2".to_string(), "Model Two".to_string())]);
     opened(cx, handle, &terminal, &view);
@@ -216,7 +216,7 @@ fn the_same_tab_has_its_field_once_a_list_is_kept_and_left_and_right_walk_the_ta
     assert_eq!(rows_of_dsh(&narrowed).len(), 1, "the words went into the field: {:?}", names_with(&narrowed, "chat-model-"));
 
     // The list goes (the store forgets it) while words stand in the field: the tab says why and has no field, and the words are nobody's caret, so the keys walk the tabs.
-    crate::small_jobs::forget(key_of("dsh"));
+    crate::testkit::small_jobs::forget(key_of("dsh"));
     let gone = seen(cx, handle);
     assert!(!gone.contains_key("chat-model-search") && gone.contains_key("chat-model-nolist"), "{:?}", names_with(&gone, "chat-model-"));
     let walked = press(cx, handle, "right");
@@ -245,7 +245,7 @@ fn on_every_tab_that_has_no_list_the_sentence_and_the_row_that_goes_on_are_whole
     let names = ["dsh", "Codex", "Gemini CLI", "Antigravity", "Devin", "Droid", LONG_NAME];
     for name in names {
         if let Some(card) = crate::vendors::by_name(name) {
-            crate::small_jobs::forget(card.spec().key);
+            crate::testkit::small_jobs::forget(card.spec().key);
         }
     }
     tell(cx, &view, with_every_tab_that_has_no_list);
@@ -273,7 +273,7 @@ fn on_every_tab_that_has_no_list_the_sentence_and_the_row_that_goes_on_are_whole
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     for name in names {
         if let Some(card) = crate::vendors::by_name(name) {
-            crate::small_jobs::forget(card.spec().key);
+            crate::testkit::small_jobs::forget(card.spec().key);
         }
     }
 }
@@ -294,7 +294,7 @@ fn on_every_tab_with_models_and_a_note_under_them_the_note_is_whole_inside_the_c
     let names = ["Cursor Agent", "Gemini CLI", "Devin", "Droid", "Codex"];
     for name in names {
         let key = key_of(name);
-        crate::small_jobs::forget(key);
+        crate::testkit::small_jobs::forget(key);
         crate::small_jobs::seen(key, vec![("m1".to_string(), "Model One".to_string()), ("m2".to_string(), "Model Two".to_string())]);
         crate::small_jobs::heard(key, None);
     }
@@ -315,6 +315,6 @@ fn on_every_tab_with_models_and_a_note_under_them_the_note_is_whole_inside_the_c
     }
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     for name in names {
-        crate::small_jobs::forget(key_of(name));
+        crate::testkit::small_jobs::forget(key_of(name));
     }
 }

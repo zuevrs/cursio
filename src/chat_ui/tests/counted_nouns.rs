@@ -3,7 +3,7 @@
 //! big counts are `counts_in_thousands.rs`'s.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 /// `words` says `singular` and not `plural`: the noun that a count of one takes, and not the one of the rest.
 fn says_one(words: &str, singular: &str, plural: &str) {
@@ -31,7 +31,7 @@ fn the_calls_that_are_left_out_of_a_card_are_counted_in_thousands_as_its_places_
 
 #[test]
 fn the_same_lines_take_the_form_of_the_russian_count_of_their_own_number() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // One, a few and many, and the numbers that end in one or in a few but are not (11, 12 and 14 are many).
     for (count, places) in [(1, "\u{2026} ещё 1 место"), (2, "\u{2026} ещё 2 места"), (5, "\u{2026} ещё 5 мест"), (21, "\u{2026} ещё 21 место"), (12, "\u{2026} ещё 12 мест")] {
         assert_eq!(rich::more_places_words(count), places);

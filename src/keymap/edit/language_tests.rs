@@ -20,7 +20,7 @@ fn a_line_about_a_command_that_is_none_is_one_sentence_with_the_id_put_in_as_the
     let mine = file_of(&[("zzz-not-a-command", &["cmd-x"])]);
     assert_eq!(problems(&mine), ["keys.zzz-not-a-command is not a command: it is left out"]);
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // The sentence is the row of the table, and the id stays what the file says in it: a person searches the file for it.
     assert_eq!(problems(&mine), ["keys.zzz-not-a-command — не команда, строка пропущена"]);
 }
@@ -34,7 +34,7 @@ fn a_line_that_names_the_two_commands_of_one_key_says_each_of_them_in_the_words_
     assert!(english.starts_with("New tab and Reopen closed tab both have "), "{english}");
     assert!(english.ends_with(": only one of them runs"), "{english}");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // Mended to the new fact: the sentence has its row now, so the Russian line is found by the command that it names and not by the English `both have`.
     let russian = clash(problems(&mine), "Вернуть закрытую вкладку");
     assert!(russian.contains("Вернуть закрытую вкладку"), "the command that the table has words for is said in them: {russian}");

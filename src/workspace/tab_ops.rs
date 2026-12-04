@@ -1417,7 +1417,7 @@ impl Workspace {
 mod tests {
     use super::*;
     #[cfg(feature = "offscreen")]
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
 
     #[test]
     fn closing_asks_table_for_pinned_and_busy_panes() {

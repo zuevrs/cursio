@@ -53,7 +53,6 @@ pub const CURRENT: &str = "current";
 /// The file that names the build that was current before: what going back goes to.
 pub const PREVIOUS: &str = "previous";
 /// The launcher that runs what `CURRENT` names: it is what a `command` or a link names, and it is the same file for every build.
-#[cfg(any(feature = "gui", test))]
 pub const LAUNCHER: &str = "cursio.cmd";
 /// What a double-click starts: a program of the window subsystem (`release/windows/cursio_launch.rs`) beside the launcher, the same file for every build. It
 /// starts the program that `CURRENT` names with no console window of its own to be seen, and the launcher starts it when it is given no words.

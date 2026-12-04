@@ -52,11 +52,11 @@ fn open_also(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
 
 /// A folder of a test's looks with these files in it, and an empty bin beside it.
 fn folders(name: &str, files: &[(&str, &str)]) -> (PathBuf, PathBuf) {
-    let dir = crate::import::tests_folder(&format!("del-{name}"));
+    let dir = crate::testkit::import::tests_folder(&format!("del-{name}"));
     for (file, text) in files {
         std::fs::write(dir.join(file), text).unwrap();
     }
-    (dir, crate::import::tests_folder(&format!("del-{name}-bin")))
+    (dir, crate::testkit::import::tests_folder(&format!("del-{name}-bin")))
 }
 
 fn worn(cx: &mut TestAppContext, view: &Entity<Workspace>) -> &'static str {

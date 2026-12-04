@@ -64,7 +64,7 @@ fn derive_suggestions_expands_tilde_cwd_for_relative_tool_paths() {
 
     // The `~` of a Thread is the home that `procinfo::home()` says (`ChatLog::folder`, fix181 t1): this thread's home is pinned, and the process's
     // HOME, which other tests of the same process read, is not touched.
-    let _home = crate::procinfo::pin_home_in_test(fake_home.clone());
+    let _home = crate::testkit::procinfo::pin_home_in_test(fake_home.clone());
 
     let mut log = chat::ChatLog { cwd: "~/work/app".into(), ..Default::default() };
     log.apply(chat::Event::ToolBegan {

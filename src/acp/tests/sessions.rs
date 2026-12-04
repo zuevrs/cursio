@@ -1140,8 +1140,7 @@ fn a_held_session_in_waiting_or_failed_recovers_on_try_again_or_continues_in_a_c
     for ev in waiting_events {
         waiting_log.apply(ev);
     }
-    #[cfg(feature = "gui")]
-    assert!(crate::chat_states::waiting_for_holder(&waiting_log));
+        assert!(crate::thread_states::waiting_for_holder(&waiting_log));
 
     let mut retry = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
     up_with(&mut retry, json!({"loadSession": true}));
@@ -1280,15 +1279,14 @@ fn a_held_session_shows_waiting_within_a_second_and_reaches_failed_in_about_ten_
     assert_eq!(talk.exit, None);
     let first_events = talk.heard();
     assert_eq!(waiting_notes(&first_events), 1, "{first_events:?}");
-    #[cfg(feature = "gui")]
-    {
+        {
         let mut log = chat::ChatLog::default();
         for ev in &first_events {
             log.apply(ev.clone());
         }
-        assert!(crate::chat_states::waiting_for_holder(&log));
+        assert!(crate::thread_states::waiting_for_holder(&log));
         assert_eq!(
-            crate::chat_states::describe(&crate::chat_states::state_of(&log, None, false), "Codex"),
+            crate::thread_states::describe(&crate::thread_states::state_of(&log, None, false), "Codex"),
             "loading: Another program has this conversation open. Codex lets only one write to it."
         );
     }
@@ -1306,15 +1304,14 @@ fn a_held_session_shows_waiting_within_a_second_and_reaches_failed_in_about_ten_
     let final_events = talk.heard();
     assert_eq!(waiting_notes(&final_events), 0, "waiting note is emitted only on the first refusal: {final_events:?}");
     assert_eq!(final_events.iter().rev().find(|ev| **ev != chat::Event::Beat), Some(&chat::Event::Over));
-    #[cfg(feature = "gui")]
-    {
+        {
         let mut log = chat::ChatLog::default();
         for ev in first_events.iter().chain(&final_events) {
             log.apply(ev.clone());
         }
-        assert!(crate::chat_states::did_not_open(&log));
+        assert!(crate::thread_states::did_not_open(&log));
         assert_eq!(
-            crate::chat_states::describe(&crate::chat_states::state_of(&log, None, false), "Codex"),
+            crate::thread_states::describe(&crate::thread_states::state_of(&log, None, false), "Codex"),
             "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [1 lines]"
         );
     }
@@ -1351,10 +1348,9 @@ fn every_phrase_of_the_unified_held_list_is_recognised_by_both_engine_and_chat_s
         talk.ev(Ev::Tick);
         assert_eq!(talk.sent_methods(), ["initialize", "session/load", "session/load"], "engine did not retry on {phrase:?}");
 
-        #[cfg(feature = "gui")]
-        assert!(
-            crate::chat_states::is_held_failure(&format!("no session: Invalid request: {phrase}")),
-            "chat_states::is_held_failure missed {phrase:?}"
+                assert!(
+            crate::thread_states::is_held_failure(&format!("no session: Invalid request: {phrase}")),
+            "thread_states::is_held_failure missed {phrase:?}"
         );
     }
 }

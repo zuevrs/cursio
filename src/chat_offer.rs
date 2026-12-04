@@ -1558,7 +1558,7 @@ pub fn folders(list: &[String], typed: &str, most: usize) -> Vec<Offer> {
         near.sort_by_key(|path| (path.matches('/').count(), path.len(), path.to_string()));
         return near.into_iter().take(most).map(|path| Offer::Folder(path.clone())).collect();
     }
-    crate::files::find(list, typed, most).into_iter().map(|at| Offer::Folder(list[at].clone())).collect()
+    crate::file_find::find(list, typed, most).into_iter().map(|at| Offer::Folder(list[at].clone())).collect()
 }
 
 /// The folders that the files of a project are in, each once, shortest first: every folder on the way to a file is one.
@@ -1585,7 +1585,7 @@ pub fn files(index: &[String], typed: &str, most: usize) -> Vec<Offer> {
         near.sort_by_key(|path| (path.matches('/').count(), path.len(), path.to_string()));
         return near.into_iter().take(most).map(|path| Offer::File(path.clone())).collect();
     }
-    crate::files::find(index, typed, most).into_iter().map(|at| Offer::File(index[at].clone())).collect()
+    crate::file_find::find(index, typed, most).into_iter().map(|at| Offer::File(index[at].clone())).collect()
 }
 
 #[cfg(all(test, feature = "offscreen"))]

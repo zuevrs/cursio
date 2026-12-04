@@ -8,7 +8,8 @@ use super::repeats::{Told, id_note, repeating, second_ink, second_of, told};
 use crate::chat_ui::MODEL_MENU_MAX;
 use crate::theme::Theme;
 use crate::vendors::{self, VendorAcpQuirks};
-use crate::chat_options::{self, ModelRow, fixtures};
+use crate::chat_options::{self, ModelRow};
+use crate::testkit::chat_options::fixtures;
 use serde_json::{Value, json};
 
 /// What dsh answered to `session/new` (deepseek-harness-acp 0.0.1): the `model` option with its six values, and the levels of effort.
@@ -259,7 +260,7 @@ fn dshs_card_says_that_a_description_that_begins_same_route_as_is_a_spelling_of_
     assert_eq!(spelled, [false, false, true, false, false, false], "only the second spelling of the route says `Same route as`");
     assert!(card.is_spelling_of_another("  Same route as `x`."), "the spaces before the words do not matter");
     assert!(!card.is_spelling_of_another("Pinned to the same route as `x`."), "it is what the description BEGINS with");
-    for &id in vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         if id != vendors::VendorId::Dsh {
             assert!(!id.spec().acp_quirks.is_spelling_of_another(SPELLING), "{}: a fact of one agent is its card's alone", id.spec().key);
         }

@@ -39,10 +39,9 @@ fn a_thread_that_goes_back_to_a_session_that_dsh_holds_waits_for_it_as_for_any_h
 }
 
 /// The window's side of it: what it shows of a Thread that did not open reads dsh's refusal as a held session too (the way out is a copy of the work).
-#[cfg(feature = "gui")]
 #[test]
 fn the_window_reads_dshs_refusal_as_a_held_session_too() {
-    assert!(crate::chat_states::is_held_failure(DSH_WORDS), "the words alone");
-    assert!(crate::chat_states::is_held_failure(&format!("no session: Internal error ({DSH_WORDS})")), "as the Thread words a failed load");
-    assert!(!crate::chat_states::is_held_failure("no session: Internal error (could not open a write handle for the session)"));
+    assert!(crate::thread_states::is_held_failure(DSH_WORDS), "the words alone");
+    assert!(crate::thread_states::is_held_failure(&format!("no session: Internal error ({DSH_WORDS})")), "as the Thread words a failed load");
+    assert!(!crate::thread_states::is_held_failure("no session: Internal error (could not open a write handle for the session)"));
 }

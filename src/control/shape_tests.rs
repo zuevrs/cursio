@@ -4,7 +4,7 @@
 //! changes its file in the same commit; a key that appears only for some data fails here.
 
 use super::*;
-use crate::cli_contract_tests::shapes_tests::conforms;
+use crate::testkit::shapes::conforms;
 use crate::wire::{PaneStatus, Subagent, pane_info_for_test};
 
 macro_rules! shape {

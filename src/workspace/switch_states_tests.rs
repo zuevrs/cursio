@@ -21,7 +21,7 @@ use super::*;
 use crate::chat::{self, Item};
 use crate::chat_states::{self, State};
 use crate::projects::Found;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;
 use std::path::{Path, PathBuf};
@@ -101,7 +101,7 @@ struct Ground {
     spec: Spec,
     dir: PathBuf,
     _homes: Box<dyn std::any::Any>,
-    _dsh: Option<crate::vendors::dsh::TestHome>,
+    _dsh: Option<crate::testkit::vendors::dsh::TestHome>,
 }
 
 impl Ground {
@@ -123,11 +123,11 @@ impl Ground {
             stand_in(product)
         };
         let dsh = (product == Product::Dsh).then(|| {
-            let home = crate::vendors::dsh::TestHome::new(cell);
+            let home = crate::testkit::vendors::dsh::TestHome::new(cell);
             home.make_the_screen();
             home
         });
-        let homes: Box<dyn std::any::Any> = Box::new(sessions::homes_for_test(homes_in(&dir)));
+        let homes: Box<dyn std::any::Any> = Box::new(crate::testkit::sessions::homes_for_test(homes_in(&dir)));
         Ground { spec: Spec { product, root, session, line }, dir, _homes: homes, _dsh: dsh }
     }
 
@@ -270,7 +270,7 @@ fn said_in(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> Vec<String> {
     if let Some(log) = terminal.chat() {
         let state = chat_states::state_of(log, None, terminal.began_anew());
         if !matches!(state, State::Plain) {
-            said.push(chat_states::describe(&state, &log.who));
+            said.push(crate::testkit::thread_states::describe(&state, &log.who));
         }
         for item in &log.items {
             if let Item::Note { text, .. } = item {
@@ -453,7 +453,7 @@ fn c1_fresh_screen(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
 /// What the box of Claude Code's and Codex's own screen holds, as recorded (`switch_words_tests`), and the words that the Thread has in its field after the press.
 /// The agent draws `screen` as it was captured on the real agent (`vendors/real_screens`): the pane is as wide and as tall as the capture, the screen is cleared, the
 /// rows are drawn from the top and the cursor is put where the agent's stood (omp's box is read by it).
-fn draw_real(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, screen: &crate::vendors::real_screens_tests::Screen) {
+fn draw_real(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, screen: &crate::testkit::vendors::real_screens_tests::Screen) {
     let (columns, rows, text) = (screen.columns as u16, screen.rows as u16, screen.text);
     let place = screen.cursor().map(|cursor| format!("\x1b[{};{}H", cursor.row + 1, cursor.column + 1)).unwrap_or_default();
     with(cx, scene.1, &scene.2, move |ws, _, cx| {
@@ -468,9 +468,9 @@ fn draw_real(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, screen: &crat
 
 /// The screen that the agent REALLY drew with half a message typed in its box and none sent, where one was captured (`real_screens/*_110x34_typed.txt`: Claude Code, Codex, omp,
 /// OpenCode and Cursor Agent; the table's key of Cursor Agent is `cursor`).
-fn real_typed_screen(product: Product) -> Option<&'static crate::vendors::real_screens_tests::Screen> {
+fn real_typed_screen(product: Product) -> Option<&'static crate::testkit::vendors::real_screens_tests::Screen> {
     let key = if product == Product::Cursor { "cursor" } else { product.key() };
-    crate::vendors::real_screens_tests::screens_of(key).find(|screen| screen.state == "typed" && screen.columns == 110)
+    crate::testkit::vendors::real_screens_tests::screens_of(key).find(|screen| screen.state == "typed" && screen.columns == 110)
 }
 
 /// Cell 2: Words typed in the box of the agent's screen and not sent, the Thread icon pressed. The words go into the field where the card of the agent reads its box
@@ -480,7 +480,7 @@ fn real_typed_screen(product: Product) -> Option<&'static crate::vendors::real_s
 fn c2_typed_not_sent(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     let ground = Ground::new("c2", product, &[]);
     let spec = ground.spec();
-    let _drafts = crate::scrollsave::use_test_draft_dir(&format!("states-c2-{}", product.key()));
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("states-c2-{}", product.key()));
     let pane = base;
     let real = real_typed_screen(product);
     let s = spec.clone();
@@ -755,7 +755,7 @@ fn c8_two_screens_one_folder(cx: &mut TestAppContext, product: Product, base: Pa
         if words && real.is_none() {
             continue;
         }
-        let _drafts = real.map(|_| crate::scrollsave::use_test_draft_dir(&format!("states-c8-{}", product.key())));
+        let _drafts = real.map(|_| crate::testkit::scrollsave::use_test_draft_dir(&format!("states-c8-{}", product.key())));
         let both = [(a.as_str(), 0u64), (b.as_str(), 2u64)];
         let listed: &[(&str, u64)] = if asked(product) { &both } else { &[] };
         let ground = Ground::new(&format!("c8{n}"), product, listed);
@@ -1114,7 +1114,7 @@ fn c12_a_computer(cx: &mut TestAppContext, product: Product, base: PaneId) -> Ve
 #[cfg(unix)]
 fn c13_a_new_thread_to_the_screen_and_back(cx: &mut TestAppContext, product: Product, base: PaneId) -> Verdict {
     const WORDS: &str = "look at this before you begin";
-    let _drafts = crate::scrollsave::use_test_draft_dir(&format!("states-c13-{}", product.key()));
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("states-c13-{}", product.key()));
     let ground = Ground::new("c13", product, &[]);
     let spec = ground.spec();
     let pane = base;

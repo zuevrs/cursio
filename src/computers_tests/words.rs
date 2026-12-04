@@ -6,7 +6,8 @@
 #[cfg(unix)]
 use super::*;
 use crate::control::not_in_time_words;
-use crate::wire::{pane_info_for_test, AgentState, PaneInfo, PaneStatus};
+use crate::wire::{AgentState, PaneInfo, PaneStatus};
+use crate::testkit::wire::pane_info_for_test;
 
 #[cfg(unix)]
 const NO_PANE: &str = "cursio: on another computer a project is named by its pane: cursio project root --pane PANE --machine NAME\n";

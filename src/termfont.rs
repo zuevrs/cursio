@@ -417,6 +417,9 @@ pub fn monospace_families(text_system: &gpui_kit::TextSystem, names: &[String]) 
         .collect()
 }
 
+// What the word `stroke_weight` of the settings does to a pane (it was asked in the tests of `config`).
+#[cfg(test)]
+mod stroke_word_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

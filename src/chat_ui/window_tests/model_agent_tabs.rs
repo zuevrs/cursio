@@ -46,7 +46,7 @@ pub(super) fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, 
     // The lists that the Threads of other tests told are the process's: a test of the tabs starts from agents that no Thread has said anything about, and tells what it needs.
     for name in ["Codex", "Gemini CLI"] {
         if let Some(card) = crate::vendors::by_name(name) {
-            crate::small_jobs::forget(card.spec().key);
+            crate::testkit::small_jobs::forget(card.spec().key);
         }
     }
     (guard, handle, terminal, view, calm)
@@ -375,7 +375,7 @@ fn reach(boxes: &Boxes) -> (f32, f32) {
 
 #[gpui_kit::test]
 fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_every_tab_keeps_the_foot_at_the_chip_and_is_no_taller_than_the_plan(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     let agents: Vec<(&str, serde_json::Value)> = vec![
         ("Claude Code", fixtures::claude_code()),
         ("Codex", fixtures::codex()),

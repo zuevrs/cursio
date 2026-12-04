@@ -49,14 +49,14 @@ struct Ends(Option<(Pid, Option<u64>)>);
 
 impl Ends {
     fn of(pid: Pid) -> Ends {
-        Ends(Some((pid, crate::procinfo::started_ticks(pid))))
+        Ends(Some((pid, crate::testkit::procinfo::started_ticks(pid))))
     }
 }
 
 impl Drop for Ends {
     fn drop(&mut self) {
         let Some((pid, began)) = self.0 else { return };
-        if began.is_some() && crate::procinfo::started_ticks(pid) == began {
+        if began.is_some() && crate::testkit::procinfo::started_ticks(pid) == began {
             let _ = os_process::kill_hard(pid);
         }
     }
@@ -73,10 +73,10 @@ fn what_the_ssh_of_a_forward_started_goes_with_it_when_the_forward_ends() {
     until("the program that ssh started to say its number", Duration::from_secs(60), || standin.started().is_some());
     let proxy = standin.started().unwrap();
     let _ends = Ends::of(proxy);
-    let began = crate::procinfo::started_ticks(proxy);
+    let began = crate::testkit::procinfo::started_ticks(proxy);
     assert!(os_process::is_alive(proxy), "the program that ssh started runs while the forward is on");
 
     stop_machine(name);
     // Gone is: nobody has its number, or a program that began later has it, or it has ended and is still held open by another.
-    until("what ssh started to be gone with it", Duration::from_secs(20), || crate::procinfo::started_ticks(proxy) != began || crate::procinfo::is_zombie(proxy));
+    until("what ssh started to be gone with it", Duration::from_secs(20), || crate::testkit::procinfo::started_ticks(proxy) != began || crate::procinfo::is_zombie(proxy));
 }

@@ -63,7 +63,7 @@ fn mixed(cx: &mut TestAppContext, config: &Config, home: &std::path::Path) -> (W
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
     let skills = places.folders.skills_dir(crate::library::Agent::Claude).unwrap();
     std::fs::create_dir_all(&skills).unwrap();
-    crate::library_skills::install(&places.library, crate::library::Agent::Claude, &places.folders, &["cursio".to_string()]);
+    crate::testkit::library_skills::install(&places.library, crate::library::Agent::Claude, &places.folders, &["cursio".to_string()]);
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     // The three that are ready are set up whole: nothing is left for them.
     for agent in [welcome::Agent::Codex, welcome::Agent::Omp] {

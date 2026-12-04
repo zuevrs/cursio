@@ -7,7 +7,7 @@ use super::agent_page::{pick, the_page_at};
 use super::agents_calm::press_into;
 use super::welcome_settings::narrow;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::welcome::Agent;
 use std::path::Path;
 

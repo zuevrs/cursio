@@ -10,8 +10,8 @@ use crate::widgets::{Face, Tint};
 fn every_agent_has_its_colours_and_where_they_came_from_in_its_card() {
     // Mended to the new fact (the cards of Droid, Hermes Agent and Antigravity): twelve cards (the card of Hermes Agent says why it has no colour, and Antigravity's says that its mark is one colour of its own), so a thirteenth agent needs its card to say its colours too.
     // Mended to the new fact (the card of Devin CLI): thirteen cards (no icon of Devin is on the Mac that sampled the others, and none is invented), so a fourteenth agent needs its card to say its colours too.
-    assert_eq!(vendors::all().len(), 13, "a fourteenth agent needs its card to say its colours too");
-    for &id in vendors::all() {
+    assert_eq!(crate::testkit::vendors::all().len(), 13, "a fourteenth agent needs its card to say its colours too");
+    for &id in crate::testkit::vendors::all() {
         let spec = id.spec();
         assert!(spec.mark.source.len() >= 40, "{}: the card says where its colours were sampled, or why it has none", spec.key);
         match spec.mark.ink {
@@ -43,7 +43,7 @@ fn the_cards_hold_the_originals_that_were_sampled_and_say_mono_where_there_is_no
         assert_eq!(spec.mark.ink, MarkInk::Mono, "{}: nothing is invented for it", spec.key);
     }
     // And none of them is a colour of Cursio's own palette, which is what an agent was drawn in before the originals were read.
-    for &id in vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let spec = id.spec();
         let numbers: Vec<u32> = match spec.mark.ink {
             MarkInk::Solid(rgb) => vec![rgb],
@@ -58,7 +58,7 @@ fn the_cards_hold_the_originals_that_were_sampled_and_say_mono_where_there_is_no
 
 #[test]
 fn the_colour_of_a_known_agent_is_its_cards_and_only_a_stranger_is_spread_over_the_palette() {
-    for &id in vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let spec = id.spec();
         let number = auto_rgb(spec.key);
         match spec.mark.ink {

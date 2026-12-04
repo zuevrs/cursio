@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn a_question_that_says_nothing_is_known_by_the_words_of_the_window_in_every_language() {
         // The card asks it in the words of the window (`permission_question`), so the banner has to tell it by those words and not by the English of the code.
-        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
         let question = crate::chat_ui::UNNAMED_CALL;
         assert_ne!(crate::i18n::text(question), question, "the table has the words of the window for it");
         assert_eq!(line(crate::i18n::text(question), &[]), None);

@@ -17,8 +17,8 @@ use super::*;
 use crate::chat::{Event, Setting};
 use crate::cursor_store::Bases;
 use crate::sessions::Product;
-use crate::sessions::cursor_live::bases_for_test;
-use crate::vendors::session_picks_fixture::{CursorChat, cursor_base, seconds_ago, seconds_on};
+use crate::testkit::sessions::cursor_live::bases_for_test;
+use crate::testkit::vendors::session_picks_fixture::{CursorChat, cursor_base, seconds_ago, seconds_on};
 use gpui_kit::TestAppContext;
 
 /// The pane of the screen that goes to a Thread.
@@ -57,7 +57,7 @@ fn screen_to_thread(cx: &mut TestAppContext, label: &str, screen: Screen, answer
     let root = dir.join("project");
     let base = cursor_base(&format!("cursor-{label}"), &root, SESSION, &screen.chat, screen.config)?;
     let _bases = bases_for_test(Bases::one(&base));
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let (_guard, handle, workspace) = {
         let (root, held) = (root.clone(), screen.held.clone());
         window(cx, move |window, cx| {

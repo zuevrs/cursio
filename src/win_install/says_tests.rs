@@ -36,7 +36,7 @@ fn failing(dir: &Path) -> PathBuf {
 #[test]
 fn a_staged_build_says_its_wire_and_its_version_when_asked_and_the_wire_is_compared_with_the_one_spoken_now() {
     // The flag is the program's own: `--wire` prints the number of `wire::VERSION` and nothing else, and `--build` is what it was, the commit alone (a script reads it whole).
-    assert_eq!(crate::version_info::wire_line(), crate::wire::VERSION.to_string());
+    assert_eq!(crate::build_stamp::wire_line(), crate::wire::VERSION.to_string());
     let main = include_str!("../main.rs");
     assert!(main.contains("Some(\"--wire\") => println!(\"{}\", version_info::wire_line())"), "main.rs does not answer --wire with the line of version_info");
     assert!(main.contains("Some(\"--build\") => println!(\"{}\", version_info::build_line())"), "--build stays the commit and nothing else");

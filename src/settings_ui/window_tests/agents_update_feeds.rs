@@ -9,11 +9,9 @@ use super::agents_update::{the_page, tabs_asked};
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use crate::update_check::agents;
+use crate::testkit::update_check::agents_tests::{agent, curl, feed_url, folder, says};
 #[cfg(unix)]
-use crate::update_check::agents_tests::{agent, curl, feed_url, folder, says};
-#[cfg(unix)]
-use crate::update_check::real_feeds_tests::{tag_head, DEVIN_BODY, DSH_BODY};
+use crate::testkit::update_check::real_feeds_tests::{tag_head, DEVIN_BODY, DSH_BODY};
 #[cfg(unix)]
 use crate::vendors::VendorId;
 #[cfg(unix)]
@@ -27,7 +25,7 @@ fn the_page_of_a_newer_agent(cx: &mut TestAppContext, name: &str, dir: &std::pat
     }
     let spec = vendor.spec();
     // The look, as the window makes it at its start but over the stand-ins: what it found is what the file of the check would hold.
-    let record = agents::run(dir.join("curl").as_os_str(), &[dir.join("bin")], &dir.join("update.json"), 1_800_000_000);
+    let record = crate::testkit::update_check::agents::run(dir.join("curl").as_os_str(), &[dir.join("bin")], &dir.join("update.json"), 1_800_000_000);
     let news = AgentNewer::found_in(&record);
     let found: Vec<_> = news.iter().map(|one| (one.vendor, one.installed.as_str(), one.newest.as_str(), one.line)).collect();
     assert_eq!(found, [(vendor, installed, newest, spec.update_line)], "the look found the agent newer, with the line of its card");

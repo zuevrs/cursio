@@ -4,8 +4,9 @@
 
 use super::ended::{DeadEnd, DeadEndButton, dead_end_buttons};
 use super::*;
-use crate::i18n::{self, Lang};
-use crate::vendors::cursor::kind::{ProgramKind, forced};
+use crate::i18n::Lang;
+use crate::testkit::vendors::cursor::kind::forced;
+use crate::vendors::cursor::kind::ProgramKind;
 
 /// What the engine says when `session/new` was refused with `Authentication required` and the program listed no way to sign in.
 const SAID: &str = "no session: Authentication required; Cursor Agent wants you signed in and offers no way: start it by hand";
@@ -50,7 +51,7 @@ fn the_program_that_was_there_before_and_every_other_agent_and_failure_are_told_
 #[test]
 fn the_sentence_has_its_russian_and_the_name_of_the_agent_in_its_place() {
     let _is = forced(ProgramKind::Unified);
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = reason_line("Cursor Agent", SAID);
     assert!(said.contains("Cursor Agent") && said.contains("Grok Build") && said.contains("Открыть в Терминале"), "{said}");
     assert!(!said.contains("{agent}"), "{said}");

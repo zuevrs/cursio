@@ -402,7 +402,7 @@ mod tests {
 
     /// A folder with these files, read as the program reads it, with the built-in looks to extend.
     fn read(name: &str, files: &[(&str, &str)], good: &[(String, Scheme)]) -> (PathBuf, Found) {
-        let dir = import::tests_folder(name);
+        let dir = crate::testkit::import::tests_folder(name);
         for (file, text) in files {
             std::fs::write(dir.join(file), text).unwrap();
         }
@@ -648,7 +648,7 @@ mod tests {
     fn a_folder_of_many_files_is_read_to_sixty_four_and_a_big_file_or_a_folder_is_not_read() {
         let mut files: Vec<(String, String)> = (0..100).map(|at| (format!("test-hand-many-{at:03}.toml"), "accent = \"#123456\"\n".to_string())).collect();
         files.push(("big.toml".to_string(), format!("name = \"{}\"\n", "x".repeat(20 * 1024))));
-        let dir = import::tests_folder("hand-many");
+        let dir = crate::testkit::import::tests_folder("hand-many");
         for (file, text) in &files {
             std::fs::write(dir.join(file), text).unwrap();
         }

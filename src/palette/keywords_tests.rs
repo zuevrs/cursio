@@ -26,7 +26,7 @@ fn the_first_screen_is_found_by_get_started_and_by_walkthrough_as_well_as_by_the
 
 #[test]
 fn with_russian_the_first_screen_is_found_by_the_russian_words_for_it_and_still_by_the_english_ones() {
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     for query in ["начало работы", "обзор", "get started", "walkthrough", "welcome"] {
         assert!(place_of(Command::OpenWelcome, query).is_some(), "the row `Set up agents` is found by {query:?} in a Russian window");
     }

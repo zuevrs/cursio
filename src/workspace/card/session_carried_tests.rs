@@ -8,7 +8,8 @@ use super::super::running_group::{Found, since_words};
 use super::session_archive_tests::{described, panel, past, settle, ROOT};
 use super::*;
 use crate::workspace::door_tests::tab_of;
-use crate::sessions::{Known, Product, Running};
+use crate::sessions::{Product, Running};
+use crate::testkit::sessions::Known;
 use crate::workspace::goto::Heard;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 

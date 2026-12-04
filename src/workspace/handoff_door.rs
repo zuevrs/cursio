@@ -370,7 +370,7 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
     use super::super::popover_kit::{click, drawn, spots, theme, window};
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::TestAppContext;

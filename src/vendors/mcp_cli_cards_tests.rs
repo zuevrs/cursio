@@ -65,7 +65,7 @@ fn each_card_names_the_file_that_its_program_was_seen_to_write_and_is_given_tool
 #[cfg(unix)]
 mod stand_in {
     use super::*;
-    use crate::agent_files_tests::states::{child_folder, run_child_with};
+    use crate::testkit::child_runs::{child_folder, run_child_with};
     use crate::mcp_setup::{self, Line, Standing};
     use crate::testkit::scratch::Scratch;
     use crate::testkit::stage::{executable, first_run};

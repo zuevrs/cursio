@@ -2,7 +2,7 @@
 //! give for them: each value once, and no `Default` that tells nothing (T2-12). The words come from the agent; the list only lays them out.
 
 use crate::chat_offer::{self, Offer, Talk};
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 
 fn talk_of(who: &str, said: serde_json::Value) -> Talk {
     Talk { who: who.into(), ready: true, settings: fixtures::learned(&said), commands: Vec::new(), last_user: Some(1), working: false, screen: true, git: false, side: false }

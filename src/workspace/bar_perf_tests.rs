@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "offscreen")]
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 
 #[test]
 fn strip_and_sidebar_skip_building_when_not_on_screen() {

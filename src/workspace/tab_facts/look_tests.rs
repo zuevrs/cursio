@@ -28,7 +28,7 @@ fn drawn_card(cx: &mut TestAppContext, appearance: Appearance, tab: usize) -> cr
         last: said("Hi!"),
         state: Some(("Done \u{b7} explored 1 file, edited 3 files".to_string(), facts::Tone::Calm)),
     };
-    let rows = facts::card(&found, 160);
+    let rows = crate::testkit::facts::card(&found, 160);
     let theme = Theme::new(appearance);
     let (guard, handle, _card) = window(cx, move |_, _| FactsCard {
         label: "omp".into(),

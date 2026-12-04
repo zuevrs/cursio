@@ -5,7 +5,8 @@
 use super::menus_and_slash::drawn_again;
 use super::models_odd_menu::{dialects, step, tell};
 use super::*;
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
+use crate::testkit::chat_options::fixtures;
 
 /// The agent's settings with no model in use.
 fn with_no_model_in_use(mut items: Vec<chat::Setting>) -> Vec<chat::Setting> {

@@ -296,7 +296,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_that_answers_is_read_and_one_that_is_silent_is_ended_at_its_time() {
-        use crate::computers_tests::Stand;
+        use crate::testkit::computers::Stand;
         let stand = Stand::new("cursio-agent-ask");
         // A stand-in is run with the one word `-l`, and the first run of each is paid before the clock of the test starts.
         let two = stand.ssh_looked_at("two", "echo '256 SHA256:aaa me (ED25519)'; echo '3072 SHA256:bbb key (RSA)'");

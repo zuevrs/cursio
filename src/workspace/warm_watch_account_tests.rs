@@ -19,7 +19,7 @@ fn the_account_of_a_project_is_part_of_what_a_holder_was_started_against_and_the
         accounts::add_in(&base, Product::Claude, name, NOW).unwrap();
     }
     accounts::use_profile_in(&base, Product::Claude, "alpha", NOW).unwrap();
-    let _store = accounts::accounts_dir_for_test(&base);
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&base);
     let (acme, other) = (place.join("acme"), place.join("other"));
     for folder in [acme.join("src"), other.clone()] {
         std::fs::create_dir_all(folder).unwrap();

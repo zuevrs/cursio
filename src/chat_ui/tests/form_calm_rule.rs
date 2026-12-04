@@ -5,7 +5,8 @@
 //! model's first menu.
 
 use crate::chat::{self, Cost, Usage};
-use crate::chat_options::{self, Footer, fixtures};
+use crate::chat_options::{self, Footer};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::ComposerAction;
 use crate::chat_ui::calm::{self, Calm, Facts, Lower, RING_FROM};
 use crate::chat_ui::cards::LeftChip;

@@ -9,7 +9,8 @@ use super::session_archive_tests::{described as panel_says, settle, ROOT};
 use super::super::running_group::{since_words, Found};
 use super::*;
 use crate::config::TabsLayout;
-use crate::sessions::{Known, Product, Running};
+use crate::sessions::{Product, Running};
+use crate::testkit::sessions::Known;
 use crate::workspace::popover_kit::spots;
 use gpui_kit::{Entity, TestAppContext};
 

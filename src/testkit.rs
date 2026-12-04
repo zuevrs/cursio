@@ -17,6 +17,8 @@ pub mod mutate;
 pub mod odd;
 pub mod past;
 pub mod programs_first;
+/// Whether the window of a test says its keys as a PC's (`as_a_pc`), which `os_words::windows_keys` asks in a test build.
+pub mod pc_keys;
 /// How many files and threads the program holds, for the tests that open and close a thing many times (the consoles of a pane on Windows, a thousand sessions of a window).
 #[cfg(any(windows, feature = "offscreen"))]
 pub mod process_counts;
@@ -26,6 +28,18 @@ pub mod script_interpreters;
 #[cfg(unix)]
 pub mod slow_list;
 pub mod text_folding_pairs;
+pub mod child_runs;
+pub mod computers;
+pub mod mac_words;
+pub mod os_lines;
+pub mod picture_heads;
+pub mod plugin_folders;
+#[cfg(unix)]
+pub mod relative_way;
+pub mod rs_files;
+pub mod shapes;
+pub mod test_files;
+pub mod words;
 
 mod fuzz;
 mod fuzz_git;
@@ -57,6 +71,10 @@ pub mod links;
 
 pub use slack::{slack, slack_below, slack_for};
 
+/// What the engine builds only for its own tests, by the path that a test that is not the engine's takes to it.
+mod engine;
+pub(crate) use engine::*;
+
 /// A program that every machine has, for the agent of a test that is only asked whether its program is here and never runs it: `sh` on a Unix, and `cmd` on
 /// Windows, which has no `sh` of its own.
 #[cfg(feature = "gui")]
@@ -65,7 +83,6 @@ pub const PROGRAM_HERE: &str = if cfg!(windows) { "cmd" } else { "sh" };
 /// The program of a command that starts a Thread (`... acp -- PROGRAM`) for a test where the program has to be on the machine: `/bin/sh` on a Unix, where it
 /// always is, and on Windows, which has no such file, the program that runs the test by its whole path in double quotes, so that a folder with a blank
 /// in its name is still one word. It is only asked whether it is there and is never started.
-#[cfg(feature = "gui")]
 pub fn program_that_is_there() -> String {
     if cfg!(windows) {
         format!("\"{}\"", std::env::current_exe().expect("the program that runs the test is somewhere").display())

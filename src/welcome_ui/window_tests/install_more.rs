@@ -37,13 +37,13 @@ fn with_one_agent_here_one_line_names_the_twelve_that_are_not_and_install_shows_
     assert!(is_drawn(cx, handle, "welcome-not-here") && is_drawn(cx, handle, "welcome-install-more"), "{:?}", drawn(cx, handle));
     // The way to install them waits for the press, as the lines do where no agent was found.
     assert!(!said.contains("    install:") && !is_drawn(cx, handle, "welcome-install-back"), "{said}");
-    for (agent, _) in firstrun::install_lines() {
+    for (agent, _) in crate::testkit::firstrun::install_lines() {
         assert!(!is_drawn(cx, handle, control_of(agent)), "{agent:?}");
     }
 
     click(cx, handle, &view, "welcome-install-more");
     let said = describe(cx, &view);
-    for (agent, line) in firstrun::install_lines().into_iter().filter(|(agent, _)| *agent != Agent::Claude) {
+    for (agent, line) in crate::testkit::firstrun::install_lines().into_iter().filter(|(agent, _)| *agent != Agent::Claude) {
         assert!(is_drawn(cx, handle, control_of(agent)), "{agent:?}: {:?}", drawn(cx, handle));
         assert!(said.contains(&format!("    install: {}: {line} [Install in a terminal]\n", agent.title())), "{agent:?}: {said}");
     }
@@ -52,7 +52,7 @@ fn with_one_agent_here_one_line_names_the_twelve_that_are_not_and_install_shows_
 
     // A press on a line asks for that line, and names the agent, so that the window can bring the card back when the program that is run there ends.
     let (heard, _listening) = listen(cx, &view);
-    let (agent, line) = firstrun::install_lines().into_iter().find(|(agent, _)| *agent == Agent::Codex).expect("Codex has a line");
+    let (agent, line) = crate::testkit::firstrun::install_lines().into_iter().find(|(agent, _)| *agent == Agent::Codex).expect("Codex has a line");
     click(cx, handle, &view, control_of(agent));
     assert_eq!(*heard.borrow(), [Heard::Install(Agent::Codex, line.to_string())]);
 }

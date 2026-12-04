@@ -38,9 +38,9 @@ fn project(scratch: &Scratch) -> &Path {
 
 /// One turn as the engine keeps it: a checkpoint, the work, a checkpoint.
 fn turn(dir: &Path, scope: &str, work: impl FnOnce(&Path)) {
-    checkpoint::on_turn_start(scope, dir).unwrap();
+    crate::testkit::checkpoint::on_turn_start(scope, dir).unwrap();
     work(dir);
-    checkpoint::on_turn_end(scope, dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, dir).unwrap();
 }
 
 const SCOPE: &str = "chat-pick";

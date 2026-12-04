@@ -1722,6 +1722,9 @@ mod glass_amount_tests;
 // `ui_font`: the family of the words of the window, painted over the library's theme and kept over a change of look.
 #[cfg(test)]
 mod window_font_tests;
+// What the words of a look in the settings come to once the window reads them (they were asked in the tests of `config`).
+#[cfg(test)]
+mod config_pair_tests;
 
 #[cfg(test)]
 mod tests {

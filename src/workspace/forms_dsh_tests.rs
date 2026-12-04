@@ -42,7 +42,7 @@ mod window {
     use super::*;
     use crate::chat;
     use crate::palette::Choice;
-    use crate::vendors::dsh::TestHome;
+    use crate::testkit::vendors::dsh::TestHome;
     use gpui_kit::{AnyWindowHandle, TestAppContext};
 
     type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);

@@ -10,7 +10,7 @@ use super::popover_kit;
 use super::switch_back_tests::scene as claude_scene;
 use super::switch_unwritten_tests::{folder, homes_in, let_card_in, note_of, scene as thread_scene, session_of, stand_in_wrote, with};
 use super::*;
-use crate::sessions::{self, Product};
+use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
 /// What a switch says of a folder that is gone (the words of `Workspace::folder_gone_words`), as they stand in a line.
@@ -44,7 +44,7 @@ fn the_card_of_a_form_that_did_not_come_up_says_what_the_switch_knew_under_its_f
     let dir = folder("says-under-failure");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (guard, handle, workspace) = thread_scene(cx, 170, Product::Claude, &session, &root);
     std::fs::remove_dir_all(&root).unwrap();
     let screen = with(cx, handle, &workspace, |ws, window, cx| {
@@ -92,7 +92,7 @@ fn a_card_that_gives_the_wait_up_says_what_the_switch_knew_in_the_note_that_foll
     let dir = folder("says-gave-up");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let (guard, handle, workspace) = thread_scene(cx, 172, Product::Claude, &session, &root);
     std::fs::remove_dir_all(&root).unwrap();
     with(cx, handle, &workspace, |ws, window, cx| {

@@ -72,7 +72,7 @@ fn all_pids() -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::pane_info_for_test;
+    use crate::testkit::wire::pane_info_for_test;
 
     fn pane_in(folder: Option<&str>) -> PaneInfo {
         PaneInfo { cwd: folder.map(str::to_string), ..pane_info_for_test(1) }

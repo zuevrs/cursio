@@ -17,7 +17,7 @@ use super::switch_unwritten_tests::{folder, screen_is_up, stand_in, with};
 use super::*;
 use crate::chat::{Event, Setting};
 use crate::sessions::Product;
-use crate::vendors::session_picks_fixture::{opencode_home, place, seconds_ago, seconds_on, user};
+use crate::testkit::vendors::session_picks_fixture::{opencode_home, place, seconds_ago, seconds_on, user};
 use gpui_kit::TestAppContext;
 use std::time::SystemTime;
 
@@ -54,7 +54,7 @@ struct Screen<'a> {
 fn screen_to_thread(cx: &mut TestAppContext, label: &str, screen: Screen, answers: Vec<Setting>) -> Option<Asked> {
     let dir = folder(&format!("found-{label}"));
     let root = dir.join("project");
-    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _environment = crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]);
     let (home, _pin) = opencode_home(&format!("found-{label}"), screen.messages, None)?;
     let (_guard, handle, workspace) = {
         let (root, held) = (root.clone(), screen.held.clone());

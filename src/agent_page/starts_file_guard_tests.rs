@@ -17,7 +17,7 @@ fn inputs_of(card: VendorId) -> Inputs<'static> {
 
 #[test]
 fn a_card_that_is_not_the_one_whose_file_is_written_gets_no_control_for_a_key_of_its_file_whatever_keys_its_card_has() {
-    for &card in crate::vendors::all() {
+    for &card in crate::testkit::vendors::all() {
         for (part, id) in [(Part::Effort, "effort"), (Part::Approval, "approval"), (Part::Sandbox, "sandbox")] {
             let control = file_control_of(&codex_keys, part, id, &inputs_of(card));
             assert_eq!(control.is_some(), card == WRITES_FILE_OF, "{card:?}, the key {id}: only the card of the agent whose file is written has a control for it");
@@ -32,7 +32,7 @@ fn the_card_of_the_agent_whose_file_is_written_gets_the_control_of_its_own_keys_
     // A key that the card does not have is no control.
     assert!(file_control_of(&codex_keys, Part::Effort, "no-such-key", &inputs_of(WRITES_FILE_OF)).is_none());
     // The rows as they are made from the cards as they stand: a control that writes a file is Codex's, and no card's rows has one beside it.
-    for &card in crate::vendors::all() {
+    for &card in crate::testkit::vendors::all() {
         let writes: Vec<Writes> = rows(&inputs_of(card)).iter().flat_map(|row| &row.controls).map(|control| control.writes).filter(|writes| matches!(writes, Writes::File(_))).collect();
         assert_eq!(!writes.is_empty(), card == WRITES_FILE_OF, "{card:?}: {writes:?}");
     }

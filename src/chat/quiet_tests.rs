@@ -402,17 +402,16 @@ fn what_cursio_says_on_purpose_is_never_machine_speech() {
 }
 
 /// The notes of the window's own states, which only a window has.
-#[cfg(feature = "gui")]
 #[test]
 fn what_the_states_of_a_thread_say_is_never_machine_speech() {
-    use crate::chat_states::{self, words};
+    use crate::thread_states::{self, words};
     let own = [
-        chat_states::NOT_RESUMED_BUSY.to_string(),
-        chat_states::NOT_RESUMED_RECONNECTING.to_string(),
-        chat_states::NOT_RESUMED_UNKNOWN.to_string(),
-        chat_states::NOT_SENT_NOT_OPEN.to_string(),
-        chat_states::anew_line("omp"),
-        chat_states::silent_line("omp"),
+        thread_states::NOT_RESUMED_BUSY.to_string(),
+        thread_states::NOT_RESUMED_RECONNECTING.to_string(),
+        thread_states::NOT_RESUMED_UNKNOWN.to_string(),
+        thread_states::NOT_SENT_NOT_OPEN.to_string(),
+        thread_states::anew_line("omp"),
+        thread_states::silent_line("omp"),
         words::ended_empty("omp"),
         words::failed_times(3),
     ];

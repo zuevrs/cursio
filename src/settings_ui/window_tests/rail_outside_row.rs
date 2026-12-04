@@ -5,7 +5,7 @@
 
 use super::agent_list::{found, open_again};
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 const TITLE: &str = "Show agents that run outside Cursio";
 const ABOUT: &str = "Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks";
@@ -84,7 +84,7 @@ fn a_search_finds_the_row_by_the_words_of_its_title_its_line_and_its_keywords(cx
 
 #[gpui_kit::test]
 fn the_title_and_the_line_are_said_in_russian_when_the_window_speaks_it(cx: &mut TestAppContext) {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let rows = the_row(cx, handle, &view, "Показывать агентов, запущенных вне Cursio");
     assert_eq!(

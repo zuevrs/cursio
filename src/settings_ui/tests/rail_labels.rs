@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::graphemes;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::settings_ui::rail_label::words_to_fit;
 
 /// The room as a count of letters: the stand-in for a width that is the same for any text.
@@ -22,7 +22,7 @@ fn starts_of_whole_words(title: &str) -> Vec<String> {
 #[test]
 fn a_title_that_fits_is_whole_and_one_that_does_not_ends_at_a_whole_word_for_every_room_and_every_page_in_both_languages() {
     for language in [None, Some(Lang::Ru)] {
-        let _speaking = language.map(i18n::forced::speak);
+        let _speaking = language.map(crate::testkit::i18n::forced::speak);
         for page in Page::ALL {
             let title = page.title();
             let starts = starts_of_whole_words(title);

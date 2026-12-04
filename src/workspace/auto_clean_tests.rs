@@ -9,7 +9,6 @@ use super::auto_clean::{EVERY, FIRST_LOOK};
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
-use crate::gitops;
 use crate::testkit::scratch::Scratch;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::fs;
@@ -55,7 +54,7 @@ struct Scene {
 
 impl Drop for Scene {
     fn drop(&mut self) {
-        gitops::forget_gh_in_tests();
+        crate::testkit::gitops::forget_gh_in_tests();
     }
 }
 
@@ -93,7 +92,7 @@ fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Sce
             "echo called>>\"%~dp0calls\"\necho To get started with GitHub CLI, please run:  gh auth login 1>&2\nexit /b 4\n",
         )
     };
-    gitops::use_gh_in_tests(Some(crate::testkit::stage_windows::program(&bin, "gh", unix, windows)));
+    crate::testkit::gitops::use_gh_in_tests(Some(crate::testkit::stage_windows::program(&bin, "gh", unix, windows)));
 
     let history = root.join("worktree-clean.jsonl");
     let known = vec![project.clone()];
@@ -340,7 +339,7 @@ fn the_look_comes_round_by_itself_a_while_after_the_window_starts_and_every_half
     // A tab is open in the Task, so that it stays at each look and the project still has a Worktree to ask GitHub about at the next one.
     let task = scene.task.clone();
     scene.pane_in(cx, &task);
-    let _clock = crate::sessions::pin_wall_in_test(UNIX_EPOCH + Duration::from_secs(at(LOOKS_ON) as u64));
+    let _clock = crate::testkit::sessions::pin_wall_in_test(UNIX_EPOCH + Duration::from_secs(at(LOOKS_ON) as u64));
     scene.with(cx, |ws, _, cx| ws.start_clean_merged(cx));
     assert!(cx.update(|cx| scene.workspace.read(cx).auto_clean.is_looking()), "started");
     cx.run_until_parked();

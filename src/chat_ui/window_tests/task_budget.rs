@@ -88,7 +88,7 @@ fn types_and_sends(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 /// of what it may, with `Add` and the words of what that gives.
 #[gpui_kit::test]
 fn a_task_that_has_cost_its_budget_stops_its_agent_once_and_asks_over_the_field(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-stop");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-stop");
     let folder = task("stop");
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_in(&folder, Some(12.0)));
     let _link = crate::terminal::pretend_link_up();
@@ -116,7 +116,7 @@ fn a_task_that_has_cost_its_budget_stops_its_agent_once_and_asks_over_the_field(
 /// goes through, and then no more (b4309): the card stood from the first look, and a stop that was asked only at the crossing was lost for good, so an agent that went on at work ran the Task up.
 #[gpui_kit::test]
 fn a_stop_that_did_not_go_through_is_asked_again_at_the_next_look_until_it_does(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-again");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-again");
     let folder = task("again");
     let (_guard, handle, terminal, view) = chat_window(cx, false, at_work_in(&folder, Some(12.0)));
     forget_told();
@@ -153,7 +153,7 @@ fn a_stop_that_did_not_go_through_is_asked_again_at_the_next_look_until_it_does(
 /// has no stop to carry out on an agent that waits for its next word.
 #[gpui_kit::test]
 fn a_stop_that_was_owed_is_let_go_of_once_the_agent_has_ended_its_turn(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-ended");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-ended");
     let folder = task("ended");
     let (_guard, handle, terminal, view) = chat_window(cx, false, at_work_in(&folder, Some(12.0)));
     forget_told();
@@ -173,7 +173,7 @@ fn a_stop_that_was_owed_is_let_go_of_once_the_agent_has_ended_its_turn(cx: &mut 
 /// A Thread whose Task has cost nothing that it knows of (an agent that says nothing of its cost), a Thread that is not in a Task, and a Task that is under its budget are left alone.
 #[gpui_kit::test]
 fn a_task_under_its_budget_a_thread_outside_a_task_and_an_agent_that_says_no_cost_are_left_alone(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-alone");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-alone");
     let (folder, plain) = (task("alone"), crate::testkit::scratch::dir("task-budget-plain"));
     for (events, why) in [
         (at_work_in(&folder, None), "the agent says nothing of what it costs"),
@@ -193,7 +193,7 @@ fn a_task_under_its_budget_a_thread_outside_a_task_and_an_agent_that_says_no_cos
 /// The cost that was under the budget and comes to it: the card appears then, and the agent is told to stop then and not before.
 #[gpui_kit::test]
 fn the_card_comes_when_the_cost_comes_to_the_budget_and_not_before(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-cross");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-cross");
     let folder = task("cross");
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_in(&folder, Some(9.0)));
     let _link = crate::terminal::pretend_link_up();
@@ -215,7 +215,7 @@ fn the_card_comes_when_the_cost_comes_to_the_budget_and_not_before(cx: &mut Test
 /// gave for the Task's folder (so that a Thread opened later does not ask again), and the same lines go.
 #[gpui_kit::test]
 fn nothing_is_sent_while_the_card_stands_and_add_gives_room_and_keeps_it_for_the_task(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-add");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-add");
     let folder = task("add");
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_in(&folder, Some(12.0)));
     let _link = crate::terminal::pretend_link_up();
@@ -244,7 +244,7 @@ fn nothing_is_sent_while_the_card_stands_and_add_gives_room_and_keeps_it_for_the
 /// A Thread that is opened again in a Task that was given room starts with the room and does not ask.
 #[gpui_kit::test]
 fn what_was_added_to_a_task_holds_for_a_thread_that_is_opened_later(cx: &mut TestAppContext) {
-    let _usage = crate::thread_usage::use_test_dir("budget-window-later");
+    let _usage = crate::testkit::thread_usage::use_test_dir("budget-window-later");
     let folder = task("later");
     crate::task_budget::add_for(&folder, 10, 0, std::time::SystemTime::now());
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_in(&folder, Some(12.0)));

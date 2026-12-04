@@ -10,7 +10,7 @@ use super::edit_and_revert::{click_named, Boxes};
 use super::effort_card::{settings_with, FIVE};
 use super::menus_and_slash::{claude_settings, slash_window};
 use super::*;
-use crate::chat_options::fixtures;
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::field;
 use crate::chat_ui::newroom::{menu_clamp, menu_place, menu_place_of, MenuPlace, MENU_OVER_CHIP, MENU_UNDER_CHIP};
 

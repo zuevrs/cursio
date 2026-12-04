@@ -856,10 +856,23 @@ impl SchemeFile {
 pub fn schemes_dir() -> PathBuf {
     // A test that has its own list of looks has its own folder of them too: what the window deletes or reads is that folder.
     #[cfg(all(test, feature = "gui"))]
-    if let Some(dir) = crate::theme::custom::own_dir() {
+    if let Some(dir) = OWN_SCHEMES_DIR.with(|own| own.borrow().clone()) {
         return dir;
     }
     schemes_dir_of(&crate::config::config_path())
+}
+
+#[cfg(all(test, feature = "gui"))]
+thread_local! {
+    /// The folder that a test's own list of looks was last read from, on the test's own thread: what the window means by "the folder of looks"
+    /// while the test has its own list, so that a look the window deletes is a file of the test's own folder and no other.
+    static OWN_SCHEMES_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A test that has its own list of looks says here the folder it read the list from (`theme::custom::OwnList` does), so that `schemes_dir` names that one.
+#[cfg(all(test, feature = "gui"))]
+pub(crate) fn use_schemes_dir_of_test(dir: &Path) {
+    OWN_SCHEMES_DIR.with(|own| *own.borrow_mut() = Some(dir.to_path_buf()));
 }
 
 fn schemes_dir_of(config_file: &Path) -> PathBuf {

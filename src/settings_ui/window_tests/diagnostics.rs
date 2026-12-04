@@ -4,7 +4,8 @@
 //! program: a test says what the look found (`diagnostics_found`), as the page's own look does in the background.
 
 use super::*;
-use crate::doctor::standing::{Look, PluginLine, report_text, sample_look_at};
+use crate::doctor::standing::{Look, PluginLine, report_text};
+use crate::testkit::doctor::standing::sample_look_at;
 use crate::plugin_proto::{PluginStatus, PluginSummary};
 use crate::settings_ui::diagnostics_live::LiveView;
 use gpui_kit::ClipboardItem;

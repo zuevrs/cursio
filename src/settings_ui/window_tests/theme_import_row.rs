@@ -21,7 +21,7 @@ fn nord() -> String {
 
 /// A folder of looks of this test's own, empty, that the window reads and writes in place of the Mac's, and a folder beside it for the files that a person has.
 fn folders(name: &str) -> (std::path::PathBuf, std::path::PathBuf, OwnList) {
-    let files = crate::import::tests_folder(name);
+    let files = crate::testkit::import::tests_folder(name);
     let looks = files.join("looks");
     std::fs::create_dir_all(&looks).unwrap();
     let own = OwnList::begin();

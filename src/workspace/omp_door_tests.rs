@@ -187,7 +187,7 @@ fn over_omps_screen_the_roles_of_its_models_are_fields_that_write_the_file(cx: &
     std::fs::write(dir.join("config.yml"), "modelRoles:\n  default: anthropic/claude-opus-4-6\n").unwrap();
 
     // The roles are read from the profile's folder when the sheet opens; the Model tab is where this sheet was left.
-    crate::acp::omp_rpc::with_test_omp_agent_dir(&dir, || press_omp_settings(cx, handle, &workspace, OMP));
+    crate::testkit::acp::omp_rpc::with_test_omp_agent_dir(&dir, || press_omp_settings(cx, handle, &workspace, OMP));
     click(cx, handle, "omp-tab-", "omp-tab-model");
     let page = said(cx, handle, &workspace, OMP).unwrap();
     assert!(page.contains("omp role default: anthropic/claude-opus-4-6") && page.contains("omp role smol: Not set"), "the five roles are on the Model tab:\n{page}");

@@ -3,7 +3,8 @@
 //! What the words are for each state is `command_row/tests.rs`; this is the part that needs the window.
 
 use super::*;
-use crate::command_link::world::{Made, choose};
+use crate::command_link::world::Made;
+use crate::testkit::command_link::world::choose;
 use crate::command_link::LINK_FILE;
 
 /// A window on the Terminal page of this made-up Mac.

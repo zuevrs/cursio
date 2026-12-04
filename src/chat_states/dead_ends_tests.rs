@@ -2,7 +2,7 @@
 
 use super::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_details_in, is_ended_item, state_buttons};
 use super::window_tests::{click, room, room_of, said, spots};
-use crate::acp::{parse_args as parse_acp_args, spawn_failure_events};
+use crate::testkit::acp::{parse_args as parse_acp_args, spawn_failure_events};
 use crate::chat::Event;
 use gpui_kit::TestAppContext;
 
@@ -194,9 +194,9 @@ fn no_button_of_a_dead_end_state_is_drawn_outside_its_card_at_360_pt(cx: &mut Te
 fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAppContext) {
     // Table check over all nine vendors plus an unknown agent ("Helper"). dsh has a screen where its `tui` profile is made: the home that
     // this reads is one made for the test, with it (`dsh_dead_end_tests` has the same table with none, and on another computer).
-    let home = crate::vendors::dsh::TestHome::new("dead-end-table");
+    let home = crate::testkit::vendors::dsh::TestHome::new("dead-end-table");
     home.make_the_screen();
-    for &vendor in crate::vendors::all() {
+    for &vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
         let has_screen = crate::sessions::Product::named(spec.display_name).is_some();
         let buttons = state_buttons(DeadEnd::DidNotOpen, spec.display_name, false, false, true);

@@ -17,7 +17,7 @@ fn in_a_pane_name(pair: &Pair) -> Outcome {
 
 #[cfg(feature = "gui")]
 fn in_a_tab_name(pair: &Pair) -> Outcome {
-    let Some(name) = crate::tabs::clean_name(pair.text) else { return Outcome::not_found() };
+    let Some(name) = crate::tab_names::clean_name(pair.text) else { return Outcome::not_found() };
     let tabs = [TabSummary { tab: 3, name: Some(name), panes: vec![7], folder: None }];
     if find_tab(&tabs, pair.query).is_ok() { Outcome::found(Vec::new()) } else { Outcome::not_found() }
 }

@@ -18,7 +18,7 @@ fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 fn the_model_the_effort_and_the_mode_are_picked_from_menus_that_the_page_of_the_agent_has_and_add_writes_the_words_picked(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "");
     // What the agent listed is kept by the process, and the window's lock gives it back as it found it when the test ends.
-    crate::small_jobs::forget("claude");
+    crate::testkit::small_jobs::forget("claude");
     crate::small_jobs::read("claude", vec![("opus".to_string(), "Opus".to_string()), ("sonnet".to_string(), "Sonnet".to_string())]);
     let (picked, _listening) = listen(cx, &view);
     press(cx, handle, &view, "agents-profile-add");

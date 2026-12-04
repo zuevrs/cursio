@@ -2,7 +2,8 @@
 #![cfg(unix)]
 
 use super::{Stand, computer};
-use crate::ssh_agent::{Choice, choice_in_test, say_mac_in_test};
+use crate::ssh_agent::Choice;
+use crate::testkit::ssh_agent::{choice_in_test, say_mac_in_test};
 
 #[test]
 fn the_ssh_that_is_started_for_a_computer_has_the_agent_that_the_choice_names() {

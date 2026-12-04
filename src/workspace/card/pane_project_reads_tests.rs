@@ -4,7 +4,7 @@
 
 use super::session_flat_tests::panel_at_work;
 use super::*;
-use crate::projects::copy_names_tests::{a_project, base, make_copy};
+use crate::testkit::projects::copy_names_tests::{a_project, base, make_copy};
 use gpui_kit::{Entity, TestAppContext};
 
 const AT_WORK: [(&str, &str); 8] =
@@ -19,12 +19,12 @@ fn passes(cx: &mut TestAppContext, view: &Entity<Workspace>, app: &Path, places:
             terminal.update(cx, |terminal, _| terminal.cwd = Some(place.clone()));
         }
         let ws = view.read(cx);
-        let before = crate::disk::asks();
+        let before = crate::testkit::disk::asks();
         let rows = ws.running_lines(app, cx).len();
-        let running = crate::disk::asks() - before;
-        let before = crate::disk::asks();
+        let running = crate::testkit::disk::asks() - before;
+        let before = crate::testkit::disk::asks();
         let listed = ws.project_entries(cx);
-        let entries = crate::disk::asks() - before;
+        let entries = crate::testkit::disk::asks() - before;
         ((running, rows), (entries, listed.iter().any(|(_, open)| *open)))
     })
 }

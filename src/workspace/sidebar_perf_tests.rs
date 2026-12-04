@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "offscreen")]
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 
 #[test]
 fn row_in_view_includes_only_visible_span_and_overscan() {

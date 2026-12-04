@@ -96,7 +96,7 @@ fn a_launcher_that_says_nothing_is_told_by_its_name_and_by_what_usually_holds_it
 #[test]
 fn the_words_name_the_button_that_the_thread_has_for_how_it_ended_and_a_terminal_names_none() {
     // A Thread that goes back to a session fails into a card whose button is `Try again`; a new one, since `build240`, into a band whose button
-    // is `Try again` too when its start was given up on (`chat_states::ended`: `Resume Thread` is for a program that stopped after it was up),
+    // is `Try again` too when its start was given up on (`thread_states::ended`: `Resume Thread` is for a program that stopped after it was up),
     // so the words are the same for both. The program stays for the window to let go of when a session was asked for, so there is no exit here.
     let resumed = silent_for(Options { resume: Some("sess-1".into()), ..launched("npx") }, 125);
     assert_eq!(resumed.exit, None, "{}", resumed.plain());
@@ -192,15 +192,14 @@ fn a_program_that_is_on_disk_keeps_its_thirty_seconds_and_the_old_question() {
 /// The card of a Thread that did not open reads the words through `plain_error`. Mended by build240 (his A710): the engine still says which launcher
 /// gave up, and the usual cause, on the screen of the Terminal, but the card of the Thread says ONE sentence of its own and guesses no cause: the
 /// launcher printed nothing that could stand behind `Details`, and a slow network is something that the engine does not know.
-#[cfg(feature = "gui")]
 #[test]
 fn the_card_of_a_thread_that_a_launcher_did_not_start_says_so_in_one_sentence_and_guesses_no_cause() {
     for program in ["npx", "bunx", "pnpx", "uvx", "pipx"] {
         let resumed = silent_for(Options { resume: Some("sess-1".into()), ..launched(program) }, 125);
         let words = told_wrong(&resumed).pop().expect("the words of the failure");
         assert!(words.contains(&format!("`{program}` did not start the agent in 2m")), "{program}: the engine's own words are as they were: {words}");
-        let plain = crate::chat_states::plain_error(&words);
-        assert_eq!(plain.line, crate::chat_states::words::DID_NOT_START, "{program}");
+        let plain = crate::thread_states::plain_error(&words);
+        assert_eq!(plain.line, crate::thread_states::words::DID_NOT_START, "{program}");
         assert!(!plain.line.contains("network"), "{program}: {}", plain.line);
         assert_eq!(plain.details, "", "{program}: the launcher printed nothing, and the engine's guess is not the agent's words");
     }

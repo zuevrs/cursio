@@ -111,7 +111,7 @@ fn the_summary_of_a_session_that_would_not_load_is_read_from_the_file_its_agent_
     let id = "11111111-aaaa-4bbb-8ccc-000000000055";
     let (home, project) = codex_session(id);
     let homes = Homes::here_in(&home, &home.join("accounts"), |_| None, 0);
-    let _homes = crate::sessions::homes_for_test(homes);
+    let _homes = crate::testkit::sessions::homes_for_test(homes);
     let text = summary_from_file(Product::Codex, "Codex", &project, id).expect("the file says what was done");
     assert!(text.starts_with("This is a summary of an earlier session with Codex"), "{text}");
     assert!(text.contains("> Add a flag") && text.contains("Flag added.") && text.contains("- src/cli.rs"), "{text}");
@@ -128,7 +128,7 @@ fn the_summary_of_a_session_that_would_not_load_is_read_from_the_file_its_agent_
 #[test]
 fn an_agent_that_keeps_its_sessions_where_only_it_can_read_them_has_no_summary_to_read() {
     let (home, project) = codex_session("11111111-aaaa-4bbb-8ccc-000000000056");
-    let _homes = crate::sessions::homes_for_test(Homes::here_in(&home, &home.join("accounts"), |_| None, 0));
+    let _homes = crate::testkit::sessions::homes_for_test(Homes::here_in(&home, &home.join("accounts"), |_| None, 0));
     // Cursor Agent and OpenCode say what they have; there is no file of theirs to read, so there is no button on their card.
     for product in [Product::Cursor, Product::OpenCode] {
         assert_eq!(summary_from_file(product, product.name(), &project, "11111111-aaaa-4bbb-8ccc-000000000056"), None, "{product:?}");

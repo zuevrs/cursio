@@ -74,7 +74,7 @@ fn a_read_that_failed_is_asked_once_more_after_its_pause_and_the_tab_says_readin
     let dir = scratch.create();
     let (line, count) = stand_in_line(dir, 1_000);
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    let _allowed = crate::models_probe::allow_in_test();
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     let list = agents(&line);
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
     opened(cx, handle, &terminal, &view);
@@ -94,9 +94,9 @@ fn a_second_failure_says_why_with_try_again_and_a_press_asks_at_once_and_the_lis
     let dir = scratch.create();
     let (line, count) = stand_in_line(dir, 2);
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
-    let _allowed = crate::models_probe::allow_in_test();
+    let _allowed = crate::testkit::models_probe::allow_in_test();
     // The pause before the second try is not waited for here (the timetable's own tests say how long it is).
-    let _pause = crate::models_probe::retry_after_in_test(std::time::Duration::ZERO);
+    let _pause = crate::testkit::models_probe::retry_after_in_test(std::time::Duration::ZERO);
     let list = agents(&line);
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list.clone()))));
     let (asked, _listening) = super::model_agent_tabs::watch_picks(&view, cx);

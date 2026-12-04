@@ -10,7 +10,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, window};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Event, How, Item};
 use crate::config::AcpAgentConfig;
 use crate::limits;
@@ -48,7 +48,7 @@ pub(super) fn no_accounts(name: &str) -> impl Drop {
     // `fresh` keeps the folder until the thread of the test ends. Its name is leaked (a few bytes) so that the guard borrows nothing that this
     // function owns: the guard of `accounts_dir_for_test` is typed as borrowing its argument.
     let store: &'static std::path::Path = Box::leak(crate::testkit::scratch::fresh(name).into_boxed_path());
-    crate::accounts::accounts_dir_for_test(store)
+    crate::testkit::accounts::accounts_dir_for_test(store)
 }
 
 /// A window with one tab whose pane is a Thread of `who` in the project folder of a made home. It has said something (`asked`) or nothing, and
@@ -176,7 +176,7 @@ fn the_limit_line_offers_the_agent_that_is_ready_and_a_press_goes_on_in_the_same
 #[gpui_kit::test]
 fn where_an_account_of_the_same_agent_is_ready_switch_account_stays_and_no_other_agent_is_offered(cx: &mut TestAppContext) {
     let store = crate::testkit::scratch::fresh("limit-continue-accounts");
-    let _store = crate::accounts::accounts_dir_for_test(&store);
+    let _store = crate::testkit::accounts::accounts_dir_for_test(&store);
     let now = limits::now();
     crate::accounts::add_in(&store, Product::Claude, "alpha", now).unwrap();
     crate::accounts::add_in(&store, Product::Claude, "beta", now).unwrap();

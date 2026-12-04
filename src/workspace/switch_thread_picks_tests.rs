@@ -15,8 +15,8 @@ use super::switch_quit_tests::{restored, saved_agent_of};
 use super::switch_unwritten_tests::{Scene, command_of, folder, homes_in, let_card_in, scene as thread_scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Setting};
-use crate::sessions::{self, Product};
-use crate::wire::pane_info_for_test;
+use crate::sessions::Product;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const LEVELS: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
@@ -97,7 +97,7 @@ fn a_thread_is_saved_with_the_picks_it_is_to_be_asked_for_until_its_agent_is_up_
     let dir = folder("thread-picks-saved");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let ((_guard, handle, workspace), thread) = in_the_middle(cx, &root, &session);
     // The agent is not up yet: the layout names a Thread, and what is still to be asked of it.
     let saved = saved_agent_of(&workspace, thread, cx);
@@ -127,7 +127,7 @@ fn a_thread_saved_in_the_middle_of_the_switch_holds_its_picks_and_is_asked_for_t
     let dir = folder("thread-picks-new-server");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let ((guard, _handle, workspace), _thread) = in_the_middle(cx, &root, &session);
     // The window is closed here and the machine is started again: another server has none of the panes, and the layout makes them again.
     let mut layout = layout_of(&workspace, cx);
@@ -152,7 +152,7 @@ fn a_thread_saved_in_the_middle_of_the_switch_holds_its_picks_and_is_asked_for_t
     let dir = folder("thread-picks-same-server");
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
-    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
     let ((guard, _handle, workspace), thread) = in_the_middle(cx, &root, &session);
     // The window is closed here and opened again over the server that went on running the Thread's program: it lists the pane, and the layout is that server's.
     let layout = layout_of(&workspace, cx);

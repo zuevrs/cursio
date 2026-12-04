@@ -263,7 +263,7 @@ fn a_worktree_on_a_computer_is_refused_with_a_plain_line_that_says_where_to_do_i
 
 #[gpui_kit::test]
 fn the_russian_line_for_a_worktree_on_a_computer_names_the_same_command_and_puts_no_marks_round_it(cx: &mut TestAppContext) {
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     let base = Scratch::new("clear-computer-ru");
     let (project, task) = project_with_built_task(base.create());
     let window = opened(cx, &project, &task);

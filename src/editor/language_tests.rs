@@ -28,7 +28,7 @@ fn with_english_the_lines_of_the_editor_are_what_the_code_wrote() {
 
 #[test]
 fn with_russian_a_sentence_with_the_name_of_an_editor_and_of_a_computer_is_the_row_of_the_table_with_both_put_in() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(door_title(Editor::Zed, Some("devbox")), "Открыть в Zed на devbox");
     assert_eq!(door_title(Editor::SublimeText, Some("old Mac")), "Открыть в Sublime Text на old Mac", "the name is put in as it is, whatever it holds");
 
@@ -42,7 +42,7 @@ fn with_russian_a_sentence_with_the_name_of_an_editor_and_of_a_computer_is_the_r
 
 #[test]
 fn a_sentence_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = tr!(REMOTE_LINE);
     assert_ne!(said, REMOTE, "the row of the table is what is shown");
     assert!(said.starts_with("Проект на другом компьютере") && said.contains("ssh"), "{said}");
@@ -60,7 +60,7 @@ fn what_the_config_knows_an_editor_by_is_the_same_in_every_language() {
     let english = by_word();
     assert_eq!(english.len(), Editor::ALL.len());
     assert!(english.iter().all(|line| line.matches("Some(").count() == 2), "each editor is found by its name and by its word: {english:?}");
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(by_word(), english, "the names, the words and the launchers of the table are no text of the window");
 }
 
@@ -179,9 +179,9 @@ fn no_variable_key_probe_name_font_or_word_of_a_command_line_in_the_slice_is_put
 const READ_BACK: &[(&str, &str, &str, &str)] = &[
     ("src/acp/engine/session.rs", "starting {}", "src/control.rs", "starting "),
     ("src/acp/engine/session.rs", "Ctrl-C stops what it is doing", "src/control.rs", "Ctrl-C stops what it is doing"),
-    ("src/acp/engine/session.rs", "waiting for the program that has this session open", "src/chat_states.rs", "waiting for the program"),
-    ("src/acp/engine/session.rs", "the first it printed was: ", "src/chat_states.rs", "the first it printed was: "),
-    ("src/acp/engine/session.rs", "the agent did not say which version of the Agent Client Protocol it speaks", "src/chat_states.rs", "which version of the agent client protocol it speaks"),
+    ("src/acp/engine/session.rs", "waiting for the program that has this session open", "src/thread_states.rs", "waiting for the program"),
+    ("src/acp/engine/session.rs", "the first it printed was: ", "src/thread_states.rs", "the first it printed was: "),
+    ("src/acp/engine/session.rs", "the agent did not say which version of the Agent Client Protocol it speaks", "src/thread_states.rs", "which version of the agent client protocol it speaks"),
     ("src/acp/engine/session.rs", "the agent speaks version", "src/models_probe.rs", "the agent speaks version"),
     ("src/acp/engine/session.rs", "the agent did not say which version", "src/models_probe.rs", "the agent did not say which version"),
     ("src/acp/engine/session.rs", "cannot be asked on the side", "src/chat_ui/side/words.rs", "cannot be asked on the side"),
@@ -189,8 +189,8 @@ const READ_BACK: &[(&str, &str, &str, &str)] = &[
     ("src/acp/engine/session.rs", "could not start and was left out", "src/chat/asides.rs", " could not start"),
     ("src/acp/engine/session.rs", "could not start and was left out", "src/chat/asides.rs", " and was left out"),
     ("src/acp/engine/session.rs", "Sign in: {name}", "src/waiting.rs", "sign in"),
-    ("src/acp/engine/session.rs", "signing in failed", "src/chat_states/errors_form.rs", "signing_in_failed"),
-    ("src/acp/engine/session.rs", "model `{requested}` is not offered by", "src/chat_states/errors_form.rs", "model+is_not_offered_by"),
+    ("src/acp/engine/session.rs", "signing in failed", "src/thread_states/errors_form.rs", "signing_in_failed"),
+    ("src/acp/engine/session.rs", "model `{requested}` is not offered by", "src/thread_states/errors_form.rs", "model+is_not_offered_by"),
     ("src/acp/engine/session.rs", "did not change to", "src/chat/setting_notes.rs", " did not change to "),
     ("src/acp/engine/session.rs", "Mode", "src/chat/setting_notes.rs", "Mode"),
     ("src/acp/engine/session.rs", "Model", "src/chat/setting_notes.rs", "Model"),

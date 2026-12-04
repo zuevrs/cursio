@@ -575,7 +575,7 @@ fn the_engines_note_that_the_program_of_the_agent_ended_is_its_first_words_and_t
 #[test]
 fn the_note_that_a_card_has_of_the_silence_of_its_agent_is_told_by_its_first_sentence_and_all_of_it_is_behind_more() {
     let mut notes = 0;
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         let Some(note) = id.spec().acp_quirks.silent_start_note() else { continue };
         notes += 1;
         let plain = plain_error_for(&format!("it failed: {note}"), None, None, NOW);

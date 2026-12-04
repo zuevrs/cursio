@@ -18,13 +18,13 @@ fn undo_all_takes_away_the_files_the_agent_made_and_puts_back_the_one_it_changed
     init(&dir);
     std::fs::write(dir.join("changed.txt"), "before\n").unwrap();
     let scope = "chat-b2161";
-    let start = checkpoint::on_turn_start(scope, &dir).unwrap().expect("the start of the turn is kept");
+    let start = crate::testkit::checkpoint::on_turn_start(scope, &dir).unwrap().expect("the start of the turn is kept");
     // What the agent did: changed a file, wrote one whole, and wrote one in a folder that it made along with it.
     std::fs::write(dir.join("changed.txt"), "after\n").unwrap();
     std::fs::write(dir.join("made.txt"), "the agent wrote this\n").unwrap();
     std::fs::create_dir_all(dir.join("made folder")).unwrap();
     std::fs::write(dir.join("made folder").join("deeper.txt"), "and this\n").unwrap();
-    checkpoint::on_turn_end(scope, &dir).unwrap();
+    crate::testkit::checkpoint::on_turn_end(scope, &dir).unwrap();
 
     let turn = Turn { root: dir.clone(), scope: scope.into(), n: start.turn.expect("a turn number") };
     let reading = read(&turn).unwrap();

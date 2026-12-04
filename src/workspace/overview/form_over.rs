@@ -6,7 +6,7 @@
 //! tabs of these windows are not shells.
 
 use super::*;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use crate::workspace::popover_kit;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};

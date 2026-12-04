@@ -891,6 +891,21 @@ fn asks_yes_or_no(line: &str) -> bool {
         .any(|token| lower.trim_end_matches([' ', '?', ':']).ends_with(token))
 }
 
+/// The choice of a menu that a key picks: the number keys pick by place, `y`
+/// and `n` answer a yes or no. Nothing for a key that is no choice of this
+/// menu.
+pub fn choice_of(menu: &Menu, key: &str) -> Option<usize> {
+    let at = match key {
+        "y" | "Y" if matches!(menu.kind, Kind::YesNo | Kind::Confirm) => 0,
+        "n" | "N" if matches!(menu.kind, Kind::YesNo | Kind::Confirm) => 1,
+        digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+            usize::from(digit.as_bytes()[0] - b'0').checked_sub(1)?
+        }
+        _ => return None,
+    };
+    (at < menu.options.len()).then_some(at)
+}
+
 /// The keys that answer with an option, in the order they are pressed.
 pub fn answer(menu: &Menu, option: usize) -> Vec<Press> {
     let option = option.min(menu.options.len().saturating_sub(1));

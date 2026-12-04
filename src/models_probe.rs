@@ -810,6 +810,12 @@ pub(crate) fn logged() -> Vec<String> {
     LOGGED.with(|logged| std::mem::take(&mut *logged.borrow_mut()))
 }
 
+/// What the tab of an agent that has no way to be asked for its models says (the five cards with `ModelList::None`): when they come. A tab never shows this where the read of its agent failed (`Entry::Failed`
+/// says why and has `Try again`) or goes on (`Entry::Reading`); a test that wants this entry asks for the sentence here and never writes it out.
+pub(crate) fn no_list_words() -> String {
+    tr!("Models appear when a Thread opens.").to_string()
+}
+
 pub(crate) mod schedule;
 mod why;
 pub(crate) use why::{Why, log_line};

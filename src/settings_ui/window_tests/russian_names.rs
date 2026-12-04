@@ -6,7 +6,7 @@
 use super::agent_page::{pick, the_page};
 use super::*;
 use crate::catalogue::State;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::welcome::Agent;
 
 /// The names of the controls that a page draws, one for each.
@@ -44,7 +44,7 @@ fn every_page_drawn_in_russian_has_its_controls_under_the_names_they_have_in_eng
             continue;
         }
         let english = named(cx, page);
-        let _speaking = i18n::forced::speak(Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
         lost.extend(difference(&format!("{page:?}"), &english, &named(cx, page)));
     }
     assert!(lost.is_empty(), "{}", lost.join("\n"));
@@ -62,7 +62,7 @@ fn the_page_of_each_agent_in_each_state_drawn_in_russian_has_its_controls_under_
             ("failed", State::Failed("it did not answer".into())),
         ] {
             let english = agent_named(cx, agent, &state, tag);
-            let _speaking = i18n::forced::speak(Lang::Ru);
+            let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
             lost.extend(difference(&format!("{} {tag}", agent.spec().key), &english, &agent_named(cx, agent, &state, tag)));
         }
     }

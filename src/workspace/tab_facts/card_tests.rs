@@ -42,7 +42,7 @@ fn drawn_card_with(
         last: Some(Last { text: "Hi!".to_string(), who: "omp".to_string(), at: Some(100) }),
         state: Some(("Needs you: Merge it now?".to_string(), facts::Tone::Waiting)),
     };
-    let rows = facts::card(&found, 160);
+    let rows = crate::testkit::facts::card(&found, 160);
     let theme = Theme::new(appearance);
     let listed = |at: usize| Listed {
         row: facts::ProgramRow {

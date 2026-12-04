@@ -141,3 +141,6 @@ mod moved_tests;
 // The keys that change the window are quiet behind an open menu as behind the palette, and the keys of the menu itself are not (b4778).
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_quiet_tests;
+// What the words and the files of the engine say of keys, asked of the table (they were asked in the tests of `os_words` and `config`).
+#[cfg(test)]
+mod engine_words_tests;

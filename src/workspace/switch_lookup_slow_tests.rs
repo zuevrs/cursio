@@ -37,7 +37,7 @@ pub(super) struct Ground {
     /// The line that starts a Thread of the product: the stand-in is the program after the `--`.
     line: String,
     /// dsh has its screen only where the person made the `tui` profile, and its answer is read against its own folder: the home that has it.
-    _dsh: Option<crate::vendors::dsh::TestHome>,
+    _dsh: Option<crate::testkit::vendors::dsh::TestHome>,
     /// When the ground was made, before its stand-in wrote what it says: the screen of the ground began `SCREEN_AGE` before this.
     staged: std::time::SystemTime,
 }
@@ -52,7 +52,7 @@ impl Ground {
         let program = agent(&dir, &root);
         let line = format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {}", product.name(), program.display());
         let dsh = (product == Product::Dsh).then(|| {
-            let home = crate::vendors::dsh::TestHome::new(case);
+            let home = crate::testkit::vendors::dsh::TestHome::new(case);
             home.make_the_screen();
             home
         });

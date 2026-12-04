@@ -4,7 +4,7 @@
 use super::*;
 use crate::session::Session;
 use crate::theme::Appearance;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{TestAppContext, px};
 use std::cell::Cell;

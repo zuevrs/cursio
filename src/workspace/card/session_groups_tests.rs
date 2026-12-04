@@ -135,7 +135,7 @@ fn the_group_of_the_past_sessions_is_called_what_the_funnels_line_for_them_is_ca
     assert!(heading().is_some() && funnel().is_some(), "the group and the line are there");
     assert_eq!(heading(), funnel(), "the group is called what the switch of it is called");
 
-    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
     assert_eq!(heading(), funnel(), "and so it is in Russian");
 }
 

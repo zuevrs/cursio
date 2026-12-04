@@ -1743,8 +1743,8 @@ mod tests {
     #[test]
     fn this_build_is_known_by_what_it_was_made_from() {
         // Made from a commit, or said to be what it is: never nothing.
-        assert!(!crate::BUILD.is_empty());
-        assert!(!crate::BUILD.contains(char::is_whitespace), "{}", crate::BUILD);
+        assert!(!env!("CURSIO_BUILD").is_empty());
+        assert!(!env!("CURSIO_BUILD").contains(char::is_whitespace), "{}", env!("CURSIO_BUILD"));
     }
 
     /// A start that failed is tried again for a moment where the system has no room just now, and the numbers that say so are those of the system the program runs on: an `errno` of a Unix and a code

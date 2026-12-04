@@ -13,7 +13,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::limit_continue_window_tests::{Scene, no_accounts, settle};
 use super::popover_kit::{click, drawn, window};
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{ChatLog, Event};
 use crate::chat_states::{NotBroughtBack, Why};
 use crate::config::{NodeState, SavedAgent};

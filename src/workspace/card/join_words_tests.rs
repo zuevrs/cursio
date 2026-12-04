@@ -3,7 +3,7 @@
 //! and a line about a door that needs a token holds the name of the variable and never a token).
 
 use super::*;
-use crate::sessions::Known;
+use crate::testkit::sessions::Known;
 use crate::sessions::join::Asked;
 use crate::sessions::{Doing, Product, Running};
 use std::time::Duration;

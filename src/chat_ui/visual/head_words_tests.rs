@@ -2,7 +2,7 @@
 //! one sentence, so a window in Russian that counts in Russian says the kind in Russian too.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 
 /// A diagram of each kind that the head names, with the English key of the kind (`mermaid::kind_of` asks for the same words).
 const DIAGRAMS: [(&str, &str); 3] = [
@@ -32,7 +32,7 @@ fn the_head_of_a_diagram_says_its_kind_in_the_language_of_the_window() {
         let head = head_of(source);
         assert!(head.starts_with(kind), "in English the head begins with the kind: {head:?}");
     }
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (kind, source) in DIAGRAMS {
         assert_ne!(tr!(kind), kind, "{kind:?} has a row of Russian: a text that is equal to its key was not asked for");
         let head = head_of(source);

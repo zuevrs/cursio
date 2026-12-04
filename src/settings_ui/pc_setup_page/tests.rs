@@ -2,7 +2,7 @@
 //! names that are one for each and do not follow the language. What the page draws is `window_tests/pc_setup_page.rs`.
 
 use super::*;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::pc_setup::Kind;
 
 /// One of every saying of the model, with something in each hole.
@@ -72,7 +72,7 @@ fn every_saying_is_a_sentence_with_its_holes_filled_and_the_places_and_names_it_
 
 #[test]
 fn every_saying_and_every_word_of_the_page_has_its_russian_row_with_nothing_of_the_english_left_in_it() {
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for say in every_saying() {
         let (words, under) = line_words(&say);
         assert!(cyrillic(&words) && !words.contains('{'), "{} has no Russian row: {words:?}", say.code());
@@ -109,7 +109,7 @@ fn a_button_is_known_by_one_name_for_each_and_the_names_do_not_follow_the_langua
     let mut names: Vec<String> = all.iter().map(|copied| copied.probe()).collect();
     let english = names.clone();
     {
-        let _speaking = i18n::forced::speak(Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
         names = all.iter().map(|copied| copied.probe()).collect();
     }
     assert_eq!(names, english);

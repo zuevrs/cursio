@@ -1,5 +1,5 @@
 use super::*;
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 
 /// A project folder of this run's own, with a source file that has one function in it.
 pub(super) fn a_project(name: &str) -> PathBuf {
@@ -666,7 +666,7 @@ fn a_picture_for_an_agent_that_takes_none_is_offered_as_its_path_and_a_large_fil
 
 #[gpui_kit::test]
 fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_on_send(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("persist-reopen");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("persist-reopen");
     let sess_id = format!("s-draft-restore-{}", std::process::id());
     let (_guard, handle, terminal, view) = chat_window(
         cx,
@@ -725,7 +725,7 @@ fn composer_draft_persists_across_chat_view_reopen_with_caret_at_end_and_clears_
 
 #[gpui_kit::test]
 fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("two-threads");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("two-threads");
     let (_guard, handle, _terminal1, view1) = chat_window(
         cx,
         true,
@@ -776,7 +776,7 @@ fn two_threads_in_one_folder_never_share_a_draft(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("revive");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("revive");
     let (_guard, handle, _terminal1, view1) = chat_window(
         cx,
         true,
@@ -832,7 +832,7 @@ fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn draft_and_attached_files_survive_a_switch(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("switch");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("switch");
     let first = a_file("first_switch.rs");
     let second = a_file("second_switch.txt");
     let (_guard, handle, terminal1, view1) = chat_window(
@@ -897,7 +897,7 @@ fn draft_and_attached_files_survive_a_switch(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_close_within_300ms_of_the_last_key_keeps_the_last_key(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("fast-close");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("fast-close");
     let (_guard, handle, terminal1, view1) = chat_window(
         cx,
         true,
@@ -1000,7 +1000,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
     // Each entry is `(agent_label, who, settings_after_learn_settings, says_level, has_mode)`: whether the chip of the model has how much it
     // thinks after its name, and whether the agent has a chip for its mode (one that has no modes has none, and no gap where it would be).
     // The words are `level_words`' to say: see `the_chip_of_the_model_says_how_much_it_thinks_...` in `chat_ui.rs`.
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     let mut claude_low = fixtures::learned(&fixtures::claude_code());
     claude_low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
     let cases = vec![
@@ -1082,7 +1082,7 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
 /// the chip stood in the bar whenever the agent had told, before the mode, the first thing the bar gave up where the room was short).
 #[gpui_kit::test]
 fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_bar_only_where_it_is_nearly_gone(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "31m".into(), at: "13:29".into() };
     let told = crate::limits::Said { five: Some(part(8)), week: Some(part(45)), month: None, resets: Some("13:29".into()), old: None };
     let nearly_gone = crate::limits::Said { five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("13:29".into()), old: None };
@@ -1114,7 +1114,7 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
     shut(cx);
 
     // Claude Code has told, with plenty left: the bar says nothing of it, the first menu has the words, one row below the second hairline.
-    let plenty = crate::limits::told_in_test("Claude Code", told.clone());
+    let plenty = crate::testkit::limits::told_in_test("Claude Code", told.clone());
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx);
         assert!(!boxes.contains_key("chat-plan-left"), "plenty left is no chip of the bar: {boxes:?}");
@@ -1132,7 +1132,7 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
     // The plan is nearly gone: the chip stands in the foot line under the card, at its right with the ring, as high as the line's chips, and it stands in the menu as well.
     // (Mended with build305, the owner's A910, way C: it stood after the model's chip in the same row; the model is in the card's row now and the foot line is ONE line of 24.)
     drop(plenty);
-    let danger = crate::limits::told_in_test("Claude Code", nearly_gone.clone());
+    let danger = crate::testkit::limits::told_in_test("Claude Code", nearly_gone.clone());
     cx.update_window(handle, |_, window, cx| {
         let all = drawn(window, cx);
         let at = |name: &str| all.get(name).copied().unwrap_or_else(|| panic!("`{name}` is drawn: {all:?}"));
@@ -1178,7 +1178,7 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
 
 #[gpui_kit::test]
 fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppContext) {
-    let items = crate::chat_options::fixtures::learned(&crate::chat_options::fixtures::pi());
+    let items = crate::testkit::chat_options::fixtures::learned(&crate::testkit::chat_options::fixtures::pi());
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![Event::Settings { items }]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -1199,7 +1199,7 @@ fn pi_footer_does_not_duplicate_thinking_level_as_a_mode_chip(cx: &mut TestAppCo
 /// run does not, and found `chat-model-level` still there after the level had gone.
 #[gpui_kit::test]
 fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any_more(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     let mut low = fixtures::learned(&fixtures::claude_code());
     low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
     // This Thread begins in Plan; going back to its own Default changes what the access chip says and not that it is there, and the probe must not know the level that went.
@@ -1314,7 +1314,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
 
 #[gpui_kit::test]
 fn the_chip_of_the_model_opens_the_first_menu_and_its_list_of_models_has_the_models_and_no_agents(cx: &mut TestAppContext) {
-    use crate::chat_options::fixtures;
+    use crate::testkit::chat_options::fixtures;
     // The menu of every other chip is the menu of its setting; the model's is a short menu of rows (Model for Claude Code, with the block of its
     // levels under the row: MENDED for `build43_effort_in_menu`, it had a row Effort too), and what the row says is chosen in the list that opens
     // beside it.

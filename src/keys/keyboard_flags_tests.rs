@@ -3,10 +3,12 @@
 //! (`OSC 133 ; D`) is where the program is known to be gone; it comes in the order of the bytes, to the window and to the server alike (both
 //! run `advance`), so a program started at once after it, or a shell that asks for its own flags after it, is not caught by it.
 
-use super::*;
 use crate::keys::{self, Event};
+use crate::osc::{Taps, advance, emulator};
+use alacritty_terminal::event::{Event as PtyEvent, EventListener};
 use alacritty_terminal::grid::Dimensions;
-use alacritty_terminal::term::{Osc52, TermMode};
+use alacritty_terminal::term::{Osc52, Term, TermMode};
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::Keystroke;
 use std::sync::{Arc, Mutex};
 

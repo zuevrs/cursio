@@ -8,7 +8,7 @@ use super::float_window_tests::{run, settle, with_a_float};
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::config::{FloatState, TabState};
-use crate::wire::pane_info_for_test;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::TestAppContext;
 
 /// Whether the box that a script knows (`seen`: the room inside the hairline of the frame, as a name is a child of the element that carries

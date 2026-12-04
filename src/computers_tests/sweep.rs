@@ -221,7 +221,7 @@ fn a_command_that_works_panes_names_the_computer_and_says_why_when_it_cannot_be_
     let stand = Stand::new("sweep-panes-unreached");
     for (at, (what, script, wanted)) in UNREACHED.iter().enumerate() {
         let ssh = stand.ssh(&format!("ssh-{at}"), script);
-        let _in_the_place_of_ssh = crate::remote::program_in_test(&ssh);
+        let _in_the_place_of_ssh = crate::testkit::remote::program_in_test(&ssh);
         let Err(said) = crate::control::connect_to(Some(&computer(None)), false) else { panic!("{what}: it was reached") };
         assert!(said.starts_with("devbox: "), "{what}: the Computer comes first: {said}");
         for word in *wanted {

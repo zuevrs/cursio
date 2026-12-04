@@ -13,7 +13,7 @@ const MOSS: &str = "name = \"Moss Test\"\nfamily = \"dark\"\nbackground = \"#102
 /// The test's own list of looks: these files in a folder of the test's, read into the list this thread has until the guard is dropped.
 fn own_list(name: &str, files: &[(&str, &str)]) -> OwnList {
     let own = OwnList::begin();
-    let dir = crate::import::tests_folder(name);
+    let dir = crate::testkit::import::tests_folder(name);
     for (file, text) in files {
         std::fs::write(dir.join(file), text).expect("a file of the test's own folder");
     }

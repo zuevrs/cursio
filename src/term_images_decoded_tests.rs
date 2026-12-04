@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
-use crate::term_images_charge_tests::{jpeg, webp};
+use crate::testkit::picture_heads::{jpeg, webp};
 
 /// The head of a PNG that says `width` by `height` and holds one pixel: what the store reads of a PNG when it takes it, and all that it reads (it decodes nothing; the window does, when it draws).
 fn png_that_says(width: u32, height: u32) -> Vec<u8> {

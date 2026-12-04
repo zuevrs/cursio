@@ -9,7 +9,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::limit_continue_window_tests::{Scene, no_accounts, own, settle, thread_now};
 use super::popover_kit::window;
 use super::*;
-use crate::agent_sheet::test_home::TestHome;
+use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::chat::{Event, How, Item};
 use crate::config::AcpAgentConfig;
 use crate::handoff::{self, CONTINUED};

@@ -3,7 +3,8 @@
 //! tests (`window_tests::composer_row`) press what these rules say.
 
 use crate::chat::{Cost, Usage};
-use crate::chat_options::{self, Footer, fixtures};
+use crate::chat_options::{self, Footer};
+use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::access::{self, Level, PLANS, TABLE};
 use crate::chat_ui::branch_chip::{BranchChip, BranchTone, ChainFacts, Third, WhereNow, chain, stands};
 use crate::chat_ui::branch_notice::{Record, notice};

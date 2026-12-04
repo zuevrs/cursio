@@ -99,7 +99,7 @@ fn dsh_row_in(cx: &mut gpui_kit::TestAppContext, view: &Entity<Workspace>) -> (&
 #[gpui_kit::test]
 fn the_window_sends_a_click_on_a_dsh_row_to_its_screen_where_dsh_has_one_and_to_its_thread_where_it_has_none(cx: &mut gpui_kit::TestAppContext) {
     use super::session_archive_tests::panel;
-    let home = crate::vendors::dsh::TestHome::new("click");
+    let home = crate::testkit::vendors::dsh::TestHome::new("click");
     let (_guard, _handle, view) = panel(cx, 244.0, Vec::new());
     // Five profiles and none is a screen: the Thread, and the menu has neither `Open in Terminal` nor the command to copy.
     assert_eq!(dsh_row_in(cx, &view), ("thread", false));

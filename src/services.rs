@@ -117,3 +117,7 @@ pub fn install() {
         std::mem::forget(provider);
     });
 }
+
+// What `bundle.sh` writes into Info.plist so that Finder and the Dock can hand a folder to the app, and the method that answers it (read from the plist and from this file).
+#[cfg(test)]
+mod plist_tests;

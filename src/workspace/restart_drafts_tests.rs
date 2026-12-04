@@ -60,7 +60,7 @@ fn field_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) 
 /// Two Threads whose numbers cross: the second has now the number that the first had before, and the first has the lower number. Each had words. They come up in the order
 /// `b_first` says, with their sessions known (`known`: the words were kept under the session as well) or not yet, as a Thread that is still being loaded.
 fn crossing(cx: &mut TestAppContext, label: &str, b_first: bool, known: bool) {
-    let drafts = scrollsave::use_test_draft_dir(label);
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
     let made = numbers_made(cx, 2);
     let (a_now, b_now) = (made[0], made[1]);
     // The window before had them as `b_now` and the one after it: the first Thread is the one that has the number the second has now.
@@ -106,7 +106,7 @@ fn threads_that_know_their_sessions_keep_their_own_words_when_the_numbers_cross(
 #[gpui_kit::test]
 fn the_number_of_a_tab_that_was_closed_holds_nothing_for_the_pane_that_is_given_it(cx: &mut TestAppContext) {
     // A tab that was closed leaves its words under its number. The restart gives that number to a pane that was not that tab's: its field is its own words, or none.
-    let drafts = scrollsave::use_test_draft_dir("crossing-closed");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("crossing-closed");
     let made = numbers_made(cx, 2);
     let (a_now, b_now) = (made[0], made[1]);
     write_words(drafts.path(), format!("chat-pane::{b_now}"), "words of a tab that was closed");
@@ -122,7 +122,7 @@ fn the_number_of_a_tab_that_was_closed_holds_nothing_for_the_pane_that_is_given_
 fn the_words_of_a_thread_that_went_on_with_another_agent_are_not_left_under_the_number_of_the_pane_it_was_in(cx: &mut TestAppContext) {
     // Walk 18 of the random walks: the field of a Thread goes on, in memory, to the Thread of the other agent that takes its pane (`replace_chat_in_pane`), but the pane that was let go of
     // had saved the words under its number and its session. A restart numbers the panes again, so the first new tab after it is given that number and showed the words.
-    let drafts = scrollsave::use_test_draft_dir("replaced-by-another-agent");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("replaced-by-another-agent");
     let (_guard, handle, workspace) = restored(cx, layout(&[900]));
     let old = cx.update(|cx| workspace.read(cx).tabs[0].focused);
     comes_up(cx, &workspace, old, Some("session-of-the-first"));
@@ -170,7 +170,7 @@ fn a_new_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entit
 fn the_words_of_a_tab_that_was_closed_are_not_left_under_its_number_for_the_first_new_tab_after_a_restart(cx: &mut TestAppContext) {
     // The first door that fix381 left open: `drop_pane` saves the field of the Thread of a tab that is closed under its session and under the number of its pane. A tab that is brought back
     // goes back to the session, so nothing ever looks under the number again, and a restart numbers the panes again: the first new tab is given it and showed the words of a Thread that is gone.
-    let drafts = scrollsave::use_test_draft_dir("closed-tab-then-a-restart");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("closed-tab-then-a-restart");
     let (guard, handle, workspace) = restored(cx, layout(&[900, 901]));
     let closed = cx.update(|cx| workspace.read(cx).tabs[1].focused);
     comes_up(cx, &workspace, closed, Some("session-of-the-closed-tab"));
@@ -204,7 +204,7 @@ fn the_words_of_a_thread_put_aside_for_the_terminal_are_kept_for_its_session_and
     // The second door: `pick_terminal` puts the Thread aside for a plain shell and keeps its field as a draft (`replace_with_shell`), under its session and under the number of the pane it was
     // in. The shell is a pane of its own and nothing carries the number to it, so the number is nobody's; a restart numbers the panes again, and the number that no restored pane has (here the
     // tab in front of the Thread was closed, so the shell is made after the hole) goes to the first new tab.
-    let drafts = scrollsave::use_test_draft_dir("put-aside-then-a-restart");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("put-aside-then-a-restart");
     let folder = std::env::temp_dir().to_string_lossy().into_owned();
     let (guard, handle, workspace) = restored(cx, layout(&[900, 901, 902]));
     let thread = cx.update(|cx| workspace.read(cx).tabs[2].focused);
@@ -241,7 +241,7 @@ fn the_words_of_a_thread_put_aside_for_the_terminal_are_kept_for_its_session_and
 fn the_edit_of_a_message_of_a_thread_that_went_on_with_another_agent_goes_with_the_switch(cx: &mut TestAppContext) {
     // What fix381 let go of with the words is the whole draft of the replaced Thread, which holds the edits of its messages and the one that is open (`ChatDraft::edits`): the Thread of the other
     // agent is not that conversation and has no such message, so none of it stays under the number of the old pane or under its session.
-    let drafts = scrollsave::use_test_draft_dir("replaced-with-an-edit-open");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("replaced-with-an-edit-open");
     let (_guard, handle, workspace) = restored(cx, layout(&[900]));
     let old = cx.update(|cx| workspace.read(cx).tabs[0].focused);
     let said = [

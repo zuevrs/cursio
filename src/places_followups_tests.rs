@@ -31,7 +31,7 @@ fn a_home_with_an_apostrophe_and_a_space() -> (Scratch, PathBuf) {
 fn a_hand_over_typed_into_sh_is_in_single_quotes_with_the_apostrophe_written_out_of_them_as_it_always_was() {
     // A pin, green at the base: sh is the spelling that every line of the hand-off had.
     let (_kept, home) = a_home_with_an_apostrophe_and_a_space();
-    let _pin = crate::procinfo::pin_home_in_test(home.clone());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.clone());
     let command = handoff::command_kept_in_for(Dialect::Posix, "omp", &home);
     let folder = home.display().to_string().replace('\'', "'\\''");
     assert_eq!(command, format!("omp '--cwd={folder}'"), "omp would work in /tmp with no flag, and the word is one word");
@@ -42,7 +42,7 @@ fn a_hand_over_typed_into_sh_is_in_single_quotes_with_the_apostrophe_written_out
 #[test]
 fn a_hand_over_typed_into_powershell_writes_an_apostrophe_twice_and_not_the_way_of_sh() {
     let (_kept, home) = a_home_with_an_apostrophe_and_a_space();
-    let _pin = crate::procinfo::pin_home_in_test(home.clone());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.clone());
     let command = handoff::command_kept_in_for(Dialect::PowerShell, "omp", &home);
     let folder = home.display().to_string().replace('\'', "''");
     assert_eq!(command, format!("omp '--cwd={folder}'"), "a `'` in a word in `'` is `''` in PowerShell; `'\\''` is the end of the line there");
@@ -54,7 +54,7 @@ fn a_hand_over_typed_into_powershell_writes_an_apostrophe_twice_and_not_the_way_
 #[test]
 fn a_hand_over_typed_into_cmd_is_in_double_quotes_for_a_name_with_a_space_and_an_apostrophe() {
     let (_kept, home) = a_home_with_an_apostrophe_and_a_space();
-    let _pin = crate::procinfo::pin_home_in_test(home.clone());
+    let _pin = crate::testkit::procinfo::pin_home_in_test(home.clone());
     let command = handoff::command_kept_in_for(Dialect::Cmd, "omp", &home);
     assert_eq!(command, format!("omp \"--cwd={}\"", home.display()), "cmd has the double quote only: a single quote is a letter of the word there");
     let line = handoff::terminal_with_prompt_for(Dialect::Cmd, Product::Omp, &command, FIRST_MESSAGE).expect("cmd has a spelling of a message with no double quote in it");

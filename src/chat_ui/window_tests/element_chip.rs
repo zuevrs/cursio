@@ -243,7 +243,7 @@ fn the_door_for_what_was_read_puts_it_among_the_files_under_the_label_it_is_give
 
 #[gpui_kit::test]
 fn the_chip_of_an_element_is_kept_in_the_draft_and_comes_back_as_a_chip_of_its_kind(cx: &mut TestAppContext) {
-    let _drafts = crate::scrollsave::use_test_draft_dir("element-chip-restart");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("element-chip-restart");
     let session = format!("s-element-chip-{}", std::process::id());
     let (_guard, handle, terminal, view) =
         chat_window(cx, true, vec![Event::Hello { who: "Claude".into(), cwd: "/w-element-chip".into(), ready: true, session: Some(session) }]);

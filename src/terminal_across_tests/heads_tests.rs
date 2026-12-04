@@ -23,7 +23,7 @@ fn starts(list: &[(usize, &str)]) -> Vec<(usize, String)> {
 
 #[gpui_kit::test]
 fn two_hops_with_no_message_to_the_middle_agent_have_three_starts_and_the_turns_after_them_add_none(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("carry-heads-pin");
+    let _titles = crate::testkit::thread_usage::use_test_dir("carry-heads-pin");
     let (_one, claude) = claude_code_thread(cx, 7900, "c202-heads-claude");
     assert_eq!(starts_of(cx, &claude), starts(&[(0, "Claude Code")]), "one agent: the first row only");
 

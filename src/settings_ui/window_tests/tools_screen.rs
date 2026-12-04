@@ -21,7 +21,7 @@ fn at(set: config::ToolsSet) -> Config {
 /// two rows that touch overlapped by one from run to run (the gate of r53 failed the order test 24 runs of 25, alone: `panes` 188 + 127
 /// against `look` 314; settled, 40 runs of 40 pass).
 fn page(cx: &mut TestAppContext, set: config::ToolsSet, access: Access) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
-    crate::screen::pretend_access(Some(access));
+    crate::testkit::screen::pretend_access(Some(access));
     let opened = tools_window(cx, &at(set));
     drawn(cx, opened.1);
     crate::widgets::advance_clock(std::time::Duration::from_millis(500));
@@ -50,7 +50,7 @@ fn the_row_is_drawn_only_while_the_level_is_the_screen_and_macos_has_not_let_cur
             assert_eq!(told.contains("tools screen access:"), there, "the page says it {context}: {told}");
         }
     }
-    crate::screen::pretend_access(None);
+    crate::testkit::screen::pretend_access(None);
 }
 
 #[gpui_kit::test]
@@ -66,7 +66,7 @@ fn the_page_at_rest_has_the_controls_it_had_whatever_macos_has_allowed(cx: &mut 
         assert!(!names.iter().any(|name| name.starts_with("tools-screen-")), "with {access:?}: {names:?}");
         assert!(!said(cx, &view).contains("tools screen access"), "the page says what it always said: {}", said(cx, &view));
     }
-    crate::screen::pretend_access(None);
+    crate::testkit::screen::pretend_access(None);
 }
 
 #[gpui_kit::test]
@@ -91,23 +91,23 @@ fn each_state_says_its_one_sentence_under_the_screen_level_with_the_button_under
         // And the list of agents is under all of it.
         assert!(boxes.at("tools-row-threads").y >= button.bottom(), "the list of who has the tools begins after the row {context}");
     }
-    crate::screen::pretend_access(None);
+    crate::testkit::screen::pretend_access(None);
 }
 
 #[gpui_kit::test]
 fn the_button_asks_macos_for_the_first_thing_missing_and_the_page_waits_for_what_macos_says(cx: &mut TestAppContext) {
     for (access, pane) in [(NONE, Need::Recording), (MOUSE_ONLY, Need::Recording), (SCREEN_ONLY, Need::Accessibility)] {
         let (_guard, handle, view) = page(cx, config::ToolsSet::Screen, access);
-        let before = crate::screen::asked().len();
+        let before = crate::testkit::screen::asked().len();
         click(cx, handle, "tools-screen-access-allow");
-        let asked = crate::screen::asked();
+        let asked = crate::testkit::screen::asked();
         assert_eq!(asked[before..], [pane], "a press asked once, for the first thing missing with {access:?}");
         // macOS has not said yes: the row stays as it was until the window is read again.
         let boxes = drawn(cx, handle);
         assert!(boxes.has("tools-screen-access-note") && boxes.has("tools-screen-access-allow"), "{:?}", page_names(&boxes));
         assert!(said(cx, &view).contains(access.sentence().unwrap()), "{}", said(cx, &view));
     }
-    crate::screen::pretend_access(None);
+    crate::testkit::screen::pretend_access(None);
 }
 
 #[gpui_kit::test]
@@ -120,7 +120,7 @@ fn the_page_reads_macos_when_it_opens_when_the_level_changes_and_when_the_window
     assert!(drawn(cx, handle).has("tools-screen-access-note"));
 
     // The person switches the screen on in System Settings. Until they come back the page says what it said.
-    crate::screen::pretend_access(Some(SCREEN_ONLY));
+    crate::testkit::screen::pretend_access(Some(SCREEN_ONLY));
     assert!(said(cx, &view).contains(NONE.sentence().unwrap()), "nothing asked macOS again: {}", said(cx, &view));
     // Back at the front, it asks again, and what is left to allow is the one thing.
     comes_back(cx, handle);
@@ -129,20 +129,20 @@ fn the_page_reads_macos_when_it_opens_when_the_level_changes_and_when_the_window
     assert!(drawn(cx, handle).has("tools-screen-access-note"));
 
     // The person allows the mouse and the keyboard too and comes back: the row is gone.
-    crate::screen::pretend_access(Some(Access::ALL));
+    crate::testkit::screen::pretend_access(Some(Access::ALL));
     comes_back(cx, handle);
     let boxes = drawn(cx, handle);
     assert!(!said(cx, &view).contains("tools screen access"), "{}", said(cx, &view));
     assert!(!boxes.has("tools-screen-access-note") && !boxes.has("tools-screen-access-allow"), "the row is gone when both are allowed: {:?}", page_names(&boxes));
 
     // On another page the window coming back draws nothing of it; the Tools page asks again when it is opened.
-    crate::screen::pretend_access(Some(SCREEN_ONLY));
+    crate::testkit::screen::pretend_access(Some(SCREEN_ONLY));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Terminal, window, cx))).expect("the window is open");
     comes_back(cx, handle);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Tools, window, cx))).expect("the window is open");
     let told = said(cx, &view);
     assert!(told.contains(&format!("tools screen access: {}\n", SCREEN_ONLY.sentence().unwrap())), "{told}");
-    crate::screen::pretend_access(None);
+    crate::testkit::screen::pretend_access(None);
 }
 
 #[gpui_kit::test]
@@ -161,5 +161,5 @@ fn in_the_narrowest_window_the_sentence_and_the_button_are_whole_and_a_hand_wide
     assert!(button.y >= note.bottom() - 0.5, "the button is under the sentence, not beside it: {note:?} {button:?}");
     let misses = crate::controls::under_hit(super::agents::NOT_PRESSED);
     assert!(misses.is_empty(), "controls of the Tools page that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
-    crate::screen::pretend_access(None);
+    crate::testkit::screen::pretend_access(None);
 }

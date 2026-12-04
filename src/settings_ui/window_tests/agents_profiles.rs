@@ -111,7 +111,7 @@ fn add_opens_a_form_with_the_nine_agents_to_choose_from_and_nothing_else_to_inst
     // The cards of `vendors/` are the only list of agents: a button for each, and no field that names a program. Mended to the new fact: twelve cards with
     // Droid, Hermes Agent and Antigravity, and the form has its button (the name of the test keeps the nine that it began with).
     // Mended to the new fact (the card of Devin CLI): thirteen cards.
-    let keys: Vec<&str> = crate::vendors::all().iter().map(|vendor| vendor.spec().key).collect();
+    let keys: Vec<&str> = crate::testkit::vendors::all().iter().map(|vendor| vendor.spec().key).collect();
     // Mended to the new fact (the card of Droid): the form has a button for each card, ten now, and the name of the test says nine.
     assert_eq!(keys.len(), 13, "the thirteen cards");
     for key in &keys {

@@ -10,14 +10,14 @@ type Box4 = (f32, f32, f32, f32);
 
 /// The person's home for one test: a folder of this run, with the settings file of Claude's that `file` says (none: no file), held as the home of this thread before the window takes its lock
 /// (which would put a throwaway home there), and the environment of the process held at nothing. A settings file of the machine that runs the test must not force a level here.
-fn home(name: &str, file: Option<&str>) -> (PathBuf, crate::procinfo::HomePin, crate::vendors::forced_effort::EnvPin) {
+fn home(name: &str, file: Option<&str>) -> (PathBuf, crate::testkit::procinfo::HomePin, crate::testkit::vendors::forced_effort::EnvPin) {
     let dir = crate::testkit::scratch::dir(name);
     std::fs::create_dir_all(dir.join("home/.claude")).unwrap();
     if let Some(file) = file {
         std::fs::write(dir.join("home/.claude/settings.json"), file).unwrap();
     }
-    let pinned = crate::procinfo::pin_home_in_test(dir.join("home"));
-    (dir, pinned, crate::vendors::forced_effort::pin_environment_in_test(&[]))
+    let pinned = crate::testkit::procinfo::pin_home_in_test(dir.join("home"));
+    (dir, pinned, crate::testkit::vendors::forced_effort::pin_environment_in_test(&[]))
 }
 
 /// The agent says what it is set to and then the level that its last turn ran at, as its hook does: the pane keeps the pick that stood then (`Terminal::hear_ran`).

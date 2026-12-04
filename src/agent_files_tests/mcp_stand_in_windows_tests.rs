@@ -45,7 +45,7 @@ fn patience() -> Duration {
 /// `mcp_setup::run` for a test that is not about the wait (see `patience`): the calls that this thread makes give the program a minute. It sets that on the
 /// thread that calls it, which is the one of a call that a test hands to a thread of its own.
 fn run(program: &Path, words: &[String]) -> Result<String, String> {
-    let _patient = mcp_setup::be_patient_for(patience());
+    let _patient = crate::testkit::mcp_setup::be_patient_for(patience());
     mcp_setup::run(program, words)
 }
 
@@ -151,7 +151,7 @@ fn watch_with_more_time_where_the_program_was_not_seen(image: &Path, marker: Opt
         let patience = slack_for(Duration::from_secs(seconds));
         let (program, words) = (program.to_path_buf(), words.to_vec());
         watch(image, marker, patience, move || {
-            let _patient = mcp_setup::be_patient_for(patience);
+            let _patient = crate::testkit::mcp_setup::be_patient_for(patience);
             mcp_setup::run(&program, &words)
         })
     };
@@ -306,7 +306,7 @@ fn lines_of(test: &str, body: &str, remove: bool, with_shim_of_a_shell: bool) ->
             std::fs::write(folder.join("bin").join("claude"), "#!/bin/sh\nexit 0\n").unwrap();
         }
         let remove = folder.join("remove").exists();
-        let _patient = mcp_setup::be_patient_for(patience());
+        let _patient = crate::testkit::mcp_setup::be_patient_for(patience());
         let lines = mcp_setup::change_one(Agent::Claude, remove, false, false, &[], &exe);
         let said = lines.iter().map(|line| format!("{}{}", if line.bad { "BAD " } else { "" }, line.text)).collect::<Vec<_>>().join("\n");
         std::fs::write(folder.join("said"), said).unwrap();

@@ -129,11 +129,11 @@ fn three_ready_agents() -> AgentList {
 fn a_tab_of_another_agent_has_none_of_the_rows_of_the_threads_own_agent_and_the_own_tab_has_them(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     let dir = crate::testkit::scratch::dir("composer-kept-lists");
-    let _disk = crate::small_jobs::keep_in(&dir);
+    let _disk = crate::testkit::small_jobs::keep_in(&dir);
     // Codex listed two models in an earlier run: three days ago, and none in this run.
     let codex = crate::vendors::by_name("Codex").expect("Codex is a card").spec().key;
     let then = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()).saturating_sub(3 * 24 * 3600);
-    crate::small_jobs::keep_for_test(codex, &[("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())], then);
+    crate::testkit::small_jobs::keep_for_test(codex, &[("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())], then);
     tell(cx, &view, three_ready_agents);
     let items = settings();
     let own = cx

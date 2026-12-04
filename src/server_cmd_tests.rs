@@ -94,20 +94,6 @@ fn a_word_that_server_does_not_have_and_a_missing_word_are_a_misuse_and_exit_2()
 }
 
 #[test]
-fn the_usage_text_and_the_help_of_the_verb_name_its_words_and_options() {
-    let help = crate::verb_help("server").expect("`cursio server --help` has the lines of the usage text for it");
-    for word in ["status", "start", "stop", "logs", "-n N", "--lines N", "--follow", "Ctrl+C"] {
-        assert!(help.contains(word), "no `{word}` in:\n{help}");
-    }
-    assert!(help.lines().next().is_some_and(|line| line.starts_with("       cursio server status|start|stop|logs")), "{help}");
-    // The old word says where the new one is, and the completions offer all of them after the verb.
-    assert!(crate::help().contains("cursio --kill-server   end the session server and everything it runs (`cursio server stop` is the same)"));
-    let verb = crate::completions::VERBS.iter().find(|verb| verb.name == "server").expect("`server` is in the completions");
-    assert_eq!(verb.then, ["status", "start", "stop", "logs"]);
-    assert_eq!(verb.flags, ["-n", "--lines", "--follow", "--help"]);
-}
-
-#[test]
 fn the_end_of_a_log_that_is_longer_than_the_window_is_read_without_reading_all_of_it() {
     let scratch = Scratch::new("server-cmd-window");
     let path = scratch.create().join("server.log");

@@ -112,7 +112,7 @@ const WHAT_AGENTS_SAY: [&[&str]; 3] = [&[], &[NO_ADDRESS], &[NO_ADDRESS, LEFT_OU
 
 #[gpui_kit::test]
 fn a_hop_has_one_card_and_one_pointer_row_whatever_the_agent_says_once_it_is_up(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("carry-once-live");
+    let _titles = crate::testkit::thread_usage::use_test_dir("carry-once-live");
     for (round, between) in WHAT_AGENTS_SAY.into_iter().enumerate() {
         let id = 7700 + 10 * round as u32;
         let (_one, claude) = claude_code_thread(cx, id, &format!("c202-live-claude-{round}"));
@@ -156,7 +156,7 @@ fn made_again(cx: &mut TestAppContext, id: u32, session: &str, who: &str, replay
 
 #[gpui_kit::test]
 fn each_hop_is_still_one_card_after_a_trip_to_the_agents_screen_and_back(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("carry-once-trip");
+    let _titles = crate::testkit::thread_usage::use_test_dir("carry-once-trip");
     for (round, between) in WHAT_AGENTS_SAY.into_iter().enumerate() {
         let id = 7800 + 10 * round as u32;
         let session = format!("c202-trip-opencode-{round}");
@@ -183,7 +183,7 @@ fn each_hop_is_still_one_card_after_a_trip_to_the_agents_screen_and_back(cx: &mu
 
 #[gpui_kit::test]
 fn a_hop_that_was_not_spoken_to_yet_is_one_card_when_its_pane_is_made_again(cx: &mut TestAppContext) {
-    let _titles = crate::thread_usage::use_test_dir("carry-once-quiet");
+    let _titles = crate::testkit::thread_usage::use_test_dir("carry-once-quiet");
     for (round, between) in WHAT_AGENTS_SAY.into_iter().enumerate() {
         let id = 7900 + 10 * round as u32;
         let session = format!("c202-quiet-codex-{round}");

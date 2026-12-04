@@ -16,7 +16,7 @@ fn the_four_arrows_are_one_line_in_the_words_of_the_window_and_stay_in_the_order
     let focus = english.iter().find(|choice| choice.words == "Focus pane").expect("the four arrows are one line");
     assert_eq!(focus.keys, ARROWS, "up, down, left, right");
 
-    let _speaking = i18n::forced::speak(Lang::Ru);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let russian = tmux().choices();
     assert_eq!(russian.len(), english.len(), "no line is lost or doubled by the words");
     let focus = russian.iter().find(|choice| choice.words == "Фокус на панель").expect("the family is found by its words in Russian too");

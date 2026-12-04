@@ -80,8 +80,6 @@ fn a_turn_that_is_run_in_a_loaded_thread_ends_once_and_a_late_name_is_the_same_e
 
 // ---- B3: an error that says only `<none>`
 
-// The words of a failure are the window's (`chat_states`), which the headless build has not.
-#[cfg(feature = "gui")]
 #[test]
 fn a_turn_that_fails_with_none_as_its_reason_is_told_to_the_person_as_no_reason_given() {
     let mut talk = Talk::new(chatty());
@@ -101,9 +99,9 @@ fn a_turn_that_fails_with_none_as_its_reason_is_told_to_the_person_as_no_reason_
         .unwrap_or_else(|| panic!("the turn ends as failed: {told:?}"));
     // What the agent said stays as it was said (the line has it behind `more`); what a person reads first is that it gave no reason.
     assert!(words.contains("<none>"), "{words}");
-    let plain = crate::chat_states::plain_error(&words);
+    let plain = crate::thread_states::plain_error(&words);
     assert_eq!(plain.line, "The agent gave no reason", "{words:?}");
-    assert_eq!(plain.action, Some(crate::chat_states::Action::TryAgain), "{words:?}");
+    assert_eq!(plain.action, Some(crate::thread_states::Action::TryAgain), "{words:?}");
 }
 
 // ---- B4: an ask that names globs

@@ -2,7 +2,8 @@
 //! to, with no member of its own. A throwaway home of the test's own: no real agent's folder is looked at or touched, and no agent is run.
 
 use super::*;
-use crate::vendors::{VendorId, with_tenth};
+use crate::vendors::VendorId;
+use crate::testkit::vendors::with_tenth;
 use crate::welcome::Standing as Hooks;
 use agents_page::Places;
 

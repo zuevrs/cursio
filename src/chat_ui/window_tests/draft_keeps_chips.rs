@@ -5,7 +5,6 @@
 use super::format_keys::field_with;
 use super::*;
 use crate::chat_offer::Offer;
-use crate::scrollsave;
 use std::ops::Range;
 
 /// The chips that the field holds: the id of each, where it stands in the words, and the name that it shows.
@@ -30,7 +29,7 @@ fn with_a_file_chip(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, E
 
 #[gpui_kit::test]
 fn a_chip_in_a_draft_that_was_saved_and_in_a_message_that_the_arrow_brings_back_is_a_chip_again(cx: &mut TestAppContext) {
-    let _drafts = scrollsave::use_test_draft_dir("draft-keeps-chips");
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-keeps-chips");
     let (_guard, handle, view) = with_a_file_chip(cx);
     let held = chips(cx, &view);
     assert_eq!(held.len(), 1, "the field holds the chip: {held:?}");
