@@ -198,7 +198,8 @@ impl ChatView {
         let (theme, mono, parent, room, memory) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone(), self.side.memory.clone());
         let thread = cx.entity().downgrade();
         let earlier = self.side.earlier.list();
-        let card = cx.new(|cx| SideCard::new(made, &plan, parent, thread, theme, mono, room, memory, window, cx).with_earlier(earlier));
+        let brief = if plan.seeded { self.side_brief(&plan, cx) } else { None };
+        let card = cx.new(|cx| SideCard::new(made, &plan, parent, thread, theme, mono, room, memory, window, cx).with_earlier(earlier).with_brief(brief));
         // The keyboard was in the card (its field, or its close button), and the card goes: the Thread's own field takes it back, or the next Return and the
         // window's keys reach nothing until the person clicks.
         let closed = cx.subscribe_in(&card, window, |this, _, _: &Closed, window, cx| {
@@ -214,6 +215,17 @@ impl ChatView {
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
         true
+    }
+
+    /// What a side that has no fork knows of this Thread: the brief of its rows as they stand now, with the words that say what it is for, which goes with the first question (`Plan::seeded`,
+    /// `chat_restart::side_prelude`). None where the Thread has no log.
+    fn side_brief(&self, plan: &Plan, cx: &App) -> Option<String> {
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        let origin = crate::handoff::Origin { product: plan.who.clone(), session: log.session.clone(), folder: plan.folder.to_string_lossy().into_owned(), branch: None };
+        let brief = crate::handoff::Brief::from(&crate::handoff::View { origin, items: &log.items, changed: &[] });
+        let markdown = brief.to_markdown_for(crate::handoff::HandoffMode::Full, &crate::handoff::Extras::default(), crate::handoff::DEFAULT_LIMIT);
+        Some(crate::chat_restart::side_prelude(&markdown))
     }
 
     /// `Try again` on the card of a side that failed: a new side is begun in its place (a side only reads and ends whole, so nothing of the failed one is carried

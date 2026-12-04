@@ -46,6 +46,10 @@ pub struct SideWay {
     /// session is made, no second program is started and no copy of the session's file is needed (`chat_ui/side/offer.rs`, `Way::Own`; its card is `chat_ui/btw_panel`). The facts
     /// above are then those of a program that Cursio starts in the agent's place, which only the review of a change still does (`chat_ui/reviewer`).
     pub answers_itself: bool,
+    /// Whether a side of this agent may run in a NEW session of its own that is seeded with a brief of the Thread, where the agent does not say that it can fork a session
+    /// (`Event::Forkable`): the unified Cursor Agent's `sessionCapabilities` are `list`, `resume` and `close`, and `/fork` of its Thread is a new tab seeded with a brief for the same
+    /// reason. The side is then held to reading by the same mode as a fork's, and what it knows of the Thread is that brief, taken when it opened (`chat_ui/side/offer.rs`, `Plan::seeded`).
+    pub seeded: bool,
 }
 
 /// No words are added to the line of a side: the agent's mode is what holds it to reading.
@@ -60,7 +64,7 @@ pub const NO_SIDE: Option<SideWay> = None;
 /// The mode `plan` of an agent that has no tool that changes anything in it (Claude, Gemini, OpenCode, omp and dsh word theirs so); `words` and
 /// `source` are the agent's own and are given.
 pub const fn plan(words: &'static str, source: &'static str, caveat: Option<&'static str>) -> SideWay {
-    SideWay { setting: "mode", value: "plan", held: Held::Refuses, words, source, at_work: AT_WORK_NOT_SEEN, caveat, flags: NO_FLAGS, answers_itself: false }
+    SideWay { setting: "mode", value: "plan", held: Held::Refuses, words, source, at_work: AT_WORK_NOT_SEEN, caveat, flags: NO_FLAGS, answers_itself: false, seeded: false }
 }
 
 impl SideWay {

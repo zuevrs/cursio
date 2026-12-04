@@ -132,6 +132,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         at_work: super::side::AT_WORK_NOT_SEEN,
         flags: super::side::NO_FLAGS,
         answers_itself: false,
+        // The unified program says no `fork` among its `sessionCapabilities` (`list`, `resume`, `close`: `acp_frames.jsonl` of the 2.0.9 recording), so its side is a new session with a brief.
+        seeded: true,
         caveat: None,
     }),
     // The recorded handshake of `cursor-agent acp` says `loadSession: true` (`traces/cursor`), and its `session/list` is what the card

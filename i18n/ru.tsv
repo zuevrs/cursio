@@ -130,8 +130,9 @@ Open the skills of this agent	Открыть навыки этого агент�
 The side could not be opened. Try again in a moment.	Не удалось открыть побочный вопрос. Попробуйте ещё раз через минуту.
 not now	сейчас нельзя
 
-# The card of omp's own side question (`/btw` in a Thread of omp: src/chat_ui/btw_panel/, src/acp/engine/btw.rs), asked for since b2395; the first six are the card of a side's words too
+# The card of omp's own side question (`/btw` in a Thread of omp: src/chat_ui/btw_panel/, src/acp/engine/btw.rs), asked for since b2395; the first seven are the card of a side's words too
 Uses this Thread's context. Nothing is added to it.	Использует контекст этого Треда. В него ничего не добавляется.
+Uses a summary of this Thread. Nothing is added to it.	Использует краткое содержание этого Треда. В него ничего не добавляется.
 Waiting for the answer…	Ждём ответ…
 The first question is still being answered	Ответ на первый вопрос ещё идёт
 Commands are not run on the side. Ask in words.	Команды в побочном вопросе не выполняются. Спросите словами.

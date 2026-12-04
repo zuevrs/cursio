@@ -90,6 +90,9 @@ mod beside_tests;
 // How a side is answered: by a fork, or by the agent itself over its own protocol (b2428).
 #[cfg(test)]
 mod way_tests;
+// An agent that cannot fork its session is asked in a session of its own where its card says so: its line forks nothing, and it needs no session of the Thread's.
+#[cfg(test)]
+mod seeded_tests;
 // What the guide says of the side card is what the card does: its button, its chip and its Escape, by the words they wear.
 #[cfg(test)]
 mod guide_tests;

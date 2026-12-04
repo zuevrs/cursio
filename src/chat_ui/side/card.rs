@@ -23,6 +23,8 @@ const FIELD_LINES: usize = 4;
 
 /// What the head says under the name of the card, in the one place it is said.
 pub(super) const USES: &str = tr_const!("Uses this Thread's context. Nothing is added to it.");
+/// What the head says of a side that has no copy of the session to read, only a brief of the Thread that went with its first question (`Plan::seeded`).
+pub(super) const USES_SEEDED: &str = tr_const!("Uses a summary of this Thread. Nothing is added to it.");
 /// What the head says under that while the Thread beside it is at work (b2430): a side is a fork of the session as the agent holds it, and what the agent is writing may not be in it yet.
 pub(super) const STALE: &str = tr_const!("The Thread is still writing: this side may not have its newest words.");
 /// What the card says to a question that begins with a slash: the side takes words, not the Thread's commands or the agent's.
@@ -79,6 +81,10 @@ pub(in crate::chat_ui) struct SideCard {
     /// from the press, so that the card answers (the field empties, the arrow becomes the square, the head's mark breathes) before the program has
     /// said that it works.
     sent: Option<(Instant, usize)>,
+    /// The brief of the Thread that goes with the first question of a side that has no fork, until it has gone (`chat_restart::side_prelude`): the side's session knows the Thread by it alone.
+    prelude: Option<String>,
+    /// Whether the side was begun with such a brief (`Plan::seeded`): the head says that it uses a summary of the Thread and not the Thread's own context.
+    seeded: bool,
     /// What the line that says what the side does now remembers from frame to frame: when it comes, and what it said (`live`).
     live: live_line::Live,
     /// The next second of that line's time, asked for while an answer is on its way.
@@ -216,6 +222,8 @@ impl SideCard {
             waiting_since: None,
             waiting: false,
             sent: None,
+            prelude: None,
+            seeded: plan.seeded,
             live: live_line::Live::default(),
             tick: None,
             placeholder: tr!(says::ASK),
@@ -230,6 +238,12 @@ impl SideCard {
             _listening: listening,
             _wake: wake,
         }
+    }
+
+    /// The brief that goes with the first question (`Plan::seeded`), once: where the Thread could not be forked the side knows it by this alone.
+    pub(super) fn with_brief(mut self, brief: Option<String>) -> Self {
+        self.prelude = brief;
+        self
     }
 
     /// The Thread has other colours: this card and the view of its rows follow.
@@ -335,7 +349,13 @@ impl SideCard {
         self.waiting = false;
         self.said = None;
         let items = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
-        let sent = self.view.update(cx, |view, cx| view.tell(&chat::Input::Say { text, files: Vec::new() }, cx));
+        // A side that has no fork has its brief put before the first question, once; the rows show the question alone (`chat_restart::displayed_user_text`). A question that did not go keeps it for the next.
+        let kept = self.prelude.clone();
+        let outbound = crate::chat_restart::take_prelude(&mut self.prelude, &text);
+        let sent = self.view.update(cx, |view, cx| view.tell(&chat::Input::Say { text: outbound, files: Vec::new() }, cx));
+        if !sent {
+            self.prelude = kept;
+        }
         if sent {
             // The card answers from the press: the field says that it waits and the arrow is the square, before the program says that it works.
             self.sent = Some((live_line::clock(), items));
@@ -805,7 +825,7 @@ impl Render for SideCard {
                 || "chat-side-close".to_string(),
             )),
         );
-        let uses = named(anatomy::sub(theme.text_dim).child(tr!(USES)), || "chat-side-uses".to_string());
+        let uses = named(anatomy::sub(theme.text_dim).child(if self.seeded { tr!(USES_SEEDED) } else { tr!(USES) }), || "chat-side-uses".to_string());
         // While the Thread works, a line under it says that the side may not have what the agent is writing (b2430).
         let stale = self.parent_working.then(|| named(anatomy::sub(theme.text_dim).child(tr!(STALE)), || "chat-side-stale".to_string()));
         let title = named(anatomy::head(&theme, tr!("Ask on the side"), [uses].into_iter().chain(stale)), || "chat-side-title".to_string());

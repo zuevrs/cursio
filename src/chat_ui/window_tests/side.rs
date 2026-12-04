@@ -35,6 +35,8 @@ mod link_in_a_side;
 mod stale_head;
 // The card says what it waits for once, and its sheet stands on the edges of the Thread's field (b4647).
 mod one_statement;
+// The side of an agent that cannot fork its session is a session of its own, and its first question carries a brief of the Thread.
+mod seeded;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
@@ -68,8 +70,13 @@ pub(super) fn thread(cx: &mut TestAppContext, forkable: bool) -> (WindowGuard, A
 
 /// `thread`, whose agent says that it works in `folder` as agents say it: a path, or `~` and what is under it (`ChatLog::cwd`).
 pub(super) fn thread_in(cx: &mut TestAppContext, forkable: bool, folder: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
+    thread_as(cx, forkable, folder, "Claude", "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude-agent-acp")
+}
+
+/// `thread_in` for the agent `who`, whose Thread was started with `line`: its card is the one that the line and the name say.
+pub(super) fn thread_as(cx: &mut TestAppContext, forkable: bool, folder: &str, who: &str, line: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
     let said = vec![
-        Event::Hello { who: "Claude".into(), cwd: folder.into(), ready: true, session: Some("s1".into()) },
+        Event::Hello { who: who.into(), cwd: folder.into(), ready: true, session: Some("s1".into()) },
         Event::Forkable { can: forkable },
         message("what does main do?"),
         Event::Started,
@@ -79,7 +86,7 @@ pub(super) fn thread_in(cx: &mut TestAppContext, forkable: bool, folder: &str) -
     let (guard, handle, terminal, view) = chat_window(cx, true, said);
     let standing = Rc::new(RefCell::new(Standing::default()));
     cx.update(|cx| {
-        terminal.update(cx, |terminal, _| terminal.started_as("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude-agent-acp"));
+        terminal.update(cx, |terminal, _| terminal.started_as(line));
         let session = Session::connect(false).expect("a server inside the test");
         let theme = Theme::new(Appearance::Dark);
         let at = standing.clone();

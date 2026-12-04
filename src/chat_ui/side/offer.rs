@@ -38,7 +38,8 @@ pub(crate) enum Why {
     DidNotOpen,
     /// Nothing has been said in it: a fork of a session with no turn is a fork of nothing, and some agents refuse it.
     NothingSaid,
-    /// The agent did not say it can fork a session (`Event::Forkable`). Only an agent whose card has a side is told so: asked after the card (`offer`).
+    /// The agent did not say it can fork a session (`Event::Forkable`), and its card does not say that a side of it may begin in a session of its own with a brief (`SideWay::seeded`). Only an
+    /// agent whose card has a side is told so: asked after the card (`offer`).
     CannotFork,
     /// The agent's card names no mode in which it only reads, or the agent is not one of the cards. Asked before the fork, so that an agent that can never have a
     /// side is not told to wait for a word that it may say.
@@ -92,8 +93,11 @@ pub(crate) struct Plan {
     pub way: SideWay,
     /// The line that starts the side's program (see `line::start_line`).
     pub line: String,
-    /// The session that is forked, which is the Thread's own and stays as it is.
+    /// The session that is forked, which is the Thread's own and stays as it is. Empty for a seeded side, which forks nothing.
     pub session: String,
+    /// Whether the agent cannot fork its session and the card says that its side may begin in a session of its own instead (`SideWay::seeded`): the line has no `--fork`, and the window gives the
+    /// first question a brief of the Thread to go with (`slot`, `chat_restart::side_prelude`).
+    pub seeded: bool,
     /// The folder the side's program runs in: the Thread's own, as a path that is there (`Thread::folder`).
     pub folder: PathBuf,
     /// The agent's own name for itself, as the Thread says it.
@@ -164,17 +168,23 @@ pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
     // after the fork, a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if it might say so another day (b2427).
     let card = card_of(log, thread.command).ok_or(Why::NoWay)?;
     let way = card.side.ok_or(Why::NoWay)?;
-    if !log.can_fork {
+    // An agent that cannot fork its session is asked in a session of its own only where its card says so: the side then knows the Thread by a brief and forks nothing, so it needs no session of the Thread's.
+    let seeded = !log.can_fork;
+    if seeded && !way.seeded {
         return Err(Why::CannotFork);
     }
-    let session = thread.session.map(str::trim).filter(|id| !id.is_empty()).ok_or(Why::NoSession)?;
-    if !crate::sessions::valid_session_id(session) {
-        return Err(Why::NoSession);
-    }
-    let line = line::start_line(thread.command, session, &way, card).ok_or(Why::NoLine)?;
+    let (line, session) = if seeded {
+        (line::fresh_line(thread.command.ok_or(Why::NoLine)?, &way, card).ok_or(Why::NoLine)?, String::new())
+    } else {
+        let session = thread.session.map(str::trim).filter(|id| !id.is_empty()).ok_or(Why::NoSession)?;
+        if !crate::sessions::valid_session_id(session) {
+            return Err(Why::NoSession);
+        }
+        (line::start_line(thread.command, session, &way, card).ok_or(Why::NoLine)?, session.to_string())
+    };
     let folder = thread.folder.ok_or(Why::NoFolder)?;
     if !thread.pane {
         return Err(Why::NoPane);
     }
-    Ok(Plan { card, way, line, session: session.to_string(), folder: folder.to_path_buf(), who: log.who.clone() })
+    Ok(Plan { card, way, line, session, seeded, folder: folder.to_path_buf(), who: log.who.clone() })
 }

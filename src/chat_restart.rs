@@ -16,6 +16,8 @@ pub const FORK_NOTE: &str = "Went back to before this message. The agent forked 
 pub mod fork_at;
 
 const PRELUDE_HEAD: &str = "Context from earlier in this conversation before it was rewound:\n\n";
+/// What goes before the brief of a Thread in the first question that is asked beside it, in a session of its own (`side_prelude`): where the words come from, and that the question is to be answered and nothing done.
+const SIDE_PRELUDE_HEAD: &str = "A question is asked on the side, beside the conversation that follows, which goes on elsewhere. Answer it from this summary of that conversation and from reading the files. Change nothing and run nothing.\n\n";
 const PRELUDE_DIVIDER: &str = "\n\n---";
 const PRELUDE_JOIN: &str = "\n\n---\n\n";
 
@@ -100,6 +102,12 @@ pub fn restart_prompt(brief_markdown: &str, say: Option<&str>) -> String {
     }
 }
 
+/// The prelude of the first question that is asked on the side of an agent that cannot fork its session (`SideWay::seeded`): the brief of the Thread with the words that say what it is for. It goes once,
+/// with the first question (`take_prelude`), and the card shows only the question (`displayed_user_text`).
+pub fn side_prelude(brief_markdown: &str) -> String {
+    format!("{SIDE_PRELUDE_HEAD}{}{PRELUDE_DIVIDER}", brief_markdown.trim_end())
+}
+
 /// Consumes `prelude` once, prepending it to `say` when present and non-empty. The pointer of a quiet switch (`handoff::quiet_prelude`) is not
 /// given to a command (`/compact`): a command is a command only at the start of what is said, so it waits for the first words that are none.
 pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
@@ -116,7 +124,7 @@ pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
 /// Strips the restart prelude from a user turn's wire text so the transcript bubble shows only the user's words. The prelude ends at the FIRST rule that
 /// stands alone (the brief has none of its own): a rule in the words is the person's, and the words are shown from their first letter.
 pub fn displayed_user_text(text: &str) -> &str {
-    if text.starts_with(PRELUDE_HEAD)
+    if (text.starts_with(PRELUDE_HEAD) || text.starts_with(SIDE_PRELUDE_HEAD))
         && let Some((_, words)) = text.split_once(PRELUDE_JOIN)
     {
         return words;
@@ -228,3 +236,6 @@ mod checkpoint_tests;
 mod shown_words_tests;
 #[cfg(test)]
 mod fork_at_tests;
+// What the first question of a side that has no fork carries, and what the card shows of it.
+#[cfg(test)]
+mod side_tests;

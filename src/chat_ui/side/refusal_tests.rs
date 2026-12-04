@@ -38,6 +38,12 @@ fn names_the_right_reason(vendor: VendorId, has_a_side: bool) {
         (Why::NoWay, format!("{who} has no side questions"))
     };
     for (what, log) in [("said nothing of forking", thread_log(card, None)), ("said it cannot fork", thread_log(card, Some(false)))] {
+        // MENDED to the new fact (`SideWay::seeded`, `seeded_tests.rs`): a card that says its side may begin with a brief is not refused for the fork; it is offered that side.
+        if card.side.is_some_and(|way| way.seeded) {
+            let plan = ask(&log).unwrap_or_else(|why| panic!("{who} {what}: no side: {}", why.words(who)));
+            assert!(plan.seeded, "{who} {what}: {plan:?}");
+            continue;
+        }
         let got = ask(&log).err();
         assert_eq!(got, Some(reason), "{who} {what}: refused for {got:?}");
         assert_eq!(reason.words(who), words, "{who}: what a person is told");
@@ -70,7 +76,7 @@ one_test_for_each_agent! {
     codex_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Codex has a side true,
     omp_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Omp has a side true,
     pi_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Pi has a side false,
-    cursor_agent_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Cursor has a side true,
+    cursor_agent_that_cannot_fork_is_offered_a_side_with_a_brief_and_not_refused: Cursor has a side true,
     opencode_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: OpenCode has a side true,
     gemini_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Gemini has a side true,
     grok_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Grok has a side false,
