@@ -20,7 +20,7 @@ These are the agents that Cursio has a card for, and what each card says.
 | omp | `omp` | Thread | none: it says how it is by itself | its files in `~/.omp/agent/sessions` | `omp` |
 | pi | `pi` | Terminal | `cursio.ts` in `~/.pi/agent/extensions` | its files in `~/.pi/agent/sessions` | `pi` |
 | Cursor Agent | `cursor-agent` | Terminal | `hooks.json` in `~/.cursor` | the agent, asked | `cursor-agent login` |
-| OpenCode | `opencode` | Terminal | `cursio.js` in `~/.config/opencode/plugins` | the agent, asked | `opencode auth login` |
+| OpenCode | `opencode` | Terminal | `cursio.js` in `~/.config/opencode/plugins`; OpenCode 2 gets a folder named `cursio` there instead, with `index.js` and `tui.js` in it | the agent, asked | `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal | `settings.json` in `~/.gemini` | the agent, asked | `gemini` |
 | Grok | `grok` | Terminal | `hooks/cursio.json` in `~/.grok` | the agent, asked | `grok login` |
 | dsh | `dsh` | Thread | a plugin in its patch file `cordis.patch.yml` | the agent, asked | `dsh` |
