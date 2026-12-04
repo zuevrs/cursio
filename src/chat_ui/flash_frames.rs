@@ -104,6 +104,22 @@ const WATCHED: [&str; 7] = ["chat-", "thread-", "turn-", "plan-", "queue-", "msg
 /// it stands for a different part from one frame to the next and its place jumps by the height of an answer without any row having moved.
 const LEFT_OUT: [&str; 6] = ["chat-undrawn", "chat-ring", "chat-tray-state-", "chat-prompt-", "chat-live-mark-", "chat-said-fade-"];
 
+/// The names that are blank space and no row (`chat-send-room`, the room that a page holds under its last row after a message was sent: it is the whole box in the one frame in which the
+/// message is not measured yet, and what the message leaves in the next, by design, `Page::frame`). Nothing that is drawn moves with it, so it is no element that flashes, jumps or
+/// reflows, and its height is no part of the list's own (`blank_in`): the numbers of a run that counted it said 138 points of motion in every send with nothing on the screen moving (his A1223).
+/// It stays in the table of places, so a frames file still tells where it stood.
+const BLANK: [&str; 1] = ["chat-send-room"];
+
+/// Whether this name is blank space.
+fn blank(name: &str) -> bool {
+    BLANK.contains(&name)
+}
+
+/// How much of the list's content is blank space in this frame: the height of the room under the last row, where the page holds one.
+fn blank_in(frame: &Frame) -> f32 {
+    BLANK.iter().filter_map(|name| frame.places.get(*name)).map(|place| place.h).sum()
+}
+
 /// Where one element stood in one frame, and how clear it was (1 is whole): the places in points from the top left of the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Place {
@@ -254,7 +270,7 @@ pub(crate) fn row_key(name: &str) -> Option<(usize, usize)> {
 /// Every flash, jump, blink and reflow in `frames` (consecutive frames of one run, oldest first), ordered by frame, then kind, then element.
 pub(crate) fn find(frames: &[Frame]) -> Vec<Found> {
     let mut out = Vec::new();
-    let names: BTreeSet<&str> = frames.iter().flat_map(|frame| frame.places.keys().map(String::as_str)).collect();
+    let names: BTreeSet<&str> = frames.iter().flat_map(|frame| frame.places.keys().map(String::as_str)).filter(|name| !blank(name)).collect();
     for name in names {
         let series: Vec<Option<Place>> = frames.iter().map(|frame| frame.places.get(name).copied()).collect();
         flashes(name, frames, &series, &mut out);
@@ -264,7 +280,8 @@ pub(crate) fn find(frames: &[Frame]) -> Vec<Found> {
     }
     jumps(frames, &mut out);
     turns(frames, &mut out);
-    let content: Vec<Option<f32>> = frames.iter().map(|frame| frame.list.map(|list| list.content)).collect();
+    // The rows' own height: what the list holds less the blank room under the last row, for the room goes up and down by design and the rows do not.
+    let content: Vec<Option<f32>> = frames.iter().map(|frame| frame.list.map(|list| list.content - blank_in(frame))).collect();
     reflows("list", frames, &content, &mut out);
     // The box of the list itself: a card or a line that comes and goes takes room from it for a few frames, and the way back to the latest comes out with it (A817).
     let viewport: Vec<Option<f32>> = frames.iter().map(|frame| frame.list.map(|list| list.viewport)).collect();
@@ -466,7 +483,7 @@ fn jumps(frames: &[Frame], out: &mut Vec<Found>) {
 /// strip under a table, the last line) comes down for a frame and goes on rising. The person's own hand turning the list is no turn, and neither is a frame in which the box of the list
 /// itself changed its height: what stands at the end of the list goes up and down with the edge of the box then.
 fn turns(frames: &[Frame], out: &mut Vec<Found>) {
-    let names: BTreeSet<&str> = frames.iter().flat_map(|frame| frame.places.keys().map(String::as_str)).collect();
+    let names: BTreeSet<&str> = frames.iter().flat_map(|frame| frame.places.keys().map(String::as_str)).filter(|name| !blank(name)).collect();
     for name in names {
         for t in 1..frames.len().saturating_sub(1) {
             let (Some(a), Some(b), Some(c)) = (frames[t - 1].places.get(name), frames[t].places.get(name), frames[t + 1].places.get(name)) else { continue };

@@ -511,3 +511,39 @@ fn a_row_that_moved_between_the_frames_is_not_compared_and_neither_is_one_that_c
     let still = still_rows([1, 2, 3]);
     assert!(pixel_flashes([&still[0], &still[1], &still[2]], [&a, &b, &b], 1.0).is_empty(), "words that went and stayed away were taken away, which is no flash");
 }
+
+/// What a page holds under its last row after a message was sent (`chat-send-room`), and what the list holds with it: the room is the whole box for one frame and what the message leaves
+/// in the next, by design, and nothing that is drawn moves with it (his A1223: the numbers of a run counted 138 points of "motion" in every send). `last_y` is where the row stood in each frame.
+fn sent_message(last_y: [f32; 6]) -> Vec<Frame> {
+    let (last, room) = (row(1), "chat-send-room");
+    [443.0, 581.0, 443.0, 443.0, 443.0, 443.0]
+        .iter()
+        .zip(last_y)
+        .enumerate()
+        .map(|(n, (room_h, y))| in_list(frame(n as u64 + 1, &[(&last, at(16.0, y, 600.0, 100.0)), (room, at(16.0, 100.0, 600.0, *room_h))]), 0.0, 581.0, 100.0 + room_h))
+        .collect()
+}
+
+#[test]
+fn the_blank_room_under_the_last_row_is_no_element_and_no_part_of_the_height_of_the_list() {
+    let found = find(&sent_message([0.0; 6]));
+    assert_eq!(found, Vec::new(), "the room goes to the whole box and back with nothing drawn moving: nothing is found");
+}
+
+#[test]
+fn a_row_that_flashes_beside_the_blank_room_is_found_and_the_room_is_still_not() {
+    let found = find(&sent_message([0.0, 0.0, 30.0, 0.0, 0.0, 0.0]));
+    assert_eq!(of_kind(&found, Kind::Flash).len(), 1, "{found:?}");
+    assert!(found.iter().all(|one| one.element != "chat-send-room" && one.element != "list"), "only the row is told: {found:?}");
+}
+
+#[test]
+fn what_the_rows_themselves_add_to_the_list_is_still_a_reflow_with_a_room_beside_them() {
+    // The rows are 100 points tall in all frames but the third, in which they are 120 and the room (blank) is 443 as it was: the list's own height went up by 20 and came back.
+    let (last, room) = (row(1), "chat-send-room");
+    let rows = [100.0, 100.0, 120.0, 100.0, 100.0, 100.0];
+    let frames: Vec<Frame> = rows.iter().enumerate().map(|(n, h)| in_list(frame(n as u64 + 1, &[(&last, at(16.0, 0.0, 600.0, *h)), (room, at(16.0, *h, 600.0, 443.0))]), 0.0, 581.0, h + 443.0)).collect();
+    let found = find(&frames);
+    assert!(found.iter().any(|one| one.kind == Kind::Reflow && one.element == "list"), "{found:?}");
+    assert!(found.iter().all(|one| one.element != "chat-send-room"), "{found:?}");
+}
