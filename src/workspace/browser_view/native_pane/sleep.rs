@@ -68,13 +68,15 @@ impl Workspace {
 
     /// An address is to be opened in the person's pages while the web view is let go of (a link of a Thread, a port, a menu: `browser_navigate_url` asks this before it looks at whether there are
     /// pages): it takes the place of the page that was in front, as an address does in the pages themselves (`native_navigate`), and the frame that draws the Browser makes the view and opens it with the
-    /// rest. False where nothing is let go of, or where the pages are not the person's to open it in (the file asks for the pictures, or a web view could not be made).
+    /// rest. A window whose Browser was never drawn has no view yet, and the address that makes its first pane (the `Open` chip of a Thread's local server) is the first page of the new view: it waits as
+    /// the one page of a view that was let go of, for it went to the browser of the pictures before, and the pane stood on a blank page. False where the web view is there, or where the pages are not the
+    /// person's to open it in (the file asks for the pictures, or a web view could not be made).
     pub(in crate::workspace) fn native_asleep_takes(&mut self, url: &str) -> bool {
         let wanted = self.browser.native_seen.is_some_and(|(_, wanted)| wanted);
         if self.browser.native.is_some() || self.browser.native_failed || !wanted {
             return false;
         }
-        let Some(asleep) = self.giving.pages_asleep.as_mut() else { return false };
+        let asleep = self.giving.pages_asleep.get_or_insert_with(|| SleepingPages { front: 0, urls: Vec::new() });
         let front = asleep.front;
         if front < asleep.urls.len() {
             asleep.urls[front] = url.to_string();

@@ -269,6 +269,32 @@ fn an_address_opened_while_the_web_view_is_let_go_of_takes_the_place_of_the_page
 }
 
 #[gpui_kit::test]
+fn the_first_address_of_a_window_that_never_drew_the_browser_is_the_first_page_of_its_new_web_view_and_is_not_sent_to_the_pictures(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, _told) = with_pages_seen(cx, &[]);
+    // A window whose Browser was never drawn: the file wants the person's pages (the window knew it from its first frame) and no web view has been made yet. The test window has a stand-in view
+    // to let go of, so it goes in the same turn as the address, before any frame has drawn the pane (a frame here would try to make a real view, which a test window cannot).
+    // The `Open` chip of a Thread's local server makes the pane and opens its address in one turn of the window too.
+    handle
+        .update(cx, |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.native_stop(cx);
+                assert!(ws.browser.native.is_none() && ws.giving.pages_asleep.is_none(), "no web view, and nothing kept: the case is the very first one");
+                ws.browser_navigate_url(OPENED.to_string(), window, cx);
+            })
+        })
+        .expect("the window is open");
+    assert!(cx.update(|cx| ws.read(cx).browser.pending.is_none()), "nothing was kept for the browser of the pictures to open: it was, and the pane stood on a blank page");
+    assert_eq!(asleep(cx, &ws), Some(SleepingPages { urls: vec![OPENED.to_string()], front: 0 }), "the address waits for the web view as the one page of it");
+
+    let told = Rc::new(Told::default());
+    made_again(cx, handle, &ws, &told);
+    assert_eq!(tabs(cx, &ws), (vec![OPENED.to_string()], Some(OPENED.to_string())), "the first frame that draws the Browser makes the view and the page is the one in front, with no blank tab beside it");
+    // The view starts with a blank tab of its own, which it opens first and the page then replaces.
+    assert_eq!(told.opened.borrow().iter().map(|(_, url)| url.as_str()).filter(|url| !url.is_empty()).collect::<Vec<_>>(), [OPENED], "and the view was told to open it");
+    assert_eq!(asleep(cx, &ws), None, "nothing is left waiting");
+}
+
+#[gpui_kit::test]
 fn an_address_opened_where_nothing_was_let_go_of_is_left_to_the_pages_that_are_there(cx: &mut TestAppContext) {
     let (_guard, _handle, ws) = with_three_pages(cx);
     assert!(!cx.update(|cx| ws.update(cx, |ws, _| ws.native_asleep_takes(OPENED))), "the web view is there: the address is for it");
