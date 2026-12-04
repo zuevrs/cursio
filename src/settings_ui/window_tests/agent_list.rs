@@ -228,18 +228,18 @@ pub(super) fn row_of(name: &str) -> String {
 }
 
 #[gpui_kit::test]
-fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_place_that_speaks_of_agents(cx: &mut TestAppContext) {
-    // the Agents page: a list with one row for each agent (the mark with its dot, the name) and the page of the picked one beside it; what a row used to carry is on that
-    // page, and the note, the caps and the checkpoints are behind More.
+fn the_page_has_one_row_of_marks_with_a_mark_for_each_agent_that_is_here_and_no_other_place_that_speaks_of_agents(cx: &mut TestAppContext) {
+    // the Agents page: one row of marks over the page, a mark for each agent (the mark with its ring), and the page of the picked one under it; what a row used to carry is on that
+    // page, and the note, the caps and the checkpoints are behind More. Mended to the new fact (the row of marks over the page): the marks follow one another along the row, not down a list.
     let home = home_of("three");
     let config = Config::parse("acp_agents = [\"Claude Code\"]\n").unwrap();
     let agents = entries_named(&["Claude Code", "Codex", "Aider"]);
     let states = [State::Ready, State::NeedsSignIn, State::Found];
     let (_guard, handle, view) = the_list(cx, &config, agents.into_iter().zip(states).collect(), &home);
     let boxes = drawn(cx, handle);
-    // One row for each agent that has a card, one under another, in the order of the first screen. Aider is no agent of the nine: it has no row and its facts are in the dump.
+    // One mark for each agent that has a card, one after another, in the order of the first screen. Aider is no agent of the nine: it has no mark and its facts are in the dump.
     let rows: Vec<Spot> = ["Claude Code", "Codex"].iter().map(|name| boxes.at(&row_of(name))).collect();
-    assert!(rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].y + 1.0), "the rows follow one another: {rows:?}");
+    assert!(rows.windows(2).all(|pair| pair[0].right() <= pair[1].x + 1.0), "the marks follow one another along the row: {rows:?}");
     assert!(!boxes.0.keys().any(|name| name.starts_with("agent-page-row-aider")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n"), "{seen}");
@@ -286,14 +286,15 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
     for name in behind {
         assert!(boxes.has(name), "{name} is in More");
     }
-    assert!(boxes.at("tell-agents").y > boxes.at("agent-page-head").y, "under the head of the page");
+    // DELETED (rule 8, a pin of look): the note stood under `agent-page-head` here. The head is pinned over the body now (`agent_page_around`) and opening More has scrolled the body under it, so the
+    // order of their two boxes says nothing of the page.
     let _ = std::fs::remove_dir_all(&home);
 }
 
 #[gpui_kit::test]
-fn the_list_has_a_row_for_each_agent_of_the_catalogue_with_three_agents_and_with_nine_and_it_is_as_long_in_both(cx: &mut TestAppContext) {
-    // MENDED to the new fact (`agent_page_retire`): the old list had a row for each agent that was here and was longer for nine than for three; the list of the page has a row for each agent of the
-    // catalogue, here or not, pinned to the height of the column, so it is as long with three agents as with nine.
+fn the_row_has_a_mark_for_each_agent_of_the_catalogue_with_three_agents_and_with_nine_and_it_is_as_tall_in_both(cx: &mut TestAppContext) {
+    // MENDED to the new fact (`agent_page_retire`): the old list had a row for each agent that was here and was longer for nine than for three; the row of marks of the page has a mark for each agent
+    // of the catalogue, here or not, in one line, so it is as tall with three agents as with nine.
     // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
     let names = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "Grok Build", "pi", "OpenCode", "omp", "dsh"];
     let home = home_of("nine");
@@ -302,18 +303,18 @@ fn the_list_has_a_row_for_each_agent_of_the_catalogue_with_three_agents_and_with
         let agents: Vec<(Entry, State)> = entries_named(&names[..count]).into_iter().map(|entry| (entry, State::Ready)).collect();
         let (_guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
         let boxes = drawn(cx, handle);
-        length.push(boxes.at("agent-page-list").h);
-        // Every agent of the catalogue has a row, one under another, and the rows do not lie over one another.
+        length.push(boxes.at("agent-page-strip").h);
+        // Every agent of the catalogue has a mark, one after another, and the marks do not lie over one another.
         let keys: Vec<&'static str> = cx.update(|cx| view.read(cx).catalogue_entries().iter().filter_map(agents_page::follows).map(|agent| agent.spec().key).collect());
         assert_eq!(keys.len(), count, "a key for each agent that was given: {keys:?}");
         let mut last = f32::MIN;
         for key in keys {
             let at = boxes.at(&format!("agent-page-row-{key}"));
-            assert!(at.y >= last - 1.0, "{key}: the rows go down the list, one after another ({} after {last})", at.y);
-            last = at.bottom();
+            assert!(at.x >= last - 1.0, "{key}: the marks go along the row, one after another ({} after {last})", at.x);
+            last = at.right();
         }
     }
-    assert!(same(length[0], length[1]), "the list is as long with three agents in the catalogue as with nine: {length:?}");
+    assert!(same(length[0], length[1]), "the row is as tall with three agents in the catalogue as with nine: {length:?}");
     let _ = std::fs::remove_dir_all(&home);
 }
 

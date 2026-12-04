@@ -3,7 +3,7 @@
 //! it, and the pages still fold into a strip where the window is narrow. What the pages draw in that room is the window test `window_tests/sheet_room_drawn.rs`.
 
 use super::*;
-use crate::settings_ui::catalogue_page::agent_page::{COLUMN_LEAST, COLUMN_MOST, LIST_WIDTH};
+use crate::settings_ui::catalogue_page::agent_page::{COLUMN_LEAST, COLUMN_MOST};
 
 /// The windows that people have: the smallest the app allows, the ones under and over the fold of the pages (759 and 760), a laptop's, the one a new window opens in, a monitor's
 /// and a very big one.
@@ -67,14 +67,14 @@ fn the_pages_fold_into_a_strip_where_the_window_is_narrow_as_they_did() {
 fn at_the_window_a_person_starts_with_the_page_of_an_agent_has_the_room_that_rex_gives_its_page() {
     let start = crate::config::WindowConfig::default();
     let shape = card_shape(start.width, start.height);
-    let room = shape.across - SIDEBAR - LIST_WIDTH - 1.0 - 2.0 * controls::XL;
+    let room = shape.across - SIDEBAR - 2.0 * controls::XL;
     assert!(room >= COLUMN_LEAST, "the column has {room} of the {} that Rex Beta's page is never given less than", COLUMN_LEAST);
     assert!(room <= COLUMN_MOST + 0.01, "and the column does not run past what the widest card leaves ({room} against {})", COLUMN_MOST);
 }
 
 #[test]
-fn the_column_of_an_agent_is_all_that_the_widest_card_leaves_beside_the_lists() {
+fn the_column_of_an_agent_is_all_that_the_widest_card_leaves_beside_the_list_of_pages() {
     let widest = card_shape(10_000.0, 10_000.0);
-    let room = widest.across - SIDEBAR - LIST_WIDTH - 1.0 - 2.0 * controls::XL;
+    let room = widest.across - SIDEBAR - 2.0 * controls::XL;
     assert!((room - COLUMN_MOST).abs() < 0.01, "the widest card leaves {room}, and the column is made for {}", COLUMN_MOST);
 }

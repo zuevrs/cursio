@@ -1302,9 +1302,9 @@ pub struct SettingsView {
     /// Whether the window is narrow (the pages are a strip over the page): the rows of a page then put a control that has no room
     /// beside the title under it (`row_line`). Said by the frame before the rows are laid out.
     rows_wrap: std::cell::Cell<bool>,
-    /// Whether the rows of the page stand in a column that is short for them: the one that the list of the Agents page leaves (`agent_page_around`), or the page of a settings window that is not
-    /// wide enough for a row's words and a wide control side by side (`ROWS_STACK_BELOW`). The window is not narrow and the body is a column all the same, so a row puts a control that has no room
-    /// beside the title under it, as it does in a narrow window. Said by the frame before the rows are laid out, as `rows_wrap` is.
+    /// Whether the rows of the page stand in a column that is short for them: the page of a settings window that is not wide enough for a row's words and a wide control side by side
+    /// (`ROWS_STACK_BELOW`). The window is not narrow and the body is a column all the same, so a row puts a control that has no room beside the title under it, as it does in a narrow window.
+    /// Said by the frame before the rows are laid out, as `rows_wrap` is.
     rows_in_column: std::cell::Cell<bool>,
     /// Whether the window is the compact card (narrow and low): its pages keep most of the height, so the choice of `This project` is not
     /// drawn and the pages show the general settings (`project_scope.rs`). Said by the frame, as `rows_wrap` is.
@@ -6114,7 +6114,7 @@ impl Render for SettingsView {
         self.agent_examples_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
-        self.rows_in_column.set(!shape.narrow && (self.agent_page_shown(searching) || (!self.sheet && row_line_width(across) < ROWS_STACK_BELOW)));
+        self.rows_in_column.set(!shape.narrow && !self.sheet && row_line_width(across) < ROWS_STACK_BELOW);
         // The readout of the row `Tab list` is looked at only while it is on the screen (fix434).
         self.swipe_readout_watch(cx);
         // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its

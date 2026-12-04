@@ -1,7 +1,6 @@
-//! The page of one agent in Settings, Agents (`agent_page`): the list of the nine at the left, 176 points
-//! wide, that stays while the page scrolls, the head over a column of 360 with its one button only where the agent cannot be used as it is, the strip of nine
-//! marks in a window narrower than 760, and the one door to Customize. Each window has the files of the agents in a home of the test's own (`Places::under`) and a list
-//! that the test says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
+//! The page of one agent in Settings, Agents (`agent_page`): the one row of marks over the page, one for every agent, that stays while the page scrolls, the head over a column with its one button
+//! only where the agent cannot be used as it is, the head that goes up with a narrow window's page, and the one door to Customize. Each window has the files of the agents in a home of the
+//! test's own (`Places::under`) and a list that the test says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
 
 use super::agent_list::{entries_named, home_of, the_list};
 use super::agents_health::{fine, told};
@@ -120,7 +119,8 @@ fn names(boxes: &Drawn) -> Vec<&String> {
 fn the_agents_page_is_the_page_of_one_agent_with_no_key_to_turn_it_on_and_nothing_of_the_old_list_or_its_open_card_is_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-only", &[]);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-page-list") && boxes.has("agent-page-head") && boxes.has("agent-page-frame-cursio"), "{:?}", names(&boxes));
+    assert!(boxes.has("agent-page-strip") && boxes.has("agent-page-head") && boxes.has("agent-page-frame-cursio"), "{:?}", names(&boxes));
+    assert!(!boxes.has("agent-page-list"), "the list at the left is gone: {:?}", names(&boxes));
     // The rows of the old list (a row, its state word, its one button, the chevron) and what opened under one (the groups, `Details`, the command) are gone.
     for old in ["agent-list", "catalogue-row-", "catalogue-state-", "catalogue-start", "catalogue-check-", "catalogue-all", "agent-group-", "agent-details", "agent-command", "agent-more-"] {
         assert!(boxes.0.keys().all(|name| !name.starts_with(old)), "{old} is drawn: {:?}", names(&boxes));
@@ -129,23 +129,24 @@ fn the_agents_page_is_the_page_of_one_agent_with_no_key_to_turn_it_on_and_nothin
 }
 
 #[gpui_kit::test]
-fn the_list_is_176_wide_and_the_frames_have_the_column_of_the_head(cx: &mut TestAppContext) {
+fn the_marks_stand_in_one_row_over_the_head_and_the_frames_have_the_column_of_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-widths", &[]);
     let boxes = narrow(cx, handle, 1000.0, 800.0);
     let seen = said(cx, &view);
-    let (list, head, column) = (boxes.at("agent-page-list"), boxes.at("agent-page-head"), boxes.at("agent-page-column"));
-    assert!(same(list.w, 176.0), "the list is 176 wide: {list:?}");
-    // The pin of the head's height (56) is DELETED, a pin of look (rule 8): the head is as tall as its lines now (`agent_page_head`), so that the sentence of what to do is never cut.
-    assert!(same(head.x, list.right()), "the head stands at the right of the list, from its edge: {list:?} {head:?}");
-    // The rows of the list are one under another, one for each of the thirteen agents, each as wide as the list less its sides. Mended to the new fact: the list is every card there
-    // is (`Agent::all()`), the nine of the first screen and the cards of Droid, Hermes, Antigravity and Devin that landed after this page was written, so it said nine and the registry says thirteen.
+    let (strip, head, column) = (boxes.at("agent-page-strip"), boxes.at("agent-page-head"), boxes.at("agent-page-column"));
+    // Nothing stands at the left of the page: the row of marks is over the head, and the head begins where the card's page does.
+    assert!(strip.bottom() <= head.y + 0.5 && strip.x >= head.x - 0.5, "the row of marks is over the head, not beside it: {strip:?} {head:?}");
+    assert!(column.x >= head.x - 0.5, "the head's column is in the head: {head:?} {column:?}");
+    // The marks are one row, one for each of the thirteen agents after the one for every agent, each after the one before it and none over another. Mended to the new fact: the row has every card
+    // there is (`Agent::all()`), the nine of the first screen and the cards of Droid, Hermes, Antigravity and Devin that landed after this page was written, so it said nine and the registry says thirteen.
     let keys: Vec<&str> = Agent::all().iter().map(|agent| agent.spec().key).collect();
     assert_eq!(keys.len(), 13, "the first screen has thirteen agents");
-    let mut above = list.y;
+    let first = boxes.at("agent-page-row-everyone");
+    let mut after = first.right();
     for key in &keys {
-        let row = boxes.at(&format!("agent-page-row-{key}"));
-        assert!(row.x >= list.x && row.right() <= list.right() + 0.5 && row.y >= above - 0.5, "{key}: {row:?} in {list:?}");
-        above = row.bottom();
+        let mark = boxes.at(&format!("agent-page-row-{key}"));
+        assert!(same(mark.y, first.y) && mark.x >= after - 0.5 && mark.x >= strip.x - 0.5 && mark.right() <= strip.right() + 0.5, "{key}: {mark:?} in {strip:?} after {after}");
+        after = mark.right();
     }
     // The frames of the sections stand in the same column, and the page says whose it is.
     assert!(seen.contains("  agent page: ") && seen.contains(&format!("    picked: {} | ", keys[0])), "{seen}");
@@ -155,7 +156,7 @@ fn the_list_is_176_wide_and_the_frames_have_the_column_of_the_head(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn the_list_and_the_head_stay_where_they_are_while_the_page_scrolls(cx: &mut TestAppContext) {
+fn the_row_of_marks_and_the_head_stay_where_they_are_while_the_page_scrolls(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-pinned", &[]);
     // Mended to the new fact: the page of an agent is as long as its main part and its fold More is shut, so the fold is opened to have a page that is longer than the window.
     open_agent_more(cx, handle, &view);
@@ -171,7 +172,7 @@ fn the_list_and_the_head_stay_where_they_are_while_the_page_scrolls(cx: &mut Tes
     })
     .expect("the window is open");
     let after = drawn(cx, handle);
-    for name in ["agent-page-list", "agent-page-head", "agent-page-column", "settings-body", "agent-page-row-codex"] {
+    for name in ["agent-page-strip", "agent-page-head", "agent-page-column", "settings-body", "agent-page-row-codex"] {
         let (was, is) = (before.at(name), after.at(name));
         assert!(same(was.x, is.x) && same(was.y, is.y), "{name} stays: {was:?} then {is:?}");
     }
@@ -180,26 +181,40 @@ fn the_list_and_the_head_stay_where_they_are_while_the_page_scrolls(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn in_a_window_narrower_than_760_the_nine_marks_stand_in_a_strip_over_the_page_and_the_list_is_not_drawn(cx: &mut TestAppContext) {
-    let (_guard, handle, _view, _home) = the_page(cx, "agent-page-strip", &[("codex", State::NeedsSignIn), ("gemini", State::NotFound)]);
+fn in_a_window_narrower_than_760_the_row_of_marks_stays_over_the_page_and_the_head_goes_up_with_the_page(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-strip", &[("codex", State::NeedsSignIn), ("gemini", State::NotFound)]);
     let boxes = narrow(cx, handle, 700.0, 800.0);
     assert!(!boxes.has("agent-page-list"), "{:?}", names(&boxes));
     let (strip, head) = (boxes.at("agent-page-strip"), boxes.at("agent-page-head"));
-    assert!(strip.bottom() <= head.y + 0.5, "the strip is over the head: {strip:?} {head:?}");
+    assert!(strip.bottom() <= head.y + 0.5, "the row is over the head: {strip:?} {head:?}");
     for agent in Agent::all() {
-        let mark = boxes.at(&format!("agent-page-mark-{}", agent.spec().key));
-        assert!(mark.x >= strip.x && mark.right() <= strip.right() + 0.5 && mark.y >= strip.y - 0.5 && mark.bottom() <= strip.bottom() + 0.5, "{}: {mark:?} in {strip:?}", agent.spec().key);
+        let mark = boxes.at(&format!("agent-page-row-{}", agent.spec().key));
+        assert!(mark.x >= strip.x - 0.5 && mark.right() <= strip.right() + 0.5 && mark.y >= strip.y - 0.5 && mark.bottom() <= strip.bottom() + 0.5, "{}: {mark:?} in {strip:?}", agent.spec().key);
     }
     // The head and the frames keep their column, and where the window is narrower than that they are as wide as it leaves.
     let column = boxes.at("agent-page-column");
     assert!(column.w <= crate::settings_ui::catalogue_page::agent_page::COLUMN_MOST + 0.5 && column.right() <= 700.0, "{column:?}");
-    // A wide window has the list and no strip.
+    // A wide window has the same row; its head is pinned under it, where a narrow window's goes up with the page and the row stays.
     let wide = narrow(cx, handle, 1000.0, 800.0);
-    assert!(wide.has("agent-page-list") && !wide.has("agent-page-strip"), "{:?}", names(&wide));
+    assert!(wide.has("agent-page-strip") && !wide.has("agent-page-list"), "{:?}", names(&wide));
+    open_agent_more(cx, handle, &view);
+    let before = narrow(cx, handle, 700.0, 640.0);
+    let body = before.at("settings-body");
+    assert!(page_length(cx, &view, body) > body.h + 150.0, "the page is longer than the window it is seen through, or this proves nothing");
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-150.0)));
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    let after = drawn(cx, handle);
+    assert!(same(before.at("agent-page-strip").y, after.at("agent-page-strip").y), "the row stays: {:?} then {:?}", before.at("agent-page-strip"), after.at("agent-page-strip"));
+    assert!(after.at("agent-page-head").y <= before.at("agent-page-head").y - 100.0, "the head goes up with the page: {:?} then {:?}", before.at("agent-page-head"), after.at("agent-page-head"));
 }
 
 #[gpui_kit::test]
-fn a_press_on_a_row_of_the_list_or_on_a_mark_of_the_strip_makes_the_page_that_agents_from_its_top(cx: &mut TestAppContext) {
+fn a_press_on_a_mark_of_the_row_makes_the_page_that_agents_from_its_top(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-pick", &[]);
     let picked = |cx: &mut TestAppContext| said(cx, &view).lines().find(|line| line.trim_start().starts_with("picked: ")).map(|line| line.trim().to_string()).unwrap_or_default();
     narrow(cx, handle, 1000.0, 640.0);
@@ -214,18 +229,17 @@ fn a_press_on_a_row_of_the_list_or_on_a_mark_of_the_strip_makes_the_page_that_ag
     pick(cx, handle, "opencode");
     assert!(picked(cx).starts_with("picked: opencode |"), "{}", picked(cx));
     assert_eq!(cx.update(|cx| f32::from(view.read(cx).scroll.offset().y)), 0.0, "the page of another agent starts at its top");
-    // The row that is picked is the one the page is of; a press on the one that is picked again changes nothing.
+    // The mark that is picked is the one the page is of; a press on the one that is picked again changes nothing.
     pick(cx, handle, "opencode");
     assert!(picked(cx).starts_with("picked: opencode |"));
-    // In the strip a press on a mark does the same.
+    // In a narrow window a press on a mark does the same.
     narrow(cx, handle, 700.0, 800.0);
-    click(cx, handle, "agent-page-mark-pi");
-    drawn(cx, handle);
+    pick(cx, handle, "pi");
     assert!(picked(cx).starts_with("picked: pi |"), "{}", picked(cx));
 }
 
 #[gpui_kit::test]
-fn the_door_to_customize_is_one_in_each_shape_of_the_window_and_the_old_row_of_it_is_not_drawn(cx: &mut TestAppContext) {
+fn the_door_to_customize_is_one_in_the_head_of_the_page_for_every_agent_in_each_shape_of_the_window_and_the_old_row_of_it_is_not_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-door", &[]);
     let opened = Rc::new(RefCell::new(0usize));
     let heard = opened.clone();
@@ -236,21 +250,21 @@ fn the_door_to_customize_is_one_in_each_shape_of_the_window_and_the_old_row_of_i
             }
         })
     });
-    // Wide: under the list, inside it.
-    let wide = narrow(cx, handle, 1000.0, 800.0);
-    let (door, list) = (wide.at("agents-customize"), wide.at("agent-page-list"));
-    assert!(door.x >= list.x && door.right() <= list.right() + 0.5 && door.y >= wide.at("agent-page-row-dsh").bottom() - 0.5, "{door:?} under the rows of {list:?}");
+    // The page of one agent has none: the door is for what holds for every agent.
+    let one = narrow(cx, handle, 1000.0, 800.0);
+    assert!(!one.has("agents-customize") && !one.has("settings-row-customize"), "{:?}", names(&one));
+    // Wide: in the head of the page for every agent, once.
+    click(cx, handle, "agent-page-row-everyone");
+    let wide = drawn(cx, handle);
+    let (door, head) = (wide.at("agents-customize"), wide.at("agent-page-head"));
+    assert!(door.x >= head.x && door.right() <= head.right() + 0.5 && door.y >= head.y - 0.5 && door.bottom() <= head.bottom() + 0.5, "{door:?} in {head:?}");
     assert!(!wide.has("settings-row-customize") && wide.0.keys().filter(|name| name.contains("customize")).count() == 1, "{:?}", names(&wide));
     click(cx, handle, "agents-customize");
     assert_eq!(*opened.borrow(), 1, "a press asks the window for the sheet of Customize");
-    // Narrow: at the foot of the page for every agent (the strip's first mark opens it), in the body, and not in the strip.
-    narrow(cx, handle, 700.0, 800.0);
-    click(cx, handle, "agent-page-mark-everyone");
-    drawn(cx, handle);
-    let foot = super::agent_list::scrolled_to(cx, handle, &view, "agents-customize");
-    assert!(foot.has("agents-customize") && !foot.has("agent-page-list"), "{:?}", names(&foot));
-    assert!(foot.0.keys().filter(|name| name.contains("customize")).count() == 1, "{:?}", names(&foot));
-    let (door, body) = (foot.at("agents-customize"), foot.at("settings-body"));
+    // Narrow: the head is the first thing of the body there, with the door in it, once and in sight.
+    let narrow_one = narrow(cx, handle, 700.0, 800.0);
+    assert!(narrow_one.0.keys().filter(|name| name.contains("customize")).count() == 1, "{:?}", names(&narrow_one));
+    let (door, body) = (narrow_one.at("agents-customize"), narrow_one.at("settings-body"));
     assert!(door.y >= body.y - 0.5 && door.bottom() <= body.bottom() + 0.5, "the door is in the body of the page, in sight: {door:?} {body:?}");
     click(cx, handle, "agents-customize");
     assert_eq!(*opened.borrow(), 2, "the door of the narrow window asks for the sheet too");

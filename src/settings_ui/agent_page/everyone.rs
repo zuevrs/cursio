@@ -1,4 +1,4 @@
-//! The page for every agent: the first entry of the list on Settings, Agents (`agent_page`), and the page that opens with it. What holds for all the agents is here and shown ONCE, in one card
+//! The page for every agent: the first mark of the row on Settings, Agents (`agent_page`), and the page that opens with it. What holds for all the agents is here and shown ONCE, in one card
 //! under a head of its own: the agent a new Thread starts with, the note that agents are told, whether they may control Cursio, start agents or bring a tab forward, where a helper opens and
 //! when its tab closes, and the person's own instructions under the card. The page of one agent holds nothing of this: it has its own rows only, and the rest of what is rarely changed behind
 //! its fold, More. The fold at the end of this page is the one of the settings that no agent owns (`catalogue_page::more`).
@@ -8,11 +8,14 @@
 
 use super::*;
 
-/// What the first entry of the list, its mark in the strip and the head of its page are called.
+/// What the first mark of the row over the page and the head of its page are called.
 pub(in crate::settings_ui) const EVERYONE: &str = tr_const!("For every agent");
 
+/// How wide the words of this head are asked to be before the door to Customize goes under them: its sentence is longer than the line of an agent's head, so it asks for more than `WORDS_ASKED`.
+const EVERYONE_WORDS_ASKED: f32 = 260.0;
+
 /// What the head says under that name.
-const EVERYONE_SAYS: &str = tr_const!("What holds for all of them. What holds for one is on its page, in the list.");
+const EVERYONE_SAYS: &str = tr_const!("What holds for all of them. What holds for one is on its page, in the row above.");
 
 /// The row of the agent that a new Thread starts with: its title and what a search finds it by.
 pub(in crate::settings_ui) const DEFAULT_AGENT: &str = tr_const!("Default agent");
@@ -31,7 +34,7 @@ pub(in crate::settings_ui) const AGENT_FRAMES: [(&str, &str); 8] = [FRAME_SIGN_I
 /// The frames that stand behind the fold of the page of an agent: a search that goes to one of them opens the fold.
 pub(in crate::settings_ui) const AGENT_FRAMES_IN_MORE: [(&str, &str); 5] = [FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM];
 
-/// The colour of the mark that stands for a Thread of any agent. The tile of the Tools page and the first entry of the list have it from here, so that the two marks are one.
+/// The colour of the mark that stands for a Thread of any agent. The tile of the Tools page and the first mark of the row have it from here, so that the two marks are one.
 pub(in crate::settings_ui) fn threads_tint() -> u32 {
     crate::mark::auto_rgb("Threads")
 }
@@ -42,10 +45,10 @@ impl SettingsView {
         widgets::brand_tile(size, threads_tint(), widgets::Face::Glyph(assets::BOT), None, self.theme)
     }
 
-    /// The first row of the list at the left.
-    pub(super) fn agent_page_list_row_everyone(&self, picked: bool, cx: &mut Context<Self>) -> AnyElement {
-        let tile = self.everyone_tile(LIST_MARK);
-        self.agent_page_list_line(
+    /// The first mark of the row over the page.
+    pub(super) fn agent_page_mark_everyone(&self, picked: bool, cx: &mut Context<Self>) -> AnyElement {
+        let tile = self.everyone_tile(TAB_MARK);
+        self.agent_page_strip_mark(
             "agent-page-row-everyone".to_string(),
             SharedString::from(tr!(EVERYONE)),
             tile,
@@ -55,18 +58,14 @@ impl SettingsView {
         )
     }
 
-    /// The first mark of the strip, where the window is too narrow for the list.
-    pub(super) fn agent_page_mark_everyone(&self, picked: bool, cx: &mut Context<Self>) -> AnyElement {
-        let tile = self.everyone_tile(STRIP_MARK);
-        self.agent_page_strip_mark("agent-page-mark-everyone".to_string(), tile, picked, |this, window, cx| this.agent_page_pick_everyone(window, cx), cx)
-    }
-
-    /// The head of this page: its mark, what it is called and one sentence under it, in the place and the size of an agent's head. Pinned over the body where the list stands at the
-    /// left, and the first thing of a narrow body where `padded` is not asked for.
-    pub(super) fn agent_page_head_everyone(&self, padded: bool) -> AnyElement {
+    /// The head of this page: its mark, what it is called and one sentence under it, in the place and the size of an agent's head. Pinned over the body, and the
+    /// first thing of a narrow body where `padded` is not asked for.
+    pub(super) fn agent_page_head_everyone(&self, padded: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let words = div()
-            .flex_1()
+            .flex_grow(1.0)
+            .flex_shrink(1.0)
+            .flex_basis(px(EVERYONE_WORDS_ASKED))
             .min_w_0()
             .flex()
             .flex_col()
@@ -78,6 +77,17 @@ impl SettingsView {
                 div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(EVERYONE_SAYS)),
                 || "agent-page-word".to_string(),
             ));
+        // The words and the door to Customize are one flow that wraps, as the head of an agent's is: where the column has not the room for both side by side the door goes under the words.
+        let flow = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(controls::MD))
+            .gap_y(px(controls::SM))
+            .child(words)
+            .child(div().flex_none().child(self.agent_page_customize(cx)));
         named(
             div()
                 .w_full()
@@ -88,7 +98,14 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .child(named(
-                    div().w_full().max_w(px(COLUMN_MOST)).flex().items_center().gap(px(controls::MD)).child(self.everyone_tile(HEAD_MARK)).child(words),
+                    div()
+                        .w_full()
+                        .max_w(px(COLUMN_MOST))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::MD))
+                        .child(self.everyone_tile(HEAD_MARK))
+                        .child(flow),
                     || "agent-page-column".to_string(),
                 )),
             || "agent-page-head".to_string(),
@@ -97,8 +114,7 @@ impl SettingsView {
     }
 
     /// What the body holds while this page stands: the card of what holds for every agent (the choice of the agent that starts a Thread, then `card`, the rows of what they are told and may do
-    /// from `teach_rows`), the person's own words under it, the two cards that belong to the page and to no one agent, and where the window is narrow the door to Customize at the foot (a
-    /// list has it under itself). The fold More comes after these (`agent_page_items`).
+    /// from `teach_rows`), the person's own words under it, the two cards that belong to the page and to no one agent. The fold More comes after these (`agent_page_items`).
     pub(super) fn everyone_items(&self, window: &Window, card: Vec<Item>, cx: &mut Context<Self>) -> Vec<Item> {
         // What a search for a setting of one agent is given while this page stands: a name that draws nothing for each frame of the agent's page.
         let mut items: Vec<Item> = AGENT_FRAMES.into_iter().map(|(label, words)| Item::Within { title: tr!(label), detail: String::new(), words }).collect();
@@ -116,10 +132,6 @@ impl SettingsView {
         // Where the config names another computer, the agents on it are set up there: said once for all of them, under the cards.
         if !self.config.machines.is_empty() {
             items.push(Item::Block { label: "", words: "", body: self.agent_page_computers_line(cx) });
-        }
-        // Where there is a strip and no list, the door to Customize is at the foot.
-        if self.rows_wrap.get() {
-            items.push(Item::Block { label: tr!("Customize agents"), words: "customize skills servers rules commands subagents plugins", body: self.agent_page_customize(cx) });
         }
         items
     }

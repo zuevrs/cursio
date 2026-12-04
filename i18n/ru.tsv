@@ -1189,7 +1189,6 @@ What it has	Что у него есть
 Sessions	Сессии
 Homepage and command	Домашняя страница и команда
 Customize agents…	Настроить агентов…
-Customize agents	Персонализация агентов
 Found	Найден
 Not read yet	Ещё не читается
 Open file	Открыть файл
@@ -1235,7 +1234,7 @@ A worker it starts may	Воркер, которого он запускает, �
 Default agent	Агент по умолчанию
 The agent a new Thread starts with. Without one, the first that is ready starts.	Агент, с которого начинается новый Тред. Если он не выбран, начинается первый готовый.
 For every agent	Для всех агентов
-What holds for all of them. What holds for one is on its page, in the list.	Что действует для всех сразу. Что действует для одного, — на его странице, в списке.
+What holds for all of them. What holds for one is on its page, in the row above.	Что действует для всех сразу. Что действует для одного, — на его странице, в ряду выше.
 Program and models	Программа и модели
 How Cursio uses it	Как Cursio его использует
 Rarely changed: the menu, tools, files and program	Меняется редко: меню, инструменты, файлы и программа

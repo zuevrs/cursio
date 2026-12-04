@@ -174,15 +174,15 @@ fn the_default_agent_is_one_choice_for_every_agent_and_no_button_on_an_agents_pa
 }
 
 #[gpui_kit::test]
-fn the_list_starts_with_the_page_for_every_agent_and_so_does_the_strip_of_a_narrow_window(cx: &mut TestAppContext) {
+fn the_row_of_marks_starts_with_the_page_for_every_agent_in_a_wide_window_and_in_a_narrow_one(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agents-once-list", &[]);
     let boxes = everyone(cx, handle);
     assert!(boxes.has("agent-page-row-everyone") && boxes.has("agent-page-row-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page-row")).collect::<Vec<_>>());
-    assert!(boxes.at("agent-page-row-everyone").y < boxes.at("agent-page-row-claude").y, "the page for every agent is the first of the list");
+    assert!(boxes.at("agent-page-row-everyone").x < boxes.at("agent-page-row-claude").x, "the page for every agent is the first of the row");
     let boxes = narrow(cx, handle, 560.0, 900.0);
-    assert!(boxes.has("agent-page-mark-everyone") && boxes.has("agent-page-mark-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page-mark")).collect::<Vec<_>>());
-    let (first, second) = (boxes.at("agent-page-mark-everyone"), boxes.at("agent-page-mark-claude"));
-    assert!(first.x < second.x || first.y < second.y, "the first mark of the strip is the page for every agent: {first:?} {second:?}");
+    assert!(boxes.has("agent-page-row-everyone") && boxes.has("agent-page-row-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page-row")).collect::<Vec<_>>());
+    let (first, second) = (boxes.at("agent-page-row-everyone"), boxes.at("agent-page-row-claude"));
+    assert!(first.x < second.x, "the first mark of the row is the page for every agent: {first:?} {second:?}");
     let _ = view;
 }
 
