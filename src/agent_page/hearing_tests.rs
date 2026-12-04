@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::testkit::agent_sheet::test_home::TestHome;
-use crate::vendors::claude::claude_add;
+use crate::testkit::vendors::claude::claude_add;
 use crate::welcome::Standing;
 
 /// The settings of Claude Code with all of Cursio's hooks in them, as `Set up` writes them.

@@ -88,7 +88,7 @@ fn notes(cx: &mut TestAppContext, opened: &Opened, pane: PaneId) -> Vec<String> 
 fn five_hour_line(used: u32, five_in: i64, later: i64) -> String {
     let window = Window { used: used as f32, resets_at: NOW + five_in };
     let now = NOW + later;
-    format!("5-hour limit is {used}% used. It resets in {} ({}).", limits::reset_in(window, now), limits::reset_clock(window.resets_at, now, 0))
+    format!("5-hour limit is {used}% used. It resets in {} ({}).", limits::reset_in(window, now), crate::testkit::limits::reset_clock(window.resets_at, now, 0))
 }
 
 #[gpui_kit::test]
@@ -113,7 +113,7 @@ fn the_line_follows_the_switch_of_what_is_left(cx: &mut TestAppContext) {
     let window = Window { used: 85.0, resets_at: NOW + 3600 };
     assert_eq!(
         notes(cx, &opened, 92),
-        [format!("5-hour limit has 15% left. It resets in {} ({}).", limits::reset_in(window, NOW), limits::reset_clock(window.resets_at, NOW, 0))],
+        [format!("5-hour limit has 15% left. It resets in {} ({}).", limits::reset_in(window, NOW), crate::testkit::limits::reset_clock(window.resets_at, NOW, 0))],
         "what is left, as the bars say it"
     );
 }

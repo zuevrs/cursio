@@ -109,6 +109,7 @@ pub(crate) mod library_skills {
     pub(crate) use crate::library_skills::install;
 }
 pub(crate) mod limits {
+    pub(crate) use crate::limits::reset_clock;
     #[cfg(feature = "offscreen")]
     pub(crate) use crate::limits::{AntigravityFailure, Failure, answer_antigravity_in_test, answer_in_test, antigravity_present_in_test, ask_state, told_in_test};
     pub(crate) mod near {

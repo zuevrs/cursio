@@ -64,7 +64,7 @@ fn the_line_says_which_file_of_the_project_where_it_is_the_local_one(cx: &mut Te
     pick(cx, handle, "claude");
     assert_eq!(head_sentence(&said(cx, &view), "claude"), "Cursio cannot hear it yet", "{}", said(cx, &view));
 
-    put_in_the_project(cx, &view, &home, ".claude/settings.local.json", &crate::vendors::claude::claude_add(None).unwrap().unwrap().0);
+    put_in_the_project(cx, &view, &home, ".claude/settings.local.json", &crate::testkit::vendors::claude::claude_add(None).unwrap().unwrap().0);
     let seen = said(cx, &view);
     assert_ne!(head_sentence(&seen, "claude"), "Cursio cannot hear it yet", "the local file of the project has the hooks: {seen}");
     assert_eq!(line_of(&seen, "cursio hears:"), "cursio hears: In the local settings of this project", "{seen}");
