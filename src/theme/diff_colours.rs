@@ -152,6 +152,16 @@ impl Theme {
         mix(ground, self.diff_tint(added), self.diff_wash(share))
     }
 
+    /// How much of its colour the fill of a changed line of the Peek and of the Changes panel holds, at rest and under the pointer. In a dark look it is Cursor's own 7.8 per cent and its double. In a light
+    /// look the same share of a middle tone is less far from a white ground than it is from a dark one (6.6 against 8.2 in the distance of CIE L*a*b*), and Cursor's value for a light look is not in what was
+    /// read, so a light look holds the share that is as far from its ground as the dark one is (9.7 and 19.4 per cent).
+    pub fn line_wash(&self) -> (f32, f32) {
+        match self.appearance {
+            Appearance::Dark => (0.078, 0.156),
+            Appearance::Light => (0.097, 0.194),
+        }
+    }
+
     /// How much of its colour the fill behind a changed line holds, where the place has always held `share` of it: the same share until the setting has chosen a heavier fill.
     pub fn diff_wash(&self, share: f32) -> f32 {
         match self.diff {

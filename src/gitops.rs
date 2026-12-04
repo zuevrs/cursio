@@ -94,6 +94,9 @@ pub mod watcher;
 mod hostile_tests;
 #[cfg(test)]
 mod long_lists_tests;
+/// Who owns a file, by the CODEOWNERS file of the repository: only a window narrows a list by it.
+#[cfg(feature = "gui")]
+pub mod owners;
 /// Whether two helpers' Worktrees changed the same file (b28).
 pub mod overlap;
 #[cfg(test)]
@@ -128,7 +131,7 @@ pub use probe::{Probe, probe};
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[allow(unused_imports)]
 pub use cli::answer;
-pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pr_ready, pull_view};
+pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_edit, pr_for_branch, pr_merge, pr_ready, pull_view};
 /// A merge that leaves the agent's line out of its message (the key `merge_drop_agent_line`): what the merges of a window ask for. `cursio git pr merge` has no config to read the key from, and keeps the message as it is.
 #[allow(unused_imports)]
 pub use gh::{MergeAs, pr_merge_with};
@@ -208,6 +211,9 @@ mod framing_tests;
 /// Taking a pull request out of draft and back (`pr_ready`, `cursio git pr ready`), against a stand-in `gh`.
 #[cfg(test)]
 mod ready_tests;
+/// Changing the title and the description of the pull request of the branch (`pr_edit`, `cursio git pr edit`), against a stand-in `gh`.
+#[cfg(all(test, unix))]
+mod edit_tests;
 /// The files of a branch read against a branch that a person picked in place of the usual base (`branch_changes_against`, `cursio git branch-status --against`).
 #[cfg(test)]
 mod against_tests;

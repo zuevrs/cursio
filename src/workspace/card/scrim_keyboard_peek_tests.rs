@@ -27,7 +27,7 @@ fn conversation() -> Vec<crate::chat::Event> {
 fn open_the_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
     put_the_sessions_card_away(cx, handle, workspace);
     cx.update_window(handle, |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked }, None, window, cx))
+        workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked, from: None }, None, window, cx))
     })
     .expect("the window is open");
     cx.run_until_parked();

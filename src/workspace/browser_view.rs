@@ -2874,14 +2874,21 @@ impl Workspace {
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
                 .on_mouse_up(MouseButton::Right, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
                 .on_mouse_up(MouseButton::Middle, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_mouse_up(event, cx)))
-                // The back and forward buttons of a mouse do what the toolbar's arrows do.
+                // The back and forward buttons of a mouse do what the toolbar's arrows do, over the page: the window's own Back and Forward (`nav_history.rs`) are not
+                // asked too, so one press is one step of the page.
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
-                    cx.listener(|this, event: &MouseDownEvent, _, _| this.browser_navigate(event.button)),
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        this.browser_navigate(event.button);
+                        cx.stop_propagation();
+                    }),
                 )
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
-                    cx.listener(|this, event: &MouseDownEvent, _, _| this.browser_navigate(event.button)),
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        this.browser_navigate(event.button);
+                        cx.stop_propagation();
+                    }),
                 )
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                     if !this.browser_area_move(event, cx) {

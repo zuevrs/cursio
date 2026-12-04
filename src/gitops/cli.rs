@@ -76,6 +76,10 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               it back in draft). Only the branch's own pull request, and only while it is open; one that is in
                               that state already is said so and nothing is asked of GitHub; no reviewer is asked and no branch
                               moves
+  pr edit NUMBER [--title TEXT] [--body TEXT | --body-file FILE]
+                              change the title, the description or both of the pull request of the branch (a description that
+                              is empty takes it away; what is not named stays as it is). Only the branch's own pull request, and
+                              only while it is open; no label, reviewer or base is touched
   checks [--wait [--timeout SECONDS]]
                               what the checks of the pull request say. With --wait it waits first, asking again every
                               15 s while a check is pending (SECONDS at most: 120 if not said, from 1 to 1800), and ends
@@ -820,8 +824,33 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             let create = line.words.first().is_some_and(|word| word == "create");
             let merge = line.words.first().is_some_and(|word| word == "merge");
             let ready = line.words.first().is_some_and(|word| word == "ready");
-            if create || merge || ready || line.words.first().is_some_and(|word| word == "view") {
+            let edit = line.words.first().is_some_and(|word| word == "edit");
+            if create || merge || ready || edit || line.words.first().is_some_and(|word| word == "view") {
                 line.words.remove(0);
+            }
+            if edit {
+                let title = line.value("--title")?;
+                let (body, body_file) = (line.value("--body")?, line.value("--body-file")?);
+                let words = line.rest()?;
+                let [target] = words.as_slice() else {
+                    return Err(Told::Usage("pr edit: say which pull request, by its number".to_string()));
+                };
+                let wanted = named(target).map_err(Told::Usage)?;
+                if wanted.kind == Some(ItemKind::Issue) {
+                    return Err(Told::Usage("pr edit: that is an issue, not a pull request".to_string()));
+                }
+                let body = match (body, body_file) {
+                    (Some(_), Some(_)) => return Err(Told::Usage("pr edit: say the body with --body or with --body-file, not both".to_string())),
+                    (Some(body), None) => Some(body),
+                    (None, Some(file)) => Some(read_text(&file)?),
+                    (None, None) => None,
+                };
+                if title.is_none() && body.is_none() {
+                    return Err(Told::Usage("pr edit: say what to change, with --title or --body".to_string()));
+                }
+                let after = pr_edit(root, wanted.number, title.as_deref(), body.as_deref())?;
+                let text = format!("updated #{}: {}\n", after.number, one_line(&after.title));
+                return Ok(said(text, "pr", after));
             }
             if ready {
                 let undo = line.flag("--undo");

@@ -127,7 +127,7 @@ fn the_picture_that_comes_stands_over_the_pane_and_one_that_says_why_it_has_none
     assert!(replay.drag_to(0.5, t0).is_some());
     assert!(replay.past().is_none(), "nothing stands over the pane until a picture is known");
     replay.told(picture(300_000, "hello"), &palette(), t0);
-    assert!(matches!(replay.past(), Some(Past::Picture(screen)) if screen.rows[0].text == "hello"));
+    assert!(matches!(replay.past(), Some(Past::Picture(screen, 300_000)) if screen.rows[0].text == "hello"), "the picture is of the time that was asked for: {:?}", replay.past());
 
     assert!(replay.drag_to(0.2, t0).is_some());
     let said = Told { reach_ms: Some(600_000), said: Some("nothing for that time".into()), ..Told::default() };
@@ -202,6 +202,29 @@ fn the_head_has_words_only_while_the_pane_stands_back_and_the_label_follows_the_
     replay.go_now();
     assert!(replay.head_words().is_none());
     assert_eq!(replay.label(), tr!("Now"));
+}
+
+#[test]
+fn the_bar_says_the_time_of_the_picture_that_stands_over_the_pane_and_not_the_place_the_handle_has_gone_on_to() {
+    let t0 = Instant::now();
+    let mut replay = open(t0);
+    // The pane goes back five minutes, and the picture of that time is asked for.
+    assert_eq!(replay.drag_to(0.5, t0), ask(7, Some(300_000)));
+    // The pointer goes on before it comes: the handle is at seven and a half minutes, and nothing is asked until the answer is heard.
+    assert_eq!(replay.drag_to(0.25, t0), None);
+    assert!(replay.label().contains("7:30"), "no picture stands there yet, so the time is the handle's: {}", replay.label());
+    // The answer is of five minutes back, and it is shown (a late picture is still a picture, and scrubbing goes on): the bar says the time that it shows.
+    assert_eq!(replay.told(picture(300_000, "five"), &palette(), t0), ask(7, Some(450_000)));
+    assert!(matches!(replay.past(), Some(Past::Picture(screen, ..)) if screen.rows[0].text == "five"), "the late picture is kept: {:?}", replay.past());
+    assert!(replay.label().contains("5:00"), "the picture is of five minutes back: {}", replay.label());
+    let words = replay.head_words().expect("it stands back");
+    assert!(words.contains('5') && !words.contains('7'), "{words}");
+    assert!(replay.handle() < 0.3, "the handle is where the pointer is, whatever the picture is: {}", replay.handle());
+    // The picture of the place that was asked for next comes, and the handle and the picture are one place again.
+    assert_eq!(replay.told(picture(450_000, "seven"), &palette(), t0), None);
+    assert!(replay.label().contains("7:30"), "{}", replay.label());
+    let words = replay.head_words().expect("it stands back");
+    assert!(words.contains('8'), "seven and a half minutes is said as eight: {words}");
 }
 
 fn screen(text: &str, cols: u16, rows: u16) -> Screen {

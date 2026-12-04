@@ -227,6 +227,21 @@ where
     faded(el, theme, tone, press, Some(handle.clone()))
 }
 
+/// `fade_hover` for a thing whose lit fill is a colour of its own and not the tone's (a changed line, whose fill is the git colour at a share): `el` is laid `lit` over what it is when the pointer
+/// is on it, eased in and out where motion is wanted, and where it is not `plain` gives it the fill it always had, which the caller says in its own way (`hover(|style| style.bg(...))`).
+/// `lit` is laid OVER the thing's own fill, so a thing that has one says what it takes for the two to come to the colour it means. Say it after `rounded` and before the children are added.
+pub fn fade_hover_with<E>(el: E, lit: Hsla, plain: impl FnOnce(E) -> E) -> E
+where
+    E: Styled + ParentElement,
+{
+    if !widgets::moves() {
+        return plain(el);
+    }
+    let mut el = el;
+    let radii = el.style().corner_radii.clone();
+    el.child(under_the_content(lit, radii, false, None))
+}
+
 fn faded<E>(el: E, theme: &Theme, tone: Tone, press: bool, handle: Option<LitNow>) -> E
 where
     E: Styled + ParentElement + StatefulInteractiveElement,

@@ -628,11 +628,12 @@ impl Workspace {
             return;
         }
         let path = PathBuf::from(id.as_ref());
-        let needs_local_list = self
-            .files
-            .tree
-            .as_mut()
-            .is_some_and(|tree| tree.is_open(&path) != open && tree.toggle_deferred(&path));
+        let changed = self.files.tree.as_ref().is_some_and(|tree| tree.is_open(&path) != open);
+        if changed {
+            // The rows that this makes are one folder's run, which comes or goes over a moment (`files_view_unfold`).
+            self.files.unfold_hint = Some((path.clone(), Some(open)));
+        }
+        let needs_local_list = changed && self.files.tree.as_mut().is_some_and(|tree| tree.toggle_deferred(&path));
         if needs_local_list {
             self.list_dir_in_background(path, cx);
         }
@@ -658,6 +659,8 @@ impl Workspace {
                 if tree.fill(&dir, listing) {
                     // A folder that holds one folder alone has that one opened for the line `a/b/c` (`Tree::follow_chain`): each is listed as it comes.
                     let chain = tree.take_opened();
+                    // The files of a folder that was waiting for them come in over the move that it began with, or after it (`files_view_unfold`).
+                    this.files.unfold_hint = Some((dir.clone(), None));
                     this.sync_files_list(cx);
                     cx.notify();
                     for next in chain {
@@ -749,10 +752,16 @@ impl Workspace {
         let only = self.files.changed_only && tree.changed() > 0;
         let here = self.files.following.clone();
         let rev_key = (tree.root().to_path_buf(), tree.revision(), here.clone(), only);
-        if self.files.list.is_some() && self.files.list_revision.as_ref() == Some(&rev_key) {
+        // A folder that is opening or shutting has its rows made again with every frame, as far as its move has got (`files_view_unfold`).
+        let moving = self.files.unfold.is_some() || self.files.unfold_hint.is_some();
+        if self.files.list.is_some() && self.files.list_revision.as_ref() == Some(&rev_key) && !moving {
             return;
         }
-        let rows = if only { tree.changed_rows() } else { tree.rows() };
+        let target = if only { tree.changed_rows() } else { tree.rows() };
+        let (now, hint) = (widgets::now(), self.files.unfold_hint.take());
+        let hint = hint.as_ref().map(|(folder, opening)| (folder.as_path(), *opening));
+        let rows = files_view_unfold::step(&mut self.files.unfold, &mut self.files.list_target, hint, target, now, widgets::moves() && !only);
+        self.files.moving = self.files.unfold.as_ref().map(|unfold| unfold.moving(now));
         let signature = files_list::signature(tree, &rows, here.as_deref(), only);
         self.files.list_revision = Some(rev_key);
         if self.files.list.is_some() && signature == self.files.list_made {
@@ -760,8 +769,9 @@ impl Workspace {
         }
         self.files.list_rebuilds.set(self.files.list_rebuilds.get() + 1);
         let items = files_list::items(&rows, tree.root());
-        *self.files.looks.borrow_mut() = files_list::looks(tree, &rows);
-        self.files.list_rows = rows.len();
+        // What the rows are marked with and whether a folder is being read is told from the rows as the files have them, not from the part of them that a move has reached.
+        *self.files.looks.borrow_mut() = files_list::looks(tree, &self.files.list_target);
+        self.files.list_rows = self.files.list_target.len();
         self.files.list_made = signature;
         let moved = here != self.files.list_here;
         // The folder of the pane may be in the middle of a chain (`a/b/c`): its row is the line of the chain.
@@ -1815,6 +1825,11 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "files_perf_tests.rs"]
 mod files_perf_tests;
+
+// A folder that a person opens or shuts moves over a moment while the tree itself stays whole, and where motion is not wanted it opens at once.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "files_unfold_window_tests.rs"]
+mod files_unfold_window_tests;
 
 // The tree of a window lists what git leaves out as `show_ignored_files` says, and follows the key while the panel is open (pack_wv_set_links item 8).
 #[cfg(all(test, feature = "offscreen"))]

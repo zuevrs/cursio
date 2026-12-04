@@ -78,7 +78,7 @@ pub(super) fn open(cx: &mut TestAppContext, root: &Path, changed: &[&str]) -> Op
             pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
         }
         let mut tree = crate::files::Tree::new(root);
-        tree.set_changes(changed.iter().map(|path| crate::disk::Change { path: path.clone(), mark: crate::files::Mark::Modified }).collect());
+        tree.set_changes(changed.iter().map(|path| crate::disk::Change { path: path.clone(), mark: crate::files::Mark::Modified, from: None }).collect());
         ws.files.tree = Some(tree);
         ws
     });

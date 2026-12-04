@@ -557,6 +557,11 @@ impl Workspace {
                 Looked::Shown(shown) => super::select_all::every_line(shown),
                 _ => Vec::new(),
             },
+            // The lines that were picked by their numbers in the usual view (`pick`, b5175): the range from the line that was pressed to the one it goes on to.
+            Some(peek) if peek.kit.is_none() && peek.draw.pick.is_some() => match (&peek.state, peek.draw.pick) {
+                (Looked::Shown(shown), Some(pick)) => super::select_all::every_line(shown).into_iter().filter(|&at| pick.has(at)).collect(),
+                _ => Vec::new(),
+            },
             Some(peek) if matches!(peek.state, Looked::Shown(_)) => peek.kit.as_ref().map(|kit| kit.keep.clone()).unwrap_or_default(),
             _ => Vec::new(),
         }
@@ -606,6 +611,8 @@ impl Workspace {
     pub(super) fn kit_clear(&mut self, cx: &mut Context<Self>) {
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.all = false;
+            peek.draw.pick = None;
+            peek.draw.dragging = false;
         }
         if let Some(kit) = self.files.card.peek.as_mut().and_then(|peek| peek.kit.as_mut()) {
             kit.keep.clear();
@@ -666,6 +673,14 @@ impl Workspace {
                 small_button("peek-selection-clear", tr!("Clear"), false, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.kit_clear(cx))),
                 || "peek-selection-clear".to_string(),
+            ))
+            .child(probe::named(
+                small_button("peek-selection-copy", tr!("Copy"), false, theme)
+                    .tooltip(widgets::tip(tr!("Copy the picked lines"), Some(tr!("Their text, a line to a line, as the file has it")), Some(pick::copy_keys().to_string()), theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.peek_copy(cx);
+                    })),
+                || "peek-selection-copy".to_string(),
             ))
             .child(probe::named(
                 self.send_pill("peek-send-selection", words, target, help)

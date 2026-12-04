@@ -7,6 +7,7 @@
 //! `gitops::context`; what is here is the state of one change that is looked at, the read, the rows and the keys. The pieces themselves
 //! are never touched: staging a piece, a comment on a line and the markers along the edge go on as they were.
 
+use super::rows::Face;
 use super::*;
 use crate::gitops::context::{self, Expansion, Gap, MOST_LINES, Row, Shown, Wide, Why};
 
@@ -326,32 +327,41 @@ impl Workspace {
     }
 
     /// What is drawn of the stretch `at` of `plan`: the lines opened under the piece before it, the row that opens more, and the lines
-    /// opened over the piece after it.
+    /// opened over the piece after it, with how many rows they take together (a line that goes on in more rows takes them all).
     pub(super) fn peek_stretch(
         &self,
         plan: &Plan,
         at: usize,
         split: bool,
-        (mono, size): (&SharedString, f32),
+        face: Face<'_>,
         cx: &mut Context<Self>,
-    ) -> Vec<gpui_kit::AnyElement> {
-        let Some(stretch) = plan.stretches.get(at) else { return Vec::new() };
-        let mut drawn: Vec<gpui_kit::AnyElement> = stretch.top.iter().map(|line| self.opened_line(line, split, mono, size, cx)).collect();
+    ) -> (Vec<gpui_kit::AnyElement>, usize) {
+        let Some(stretch) = plan.stretches.get(at) else { return (Vec::new(), 0) };
+        let mut rows = 0;
+        let mut drawn: Vec<gpui_kit::AnyElement> = Vec::new();
+        for line in &stretch.top {
+            rows += wrap::count(&wrap::expand(&line.text), face.columns);
+            drawn.push(self.opened_line(line, split, face, cx));
+        }
         if let Some(row) = stretch.row {
             drawn.push(self.peek_more_row(row, at == 0, cx));
+            rows += 1;
         }
-        drawn.extend(stretch.bottom.iter().map(|line| self.opened_line(line, split, mono, size, cx)));
-        drawn
+        for line in &stretch.bottom {
+            rows += wrap::count(&wrap::expand(&line.text), face.columns);
+            drawn.push(self.opened_line(line, split, face, cx));
+        }
+        (drawn, rows)
     }
 
     /// A line of the file that the change left alone, as a line of a piece looks, with no click on it (it is in no piece, so a comment
     /// has nothing to be about).
-    fn opened_line(&self, line: &diff::Line, split: bool, mono: &SharedString, size: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn opened_line(&self, line: &diff::Line, split: bool, face: Face<'_>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let new = line.new.unwrap_or(0);
         if split {
-            self.split_diff_line((new, true), new, Some((new, line)), Some((new, line)), mono, size, cx)
+            self.split_diff_line((new, true), new, Some((new, line)), Some((new, line)), face, cx)
         } else {
-            probe::named(self.line_row(("peek-context", new), None, line, mono, size, cx), move || format!("peek-context-{new}")).into_any_element()
+            probe::named(self.line_row(("peek-context", new), None, line, face, cx), move || format!("peek-context-{new}")).into_any_element()
         }
     }
 
@@ -377,8 +387,9 @@ impl Workspace {
             .overflow_hidden()
             .cursor_pointer()
             .text_size(px(SECOND))
-            .text_color(quiet)
-            .hover(|style| style.bg(theme.pill_hover))
+            .text_color(quiet);
+        // The pill under the pointer comes up and goes down over a tenth of a second or so, as Cursor's selectable cells do (the fill is laid before the row's children, under them).
+        let element = controls::fade_hover_with(element, theme.pill_hover, |row| row.hover(|style| style.bg(theme.pill_hover)))
             .tooltip(widgets::tip(tr!("Show more lines"), Some(tr!("Shift-Z opens every stretch")), Some("Z".to_string()), theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.peek_more(main, cx)))
             .child(glyph(if first { assets::CHEVRONS_UP } else { assets::CHEVRONS_DOWN }, controls::ICON_SMALL, quiet))

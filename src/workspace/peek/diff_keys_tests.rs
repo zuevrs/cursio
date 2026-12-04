@@ -24,7 +24,7 @@ fn two_files(name: &str) -> Folder {
 
 /// The files that the working tree is said to have changed: the list that `[` and `]` walk.
 fn changed(cx: &mut TestAppContext, scene: &Scene, paths: &[&str]) {
-    let changes: Vec<Change> = paths.iter().map(|path| Change { path: path.to_string(), mark: files::Mark::Modified }).collect();
+    let changes: Vec<Change> = paths.iter().map(|path| Change { path: path.to_string(), mark: files::Mark::Modified, from: None }).collect();
     cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.files.tree.as_mut().expect("the window has a tree").set_changes(changes)));
 }
 

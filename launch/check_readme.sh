@@ -1,7 +1,7 @@
 #!/bin/sh
 # The face of the repository, as it was drawn on 2026-12-02 (his ask: «актуальным красивым» like the READMEs of other agent apps, after
 # his A882, «в ридми мусор из гифок»): the mark, the headline, one sentence, the badges of the release, the links, one picture of the window,
-# the install part, four short parts each with one picture of the window, and what stays on the Mac. This pins that, so that a later edit does
+# the install part, what it does in short parts with the window's own pictures, and what stays on the Mac. This pins that, so that a later edit does
 # not bring a GIF, a table or a long page back. It reads README.md and docs/WINDOWS.md and needs only sh, grep, awk, sed and perl.
 #
 #   sh launch/check_readme.sh
@@ -49,13 +49,13 @@ for door in 'docs/GUIDE.md' 'docs/REFERENCE.md' 'https://cursio.dev)'; do
   grep -qF "$door" "$readme" || say "README.md does not link $door"
 done
 
-# The first screen (before the first section) has the mark and one picture of the window, and nothing else; a section has at most four, one for each of its parts.
+# The first screen (before the first section) has the mark and one picture of the window, and nothing else. The parts below it are not counted: a part shows as many
+# of the window's own pictures as it has things to show, and a limit on them would pin how the page looks and not what it says.
 awk '
   /^## / { part = $0 }
   { n = gsub(/<img /, "&"); if (n) count[part] += n }
   END {
     if (count[""] != 2) { print "check_readme: the first screen has " count[""] + 0 " pictures (two wanted: the mark and the window)"; bad = 1 }
-    for (p in count) if (p != "" && count[p] > 4) { print "check_readme: " p " has " count[p] " pictures (at most four)"; bad = 1 }
     exit bad
   }' "$readme" || fail=1
 

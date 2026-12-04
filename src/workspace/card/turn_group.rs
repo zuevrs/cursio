@@ -532,8 +532,7 @@ impl Workspace {
                     .gap(px(design::XS))
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Raised)
-                    .pressed_tone(&theme, Tone::Raised)
+                    .eased_hover_press_tone(&theme, Tone::Raised)
                     .text_size(px(12.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
@@ -905,7 +904,7 @@ mod tests {
     pub(super) fn changes_shown(ws: &mut Workspace, root: &Path) {
         let mut tree = crate::files::Tree::far(root.to_path_buf());
         let changed = ["a.rs", "b.rs", "c.rs"];
-        let list: Vec<Change> = changed.iter().chain(&["n.rs"]).map(|path| Change { path: path.to_string(), mark: crate::files::Mark::Modified }).collect();
+        let list: Vec<Change> = changed.iter().chain(&["n.rs"]).map(|path| Change { path: path.to_string(), mark: crate::files::Mark::Modified, from: None }).collect();
         let mut files: Vec<File> = changed.iter().map(|path| File { path: path.to_string(), worktree: Some(Kind::Modified), ..File::default() }).collect();
         files.push(File { path: "n.rs".into(), untracked: true, ..File::default() });
         tree.set_changes(list.clone());
@@ -1076,7 +1075,7 @@ mod tests {
 
         let show_real_status = |ws: &mut Workspace| {
             let status = crate::gitops::status(&dir).unwrap();
-            let list: Vec<Change> = status.files.iter().map(|file| Change { path: file.path.clone(), mark: crate::files::Mark::Modified }).collect();
+            let list: Vec<Change> = status.files.iter().map(|file| Change { path: file.path.clone(), mark: crate::files::Mark::Modified, from: None }).collect();
             let mut tree = crate::files::Tree::far(dir.clone());
             tree.set_changes(list.clone());
             ws.files.tree = Some(tree);

@@ -116,14 +116,16 @@ fn review_request(scope: ReviewScope, project: &str, branch: Option<&str>, files
 }
 
 impl Workspace {
-    /// The rows that the list of the changes shows by the scope that is picked.
+    /// The rows that the list of the changes shows by the scope that is picked, less those that the box over the list leaves out: a review of what is listed is of what is listed.
     fn changes_rows(&self) -> Vec<Row> {
         let ship = &self.files.card.ship;
-        match self.files.card.changes_scope {
+        let scope = self.files.card.changes_scope;
+        let rows = match scope {
             ReviewScope::Uncommitted => ship.rows(),
             ReviewScope::StagedOnly => ship.rows().into_iter().filter(|row| row.group == ship::Group::Staged).collect(),
             ReviewScope::BranchVsBase => ship.branch_rows(),
-        }
+        };
+        self.changes_filtered(rows, scope).0
     }
 
     /// The request for a review of what is listed, when something is.

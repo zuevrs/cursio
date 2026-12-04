@@ -16,6 +16,10 @@ mod more;
 mod near;
 mod trim;
 mod select_all;
+mod pick;
+mod rows;
+mod submodule;
+mod wrap;
 use more::More;
 use kit::{Does, Kit, Mood, composer_row, note_facts, note_row};
 use crate::design::{Form, Shaped};
@@ -217,6 +221,29 @@ fn head_path_tip(path: &str, shown: (&str, &str)) -> Option<String> {
     (shown != (whole.0.as_str(), whole.1.as_str())).then(|| path.trim_end_matches('/').to_string())
 }
 
+/// What an arrow with a little air on both sides takes of the head's line, in letters.
+const RENAME_ARROW: usize = 3;
+
+/// How the head tells a file that was renamed (b5168): the name it had, then the path it has.
+struct Rename {
+    /// The old name and, where they are not the folders the file is in now, the folders it was in: a file that was moved says where from.
+    old: (String, Option<String>),
+    /// The path it has, as `fit_path` tells any path: its folders and its name.
+    new: (String, String),
+}
+
+/// `old` and `new` in at most `most` letters. The new path is what the file is, so it keeps the room; the old side has at most a third of it, and only its name where the file stayed
+/// in its folder (`a.rs` then `b.rs` in `src/ui/`, not the folder twice).
+fn fit_rename(old: &str, new: &str, most: usize) -> Rename {
+    let (old_folders, old_name) = fit_path(old, usize::MAX);
+    let moved = old_folders != fit_path(new, usize::MAX).0;
+    let old_most = (most / 3).max(8);
+    let (old_folders, old_name) = if moved { fit_path(old, old_most) } else { (String::new(), cut_name(&old_name, old_most)) };
+    let folders_letters = if old_folders.is_empty() { 0 } else { old_folders.chars().count() + 1 };
+    let used = old_name.chars().count() + folders_letters + RENAME_ARROW;
+    Rename { old: (old_name, Some(old_folders).filter(|folders| !folders.is_empty())), new: fit_path(new, most.saturating_sub(used).max(6)) }
+}
+
 /// The colour a mark is told in, in the list and over the change.
 fn mark_tint(mark: files::Mark, theme: Theme) -> gpui_kit::Hsla {
     match mark {
@@ -275,16 +302,32 @@ pub(super) struct Peek {
     /// Command-A was pressed in the usual view, which has no picking of lines of its own: every line of the change counts as picked, and the bar under the head says so (`select_all`).
     /// The kit's viewer picks in itself and keeps its lines in `Kit::keep`.
     all: bool,
+    /// Where a file that was renamed was (`disk::Change::from`): the head says "old to new" (b5168). None for every other change.
+    from: Option<String>,
+    /// What the usual view keeps of how it draws a long change, and of the lines that were picked in it (`rows`).
+    draw: rows::Draw,
+    /// The way back out of a submodule that the change is inside of, and what is inside the one that it is the card of (`submodule`, b5171).
+    way: submodule::Way,
 }
 
 impl Peek {
-    /// The change is of something that is over, an older turn or a commit: it is only looked at.
+    /// The change is of something that is over, an older turn or a commit, or of a file inside a submodule (its path is not a path of the project): it is only looked at.
     pub(super) fn past(&self) -> bool {
-        self.turn.is_some() || self.commit.is_some()
+        self.turn.is_some() || self.commit.is_some() || !self.way.outer.is_empty()
+    }
+
+    /// The folder of the project that the change is of: its own, or, for a file inside a submodule, the folder where the way in began (the change of the submodule was read there).
+    /// The window drops a change that is of another project than the one it shows (`card_follow`), and a submodule's folder is no other project.
+    pub(super) fn project_root(&self) -> &PathBuf {
+        self.way.outer.first().map_or(&self.root, |outer| &outer.root)
     }
 
     /// What was read of the change is what is shown now.
     fn see(&mut self, looked: Looked) {
+        // The lines that were picked and counted are of the change that was shown, and are not the lines of another.
+        if self.state != looked {
+            self.draw.forget();
+        }
         self.print = looked.print();
         self.state = looked;
         // The matches of the words in the bar are looked for again in what is shown now, and stay at the place they were (`find::Find::refresh`).
@@ -578,6 +621,11 @@ impl Workspace {
     pub(super) fn card_peek(&mut self, change: crate::disk::Change, scope: Option<gitops::Scope>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let root = tree.root().to_path_buf();
+        self.card_peek_in(root, change, scope, window, cx);
+    }
+
+    /// `card_peek` for a change that is read in `root`: the project's own folder, or the folder of a submodule (`submodule`).
+    pub(super) fn card_peek_in(&mut self, root: PathBuf, change: crate::disk::Change, scope: Option<gitops::Scope>, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() && self.far.is_none() {
             let path = root.join(change.path.trim_end_matches('/'));
             self.show_changes(&path, window, cx);
@@ -586,7 +634,7 @@ impl Workspace {
         let far = self.far.clone();
         let place = self.ship_target().ok().map(|(place, _)| place);
         let picked = self.files.card.ship.picked_base(&root);
-        let (path, mark) = (change.path, change.mark);
+        let (path, mark, from) = (change.path, change.mark, change.from);
         let (state, reading) = if path.ends_with('/') {
             (
                 Looked::Said(tr!("A folder that git does not know yet: what is in it is not compared with anything.").to_string()),
@@ -610,6 +658,7 @@ impl Workspace {
                         this.kit_sync(cx);
                         cx.notify();
                     }
+                    this.peek_submodule_read(cx);
                     this.card_peek_catch_up(cx);
                 });
             });
@@ -637,6 +686,9 @@ impl Workspace {
             more: More::default(),
             find: find::Find::default(),
             all: false,
+            from,
+            draw: rows::Draw::default(),
+            way: submodule::Way::default(),
         });
         self.files_menu = None;
         self.kit_open(cx);
@@ -684,6 +736,9 @@ impl Workspace {
             more: More::default(),
             find: find::Find::default(),
             all: false,
+            from: file.change.from.clone(),
+            draw: rows::Draw::default(),
+            way: submodule::Way::default(),
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -727,6 +782,9 @@ impl Workspace {
             more: More::default(),
             find: find::Find::default(),
             all: false,
+            from: None,
+            draw: rows::Draw::default(),
+            way: submodule::Way::default(),
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -820,6 +878,7 @@ impl Workspace {
         self.kit_sync(cx);
         // What was opened around the pieces stays where the pieces are the same, and is read again where the file is not.
         self.peek_more_follow(cx);
+        self.peek_submodule_read(cx);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         // A comment that is being written about a line that is not there any more is not about anything.
         let still_there = match (&peek.writing, &peek.state) {
@@ -1083,8 +1142,18 @@ impl Workspace {
     /// The keys of the change that is looked at: Esc puts it away, and the
     /// others read it.
     fn peek_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(peek) = self.files.card.peek.as_ref() else { return };
         let modifiers = event.keystroke.modifiers;
+        // Command-C copies the lines that are picked (b5175). The library binds Copy to its fields alone, so the key is heard here; a comment that is typed and the bar of the find have
+        // their own, and with no line picked the key is let go on to what is behind.
+        if pick::is_copy(modifiers, event.keystroke.key.as_str()) {
+            let typing = self.files.card.peek.as_ref().is_none_or(|peek| peek.writing.is_some());
+            if !typing && !self.peek_find_has_keyboard(window, cx) && self.peek_copy(cx) {
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
         // The moves that another editor's diff puts on Alt are the moves that `[` and `n` make here: `⌥H` is the file before this one, and `⌥F5` and `⌥J` the next
         // piece (b3617, b3618, b3615). Only with Alt alone held, and not while a comment is typed (the field has the keys then, and Alt is how some keyboards type).
         if modifiers.alt && !(modifiers.platform || modifiers.control || modifiers.shift) && peek.writing.is_none() {
@@ -1120,7 +1189,8 @@ impl Workspace {
         let scroll = peek.scroll.clone();
         let kit = peek.kit.is_some();
         let find_open = peek.find.is_open();
-        let all = peek.all;
+        // Lines that Command-A or the numbers of a line picked are lines that are picked.
+        let all = peek.all || peek.draw.pick.is_some();
         let (path, scope, mark) = (peek.path.clone(), peek.scope, peek.mark);
         let page = (f32::from(scroll.bounds().size.height) - 60.0).max(120.0);
         let line = 3.0 * LINE;
@@ -1133,7 +1203,7 @@ impl Workspace {
         match event.keystroke.key.as_str() {
             // With the bar of the find open Escape puts the bar away first, and the change at the next press.
             "escape" if find_open => self.peek_find_close(window, cx),
-            // Lines that Command-A picked are let go before the change is put away.
+            // Lines that were picked, by Command-A or by their numbers, are let go before the change is put away.
             "escape" if all => self.kit_clear(cx),
             "escape" => self.close_peek(window, cx),
             // The kit's viewer scrolls by these keys itself.
@@ -1191,7 +1261,8 @@ impl Workspace {
         let mono = SharedString::from(self.config.font.code_mono().to_string());
         let size = self.code_size();
         let counts = match &peek.state {
-            Looked::Shown(shown) => Some(shown.counts()),
+            // The two lines of a submodule's change, the commit it was at and the one it is at, are no lines to count (`+1 -1` says nothing of it): its card says what happened.
+            Looked::Shown(shown) if submodule::told_of(shown).is_none() => Some(shown.counts()),
             _ => None,
         };
         let target = self.hunk_target(cx);
@@ -1217,10 +1288,12 @@ impl Workspace {
             _ => None,
         };
         let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
+        // A file that was renamed has the whole path it had in a row of its own under the head (b5168), where the head holds a part of it.
+        let renamed_strip = self.peek_renamed_strip(peek, &mono);
         // The find's bar, when it is open (b3573): a row of its own under the head, over the review's.
         let find_bar = self.peek_find_bar(peek, area.w, cx);
         let bar = (review_tally.total > 0).then(|| self.review_bar(review_tally, target, &words, cx));
-        let picked = if kit.is_some() || peek.all { self.kit_selection() } else { Vec::new() };
+        let picked = if kit.is_some() || peek.all || peek.draw.pick.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
         let mut marks: Option<gpui_kit::Div> = None;
         // The body is a list of blocks that the scroll holds: one for each piece of the change, with the stretch before it (see `more`).
@@ -1231,140 +1304,19 @@ impl Workspace {
             (Looked::Shown(_), None) if folded.is_some() => {
                 vec![self.viewed_fold_line(folded.unwrap_or_default(), &peek.path, peek.print.unwrap_or_default(), cx)]
             }
+            // A submodule's change is a card and not two lines of hashes (b5171).
+            (Looked::Shown(shown), None) if submodule::told_of(shown).is_some() => match submodule::told_of(shown) {
+                Some(told) => vec![self.peek_submodule_card(peek, &told, &mono, cx)],
+                None => Vec::new(),
+            },
             (Looked::Shown(shown), None) => {
-                let split = self.config.diff_view == crate::config::DiffView::Split;
-                let opened = peek.more.plan(shown);
-                let extra: Vec<usize> = opened.as_ref().map(more::Plan::rows).unwrap_or_default();
-                // Where along the change the lines that were put in and taken out are: a track at its edge shows it at a glance.
-                marks = Some(ticks(&row_marks_around(&shown.hunks, split, MOST_DRAWN, &extra))).filter(|along| !along.is_empty()).map(|along| {
-                    probe::named(marker_track(&along, theme), || "peek-diff-markers".to_string())
-                });
-                let mut left = MOST_DRAWN;
-                let mut flat = 0;
-                let mut put = vec![false; here.len()];
-                let mut blocks: Vec<gpui_kit::AnyElement> = Vec::new();
-                let block = || div().flex_none().w_full().flex().flex_col();
-                let mut column = block();
-                // Where the next row stands in the body, as far as the heights are known (`near`).
-                let mut y = 0.0_f32;
-                // A change that is no more than whitespace says so before its first piece, inside the first block, so that the blocks stay the pieces one for one.
-                if only_whitespace(shown) {
-                    column = column.child(probe::named(said(tr!(ONLY_WHITESPACE), theme), || "peek-only-whitespace".to_string()));
-                    y += near::SAID;
-                }
-                // With the differences of whitespace at the edges of a line hidden (`W`), how each line of each piece is drawn, and a line under the first that says how many are not.
-                let kinds: Vec<Vec<trim::Drawn>> = if self.files.card.ignore_trim { shown.hunks.iter().map(|hunk| trim::drawn(&hunk.lines)).collect() } else { Vec::new() };
-                let not_drawn: usize = kinds.iter().map(|kinds| trim::hidden(kinds)).sum();
-                if not_drawn > 0 {
-                    let said_of = tr_n!(not_drawn, "{n} line that differs in whitespace only is hidden: W shows it", "{n} lines that differ in whitespace only are hidden: W shows them");
-                    column = column.child(probe::named(said(said_of, theme), || "peek-trim-hidden".to_string()));
-                }
-                // The rows are all of one height, so the ones that are far from what is seen are not built: a gap of their height stands for them (`near`).
-                let row = size * 1.5;
-                let nearby = self.peek_near(peek, area.h, !kinds.is_empty() || !here.is_empty());
-                let mut cut = false;
-                for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
-                    if left == 0 {
-                        column = column.child(said(tr!("The rest of the change is not drawn."), theme));
-                        cut = true;
-                        break;
-                    }
-                    if let Some(plan) = opened.as_ref() {
-                        let drawn = self.peek_stretch(plan, hunk_ix, split, (&mono, size), cx);
-                        y += drawn.len() as f32 * row;
-                        if hunk_ix == 0 && !drawn.is_empty() {
-                            // The first piece has nothing over it to be set apart from but what was opened over it.
-                            column = column.child(block().pb(px(10.0)).children(drawn));
-                        } else {
-                            column = column.children(drawn);
-                        }
-                    }
-                    column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), window, cx));
-                    y += controls::ROW + if hunk_ix == 0 { 0.0 } else { 10.0 };
-                    // How this piece's lines are drawn with the differences of whitespace hidden: empty where nothing is, and the lines are as git gave them.
-                    let hidden_here = kinds.get(hunk_ix).map(Vec::as_slice).unwrap_or_default();
-                    let copies = trim::copies(&hunk.lines, hidden_here);
-                    if split {
-                        let pairs = split_pairs(&hunk.lines);
-                        let rows = pairs.len().min(left);
-                        let built = nearby.map_or(0..rows, |view| near::rows_near(view, y, rows, row));
-                        if built.start > 0 {
-                            column = column.child(near::stand_in(built.start, row));
-                            flat += built.start;
-                        }
-                        for (left_side, right_side) in pairs.into_iter().take(built.end).skip(built.start) {
-                            let (drawn_left, drawn_right) = (trim::cell(hidden_here, &copies, left_side), trim::cell(hidden_here, &copies, right_side));
-                            if drawn_left.is_none() && drawn_right.is_none() {
-                                continue;
-                            }
-                            column = column.child(self.split_diff_line((hunk_ix, false), flat, drawn_left, drawn_right, &mono, size, cx));
-                            flat += 1;
-                            for (_, line) in [left_side, right_side].into_iter().flatten() {
-                                if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
-                                    column = column.child(self.comment_composer(cx));
-                                }
-                                for (at, (ix, comment)) in here.iter().enumerate() {
-                                    if !put[at] && comment.is_on(&peek.path, line) {
-                                        put[at] = true;
-                                        column = column.child(self.comment_row(*ix, comment, cx));
-                                    }
-                                }
-                            }
-                        }
-                        if built.end < rows {
-                            column = column.child(near::stand_in(rows - built.end, row));
-                            flat += rows - built.end;
-                        }
-                        y += rows as f32 * row;
-                    } else {
-                        let rows = hunk.lines.len().min(left);
-                        let built = nearby.map_or(0..rows, |view| near::rows_near(view, y, rows, row));
-                        if built.start > 0 {
-                            column = column.child(near::stand_in(built.start, row));
-                            flat += built.start;
-                        }
-                        for (line_ix, line) in hunk.lines.iter().enumerate().take(built.end).skip(built.start) {
-                            if hidden_here.get(line_ix) == Some(&trim::Drawn::Hidden) {
-                                continue;
-                            }
-                            column = column.child(self.diff_line((hunk_ix, line_ix, flat), trim::pick(&copies, line_ix, line), &mono, size, cx));
-                            flat += 1;
-                            if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
-                                column = column.child(self.comment_composer(cx));
-                            }
-                            for (at, (ix, comment)) in here.iter().enumerate() {
-                                if comment.is_on(&peek.path, line) {
-                                    put[at] = true;
-                                    column = column.child(self.comment_row(*ix, comment, cx));
-                                }
-                            }
-                        }
-                        if built.end < rows {
-                            column = column.child(near::stand_in(rows - built.end, row));
-                            flat += rows - built.end;
-                        }
-                        y += rows as f32 * row;
-                    }
-                    left = left.saturating_sub(hunk.lines.len());
-                    blocks.push(std::mem::replace(&mut column, block()).into_any_element());
-                }
-                // Under the last piece: what was opened there, the row that opens more, and why no row is there when none can be.
-                if !cut && let Some(plan) = opened.as_ref() {
-                    column = column.children(self.peek_stretch(plan, shown.hunks.len(), split, (&mono, size), cx));
-                }
-                if let Some(reason) = opened.as_ref().and_then(|opened| opened.said.clone()) {
-                    column = column.child(said(reason, theme));
-                }
-                // What was written about lines that the change has not got now.
-                if put.contains(&false) {
-                    column = column.child(heading(tr!("Comments on lines that are not shown now"), theme));
-                    for (at, (ix, comment)) in here.iter().enumerate() {
-                        if !put[at] {
-                            column = column.child(self.comment_row(*ix, comment, cx));
-                        }
-                    }
-                }
-                blocks.push(column.pb(px(12.0)).into_any_element());
+                let (blocks, along) = self.peek_plain_body(
+                    peek,
+                    rows::Plain { shown, here: &here, target, words: &words, mono: &mono, size, area: (area.w, area.h) },
+                    window,
+                    cx,
+                );
+                marks = along;
                 blocks
             }
         };
@@ -1380,11 +1332,19 @@ impl Workspace {
             .key_context(crate::keymap::table::PEEK_CONTEXT)
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.peek_add_key(window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.peek_select_all(cx)))
+            // Command-C (and Copy of the Edit menu) copies the lines that are picked; with none picked the key is left to what is behind.
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
+                if !this.peek_copy(cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, _| this.peek_pick_up()))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.peek_key(event, window, cx)))
             .child(widgets::arrive(
                 widgets::card_of(theme, crate::design::CARD)
                     .size_full()
                     .child(header)
+                    .children(renamed_strip)
                     .children(find_bar)
                     .children(bar)
                     .children(picking)
@@ -1435,8 +1395,17 @@ impl Workspace {
     ) -> gpui_kit::Div {
         let theme = self.theme;
         let counts = counts.map(|(added, removed)| diff::Count { added, removed, binary: false });
-        let (folders, name) = fit_path(&peek.path, path_room(width, counts.as_ref(), parts));
-        let whole_path = head_path_tip(&peek.path, (folders.as_str(), name.as_str()));
+        let room = path_room(width, counts.as_ref(), parts);
+        // A file that was renamed is told "old to new": the name it had, quietly, an arrow, and the path it has; the tip says both whole.
+        let renamed = peek.from.as_deref().filter(|old| *old != peek.path).map(|old| (old, fit_rename(old, &peek.path, room)));
+        let ((folders, name), whole_path) = match &renamed {
+            Some((old, told)) => (told.new.clone(), Some(format!("{} \u{2192} {}", old.trim_end_matches('/'), peek.path.trim_end_matches('/')))),
+            None => {
+                let shown = fit_path(&peek.path, room);
+                let whole = head_path_tip(&peek.path, (shown.0.as_str(), shown.1.as_str()));
+                (shown, whole)
+            }
+        };
         let (before, after) = self.peek_neighbours(peek);
         let tint = mark_tint(peek.mark, theme);
         div()
@@ -1450,6 +1419,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .border_b_1()
             .border_color(theme.overlay_border)
+            .when(!peek.way.outer.is_empty(), |head| head.child(self.peek_submodule_exit_button(cx)))
             .child(
                 div()
                     .id("peek-mark")
@@ -1474,7 +1444,25 @@ impl Workspace {
                     .id("peek-path")
                     .min_w_0()
                     .flex()
+                    .items_center()
+                    .gap(px(6.0))
                     .when_some(whole_path, |line, whole| line.tooltip(widgets::tip_of(whole, None, theme)))
+                    .when_some(renamed.as_ref(), |line, (_, told)| {
+                        line.child(
+                            super::name_and_rest::name_and_rest(
+                                TITLE,
+                                6.0,
+                                (SharedString::from(told.old.0.clone()), theme.text_dim, gpui_kit::FontWeight::NORMAL),
+                                told.old.1.clone().map(|folders| (SharedString::from(folders), theme.text_faint)),
+                                ("peek-renamed-from", 0),
+                            )
+                            .font_family(mono.clone()),
+                        )
+                        .child(probe::named(
+                            div().flex_none().text_size(px(TITLE)).text_color(theme.text_faint).font_family(mono.clone()).child("\u{2192}"),
+                            || "peek-renamed-arrow".to_string(),
+                        ))
+                    })
                     .child(
                         super::name_and_rest::name_and_rest(
                             TITLE,
@@ -1722,180 +1710,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Side-by-side split row for a hunk when `diff_view == DiffView::Split` and `diff_kit` is off. `opened`: it is a line that was opened
-    /// around the pieces (see `more`), which is no line of a piece: it takes no click, `hunk_ix` is not a piece, and the number that stands
-    /// for its place in the piece is its line in the file.
-    #[allow(clippy::too_many_arguments)]
-    fn split_diff_line(
-        &self,
-        (hunk_ix, opened): (usize, bool),
-        flat: usize,
-        left_side: Option<(usize, &diff::Line)>,
-        right_side: Option<(usize, &diff::Line)>,
-        mono: &SharedString,
-        size: f32,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let ids = if opened { ("peek-ctx-l", "peek-ctx-r", "peek-ctx-row") } else { ("peek-split-l", "peek-split-r", "peek-split-row") };
-        let cell = |side: Option<(usize, &diff::Line)>, is_right: bool| {
-            let Some((line_ix, line)) = side else {
-                return div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(size * 1.5))
-                    .when(is_right, |d| d.border_l_1().border_color(theme.overlay_border))
-                    .into_any_element();
-            };
-            let (sign, tint, ground) = match line.side {
-                diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_tint(true).opacity(theme.diff_wash(0.13)))),
-                diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_tint(false).opacity(theme.diff_wash(0.13)))),
-                diff::Side::Context | diff::Side::Note => (" ", None, None),
-            };
-            let hovered = match line.side {
-                diff::Side::Added => theme.diff_tint(true).opacity(theme.diff_wash(0.24)),
-                diff::Side::Removed => theme.diff_tint(false).opacity(theme.diff_wash(0.24)),
-                diff::Side::Context | diff::Side::Note => theme.pill_hover,
-            };
-            let num = if is_right { line.new } else { line.old };
-            let half = div()
-                .id((if is_right { ids.1 } else { ids.0 }, flat))
-                .flex_1()
-                .min_w_0()
-                .h(px(size * 1.5))
-                .flex()
-                .items_center()
-                .font_family(mono.clone())
-                .text_size(px(size))
-                .when(is_right, |d| d.border_l_1().border_color(theme.overlay_border))
-                .when_some(ground, |d, g| d.bg(g))
-                .when(line.side != diff::Side::Note && !opened, |d| {
-                    d.cursor_pointer().hover(|s| s.bg(hovered)).on_click(cx.listener(
-                        move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx),
-                    ))
-                })
-                .child(
-                    div()
-                        .w(px(38.0))
-                        .flex_none()
-                        .pr(px(6.0))
-                        .flex()
-                        .justify_end()
-                        .text_color(theme.text_faint)
-                        .child(num.map(|n| n.to_string()).unwrap_or_default()),
-                )
-                .child(div().w(px(14.0)).flex_none().text_color(tint.unwrap_or(theme.text_faint)).child(sign))
-                .child(find::in_cell(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .pr(px(8.0))
-                        .text_color(if tint.is_some() { theme.text } else { theme.text_dim }),
-                    &line.text,
-                    // The words of the find that stand in this line (b3573); a line that was opened around the pieces is no line of the change and has none.
-                    (!opened).then(|| ((hunk_ix, line_ix), self.peek_find_row((hunk_ix, line_ix), &line.text))),
-                    theme,
-                ));
-            if !is_right || left_side.is_none() {
-                probe::named(half, move || if opened { format!("peek-context-{line_ix}") } else { format!("peek-line-{hunk_ix}-{line_ix}") })
-                    .into_any_element()
-            } else {
-                half.into_any_element()
-            }
-        };
-        div()
-            .id((ids.2, flat))
-            .flex_none()
-            .w_full()
-            .h(px(size * 1.5))
-            .flex()
-            .items_center()
-            .child(cell(left_side, false))
-            .child(cell(right_side, true))
-            .into_any_element()
-    }
-
-    /// One line of a change: where it was, where it is, and what it says. A click on it opens the place for
-    /// a comment about it.
-    fn diff_line(
-        &self,
-        (hunk_ix, line_ix, flat): (usize, usize, usize),
-        line: &diff::Line,
-        mono: &SharedString,
-        size: f32,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let row = self.line_row(("peek-line", flat), Some((hunk_ix, line_ix)), line, mono, size, cx);
-        probe::named(row, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
-    }
-
-    /// The row of one line of a change. `click` is the piece and the line that a click on it writes a comment about: a line that was opened
-    /// around the pieces (see `more`) is no line of a piece and has none, and takes no click.
-    pub(super) fn line_row(
-        &self,
-        id: (&'static str, usize),
-        click: Option<(usize, usize)>,
-        line: &diff::Line,
-        mono: &SharedString,
-        size: f32,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        let theme = self.theme;
-        let (sign, tint, ground) = match line.side {
-            diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_tint(true).opacity(theme.diff_wash(0.13)))),
-            diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_tint(false).opacity(theme.diff_wash(0.13)))),
-            diff::Side::Context | diff::Side::Note => (" ", None, None),
-        };
-        let hovered = match line.side {
-            diff::Side::Added => theme.diff_tint(true).opacity(theme.diff_wash(0.24)),
-            diff::Side::Removed => theme.diff_tint(false).opacity(theme.diff_wash(0.24)),
-            diff::Side::Context | diff::Side::Note => theme.pill_hover,
-        };
-        let number = |at: Option<usize>| {
-            div()
-                .w(px(40.0))
-                .flex_none()
-                .pr(px(8.0))
-                .flex()
-                .justify_end()
-                .text_color(theme.text_faint)
-                .child(at.map(|at| at.to_string()).unwrap_or_default())
-        };
-        div()
-            .id(id)
-            .flex_none()
-            .w_full()
-            .h(px(size * 1.5))
-            .flex()
-            .items_center()
-            .font_family(mono.clone())
-            .text_size(px(size))
-            .when_some(ground, |row, ground| row.bg(ground))
-            .when_some(click.filter(|_| line.side != diff::Side::Note), |row, (hunk_ix, line_ix)| {
-                row.cursor_pointer().hover(|style| style.bg(hovered)).on_click(cx.listener(
-                    move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx),
-                ))
-            })
-            .child(number(line.old))
-            .child(number(line.new))
-            .child(div().w(px(16.0)).flex_none().text_color(tint.unwrap_or(theme.text_faint)).child(sign))
-            .child(find::in_cell(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .pr(px(12.0))
-                    .text_color(if tint.is_some() { theme.text } else { theme.text_dim }),
-                &line.text,
-                // The words of the find that stand in this line (b3573); a line that was opened around the pieces has no place in a piece and none.
-                click.map(|at| (at, self.peek_find_row(at, &line.text))),
-                theme,
-            ))
-    }
-
     /// The place for a comment, under the line it is about.
     fn comment_composer(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         composer_row(
@@ -2031,6 +1845,27 @@ impl Workspace {
             if peek.writing.is_some() {
                 out.push_str("writing a comment\n");
             }
+            if let Some(old) = peek.from.as_deref() {
+                out.push_str(&format!("peek renamed from: {old}\n"));
+            }
+            if !peek.way.outer.is_empty() {
+                out.push_str(&format!("peek inside a submodule: {} deep\n", peek.way.outer.len()));
+            }
+            if let Looked::Shown(shown) = &peek.state
+                && let Some(told) = submodule::told_of(shown)
+            {
+                let inside = match &peek.way.inside {
+                    submodule::Inside::Read(changes) => format!("inside-{}", changes.len()),
+                    submodule::Inside::Said(text) => text.clone(),
+                    submodule::Inside::Unread | submodule::Inside::Reading => "reading".to_string(),
+                };
+                out.push_str(&format!(
+                    "peek submodule: {} to {}, {}, {inside}\n",
+                    told.from.as_deref().map_or("none".to_string(), submodule::short),
+                    told.to.as_deref().map_or("none".to_string(), submodule::short),
+                    if told.dirty { "dirty" } else { "clean" },
+                ));
+            }
             out.push_str(&match &peek.state {
                 Looked::Reading => format!("peek: {} reading\n", peek.path),
                 Looked::Said(text) => format!("peek: {}: {text}\n", peek.path),
@@ -2081,7 +1916,7 @@ impl Workspace {
             }
             // The marks along the edge of the change: how many runs of lines put in and taken out they stand for.
             if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
-                let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split, MOST_DRAWN));
+                let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split, peek.draw.most()));
                 if !along.is_empty() {
                     let added = along.iter().filter(|tick| tick.added).count();
                     out.push_str(&format!("peek markers: {added} added, {} removed\n", along.len() - added));
@@ -2093,6 +1928,16 @@ impl Workspace {
                 Some(gitops::Scope::BranchBase) => out.push_str("peek part: branch vs base\n"),
                 // `Head` is how the window reads the whole change of a file opened with no part asked for (see `diff_context`): a file is never held by it.
                 None | Some(gitops::Scope::Head) => {}
+            }
+            // The usual view's own pick, and the rest of a long change (b5170, b5175).
+            if peek.kit.is_none() && matches!(peek.state, Looked::Shown(_)) {
+                let picked = self.kit_selection().len();
+                if picked > 0 {
+                    out.push_str(&format!("peek picked: {picked} lines\n"));
+                }
+                if peek.draw.rest {
+                    out.push_str("peek rest: drawn\n");
+                }
             }
             if let Some(kit) = &peek.kit
                 && matches!(peek.state, Looked::Shown(_))
@@ -2155,6 +2000,29 @@ pub(super) fn split_pairs(lines: &[diff::Line]) -> Vec<SplitPair<'_>> {
     out
 }
 
+/// How many lines of a piece a pair holds: a line that did not change stands on both sides and is one.
+fn pair_lines(pair: &SplitPair<'_>) -> usize {
+    match pair {
+        (Some((old, _)), Some((new, _))) if old == new => 1,
+        (old, new) => usize::from(old.is_some()) + usize::from(new.is_some()),
+    }
+}
+
+/// How many of the pairs of a piece are drawn when `left` lines may be, and how many lines those hold: the drawing stops before the pair that would go past `left`. The budget of
+/// `MOST_DRAWN` is a count of lines in both views, so a change whose pairs are fewer than its lines is not said to have lines left that are drawn.
+pub(super) fn pairs_within(pairs: &[SplitPair<'_>], left: usize) -> (usize, usize) {
+    let (mut rows, mut held) = (0, 0);
+    for pair in pairs {
+        let lines = pair_lines(pair);
+        if held + lines > left {
+            break;
+        }
+        held += lines;
+        rows += 1;
+    }
+    (rows, held)
+}
+
 /// How wide the track of marks along the right edge of the change is.
 const MARKS: f32 = 4.0;
 
@@ -2177,34 +2045,51 @@ fn row_marks(hunks: &[diff::Hunk], split: bool, most: usize) -> Vec<RowMark> {
 /// `row_marks` for a change with rows drawn around its pieces (see `more`): `extra[n]` is how many rows are drawn before the head of the
 /// piece `n`, and `extra[hunks.len()]` how many after the last piece. They hold neither a line put in nor one taken out.
 fn row_marks_around(hunks: &[diff::Hunk], split: bool, most: usize, extra: &[usize]) -> Vec<RowMark> {
+    row_marks_tall(hunks, split, most, extra, &[])
+}
+
+/// `row_marks_around` for lines that go on in several rows (`wrap`): `tall[piece][line]` is how many rows the line takes, so that a line of four rows is four rows of the
+/// track and the marks are where the lines are along the length of what scrolls; a line that `tall` has no word of is one row. Where the drawing is cut with lines left
+/// (`most` is a count of lines, not of rows), the one row that says so and holds the button that draws the rest ends the rows.
+fn row_marks_tall(hunks: &[diff::Hunk], split: bool, most: usize, extra: &[usize], tall: &[Vec<u16>]) -> Vec<RowMark> {
     let mut rows = Vec::new();
     let mut left = most;
+    let total: usize = hunks.iter().map(|hunk| hunk.lines.len()).sum();
+    let mut drawn = 0;
     let around = |rows: &mut Vec<RowMark>, at: usize| rows.extend(std::iter::repeat_n(RowMark::default(), extra.get(at).copied().unwrap_or(0)));
     for (ix, hunk) in hunks.iter().enumerate() {
-        // Where the drawing stops, the one line that says so stands in the place of the piece and of what is around it.
-        if left > 0 {
-            around(&mut rows, ix);
-        }
+        around(&mut rows, ix);
         rows.push(RowMark::default());
-        if left == 0 {
+        let (taken, whole) = if split {
+            let pairs = split_pairs(&hunk.lines);
+            let (fit, held) = pairs_within(&pairs, left);
+            for (old, new) in pairs.iter().take(fit).copied() {
+                let height = [old, new].into_iter().flatten().map(|(line, _)| wrap::rows_of(tall, ix, line)).max().unwrap_or(1);
+                rows.extend(std::iter::repeat_n(
+                    RowMark {
+                        removed: old.is_some_and(|(_, line)| line.side == diff::Side::Removed),
+                        added: new.is_some_and(|(_, line)| line.side == diff::Side::Added),
+                    },
+                    height,
+                ));
+            }
+            (held, fit == pairs.len())
+        } else {
+            let fit = hunk.lines.len().min(left);
+            for (at, line) in hunk.lines.iter().enumerate().take(fit) {
+                rows.extend(std::iter::repeat_n(
+                    RowMark { added: line.side == diff::Side::Added, removed: line.side == diff::Side::Removed },
+                    wrap::rows_of(tall, ix, at),
+                ));
+            }
+            (fit, fit == hunk.lines.len())
+        };
+        drawn += taken;
+        left = left.saturating_sub(taken);
+        if drawn < total && (!whole || left == 0) {
+            rows.push(RowMark::default());
             return rows;
         }
-        if split {
-            for (old, new) in split_pairs(&hunk.lines).into_iter().take(left) {
-                rows.push(RowMark {
-                    removed: old.is_some_and(|(_, line)| line.side == diff::Side::Removed),
-                    added: new.is_some_and(|(_, line)| line.side == diff::Side::Added),
-                });
-            }
-        } else {
-            rows.extend(
-                hunk.lines
-                    .iter()
-                    .take(left)
-                    .map(|line| RowMark { added: line.side == diff::Side::Added, removed: line.side == diff::Side::Removed }),
-            );
-        }
-        left = left.saturating_sub(hunk.lines.len());
     }
     around(&mut rows, hunks.len());
     rows
@@ -2339,6 +2224,9 @@ mod select_all_tests;
 // Which rows of a long change are built.
 #[cfg(all(test, feature = "offscreen"))]
 mod near_tests;
+// A renamed file, a change that is cut, a line that is wider than the body, and the lines that are picked and copied.
+#[cfg(all(test, feature = "offscreen"))]
+mod long_change_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

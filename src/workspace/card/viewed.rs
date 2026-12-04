@@ -741,7 +741,7 @@ impl Workspace {
     /// The change of the row at `at` is opened over the panes, in the panel of the Changes (which opens where it is shut), with the row picked in its list.
     fn viewed_go_to(&mut self, rows: &[(Row, Option<gitops::Scope>)], at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (row, scope) = &rows[at];
-        let change = crate::disk::Change { path: row.file.path.clone(), mark: self.viewed_mark_of(row) };
+        let change = crate::disk::Change { path: row.file.path.clone(), mark: self.viewed_mark_of(row), from: row.file.from.clone() };
         if !(self.files.open && self.files.card.view == super::View::Changes) {
             self.card_open(super::View::Changes, window, cx);
         }
@@ -832,7 +832,7 @@ impl Workspace {
                 .gap(px(design::XS))
                 .cursor_pointer()
                 .text_size(px(12.5))
-                .hover(|line| line.bg(design::hover(&theme, Tone::Raised)))
+                .eased_hover_tone(&theme, Tone::Raised)
                 .child(div().text_color(theme.text_dim).child(SharedString::from(fold_words(lines))))
                 .child(div().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Show")))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {

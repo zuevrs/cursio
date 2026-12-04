@@ -34,6 +34,25 @@ pub(super) struct Marks {
     pub(super) current: Option<usize>,
 }
 
+impl Marks {
+    /// What one row of a line that goes on in several rows is told: the places that touch the bytes `part` of the text, cut to them and counted from the start of the row, with `shift`
+    /// columns put before them (the indent of a row that continues a line). None where no place touches the row.
+    pub(super) fn within(&self, part: Range<usize>, shift: usize) -> Option<Marks> {
+        let (mut spans, mut current) = (Vec::new(), None);
+        for (ix, span) in self.spans.iter().enumerate() {
+            let (from, to) = (span.start.max(part.start), span.end.min(part.end));
+            if from >= to {
+                continue;
+            }
+            if self.current == Some(ix) {
+                current = Some(spans.len());
+            }
+            spans.push(from - part.start + shift..to - part.start + shift);
+        }
+        (!spans.is_empty()).then_some(Marks { spans, current })
+    }
+}
+
 /// The find of one change that is looked at. It is made with the change and goes with it: another file, or none, has none of it.
 #[derive(Default)]
 pub(super) struct Find {
@@ -50,6 +69,8 @@ pub(super) struct Find {
     reveal: Rc<Cell<bool>>,
     field: Option<Entity<Field>>,
     _typing: Option<Subscription>,
+    /// The rest of the change is drawn (`Show the rest`, b5170): every line of it is on the screen to be found, not only the first `MOST_DRAWN`.
+    all: bool,
 }
 
 /// Words that are only blanks ask for nothing.
@@ -165,6 +186,12 @@ impl Find {
         }
     }
 
+    /// The rest of the change is drawn now (`Show the rest`): the places are looked for again in all of it, and the one that was looked at stays so.
+    pub(super) fn draws_all(&mut self, looked: &Looked) {
+        self.all = true;
+        self.refresh(looked);
+    }
+
     /// Enter, the arrows and Command-G: the next place, or the one before it; at an end it goes round to the other. Whether there was a place to go to.
     pub(super) fn step(&mut self, forward: bool) -> bool {
         let count = self.hits.len();
@@ -184,7 +211,7 @@ impl Find {
             return;
         }
         if let Looked::Shown(shown) = looked {
-            let mut left = MOST_DRAWN;
+            let mut left = if self.all { usize::MAX } else { MOST_DRAWN };
             for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                 if left == 0 {
                     break;
@@ -242,8 +269,8 @@ impl Find {
 
 /// The text of a line as a row draws it, with the places that say the words lit: the places of every match in the find's colour, the one that is looked
 /// at in the colour of the current one. A line that says none is plain text.
-fn lit_text(text: &str, marks: Option<&Marks>, theme: Theme) -> gpui_kit::AnyElement {
-    let shown = SharedString::from(text.replace('\t', "    "));
+fn lit_text(shown: String, marks: Option<&Marks>, theme: Theme) -> gpui_kit::AnyElement {
+    let shown = SharedString::from(shown);
     let Some(marks) = marks else { return shown.into_any_element() };
     let runs: Vec<(Range<usize>, HighlightStyle)> = marks
         .spans
@@ -258,21 +285,31 @@ fn lit_text(text: &str, marks: Option<&Marks>, theme: Theme) -> gpui_kit::AnyEle
 }
 
 /// The cell of a row that holds the text of a line of the change (`line` is its place and what the find told of it, none for a line that is no line of a
-/// piece): the text, with the words of the find lit in it. A cell that has some is known by a name (`peek-find-hit-PIECE-LINE`, and `peek-find-current` for the
-/// one that is looked at), and the one that is looked at carries what takes the body to it.
-pub(super) fn in_cell(cell: gpui_kit::Div, text: &str, line: Option<(At, Lit)>, theme: Theme) -> gpui_kit::Div {
-    let Some(((piece, at), told)) = line else {
-        return cell.child(SharedString::from(text.replace('\t', "    ")));
+/// piece): the text, with the words of the find lit in it. Each row of the line is a box `row` points high; a line that is wider than `columns` goes on in the rows
+/// under its first, moved in as `wrap` says (`columns` 0 is a cell that does not break its line), and one that fits is a single row. A cell that has some words lit is
+/// known by a name (`peek-find-hit-PIECE-LINE`, and `peek-find-current` for the one that is looked at), and the one that is looked at carries what takes the body to it.
+pub(super) fn in_cell(cell: gpui_kit::Div, text: &str, (columns, row): (usize, f32), line: Option<(At, Lit)>, theme: Theme) -> gpui_kit::Div {
+    let shown = wrap::expand(text);
+    let (place, told) = match line {
+        Some((place, told)) => (Some(place), Some(told)),
+        None => (None, None),
     };
-    let current = told.marks.as_ref().is_some_and(|marks| marks.current.is_some());
-    let mut cell = cell.child(lit_text(text, told.marks.as_ref(), theme));
-    if told.marks.is_some() {
+    let marks = told.as_ref().and_then(|told| told.marks.as_ref());
+    let pieces = if columns == 0 { vec![wrap::Piece { from: 0, to: shown.len(), indent: 0 }] } else { wrap::rows(&shown, columns) };
+    let mut cell = pieces.iter().fold(cell.flex().flex_col(), |cell, piece| {
+        let lit = marks.and_then(|marks| marks.within(piece.from..piece.to, piece.indent));
+        let words = lit_text(format!("{}{}", " ".repeat(piece.indent), &shown[piece.from..piece.to]), lit.as_ref(), theme);
+        cell.child(div().flex_none().h(px(row)).flex().items_center().whitespace_nowrap().child(words))
+    });
+    let Some((piece, at)) = place else { return cell };
+    let current = marks.is_some_and(|marks| marks.current.is_some());
+    if marks.is_some() {
         cell = probe::named(cell, move || format!("peek-find-hit-{piece}-{at}"));
     }
     if current {
         cell = probe::named(cell, || "peek-find-current".to_string());
     }
-    cell.children(told.go_to)
+    cell.children(told.and_then(|told| told.go_to))
 }
 
 /// How far from its start the body is to be scrolled so that a row is in view, or none where it is in view already (with two rows of air round it, so
@@ -393,6 +430,17 @@ impl Workspace {
         self.files.card.peek.as_ref().is_some_and(|peek| {
             peek.find.is_open() && peek.find.field().is_some_and(|field| field.read(cx).focus.is_focused(window))
         })
+    }
+
+    /// Types into the field of the bar when the keyboard is there, as the `type` step of a script does (its keys make no text): false when the bar is shut or the keyboard is elsewhere, and the
+    /// text is for what has it.
+    pub(in crate::workspace) fn peek_find_type(&self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(field) = self.files.card.peek.as_ref().filter(|peek| peek.find.is_open()).and_then(|peek| peek.find.field().cloned()) else { return false };
+        if !field.read(cx).focus.is_focused(window) {
+            return false;
+        }
+        field.update(cx, |field, cx| field.type_text(text, window, cx));
+        true
     }
 
     /// Shuts the bar: the lines that it lit are as they were, and the keyboard goes back to the change.

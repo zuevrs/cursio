@@ -44,6 +44,8 @@ pub struct Look {
     pub below: usize,
     /// The row is a link (`disk::Entry::link`): a link to a folder is not a folder here, and its row says what it is.
     pub link: bool,
+    /// The row is a folder that is open and has not been read yet (the note that it is being read stands under it): its picture is a ring until what is in it has come.
+    pub waiting: bool,
 }
 
 /// What each row of the tree is marked with, by the id of the row.
@@ -75,7 +77,7 @@ fn letters_of(path: &Path) -> String {
 }
 
 /// What a row is told apart from the others by: the path of a file or a folder.
-fn id_of(path: &Path) -> SharedString {
+pub fn id_of(path: &Path) -> SharedString {
     SharedString::from(text_of(path))
 }
 
@@ -247,9 +249,15 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
 /// What git says of each file and folder of the rows, and which of them are links.
 pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
     let mut looks = HashMap::new();
-    for row in rows {
-        if let Row::Item { entry, .. } = row {
-            let look = Look { mark: tree.mark_of(&entry.path), below: if entry.dir { tree.changed_under(&entry.path) } else { 0 }, link: entry.link };
+    for (at, row) in rows.iter().enumerate() {
+        if let Row::Item { entry, open, .. } = row {
+            let waiting = entry.dir && *open && matches!(rows.get(at + 1), Some(Row::Waiting { .. }));
+            let look = Look {
+                mark: tree.mark_of(&entry.path),
+                below: if entry.dir { tree.changed_under(&entry.path) } else { 0 },
+                link: entry.link,
+                waiting,
+            };
             if look != Look::default() {
                 looks.insert(id_of(&entry.path), look);
             }
@@ -292,6 +300,40 @@ pub type Clicked = Rc<dyn Fn(&Path, Click, &mut Window, &mut App)>;
 /// What is done when the right button is pressed on a file or a folder: which, whether it is a folder, and where.
 pub type Menu = Rc<dyn Fn(PathBuf, bool, Point<Pixels>, &mut Window, &mut App)>;
 
+/// A folder that is opening or shutting (`workspace::files_view_unfold`), as far as the rows need to know to be drawn. The tree of the library is a list of rows of one height, so the move is
+/// made of what it can do: the rows of the run under the folder are given to it as far as the run has grown, the one that is part-way shows a part of its height, the run is as clear as it
+/// has grown, the rows after the run stand a part of a row higher than their place so that they follow the run's end, and the arrow of the folder is turned as far as it has gone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moving {
+    /// The id of the folder's row.
+    pub folder: SharedString,
+    /// Whether the folder is open as it will be when the move is over.
+    pub open: bool,
+    /// Where the first row of the run is in the list, and how many rows of the run the list has now.
+    pub first: usize,
+    pub fed: usize,
+    /// How tall the run is, in rows.
+    pub rows: f32,
+    /// How far, in rows, the rows after the run stand above their place.
+    pub lift: f32,
+    /// How clear the run is, 0 to 1.
+    pub clear: f32,
+    /// How far the arrow of the folder has turned towards open, 0 to 1.
+    pub turn: f32,
+}
+
+impl Moving {
+    /// The share of its height that row `ix` of the list shows, when it is a row of the run: the rows before the one that is part-way show all of theirs.
+    pub fn share(&self, ix: usize) -> Option<f32> {
+        (ix >= self.first && ix < self.first + self.fed).then(|| (self.rows - (ix - self.first) as f32).clamp(0.0, 1.0))
+    }
+
+    /// How far, in rows, row `ix` of the list stands above its place: the rows after the run do, by the part of a row that the last row of the run is not showing.
+    pub fn lift_of(&self, ix: usize) -> f32 {
+        if ix >= self.first + self.fed { self.lift } else { 0.0 }
+    }
+}
+
 /// What a row needs to be drawn and to do what it is asked.
 pub struct Shown {
     pub theme: Theme,
@@ -314,6 +356,8 @@ pub struct Shown {
     /// How the glyph of a file or a folder is inked (`file_icons`, build148): `Calm` is the quiet ink of the row, `Colour` the tint of its type
     /// (`file_icon_colour`), and a type that has none keeps the ink of the row.
     pub icons: crate::config::FileIcons,
+    /// The folder that is opening or shutting, while one is.
+    pub moving: Option<Moving>,
 }
 
 /// What the box of the tree leaves at each side of a row (`px(6.0)` in `render_files`).
@@ -332,13 +376,13 @@ const LINK_ROOM: f32 = design::XS + MARK_BOX;
 /// How big the letters of a name are, in design points.
 pub const NAME_SIZE: f32 = 13.0;
 
-/// How far each level of folders stands in from the one over it, in design points: the middle of a folder's arrow is where the guide of the level under it is drawn.
+/// How far each level of folders stands in from the one over it, in design points: the middle of a folder's picture is where the guide of the level under it is drawn.
 pub const INDENT: f32 = 14.0;
 
 /// Where the guides of a row that is `level` folders deep stand, in design points from the row's left edge: one for each folder over it (the root row of the tree is the first), under the
-/// middle of that folder's arrow, so that each is a hairline of one point and the rows one over another make one line down the tree (design65, his A949j).
+/// middle of that folder's picture, so that each is a hairline of one point and the rows one over another make one line down the tree (design65, his A949j).
 pub fn guide_xs(level: usize) -> Vec<f32> {
-    (0..level).map(|folder| design::SM + folder as f32 * INDENT + crate::controls::ICON_SMALL / 2.0).collect()
+    (0..level).map(|folder| design::SM + folder as f32 * INDENT + crate::controls::ICON / 2.0).collect()
 }
 
 /// How wide the name of a changed file may be in the list of the changes before its folders (the name's own `max_w` in `row`).
@@ -346,9 +390,9 @@ const LISTED_NAME_MOST: f32 = 150.0;
 
 /// How many points of a row are for the words of its name, where the panel is `panel` points wide, the row is `depth` folders deep and `after`
 /// points stand after the name (git's letter or its dot, and the gap before it): what is left of the width when the box of the tree, the
-/// row's own padding, the arrow, the icon and their gaps have taken theirs. In design points, as the panel's width is.
+/// row's own padding, the picture and its gap have taken theirs. In design points, as the panel's width is.
 fn name_room(panel: f32, depth: usize, after: f32) -> f32 {
-    let before = design::SM + depth as f32 * INDENT + crate::controls::ICON_SMALL + design::XS + crate::controls::ICON + design::XS;
+    let before = design::SM + depth as f32 * INDENT + crate::controls::ICON + design::XS;
     (panel - 2.0 * BOX_SIDE - before - design::SM - after - ROOM_MARGIN).max(0.0)
 }
 
@@ -631,6 +675,30 @@ pub fn row_height() -> f32 {
     crate::scale::row_height(crate::scale::Row::File)
 }
 
+/// The box at the left of a folder's row, one picture wide (Cursor's file tree, the same three things in the same place): the folder's own picture, which gives way to the arrow while the
+/// pointer is on the row (`group` is the row's, so the whole row is the place to point at) and while the keys are on it (`keys`); the arrow, turned down by `turn` (0 shut, 1 open); and,
+/// in the place of both, a ring while what is in the folder is being read (`reading`).
+pub fn folder_slot(theme: &Theme, picture: gpui_kit::Svg, turn: f32, keys: bool, reading: bool, group: SharedString, ring: impl Into<gpui_kit::ElementId>) -> gpui_kit::Div {
+    let slot = div().relative().flex_none().size(px(crate::controls::ICON)).flex().items_center().justify_center();
+    if reading {
+        return slot.child(widgets::spinner(crate::controls::ICON_SMALL, theme.text_faint, ring));
+    }
+    let arrow = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .opacity(if keys { 1.0 } else { 0.0 })
+        .group_hover(group.clone(), |style| style.opacity(1.0))
+        .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_dim).with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.25 * turn))));
+    // The picture's share at rest is its own line: a line that names a hover and an opacity of a value would be read as a hover colour made by hand, and it is the picture's own share.
+    let picture = picture.opacity(if keys { 0.0 } else { 1.0 });
+    slot.child(picture.group_hover(group, |style| style.opacity(0.0))).child(arrow)
+}
+
 /// One line of the files: a folder, which opens and closes, or a file. It is a tone and its words: the pointer lights it, the pick
 /// (and the file that was pressed with the right button) is a step lighter, and no line is drawn round it or between it and the next.
 ///
@@ -657,18 +725,22 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     };
     // What stands where a row would be: it says so, and is not a thing to click.
     if !is_path(&id) {
-        return line.child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(row_height()))
-                .pl(px(indent + 15.0))
-                .flex()
-                .items_center()
-                .text_size(px(11.5))
-                .text_color(theme.text_faint)
-                .children(guides(&theme))
-                .child(entry.item().label.clone()),
+        return moved(
+            line.child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(row_height()))
+                    .pl(px(indent))
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_faint)
+                    .children(guides(&theme))
+                    .child(entry.item().label.clone()),
+            ),
+            shown,
+            ix,
         );
     }
     let path = PathBuf::from(id.as_ref());
@@ -704,8 +776,36 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     let name = row_name(window, name, name_panel(shown.width, link), listed, level, mark.is_some(), below);
     // The name that was cut says all of it when it is rested on, sooner than the other tips (`widgets::tip_of`), and not while a menu is open.
     let cut_tip = name_tip(&whole, &name).filter(|_| !shown.menu_open);
+    // The picture of the row stands in a box of its own, one picture wide. A folder's gives way to its arrow while the pointer is on the row and while the keys are (the arrow is turned
+    // down for a folder that is open), and to a ring while what is in the folder is being read; a file that is picked to be sent with others shows its tick in the place of its picture.
+    let group = SharedString::from(format!("file-row-{ix}"));
+    let slot = if dir {
+        // A folder that is opening or shutting has its picture and its arrow as the move has them: the picture is the open one from the moment of the click (and the shut one from the click that
+        // shuts it), and the arrow is turned as far as it has gone.
+        let (turn, open) = match shown.moving.as_ref().filter(|moving| moving.folder == id) {
+            Some(moving) => (moving.turn, moving.open),
+            None => (if open { 1.0 } else { 0.0 }, open),
+        };
+        folder_slot(&theme, glyph(icon_of(&label, true, open), crate::controls::ICON, icon_ink), turn, picked && shown.focused, look.waiting, group.clone(), ("file-ring", ix))
+    } else {
+        div()
+            .size(px(crate::controls::ICON))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(if chosen {
+                probe::named(div().child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)), || {
+                    format!("files-picked-{}", probe::slug(&relative, || ix.to_string()))
+                })
+                .into_any_element()
+            } else {
+                glyph(icon_of(&label, false, false), crate::controls::ICON, icon_ink).into_any_element()
+            })
+    };
     let content = div()
         .relative()
+        .group(group)
         .w_full()
         .h(px(row_height()))
         .pl(px(indent))
@@ -713,23 +813,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         .items_center()
         .gap(px(design::XS))
         .children(guides(&theme))
-        .child(if dir {
-            glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint).into_any_element()
-        } else {
-            div()
-                .size(px(crate::controls::ICON_SMALL))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(chosen, |gap| {
-                    probe::named(gap.child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)), || {
-                        format!("files-picked-{}", probe::slug(&relative, || ix.to_string()))
-                    })
-                })
-                .into_any_element()
-        })
-        .child(glyph(icon_of(&label, dir, open), crate::controls::ICON, icon_ink))
+        .child(slot)
         .child(
             div()
                 .id(("file-name", ix))
@@ -805,7 +889,22 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         let (clicked, path) = (shown.clicked.clone(), path.clone());
         line.on_click(move |event, window, cx| clicked(&path, if dir { Click::Fold } else { Click::of(event.modifiers(), cx) }, window, cx))
     };
-    probe::named(line, || format!("{}-{}", if stuck { "files-sticky" } else { "file" }, probe::slug(&relative, || ix.to_string())))
+    probe::named(moved(line, shown, ix), || format!("{}-{}", if stuck { "files-sticky" } else { "file" }, probe::slug(&relative, || ix.to_string())))
+}
+
+/// A row as the move of a folder draws it (`Moving`): a row of the run shows the part of its height that the run has reached and is as clear as the run is, a row after the run stands higher
+/// by the part of a row that the run's last row is not showing, and every other row is as it was.
+fn moved(line: ListItem, shown: &Shown, ix: usize) -> ListItem {
+    let Some(moving) = shown.moving.as_ref() else {
+        return line;
+    };
+    match moving.share(ix) {
+        Some(share) => line.h(px(row_height() * share)).overflow_hidden().opacity(moving.clear),
+        None => match moving.lift_of(ix) {
+            lift if lift > 0.0 => line.relative().top(px(-lift * row_height())),
+            _ => line,
+        },
+    }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -820,6 +919,8 @@ mod tip_tests;
 mod tree_click_tests;
 #[cfg(test)]
 mod id_tests;
+#[cfg(test)]
+mod ring_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -996,6 +1097,7 @@ mod tests {
                 menu: Rc::new(|_, _, _, _, _| {}),
                 width: 0.0,
                 icons: crate::config::FileIcons::Calm,
+                moving: None,
             };
             view(&self.state, shown, window, cx)
         }
@@ -1078,22 +1180,17 @@ mod tests {
         );
     }
 
-    /// The guides (design65, his A949j): a row has one for each folder over it, the root row of the tree counted as the first, each under the middle of that folder's arrow, so that the rows
-    /// one over another make one hairline down the tree, and a level is as far from the next as a name is (`INDENT`).
+    /// The guides (design65, his A949j): a row has one for each folder over it, the root row of the tree counted as the first, so that the rows one over another make one hairline down the
+    /// tree, and a level is as far from the next as a name is (`INDENT`).
     #[test]
-    fn the_guides_of_a_row_stand_under_the_arrows_of_the_folders_over_it_one_level_apart() {
+    fn the_guides_of_a_row_are_one_for_each_folder_over_it_one_level_apart() {
         assert!(guide_xs(0).is_empty(), "the root row has no folder over it");
-        assert_eq!(guide_xs(1), [design::SM + crate::controls::ICON_SMALL / 2.0], "a row of the first level has the guide of the root row's arrow");
         let three = guide_xs(3);
         assert_eq!(three.len(), 3);
         for pair in three.windows(2) {
             assert_eq!(pair[1] - pair[0], INDENT, "one level apart, as the names are: {three:?}");
         }
-        for level in 0..4usize {
-            let arrow_begins = design::SM + level as f32 * INDENT;
-            assert_eq!(guide_xs(level + 1)[level], arrow_begins + crate::controls::ICON_SMALL / 2.0, "the guide of level {level} is under the middle of its arrow");
-        }
-        // The names of the next level begin one level in: the room before a name is the row's own padding, the arrows of the levels, the arrow, the icon and the two gaps.
+        // The names of the next level begin one level in: the room before a name is the row's own padding, the levels, the picture and the gaps.
         assert_eq!(name_room(260.0, 1, 0.0) - name_room(260.0, 2, 0.0), INDENT);
     }
 }

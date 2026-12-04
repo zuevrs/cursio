@@ -1311,7 +1311,7 @@ mod tests {
         // What has changed goes as the paths and how each stands.
         let status: Asked = serde_json::from_str(r#"{"id":4,"op":"status","root":"/work/app"}"#).unwrap();
         assert_eq!(status.question, Question::Status { root: "/work/app".into() });
-        let changed = Told { id: 4, changes: vec![disk::Change { path: "src/a.rs".into(), mark: disk::Mark::Modified }], ..Told::default() };
+        let changed = Told { id: 4, changes: vec![disk::Change { path: "src/a.rs".into(), mark: disk::Mark::Modified, from: None }], ..Told::default() };
         assert_eq!(serde_json::to_string(&changed).unwrap(), r#"{"id":4,"changes":[{"path":"src/a.rs","mark":"modified"}]}"#);
     }
 
@@ -1345,7 +1345,7 @@ mod tests {
         fs::write(dir.join("new.txt"), "x").unwrap();
         let told = answer(&Question::Status { root: text_of(&dir) });
         assert!(told.error.is_none(), "{:?}", told.error);
-        assert_eq!(told.changes, [disk::Change { path: "new.txt".into(), mark: disk::Mark::Untracked }]);
+        assert_eq!(told.changes, [disk::Change { path: "new.txt".into(), mark: disk::Mark::Untracked, from: None }]);
         let _ = fs::remove_dir_all(&dir);
     }
 

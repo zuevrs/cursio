@@ -177,6 +177,20 @@ fn only_the_lines_that_are_drawn_are_looked_in() {
 }
 
 #[test]
+fn once_the_rest_of_the_change_is_drawn_every_line_is_looked_in_and_the_place_looked_at_stays() {
+    use Side::*;
+    let many: Vec<(Side, String)> = (0..MOST_DRAWN + 40).map(|ix| (Context, format!("row {ix} word"))).collect();
+    let lines: Vec<(Side, &str)> = many.iter().map(|(side, text)| (*side, text.as_str())).collect();
+    let looked = change(&[&lines]);
+    let mut find = asked(&looked, "word");
+    find.step(true);
+    assert_eq!(find.count(), MOST_DRAWN);
+    find.draws_all(&looked);
+    assert_eq!(find.count(), MOST_DRAWN + 40, "the lines past the cut are on the screen now, so they are found");
+    assert_eq!(find.current_hit().map(|hit| hit.at), Some((0, 1)), "the place that was looked at is the same");
+}
+
+#[test]
 fn a_change_that_is_not_shown_has_no_place() {
     let mut find = Find::default();
     find.open(&Looked::Reading);

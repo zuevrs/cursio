@@ -62,7 +62,7 @@ fn tree_work(folders: usize) -> impl FnOnce() -> (usize, usize, Tree) {
             })
             .collect();
         if changes.len() < 3000 {
-            changes.push(Change { path: format!("{}/{}", folder.name, entries[0].name), mark: Mark::Modified });
+            changes.push(Change { path: format!("{}/{}", folder.name, entries[0].name), mark: Mark::Modified, from: None });
         }
         tree.fill(&folder.path, Listing { entries, more: 0 });
     }

@@ -176,7 +176,7 @@ impl Workspace {
             .items_center()
             .gap(px(design::XS))
             .shaped(Form::Control)
-            .hover_tone(&theme, Tone::Raised)
+            .eased_hover_tone(&theme, Tone::Raised)
             .text_size(px(12.0))
             .line_height(px(16.0))
             .font_weight(gpui_kit::FontWeight::MEDIUM)

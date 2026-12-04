@@ -2050,9 +2050,13 @@ pub struct ChatLog {
     pub no_images: bool,
     /// Where an ask was answered from when it was not here, by the ask's number (see `answered_elsewhere`): the line of its answer says so.
     pub answered_from: Vec<(u64, String)>,
-    /// Optimistic unqueue and queue-swap counts applied locally via `spent(...)` before `cursio acp` echoes the event back.
-    pub optimistic_unqueues: usize,
-    pub optimistic_swaps: usize,
+    /// The places, as the program counts them, of the messages that the window took back itself (`spent`) and that the program has not said it took back
+    /// (`Event::Unqueued`) yet: the row is gone already, so the word that names such a place is used up and not made twice. A word that names another place is the
+    /// program's own (it took up the first that waits, or gave all up) and is made. A place for which no word comes (the program refused: the message was not
+    /// there for it any more) goes when a word comes that names it or one that the program says of a later one: it never makes a word of another place be dropped.
+    pub optimistic_unqueues: Vec<usize>,
+    /// The same for the swaps of two that wait (`Event::QueueMoved { from, to }`): only the word that names these two places is the answer to the window's own swap.
+    pub optimistic_swaps: Vec<(usize, usize)>,
     /// Total items expected during a session replay, when the agent reported it.
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
@@ -3129,13 +3133,22 @@ impl ChatLog {
             }
             Event::Beat => {}
             Event::Unqueued { at } => {
-                if self.optimistic_unqueues > 0 {
-                    self.optimistic_unqueues -= 1;
+                if let Some(own) = self.optimistic_unqueues.iter().position(|&place| place == at) {
+                    // The word of the window's own take-back: the row went with it, and what the program said nothing of before it (it refused) it never will.
+                    self.optimistic_unqueues.drain(..=own);
                 } else {
                     let row = self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: true, .. })).map(|(row, _)| row).nth(at);
                     if let Some(row) = row {
                         self.touch(row);
                         self.items.remove(row);
+                    }
+                    // What the window told the program meanwhile is counted from where the places stand with this one gone.
+                    for place in self.optimistic_unqueues.iter_mut().filter(|place| **place > at) {
+                        *place -= 1;
+                    }
+                    for (from, to) in &mut self.optimistic_swaps {
+                        *from -= usize::from(*from > at);
+                        *to -= usize::from(*to > at);
                     }
                 }
             }
@@ -3153,8 +3166,9 @@ impl ChatLog {
                 }
             }
             Event::QueueMoved { from, to } => {
-                if self.optimistic_swaps > 0 {
-                    self.optimistic_swaps -= 1;
+                if let Some(own) = self.optimistic_swaps.iter().position(|&swap| swap == (from, to)) {
+                    // The word of the window's own swap, as with a take-back (`Unqueued`).
+                    self.optimistic_swaps.drain(..=own);
                 } else {
                     let queued_rows: Vec<usize> = self
                         .items
@@ -3636,14 +3650,14 @@ impl ChatLog {
                 .filter(|(_, item)| matches!(item, Item::User { queued: true, .. }))
                 .map(|(row, _)| row)
                 .collect();
+            // Only a swap that was made is waited for in the program's word of it (`QueueMoved`): one that was not made is not done by the window, and its word, if it comes, is.
             if let (Some(&r1), Some(&r2)) = (queued_rows.get(from), queued_rows.get(to))
                 && r1 != r2
             {
                 self.touch(r1.min(r2));
                 self.items.swap(r1, r2);
-                // Only a swap that was made is one that the program's word of it is the echo of (b4841): one that found no rows and was counted all the same would drop the word of the
-                // next move that is a real one.
-                self.optimistic_swaps += 1;
+                // Only a swap that was made is one that the program's word of it is the echo of (b4841): its places are kept, and the word that names them is the echo (b5328).
+                self.optimistic_swaps.push((from, to));
             }
             self.told += 1;
             return;
@@ -3654,8 +3668,8 @@ impl ChatLog {
             if let Some(row) = row {
                 self.touch(row);
                 self.items.remove(row);
-                // Counted only when a row was taken out: the program's word of it is the echo of that, and of nothing that was not done here (b4841).
-                self.optimistic_unqueues += 1;
+                // Kept only when a row was taken out: the program's word that names the place is the echo of that, and of nothing that was not done here (b4841, b5328).
+                self.optimistic_unqueues.push(place);
             }
             self.told += 1;
             return;
@@ -5117,6 +5131,70 @@ mod tests {
         chat.apply(Event::Unqueued { at: 0 });
         assert_eq!(chat.describe(), vec!["user: one"]);
         assert_eq!(chat.told, 9, "each of them is something that was told");
+    }
+
+    /// The places of a swap as the window packs them for `spent`.
+    fn swap_of(from: usize, to: usize) -> usize {
+        ChatLog::QUEUE_SWAP_TAG + ((from << 12) | to)
+    }
+
+    fn waiting_four() -> ChatLog {
+        let queued = |text: &str| Event::User { text: text.into(), queued: true, files: vec![] };
+        log(vec![Event::User { text: "one".into(), queued: false, files: vec![] }, queued("two"), queued("three"), queued("four")])
+    }
+
+    #[test]
+    fn the_word_of_a_swap_that_the_program_refused_is_not_the_next_word_of_its_own_that_is_dropped() {
+        let mut chat = waiting_four();
+        // The window swaps the first two that wait, and the program, which does the same, says so: the rows are as the window left them, and the word is used up.
+        chat.spent(swap_of(0, 1));
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): three", "user (queued): two", "user (queued): four"]);
+        chat.apply(Event::QueueMoved { from: 0, to: 1 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): three", "user (queued): two", "user (queued): four"], "told twice, made once");
+        // It swaps the last two, and the program refuses (one of them is not there for it): no word comes. What it says next is its own, and is made.
+        chat.spent(swap_of(1, 2));
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): three", "user (queued): four", "user (queued): two"]);
+        chat.apply(Event::QueueMoved { from: 1, to: 0 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): four", "user (queued): three", "user (queued): two"], "the program's own word is made");
+    }
+
+    #[test]
+    fn a_swap_that_the_window_could_not_make_is_not_counted_as_made_and_the_word_of_the_program_is() {
+        let mut chat = waiting_four();
+        // Three wait; there is no fifth to swap with. Nothing was done, so the word that the program says of it, if it says one, is what does it.
+        chat.spent(swap_of(0, 5));
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): two", "user (queued): three", "user (queued): four"]);
+        chat.apply(Event::QueueMoved { from: 0, to: 2 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): four", "user (queued): three", "user (queued): two"]);
+    }
+
+    #[test]
+    fn the_word_of_a_take_back_that_the_program_refused_is_not_the_next_word_of_its_own_that_is_dropped() {
+        let mut chat = waiting_four();
+        // The window takes back the one at place 1, and the program says so: the row is gone already, and the word is used up.
+        chat.spent(ChatLog::UNQUEUE_TAG + 1);
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): two", "user (queued): four"]);
+        chat.apply(Event::Unqueued { at: 1 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): two", "user (queued): four"], "told twice, made once");
+        // It takes back the one at place 1 again, and the program refuses (that one is not there for it): no word comes. What it says next is its
+        // own (it took up the first that waits), and is made.
+        chat.spent(ChatLog::UNQUEUE_TAG + 1);
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): two"]);
+        chat.apply(Event::Unqueued { at: 0 });
+        assert_eq!(chat.describe(), vec!["user: one"], "the program's own word is made");
+    }
+
+    #[test]
+    fn the_word_of_a_take_back_names_the_place_that_the_message_had_in_the_programs_queue_by_then() {
+        let mut chat = waiting_four();
+        // The window takes back the last of three. Before the program heard it, it took up the first (its own word, which is made) and so the last
+        // stood at place 1 of its queue when it took it back: that word is the window's own, and is used up.
+        chat.spent(ChatLog::UNQUEUE_TAG + 2);
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): two", "user (queued): three"]);
+        chat.apply(Event::Unqueued { at: 0 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): three"], "the program's own word is made");
+        chat.apply(Event::Unqueued { at: 1 });
+        assert_eq!(chat.describe(), vec!["user: one", "user (queued): three"], "and the word of the window's own is not made twice");
     }
 
     #[test]

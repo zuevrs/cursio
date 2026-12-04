@@ -115,7 +115,7 @@ impl Workspace {
                             .gap(px(design::SM))
                             .shaped(Form::Chip)
                             .cursor_pointer()
-                            .hover_tone(&theme, Tone::Raised)
+                            .eased_hover_tone(&theme, Tone::Raised)
                             .tooltip(widgets::tip_with(tag.name.clone(), hint, theme))
                             .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text).child(SharedString::from(tag.name.clone())))
                             .children(tag.here.then(|| div().flex_none().text_size(px(10.5)).text_color(theme.text_faint).child("here")))

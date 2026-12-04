@@ -184,13 +184,14 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
 
     // A diff: the line's own words in the text's colour and its sign in the colour of the change, on the fill of the change.
     // `chat_ui/rows.rs` (the tool row), `chat_ui/ask_card.rs` (the ask card) and `chat_ui/code_blocks.rs` (a diff in a block of code), all of them `DIFF_TINT` (12 per cent) of the colour over the
-    // block's one surface (they were 16, 18 and 12), `workspace/peek.rs` (the Changes panel, 13 per cent of the colour over the pane, 24 under the pointer).
+    // block's one surface (they were 16, 18 and 12), `workspace/peek.rs` (the Changes panel, `Theme::line_wash` of the colour over the pane: 7.8 per cent at rest and 15.6 under the pointer in a dark look, 9.7 and 19.4 in a light one).
     // The fill is made of `diff_tint` (the Light look pack: the mark's own colour in a dark look, and in a light one the same hue at a middle tone), as the places that draw it make it.
+    let (rest, under) = theme.line_wash();
     let changes = [
         ("a tool row", theme.diff_fill(well, true, DIFF_TINT), theme.diff_fill(well, false, DIFF_TINT)),
         ("an ask card", theme.diff_fill(well, true, DIFF_TINT), theme.diff_fill(well, false, DIFF_TINT)),
-        ("the Changes panel", over(theme.diff_tint(true).opacity(0.13), pane), over(theme.diff_tint(false).opacity(0.13), pane)),
-        ("the Changes panel, pointed at", over(theme.diff_tint(true).opacity(0.24), pane), over(theme.diff_tint(false).opacity(0.24), pane)),
+        ("the Changes panel", over(theme.diff_tint(true).opacity(rest), pane), over(theme.diff_tint(false).opacity(rest), pane)),
+        ("the Changes panel, pointed at", over(theme.diff_tint(true).opacity(under), pane), over(theme.diff_tint(false).opacity(under), pane)),
     ];
     for (name, added, removed) in changes {
         add("diff", format!("text on an added line of {name}"), theme.text, added, WORDS);

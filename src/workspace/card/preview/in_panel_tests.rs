@@ -252,7 +252,7 @@ fn a_file_that_has_changed_is_read_in_the_panel_when_it_is_picked_in_the_tree_an
     let opened = open(cx, &project.root, 1280.0, &[1], &[1]);
     // The tree has been told what git said: a.rs has changed.
     step(cx, &opened, |ws, window, cx| {
-        ws.files.tree.as_mut().expect("the window has a tree").set_changes(vec![crate::disk::Change { path: "a.rs".into(), mark: crate::files::Mark::Modified }]);
+        ws.files.tree.as_mut().expect("the window has a tree").set_changes(vec![crate::disk::Change { path: "a.rs".into(), mark: crate::files::Mark::Modified, from: None }]);
         ws.toggle_files(window, cx);
     });
     let marked = opened.2.read_with(cx, |ws, _| ws.files.tree.as_ref().is_some_and(|tree| tree.mark_of(&file).is_some()));

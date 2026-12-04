@@ -22,7 +22,7 @@ pub(super) fn five(window: &mut Window, cx: &mut Context<Workspace>) -> Workspac
     ws.files.following = ws.current_directory(cx);
     let root = PathBuf::from(ROOT);
     let mut tree = files::Tree::far(root.clone());
-    let changes: Vec<Change> = (0..5).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified }).collect();
+    let changes: Vec<Change> = (0..5).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified, from: None }).collect();
     let status_files: Vec<File> = changes
         .iter()
         .map(|change| File { path: change.path.clone(), from: None, index: None, worktree: Some(Kind::Modified), conflict: None, untracked: false })
@@ -122,7 +122,7 @@ fn a_press_on_the_box_of_a_row_views_the_change_that_is_open_and_a_press_on_a_vi
     // The first file is looked at: its change, as the window read it, is what a press on its box marks as viewed.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
-            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified };
+            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified, from: None };
             ws.card_peek(change, Some(gitops::Scope::Unstaged), window, cx);
         })
     })
@@ -145,7 +145,7 @@ fn the_change_of_a_viewed_file_stands_as_one_line_until_it_is_shown_and_a_file_w
     view.update(cx, |ws, _| read_all(ws));
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
-            let change = Change { path: "src/mod_2.rs".to_string(), mark: files::Mark::Modified };
+            let change = Change { path: "src/mod_2.rs".to_string(), mark: files::Mark::Modified, from: None };
             ws.card_peek(change, Some(gitops::Scope::Unstaged), window, cx);
         })
     })
@@ -275,7 +275,7 @@ fn the_v_key_in_the_list_and_in_the_open_change_marks_the_file_and_takes_it_back
     view.update(cx, |ws, _| read_all(ws));
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
-            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified };
+            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified, from: None };
             ws.card_peek(change, Some(gitops::Scope::Unstaged), window, cx);
         })
     })
@@ -308,7 +308,7 @@ fn a_v_that_is_held_in_the_list_marks_the_file_once_and_not_at_every_repeat(cx: 
     view.update(cx, |ws, _| read_all(ws));
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
-            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified };
+            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified, from: None };
             ws.card_peek(change, Some(gitops::Scope::Unstaged), window, cx);
         })
     })

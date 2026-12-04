@@ -153,7 +153,7 @@ impl Workspace {
         let whole = move || div().absolute().top_0().left(px(-side)).right(px(-side)).bottom(px(-foot));
         let mut layer = Vec::new();
         match replay.past() {
-            Some(Past::Picture(screen)) => layer.push(
+            Some(Past::Picture(screen, _)) => layer.push(
                 div().absolute().top_0().left_0().size_full().occlude().child(crate::replay_ui::picture(pane.view.clone(), screen.clone())).into_any_element(),
             ),
             Some(Past::Nothing) => layer.push(

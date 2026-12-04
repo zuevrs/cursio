@@ -87,6 +87,7 @@ const SLASH_LAST: Table = Table {
         ("src/settings_ui/computers.rs", 1, "`files_block` shows the last name of an offer, which is a path of another computer"),
         ("src/transfer.rs", 1, "`base_of` takes the last name of a path of another computer"),
         ("src/view.rs", 1, "`offer_view` shows the last part of what zsh or fish offered for the word, with the `/` they write"),
+        ("src/workspace/card/changes_filter.rs", 1, "`is_test_path` reads the folders and the name of a path that git printed for a changed file, with `/` on every system"),
     ],
 };
 

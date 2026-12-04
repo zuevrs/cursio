@@ -30,7 +30,7 @@ fn waits(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
 /// A change over the panes, put up as a press on its row puts it up: a folder that git does not know, which says so and reads nothing away from the window. It has the keyboard.
 fn look_at_a_change(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     cx.update_window(handle, |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked }, None, window, cx))
+        workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/".to_string(), mark: files::Mark::Untracked, from: None }, None, window, cx))
     })
     .expect("the window is open");
     cx.run_until_parked();

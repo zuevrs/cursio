@@ -2273,7 +2273,7 @@ pub use dropdown::DropdownFramed;
 mod segment_glide;
 // The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
 mod hover_fade;
-pub use hover_fade::{LitNow, cover_plate, cover_veil, fade_hover, fade_hover_telling};
+pub use hover_fade::{LitNow, cover_plate, cover_veil, fade_hover, fade_hover_telling, fade_hover_with};
 // The fill of a pressed button or chip, painted a little smaller than the control by hand, as GPUI lays no box on a fraction of a point (b3417).
 mod press_face;
 #[cfg(test)]

@@ -5645,7 +5645,26 @@ Not here	Не здесь
 A folder that git does not know yet: what is in it is not compared with anything.	Папка, о которой git ещё не знает: то, что в ней, ни с чем не сравнивается.
 Comment on this line	Прокомментировать эту строку
 The comments written in another project were put away: a review is of one project at a time.	Комментарии, написанные в другом проекте, убраны: проверка относится к одному проекту за раз.
-The rest of the change is not drawn.	Остальная часть изменения не нарисована.
+{shown} more line is not drawn.	Не нарисована ещё {shown} строка.	Не нарисованы ещё {shown} строки.	Не нарисовано ещё {shown} строк.
+Show the rest	Показать остальное
+A long change takes longer to draw and to scroll	Длинное изменение дольше рисуется и прокручивается
+Pick this line	Выбрать строку
+Submodule	Подмодуль
+The submodule is at another commit now.	Подмодуль теперь на другом коммите.
+The submodule is at the same commit.	Подмодуль на том же коммите.
+A submodule that is new to this project.	Подмодуль, новый для этого проекта.
+A submodule that was taken out of this project.	Подмодуль, который убрали из этого проекта.
+Nothing is changed inside it.	Внутри ничего не изменено.
+Changed inside it	Изменено внутри
+Changes inside it are not committed.	Изменения внутри не закоммичены.
+What is inside is not listed for a project on another computer.	Для проекта на другом компьютере то, что внутри, здесь не перечисляется.
+Exit submodule	Выйти из подмодуля
+Back to the change of the submodule	Назад к изменению подмодуля
+Renamed from	Переименован из
+Shift-click picks the lines between, {keys} copies them	Shift-клик выбирает строки между ними, {keys} копирует их
+Copy the picked lines	Скопировать выбранные строки
+Their text, a line to a line, as the file has it	Их текст, строка к строке, как в файле
+Copied {n} line	Скопирована {n} строка	Скопированы {n} строки	Скопировано {n} строк
 Click a line to comment	Нажмите на строку, чтобы прокомментировать
 Next file	Следующий файл
 Add this piece to {name}’s prompt	Добавить этот фрагмент в промпт {name}
@@ -9105,3 +9124,21 @@ Terminal command {} is not a program that can run, so your login shell started	�
 The pull request sheet was closed: another project is in front now.	Окно пулл-реквеста закрыто: теперь на первом плане другой проект.
 Another window uses a dark look: text contrast is raised until you use a terminal here	Другое окно в тёмном оформлении: контраст текста повышен, пока вы не поработаете здесь в терминале
 Another window uses a light look: text contrast is raised until you use a terminal here	Другое окно в светлом оформлении: контраст текста повышен, пока вы не поработаете здесь в терминале
+Copy SHA	Копировать SHA
+Edit title and description	Изменить название и описание
+Change its title and description	Изменить название и описание пулл-реквеста
+Edit pull request	Изменить пулл-реквест
+Saving…	Сохраняем…
+The pull request is changed	Пулл-реквест изменён
+Filter files	Фильтр файлов
+Deleted files	Удалённые файлы
+Viewed files	Просмотренные файлы
+Test files	Файлы тестов
+No file matches the filter	Ни один файл не подходит под фильтр
+Choose which files to list	Выбрать, какие файлы показывать
+Only files owned by	Только файлы владельцев
+{n} file hidden	{n} файл скрыт	{n} файла скрыто	{n} файлов скрыто
+The pull request could not be read.	Не удалось прочитать пулл-реквест.
+GitHub answered with another pull request.	GitHub ответил другим пулл-реквестом.
+Take the files that are listed out of the next commit	Убрать показанные файлы из следующего коммита
+Put the files that are listed, but not those in conflict, in the next commit	Включить в следующий коммит показанные файлы, кроме тех, что в конфликте

@@ -83,7 +83,7 @@ fn changed_files(ws: &mut Workspace) {
     let (mut changes, mut files) = (Vec::new(), Vec::new());
     for ix in 0..3 {
         let path = format!("src/mod_{ix}.rs");
-        changes.push(crate::disk::Change { path: path.clone(), mark: crate::files::Mark::Modified });
+        changes.push(crate::disk::Change { path: path.clone(), mark: crate::files::Mark::Modified, from: None });
         files.push(crate::gitops::File { path: path.clone(), from: None, index: None, worktree: Some(crate::gitops::Kind::Modified), conflict: None, untracked: false });
     }
     tree.set_changes(changes.clone());

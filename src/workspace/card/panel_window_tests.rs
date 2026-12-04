@@ -429,7 +429,7 @@ fn groups(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
     tab_of(&mut ws, &[1], "main", window, cx);
     ws.files.following = ws.current_directory(cx);
     let root = PathBuf::from("/tmp/panel-groups-window");
-    let changes: Vec<Change> = (0..5).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified }).collect();
+    let changes: Vec<Change> = (0..5).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified, from: None }).collect();
     let mut tree = files::Tree::far(root.clone());
     tree.set_changes(changes.clone());
     ws.files.tree = Some(tree);

@@ -1656,7 +1656,7 @@ impl Workspace {
                 .id("session-more")
                 .cursor_pointer()
                 .shaped(Form::Control)
-                .hover_tone(&theme, Tone::Raised)
+                .eased_hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
                 .child(fold_row(words, theme)),
@@ -1673,7 +1673,7 @@ impl Workspace {
                 .id("session-fewer")
                 .cursor_pointer()
                 .shaped(Form::Control)
-                .hover_tone(&theme, Tone::Raised)
+                .eased_hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
                 .child(fold_row(tr!("Show fewer"), theme)),
@@ -1691,7 +1691,7 @@ impl Workspace {
                 .id("session-only-archived")
                 .cursor_pointer()
                 .shaped(Form::Control)
-                .hover_tone(&theme, Tone::Raised)
+                .eased_hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::OnlyArchived, cx)))
                 .child(fold_row(only_archived_words(count), theme)),
@@ -1709,7 +1709,7 @@ impl Workspace {
                 .id("session-untitled")
                 .cursor_pointer()
                 .shaped(Form::Control)
-                .hover_tone(&theme, Tone::Raised)
+                .eased_hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .tooltip(widgets::tip(tr!("Sessions with no title"), Some(tr!(NO_TITLE_IS_NOT_LOST)), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Untitled, cx)))

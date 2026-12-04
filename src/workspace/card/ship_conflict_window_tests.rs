@@ -165,7 +165,8 @@ fn a_click_on_the_chip_of_a_pull_request_that_conflicts_opens_the_checks_with_on
     // ONE line, over the list of the checks and not among them or under them: its bottom edge is above the top of the first check.
     assert!(line[1] + line[3] <= first[1] + 0.5, "the line {line:?} is over the first check {first:?}");
     assert!(line[3] > 0.0 && line[2] > 0.0, "the line has room: {line:?}");
-    // And no button with it: the popover has the controls that it had (the five checks, when GitHub was asked, Refresh and Open) and the line.
+    // And no button with it: the popover has the controls that it had (the five checks, when GitHub was asked, Refresh and Open) and the line, and the row that opens the sheet where the
+    // pull request is edited, which the popover has for every pull request since it can be edited in the window (this list follows that new row).
     let names: Vec<&str> = popover.keys().map(String::as_str).collect();
     assert_eq!(
         names,
@@ -177,6 +178,7 @@ fn a_click_on_the_chip_of_a_pull_request_that_conflicts_opens_the_checks_with_on
             "ship-ci-check-4",
             "ship-ci-checked",
             "ship-ci-conflict",
+            "ship-ci-edit",
             "ship-ci-open",
             "ship-ci-refresh"
         ]

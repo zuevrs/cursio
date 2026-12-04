@@ -19,6 +19,7 @@ fn setup_workspace_with_500_changes(ws: &mut Workspace) {
         changes.push(Change {
             path: path.clone(),
             mark: files::Mark::Modified,
+            from: None,
         });
         status_files.push(File {
             path: path.clone(),

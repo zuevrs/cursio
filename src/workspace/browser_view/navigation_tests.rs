@@ -19,6 +19,15 @@ fn the_two_buttons_ask_what_the_arrows_ask_and_no_other_button_asks_anything() {
 
 /// A window with the browser open in a pane, on a page that is live: the commands that the window sends come out of the receiver.
 fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, crate::os_socket::Stream) {
+    let (guard, handle, rx, peer, _) = open_page_after(cx, false);
+    (guard, handle, rx, peer)
+}
+
+/// The same, with the window itself as well, and with `after_a_tab` a tab that the person was in before the page's: the window's own Back has a place to go to from the page.
+fn open_page_after(
+    cx: &mut TestAppContext,
+    after_a_tab: bool,
+) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, crate::os_socket::Stream, Entity<Workspace>) {
     let (out_stream, in_stream) = crate::os_socket::Stream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
     let (tx, rx) = mpsc::channel();
@@ -28,16 +37,22 @@ fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
         queued: Arc::new(Mutex::new(VecDeque::new())),
         _reading: Task::ready(()),
     });
-    let (guard, handle, _view) = kit::window(cx, |window, cx| {
+    let (guard, handle, view) = kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
+        if after_a_tab {
+            tab_of(&mut ws, &[1], "one", window, cx);
+            ws.note_place(false);
+        }
         tab_of(&mut ws, &[7500], "page", window, cx);
+        ws.active = ws.tabs.len() - 1;
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
         // The pane of the tab in front is the Browser: the page is where the pane is.
         ws.make_browser(7500, window, cx);
+        ws.note_place(false);
         ws
     });
-    (guard, handle, rx, in_stream)
+    (guard, handle, rx, in_stream, view)
 }
 
 /// The pointer comes onto the head of the page's pane, and the frames after it are drawn: back, forward and reload are in the head only while it is there (his A1020).
@@ -106,4 +121,18 @@ fn a_button_pressed_off_the_page_does_not_go_back(cx: &mut TestAppContext) {
     // Above the page, over the toolbar, the button of a mouse is not the page's.
     press(cx, handle, MouseButton::Navigate(NavigationDirection::Back), (x + w / 2.0, (y - 6.0).max(1.0)));
     assert_eq!(history(&rx), Vec::<Cmd>::new(), "pressed over the toolbar, which is not the page (page at {x} {y} {w} {h})");
+}
+
+#[gpui_kit::test]
+fn a_button_over_the_page_is_the_pages_and_the_window_does_not_go_back_as_well(cx: &mut TestAppContext) {
+    // The page's tab is the second place of the window, so the window's own Back would take the person to the tab before it.
+    let (_guard, handle, rx, _peer, view) = open_page_after(cx, true);
+    let spots = kit::spots(cx, handle, "browser-");
+    let [x, y, w, h] = *spots.get("browser-page").expect("the page is drawn");
+    history(&rx);
+    assert!(view.read_with(cx, |ws, _| ws.nav_can(false)), "the window has a place to go back to");
+    assert_eq!(view.read_with(cx, |ws, _| ws.active), 1, "the page's tab is in front");
+    press(cx, handle, MouseButton::Navigate(NavigationDirection::Back), (x + w / 2.0, y + h / 2.0));
+    assert_eq!(history(&rx), [Cmd::Back], "the page went back");
+    assert_eq!(view.read_with(cx, |ws, _| ws.active), 1, "one press is one step, and it is the page's: the window did not go back to the tab before it as well");
 }

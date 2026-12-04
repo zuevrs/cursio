@@ -368,7 +368,16 @@ impl Workspace {
                     .child(SharedString::from(plan.head.title.clone())),
             )
             .children(plan.head.number.clone().map(|number| div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(number))))
-            .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(plan.head.state));
+            .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(plan.head.state))
+            // The title and the description of a pull request that is open are changed in a sheet over the panel, which a popover has no panel for.
+            .when(!in_popover && plan.draft.is_some(), |head| {
+                head.child(probe::named(
+                    controls::small_button("branch-edit", assets::PENCIL, theme)
+                        .tooltip(widgets::tip_for_icon(tr!("Edit title and description"), None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_edit_pr(window, cx))),
+                    || "branch-edit".to_string(),
+                ))
+            });
         let words = div()
             .min_w_0()
             .truncate()
@@ -401,7 +410,7 @@ impl Workspace {
                     .gap(px(2.0))
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
+                    .eased_hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
                     .tooltip(widgets::tip(tr!("Compare with another branch"), None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.branch_base_pick_menu(&at, event.position(), window, cx)))
                     .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(into_words))
@@ -454,7 +463,7 @@ impl Workspace {
                 .gap(px(design::SM))
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
+                .eased_hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.branch_commit_open(&opened_root, &opened_oid, cx)))
                 .when(clash.is_some(), |row| row.bg(clash_tint(ground, theme)))
                 .child(gutter(plan, ix, (his_lane, theme.text_faint), dot))

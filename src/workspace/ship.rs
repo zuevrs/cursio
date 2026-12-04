@@ -123,6 +123,8 @@ pub(super) enum Do {
     /// Takes the pull request of the branch, by its number, out of draft (`cursio git pr ready N`), or with `draft` puts it back in draft
     /// (`cursio git pr ready --undo N`): what `Mark ready` and `Back to draft` of the Branch view ask.
     PrDraft { number: u64, draft: bool },
+    /// Puts a new title and a new description on the pull request of the branch, by its number (`cursio git pr edit N --title T --body B`): what `Save` of the sheet that edits them asks.
+    PrEdit { number: u64, title: String, body: String },
     /// The files that one commit changed against its first parent, and the lines of each (`cursio git diff --commit HASH --stat`): the page of a commit in the
     /// Branch view lists them.
     CommitChanges(String),
@@ -311,6 +313,13 @@ impl Do {
                 all.push(number.to_string());
                 all
             }
+            Do::PrEdit { number, title, body } => {
+                let mut all = said(&["pr", "edit"]);
+                opt(&mut all, "--title", title);
+                opt(&mut all, "--body", body);
+                all.push(number.to_string());
+                all
+            }
             Do::CommitChanges(oid) => {
                 let mut all = said(&["diff"]);
                 opt(&mut all, "--commit", oid);
@@ -340,6 +349,7 @@ impl Do {
             Do::Push { .. } | Do::Force => tr!("Pushing\u{2026}"),
             Do::Pull => tr!("Pulling\u{2026}"),
             Do::PrCreate { .. } => tr!("Making the pull request\u{2026}"),
+            Do::PrEdit { .. } => tr!("Saving\u{2026}"),
             Do::Discard(_) => tr!("Discarding\u{2026}"),
             Do::Switch { create: true, .. } => tr!("Making the branch\u{2026}"),
             Do::Switch { .. } => tr!("Switching\u{2026}"),
@@ -1008,7 +1018,7 @@ pub(super) struct Prs {
     pub armed: Option<Instant>,
 }
 
-/// The sheet in which a pull request is made.
+/// The sheet in which a pull request is made, or in which the title and the description of one that is open are changed (`editing`).
 pub(super) struct Sheet {
     pub title: Entity<Field>,
     pub body: Entity<TextareaState>,
@@ -1024,6 +1034,19 @@ pub(super) struct Sheet {
     /// The project that the sheet was opened for: its title, its text and its bases were read there, and the pull request is made there. The sheet goes when another
     /// project is in front (`ship_sheet_follow`).
     pub root: Option<PathBuf>,
+    /// Which pull request the sheet changes, when it is not making one.
+    pub editing: Option<Edit>,
+}
+
+/// The pull request that a sheet changes, and its title and description as GitHub had them when they were read (none until then): `Save` is for what differs from them.
+pub(super) struct Edit {
+    pub number: u64,
+    pub was: Option<(String, String)>,
+}
+
+/// Whether two texts of a title or a description are the same words: a Windows editor's line ends and the lines that trail are not a change.
+pub(super) fn same_words(one: &str, other: &str) -> bool {
+    one.replace("\r\n", "\n").trim_end() == other.replace("\r\n", "\n").trim_end()
 }
 
 pub(super) enum SheetState {
@@ -1734,6 +1757,7 @@ impl Workspace {
             ship.message = Some(message);
             ship._typing = Some(typing);
         }
+        self.changes_filter_keep(window, cx);
         // The list of branches is drawn in the foot, and the panel of a folder that is no repository has none (`ship_foot_is_missing`): a list that was opened before the window knew that stands
         // unseen, with the keyboard in a field that is not drawn, where Escape is not heard. It is put away, and the keyboard goes back to the pane if the field had it.
         if self.ship_foot_is_missing()
@@ -2172,18 +2196,30 @@ impl Workspace {
 
     /// Opens the sheet in which a pull request is made, or says why there cannot be one.
     pub(super) fn ship_open_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ship_sheet_begin(None, window, cx);
+    }
+
+    /// Opens the sheet in which the title and the description of the pull request of the branch are changed: for one that is open, and it reads them from GitHub first (what the sheet shows is what is
+    /// there now, not what the chip saw a minute ago).
+    pub(super) fn ship_edit_pr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(number) = self.files.card.ship.pr().filter(|pr| pr.state == gitops::PrState::Open).map(|pr| pr.number) else { return };
+        self.ship_sheet_begin(Some(number), window, cx);
+    }
+
+    /// The sheet of a pull request: to make one (`editing` none), or to change the one that has this number.
+    fn ship_sheet_begin(&mut self, editing: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
         let ship = &self.files.card.ship;
         if ship.sheet.is_some() {
             return;
         }
         let theme = self.theme;
         let unusable = match ship.pr_error() {
-            Some(error @ (gitops::Error::GhMissing | gitops::Error::GhNotSignedIn | gitops::Error::NoGithubRemote)) => Some(error.clone()),
+            Some(error @ (gitops::Error::GhMissing | gitops::Error::GhNotSignedIn | gitops::Error::NoGithubRemote)) if editing.is_none() => Some(error.clone()),
             _ => None,
         };
         let title = cx.new(|cx| Field::new(tr!("Title"), theme, 13.0, window, cx));
         let body = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 8).placeholder(tr!("What it is, and why (optional)")));
-        let typing = vec![cx.subscribe_in(&title, window, |this, _, _: &FieldEvent, _, cx| {
+        let mut typing = vec![cx.subscribe_in(&title, window, |this, _, _: &FieldEvent, _, cx| {
             if let Some(sheet) = this.files.card.ship.sheet.as_mut()
                 && matches!(sheet.state, SheetState::Failed(_))
             {
@@ -2191,6 +2227,14 @@ impl Workspace {
             }
             cx.notify();
         })];
+        if editing.is_some() {
+            // The key that commits the message of a commit saves here too.
+            typing.push(cx.subscribe_in(&body, window, |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { secondary: true, .. } = event {
+                    this.ship_save_pr_text(window, cx);
+                }
+            }));
+        }
         let focus = cx.focus_handle();
         let loading = unusable.is_none();
         let state = match unusable {
@@ -2199,22 +2243,102 @@ impl Workspace {
         };
         self.files.card.ship.chip = false;
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
-        self.files.card.ship.sheet = Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None, root });
+        let editing_sheet = editing.map(|number| Edit { number, was: None });
+        self.files.card.ship.sheet =
+            Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None, root, editing: editing_sheet });
         window.focus(&focus, cx);
         if loading && let Ok((place, root)) = self.ship_target() {
             let work = cx.spawn_in(window, async move |this, cx| {
                 let at = root.clone();
-                let (last, branches) = cx
-                    .background_executor()
-                    .spawn(async move { (ask(&place, &at, &Do::LastCommit), ask(&place, &at, &Do::Branches)) })
-                    .await;
-                let _ = this.update_in(cx, |this, window, cx| this.ship_sheet_read(last, branches, window, cx));
+                match editing {
+                    Some(number) => {
+                        let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::PullView(number.to_string())) }).await;
+                        let _ = this.update_in(cx, |this, window, cx| this.ship_edit_read(said, window, cx));
+                    }
+                    None => {
+                        let (last, branches) = cx
+                            .background_executor()
+                            .spawn(async move { (ask(&place, &at, &Do::LastCommit), ask(&place, &at, &Do::Branches)) })
+                            .await;
+                        let _ = this.update_in(cx, |this, window, cx| this.ship_sheet_read(last, branches, window, cx));
+                    }
+                }
             });
             if let Some(sheet) = self.files.card.ship.sheet.as_mut() {
                 sheet.work = Some(work);
             }
         }
         cx.notify();
+    }
+
+    /// GitHub said what the pull request is called and says now: the fields of the sheet take it, and `Save` is for what differs from it. Where it could not be read the sheet says why and offers to close.
+    pub(super) fn ship_edit_read(&mut self, said: Result<Value, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.files.card.ship.sheet.as_mut() else { return };
+        sheet.work = None;
+        let Some(edit) = sheet.editing.as_mut() else { return };
+        let item = said.and_then(|value| {
+            field::<gitops::Item>(&value, "item").ok_or_else(|| gitops::Error::Failed { code: None, output: tr!("The pull request could not be read.").to_string() })
+        });
+        match item {
+            Ok(item) if item.number == edit.number => {
+                let (title, body) = (item.title, item.body.replace("\r\n", "\n"));
+                edit.was = Some((title.clone(), body.clone()));
+                if matches!(sheet.state, SheetState::Loading) {
+                    sheet.state = SheetState::Ready;
+                }
+                let (title_field, body_field) = (sheet.title.clone(), sheet.body.clone());
+                title_field.update(cx, |field, cx| field.preset(&title, window, cx));
+                body_field.update(cx, |field, cx| field.set_value(body, window, cx));
+            }
+            Ok(_) => sheet.state = SheetState::Unusable(gitops::Error::Failed { code: None, output: tr!("GitHub answered with another pull request.").to_string() }),
+            Err(error) => sheet.state = SheetState::Unusable(error),
+        }
+        cx.notify();
+    }
+
+    /// `Save` of the sheet that changes a pull request: the title and the description that stand in its fields are put on it, away from the window like every other ask. Nothing is asked where nothing
+    /// differs from what GitHub had, and a title that is empty is refused in the sheet.
+    pub(super) fn ship_save_pr_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok((place, root)) = self.ship_target() else { return };
+        let Some(sheet) = self.files.card.ship.sheet.as_mut() else { return };
+        let Some(edit) = sheet.editing.as_ref() else { return };
+        if !matches!(sheet.state, SheetState::Ready | SheetState::Failed(_)) {
+            return;
+        }
+        let (title, body) = (sheet.title.read(cx).text().trim().to_string(), sheet.body.read(cx).value().to_string());
+        if title.is_empty() {
+            sheet.state = SheetState::Failed(gitops::Error::EmptyTitle);
+            cx.notify();
+            return;
+        }
+        if edit.was.as_ref().is_none_or(|(was_title, was_body)| same_words(was_title, &title) && same_words(was_body, &body)) {
+            return;
+        }
+        let what = Do::PrEdit { number: edit.number, title, body };
+        sheet.state = SheetState::Making;
+        sheet.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let said = cx.background_executor().spawn(async move { ask(&place, &root, &what) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.ship_pr_edited(said, window, cx));
+        }));
+        cx.notify();
+    }
+
+    /// GitHub answered the change: the sheet is put away and the pane says that it is done, or the sheet stays with the person's words in it and says what GitHub refused.
+    fn ship_pr_edited(&mut self, said: Result<Value, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        let Some(sheet) = ship.sheet.as_mut() else { return };
+        sheet.work = None;
+        match said {
+            Ok(_) => {
+                sheet.state = SheetState::Ready;
+                // The chip is of this pull request: GitHub is asked at once, for the title that it shows.
+                ship.prs.watcher.nudge();
+                self.ship_close_sheet(window, cx);
+                self.say_here(tr!("The pull request is changed").to_string(), false, cx);
+            }
+            Err(error) => sheet.state = SheetState::Failed(error),
+        }
+        self.ship_pr_changed(cx);
     }
 
     fn ship_sheet_read(&mut self, last: Result<Value, gitops::Error>, branches: Result<Value, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {

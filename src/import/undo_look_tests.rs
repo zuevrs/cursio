@@ -1,6 +1,7 @@
 //! Taking an import back decides whether the config was changed since on the text that it replaces (b4550): the look and the write are one step, under the turn that `install::rewrite` holds
 //! on the folder. A look that was made before the undo read what to put back could be older than the file, and a change that came in between would be written over without a word.
 
+// Used by the test below only, which needs a pipe that is a file in a folder (a Unix has them): in a build for Windows nothing would use it.
 #[cfg(unix)]
 use super::*;
 

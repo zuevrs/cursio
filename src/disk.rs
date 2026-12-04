@@ -582,6 +582,10 @@ impl Mark {
 pub struct Change {
     pub path: String,
     pub mark: Mark,
+    /// Where a renamed file was, by its path from the root of the project: git says it after the new path. None for every other change, and
+    /// for a Cursio on another computer that is older than this field (it is left out of what is sent when it is none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 
 /// The most changes that are kept of a project: more than this is not a list
@@ -600,9 +604,10 @@ pub fn parse_status(said: &[u8]) -> Vec<Change> {
         }
         let (x, y) = (entry[0] as char, entry[1] as char);
         let path = String::from_utf8_lossy(&entry[3..]).into_owned();
-        // Where it was from is the next of the parts, and is not a change of its own.
+        // Where it was from is the next of the parts, and is not a change of its own: a rename keeps it (`Change::from`), a copy has no use for it.
+        let mut from = None;
         if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
-            let _ = parts.next();
+            from = parts.next().filter(|old| !old.is_empty()).map(|old| String::from_utf8_lossy(old).into_owned());
         }
         let mark = match (x, y) {
             ('!', '!') => continue,
@@ -613,7 +618,7 @@ pub fn parse_status(said: &[u8]) -> Vec<Change> {
             ('A', _) | ('C', _) | (_, 'A') => Mark::Added,
             _ => Mark::Modified,
         };
-        changes.push(Change { path, mark });
+        changes.push(Change { path, mark, from: from.filter(|_| mark == Mark::Renamed) });
     }
     changes.sort_by(|a, b| a.path.cmp(&b.path));
     changes.truncate(MOST_CHANGES);
@@ -1223,7 +1228,7 @@ mod tests {
     }
 
     fn change(path: &str, mark: Mark) -> Change {
-        Change { path: path.to_string(), mark }
+        Change { path: path.to_string(), mark, from: None }
     }
 
     #[test]
@@ -1241,13 +1246,34 @@ mod tests {
                 change("fresh.txt", Mark::Added),
                 change("gone.txt", Mark::Deleted),
                 change("mode.sh", Mark::Modified),
-                change("new name.txt", Mark::Renamed),
+                // The old name of a rename is not a change of its own; since b5168 it is kept on the new one, for the head of the file to say it.
+                Change { from: Some("old name.txt".to_string()), ..change("new name.txt", Mark::Renamed) },
                 change("wiped.txt", Mark::Deleted),
             ],
-            "the ignored are left out, the old name of a rename is not a change, the paths are in order"
+            "the ignored are left out, the old name of a rename is not a change but the place the new one was from, the paths are in order"
         );
         assert!(parse_status(b"").is_empty());
         assert!(parse_status(b"\0\0M\0 x").is_empty(), "what is not a line of it is not read");
+    }
+
+    #[test]
+    fn a_rename_keeps_where_it_was_from_and_nothing_else_does() {
+        // A rename staged and then edited, a rename of a file in a folder, a copy (no rename: it is an added file) and a rename with the old name cut off.
+        let said = b"RM src/new/b.rs\0src/old/a.rs\0C  copy.rs\0orig.rs\0 M plain.rs\0R  lonely.rs\0";
+        let found = parse_status(said);
+        let of = |path: &str| found.iter().find(|change| change.path == path).unwrap_or_else(|| panic!("{path} is read: {found:?}"));
+        assert_eq!((of("src/new/b.rs").mark, of("src/new/b.rs").from.as_deref()), (Mark::Renamed, Some("src/old/a.rs")));
+        assert_eq!((of("copy.rs").mark, of("copy.rs").from.as_deref()), (Mark::Added, None), "a copy is an added file: it was not renamed from anywhere");
+        assert_eq!(of("lonely.rs").from, None, "a rename whose old name was not said has none to show");
+        assert_eq!(of("plain.rs").from, None);
+        assert_eq!(found.len(), 4, "the old names are no changes");
+        // Across computers: a change that was not renamed is sent as it always was, and one from an older Cursio reads with no old name.
+        let plain = serde_json::to_string(of("plain.rs")).unwrap();
+        assert!(!plain.contains("from"), "{plain}");
+        let renamed: Change = serde_json::from_str(r#"{"path":"b.rs","mark":"renamed"}"#).unwrap();
+        assert_eq!(renamed.from, None);
+        let round: Change = serde_json::from_str(&serde_json::to_string(of("src/new/b.rs")).unwrap()).unwrap();
+        assert_eq!(round.from.as_deref(), Some("src/old/a.rs"));
     }
 
     #[test]
@@ -1384,10 +1410,11 @@ mod tests {
                 change("fresh/", Mark::Untracked),
                 change("notes md.md", Mark::Untracked),
                 change("old.txt", Mark::Deleted),
-                change("src/b2.rs", Mark::Renamed),
+                // MENDED to the new fact (b5168, rule 8): a rename keeps the name it had, for the head of the file to say it.
+                Change { from: Some("src/b.rs".to_string()), ..change("src/b2.rs", Mark::Renamed) },
                 change("src/c.rs", Mark::Added),
             ],
-            "what the ignore file leaves out is not there, a name with a space is whole"
+            "what the ignore file leaves out is not there, a name with a space is whole, a rename says where it was from"
         );
         assert_eq!(fs::metadata(dir.join(".git/index")).unwrap().modified().unwrap(), index, "asking leaves the index alone");
         assert!(!dir.join(".git/index.lock").exists());

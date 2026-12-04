@@ -110,7 +110,7 @@ pub(super) fn frame(cx: &mut TestAppContext, scene: &Scene) {
 /// The change of `path` over the panes, as a click in the list of changes opens it, and frames until it is read.
 pub(super) fn open(cx: &mut TestAppContext, scene: &Scene, path: &str, mark: files::Mark, scope: Option<gitops::Scope>) {
     cx.update_window(scene.handle, |_, window, cx| {
-        scene.workspace.update(cx, |ws, cx| ws.card_peek(Change { path: path.to_string(), mark }, scope, window, cx))
+        scene.workspace.update(cx, |ws, cx| ws.card_peek(Change { path: path.to_string(), mark, from: None }, scope, window, cx))
     })
     .expect("the window is open");
     for _ in 0..16 {
@@ -625,7 +625,8 @@ fn rows_drawn_around_the_pieces_stand_in_the_track_of_marks_and_hold_no_change()
     assert_eq!(around[7], RowMark::default());
     assert_eq!(around[8..10], plain[5..], "the second piece is as it was, after the one");
     assert!(around[10..].iter().all(|row| *row == RowMark::default()));
-    // Where the drawing stops, nothing is drawn around the pieces that are left out.
+    // Where the drawing stops, nothing is drawn around the pieces that are left out. Mended to the new fact (b5170): the one row after the lines that are drawn is the row that says how
+    // many are left and holds the button that draws them, and it is there where the cut is inside a piece as well as where it is between two.
     let cut = row_marks_around(&hunks, false, 2, &[5, 5, 5]);
-    assert_eq!(cut.len(), 5 + 1 + 2 + 1, "the rows over the first piece, its head and two lines, and the head of what is left out");
+    assert_eq!(cut.len(), 5 + 1 + 2 + 1, "the rows over the first piece, its head and two lines, and the row that says how many lines are left out");
 }

@@ -7,6 +7,24 @@ use crate::design::{Form, Shaped};
 /// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
 pub(super) const DOCK_HEAD: f32 = 36.0;
 
+/// What the Files tab says while the files are being read, in Cursor's file tree's place for it: a ring over the words, both in the middle of a box that is as wide as the panel and 72
+/// points tall at the least, 8 in from its edges and 8 between the ring and the words, the words 13 over 18 in the quiet ink. The state block of the other panels has the ring beside
+/// the words, and that is what the Sessions and the Changes keep.
+fn files_reading(theme: &crate::theme::Theme, said: String) -> gpui_kit::AnyElement {
+    div()
+        .w_full()
+        .min_h(px(72.0))
+        .p(px(design::SM))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(design::SM))
+        .child(widgets::spinner(controls::ICON, theme.text_faint, "files-reading-ring"))
+        .child(div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text_faint).child(SharedString::from(said)))
+        .into_any_element()
+}
+
 /// How wide and where the side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on (`from_left`: the left one, where the list is at the right), while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(from_left: bool, rect: Rect, done: f32) -> (f32, f32) {
@@ -197,11 +215,19 @@ impl Workspace {
             .gap(px(design::XS))
             .shaped(Form::Chip)
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Panel)
-            .pressed_tone(&theme, Tone::Panel)
+            .group("files-root-row")
+            .eased_hover_press_tone(&theme, Tone::Panel)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.fold_tree(cx)))
-            .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
-            .child(glyph(if folded { assets::FOLDER } else { assets::FOLDER_OPEN }, controls::ICON, ink))
+            // Its picture is a folder's in the tree: the arrow takes its place while the pointer is on the row, turned down while the tree is open.
+            .child(files_list::folder_slot(
+                &theme,
+                glyph(if folded { assets::FOLDER } else { assets::FOLDER_OPEN }, controls::ICON, ink),
+                if folded { 0.0 } else { 1.0 },
+                false,
+                false,
+                SharedString::from("files-root-row"),
+                "files-root-ring",
+            ))
             .child(div().min_w_0().flex_shrink(1.0).truncate().text_size(px(files_list::NAME_SIZE)).text_color(theme.text).child(name))
             .children(branch.map(|branch| {
                 div().min_w_0().flex_shrink(1.0).truncate().ml(px(design::XS)).text_size(px(11.5)).text_color(theme.text_faint).child(branch)
@@ -466,9 +492,7 @@ impl Workspace {
             _ if view == card::View::Plugin => self.plugin_body(cx),
             _ if view == card::View::Changes => self.card_changes(rect.w, rect.h, window, cx),
             None => match (&self.machine, &self.files.trouble) {
-                (Some(machine), None) if self.far.is_some() => {
-                    block(Phase::Loading, tr_f!("Reading {machine}\u{2026}", machine = machine)).into_any_element()
-                }
+                (Some(machine), None) if self.far.is_some() => files_reading(&theme, tr_f!("Reading {machine}\u{2026}", machine = machine)),
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
                 (None, _) => block(Phase::Empty, tr!("Open a folder to see its files").to_string())
@@ -486,7 +510,7 @@ impl Workspace {
                         .flex_1()
                         .min_h_0()
                         .child(if reading {
-                            block(Phase::Loading, tr!("Reading the files\u{2026}").to_string()).into_any_element()
+                            files_reading(&theme, tr!("Reading the files\u{2026}").to_string())
                         } else {
                             block(Phase::Empty, tr_f!("No file matches \u{201c}{query}\u{201d}", query = query)).icon(assets::SEARCH).into_any_element()
                         })
@@ -552,6 +576,10 @@ impl Workspace {
                     let this = cx.entity().downgrade();
                     let tree_focus = self.card_stop_handle("files-tree", cx);
                     let tree_focused = tree_focus.is_focused(window);
+                    // A folder that is opening or shutting is drawn again as soon as this frame is done, for as long as its move lasts.
+                    if self.files.moving.is_some() && !widgets::step_mode() {
+                        window.request_animation_frame();
+                    }
                     let shown = files_list::Shown {
                         theme,
                         root: tree.root().to_path_buf(),
@@ -584,6 +612,7 @@ impl Workspace {
                         }),
                         width: if split { tree_w } else { rect.w },
                         icons: self.config.file_icons,
+                        moving: self.files.moving.clone(),
                     };
                     let tree_box = div()
                         .id("files-tree-stop")
@@ -863,8 +892,7 @@ impl Workspace {
             .gap(px(design::SM))
             .shaped(Form::Control)
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Raised)
-            .pressed_tone(&theme, Tone::Raised)
+            .eased_hover_press_tone(&theme, Tone::Raised)
             .when(index == self.files.pick || chosen, |this| this.selected_tone(&theme, Tone::Raised))
             .child(if chosen {
                 glyph(assets::CHECK, controls::ICON, theme.text)

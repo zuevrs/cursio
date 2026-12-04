@@ -28,7 +28,7 @@ pub(super) fn with_stashes(said: Result<Vec<Stash>, gitops::Error>) -> impl FnOn
         ws.files.following = ws.current_directory(cx);
         let root = PathBuf::from(ROOT);
         let mut tree = files::Tree::far(root.clone());
-        let changes: Vec<Change> = (0..2).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified }).collect();
+        let changes: Vec<Change> = (0..2).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified, from: None }).collect();
         let status_files: Vec<File> = changes
             .iter()
             .map(|change| File { path: change.path.clone(), from: None, index: None, worktree: Some(Kind::Modified), conflict: None, untracked: false })

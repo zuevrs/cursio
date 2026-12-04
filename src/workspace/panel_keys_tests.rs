@@ -28,6 +28,7 @@ pub(super) fn setup_changes(ws: &mut Workspace, root: &Path) {
         changes.push(Change {
             path: path.to_string(),
             mark: files::Mark::Modified,
+            from: None,
         });
         status_files.push(File {
             path: path.to_string(),

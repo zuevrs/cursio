@@ -92,7 +92,7 @@ fn the_count_beside_changes_says_at_least_where_the_list_was_cut_and_the_number_
     let mut badge = |count: usize| {
         view.update(cx, |ws, _| {
             let mut tree = files::Tree::far(PathBuf::from("/tmp/ship-cut-badge"));
-            tree.set_changes((0..count).map(|ix| Change { path: format!("src/file_{ix:05}.rs"), mark: files::Mark::Modified }).collect());
+            tree.set_changes((0..count).map(|ix| Change { path: format!("src/file_{ix:05}.rs"), mark: files::Mark::Modified, from: None }).collect());
             ws.files.tree = Some(tree);
             ws.changes_badge()
         })

@@ -1,5 +1,5 @@
-//! The move of a queued message on the wire, and what the log counts of the moves and the takings-back that it made itself (b4841): the words ride beside the places and are left out
-//! where none are told, so that an older window and an older server read each other; and a change that found nothing to change is not counted as one that the program's word of it
+//! The move of a queued message on the wire, and what the log keeps of the moves and the takings-back that it made itself, by their places (b4841, b5328): the words ride beside the places and are left out
+//! where none are told, so that an older window and an older server read each other; and a change that found nothing to change is not kept as one that the program's word of it
 //! is the echo of, which would drop the word of the next change that is a real one.
 
 use super::*;
@@ -34,29 +34,29 @@ fn a_swap_that_found_no_row_is_not_counted_and_the_word_of_the_next_move_is_hear
     let mut log = waiting(&["one", "two"]);
     // A place that the window's rows do not have: nothing is swapped, and nothing is counted.
     log.spent(swap(1, 5));
-    assert_eq!(log.optimistic_swaps, 0);
+    assert!(log.optimistic_swaps.is_empty());
     log.apply(Event::QueueMoved { from: 0, to: 1 });
     assert_eq!(words(&log), ["two", "one"], "the program's word of a move that was made is heard");
     // A swap that was made is counted, and the program's word of it is its echo, which is not applied twice.
     log.spent(swap(1, 0));
     assert_eq!(words(&log), ["one", "two"]);
-    assert_eq!(log.optimistic_swaps, 1);
+    assert_eq!(log.optimistic_swaps, [(1, 0)], "the places of the swap that was made are kept, and the word that names them is its echo (b5328)");
     log.apply(Event::QueueMoved { from: 1, to: 0 });
     assert_eq!(words(&log), ["one", "two"]);
-    assert_eq!(log.optimistic_swaps, 0);
+    assert!(log.optimistic_swaps.is_empty());
 }
 
 #[test]
 fn a_taking_back_that_found_no_row_is_not_counted_and_the_word_of_the_next_one_is_heard() {
     let mut log = waiting(&["one", "two"]);
     log.spent(ChatLog::UNQUEUE_TAG + 7);
-    assert_eq!(log.optimistic_unqueues, 0);
+    assert!(log.optimistic_unqueues.is_empty());
     assert_eq!(words(&log), ["one", "two"]);
     log.apply(Event::Unqueued { at: 0 });
     assert_eq!(words(&log), ["two"], "the program's word of a line that was taken back is heard");
     log.spent(ChatLog::UNQUEUE_TAG);
     assert!(words(&log).is_empty());
-    assert_eq!(log.optimistic_unqueues, 1);
+    assert_eq!(log.optimistic_unqueues, [0], "the place of the line that was taken back is kept (b5328)");
     log.apply(Event::Unqueued { at: 0 });
-    assert_eq!(log.optimistic_unqueues, 0, "the echo of the one that was taken back here is let go");
+    assert!(log.optimistic_unqueues.is_empty(), "the echo of the one that was taken back here is let go");
 }

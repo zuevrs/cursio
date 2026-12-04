@@ -1235,7 +1235,7 @@ mod tests {
         assert_eq!(names(&tree.rows()), ["src/-", "  ui/-", "    view.rs", "  lib.rs", "a.rs"]);
         assert_eq!(asked(&tree).len(), 3, "nothing was opened twice");
         // The file that git says changed is the line of the file, and so is the path as the computer says it.
-        assert!(tree.set_changes(vec![Change { path: "src/ui/view.rs".into(), mark: Mark::Modified }]));
+        assert!(tree.set_changes(vec![Change { path: "src/ui/view.rs".into(), mark: Mark::Modified, from: None }]));
         let changed = match tree.changed_rows().as_slice() {
             [Row::Item { entry, .. }] => entry.path.clone(),
             other => panic!("{other:?}"),
@@ -1500,9 +1500,9 @@ mod tests {
         assert_eq!(tree.changed(), 0);
         assert!(tree.rows().len() >= 2);
         let said = vec![
-            Change { path: "README.md".into(), mark: Mark::Modified },
-            Change { path: "fresh/".into(), mark: Mark::Untracked },
-            Change { path: "src/main.rs".into(), mark: Mark::Deleted },
+            Change { path: "README.md".into(), mark: Mark::Modified, from: None },
+            Change { path: "fresh/".into(), mark: Mark::Untracked, from: None },
+            Change { path: "src/main.rs".into(), mark: Mark::Deleted, from: None },
         ];
         assert!(tree.set_changes(said.clone()), "the first thing said is news");
         assert!(!tree.set_changes(said), "the same again is not");

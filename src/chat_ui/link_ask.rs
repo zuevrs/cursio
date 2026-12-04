@@ -30,9 +30,16 @@ fn is_this_computer(url: &str) -> bool {
     host == "localhost" || host.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
 }
 
-/// Whether a press on `url` asks first: a web address of another computer. Everything that is no web address (a `mailto:`, a `file:` link) goes on as it did.
+/// Whether `url` is an issue or a pull request of the repository that this project's own GitHub remote is: GitHub has answered for it through the folder's `gh` (`issue_chip::known`), and
+/// a link to any other repository is never asked about, so only the project's own work has an answer. That is the person's own page, not another place, and it is not a question when it is pressed.
+fn is_own_work(url: &str) -> bool {
+    super::issue_chip::ref_of_url(url).is_some_and(|each| super::issue_chip::known(&each).is_some())
+}
+
+/// Whether a press on `url` asks first: a web address of another computer, except an issue or a pull request of the project's own remote (`is_own_work`), which is opened where the setting
+/// `Open web links in` says, as the chip of the same link does. Everything that is no web address (a `mailto:`, a `file:` link) goes on as it did.
 pub(super) fn asks_first(url: &str) -> bool {
-    crate::links::allowed(url) && crate::links::apps::is_web(url) && !is_this_computer(url)
+    crate::links::allowed(url) && crate::links::apps::is_web(url) && !is_this_computer(url) && !is_own_work(url)
 }
 
 /// The address as the card says it: as it was written, with the marks that are not letters (a control, and those that turn the text round it) shown as a replacement mark, so that the card says
@@ -192,6 +199,23 @@ mod tests {
         ] {
             assert!(!asks_first(url), "{url}");
         }
+    }
+
+    /// What GitHub answered for is kept by the process, shared by every test: this test names a repository of its own.
+    #[test]
+    fn an_issue_or_a_pull_request_of_the_projects_own_remote_does_not_ask_and_the_same_of_any_other_repository_does() {
+        use super::super::issue_chip::{self, Known, Ref, Standing};
+        let own = Ref { owner: "link-ask-own".into(), repo: "widgets".into(), number: 7, pull: true };
+        let url = own.address();
+        assert!(asks_first(&url), "nothing is known of it yet: it is a page of a stranger");
+        issue_chip::remember(&own, Known { pull: true, title: "Fix the loader".into(), standing: Standing::Open });
+        assert!(!asks_first(&url), "GitHub answered for it, so it is a pull request of the project's own remote");
+        assert!(!asks_first(&format!("{url}/files#diff-1")), "what follows the number is another page of the same pull request");
+        assert!(!asks_first(&url.replace("link-ask-own", "LINK-ASK-OWN")), "GitHub does not tell the cases of a name apart, and neither does the answer");
+        assert!(asks_first("https://github.com/link-ask-own/other/pull/7"), "another repository of the same owner asks");
+        assert!(asks_first("https://github.com/link-ask-own/widgets/pull/8"), "another number of the same repository was not answered for");
+        assert!(asks_first("https://github.com/link-ask-own/widgets/commit/7"), "a commit is not an issue or a pull request");
+        assert!(asks_first("https://example.com/link-ask-own/widgets/pull/7"), "and only github.com is the remote that is asked");
     }
 
     #[test]

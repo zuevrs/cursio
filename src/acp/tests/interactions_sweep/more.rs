@@ -233,7 +233,7 @@ const NEW_EVENTS: &[(&str, Happens)] = &[
     ("Go to a turn", go_to_a_turn),
 ];
 
-/// The states of the matrix that have a git project at the gate (a cell of them is slow: a real repository is made for it).
+/// The states of the matrix that have a git project at the gate (a cell of them is slow where a real repository is made for it: `about_other_things` says which are not).
 fn in_a_project(name: &str) -> bool {
     name.starts_with("a snapshot")
 }

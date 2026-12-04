@@ -17,7 +17,10 @@ Cursio is a terminal for Claude Code, Codex, Antigravity and the other coding ag
 
 [**Download**](https://github.com/zuevrs/cursio/releases/latest) · [Website](https://cursio.dev) · [Guide](docs/GUIDE.md) · [Reference](docs/REFERENCE.md) · [Issues](https://github.com/zuevrs/cursio/issues)
 
-<img alt="A drawing of the Cursio window on glass over a painting. A list of tabs is at the left, and three agents work side by side: Claude Code and Codex in their own screens, and Antigravity as a Thread. A note says Antigravity joins right beside them." src="docs/readme/hero.jpg" width="820">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
+  <img alt="Cursio with three Threads side by side. Claude Code has answered and offers a fix, Codex is running the tests, and Antigravity asks to edit docs/design.md, with the change shown and the buttons Always allow, Reject and Allow." src="docs/readme/hero-light.png" width="820">
+</picture>
 
 </div>
 
@@ -46,24 +49,39 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 
 ### Never miss a question
 
-<img alt="A drawing of a program called Launch plan in front, with Cursio behind it. At the edge of the screen a rail shows a mark and a dot for each agent, and a card from Codex asks whether to run cargo test, with three answers to click. A note says to answer right there." src="docs/readme/rail.jpg" width="820">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-dark.png">
+  <img alt="The Board, which shows every tab that has an agent. Codex asks whether to drop the legacy table, and the answers are buttons on its card. Antigravity failed, Claude Code is at work, and OpenCode is done." src="docs/readme/board-light.png" width="820">
+</picture>
 
 - Each tab says whether its agent is working, needs you, has failed or is done, and ⌘J goes to the next pane that needs you.
-- When Cursio is behind other windows, a thin rail at the edge of the screen shows a dot while an agent asks or has failed. Point at it and it opens into a plate with a mark and a dot for every agent.
-- Click one, answer on its card, and the agent goes on.
+- The Board puts every tab that has an agent on one screen. An agent that asks has a card with its answers to click.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/rail-dark.png">
+  <img alt="The card that the rail opens for Antigravity, which asks whether it may edit docs/design.md. It shows the words you asked and three answers to click, Allow once, Always allow and Reject, with a field to reply in." src="docs/readme/rail-light.png" width="466">
+</picture>
+
+- When Cursio is behind other windows, a thin rail at the edge of the screen shows a dot while an agent asks or has failed. Point at it and it opens into a plate with a mark and a dot for every agent. Click one, answer on its card, and the agent goes on.
 - What you start lives in a session server, so the programs keep running when you close the window, and opening it again brings them back.
 
 ### A Terminal or a Thread, your pick
 
-<img alt="A drawing of a Thread with Claude Code, with the keys Control, Command and T lit over it. It lists what the agent read, searched, ran and edited as rows, and at the end of the turn it says 2 Files Changed, with the buttons Review, Undo all and Keep all." src="docs/readme/thread.jpg" width="820">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/thread-dark.png">
+  <img alt="A Thread with Claude Code. One line says what it read and searched, then its answer. After the next turn a line says it edited a file and ran a command, and a card says 1 file changed, with Undo all, Keep all and Review." src="docs/readme/thread-light.png" width="820">
+</picture>
 
 - Every agent keeps its own screen, a Terminal, and ⌃⌘T turns the same session into a Thread. Press it again to go back to the agent's own screen, in the session it was in.
-- A Thread shows what the agent reads, edits and runs as rows, and its questions as cards with Allow and Reject.
+- A Thread draws what the agent says and does. The files it read and the commands it ran are one quiet line that opens into rows, and its questions are cards with Allow and Reject.
 - At the end of a turn it lists what changed, with Review, Undo all and Keep all.
 
 ### One agent runs the others
 
-<img alt="A drawing of the Board in three lanes: Needs you, Working and Done. A Manager, Ship the release, has three helpers under it, Codex, Antigravity and OpenCode, and OpenCode asks to allow cargo test, with the buttons Allow once, Always allow and Reject." src="docs/readme/board.jpg" width="820">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/family-dark.png">
+  <img alt="The Board with a Manager. Claude Code, which leads the release, has three helpers under it: Codex needs you, Antigravity is done and pi is at work. OpenCode works in a tab of its own." src="docs/readme/family-light.png" width="820">
+</picture>
 
 - *Show the board* in the palette (⇧⌘\\) puts every tab that has an agent on one screen, in lanes by how it stands: Needs you, Working, Review and Done.
 - Mark an agent as a Manager and it starts helpers, who do not have to be of its own kind.
@@ -71,7 +89,10 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 
 ### From a task to a pull request
 
-<img alt="A drawing of a Task in its own Worktree: the Thread of Claude Code in the middle, with 3 files changed, and at the right the Branch view, which says that pull request 12 is ready to merge and has a Merge button." src="docs/readme/task.jpg" width="820">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/task-dark.png">
+  <img alt="A Task in its own Worktree. The Thread of Claude Code ends with the three files it changed, and at the right the Branch view says that pull request 12 is ready to merge and has a Merge button." src="docs/readme/task-light.png" width="820">
+</picture>
 
 - A Task is a git Worktree with an agent already in it, so every job has a checkout of its own and agents never trip over each other.
 - Look at what changed, create the pull request and squash it in, without leaving the window.
@@ -79,7 +100,10 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 
 ## Works with
 
-<img alt="A painted hall with thirteen easels and a plate for each agent: Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Hermes Agent, Droid, Antigravity and Devin." src="docs/readme/agents.jpg" width="880">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/agents-dark.png">
+  <img alt="The page of a new tab, with a tile for each of thirteen agents, the Browser and the Terminal: Claude Code, Codex, omp, pi, OpenCode, dsh, Gemini CLI, Cursor Agent, Devin, Grok, Hermes Agent, Droid and Antigravity." src="docs/readme/agents-light.png" width="820">
+</picture>
 
 Cursio has a card for each of thirteen agents: Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Hermes Agent, Droid, Antigravity and Devin. It starts others too, such as Aider and Amp, and a program you name in the config is an agent as well.
 

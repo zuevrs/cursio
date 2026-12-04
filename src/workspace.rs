@@ -28,6 +28,7 @@ mod files_panel;
 // What the panel keeps of the trees it left, for the Tab that comes back to them (b5193).
 mod files_memory;
 mod files_view;
+mod files_view_unfold;
 mod firstrun;
 mod forms;
 mod goto;
@@ -719,6 +720,9 @@ mod picture_sheet;
 // Back and Forward by their keys, through the real input path (build99, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod nav_history_tests;
+// The side buttons of a mouse take the same two steps.
+#[cfg(all(test, feature = "offscreen"))]
+mod nav_mouse_tests;
 // F6 between the areas and the arrow keys of the list of the tabs, through the real input path (build99, t2 and t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod focus_areas_tests;
@@ -2562,6 +2566,12 @@ struct FilesPanel {
     list_here: Option<PathBuf>,
     list_rows: usize,
     looks: files_list::Looks,
+    /// The rows of the files as the list was last made from them, whole: what a folder's opening is told from any other change by (`files_view_unfold`). The folder that a person opened or
+    /// shut since (or whose files came), and whether it was opened, shut or neither; the move it makes; and what the list is drawn with for it.
+    list_target: Vec<files::Row>,
+    unfold_hint: Option<(PathBuf, Option<bool>)>,
+    unfold: Option<files_view_unfold::Unfold>,
+    moving: Option<files_list::Moving>,
     /// Reads the open folders again now and then, for as long as they are shown.
     watch: Option<Task<()>>,
     /// How wide the panel at the right is, once it was taken by its edge: a share of the room (`files_panel::Made`).
@@ -3761,6 +3771,10 @@ impl Render for Workspace {
             }))
             .on_drop(cx.listener(|this, carried: &DraggedTab, window, cx| this.tear_drop(carried, window, cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.tear_release(event, window, cx)))
+            // The side buttons of a mouse go back and forward through the places the person was in, as `⌥⌘[` and `⌥⌘]` do (`nav_history.rs`). What has a use of its own for them under the
+            // pointer (the page of a Browser pane) takes the press first and stops it, so that one press is one step.
+            .on_mouse_down(MouseButton::Navigate(gpui_kit::NavigationDirection::Back), cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.nav_go(false, window, cx)))
+            .on_mouse_down(MouseButton::Navigate(gpui_kit::NavigationDirection::Forward), cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.nav_go(true, window, cx)))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.float_key(cx);

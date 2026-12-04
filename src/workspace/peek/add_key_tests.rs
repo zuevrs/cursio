@@ -115,7 +115,7 @@ pub(super) fn frame(cx: &mut TestAppContext, scene: &Scene) {
 /// The change of `f.txt` over the panes, as a click in the list of changes opens it, and frames until it is read.
 pub(super) fn open(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
-        scene.workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "f.txt".to_string(), mark: files::Mark::Modified }, Some(gitops::Scope::Unstaged), window, cx))
+        scene.workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "f.txt".to_string(), mark: files::Mark::Modified, from: None }, Some(gitops::Scope::Unstaged), window, cx))
     })
     .expect("the window is open");
     for _ in 0..16 {

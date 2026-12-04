@@ -72,6 +72,8 @@ pub(in crate::workspace) mod branch_cleanup;
 /// What the Branch view keeps under its line about the checks: the notes of the failing ones, as data (b3396).
 pub(in crate::workspace) mod branch_notes;
 mod ship_view;
+// The box over a long list of changes that narrows it by words, and the funnel that leaves out the deleted, the viewed and the test files.
+mod changes_filter;
 // The button that starts a repository in a folder that has none, in the Changes panel (b3402).
 mod git_init;
 // What the foot of the Changes panel says beside the commit: the stashes (and, after them, the tags and the history of a file).
@@ -272,6 +274,8 @@ pub(super) struct Card {
     limiting: Option<Task<()>>,
     /// The list of the changes is folded to its header line (the button there, "Collapse all").
     pub(super) changes_folded: bool,
+    /// What the box and the funnel over that list leave out of it (`changes_filter`).
+    pub(super) changes_filter: changes_filter::ChangesFilter,
     /// The tree of the Files view is folded to its root row (the arrow of that row, `files_view::root_row`).
     pub(super) tree_folded: bool,
     /// The groups of the Changes list that are folded to their head (the arrow of the head, `ship_view::ship_group_head`); the others list their files.
@@ -961,7 +965,7 @@ pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<Sha
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .when(open, |word| word.text_color(controls::ink(controls::State::Active, &theme)).selected_tone(&theme, Tone::Panel))
         .when(!open, |word| {
-            word.text_color(controls::ink(controls::State::Rest, &theme)).hover_tone(&theme, Tone::Panel).pressed_tone(&theme, Tone::Panel)
+            word.text_color(controls::ink(controls::State::Rest, &theme)).eased_hover_press_tone(&theme, Tone::Panel)
         })
         .child(label.into())
 }
@@ -1254,7 +1258,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         let primary = design::primary(&theme);
         button.bg(primary.fill).text_color(primary.ink).hover(move |style| style.bg(primary.hover)).active(move |style| style.bg(primary.pressed)).child(label.into())
     } else {
-        button.text_color(theme.text_dim).hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised).child(label.into())
+        button.text_color(theme.text_dim).eased_hover_press_tone(&theme, Tone::Raised).child(label.into())
     }
 }
 
@@ -1327,8 +1331,8 @@ impl Workspace {
         self.plugin_tab_follow(cx);
         self.preview_follow(false, cx);
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
-        // What is looked at is a change in the project that is shown.
-        if self.files.card.peek.as_ref().is_some_and(|peek| Some(&peek.root) != root.as_ref()) {
+        // What is looked at is a change in the project that is shown (a file inside one of its submodules is read in the submodule's folder, and is the project's all the same).
+        if self.files.card.peek.as_ref().is_some_and(|peek| Some(peek.project_root()) != root.as_ref()) {
             self.files.card.peek = None;
         }
         self.files.card.resumed.retain(|(_, pane)| self.panes.contains_key(pane));
@@ -2721,6 +2725,7 @@ impl Workspace {
                     }
                 }
                 self.ship_describe(out, cx);
+                self.changes_filter_describe(out);
                 self.review_ask_describe(out);
             }
             View::Files => {
@@ -2814,7 +2819,7 @@ mod tests {
     #[test]
     fn a_list_that_moves_keeps_the_counts_of_the_files_that_are_as_they_were() {
         use crate::disk::Change;
-        let change = |path: &str, mark| Change { path: path.to_string(), mark };
+        let change = |path: &str, mark| Change { path: path.to_string(), mark, from: None };
         let count = |added, removed| diff::Count { added, removed, binary: false };
         let counted = Counted::new(
             PathBuf::from("/project"),

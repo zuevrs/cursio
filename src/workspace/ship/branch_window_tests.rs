@@ -81,6 +81,12 @@ impl StandIn {
             "    [ -f \"$D/ready-err\" ] && { cat \"$D/ready-err\" >&2; exit 1; }",
             "    [ -f \"$D/view-after\" ] && cp \"$D/view-after\" \"$D/view\"",
             "    exit 0 ;;",
+            // `pr edit` keeps what came to it on standard input (`edit-input`, where the call names `--body-file=-`) and then acts as `pr ready` does, with `edit-err`.
+            "  \"pr edit\")",
+            "    case \"$*\" in *--body-file=-*) cat > \"$D/edit-input\" ;; esac",
+            "    [ -f \"$D/edit-err\" ] && { cat \"$D/edit-err\" >&2; exit 1; }",
+            "    [ -f \"$D/view-after\" ] && cp \"$D/view-after\" \"$D/view\"",
+            "    exit 0 ;;",
             "esac",
             "echo \"stand-in gh: not supported: $*\" >&2",
             "exit 2",
@@ -118,6 +124,26 @@ impl StandIn {
     /// The calls that told GitHub to change the draft state.
     fn readies(&self) -> Vec<String> {
         self.calls().into_iter().filter(|call| call.starts_with("pr ready")).collect()
+    }
+
+    /// The calls that told GitHub to change the title or the description.
+    fn edits(&self) -> Vec<String> {
+        self.calls().into_iter().filter(|call| call.starts_with("pr edit")).collect()
+    }
+
+    /// What the last of them sent as the description.
+    fn edit_input(&self) -> Option<String> {
+        fs::read_to_string(self.dir.join("edit-input")).ok()
+    }
+
+    /// From now on `pr edit` is refused with these words.
+    fn refuse_edit(&self, words: &str) {
+        fs::write(self.dir.join("edit-err"), words).unwrap();
+    }
+
+    /// From now on `pr edit` goes through again.
+    fn allow_edit(&self) {
+        let _ = fs::remove_file(self.dir.join("edit-err"));
     }
 }
 
@@ -725,6 +751,9 @@ mod git_ci_window_tests;
 // The line that says whether the pull request is a draft, and its two buttons.
 #[path = "branch_draft_window_tests.rs"]
 mod draft_window_tests;
+// The sheet in which the title and the description of the pull request are changed.
+#[path = "branch_edit_window_tests.rs"]
+mod edit_window_tests;
 // The pull request on the row of a tab in the vertical list, and the slow look that asks for it (`b2765`).
 #[path = "row_pr_window_tests.rs"]
 mod row_pr_window_tests;

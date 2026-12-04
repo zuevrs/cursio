@@ -235,6 +235,21 @@ pub(super) fn one_column(height: f32) -> bool {
     height < ONE_COLUMN_UNDER
 }
 
+/// The change that a row of the list is looked at as, when the tree of the project has none for it: the group of the row says whether git knows the file, and where a
+/// file that was renamed was from goes along (`Change::from`), so that the head of what is looked at says "old to new".
+fn change_of_row(entry: &Row) -> crate::disk::Change {
+    let renamed = entry.kind() == Some(Kind::Renamed);
+    crate::disk::Change {
+        path: entry.file.path.clone(),
+        mark: match (renamed, entry.group == Group::Untracked) {
+            (true, _) => files::Mark::Renamed,
+            (false, true) => files::Mark::Untracked,
+            (false, false) => files::Mark::Modified,
+        },
+        from: entry.file.from.clone().filter(|_| renamed),
+    }
+}
+
 impl Workspace {
     // ---- the view ---------------------------------------------------------------------
 
@@ -282,7 +297,9 @@ impl Workspace {
                 None => state_block(Phase::Loading, Room::Panel, tr!("Reading what has changed\u{2026}"), &theme).into_any_element(),
             },
         };
-        let mut body = div().flex_1().min_h_0().flex().flex_col().child(list);
+        // The box that narrows a long list is made after the list, which says what it drew; it stands over it and not in it, where the list's own keys do not take its letters.
+        let filter_bar = ship.read.is_some().then(|| self.changes_filter_bar(window, cx)).flatten();
+        let mut body = div().flex_1().min_h_0().flex().flex_col().children(filter_bar).child(list);
         if ship.read.is_some() && !low {
             body = body.child(self.ship_foot(window, cx, false));
         }
@@ -337,6 +354,9 @@ impl Workspace {
             2 + added + removed
         });
         let head_made = self.viewed_head(head_words, head_cut, counts_letters, width);
+        // The line over the list and the counts in it tell of every file the agent changed; the rows under them are what the box and the funnel over the list let through.
+        let (rows, hidden) = self.changes_filtered(rows, review_scope);
+        self.changes_filter_drawn(0, 0);
         let list_focus = self.card_stop_handle("changes-list", cx);
         let list_focused = list_focus.is_focused(window);
         let folded = self.files.card.changes_folded;
@@ -404,6 +424,7 @@ impl Workspace {
             })
             .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
+            .children(self.changes_filter_note(hidden, window, cx))
             .children(head_made.aside.map(|count| self.viewed_count_element(count)))
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
             // listed is the first of them, when something is listed).
@@ -490,9 +511,16 @@ impl Workspace {
                 return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
             }
         }
+        self.changes_filter_drawn(hidden, rows.len() + hidden);
         if rows.is_empty() {
             self.files.card.changes_rows_drawn.set(0);
-            list = list.child(self.changes_nothing(tree, theme, cx));
+            // Files that the filter left out are not "no changes": the box over the list is still there to take its words back.
+            let nothing = if hidden > 0 {
+                quiet(assets::FILTER, tr!("No file matches the filter"), theme).named("state-changes-filtered").into_any_element()
+            } else {
+                self.changes_nothing(tree, theme, cx)
+            };
+            list = list.child(nothing);
             return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
@@ -603,10 +631,14 @@ impl Workspace {
         let folded = self.files.card.groups_folded.contains(&section);
         let conflicts = section == Section::Group(Group::Conflicts);
         let staged = section == Section::Group(Group::Staged);
+        // While the box or the funnel leave files out, the buttons act on the files that are listed and say so.
+        let listed = self.changes_filter_cuts();
         let button = if staged {
-            Some(("ship-unstage-all", tr!("Unstage all"), tr!("Take everything out of the next commit")))
+            let help = if listed { tr!("Take the files that are listed out of the next commit") } else { tr!("Take everything out of the next commit") };
+            Some(("ship-unstage-all", tr!("Unstage all"), help))
         } else if stage_all {
-            Some(("ship-stage-all", tr!("Stage all"), tr!("Put everything that is not in conflict in the next commit")))
+            let help = if listed { tr!("Put the files that are listed, but not those in conflict, in the next commit") } else { tr!("Put everything that is not in conflict in the next commit") };
+            Some(("ship-stage-all", tr!("Stage all"), help))
         } else {
             None
         };
@@ -623,8 +655,7 @@ impl Workspace {
             .gap(px(design::XS))
             .shaped(Form::Chip)
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Panel)
-            .pressed_tone(&theme, Tone::Panel)
+            .eased_hover_press_tone(&theme, Tone::Panel)
             .text_size(px(11.0))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(if conflicts { theme.danger } else { theme.text_faint })
@@ -641,9 +672,9 @@ impl Workspace {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             if staged {
-                                this.ship_unstage_all(window, cx);
+                                this.changes_unstage_listed(window, cx);
                             } else {
-                                this.ship_stage_all(window, cx);
+                                this.changes_stage_listed(window, cx);
                             }
                         }))
                     })
@@ -724,10 +755,7 @@ impl Workspace {
         let busy = ship.busy.is_some();
         let clicked = match change {
             Some(change) => change.clone(),
-            None => crate::disk::Change {
-                path: entry.file.path.clone(),
-                mark: if entry.group == Group::Untracked { files::Mark::Untracked } else { files::Mark::Modified },
-            },
+            None => change_of_row(entry),
         };
         let scope = if self.files.card.changes_scope == ReviewScope::BranchVsBase && entry.group != Group::Untracked {
             Some(gitops::Scope::BranchBase)
@@ -968,8 +996,11 @@ impl Workspace {
                 let undo = ship.undo_offered();
                 let idle = ship.busy.is_none();
                 for (ix, commit) in commits.iter().enumerate().take(ship::RECENT) {
+                    // The copy button at the end of the row is clear until the row is pointed at, as the buttons of the other rows are (`calm::when_pointed`).
+                    let group = SharedString::from(format!("ship-recent-row-{ix}"));
                     let mut line = div()
                         .id(("ship-recent", ix))
+                        .group(group.clone())
                         .flex_none()
                         .h(px(26.0))
                         .px(px(design::SM))
@@ -1002,6 +1033,20 @@ impl Workspace {
                             || "ship-undo-commit".to_string(),
                         ));
                     }
+                    // The whole hash goes on the clipboard (the row shows seven letters of it), and the pane says `Copied` (`ship_copy`).
+                    let oid = commit.oid.clone();
+                    line = line.child(calm::when_pointed(
+                        div().flex_none().child(probe::named(
+                            controls::small_button(("ship-recent-copy", ix), assets::COPY, theme)
+                                .tooltip(widgets::tip_for_icon(tr!("Copy SHA"), None, theme))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.ship_copy(oid.clone(), cx);
+                                })),
+                            move || format!("ship-recent-copy-{ix}"),
+                        )),
+                        group,
+                    ));
                     column = column.child(probe::named(line, move || format!("ship-recent-{ix}")));
                 }
             }
@@ -1586,7 +1631,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(design::SM))
                     .shaped(Form::Chip)
-                    .when(linked, |line| line.cursor_pointer().hover_tone(&theme, Tone::Floating))
+                    .when(linked, |line| line.cursor_pointer().eased_hover_tone(&theme, Tone::Floating))
                     .child(widgets::dot(check_colour(check.state, theme), 7.0))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(ship::check_name(check))))
                     .child(if check.state == CheckState::Failed {
@@ -1665,6 +1710,14 @@ impl Workspace {
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ship_refresh_pr(cx))),
                         || "ship-ci-refresh".to_string(),
                     ))
+                    .when(pr.state == gitops::PrState::Open, |foot| {
+                        foot.child(probe::named(
+                            foot_button("ship-ci-edit", tr!("Edit"), false, true, theme)
+                                .tooltip(widgets::tip(tr!("Change its title and description"), None, None, theme))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_edit_pr(window, cx))),
+                            || "ship-ci-edit".to_string(),
+                        ))
+                    })
                     .child(probe::named(
                         foot_button("ship-ci-open", tr!("Open"), false, true, theme)
                             .tooltip(widgets::tip(tr!("Open the pull request in the browser"), None, None, theme))
@@ -1695,11 +1748,19 @@ impl Workspace {
         let theme = self.theme;
         let branch = self.files.card.ship.read.as_ref().and_then(|read| read.status.branch.name.clone()).unwrap_or_default();
         let label = |words: &'static str| div().flex_none().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child(words);
+        let editing = sheet.editing.is_some();
         let head = div()
             .flex_none()
             .flex()
             .items_center()
-            .child(div().flex_1().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(tr!("Create pull request")))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(13.0))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(theme.text)
+                    .child(if editing { tr!("Edit pull request") } else { tr!("Create pull request") }),
+            )
             .child(probe::named(
                 controls::icon_button("ship-sheet-close", assets::CLOSE, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx))),
                 || "ship-sheet-close".to_string(),
@@ -1751,9 +1812,23 @@ impl Workspace {
                             )),
                     );
             }
+            // What GitHub has is read before the fields are shown, so that nothing typed meanwhile is written over.
+            SheetState::Loading if editing => {
+                column = column.child(div().text_size(px(11.5)).text_color(theme.text_dim).child(tr!("Reading the pull request\u{2026}"))).child(div().flex_1()).child(
+                    div().flex().justify_end().child(probe::named(
+                        foot_button("ship-sheet-cancel", tr!("Cancel"), false, true, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_close_sheet(window, cx))),
+                        || "ship-sheet-cancel".to_string(),
+                    )),
+                );
+            }
             state => {
                 let making = matches!(state, SheetState::Making);
                 let ready = matches!(state, SheetState::Ready | SheetState::Failed(_));
+                // `Save` is for what differs from what GitHub had.
+                let changed = sheet.editing.as_ref().and_then(|edit| edit.was.as_ref()).is_some_and(|(was_title, was_body)| {
+                    let (now_title, now_body) = (sheet.title.read(cx).text().to_string(), sheet.body.read(cx).value().to_string());
+                    !ship::same_words(was_title, &now_title) || !ship::same_words(was_body, &now_body)
+                });
                 let bases = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(sheet.bases.iter().enumerate().map(|(ix, base)| {
                     probe::named(
                         controls::chip(("ship-sheet-base", ix), SharedString::from(base.clone()), theme)
@@ -1765,14 +1840,30 @@ impl Workspace {
                 }));
                 // Where it goes is said once: a line of words, and under it the branches to pick from when there are some.
                 let words = ship::base_words(&branch, &sheet.bases, sheet.trunk.as_deref(), matches!(state, SheetState::Loading));
-                let picking = !sheet.bases.is_empty() && !matches!(state, SheetState::Loading);
-                let write = self.ship_write_offer(Aim::PullRequest, cx);
+                let picking = !editing && !sheet.bases.is_empty() && !matches!(state, SheetState::Loading);
+                // Writing the words from what the branch adds is for a pull request that is not made yet.
+                let write = if editing { Offer::Hidden } else { self.ship_write_offer(Aim::PullRequest, cx) };
                 let write_button = (write != Offer::Hidden).then(|| self.ship_write_face(Aim::PullRequest, write, cx));
+                let into = (!editing).then(|| {
+                    probe::named(div().id("ship-sheet-into").text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)), || "ship-sheet-into".to_string())
+                });
+                // Whether it is made as a draft is asked of a pull request that is to be made, not of one that is made.
+                let draft = (!editing).then(|| {
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(probe::named(
+                            div().id("ship-sheet-draft").flex().flex_none().child(
+                                Switch::new("ship-sheet-draft-switch").checked(sheet.draft).on_click(cx.listener(|this, _: &bool, _, cx| this.ship_sheet_draft(cx))),
+                            ),
+                            || "ship-sheet-draft".to_string(),
+                        ))
+                        .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(tr!("Draft")))
+                });
                 column = column
-                    .child(probe::named(
-                        div().id("ship-sheet-into").text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)),
-                        || "ship-sheet-into".to_string(),
-                    ))
+                    .children(into)
                     .children(picking.then_some(bases))
                     .child(div().flex_none().flex().items_center().child(label(tr!("Title"))).child(div().flex_1()).children(write_button))
                     .child(probe::named(
@@ -1794,22 +1885,7 @@ impl Workspace {
                             .when(write == Offer::Cancel, |body| body.child(writing_line(theme))),
                         || "ship-sheet-body".to_string(),
                     ))
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(probe::named(
-                                div().id("ship-sheet-draft").flex().flex_none().child(
-                                    Switch::new("ship-sheet-draft-switch")
-                                        .checked(sheet.draft)
-                                        .on_click(cx.listener(|this, _: &bool, _, cx| this.ship_sheet_draft(cx))),
-                                ),
-                                || "ship-sheet-draft".to_string(),
-                            ))
-                            .child(div().text_size(px(11.5)).text_color(theme.text_dim).child(tr!("Draft"))),
-                    );
+                    .children(draft);
                 if let Some((Aim::PullRequest, words)) = &self.files.card.ship.write.failed {
                     column = column.child(probe::named(div().flex_none().child(self.ship_notice(words, None, true, cx)), || "ship-sheet-write-failed".to_string()));
                 }
@@ -1829,9 +1905,14 @@ impl Workspace {
                             || "ship-sheet-cancel".to_string(),
                         ))
                         .child(probe::named(
-                            foot_button("ship-create", if making { tr!("Making\u{2026}") } else { tr!("Create") }, true, ready, theme)
-                                .when(ready, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_make_pr(window, cx)))),
-                            || "ship-create".to_string(),
+                            if editing {
+                                foot_button("ship-sheet-save", if making { tr!("Saving\u{2026}") } else { tr!("Save") }, true, ready && changed, theme)
+                                    .when(ready && changed, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_save_pr_text(window, cx))))
+                            } else {
+                                foot_button("ship-create", if making { tr!("Making\u{2026}") } else { tr!("Create") }, true, ready, theme)
+                                    .when(ready, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_make_pr(window, cx))))
+                            },
+                            move || (if editing { "ship-sheet-save" } else { "ship-create" }).to_string(),
                         )),
                 );
             }
@@ -1935,6 +2016,8 @@ impl Workspace {
             ReviewScope::StagedOnly => ship.rows().into_iter().filter(|row| row.group == Group::Staged).collect(),
             ReviewScope::BranchVsBase => ship.branch_rows(),
         };
+        // The rows that the box over the list leaves out are no rows of the walk either.
+        let (rows, _) = self.changes_filtered(rows, scope);
         let turn = match self.files.tree.as_ref() {
             Some(tree) if scope == ReviewScope::Uncommitted => self.turn_paths(tree.root()),
             _ => &[],
@@ -2101,10 +2184,7 @@ impl Workspace {
                     .borrow()
                     .as_ref()
                     .and_then(|lookup| lookup.by_path.get(&entry.file.path).map(|(c, _)| c.clone()))
-                    .unwrap_or_else(|| crate::disk::Change {
-                        path: entry.file.path.clone(),
-                        mark: if entry.group == Group::Untracked { files::Mark::Untracked } else { files::Mark::Modified },
-                    });
+                    .unwrap_or_else(|| change_of_row(entry));
                 let scope = if self.files.card.changes_scope == ReviewScope::BranchVsBase && entry.group != Group::Untracked {
                     Some(gitops::Scope::BranchBase)
                 } else {
@@ -2338,7 +2418,7 @@ mod tests {
         use super::{ChangesLookup, Counted, ReviewScope, lines_over_list};
         use crate::diff::Count;
         use crate::disk::{Change, Mark};
-        let change = |path: &str, mark| Change { path: path.to_string(), mark };
+        let change = |path: &str, mark| Change { path: path.to_string(), mark, from: None };
         let count = |added, removed| Count { added, removed, binary: false };
         let changes = [change("a.rs", Mark::Added), change("b.rs", Mark::Modified), change("c.txt", Mark::Deleted)];
         let counts = std::collections::HashMap::from([("a.rs".to_string(), count(3, 0)), ("b.rs".to_string(), count(2, 1)), ("c.txt".to_string(), count(0, 1))]);

@@ -47,6 +47,9 @@ use crate::design::Shaped;
 mod outline;
 mod pages;
 mod find;
+mod moved;
+#[cfg(all(test, feature = "offscreen"))]
+mod moved_tests;
 #[cfg(test)]
 mod text_folding_tests;
 #[cfg(test)]
@@ -187,6 +190,8 @@ struct Follow {
     rel: String,
     /// Its stamp from just before it was read: none when it was not there.
     stamp: Option<Stamp>,
+    /// The stamp it had when it was last there, kept while it is gone: a file that was only moved keeps its size and the time it was written, which is how it is told from the others (`moved`).
+    lost: Option<Stamp>,
     /// When the disk was last asked about it.
     looked: Instant,
     /// The look that is going on, out of the way of the window.
@@ -197,8 +202,18 @@ struct Follow {
 
 impl Follow {
     fn new(rel: String) -> Follow {
-        Follow { rel, stamp: None, looked: crate::widgets::now(), looking: None, stale: false }
+        Follow { rel, stamp: None, lost: None, looked: crate::widgets::now(), looking: None, stale: false }
     }
+}
+
+/// What a look at the file that is open found.
+enum Looked {
+    /// It is as it was read.
+    Same,
+    /// It was written to or taken away: what is read of it now (`stamp` is none where it is gone).
+    Changed { stamp: Option<Stamp>, read: Result<(u64, Shown), String>, note: Option<&'static str> },
+    /// It is not where it was, and a file of the stamp it had is where git lists a new one: the file was moved there (`moved`), and this is what is read of it.
+    Moved { path: PathBuf, rel: String, stamp: Option<Stamp>, read: Result<(u64, Shown), String>, note: Option<&'static str> },
 }
 
 /// The file that is looked at.
@@ -619,9 +634,22 @@ impl Workspace {
     /// read only when it has changed, so nothing is read for every frame; `forced` is for when the folder was heard to change (`card_catch_up`),
     /// which does not wait for the time. A file of another computer, a picture and a plugin's document are not looked at again here; the find of a text that
     /// is read again looks in it again (`put_read`).
+    ///
+    /// A file that is not where it was is looked for where git lists a new file or a new folder (`moved`): one of the size and the time it was written that the file had is where it
+    /// went, and the viewer follows it there, as the head of a tab follows a file that is renamed. It is looked for at each look while the file is gone, since git may say so a moment
+    /// after the folder was heard to change; a file that was written to as well as moved has no such mark, and says that it cannot be read.
     pub(in crate::workspace) fn preview_follow(&mut self, forced: bool, cx: &mut Context<Self>) {
         let every = self.safety_net(PREVIEW_EVERY);
         let now = crate::widgets::now();
+        let places: Vec<PathBuf> = self
+            .files
+            .tree
+            .as_ref()
+            .map(|tree| {
+                let root = tree.root();
+                tree.changes().iter().filter(|change| matches!(change.mark, files::Mark::Added | files::Mark::Renamed | files::Mark::Untracked)).map(|change| root.join(&change.path)).collect()
+            })
+            .unwrap_or_default();
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         let settled = !matches!(preview.shown, Shown::Reading) && preview.opened().is_none();
         let form = if matches!(preview.shown, Shown::Table { .. } | Shown::Pdf(_)) { Form::Natural } else { Form::Text };
@@ -636,16 +664,28 @@ impl Workspace {
             return;
         }
         follow.looked = now;
-        let (rel, had, kept) = (follow.rel.clone(), follow.stamp, path.clone());
+        let (rel, had, lost, kept) = (follow.rel.clone(), follow.stamp, follow.lost, path.clone());
         let task = cx.spawn(async move |this, cx| {
-            let found = cx
+            let looked = cx
                 .background_executor()
                 .spawn(async move {
                     let stamp = stamp_of(&path);
-                    (stamp != had).then(|| {
-                        let (read, note) = read_as(None, &root, rel, &path, form);
-                        (stamp, read, note)
-                    })
+                    // A file that is not there, and that was, may be a file that was moved: one that git lists as new has the size and the time that it had.
+                    if stamp.is_none()
+                        && let Some(was) = lost.or(had)
+                        && let Some(found) = moved::find_moved(&places, was)
+                        && let Ok(under) = found.strip_prefix(&root)
+                    {
+                        let moved_rel = under.to_string_lossy().into_owned();
+                        let (read, note) = read_as(None, &root, moved_rel.clone(), &found, form);
+                        let stamp = stamp_of(&found);
+                        return Looked::Moved { path: found, rel: moved_rel, stamp, read, note };
+                    }
+                    if stamp == had {
+                        return Looked::Same;
+                    }
+                    let (read, note) = read_as(None, &root, rel, &path, form);
+                    Looked::Changed { stamp, read, note }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -654,9 +694,29 @@ impl Workspace {
                     follow.looking = None;
                     std::mem::take(&mut follow.stale)
                 });
+                let (found, moved_to) = match looked {
+                    Looked::Same => (None, None),
+                    Looked::Changed { stamp, read, note } => (Some((stamp, read, note)), None),
+                    Looked::Moved { path, rel, stamp, read, note } => (Some((stamp, read, note)), Some((path, rel))),
+                };
+                let moved_now = moved_to.is_some();
+                // The viewer follows the file to its new place: what is open is that file, and its place in the history of the window is where it is now.
+                if let Some((path, rel)) = moved_to {
+                    preview.path = path;
+                    preview.rel = rel.clone();
+                    if let Some(follow) = preview.follow.as_mut() {
+                        follow.rel = rel;
+                        follow.lost = None;
+                    }
+                }
                 if let Some((stamp, read, note)) = found {
                     if let Some(follow) = preview.follow.as_mut() {
                         follow.stamp = stamp;
+                        // What the stamp was when the file was last there is kept while it is gone, to tell the file that took its place.
+                        match stamp {
+                            Some(_) => follow.lost = None,
+                            None => follow.lost = lost.or(had),
+                        }
                     }
                     match &read {
                         Ok((_, shown)) => {
@@ -676,6 +736,9 @@ impl Workspace {
                     }
                     put_read(preview, read, note, cx);
                     cx.notify();
+                }
+                if moved_now {
+                    this.note_place(false);
                 }
                 if stale {
                     this.preview_follow(true, cx);

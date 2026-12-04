@@ -63,7 +63,7 @@ struct Rig {
     /// The request of the agent that its bridge takes back when the turn ends (`$/cancel_request`), as a question that it does not wait for is.
     withdraws: Option<u64>,
     /// The folder of a Thread whose snapshots wait at the gate (`engine::gate`) until a cell is done, and the gate; they must stay as long as the Thread.
-    gate: Option<(gate::Hold, Repo)>,
+    gate: Option<(gate::Hold, Project)>,
     /// The folder of the places that the Threads of a computer take (`acp/places.rs`) and the places that the OTHER Threads hold in it: a turn that waits for room waits for these, and
     /// they are let go of when the person goes on (`goes_on`), as the Threads that hold them finish what they were at.
     room: Option<(Scratch, Vec<crate::acp::places::Place>)>,
@@ -311,12 +311,84 @@ fn a_change_of_model_is_on_its_way() -> Rig {
 
 // ---- more states: what the snapshot of the folder makes of a turn (`acp/engine/keep.rs`)
 
-/// A Thread, in a folder that is a real git project whose snapshots wait at the gate (`engine::gate`) until the cell is done, which keeps a snapshot that is not
-/// made in the time the agent is held for it (`Late::Kept`, which a Windows PC asks of itself), up and ready. None where git is not here.
-fn in_a_folder_held_at_the_gate(name: &str) -> Option<(Repo, gate::Hold, Talk)> {
-    let project = Repo::new(name)?;
-    let held = gate::hold(&project.dir);
-    let mut talk = begun(Options { cwd: project.dir.clone(), checkpoints: keeps_late(), ..claude() });
+/// The folder of a Thread whose snapshots are held at the gate: a real git project, or the stand-in for one (b2745). A snapshot is about ten starts of git, and a cell of these states
+/// has three or four of them when it is done (the start and the end of the turn it was in and of the one that goes on after a Stop), besides the three starts that make the project:
+/// a start of git is a quarter of a second at the best on a Windows PC and seconds under a scanner, so a real project in each of the sixty cells of a matrix was twenty-five minutes.
+enum Project {
+    Real(Repo),
+    /// A folder that is not there. Everything up to the moment the snapshots come is as it is in a project: the Thread is in a folder, its snapshots are asked and wait at the gate,
+    /// which is kept by the folder's name. When they come each ends at once, for `checkpoint` says before it starts git that it is not a folder, and the engine hears a snapshot that
+    /// failed late as it hears one that came late (`lets_the_snapshots_come`). A folder that is not there is no store to warm either (`checkpoint::warm`).
+    Stand(PathBuf),
+}
+
+impl Project {
+    fn dir(&self) -> &Path {
+        match self {
+            Project::Real(repo) => &repo.dir,
+            Project::Stand(dir) => dir,
+        }
+    }
+
+    /// A folder of this test's own that is not there, and that no other Thread of the run holds the gate of.
+    fn stand_in(name: &str) -> Project {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        Project::Stand(std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}-{n}-nothing", std::process::id())))
+    }
+}
+
+thread_local! {
+    /// Whether the cell that is being built keeps a real git project in the states that have one (`sweep` says it for each cell: see `about_other_things`). A Thread that is built
+    /// anywhere else, `reports_lost` for one, has the real one.
+    static REAL_PROJECT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// What happens in a cell that cannot reach the snapshot that is held (b2745): what a person does with what waits in the queue, with a setting or a model, a note, the goal, what the
+/// agent left running or what was attached, and what is said to a question that nobody asked (the states with a snapshot have none), or by the agent in words. The cell of such an event
+/// is the same with a project that is a stand-in (`Project::Stand`), and costs no start of git. An event that is not named here begins, ends, cuts or gives up a turn, puts the agent to
+/// sleep or begins it again, lets time pass, or is a question that the agent asks, which is held for the snapshot, and it is as slow as it was, with the project that git makes; so is
+/// an event that is new, until it is said here that it is none of those.
+const ABOUT_OTHER_THINGS: &[&str] = &[
+    "Take back",
+    "Choose a setting",
+    "Answer",
+    "The agent says something",
+    "Pick",
+    "Reply",
+    "Step to the next field",
+    "Open the capsule",
+    "Keep a note",
+    "Move in the queue",
+    "End a program the agent left",
+    "Read the models again",
+    "Drop the goal",
+    "Attach files",
+    "Choose a model",
+];
+
+fn about_other_things(event: &str) -> bool {
+    ABOUT_OTHER_THINGS.contains(&event)
+}
+
+#[test]
+fn the_events_that_are_said_to_be_about_other_things_are_events_of_the_sweep() {
+    let unknown: Vec<&str> = ABOUT_OTHER_THINGS.iter().copied().filter(|said| !EVENTS.iter().any(|(event, _)| event == said)).collect();
+    assert!(unknown.is_empty(), "named for the stand-in, and no event of the sweep has the name (it was changed, or never was): {unknown:?}");
+}
+
+/// A Thread, in a folder that is a real git project (or the stand-in for one, `Project`) whose snapshots wait at the gate (`engine::gate`) until the cell is done, which keeps a snapshot
+/// that is not made in the time the agent is held for it (`Late::Kept`, which a Windows PC asks of itself), up and ready. None where git is not here.
+fn in_a_folder_held_at_the_gate(name: &str) -> Option<(Project, gate::Hold, Talk)> {
+    let project = if REAL_PROJECT.get() {
+        Project::Real(Repo::new(name)?)
+    } else {
+        // Where git is not here every cell of these states is the one that says so, as it was.
+        crate::disk::git()?;
+        Project::stand_in(name)
+    };
+    let held = gate::hold(project.dir());
+    let mut talk = begun(Options { cwd: project.dir().to_path_buf(), checkpoints: keeps_late(), ..claude() });
     talk.settles = false;
     up_with(&mut talk, json!({"loadSession": true}));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session_result()}));
@@ -784,6 +856,8 @@ fn sweep(states: &[(&str, Built)], events: &[(&str, Happens)]) -> Vec<String> {
     let mut problems = Vec::new();
     for (state, build) in states {
         for (event, happen) in events {
+            // The states that have a snapshot at the gate have a git project for the events that can reach it, and the stand-in for one for the others (`about_other_things`).
+            REAL_PROJECT.set(!about_other_things(event));
             let cell = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut rig = build();
                 let (sent, counts) = (rig.talk.sent.len(), (rig.talk.sleeps, rig.talk.wakes.len(), rig.talk.restarts, rig.talk.logins.len()));
@@ -795,6 +869,7 @@ fn sweep(states: &[(&str, Built)], events: &[(&str, Happens)]) -> Vec<String> {
                 found.extend(lets_the_snapshots_come(&mut rig));
                 (line, found)
             }));
+            REAL_PROJECT.set(true);
             match cell {
                 Ok((line, found)) => {
                     println!("CELL | {state} | {event} | {line}");

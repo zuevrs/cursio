@@ -657,6 +657,48 @@ pub fn pr_ready(root: &Path, number: u64, draft: bool) -> Result<Pr, Error> {
     Ok(now.unwrap_or(Pr { draft, ..own }))
 }
 
+/// Changes the title, the description or both of the pull request of this folder's branch (`gh pr edit`), and gives the pull request as it stands after. A part that is `None` is left as it
+/// is; a description that is empty takes the description away. Like `pr_ready` it is made only of the branch's OWN pull request and only while that is open, GitHub is asked first, and each
+/// refusal is told in words before `gh` is run to change anything. Nothing else of the pull request is touched: no label, no reviewer, no base, no draft state. The description goes in on
+/// standard input, so that none of its words is ever taken for an option, and the title is joined to its flag for the same reason.
+pub fn pr_edit(root: &Path, number: u64, title: Option<&str>, body: Option<&str>) -> Result<Pr, Error> {
+    // Like a merge, this changes a pull request on GitHub: a test names its own `gh` and is never run against the first one on the path.
+    #[cfg(test)]
+    if super::tests::gh().is_none() {
+        return Err(Error::GhMissing);
+    }
+    let title = title.map(str::trim);
+    if title == Some("") {
+        return Err(Error::EmptyTitle);
+    }
+    if title.is_none() && body.is_none() {
+        return Err(Error::NotChanged { why: "There is nothing to change.".to_string() });
+    }
+    let own = pr_for_branch(root)?.ok_or(Error::NoSuchItem { number })?;
+    if own.number != number {
+        return Err(Error::NotChanged { why: format!("#{number} is not the pull request of this branch.") });
+    }
+    match own.state {
+        PrState::Merged => return Err(Error::NotChanged { why: Hold::Merged.says(&own.base) }),
+        PrState::Closed => return Err(Error::NotChanged { why: Hold::Closed.says(&own.base) }),
+        PrState::Open => {}
+    }
+    let named = number.to_string();
+    let flag = title.map(|title| format!("--title={title}"));
+    let mut args = vec!["pr", "edit", named.as_str()];
+    args.extend(flag.as_deref());
+    if body.is_some() {
+        args.push("--body-file=-");
+    }
+    let ran = gh(root, &args, body.map(str::as_bytes), CREATE)?;
+    if !ran.ok() {
+        return Err(failure(&ran));
+    }
+    // What GitHub says it is now; where that cannot be read just then, what was asked is what it is.
+    let now = pr_for_branch(root).ok().flatten().filter(|now| now.number == number);
+    Ok(now.unwrap_or(Pr { title: title.map_or_else(|| own.title.clone(), str::to_string), ..own }))
+}
+
 /// Whether `text` can be the name of a commit, or the start of one: 7 to 64 hex digits and nothing else.
 pub(super) fn is_commit_id(text: &str) -> bool {
     (7..=64).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit())

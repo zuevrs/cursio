@@ -111,7 +111,7 @@ fn the_head_of_a_change_says_its_file_and_its_folders_on_one_top(cx: &mut TestAp
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.0), gpui_kit::px(800.0)));
         window.bounds_changed(cx);
-        view.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/deep/a.md".to_string(), mark: crate::files::Mark::Untracked }, None, window, cx));
+        view.update(cx, |ws, cx| ws.card_peek(Change { path: "notes/deep/a.md".to_string(), mark: crate::files::Mark::Untracked, from: None }, None, window, cx));
         window.render_frame(cx);
         window.render_frame(cx);
     })

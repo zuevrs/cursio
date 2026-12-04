@@ -123,6 +123,7 @@ fn an_unchanged_tree_does_not_rebuild_its_list(cx: &mut TestAppContext) {
             ws.files.tree.as_mut().unwrap().set_changes(vec![crate::disk::Change {
                 path: "src/mod_000.rs".into(),
                 mark: crate::disk::Mark::Modified,
+                from: None,
             }]);
             ws.sync_files_list(cx);
             ws.sync_files_list(cx);

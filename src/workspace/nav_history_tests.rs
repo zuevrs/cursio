@@ -9,7 +9,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, WindowOptions};
 use crate::testkit::steps::{press_keys as press, settle};
 
 /// A window with one tab for each of `panes` (ids), the one at `front` in front, drawn once; the lock of the registry of controls comes with it.
-fn open(cx: &mut TestAppContext, panes: &[PaneId], front: usize) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn open(cx: &mut TestAppContext, panes: &[PaneId], front: usize) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let guard = crate::probe::lock_window();
     let (handle, view) = open_in_app(cx, panes, front, true);
     (guard, handle, view)
@@ -46,7 +46,7 @@ fn open_in_app(cx: &mut TestAppContext, panes: &[PaneId], front: usize, first: b
 }
 
 /// The pane that has the keyboard in the tab in front: which tab a person is in.
-fn front(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
+pub(super) fn front(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
     cx.update(|cx| {
         let ws = view.read(cx);
         ws.tabs[ws.active].focused
@@ -54,7 +54,7 @@ fn front(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
 }
 
 /// What the note in the corner of the pane in front says, if it says anything.
-fn said(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<String> {
+pub(super) fn said(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<String> {
     cx.update(|cx| {
         let ws = view.read(cx);
         let pane = ws.tabs.get(ws.active).and_then(|tab| ws.panes.get(&tab.focused))?;

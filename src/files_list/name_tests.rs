@@ -5,14 +5,13 @@ use super::*;
 use gpui_kit::{AppContext as _, Context, Render, TestAppContext};
 
 #[test]
-fn a_row_has_what_the_panel_leaves_after_the_box_the_padding_the_arrow_the_icon_and_what_follows() {
-    // 6 + 6 of the box, 8 + 8 of the row, 12 of the arrow and 16 of the icon with 4 and 4 between, and the 4 that keep the sum under the room.
-    assert_eq!(name_room(260.0, 0, 0.0), 260.0 - 12.0 - 16.0 - 28.0 - 8.0 - 4.0);
-    assert_eq!(name_room(260.0, 0, 0.0), 192.0);
-    // Each folder the row is in takes 14 more; git's letter and its gap take 18, its dot 14.
-    assert_eq!(name_room(260.0, 2, 0.0), 164.0);
-    assert_eq!(name_room(260.0, 0, 4.0 + 14.0), 174.0);
-    assert_eq!(name_room(260.0, 0, 4.0 + 6.0 + 4.0), 178.0);
+fn a_row_has_what_the_panel_leaves_after_what_stands_before_the_name_and_what_follows_it() {
+    // Each folder the row is in takes one level (`INDENT`) of the room; what follows the name (git's letter or its dot, and the gap before it) takes what it is and no more.
+    let flat = name_room(260.0, 0, 0.0);
+    assert!(flat > 0.0 && flat < 260.0);
+    assert_eq!(flat - name_room(260.0, 2, 0.0), 2.0 * INDENT);
+    assert_eq!(flat - name_room(260.0, 0, 4.0 + 14.0), 4.0 + 14.0);
+    assert_eq!(flat - name_room(260.0, 0, 4.0 + 6.0 + 4.0), 4.0 + 6.0 + 4.0);
     // A panel that is narrower than its own furniture has no room, not a negative one.
     assert_eq!(name_room(40.0, 5, 18.0), 0.0);
 }

@@ -44,13 +44,15 @@ pub struct Told {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asked {
     Reach,
-    Moment,
+    /// The picture of a time, how long before now it was asked for: the handle may have gone on by the time the answer comes, and the picture is of this.
+    Moment(u64),
 }
 
-/// What the pane's place shows while it stands back: the screen of that time, or the word that nothing was kept for it.
+/// What the pane's place shows while it stands back: the screen of that time (and how long before now it is of, which the bar says while the handle is elsewhere), or the
+/// word that nothing was kept for it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Past {
-    Picture(Rc<Screen>),
+    Picture(Rc<Screen>, u64),
     Nothing,
 }
 
@@ -128,7 +130,7 @@ impl Replay {
         {
             let ago_ms = ((1.0 - fraction).clamp(0.0, 1.0) as f64 * reach as f64).round() as u64;
             self.back = Some(Back { fraction, ago_ms });
-            self.out = Some((Asked::Moment, now));
+            self.out = Some((Asked::Moment(ago_ms), now));
             return Some(Request::TapeAt { pane: self.pane, ago_ms: Some(ago_ms) });
         }
         if std::mem::take(&mut self.reach_wanted) {
@@ -189,8 +191,16 @@ impl Replay {
         }
         if self.back.is_some() {
             match (&told.moment, &told.said) {
-                (Some(moment), _) => self.past = Some(Past::Picture(Rc::new(Screen::of(moment, palette)))),
-                (None, Some(_)) if asked == Some(Asked::Moment) => self.past = Some(Past::Nothing),
+                // The picture is of the time that was asked for, which is not where the handle stands if it went on while the question was out; the late picture is still
+                // the best there is to show (a bar that dropped it would show nothing new for as long as a drag goes on), and it is said to be of its own time.
+                (Some(moment), _) => {
+                    let ago_ms = match asked {
+                        Some(Asked::Moment(ago_ms)) => ago_ms,
+                        _ => moment.ago_ms,
+                    };
+                    self.past = Some(Past::Picture(Rc::new(Screen::of(moment, palette)), ago_ms));
+                }
+                (None, Some(_)) if matches!(asked, Some(Asked::Moment(_))) => self.past = Some(Past::Nothing),
                 _ => {}
             }
         }
@@ -211,18 +221,27 @@ impl Replay {
         &self.ticks
     }
 
-    /// How far back the handle stands, in the words of the bar: `Now`, or a minus and the minutes and seconds.
+    /// How long before now the time is that the bar says: the time of the picture that stands over the pane, and, where none does yet, the place the handle is at. A handle that is
+    /// dragged on is ahead of the picture by the answer that is out, and the words that sit beside the picture are the picture's.
+    fn said_ago_ms(&self, back: Back) -> u64 {
+        match self.past {
+            Some(Past::Picture(_, ago_ms)) => ago_ms,
+            _ => back.ago_ms,
+        }
+    }
+
+    /// How far back the pane stands, in the words of the bar: `Now`, or a minus and the minutes and seconds (those of the picture that is shown, `said_ago_ms`).
     pub fn label(&self) -> String {
         match self.back {
             None => tr!("Now").to_string(),
-            Some(back) => format!("\u{2212}{}", clock(back.ago_ms)),
+            Some(back) => format!("\u{2212}{}", clock(self.said_ago_ms(back))),
         }
     }
 
     /// What the head's quiet line says while the pane stands back.
     pub fn head_words(&self) -> Option<String> {
         let back = self.back?;
-        Some(tr_f!("replaying {when} ago \u{b7} typing is off", when = how_long(back.ago_ms)))
+        Some(tr_f!("replaying {when} ago \u{b7} typing is off", when = how_long(self.said_ago_ms(back))))
     }
 }
 

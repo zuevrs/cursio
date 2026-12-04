@@ -649,6 +649,15 @@ const ROWS: &[Row] = &[
           what: "the strip of looks on the Appearance page: one more frame when the width of its window is not the one its pockets were counted by, and a frame at a time while a glide to another page is under way",
           when: When::Moving, rate: Rate::Refresh,
           reason: "the first call is made once for each change of the width of the strip's window and counts the pockets again, and the second only while a glide is under way (it ends with `under_way.over`, in under half a second); a strip at rest, or on a page that is not shown, asks nothing", },
+    // A NEW row (b5189): a folder of the Files tree that opens or shuts takes 200 ms, and its rows are made again at every frame of it.
+    Row {
+        file: "src/workspace/files_view.rs",
+        calls: 1,
+        what: "a folder of the Files tree opening or shutting: its rows come in or go out over 200 ms",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`FilesPanel::moving` is some only from the click on the folder until the end of its 200 ms (`Unfold::ended`), and the call is not made with a stepped clock; `Unfold` is only begun where motion is wanted, so a scripted run, Reduce motion and a tree at rest ask nothing",
+    },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.

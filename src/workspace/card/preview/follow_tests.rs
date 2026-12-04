@@ -12,17 +12,17 @@ use std::fs;
 use std::time::{Duration, SystemTime};
 
 /// A folder of the test's own that goes when the test does.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub(super) fn new(name: &str) -> Folder {
         let dir = std::env::temp_dir().join(format!("cursio-preview-follow-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Folder(dir)
     }
 
-    fn file(&self, name: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 }
@@ -34,16 +34,16 @@ impl Drop for Folder {
 }
 
 /// The file written, and dated `second` seconds into a day long ago, so that two writes in one test never have the one time.
-fn write(path: &Path, text: &str, second: u64) {
+pub(super) fn write(path: &Path, text: &str, second: u64) {
     fs::write(path, text).unwrap();
     let file = fs::File::options().write(true).open(path).unwrap();
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + second)).unwrap();
 }
 
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window with one tab and a tree of `root`, no panel open.
-fn open(cx: &mut TestAppContext, root: &Path) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, root: &Path) -> Opened {
     let root = root.to_path_buf();
     let (guard, handle, view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -57,14 +57,14 @@ fn open(cx: &mut TestAppContext, root: &Path) -> Opened {
 }
 
 /// The file opened in the viewer, and read.
-fn show(cx: &mut TestAppContext, opened: &Opened, path: &Path) {
+pub(super) fn show(cx: &mut TestAppContext, opened: &Opened, path: &Path) {
     let (_, handle, view) = opened;
     cx.update_window(*handle, |_, window, cx| view.update(cx, |ws, cx| ws.preview_open(path, window, cx))).unwrap();
     cx.run_until_parked();
 }
 
 /// Two frames, and what they ask for out of the way of the window.
-fn frames(cx: &mut TestAppContext, opened: &Opened) {
+pub(super) fn frames(cx: &mut TestAppContext, opened: &Opened) {
     let (_, handle, _) = opened;
     cx.update_window(*handle, |_, window, cx| {
         window.render_frame(cx);
@@ -75,13 +75,13 @@ fn frames(cx: &mut TestAppContext, opened: &Opened) {
 }
 
 /// Time goes by: the clock of the window and the one of the timers.
-fn later(cx: &mut TestAppContext, secs: u64) {
+pub(super) fn later(cx: &mut TestAppContext, secs: u64) {
     crate::widgets::advance_clock(Duration::from_secs(secs));
     cx.executor().advance_clock(Duration::from_secs(secs));
 }
 
 /// What the viewer shows of the file, as words: its lines, or what it says in their place.
-fn said(cx: &mut TestAppContext, opened: &Opened) -> String {
+pub(super) fn said(cx: &mut TestAppContext, opened: &Opened) -> String {
     opened.2.read_with(cx, |ws, _| match ws.files.card.preview.as_ref().map(Preview::file) {
         Some(Shown::Text { rows, .. }) => rows.iter().map(|row| row.text.to_string()).collect::<Vec<_>>().join("\n"),
         Some(Shown::Said(why)) => format!("said: {why}"),

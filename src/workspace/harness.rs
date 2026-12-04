@@ -85,6 +85,10 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The bar of the find over a change that is looked at, when the keyboard is there.
+        if self.peek_find_type(text, window, cx) {
+            return;
+        }
         // The place a session is named in.
         if let Some(field) = self.files.card.naming_field_here() {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
@@ -95,6 +99,10 @@ impl Workspace {
             && field.read(cx).focus.is_focused(window)
         {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
+        // The box over a long list of changed files, when the keyboard is there.
+        if self.changes_filter_type(text, window, cx) {
             return;
         }
         // The message of a commit and the words of a pull request, when the keyboard is there.

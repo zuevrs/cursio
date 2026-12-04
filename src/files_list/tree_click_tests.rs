@@ -41,6 +41,7 @@ impl gpui_kit::Render for Host {
             menu: Rc::new(|_, _, _, _, _| {}),
             width: 0.0,
             icons: crate::config::FileIcons::Calm,
+            moving: None,
         };
         view(&self.state, shown, window, cx)
     }

@@ -2222,6 +2222,7 @@ mod tests {
                 let change = crate::disk::Change {
                     path: "sub/".to_string(),
                     mark: crate::disk::Mark::Modified,
+                    from: None,
                 };
                 ws.card_peek(change.clone(), None, window, cx);
                 assert!(ws.files.card.peek.is_some(), "peek should be open before switching form");

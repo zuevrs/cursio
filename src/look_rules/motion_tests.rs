@@ -60,6 +60,7 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_ui/view_strips.rs", "spinner 2, shimmer 2", "pill 2", "the pill asks the rule (still while the live line stands); the arcs are a computer that reconnects and an agent that starts, which have no live line"),
     ("src/controls.rs", "spinner 1", "-", "the waiting state of a block of settings that is not ready: not an agent's work"),
     ("src/design/gallery.rs", "spinner 1", "-", "the page of the design shows the loader beside the other marks of a state"),
+    ("src/files_list.rs", "spinner 1", "-", "the ring in a folder's own place while what is in the folder is being read: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/machines.rs", "breathing 2", "-", "a computer that connects or reconnects: a link, not an agent's work"),
     ("src/mark.rs", "-", "elsewhere 1, tab 1", "the tile of a mark asks for a helper, a card or a chip, and the lone mark of a line asks for a tab"),
     // MENDED to the new fact (design58_rail_modern_look): the corner mark of the strip's tile (`corner::view`) is asked for the same dots, a call more.
@@ -81,6 +82,7 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/workspace/browser_view/loading_bar.rs", "repeat 1", "-", "the lit part of the line under the address while a page loads: a load, not an agent's work; where motion is not wanted the line is one steady bar"),
     ("src/workspace/empty_window.rs", "repeat 1", "-", "the ripple of the window that has no tab: no agent in it"),
     ("src/workspace/float/frame.rs", "-", "head 1", "the head of a floating pane asks the rule"),
+    ("src/workspace/files_view.rs", "spinner 1", "-", "the ring over the words of the Files tab while the files are being read: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/workspace/pane_view.rs", "-", "head 1", "the head of a pane asks the rule"),
     // b3330 (his A1065a, a new row): the head of the card of a tab at work has the dots of that work before its line where no program says a number, so it asks the rule too.
     ("src/workspace/tab_facts.rs", "-", "tab 1", "the head of the card of a tab at work has the dots of its work before the line that says how it stands, and asks the rule for them"),
