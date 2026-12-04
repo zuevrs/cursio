@@ -78,6 +78,7 @@ mod side_fresh;
 mod side_answer_contradicts;
 mod retry_turns;
 mod asleep;
+mod asleep_opencode;
 mod checkpoints_by_folder;
 mod tools_door;
 mod tool_ask;
