@@ -632,7 +632,7 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
                 "chat-setting-mode" => vec!["chat-more-mode", "chat-setting-mode-balanced"],
                 "chat-setting-sandbox" => vec!["chat-setting-sandbox-ws"],
                 "chat-setting-approval" => vec!["chat-setting-approval-ask"],
-                "chat-usage" => vec!["chat-usage-used", "chat-usage-window", "chat-usage-full", "chat-usage-compact"],
+                "chat-usage" => vec!["chat-usage-used", "chat-usage-left", "chat-usage-full", "chat-usage-compact"],
                 "chat-voice" => vec!["chat-more-voice"],
                 _ => vec![],
             }
@@ -696,7 +696,7 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         // A press on it opens the menu of the context, with the one thing to do about it, and the controls that fit do not stand in a list.
         click_on(window, cx, "chat-usage");
         let open = drawn_again(window, cx);
-        for row in ["chat-usage-used", "chat-usage-window", "chat-usage-full", "chat-usage-compact"] {
+        for row in ["chat-usage-used", "chat-usage-left", "chat-usage-full", "chat-usage-compact"] {
             assert!(open.contains_key(row), "{row} is in the menu of the ring: {:?}", names_with(&open, "chat-"));
         }
         assert!(open["chat-usage-used"].1 + open["chat-usage-used"].3 <= ring.1 + 1.0, "the menu opens over the ring: {:?} {ring:?}", open["chat-usage-used"]);
