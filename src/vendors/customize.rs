@@ -389,6 +389,35 @@ pub fn slash_places(project_root: Option<&Path>, home: &Path) -> Vec<Read> {
     in_project
 }
 
+/// The places where one agent keeps its subagents, in reading order: the project's first, then the person's own folder of the agent (and the folder it was moved to). The `/` menu
+/// does not read them, since a subagent is not a command; the `@` menu names one (`@agent-NAME`), and reads these.
+pub fn subagent_places(id: VendorId, project_root: Option<&Path>, home: &Path) -> Vec<Read> {
+    let mut in_project = Vec::new();
+    let mut in_home = Vec::new();
+    let own_home = crate::procinfo::home().as_deref() == Some(home);
+    let card = id.spec();
+    for spot in spots_of(Some(id), Kind::Subagents) {
+        match spot.base {
+            Base::Project => {
+                if let Some(root) = project_root {
+                    in_project.push(read_of(root, spot, Kind::Subagents, Some(id), true));
+                }
+            }
+            Base::Home => in_home.push(read_of(home, spot, Kind::Subagents, Some(id), false)),
+            Base::Agent => {
+                in_home.push(read_of(&card.default_home_in(home), spot, Kind::Subagents, Some(id), false));
+                let current = card.current_home();
+                if own_home && current != card.default_home_in(home) {
+                    in_home.push(read_of(&current, spot, Kind::Subagents, Some(id), false));
+                }
+            }
+            Base::BuiltIn => {}
+        }
+    }
+    in_project.extend(in_home);
+    in_project
+}
+
 const NO_SPOTS: &[Spot] = &[];
 
 /// The places of one kind of one owner: a card's own, or the shared ones when there is no owner.

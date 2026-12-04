@@ -116,6 +116,10 @@ pub const HINTS: [Hint; 3] = [
 /// sight of the eight rows that are shown, unless a row says they are there.
 pub const THREAD_HINT: Hint = Hint { word: "thread:", about: tr_const!("An earlier Thread of this project: type its name") };
 
+/// The word of `@` that names one of the person's own subagents (Claude Code's agent files) and lists only those. Like `THREAD_HINT` it is not among `HINTS`: `mentions` offers it only where the
+/// agent has such files, which this module cannot know. What it puts in the field is what Claude Code's own `@agent-NAME` is, and no more: whether the model obeys it is the model's.
+pub const AGENT_HINT: Hint = Hint { word: "agent-", about: tr_const!("A subagent of yours: type its name") };
+
 /// The word of `@` that names a commit or a branch of the clone and lists those. Like `THREAD_HINT` it is not among `HINTS`: `mentions` offers it only where the folder is a clone.
 pub const GIT_HINT: Hint = Hint { word: "git:", about: tr_const!("A commit or a branch of this clone: type what it said, or its name") };
 
@@ -187,6 +191,8 @@ pub enum Offer {
     Thread(Earlier),
     /// A commit or a branch of the clone (`@git:`): its name is put in the field and what it says goes along with the message as a chip and a block.
     Git(GitRef),
+    /// A subagent that the person keeps as a file (`@agent-`, Claude Code's `.claude/agents`): `@agent-NAME ` is put in the field as words, and Claude Code asks the model to use it.
+    Agent(Skill),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -214,6 +220,7 @@ impl Offer {
             // The chip stands for it: nothing of it stays in the words.
             Offer::Thread(_) => String::new(),
             Offer::Git(git) => format!("@git:{} ", git.name),
+            Offer::Agent(agent) => format!("@{}{} ", AGENT_HINT.word, agent.name),
         }
     }
 
@@ -237,6 +244,7 @@ impl Offer {
             // A commit is what it said; one that said nothing is its hash, so that its row is not blank.
             Offer::Git(git) if git.kind == GitKind::Commit && !git.subject.is_empty() => git.subject.clone(),
             Offer::Git(git) => git.name.clone(),
+            Offer::Agent(agent) => format!("@{}{}", AGENT_HINT.word, agent.name),
         }
     }
 
@@ -268,6 +276,7 @@ impl Offer {
                 let lead = if git.kind == GitKind::Commit { git.name.as_str() } else { tr!("Branch") };
                 if git.about.is_empty() { lead.to_string() } else { format!("{lead} \u{b7} {}", git.about) }
             }
+            Offer::Agent(agent) => agent.about.clone(),
         }
     }
 
@@ -276,7 +285,7 @@ impl Offer {
     pub fn note_is_sentence(&self) -> bool {
         matches!(
             self,
-            Offer::Command(_) | Offer::Skill(_) | Offer::Hint(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::Window(_) | Offer::TerminalOnly(_) | Offer::Context(_)
+            Offer::Command(_) | Offer::Skill(_) | Offer::Hint(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::Window(_) | Offer::TerminalOnly(_) | Offer::Context(_) | Offer::Agent(_)
         )
     }
 
@@ -298,7 +307,7 @@ impl Offer {
     /// The small tag after the title, for a row that says whose it is, where it stands now or where it goes.
     pub fn badge(&self) -> Option<&str> {
         match self {
-            Offer::Skill(skill) => Some(skill.badge.as_str()),
+            Offer::Skill(skill) | Offer::Agent(skill) => Some(skill.badge.as_str()),
             Offer::Builtin(own) => own.now.as_deref(),
             Offer::Pick(pick) => pick.current.then_some(tr!("Current")),
             Offer::TerminalOnly(away) => away.terminal.then_some(away.door),
@@ -1428,6 +1437,8 @@ pub struct Sources<'a> {
     pub terminal: bool,
     /// The commits and the branches of the clone, as they were read: none until they are, and none where the folder is no clone.
     pub history: &'a [GitRef],
+    /// The subagents that the person keeps as files, for the agent of the Thread: none until they are read, and none for an agent that has no such files.
+    pub agents: &'a [Skill],
 }
 
 /// What follows `word` in `typed`, when `typed` begins with it (in any case).
@@ -1451,6 +1462,12 @@ pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
     if let Some(rest) = after(typed, "git:") {
         return if sources.git { git_rows(sources.history, rest, most) } else { Vec::new() };
     }
+    // `@agent-` lists the subagents alone where there are some; where there are none the word is the beginning of a file's name like any other.
+    if !sources.agents.is_empty()
+        && let Some(rest) = after(typed, AGENT_HINT.word)
+    {
+        return agent_rows(sources.agents, rest, most);
+    }
     let lowered = typed.to_lowercase();
     let wants = |word: &str| lowered.is_empty() || word.starts_with(&lowered);
     let mut out: Vec<Offer> = Vec::new();
@@ -1473,12 +1490,32 @@ pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
     if sources.git && wants(GIT_HINT.word) {
         out.push(Offer::Hint(GIT_HINT));
     }
+    if !sources.agents.is_empty() && wants(AGENT_HINT.word) {
+        out.push(Offer::Hint(AGENT_HINT));
+    }
     out.extend(files(sources.files, typed, most.saturating_sub(out.len())));
     if !typed.trim().is_empty() {
         out.extend(folders(sources.folders, typed, MOST_FOLDERS));
     }
     out.truncate(most);
     out
+}
+
+/// The rows of `@agent-` and of what follows it: the subagents whose names begin with it, then those that have it inside, each name once (a file of the project is read before one of the
+/// person's own, and it is the one that the agent uses).
+fn agent_rows(agents: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
+    let typed = crate::fold::lower(typed.trim());
+    let mut seen = std::collections::HashSet::new();
+    let (mut first, mut inside) = (Vec::new(), Vec::new());
+    for agent in agents.iter().filter(|agent| seen.insert(agent.name.clone())) {
+        let name = crate::fold::lower(&agent.name);
+        if name.starts_with(&typed) {
+            first.push(agent);
+        } else if name.contains(&typed) {
+            inside.push(agent);
+        }
+    }
+    first.into_iter().chain(inside).take(most).map(|agent| Offer::Agent(agent.clone())).collect()
 }
 
 /// Whether what was typed after the `@` is the word that lists the commits and the branches (`git:`) with or without what follows it.
@@ -1625,6 +1662,9 @@ mod screen_lists_tests;
 mod ask_mode_tests;
 #[cfg(test)]
 mod opencode_agents_tests;
+// `@agent-NAME`, the person's subagents as a way of an `@`.
+#[cfg(test)]
+mod agent_mention_tests;
 #[cfg(test)]
 mod side_door_tests;
 #[cfg(test)]
@@ -1854,14 +1894,14 @@ mod tests {
     #[test]
     fn a_bare_at_offers_the_ways_to_name_something_before_the_nearest_files() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[] };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[] };
         assert_eq!(
             titles(&mentions(&sources, "", 8)),
             ["@diff", "@diff:branch", "@terminal", "@folder:", "@symbol:", "@url:", "@git:", "Cargo.toml"],
             "git and a terminal near, then the words that wait (`@git:` among them, where the folder is a clone), then the files"
         );
         // Nothing to name changes and no terminal near: those are not offered.
-        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false, history: &[] };
+        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false, history: &[], agents: &[] };
         assert_eq!(titles(&mentions(&bare, "", 4)), ["@folder:", "@symbol:", "@url:", "Cargo.toml"]);
         // Before the files are read there are only the ways.
         assert_eq!(titles(&mentions(&Sources::default(), "", 8)), ["@folder:", "@symbol:", "@url:"]);
@@ -1870,7 +1910,7 @@ mod tests {
     #[test]
     fn what_is_typed_brings_the_word_that_begins_with_it_before_the_files() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[] };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[] };
         assert_eq!(titles(&mentions(&sources, "te", 8))[0], "@terminal");
         assert_eq!(titles(&mentions(&sources, "DIF", 8)), ["@diff", "@diff:branch"]);
         assert_eq!(titles(&mentions(&sources, "diff:", 8)), ["@diff:branch"]);
@@ -1885,7 +1925,7 @@ mod tests {
     #[test]
     fn a_word_that_waits_for_its_end_offers_what_it_is_for() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[] };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[] };
         // The shortest of the names that begin with it first, the one that is just it before them, and a file that has it in its path last.
         assert_eq!(titles(&mentions(&sources, "symbol:offer", 8)), ["Offer", "offers_list", "offer_accept"]);
         assert_eq!(titles(&mentions(&sources, "SYM:offer_accept", 8)), ["offer_accept"]);

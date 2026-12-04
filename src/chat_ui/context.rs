@@ -251,6 +251,11 @@ pub struct Mentions {
     pub historying: bool,
     /// Where they are read from, when it is not git: a test gives it.
     pub history_source: Option<HistorySource>,
+    /// The subagents that the agent keeps as files (`@agent-`), for which folder and which agent they were read; whether they are being read.
+    pub agents: Option<((PathBuf, String), Arc<Vec<Skill>>)>,
+    pub agenting: bool,
+    /// Where they are read from, when it is not the agent's own folders: a test gives it.
+    pub subagents_source: Option<SubagentsSource>,
 }
 
 /// What a test gives in place of the agents' folders: the sessions of a project, by its root.
@@ -258,6 +263,9 @@ pub type ThreadsSource = Arc<dyn Fn(&Path) -> Vec<crate::sessions::Past> + Send 
 
 /// What a test gives in place of git: the commits and the branches of a project, by its root.
 pub type HistorySource = Arc<dyn Fn(&Path) -> Vec<GitRef> + Send + Sync>;
+
+/// What a test gives in place of the agent's folders: the subagents of a project, by its root.
+pub type SubagentsSource = Arc<dyn Fn(&Path) -> Vec<Skill> + Send + Sync>;
 
 // ---- the terminal ----------------------------------------------------------------------------------------------------------
 

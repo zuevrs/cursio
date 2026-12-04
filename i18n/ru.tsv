@@ -6365,6 +6365,7 @@ A function, a type or a constant: type its name	Функция, тип или к
 A page of the web, summarized: paste its address	Страница из интернета в пересказе: вставьте её адрес
 An earlier Thread of this project: type its name	Более ранний Тред этого проекта: введите его название
 A commit or a branch of this clone: type what it said, or its name	Коммит или ветка этого клона: введите слова из сообщения или имя
+A subagent of yours: type its name	Ваш субагент: введите его имя
 What changed and is not committed, as a patch	Что изменилось и не закоммичено, в виде патча
 All that this branch changed since it left the trunk	Всё, что эта ветка изменила с тех пор, как ушла от основной
 The last 80 lines of the nearest terminal	Последние 80 строк ближайшего терминала

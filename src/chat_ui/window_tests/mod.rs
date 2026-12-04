@@ -560,6 +560,7 @@ mod family_starting;
 mod hostile_third;
 mod run_block;
 mod at_git;
+mod at_agents;
 mod command_looks;
 mod earlier_by_itself;
 mod binary_and_slash;

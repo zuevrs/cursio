@@ -1769,6 +1769,22 @@ pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeIt
     items
 }
 
+/// The subagents that an agent keeps as files (Claude Code's `.claude/agents` in the project and `agents` in its own folder), by the names that `@agent-NAME` takes: the file's own `name:`,
+/// else its stem. Read-only and bounded like `discover_native`; an agent whose card names no such place has none.
+pub fn discover_agents(id: crate::vendors::VendorId, project_root: Option<&Path>, home: &Path) -> Vec<NativeItem> {
+    use crate::vendors::customize::Shape;
+
+    let mut items: Vec<NativeItem> = Vec::new();
+    let mut seen_paths: BTreeSet<PathBuf> = BTreeSet::new();
+    let Some(own) = id.spec().session.native_source else { return items };
+    for place in crate::vendors::customize::subagent_places(id, project_root, home) {
+        if let Shape::Files(suffixes) = place.shape {
+            scan_flat_markdown(&place.path, suffixes, NativeKind::Command, own, place.project, &mut seen_paths, &mut items);
+        }
+    }
+    items
+}
+
 fn sorted_dir_entries(dir: &Path) -> Vec<std::fs::DirEntry> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut entries: Vec<std::fs::DirEntry> = read

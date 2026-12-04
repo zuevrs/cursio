@@ -387,6 +387,8 @@ impl ChatView {
                 if git && chat_offer::git_asked(&word.typed) {
                     self.want_history(&root, cx);
                 }
+                // Claude Code's own subagents (`@agent-`) are read once for the folder, when an `@` is typed in its Thread.
+                self.want_agents(&root, &who, cx);
                 let terminal = (lowered.is_empty() || "terminal".starts_with(&lowered)) && self.mentions.terminal.as_ref().is_some_and(|source| source(cx, 1).is_some());
                 let ready = self.indexed_for.as_ref() == Some(&root);
                 let files: &[String] = match &self.index {
@@ -405,12 +407,16 @@ impl ChatView {
                     Some((was, list)) if was == &root => list.as_slice(),
                     _ => &[],
                 };
+                let agents: &[chat_offer::Skill] = match &self.mentions.agents {
+                    Some(((was, by), list)) if was == &root && by == &who => list.as_slice(),
+                    _ => &[],
+                };
                 // `@thread:` asks for the earlier Threads alone, as `folder:` does for the folders.
                 let alone = thread_refs::named_alone(&word.typed).is_some();
                 let mut rows = if alone {
                     Vec::new()
                 } else {
-                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history }, &word.typed, OFFERS_MOST)
+                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents }, &word.typed, OFFERS_MOST)
                 };
                 // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Eight rows are
                 // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
@@ -600,6 +606,50 @@ impl ChatView {
                 this.mentions.threads = Some((root, Arc::new(found)));
                 this.mentions.threads_at = Some(Instant::now());
                 this.mentions.threading = false;
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Where the subagents are read from, in place of the agent's folders: a test gives it, and the window leaves it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_subagents_source(&mut self, source: context::SubagentsSource) {
+        self.mentions.subagents_source = Some(source);
+    }
+
+    /// The subagents that Claude Code keeps as files (`.claude/agents`, and `agents` in its own folder) are looked for away from the keys when an `@` is typed in its Thread: once for each
+    /// folder, since a file that is made later is read when the Thread is opened again. Where the agent is on another computer they are not this one's: none are offered, and no other agent
+    /// has an `@agent-NAME` of this kind. The offers are made again when they are read.
+    pub(super) fn want_agents(&mut self, root: &Path, who: &str, cx: &mut Context<Self>) {
+        let key = (root.to_path_buf(), who.to_string());
+        if !self.local || self.mentions.agenting || crate::sessions::Product::named(who) != Some(crate::sessions::Product::Claude) || self.mentions.agents.as_ref().is_some_and(|(was, _)| was == &key) {
+            return;
+        }
+        self.mentions.agenting = true;
+        let source = self.mentions.subagents_source.clone();
+        // A window test never reads the agents' own folders of the computer it runs on: it is given the subagents, or has none.
+        #[cfg(test)]
+        let source = source.or_else(|| Some(Arc::new(|_: &Path| Vec::new())));
+        let looked = crate::disk::root_of(root);
+        let who = who.to_string();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    match source {
+                        Some(source) => source(&looked),
+                        None => {
+                            let Some(home) = crate::os_paths::home_var().map(PathBuf::from) else { return Vec::new() };
+                            chat_offer::skills(&crate::library::discover_agents(crate::vendors::VendorId::Claude, Some(looked.as_path()), &home), &who)
+                        }
+                    }
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.mentions.agents = Some((key, Arc::new(found)));
+                this.mentions.agenting = false;
                 this.offer(cx);
             })
             .ok();
@@ -830,7 +880,7 @@ impl ChatView {
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Git(git) => self.read_context(context::Want::Git(git.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
-            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) => {}
+            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
             Offer::Thread(earlier) => self.read_thread(earlier, cx),
         }

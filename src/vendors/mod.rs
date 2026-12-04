@@ -152,6 +152,9 @@ mod draft_frame_look_tests;
 // What each card keeps of the seven kinds of the Customize view, and that the `/` menu scan reads the cards (build172, C1).
 #[cfg(test)]
 mod customize_tests;
+// The subagent files that `@agent-NAME` names.
+#[cfg(test)]
+mod subagent_files_tests;
 #[cfg(test)]
 mod own_screen_tests;
 // The places that a card and an agent's own files name, on a system whose paths have a drive and `\` (build179, t1).

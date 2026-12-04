@@ -919,6 +919,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
             // The picture of a Thread's own chip, so the row that lists the Threads is not taken for a web page.
             "thread:" => assets::CHAT,
             "git:" => assets::GIT_BRANCH,
+            "agent-" => assets::BOT,
             _ => assets::GLOBE,
         },
         Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,
@@ -926,6 +927,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
         Offer::Window(_) => assets::HISTORY,
         // Whose it is: the mark of its agent, as the Sessions card and the search wear it.
         Offer::Thread(earlier) => crate::mark::auto_logo(earlier.product.key()).unwrap_or(assets::BOT),
+        Offer::Agent(_) => assets::BOT,
     }
 }
 
