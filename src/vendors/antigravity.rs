@@ -95,6 +95,45 @@ impl VendorAcpQuirks for AntigravityQuirks {
         let place: String = place.chars().take(MOST_WORKSPACE).collect();
         Some(HelperFrame::Said { update: update.clone(), fact: Some(format!("workspace: {place}")) })
     }
+
+    /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a call that is exactly that file and no other.
+    fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
+        plan_in_file(call, name)
+    }
+}
+
+/// The tool that Antigravity writes a file with, as it names it in its own frames (SEEN: `read_file` is its read; the plan of its `plan` mode is a call of this one).
+const WRITE_TOOL: &str = "write_file";
+
+/// The plan that a call of Antigravity writes for the person to answer, in the words of the plan. SEEN on a real turn in `plan` mode (the frame itself was not recorded, so its keys are read as that run said them, and
+/// the real turn through the window is owed again, with `Proceed` pressed once): the agent sends NO
+/// plan update and NO permission request. The plan is a `tool_call` of `write_file` to `brain/ID/plan-NAME.md` in the agent's own folder, whose `rawInput` has `ArtifactMetadata` (`RequestFeedback`, `UserFacing`, `Summary`) and
+/// `Content`, the plan in Markdown; its words then say that the person can hit Proceed on the plan, and the turn ends. A call is that plan only when ALL of it is so: the tool is `write_file`, the file is a `plan-*.md`
+/// under a folder named `brain`, `RequestFeedback` is true, and `Content` is words. Any other write (another path, another key, a feedback that is false or is not said) is an ordinary file row.
+fn plan_in_file(call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
+    if name? != WRITE_TOOL {
+        return None;
+    }
+    let input = call.input?;
+    if input.get("ArtifactMetadata")?.get("RequestFeedback")?.as_bool() != Some(true) {
+        return None;
+    }
+    // The place is named in `locations` or in the input, and a frame that has neither says it in its title (`File ../home/brain/ID/plan-NAME.md`).
+    let path = call.file().or_else(|| call.title.trim().strip_prefix("File "))?;
+    if !is_plan_path(path) {
+        return None;
+    }
+    let words = input.get("Content")?.as_str()?.trim();
+    (!words.is_empty()).then(|| words.to_string())
+}
+
+/// Whether a path is a plan of Antigravity's own folder: a file `plan-NAME.md` with a folder called `brain` somewhere above it (`~/.gemini/antigravity-cli/brain/ID/plan-NAME.md`). Either slash divides it.
+fn is_plan_path(path: &str) -> bool {
+    let parts: Vec<&str> = path.trim().split(['/', '\\']).filter(|part| !part.is_empty()).collect();
+    match parts.split_last() {
+        Some((file, folders)) => file.starts_with("plan-") && file.ends_with(".md") && folders.contains(&"brain"),
+        None => false,
+    }
 }
 
 /// The name of Cursio's own hook in the file. The file is an object whose top-level keys are hook NAMES (SEEN: `{"cursio": {"SessionStart": [...], "PreToolUse": [...]}}`), so what is

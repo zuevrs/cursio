@@ -47,7 +47,8 @@
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::reword::{Earlier, HelperFrame};
-use super::{CallWords, Reworded, VendorAcpQuirks, VendorId, VendorSpec};
+use super::settings_sheet::{folder_file, project_file};
+use super::{CallWords, Reworded, SettingsSheet, VendorAcpQuirks, VendorId, VendorSpec};
 use crate::hooks::text;
 use serde_json::{Value, json};
 
@@ -97,6 +98,28 @@ const CUSTOMIZE: super::customize::Customize = {
         // No reason is said for a kind that is not read: its skills were the one that had it (b4753: the card knew the place and not how to list the level of categories), and they are read now.
         unread: &[],
     }
+};
+
+/// What the settings sheet says of Hermes Agent (`agent_sheet`). Its settings are in `config.yaml`, which is YAML, and Cursio has no reader of YAML (none is added for this): the sheet names no settings file and no key, so the page has
+/// no row for the file, and what the sheet gives is the door from a Thread to the page, the rule files below for the watch on the files that Hermes loaded, and the NAMES of the servers under `mcp_servers:`, which the
+/// Customize view lists from the lines of that file as it did before (`yaml_mcp.rs`; `agent_sheet` reads them by the same lines). The rule files are the ones that the Customize slice above lists. The page says that Hermes
+/// loads ONE of the project's files ("first match wins"); no run has shown which one wins, so none is marked as skipped here and a change of any of them is told. Nothing is ever written.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: tr_const!("Hermes Agent settings"),
+    file: None,
+    keys: &[],
+    counted: &[],
+    rules: &[
+        folder_file("SOUL.md"),
+        project_file(".hermes.md"),
+        project_file("HERMES.md"),
+        project_file("AGENTS.override.md"),
+        project_file("AGENTS.md"),
+        project_file("CLAUDE.md"),
+    ],
+    rules_hint: "No rule file here. Hermes Agent loads the first of .hermes.md, HERMES.md, AGENTS.override.md, AGENTS.md and CLAUDE.md that it finds in the project, and SOUL.md from its own folder.",
+    project_servers: &[],
+    note: Some("Its settings are in config.yaml, which is YAML: Cursio does not read that file for this page."),
 };
 
 /// What KIND of mode each of its modes is, by the agent's own words for it (`session/new`, SEEN): the three modes, and the three values of its option `edit_approval_policy` that they are.
@@ -467,7 +490,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "Lobe Icons' hermesagent.svg at commit 9752d967494e48d8f83f2808feb2b0207bf70997 (MIT), the portrait that the project uses as its own icon, its three paths joined into one; it has no hue of its own, so none is written",
     },
-    settings_sheet: None,
+    // The sheet above: no settings file (it is YAML), the door and the rule files of its Customize slice.
+    settings_sheet: Some(&SHEET),
     // Rose, a choice of this table (no icon of Hermes was sampled, see `mark`): a messenger. It plays a show of its own since b2795 (`Show::Courier`: a line of light that races along the track and lays a
     // letter down at the handle), where it played the comet that dsh plays before; the palette and the field of strokes are as they were. Its `session/new` says an option
     // `reasoning_effort` (SEEN: category `thought_level`, current `medium`; `--reasoning LEVEL` is the flag of its start line), but the stops that it offers are not in hand, so no

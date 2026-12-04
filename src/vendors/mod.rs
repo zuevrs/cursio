@@ -310,6 +310,9 @@ mod antigravity_files_tests;
 // What it saw of the first screen, the flags, the modes, the models and the words of its tool results, and what the header of the card claims (`antigravity_seen_tests.rs`).
 #[cfg(test)]
 mod antigravity_seen_tests;
+// The plan that its `plan` mode writes as a file: the one write that is that plan and the writes near it that are not (`antigravity_plan_tests.rs`).
+#[cfg(test)]
+mod antigravity_plan_tests;
 // The card of Devin CLI, part by part (the checklist of a new agent): the names and the rows that start it, its files and the words of its servers, its first hour, the power of its
 // words, its look and its build for Windows.
 #[cfg(test)]
@@ -1602,6 +1605,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// another server that has the same words in its name. `false` for every agent, and for every call of an agent that does not ask so.
     fn is_own_question_call(&self, _call: &str) -> bool {
         false
+    }
+
+    /// The plan that this call saves as a FILE, in the words of the plan, for an agent that has no plan update to say it in and asks nothing about it (Antigravity's `plan` mode writes the
+    /// plan with `write_file` to a `plan-NAME.md` in its own folder and ends the turn with «You can hit Proceed on the plan»). `name` is what the agent calls the tool by. The Thread then draws the
+    /// words as the plan, leaves out the row of a file that nobody opens, and at the end of the turn asks the person to go on with it. `None` for every call that is not such a plan.
+    fn plan_in_file(&self, _call: &CallWords<'_>, _name: Option<&str>) -> Option<String> {
+        None
     }
 }
 

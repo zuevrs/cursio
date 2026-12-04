@@ -111,3 +111,18 @@ fn a_plan_that_the_agent_said_just_before_it_asked_is_known_from_the_conversatio
     other.apply(Event::Said { text: "I will look at the parser and then change it.".into(), fresh: true });
     assert!(!plan_said_above(&other.items, 1, PLAN));
 }
+
+/// The card that asks to go on with a plan that an agent saved as a file (Antigravity's `plan` mode, `acp/engine/plan_file.rs`): the plan is the message above, and the card is the question with ONE
+/// button, the word that was offered, and no way to say no (a person who wants another plan says so in words).
+#[test]
+fn the_card_that_asks_to_go_on_with_a_plan_from_a_file_has_one_button_of_the_offered_word_and_no_body() {
+    let ask = Ask { id: 9, what: AskKind::Plan, title: "Plan: hello.txt".into(), details: Vec::new(), offers: vec!["Proceed".into()], shape: chat::Shape::default(), answer: None };
+    let spec = spec_of(&ask, "other", None, None);
+    assert_eq!(spec.question, "Accept \u{201c}Plan: hello.txt\u{201d}?");
+    assert_eq!(spec.plan, None, "the plan is the message above the card, and the card says no body of it");
+    let Foot::Permit { allow, reject, always } = spec.foot else {
+        panic!("a plan to accept is a card with buttons: {:?}", spec.foot);
+    };
+    assert_eq!((allow.label.as_str(), allow.offer), ("Proceed", 0));
+    assert_eq!((reject, always), (None, None), "one button, and the first offer is what it sends");
+}

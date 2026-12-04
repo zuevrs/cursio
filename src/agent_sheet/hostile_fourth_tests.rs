@@ -226,7 +226,8 @@ fn plan_of(vendor: VendorId) -> Option<Plan> {
     let places = Places::under(vendor, probe.home());
     let way = |path: &Path| path.strip_prefix(probe.home()).map(Path::to_path_buf).ok();
     let settings = sheet.file.as_ref().and_then(|file| way(&file_path(file, &places.folder)));
-    let servers = places.user_servers.as_deref().and_then(way).filter(|servers| Some(servers) != settings.as_ref());
+    // Hermes Agent keeps its servers in YAML and its sheet has no settings file: this matrix writes JSON and TOML, so the cells of its list are those of `newer_cards_tests`, which write YAML.
+    let servers = places.user_servers.as_deref().and_then(way).filter(|servers| Some(servers) != settings.as_ref()).filter(|_| spec.mcp_shape != Some(McpConfigShape::YamlMcpServers));
     Some(Plan { vendor, format: sheet.file.as_ref().map_or(FileFormat::Json, |file| file.format), shape: spec.mcp_shape, settings, servers })
 }
 

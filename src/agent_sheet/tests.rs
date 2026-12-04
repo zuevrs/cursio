@@ -554,14 +554,18 @@ fn the_cards_with_a_sheet_are_whole_and_the_cards_with_none_are_the_ones_that_ha
         let Some(sheet) = spec.settings_sheet else {
             // Mended to the new fact (the card of Droid): its card has no sheet (`settings_sheet: None`: its pages name a settings file and three of its keys, and none was made into a sheet), as omp and Grok have none.
             // Devin has none since its card: no page that was read names a file of its settings or the keys in it.
-            assert!(matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Devin), "{vendor:?} has no sheet");
+            // Mended to the new fact (the settings sheet of Droid): Droid reads `~/.factory/settings.json` now, so it is out of the list of the cards with none.
+            // Mended to the new fact (the settings sheet of Devin): Devin reads its own `config.json` now, so it is out of the list as well.
+            // Mended to the new fact (the settings sheet of Hermes Agent): it has a sheet now, with no file, so omp is the one card left without one.
+            assert!(matches!(vendor, VendorId::Omp), "{vendor:?} has no sheet");
             continue;
         };
-        assert!(!matches!(vendor, VendorId::Omp | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Devin), "{vendor:?} has one");
+        assert!(!matches!(vendor, VendorId::Omp), "{vendor:?} has one");
         assert_eq!(sheet.door, format!("{} settings", spec.display_name), "{vendor:?}");
         match &sheet.file {
             Some(file) => assert!(!file.names.is_empty(), "{vendor:?}"),
-            None => assert!(sheet.keys.is_empty() && sheet.counted.is_empty() && sheet.rules.is_empty(), "{vendor:?}: nothing to read without a file"),
+            // Mended to the new fact (the settings sheet of Hermes Agent): a sheet with no file has no key and nothing to count, and still names its rule files: they are files of the project and of the agent's folder, read without it.
+            None => assert!(sheet.keys.is_empty() && sheet.counted.is_empty(), "{vendor:?}: nothing to read without a file"),
         }
         assert!(sheet.project_servers.is_empty() || spec.mcp_shape.is_some(), "{vendor:?}: project servers need a shape");
         let mut ids: Vec<&str> = sheet.keys.iter().map(|key| key.id).collect();

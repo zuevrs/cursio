@@ -141,7 +141,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     // Mended to the new fact: `helper_frame` words the call that hands work to a helper as a card named by the helper's role.
-    (VendorId::Antigravity, &["reword_call", "helper_frame"]),
+    // Mended to the new fact: its `plan` mode saves the plan as a file (`write_file` to `brain/ID/plan-NAME.md`) and asks nothing, so `plan_in_file` reads that one write and the Thread draws the plan and asks to go on with it.
+    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.

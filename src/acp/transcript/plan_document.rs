@@ -32,6 +32,8 @@ pub(super) struct Held {
     open: bool,
     /// Whether the next words of the agent begin a message of their own.
     apart: bool,
+    /// The plan that a call of this turn saved as a file (`plan_written`): the call and the plan's words, until the end of the turn asks what to do with it (`take_plan_file`).
+    file: Option<(String, String)>,
 }
 
 impl Held {
@@ -87,6 +89,20 @@ pub(in crate::acp) fn is_typed_plan(update: &Value) -> bool {
 /// make an id a helper's: another id that looks like one (`plans:x`, `Plan:x`) is a list as it always was. Up to 0.102.0 every checklist shares the id `plan`.
 pub(in crate::acp) fn is_helpers_plan(id: Option<&str>) -> bool {
     id.is_some_and(|id| id.starts_with("plan:"))
+}
+
+/// Whether a telling is about the call `id`: its row, or what hangs on its row. Every kind of telling is named, so that one that is added is looked at here.
+pub(super) fn is_of_call(draw: &Draw, id: &str) -> bool {
+    match draw {
+        Draw::Began { id: of, .. }
+        | Draw::Info { id: of, .. }
+        | Draw::Ended { id: of, .. }
+        | Draw::Output { id: of, .. }
+        | Draw::Assigned { id: of, .. }
+        | Draw::Made { id: of, .. }
+        | Draw::Ink { id: of, .. } => of == id,
+        Draw::Said { .. } | Draw::Thought(_) | Draw::Plan(_) | Draw::Asked(..) => false,
+    }
 }
 
 /// Whether what the agent said as its message ends with the words of the plan, whatever the blank lines and the spaces between them are: Codex says
@@ -185,8 +201,21 @@ impl Transcript {
                 Draw::Said { text: words.clone(), fresh: true }
             }
         };
-        self.document = Held { last: Some((id, words)), open: true, apart: true };
+        self.document = Held { last: Some((id, words)), open: true, apart: true, file: self.document.file.take() };
         vec![draw]
+    }
+
+    /// The plan that a call saved as a FILE (`VendorAcpQuirks::plan_in_file`), for an agent that sends no plan update and asks nothing about it: it is drawn as a plan of markdown is, the agent's words
+    /// in the Thread's prose, and kept with the call that wrote it for the end of the turn, which asks the person to go on with it. The plan that the agent saves again is the plan of the call that saved it.
+    pub(super) fn plan_written(&mut self, call: &str, words: String) -> Vec<Draw> {
+        let draws = self.document(&json!({"type": "markdown", "planId": format!("file:{call}"), "content": words}));
+        self.document.file = Some((call.to_string(), super::super::ask::cut_plan(words.trim(), MOST_CHARS)));
+        draws
+    }
+
+    /// The plan that a call of this turn saved as a file, once: what the end of the turn asks about. A turn that begins forgets what the one before it did not take (`began_turn`).
+    pub(in crate::acp) fn take_plan_file(&mut self) -> Option<(String, String)> {
+        self.document.file.take()
     }
 
     /// A plan is removed (`plan_removed`): when it is the plan that was drawn as a document, nothing of the Thread is taken back (it is a record) and the

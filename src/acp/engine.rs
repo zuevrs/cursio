@@ -60,6 +60,8 @@ mod total_tokens;
 mod wakeups;
 // Where an MCP server is signed in to, said when a Codex or Claude Code Thread was asked to do it and cannot.
 mod mcp_sign_in;
+// The plan that an agent saves as a file and asks nothing about (Antigravity's `plan` mode): the end of the turn asks the person to go on with it.
+mod plan_file;
 // How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
 pub(super) mod ticks;
 #[cfg(unix)]
@@ -839,6 +841,8 @@ pub struct Engine {
     transcript: Transcript,
     /// What the turn has told of its plan, and the plan that is held back while it works (`plan_hold`).
     plan_hold: plan_hold::PlanHold,
+    /// The card that asks to go on with a plan that the agent saved as a file, and the mode that the Thread was in before `plan` (`plan_file`).
+    plan_file: plan_file::Held,
     line: Line,
     pub(super) asks: VecDeque<Pending>,
     page: Page,
@@ -1166,6 +1170,7 @@ impl Engine {
             ways: Vec::new(),
             transcript: Transcript::default(),
             plan_hold: plan_hold::PlanHold::default(),
+            plan_file: plan_file::Held::default(),
             line: Line::default(),
             asks: VecDeque::new(),
             page: Page { fresh: true, last: Block::Nothing },
@@ -1415,6 +1420,7 @@ impl Engine {
             Ev::ToolSecret(secret) => self.tool_secret(secret, &mut out),
         }
         self.route_tool_replies(&mut out);
+        self.route_plan_replies(&mut out);
         out
     }
 

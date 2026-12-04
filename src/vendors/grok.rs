@@ -22,7 +22,8 @@
 
 use super::draft_frame::{DraftFrame, Edge};
 use super::reword::{Earlier, HelperFrame};
-use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorRpcAction, VendorSpec};
+use super::settings_sheet::{Counted, FileFormat, Rule, SettingsFile, project_file};
+use super::{CallWords, Reworded, SettingsSheet, VendorAcpQuirks, VendorHooks, VendorId, VendorRpcAction, VendorSpec};
 use crate::elicit::Outcome;
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
 use crate::install::{
@@ -421,6 +422,22 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
+/// What the settings sheet says of Grok (`agent_sheet`). SEEN on a real `~/.grok/config.toml` (its key names only, 2026-12-06): `marketplace.default_skills_installs_purged` and `marketplace.official_marketplace_auto_installed`,
+/// both switches; `marketplace.sources`, a list of tables that each have a `name` and a `git`; and `cli.installer`, a string. None of them is a choice that a person makes for a Thread, so the sheet has no key: it
+/// gives the door to the file, counts the marketplace sources without naming one (the address of a source is never shown), and names the rule files that the Customize slice above lists, except the folder
+/// `~/.grok/rules`, which a sheet has no word for (the project's own `.grok/rules` is read). The same file holds the servers that `grok mcp add` writes, which the page lists as it does for Codex's, and a
+/// project's own list is `.grok/config.toml`. Nothing is ever written.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: tr_const!("Grok settings"),
+    file: Some(SettingsFile { names: &["config.toml"], format: FileFormat::Toml }),
+    keys: &[],
+    counted: &[Counted { path: &["marketplace", "sources"], one: tr_const!("marketplace source"), many: tr_const!("marketplace sources") }],
+    rules: &[project_file("AGENTS.md"), Rule::Folder { dir: ".grok/rules" }],
+    rules_hint: "No AGENTS.md here. Grok reads AGENTS.md from the project, and every .md file of .grok/rules in the project and in its own folder.",
+    project_servers: &[".grok/config.toml"],
+    note: None,
+};
+
 /// What a start line of Grok may do (`power.rs`): the words of its help (1.0.89, run for real on 2026-11-21: `help.txt` of the records) and of the guide's pages of permissions (`22-permissions-and-safety.md`) and
 /// of its sandbox (`18-sandbox.md`). A plain start asks for nothing by its words. The Thread (`grok agent stdio`) begins in ask mode (the page: "`grok -p` and `grok agent` start in ask mode"); the SCREEN begins in
 /// auto-review, which `bare` cannot say, for `bare` names a row of the Thread's modes and the Thread lists none (SEEN): so a plain Manager of Grok is read at the floor, which under-reads a screen and is the safe
@@ -623,7 +640,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no xAI icon is on this Mac (Grok Bot.app is another product): not sampled, and no colour is invented",
     },
-    settings_sheet: None,
+    // The sheet above: Grok's own `config.toml` and the rule files of its Customize slice.
+    settings_sheet: Some(&SHEET),
     // Grok: lime, a choice of this table (no xAI icon was sampled, see `mark`); columns that rise and fall. SEEN on 1.0.89: `session/new` lists the model alone (`configOptions` has just `model`), so a Thread of the
     // stand-in model drew no level at all. A model that reasons may list one: the help names `--reasoning-effort` (alias `--effort`) with no level, and the 1.0.41 capture (a third party's) had `reasoning_effort` with
     // four stops. No word is named for the top of its row (none is invented), and the slider is drawn from what an agent lists (`acp::tests::grok_dialect` pins that for the older shape,

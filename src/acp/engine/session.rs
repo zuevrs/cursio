@@ -1337,6 +1337,7 @@ impl Engine {
     }
 
     fn told_settings(&mut self, out: &mut Vec<Out>) {
+        self.plan_file_mode_seen();
         let items = self.settings.clone();
         self.window(out, chat::Event::Settings { items });
     }

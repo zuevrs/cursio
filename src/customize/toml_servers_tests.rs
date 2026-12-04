@@ -1,6 +1,7 @@
-//! The servers of an agent that has no settings sheet and keeps them in a TOML file (`[mcp_servers.NAME]`, as the file of Grok Build says them, written by `grok mcp add`): the Customize
+//! The servers of an agent that keeps them in a TOML file (`[mcp_servers.NAME]`, as the file of Grok Build says them, written by `grok mcp add`): the Customize
 //! view read every such file as JSON, so a person's `config.toml` was told as a file that is not valid JSON and none of its servers was listed. It reads a file by the shape that the
-//! card says (`mcp_shape`), the program or the host of each server is all that is shown, and a value is never shown. Stand-in homes, nothing of the real home, no real agent.
+//! card says (`mcp_shape`), the program or the host of each server is all that is shown, and a value is never shown. Grok Build's card had no settings sheet when these cases were written and has one now, so
+//! the reader of its sheet (`agent_sheet`) is what they hold to these facts. Stand-in homes, nothing of the real home, no real agent.
 
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -56,17 +57,22 @@ fn the_servers_of_a_toml_file_are_listed_by_name_and_start_and_nothing_of_their_
 #[test]
 fn a_toml_file_that_is_not_valid_is_told_as_that_and_none_of_its_words_are_said() {
     let place = Scratch::new("customize-toml-damaged");
-    let home = place.create().join("home");
+    let (home, project) = (place.create().join("home"), place.create().join("project"));
+    // Mended to the new fact (the settings sheet of Grok): the person's `config.toml` is Grok's settings file now, and a settings file that does not read is told once, on its own page (`agent_sheet`), so this view
+    // says nothing of it and lists none of its servers. The project's own file is a list of servers and no more, so a damaged one is still told here, with its line and nothing of what it held.
     put(&home.join(".grok/config.toml"), "[mcp_servers.docs\ncommand = \"sk-damaged-not-shown\n");
     let (out, notes) = read_servers(&home, None);
+    assert!(out.is_empty() && notes.is_empty(), "{out:?} {notes:?}");
+    put(&project.join(".grok/config.toml"), "[mcp_servers.docs\ncommand = \"sk-damaged-not-shown\n");
+    let (out, notes) = read_servers(&home, Some(&project));
     assert!(out.is_empty(), "{out:?}");
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].text.ends_with("config.toml is not valid TOML") && notes[0].kind == Kind::Servers && notes[0].agent == Some(VendorId::Grok), "{notes:?}");
+    assert!(notes[0].text.starts_with(".grok/config.toml: Not valid TOML") && notes[0].kind == Kind::Servers && notes[0].agent == Some(VendorId::Grok), "{notes:?}");
     assert!(!notes[0].text.contains("not-shown"), "the note does not carry what the file said: {notes:?}");
 }
 
 #[test]
-fn a_file_that_is_not_there_or_has_no_servers_makes_neither_a_row_nor_a_note_and_a_servers_key_that_is_no_table_is_told() {
+fn a_file_that_is_not_there_or_has_no_servers_makes_neither_a_row_nor_a_note_and_a_servers_key_that_is_no_table_lists_none() {
     let place = Scratch::new("customize-toml-none");
     let home = place.create().join("home");
     let (out, notes) = read_servers(&home, None);
@@ -76,8 +82,9 @@ fn a_file_that_is_not_there_or_has_no_servers_makes_neither_a_row_nor_a_note_and
     assert!(out.is_empty() && notes.is_empty(), "a file with no servers: {out:?} {notes:?}");
     put(&home.join(".grok/config.toml"), "mcp_servers = \"docs\"\n");
     let (out, notes) = read_servers(&home, None);
-    assert!(out.is_empty(), "{out:?}");
-    assert!(notes.len() == 1 && notes[0].text.ends_with("config.toml has a `mcp_servers` that is not a table"), "{notes:?}");
+    // Mended to the new fact (the settings sheet of Grok): the reader of a sheet takes the servers where `mcp_servers` is a table and passes it by where it is not, as it does for every card that has a sheet,
+    // so a key that is no table lists none and is not told here any more.
+    assert!(out.is_empty() && notes.is_empty(), "{out:?} {notes:?}");
 }
 
 #[test]

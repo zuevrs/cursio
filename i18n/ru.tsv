@@ -4797,6 +4797,10 @@ server	сервер
 environment variable	переменная окружения
 environment variables	переменные окружения
 
+# Settings: src/vendors/grok.rs
+marketplace source	источник маркетплейса
+marketplace sources	источники маркетплейса
+
 # Settings: src/vendors/antigravity.rs
 trusted folder	доверенная папка
 trusted folders	доверенные папки
@@ -9104,6 +9108,10 @@ Antigravity settings	Настройки Antigravity
 pi settings	Настройки pi
 OpenCode settings	Настройки OpenCode
 Gemini CLI settings	Настройки Gemini CLI
+Droid settings	Настройки Droid
+Devin settings	Настройки Devin
+Grok settings	Настройки Grok
+Hermes Agent settings	Настройки Hermes Agent
 # b1898: what the clone says in the line of the window (`gitops/clone.rs`): why an address cannot be opened, the steps of the progress and why a clone did not end; the words of the steps
 # agree with the one that was there (`downloading` says скачивание, and so does its large-files form)
 Type an address, like https://github.com/owner/repo, or owner/repo	Введите адрес, например https://github.com/owner/repo, или owner/repo

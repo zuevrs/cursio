@@ -124,6 +124,8 @@ impl Engine {
             return self.hold_for_room(prompt, announce, full, out);
         }
         self.room_over(out);
+        // A card that asks to go on with a plan is of the Thread at rest: a turn that begins, whatever began it, puts it away (`plan_file`).
+        self.plan_file_over(out);
         // The person's own instructions go before the words of the first turn of an agent that was not told them in its system prompt (`paragraph.rs`).
         let prompt = self.with_instructions_note(prompt);
         let id = self.next_id();
@@ -476,6 +478,8 @@ impl Engine {
             self.hold_queue_after_failure(out);
         }
         self.next(out);
+        // A plan that the agent saved as a file in this turn is asked about once the turn is over and nothing else begins (`plan_file`).
+        self.plan_file_card(good, out);
     }
 
     /// A turn that failed leaves the messages said behind it waiting (b854). They used to go one after the other into the session that had just

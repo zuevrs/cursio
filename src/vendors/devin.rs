@@ -18,7 +18,8 @@
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::reword::{Earlier, HelperFrame};
-use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::settings_sheet::{FileFormat, KeyKind, Rule, SettingKey, SettingsFile, folder_file, project_file};
+use super::{CallWords, Reworded, SettingsSheet, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, normal, other_step, run_for, text, wants};
 use crate::install::{Hooked, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json};
 use crate::wire::AgentState;
@@ -112,6 +113,24 @@ const SETTINGS_FILE: &str = "config.json";
 pub fn devin_folder() -> PathBuf {
     crate::os_paths::below(&crate::procinfo::home().unwrap_or_default(), HOME_REL)
 }
+
+/// What the settings sheet says of Devin (`agent_sheet`). SEEN on a real `config.json` (its key names only, 2026-12-06): `version`, a number; `shell.setup_complete`, a switch; `theme_mode`, a string of a few characters
+/// whose words were not seen, so it is read as text and not as a choice; and `devin.org_id`, which names the person's organization and is NEVER read here: no key and no count of this sheet has its path, so nothing of it
+/// can reach a page. Its hooks are in the same file and are the business of the hooks slice of the card. The rule files are the ones that the Customize slice above lists, except the folder `~/.devin/rules`, which a sheet has
+/// no word for (the project's own `.devin/rules` is read). A card with a sheet reads a project's lists of servers from the sheet, so they are the two files that `mcp_project_discovery_rels` names. Nothing is ever written.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: tr_const!("Devin settings"),
+    file: Some(SettingsFile { names: &[SETTINGS_FILE], format: FileFormat::Json }),
+    keys: &[
+        SettingKey { id: "theme", label: "Theme", about: "The colors of Devin's own screen", paths: &[&["theme_mode"]], kind: KeyKind::Text },
+        SettingKey { id: "shell_setup", label: "Shell setup", about: "Whether Devin marks the setup of its shell as complete", paths: &[&["shell", "setup_complete"]], kind: KeyKind::Switch },
+    ],
+    counted: &[],
+    rules: &[project_file("AGENTS.md"), folder_file("AGENTS.md"), project_file("CLAUDE.md"), Rule::Folder { dir: ".devin/rules" }],
+    rules_hint: "No AGENTS.md here. Devin reads AGENTS.md or CLAUDE.md from the project, AGENTS.md from its own folder, and every .md file of .devin/rules in the project.",
+    project_servers: &[".devin/mcp_config.json", ".devin/mcp_config.local.json"],
+    note: None,
+};
 
 /// The events of Devin that Cursio is told of: a session begins and ends, a turn begins and ends, a tool is done, and it asks to be allowed.
 /// SEEN on a real run (2026-11-21, through ACP, with a project file `.devin/hooks.v1.json` that dumped what each hook was given): `SessionStart`, `UserPromptSubmit`, `PreToolUse`,
@@ -472,7 +491,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "no Devin icon is on this Mac: its colour was not sampled, and none is invented",
     },
-    settings_sheet: None,
+    // The sheet above: Devin's own `config.json` and the rule files of its Customize slice.
+    settings_sheet: Some(&SHEET),
     // Devin names no flag or setting for how much a model thinks (its global flags are `--model`, `--permission-mode`, `--sandbox` and the like), so
     // its effort card has nothing to draw until a session offers levels. Its docs (docs.devin.ai/cli/models, read 2026-12-05) say that SOME models have configurable levels and that its own screen cycles
     // them with `Alt+T` (`/model` opens the picker, `/fast` switches to the fast variant of the family): the levels are not in every model, and a word in a model's name (`SWE-2 Flash Medium`,

@@ -26,7 +26,8 @@ use serde_json::{Map, Value, json};
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::DEFAULT_EFFORT_LOOK;
-use super::{CallWords, Reworded, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::settings_sheet::{Counted, FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
+use super::{CallWords, Reworded, SettingsSheet, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
 use crate::install::{Done, Hooked, change_keeping_first, hooks_add, hooks_remove, parse_json, pretty, read_for_status, shown, words_of};
 use crate::wire::AgentState;
@@ -75,6 +76,29 @@ const CUSTOMIZE: super::customize::Customize = {
         plugins: Cell::Unknown,
         unread: &[],
     }
+};
+
+/// What the settings sheet says of Droid (`agent_sheet`). SEEN on a real `~/.factory/settings.json` (its key names only, 2026-12-06): `logoAnimation`, a string, and `trustedFolders`, an object with one
+/// entry for each trusted folder, keyed by the folder's path, each entry with a `trustedAt`. The words that `logoAnimation` takes were not seen, so it is read as text and not as a choice, and `trustedFolders`
+/// is only counted, never which folders. NOT SEEN on a real file, and so NOT on this sheet: Droid's pages name `permissionRules` (what it allows, what it asks about and what it blocks) and the older
+/// `commandAllowlist`, `commandDenylist` and `commandBlocklist`. The kind that counts a card's rules (`KeyKind::PermissionRules`) reads the lists `allow`, `ask` and `deny` of one table, which the pages do not
+/// say that `permissionRules` has, and the older three are plain lists that it cannot add up with it, so a count of them could be wrong and they are left out. The rule files are the ones that the Customize slice
+/// above lists for Droid, and nothing is ever written.
+const SHEET: SettingsSheet = SettingsSheet {
+    door: tr_const!("Droid settings"),
+    file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
+    keys: &[SettingKey {
+        id: "logo",
+        label: "Logo animation",
+        about: "How Droid's own screen animates its logo",
+        paths: &[&["logoAnimation"]],
+        kind: KeyKind::Text,
+    }],
+    counted: &[Counted { path: &["trustedFolders"], one: tr_const!("trusted folder"), many: tr_const!("trusted folders") }],
+    rules: &[project_file("AGENTS.md"), project_file(".factory/AGENTS.md"), project_file("CLAUDE.md"), folder_file("AGENTS.md")],
+    rules_hint: "No AGENTS.md here. Droid reads AGENTS.md from the project, from its .factory folder and from its own folder, and CLAUDE.md in the project too.",
+    project_servers: &[],
+    note: Some("Its permission rules are not read here: their shape has not been seen in a real file."),
 };
 
 /// How Droid lists its sessions: it keeps them where only it reads them, and says what it has when it is asked (ACP `session/list`, whose answer `asked`
@@ -509,7 +533,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         ink: super::MarkInk::Mono,
         source: "Factory's own favicon (https://factory.ai/favicon.svg, fetched 2026-11-20), converted: the pinwheel without the square it stands on and with its fill made currentColor; it has no hue of its own, so none is written",
     },
-    settings_sheet: None,
+    // Its settings sheet reads `~/.factory/settings.json` and writes nothing (`SHEET`).
+    settings_sheet: Some(&SHEET),
     // Droid has effort levels (`-r`, valid levels depend on the model, the default is per model), and the names are the account's, not a list that a card could hold: `droid exec --help` ends with a block
     // `Model details:` that has one line for each model, `- NAME: supports reasoning: Yes|No; supported: [LEVELS]; default: LEVEL` (SEEN, 2026-11-21, Droid 1.17.0, help text only). With no account
     // (a home with no sign-in) the block shows only `Auto Model: supports reasoning: No; supported: [none]; default: none`, and a signed-in account lists the real models; none was seen, so no level

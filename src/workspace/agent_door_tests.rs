@@ -136,28 +136,29 @@ fn the_head_menu_of_a_thread_and_of_an_agents_own_screen_has_a_line_for_its_sett
 }
 
 #[gpui_kit::test]
-fn a_thread_of_each_agent_that_has_a_sheet_has_the_line_and_grok_that_has_none_does_not(cx: &mut TestAppContext) {
+fn a_thread_of_each_agent_that_has_a_sheet_has_the_line(cx: &mut TestAppContext) {
     let home = TestHome::new("door-each");
     let (_guard, handle, workspace) = window_of(cx, &home, &[(THREAD, "cursio")], false);
-    // The names that the Threads call themselves by (`Hello { who }`), and what the line says for each.
-    let seven = [
-        ("Claude Code", Some("Claude Code settings")),
-        ("Codex", Some("Codex settings")),
-        ("Cursor Agent", Some("Cursor Agent settings")),
-        ("OpenCode", Some("OpenCode settings")),
-        ("pi", Some("pi settings")),
-        ("Gemini CLI", Some("Gemini CLI settings")),
-        ("dsh", Some("dsh settings")),
-        ("Grok", None),
+    // The names that the Threads call themselves by (`Hello { who }`), and what the line says for each. Every card but omp's has a sheet now (omp's door is its own: the tests above and below), so there is no agent here
+    // that has none (Droid, Devin, Grok and Hermes Agent were the last four, and each was a row that said none until its sheet was written).
+    let each = [
+        ("Claude Code", "Claude Code settings"),
+        ("Codex", "Codex settings"),
+        ("Cursor Agent", "Cursor Agent settings"),
+        ("OpenCode", "OpenCode settings"),
+        ("pi", "pi settings"),
+        ("Gemini CLI", "Gemini CLI settings"),
+        ("dsh", "dsh settings"),
+        ("Droid", "Droid settings"),
+        ("Devin", "Devin settings"),
+        ("Grok", "Grok settings"),
+        ("Hermes Agent", "Hermes Agent settings"),
     ];
-    for (who, line) in seven {
+    for (who, line) in each {
         begins_a_thread(&workspace, THREAD, who, &home, cx);
         cx.update_window(handle, |_, _, cx| {
             let (says, keys) = menu_of(workspace.read(cx), THREAD, cx);
-            match line {
-                Some(line) => assert!(says.contains(line) && keys.contains(&"agent-settings".to_string()), "{who}: {says} {keys:?}"),
-                None => assert!(!keys.contains(&"agent-settings".to_string()) && !keys.contains(&"omp-settings".to_string()), "{who} has no sheet: {says} {keys:?}"),
-            }
+            assert!(says.contains(line) && keys.contains(&"agent-settings".to_string()), "{who}: {says} {keys:?}");
         })
         .unwrap();
     }

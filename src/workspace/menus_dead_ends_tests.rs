@@ -527,8 +527,9 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
 // file of its settings is known), so the table has eleven rows and three of them say none. Mended by the Antigravity card, item 5: it is the twelfth, and has a sheet that reads the
 // keys of its `settings.json` that its pages name, so eight agents have a door besides omp's, and Grok, Droid and Hermes Agent are the three of the twelve rows that say none.
 // Mended to the new fact (the card of Devin CLI): thirteen cards, and Devin has no sheet either, for no settings file of its was read, so four of the thirteen rows say none (Grok, Droid, Hermes Agent and Devin).
+// Mended to the new fact (the settings sheets of Droid, Devin, Grok and Hermes Agent): each has a door now, so no row of the thirteen says none; the test is named for what it holds and not for who has none.
 #[test]
-fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_grok() {
+fn settings_door_table_names_omp_and_each_agent_that_has_a_sheet() {
     use crate::vendors::{VendorId, settings_door};
     // Mended to the new fact (the card of Droid): ten cards, and Droid has no settings file that Cursio knows of, so it has no door, as Grok has none.
     assert_eq!(VendorId::ALL.len(), 13);
@@ -543,9 +544,13 @@ fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_gr
             VendorId::Gemini => Some("Gemini CLI settings"),
             VendorId::Dsh => Some("dsh settings"),
             VendorId::Antigravity => Some("Antigravity settings"),
-            VendorId::Grok | VendorId::Droid => None,
-            VendorId::Hermes => None,
-            VendorId::Devin => None,
+            // Mended to the new fact (the settings sheet of Droid): it reads `~/.factory/settings.json` now, so it has a door.
+            VendorId::Droid => Some("Droid settings"),
+            VendorId::Grok => Some("Grok settings"),
+            // Mended to the new fact (the settings sheet of Hermes Agent): it has a sheet with no file, and the sheet has a door, so every card has one.
+            VendorId::Hermes => Some("Hermes Agent settings"),
+            // Mended to the new fact (the settings sheet of Devin): it reads its own `config.json` now, so it has a door too.
+            VendorId::Devin => Some("Devin settings"),
             VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
         };
         assert_eq!(settings_door(vendor), expected, "vendor {vendor:?}");

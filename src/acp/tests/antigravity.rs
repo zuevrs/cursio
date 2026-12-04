@@ -17,7 +17,7 @@ fn modes_that_a_real_session_listed() -> Vec<&'static str> {
 }
 
 /// How a Thread starts it: the program and its subcommand, under its own name (the engine finds the card by either).
-fn agy() -> Options {
+pub(super) fn agy() -> Options {
     Options { command: vec!["agy".into(), "acp".into()], name: Some("Antigravity".into()), ..chatty() }
 }
 
@@ -50,7 +50,7 @@ fn new_session(id: u64) -> Value {
 }
 
 /// A Thread that is signed in, up to the point where it can be asked something.
-fn signed_in() -> Talk {
+pub(super) fn signed_in() -> Talk {
     let mut talk = Talk::new(agy());
     talk.ev(Ev::Start);
     assert_eq!(talk.sent[0]["method"], "initialize");
@@ -61,17 +61,17 @@ fn signed_in() -> Talk {
 }
 
 /// The agent ends the turn that was asked for last.
-fn ends_with(talk: &mut Talk, reason: &str) {
+pub(super) fn ends_with(talk: &mut Talk, reason: &str) {
     let id = last_prompt(talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": reason}}));
 }
 
-fn says(talk: &mut Talk, text: &str) {
+pub(super) fn says(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
 }
 
 /// What the Thread holds after `told`, from the person's message on, one word for each row.
-fn rows_of(told: Vec<chat::Event>) -> Vec<&'static str> {
+pub(super) fn rows_of(told: Vec<chat::Event>) -> Vec<&'static str> {
     let mut log = chat::ChatLog::default();
     for event in told {
         log.apply(event);

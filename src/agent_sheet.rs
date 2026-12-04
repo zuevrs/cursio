@@ -152,7 +152,7 @@ pub struct Facts {
     #[cfg(test)]
     pub folder_label: String,
     pub folder_exists: bool,
-    /// The settings file; none for an agent that has none (dsh).
+    /// The settings file; none for an agent that has none (dsh) or whose file is no format that is read here (Hermes Agent's YAML).
     pub file: Option<FileFact>,
     pub settings: Vec<Setting>,
     /// The rules of the key that the card marks `PermissionRules`, one by one in the words that are safe to show (`permissions::rule_words`): the first `permissions::MOST_RULES` of the table's
@@ -208,7 +208,8 @@ enum Why {
 impl Why {
     fn of(kind: std::io::ErrorKind) -> Why {
         match kind {
-            std::io::ErrorKind::NotFound => Why::Missing,
+            // A file below a path that is no folder is a file that is not there (a Customize view of a window with no project reads the project's files below a path under `/dev/null`).
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => Why::Missing,
             std::io::ErrorKind::PermissionDenied => Why::Denied,
             std::io::ErrorKind::InvalidData => Why::NotText,
             _ => Why::Other,
@@ -621,6 +622,30 @@ impl Facts {
                     continue;
                 }
             };
+            if shape == McpConfigShape::YamlMcpServers {
+                // Hermes Agent keeps its servers in YAML, which has no reader here: the NAMES under `mcp_servers:` are read by the lines of the file, and a file that does not read cleanly is a line in words and no
+                // name, never a file read as JSON (the same words and the same names as the Customize view always gave).
+                match crate::vendors::yaml_mcp::names(&text) {
+                    Ok(names) => {
+                        let before = self.servers.len();
+                        for name in names {
+                            self.servers.push(ServerFact {
+                                ours: name == crate::mcp_setup::NAME,
+                                name: cut(&name),
+                                how: String::new(),
+                                #[cfg(test)]
+                                on: None,
+                                scope,
+                            });
+                        }
+                        if self.servers.len() > before || scope == "you" {
+                            self.servers_from.push(label);
+                        }
+                    }
+                    Err(words) => self.servers_notes.push(format!("{label} {words}")),
+                }
+                continue;
+            }
             let format = if shape == McpConfigShape::CodexToml { FileFormat::Toml } else { FileFormat::Jsonc };
             // A servers file of no bytes is a list of none, as `{}` is: Antigravity's own `agy` leaves its file so (SEEN on 1.5.11) until a server is added, and that is no fault of the person's.
             let text = if format == FileFormat::Jsonc && text.trim().is_empty() { "{}".to_string() } else { text };
@@ -710,3 +735,5 @@ mod thread_tests;
 mod mark_tests;
 #[cfg(test)]
 mod language_tests;
+#[cfg(test)]
+mod newer_cards_tests;

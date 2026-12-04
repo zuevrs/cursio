@@ -192,10 +192,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
     // Mended to the new fact (the door of Hermes Agent): its sessions are asked of it (`session/list`) now, so the cell has something and its line of OWED is gone; `MOST_OWED` goes down by one.
-    (VendorId::Hermes, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
-    (VendorId::Grok, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason (its settings file is `~/.grok/config.toml`, named on its enterprise page)"),
-    (VendorId::Droid, "settings_sheet", Kind::Owed, "no sheet is written for it yet: its settings are `~/.factory/settings.json` (the page of custom models) and nothing reads that file for a sheet"),
-    (VendorId::Devin, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
     (VendorId::Codex, "question_tool", Kind::ByDesign, "it has `request_user_input` in its Plan mode only, so Cursio gives it its own `ask_user_question` for every other mode"),
     (VendorId::Cursor, "question_tool", Kind::ByDesign, "its own `AskQuestion` is not in its ACP toolset (a real turn of 2026-11-20 said so in both modes), so Cursio gives it its own `ask_user_question` at the address of `--tools all`"),
     (VendorId::Dsh, "question_tool", Kind::ByDesign, "its ACP profile has no tool that asks the person: a call of `ask_user_question` ended in `unknown tool`, so Cursio gives it its own"),
@@ -217,7 +213,11 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 // and the help of the real Hermes Agent that says what `--yolo` does lets its card name that word, so its `power` line goes out: eight.
 // Mended to the new fact (the hooks of Hermes Agent, 2026-11-22, `hermes_hooks_tests`): its card has a hooks slice now, so its `hooks` line is out of `OWED` (a line for a cell that has
 // something fails): seven.
-  const MOST_OWED: usize = 7;
+// Mended to the new fact (the settings sheet of Droid): its card has a sheet now, so its `settings_sheet` line is out of `OWED`: six.
+// Mended to the new fact (the settings sheet of Devin): the same, so its `settings_sheet` line is out too: five.
+// Mended to the new fact (the settings sheet of Grok): the same, so its `settings_sheet` line is out too: four.
+// Mended to the new fact (the settings sheet of Hermes Agent): the same, so its `settings_sheet` line is out too: three.
+  const MOST_OWED: usize = 3;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {

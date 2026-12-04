@@ -148,6 +148,16 @@ pub struct Tool {
     /// Whether the engine called it something of its own (`Transcript::retitle`): what the agent says of its title is then left as it was, so that
     /// the finished row says what the open one did.
     retitled: bool,
+    /// Whether the call writes the plan as a file (`VendorAcpQuirks::plan_in_file`), and whether its row is left out: it is, when the call was known for that from its first telling, and is not
+    /// when the agent said its input a little after it (the row was told by then, and it ends as every row does).
+    plan_file: Option<PlanFile>,
+}
+
+/// What is told of a call that writes the plan as a file: the plan is drawn as the agent's words once (`plan_written`), and the row of the file is left out when it can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlanFile {
+    Hidden,
+    Shown,
 }
 
 /// What a window is told of a call besides what it printed: its title, kind, parent, agent and arguments.
@@ -1772,6 +1782,17 @@ impl Transcript {
         {
             tool.title = said.title.clone();
         }
+        // A call that saves the plan as a file, for an agent that has no plan update to say it in (`VendorAcpQuirks::plan_in_file`): it has no row of its own below, the plan is drawn in its place (`plan_written`).
+        let plan_file = quirks.and_then(|card| {
+            card.plan_in_file(
+                &crate::vendors::CallWords { title: &tool.title, kind: &tool.kind, meta: update.get("_meta"), input: tool.input.as_ref(), places: tool.locations.as_ref() },
+                tool.name.as_deref(),
+            )
+        });
+        let plan_first = plan_file.is_some() && tool.plan_file.is_none();
+        if plan_first {
+            tool.plan_file = Some(if new { PlanFile::Hidden } else { PlanFile::Shown });
+        }
         if let Some(parent) = child::parent_of(update) {
             tool.parent = Some(parent);
         }
@@ -1957,6 +1978,13 @@ impl Transcript {
                 self.plan = steps.clone();
                 draws.push(Draw::Plan(steps));
             }
+        }
+        // The file that holds the plan has no row, and what the Thread tells of it instead is the plan (`plan_document::plan_written`).
+        if self.tools.get(id).is_some_and(|tool| tool.plan_file == Some(PlanFile::Hidden)) {
+            draws.retain(|draw| !plan_document::is_of_call(draw, id));
+        }
+        if plan_first && let Some(words) = plan_file {
+            draws.extend(self.plan_written(id, words));
         }
         draws
     }
