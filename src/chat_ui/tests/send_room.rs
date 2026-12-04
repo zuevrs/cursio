@@ -12,7 +12,7 @@ const BOTTOM: f32 = 900.0;
 /// A frame in which the message (the item 5) is at its line and 40 points tall, the last row ends at `end` when it was drawn, and the conversation has
 /// `items` items.
 fn frame(end: Option<f32>, working: bool, items: usize) -> Frame {
-    Frame { top: TOP, bottom: BOTTOM, owner: Some((TOP + S4, TOP + S4 + 40.0)), end, items, last: None, working, folds: false, low: None, now: Instant::now(), moves: false, following: false, rest_room: 0.0 }
+    Frame { top: TOP, bottom: BOTTOM, owner: Some((TOP + S4, TOP + S4 + 40.0)), end, items, last: None, working, folds: false, low: None, now: Instant::now(), moves: false, following: false, rest_room: 0.0, keeps: 0.0 }
 }
 
 /// A page that holds for the item 5 of six, whose row has been drawn at its line, in a turn at work.

@@ -839,6 +839,13 @@ pub(super) struct Live {
 }
 
 impl Live {
+    /// The room that the line keeps under the last row once its move is over: `ROOM` while this stretch of work has the line (or had it, and a row says the work in its place), none
+    /// otherwise. It is what the follow of the end leaves under the row besides `END`, so the page, which hands the end to the follow, hands it over where the follow would put it
+    /// (`page::Frame::keeps`).
+    pub(super) fn keeps(&self) -> f32 {
+        self.reserve.to
+    }
+
     /// The line in the frame of `now`, from the facts of the Thread (none where the line may not stand). It comes `COME_AFTER` after the
     /// first frame of a stretch of work (`START_AFTER` after the beginning of a start) and fades in; after that the words that stand are replaced only once they have stood for
     /// `HOLD` (by what the agent does then, rolling in over `ROLL`); and it goes in the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.

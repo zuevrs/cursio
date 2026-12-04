@@ -253,11 +253,13 @@ enum Fold {
 
 impl Held {
     /// Whether the answer is longer than the room: the end of the last row is below the foot of the box less the `END` that the list keeps under
-    /// it, or the last row is not drawn although it is not new, which is that it is below the box. That is the room used up, and the page hands
-    /// the end to the follow.
+    /// it and, while the turn works, less the room of the line that the follow keeps under the row as well (`Frame::keeps`), or the last row is not
+    /// drawn although it is not new, which is that it is below the box. That is the room used up, and the page hands the end to the follow. It is
+    /// handed over where the follow would put the end and not past it: the follow takes the end up by the room of the line the moment it has it, and
+    /// an end that had gone down to `END` first was taken up by that room and by what it had gone over, with its last lines in the strip over the field.
     fn outgrown(&self, frame: &Frame) -> bool {
         match frame.end {
-            Some(end) => frame.bottom - END - end < -SIGHT,
+            Some(end) => frame.bottom - END - frame.line_room() - end < -SIGHT,
             None => !self.row_came(frame),
         }
     }
@@ -395,6 +397,16 @@ pub(super) struct Frame {
     /// and the room that the rest had under the end in the frame before (where a move begins).
     pub(super) following: bool,
     pub(super) rest_room: f32,
+    /// The room that the follow keeps under the last row besides `END` once the page has let go: the room of the line that says what the agent does
+    /// (`live_line::Live::keeps`). It counts while the turn works; a turn that is over has no line to keep (`line_room`).
+    pub(super) keeps: f32,
+}
+
+impl Frame {
+    /// What the follow of the end keeps under the last row besides `END` in this frame: the room of the line while the turn works, none after it.
+    fn line_room(&self) -> f32 {
+        if self.working { self.keeps } else { 0.0 }
+    }
 }
 
 impl Page {
@@ -861,6 +873,7 @@ impl ChatView {
                 moves: widgets::moves(),
                 following,
                 rest_room,
+                keeps: self.live.keeps(),
             }
         };
         self.rest.page.frame(&frame)

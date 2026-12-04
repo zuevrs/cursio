@@ -188,6 +188,8 @@ mod slash_servers_door;
 mod page_over_air;
 // Where the end stood when the page gave it to the follow, for the rows to come to their place as a move (his A1254c).
 mod page_hand_over_stood;
+// Where the page hands the end to the follow while the line keeps its room under the row: where the follow puts the end, and not past it (his A1254c).
+mod page_line_room;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
 mod chip_opens_in_thread;
 // The words of the live line stand 1200 ms before others take their place, and a change of verb rolls in over 300 ms (b2491, his A987a).

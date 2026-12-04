@@ -27,7 +27,7 @@ fn moved_by() -> u64 {
 /// A frame of the conversation of six items, whose message (the item 5) is at its line, `ms` after the first: `end` is where the last row ends when
 /// it was drawn, `low` where the lowest row that was drawn ends (the 5 is its number), and `folds` whether the work of the turn folds.
 fn frame(ms: u64, end: Option<f32>, low: f32, working: bool, folds: bool) -> Frame {
-    Frame { top: TOP, bottom: BOTTOM, owner: Some((TOP + S4, TOP + S4 + 40.0)), end, items: 6, last: None, working, folds, low: Some((5, low)), now: at(ms), moves: true, following: false, rest_room: 0.0 }
+    Frame { top: TOP, bottom: BOTTOM, owner: Some((TOP + S4, TOP + S4 + 40.0)), end, items: 6, last: None, working, folds, low: Some((5, low)), now: at(ms), moves: true, following: false, rest_room: 0.0, keeps: 0.0 }
 }
 
 /// A page that holds for the item 5 of six, whose row was drawn at its line, in a turn that is at work with the lowest row at the foot and the end of

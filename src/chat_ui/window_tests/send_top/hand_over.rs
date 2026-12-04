@@ -44,11 +44,19 @@ fn the_end_of_an_answer_that_outgrows_the_room_does_not_jump_when_the_list_goes_
     // In the frame that gives the end to the follow the end of the answer stays where it was: it does not go up (it never goes down, the list is put to the end under it).
     let jump = ends[at - 1] - ends[at];
     assert!(jump <= 8.0, "the end of the answer went {jump} points up in the frame that gave it to the follow: {:?}", &ends[at - 3..=at + 3]);
+    // Mended to the new fact (the owner's A1254c, «текст поверх текста»): the page used to let go when the end came to `END` over the foot, and the follow, which keeps the room of the line
+    // that says what the agent does under the row as well, took the end up by that room and by what it had gone over (`way >= 20` here), with the last lines of the answer in the strip over
+    // the field until it did. It lets go where the follow puts the end (`Frame::keeps`): the end of the answer is not in that strip in any look before the one that gives it to the follow, and
+    // what is left to go is what the last words went over that place, less than the room of the line.
+    let (_, list_bottom) = list_box();
+    assert!(ends[..at].iter().all(|end| *end <= list_bottom - END + 0.5), "the end of the answer was in the strip over the field before the follow had it ({} is the foot of the list): {:?}", list_bottom, &ends[..at]);
     // And it comes to its place over a few frames (300 ms, `rest::HAND_OVER`), no frame taking more than a quarter of the way (the first takes about a twelfth of it).
     let way: f32 = ends[at..].windows(2).map(|pair| (pair[0] - pair[1]).max(0.0)).sum();
     let steepest = ends[at - 1..].windows(2).map(|pair| pair[0] - pair[1]).fold(0.0_f32, f32::max);
-    assert!(way >= 20.0, "the end rose by the line that the work keeps under the row and what it had gone over: {way} points: {:?}", &ends[at - 1..]);
-    assert!(steepest <= way * 0.25, "the steepest frame took {steepest} of the {way} points of the way: {:?}", &ends[at - 1..]);
+    assert!(way < crate::chat_ui::live_line::ROOM, "the end rose by {way} points, the room of the line that the work keeps under the row and more: {:?}", &ends[at - 1..]);
+    if way >= 8.0 {
+        assert!(steepest <= way * 0.25, "the steepest frame took {steepest} of the {way} points of the way: {:?}", &ends[at - 1..]);
+    }
     seen.moment_passes(400, cx);
     assert!(seen.below(cx).is_some_and(|below| below <= 0.5), "the end is in sight when the move is over: {:?}", seen.below(cx));
     assert!(seen.follows(cx) && !seen.holds(cx), "and the list follows it, with no page that holds");
