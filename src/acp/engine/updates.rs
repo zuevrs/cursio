@@ -5,6 +5,9 @@ use super::*;
 /// nobody had written. What is past the bound is left out, as the asks that wait past `MOST_WAITING_ASKS` are.
 const MOST_AGENT_QUEUED: usize = 100;
 
+/// How many names of the commands that a person began a turn with are kept to tell a title that is only a command (`note_command_typed`).
+const MOST_TYPED_COMMANDS: usize = 16;
+
 impl Engine {
     // ---- what the agent sends
 
@@ -770,6 +773,26 @@ impl Engine {
         }
     }
 
+    /// A turn that begins with a command is remembered by the command's name, a few of the last (`typed_commands`).
+    pub(super) fn note_command_typed(&mut self, text: &str) {
+        let Some(word) = crate::thread_titles::command_word(text) else {
+            return;
+        };
+        if self.typed_commands.iter().any(|typed| typed == word) {
+            return;
+        }
+        if self.typed_commands.len() >= MOST_TYPED_COMMANDS {
+            self.typed_commands.remove(0);
+        }
+        self.typed_commands.push(word.to_string());
+    }
+
+    /// Whether a title is only the text of a command: the word after its slash is one that the agent lists among its commands, or one that the person began a turn with.
+    fn is_a_command_title(&self, title: &str) -> bool {
+        crate::thread_titles::command_word(title)
+            .is_some_and(|word| self.commands.iter().any(|command| command.name == word) || self.typed_commands.iter().any(|typed| typed == word))
+    }
+
     /// The agent names the session (`session_info_update`): a pane of Cursio is called that, as it is by the title that any
     /// program sets (the pane's header and its tab say it), while the chat keeps both the session's title and the agent's
     /// product identity (`self.who`). A title that is left out is not changed, and one that is taken away (null, or nothing)
@@ -783,6 +806,12 @@ impl Engine {
         };
         // One line without control characters: a stranger's words are not to end the title early and say more to the terminal.
         let title = said.as_str().and_then(crate::wire::tidy_message);
+        // An agent that names a session after its first message names one that began with a command after the command (Claude Code: `/mcp`, `/goal ...`), and
+        // that is the person's typing and says nothing of the work. The pane keeps the name it had until the agent names the session for real, after a turn
+        // that has an answer of the model's.
+        if title.as_deref().is_some_and(|title| self.is_a_command_title(title)) {
+            return;
+        }
         if title == self.titled {
             return;
         }

@@ -929,6 +929,9 @@ pub struct Engine {
     signed_in: bool,
     /// The title the agent gave the session, that the pane was called by (see `learn_title`).
     titled: Option<String>,
+    /// The names of the commands (`mcp`, `goal`, without the slash) that the person began a turn with in this Thread, the last few: a title that is only the text of one of
+    /// them is the agent's name for a first message that was a command, and not a name (`learn_title`).
+    typed_commands: Vec<String>,
     /// The way that is gone through at the terminal, while it is.
     signing: Option<Signing>,
     /// Whether it was said that the agent does not read, for the connection that is (it is said once, and not at every line).
@@ -1177,6 +1180,7 @@ impl Engine {
             servers_refused: false,
             signed_in: false,
             titled: None,
+            typed_commands: Vec::new(),
             signing: None,
             not_read_said: false,
             keeping: keep::Keeping::default(),

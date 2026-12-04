@@ -152,6 +152,7 @@ impl Engine {
         self.agent_turn_id = None;
         self.pending_steers.clear();
         self.compacting = dialect::is_compact_prompt(&prompt.text);
+        self.note_command_typed(&prompt.text);
         // The calls of the turn that ended are let go below, and a job that it began and nothing showed over is waited for in a later turn, which holds no call
         // that began it: the card is asked first which jobs go on, and the transcript keeps their ids (`stop_left_jobs`).
         if let Some(vendor) = self.vendor().filter(|vendor| vendor.acp_quirks.stop_leaves_commands()) {

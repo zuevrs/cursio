@@ -14,6 +14,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The name of the command that a text begins with, when it begins with one: the word after the slash, up to the first space (`/mcp reconnect x` is `mcp`). A path
+/// is not a command (`/etc/hosts` has a slash inside its first word), and neither are a lone `/`, a `//` and a slash with a space after it.
+pub fn command_word(text: &str) -> Option<&str> {
+    let word = text.trim().strip_prefix('/')?.split(char::is_whitespace).next()?;
+    (!word.is_empty() && word.len() <= 64 && word.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'))).then_some(word)
+}
+
 const FILE_NAME: &str = "thread-titles.json";
 /// How many titles stay: a title is a line, and a person has not more Threads than this that they read again.
 const MOST: usize = 512;

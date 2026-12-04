@@ -1180,3 +1180,5 @@ mod grok_read_real;
 mod hermes_fork_real;
 // No recording in `src/vendors/traces/` holds the address of the computer that made it: Grok's own `hostname` is the fixed sample `host`, and a private-range address in any file fails.
 mod trace_files_clean;
+// A session that begins with a command (`/mcp`, `/goal ...`) is not named by the command's text, which Claude Code's adapter sends as the title: the name waits for the real one.
+mod title_of_a_command;
