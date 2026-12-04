@@ -7,8 +7,11 @@
 //!
 //! The lines for the server are made here by hand and never by `wire::request`: those are checked as ACP, which the SDK wire is not.
 //!
-//! Not named here, because this bridge never sends or waits for them: `session/query` and its notice `session.query.completed` (a command is part B of this work), `session/wait` and
-//! `session/working-directory/get|set` (the folder of a Thread goes in `initialize`).
+//! `session/query` and its notice `session.query.completed` are named here for the commands (`commands.rs`): the pages that were read give the two names and say that the request takes a string or blocks and
+//! runs a line that names one of the program's own commands as that command, but not the NAME of the field that holds the line nor the shape of what the request and the notice answer with. Those are ASSUMED,
+//! each in one place (`QUERY_FIELD`, and the readers of `commands.rs`), and the real run that is owed says them.
+//!
+//! Not named here, because this bridge never sends or waits for them: `session/wait` and `session/working-directory/get|set` (the folder of a Thread goes in `initialize`).
 
 use super::*;
 
@@ -20,6 +23,12 @@ pub(super) const INITIALIZE: &str = "initialize";
 pub(super) const PROMPT: &str = "session/prompt";
 pub(super) const RESUME: &str = "session/resume";
 pub(super) const SHUTDOWN: &str = "shutdown";
+/// The request that runs a line as one of the program's own commands where the line names one (`/compact`, `/permission`, `/plan`, `/goal`) and as the person's words where it does not. `session/prompt` has no
+/// such reading: it queues the blocks as a message of the person's, whatever they say.
+pub(super) const QUERY: &str = "session/query";
+/// The name of the field of `session/query` that holds the line. ASSUMED: the pages say the request takes "a string or blocks" and name no field. A server that calls it otherwise refuses each command with its own words,
+/// which the Thread says as they are; this one string is what the real run changes.
+pub(super) const QUERY_FIELD: &str = "query";
 
 /// What the server asks of the client: a decision on an operation, and a question of the agent's.
 pub(super) const APPROVAL: &str = "approval/request";
@@ -28,6 +37,8 @@ pub(super) const QUESTION: &str = "user-question/ask";
 pub(super) const QUESTION_CANCELLED: &str = "user-question.cancelled";
 pub(super) const EVENT: &str = "session.event";
 pub(super) const STATUS: &str = "session.status";
+/// The notice with which the server says that a query is over (what `session/query` was asked).
+pub(super) const QUERY_COMPLETED: &str = "session.query.completed";
 pub(super) const HELPER_BEGAN: &str = "subagent.started";
 pub(super) const HELPER_ENDED: &str = "subagent.finished";
 
@@ -71,6 +82,13 @@ pub(super) fn initialize_params(cwd: &Path, provider: &str, model: &str) -> Valu
 /// The parameters of `session/prompt`: the session, and the blocks of the message as they are (the server takes them as the user message, with their order).
 pub(super) fn prompt_params(session: &str, blocks: Vec<Value>) -> Value {
     json!({"sessionId": session, "contentBlocks": blocks})
+}
+
+/// The parameters of `session/query`: the session and the line (`QUERY_FIELD`).
+pub(super) fn query_params(session: &str, line: &str) -> Value {
+    let mut params = json!({"sessionId": session});
+    params[QUERY_FIELD] = json!(line);
+    params
 }
 
 /// The pictures that the server takes (`SdkEncodedImageBlock`): a raster of these four kinds.

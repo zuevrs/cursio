@@ -44,8 +44,9 @@ pub(super) const KINDS: [(&str, Way); 65] = [
     ("approval/policy", Way::Left("a setting of the session, not an event of its work")),
     ("assistant/attempt", Way::Left("an attempt that committed no message (failed, retried, cancelled): what became of it comes as `turn/end` or `llm/retry`")),
     ("assistant/message", Way::Told),
-    ("command/done", Way::Left("a native slash command's own lifecycle: this bridge sends no command")),
-    ("command/run", Way::Left("a native slash command's own lifecycle: this bridge sends no command")),
+    // The events of the commands (`command/done`, `goal/change`, `permission/preset`, `plan/mode`) have kinds on the pages and no payload: `commands.rs` reads the likely names of their fields, says that it does, and says nothing of a payload it cannot read.
+    ("command/done", Way::Marks),
+    ("command/run", Way::Left("the start of a command: the Thread waits for its end (`command/done`, the answer to the query, `session.query.completed`), and the command's own words come with that")),
     ("compaction/end", Way::Told),
     ("compaction/prune", Way::Left("old tool output cut away with no summary made: nothing to say of it")),
     ("compaction/start", Way::Told),
@@ -55,7 +56,7 @@ pub(super) const KINDS: [(&str, Way); 65] = [
     ("feedback/message-delete", Way::Left(DESKTOP)),
     ("feedback/message-put", Way::Left(DESKTOP)),
     ("feedback/record", Way::Left(DESKTOP)),
-    ("goal/change", Way::Left("a goal is set by the `/goal` command, which this bridge does not send (it sends no command)")),
+    ("goal/change", Way::Told),
     ("hook/invoked", Way::Left("a hook of the program's own configuration ran: bookkeeping")),
     ("hook/result", Way::Left("a hook of the program's own configuration ran: bookkeeping")),
     ("image/offload", Way::Left(MODEL_SIDE)),
@@ -64,12 +65,12 @@ pub(super) const KINDS: [(&str, Way); 65] = [
     ("llm/retry", Way::Told),
     ("llm/retry-started", Way::Left("the start of the attempt that `llm/retry` already said")),
     ("model/selection", Way::Left("the route is the one `initialize` named")),
-    ("permission/preset", Way::Left("a setting of the session, not an event of its work")),
-    ("plan/mode", Way::Left("this route offers no modes, so nothing in the Thread sets or shows one")),
+    ("permission/preset", Way::Told),
+    ("plan/mode", Way::Told),
     ("request/context", Way::Kept),
     ("request/header", Way::Left(MODEL_SIDE)),
     ("sandbox/mode", Way::Left("a setting of the session, not an event of its work")),
-    ("schedule/change", Way::Left("the reminders of the session belong to the program; a Thread that waits for one is told by the agent's own updates, which this wire has none of")),
+    ("schedule/change", Way::Left("the reminders of the session belong to the program: the turn that one starts is followed as a turn of the agent's own (`startsOwnTurns`), and the list of them is not shown")),
     ("session-log-deepseek/delivery-accepted", Way::Left("bookkeeping of the log's own delivery")),
     ("session/end-seed", Way::Left("a marker between history and new work")),
     ("session/title", Way::Told),
@@ -127,6 +128,8 @@ pub(super) enum Over {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Mark {
     TurnOver(Over),
+    /// A command of the program's own is over (`command/done`): how it ended, for the query that waits for it.
+    CommandDone(commands::Ended),
     /// A message entered a step: the id it was queued under, its first words, and whether it is one of a person's (`source.kind` is `user`) and not a context that the program put in.
     Read { id: Option<String>, said: Option<String>, person: bool },
     JobOpened(Option<String>),
@@ -170,13 +173,17 @@ pub(super) struct Tracker {
     used: Option<u64>,
     compactions: u64,
     compacting: bool,
+    /// Whether the session is in plan mode, as far as the bridge knows: what the person chose through the Mode control and what `plan/mode` said.
+    pub(super) plan: bool,
+    /// The permission preset that was said last, so that a note is a change and not the same word again.
+    preset: Option<String>,
 }
 
 impl Tracker {
     /// The facts that a restarted bridge keeps of the one before it: the window of the model's context, which the new process does not say again (`request/context` is logged only
-    /// where the route or its size changes).
-    pub(super) fn kept(window: Option<u64>) -> Tracker {
-        Tracker { window, ..Tracker::default() }
+    /// where the route or its size changes), and the mode that the Thread shows.
+    pub(super) fn kept(window: Option<u64>, plan: bool) -> Tracker {
+        Tracker { window, plan, ..Tracker::default() }
     }
 
     /// One `session.event` of the root session of the Thread.
@@ -198,6 +205,10 @@ impl Tracker {
             "llm/retry" => retry_of(data),
             "request/context" => self.context(data),
             "turn/end" => Heard::mark(Mark::TurnOver(over_of(data.get("reason")))),
+            "plan/mode" => self.plan_mode(data),
+            "permission/preset" => self.preset(data),
+            "goal/change" => commands::goal_update(data).map_or_else(Heard::default, Heard::update),
+            "command/done" => Heard::mark(Mark::CommandDone(commands::ended(data))),
             "user/message" => Heard::mark(Mark::Read { id: text(data, "id").or_else(|| data.pointer("/message/id").and_then(Value::as_str)).map(str::to_string), said: said_by_person(data), person: is_person(data) }),
             "job/registered" => Heard::mark(Mark::JobOpened(job_id_of(data))),
             "job/settled" => Heard::mark(Mark::JobSettled(job_id_of(data))),
@@ -229,13 +240,18 @@ impl Tracker {
         }
         if let Some(used) = data.get("usage").and_then(used_by) {
             self.used = Some(used);
-            heard.updates.extend(self.usage());
+            // Said BEFORE the step's words and not after them: where the server began the turn itself (a round of a goal) the engine takes a `usage_update` for the end of the work that it was doing and ends such a
+            // turn a moment after it, unless something of the turn comes in that moment. Said first, the step's own words come in that moment and the turn goes on; said last, a call that runs for some seconds after
+            // the step would lose its Working. The end of such a turn is said once more where it is known (`DshSdkBridge::turn_over`).
+            if let Some(usage) = self.usage() {
+                heard.updates.insert(0, usage);
+            }
         }
         heard
     }
 
     /// The use of the context as the engine reads it, once the size is known: what the step used (its prompt and its answer, which is what the next prompt holds) out of the window.
-    fn usage(&self) -> Option<Value> {
+    pub(super) fn usage(&self) -> Option<Value> {
         Some(json!({"sessionUpdate": "usage_update", "used": self.used?, "size": self.window.filter(|size| *size > 0)?}))
     }
 
@@ -303,6 +319,29 @@ impl Tracker {
             _ => content_of(part.get("content")),
         };
         heard.updates.push(json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": if failed { "failed" } else { "completed" }, "content": content}));
+    }
+
+    /// The mode of the session, said by the program: the Mode control shows it where it is not the one that it showed (a plan that the person approved leaves plan mode by the program's own doing). A payload
+    /// that says neither mode, and a mode that is the one shown, tell nothing.
+    fn plan_mode(&mut self, data: &Value) -> Heard {
+        match commands::plan_of_event(data) {
+            Some(plan) if plan != self.plan => {
+                self.plan = plan;
+                Heard::update(commands::mode_update(plan))
+            }
+            _ => Heard::default(),
+        }
+    }
+
+    /// The permission preset of the session, said by the program: a note where it is not the one that was said last.
+    fn preset(&mut self, data: &Value) -> Heard {
+        let Some(preset) = commands::preset_of_event(data) else { return Heard::default() };
+        if self.preset.as_deref() == Some(preset.as_str()) {
+            return Heard::default();
+        }
+        let heard = Heard::update(json!({"sessionUpdate": "notice", "level": "info", "message": commands::preset_words(&preset)}));
+        self.preset = Some(preset);
+        heard
     }
 
     fn compaction_began(&mut self, data: &Value) -> Heard {

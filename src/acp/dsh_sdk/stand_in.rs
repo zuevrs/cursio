@@ -56,14 +56,15 @@ impl Server {
         said
     }
 
-    /// What the server answers where the script does not say: `{}`, and for a message a receipt that names it (`m1`, `m2`...).
+    /// What the server answers where the script does not say: `{}`, and for a message a receipt that names it (`m1`, `m2`...). A query is answered `{}` too: the shape of its real answer is ASSUMED
+    /// (`commands.rs`), and a test that cares says it by `answer`.
     fn usual(&mut self, method: &str) -> Reply {
         match method {
             "session/prompt" => {
                 self.receipts += 1;
                 Reply::Result(json!({"messageId": format!("m{}", self.receipts)}))
             }
-            "initialize" | "session/resume" | "shutdown" | "session/working-directory/set" => Reply::Result(json!({})),
+            "initialize" | "session/resume" | "shutdown" | "session/working-directory/set" | "session/query" => Reply::Result(json!({})),
             _ => Reply::Failure(-32601, "method not found"),
         }
     }
@@ -81,6 +82,16 @@ impl Server {
     /// The answers that the bridge wrote to what the server asked it (`id` and `result` or `error`, no method).
     pub(in crate::acp) fn answers_heard(&self) -> Vec<Value> {
         self.heard.iter().filter(|frame| frame.get("method").is_none() && frame.get("id").is_some()).cloned().collect()
+    }
+
+    /// The lines that the bridge wrote as queries (`session/query`), in order: what the server was asked to run as a command of its own.
+    pub(in crate::acp) fn queries(&self) -> Vec<String> {
+        self.params_of(wire::QUERY).iter().map(|params| params.get(wire::QUERY_FIELD).and_then(Value::as_str).unwrap_or_default().to_string()).collect()
+    }
+
+    /// The id of the request that carried the first query, for a test that answers it by hand.
+    pub(in crate::acp) fn first_query_id(&self) -> Option<u64> {
+        self.heard.iter().find(|frame| frame.get("method").and_then(Value::as_str) == Some(wire::QUERY)).and_then(|frame| frame.get("id")).and_then(Value::as_u64)
     }
 }
 

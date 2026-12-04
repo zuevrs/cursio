@@ -18,6 +18,10 @@ fn sample(kind: &str) -> Value {
         "job/registered" | "job/settled" => json!({"jobId": "j1"}),
         "turn/end" => json!({"reason": {"kind": "completed"}}),
         "user/message" => json!({"id": "m1", "message": {"content": "hello"}}),
+        // The events of the commands are read by the likely names of their fields (`commands.rs`): each of these is a payload that says something, which is what a told kind needs.
+        "plan/mode" => json!({"mode": "plan"}),
+        "permission/preset" => json!({"preset": "strict"}),
+        "goal/change" => json!({"goal": {"id": "g1", "objective": "ship it", "status": "active"}}),
         _ => json!({"some": "payload", "of": ["a", 1, null]}),
     }
 }

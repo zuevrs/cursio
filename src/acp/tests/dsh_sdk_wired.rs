@@ -11,6 +11,9 @@ use crate::acp::dsh_sdk::stand_in::{Reply, Server, assistant_says, event as sdk_
 use crate::acp::dsh_sdk::{DshSdkBridge, Stopped, stopped_of};
 use std::collections::VecDeque;
 
+// The modes and the commands that dsh has over its SDK, from the Mode control and the menu to the server and back.
+mod commands;
+
 /// The engine of a Thread of dsh on its SDK, the bridge, and the server that the bridge speaks to.
 struct DshWired {
     talk: Talk,

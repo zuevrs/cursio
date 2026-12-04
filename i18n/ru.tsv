@@ -9374,6 +9374,9 @@ dsh lists the helpers that run inside its own process. A helper that runs somewh
 a helper	помощник
 the helper failed	помощник завершился с ошибкой
 {n} part of your message was not sent: dsh over its SDK takes text and pictures only	{n} часть вашего сообщения не отправлена: dsh через SDK принимает только текст и картинки	{n} части вашего сообщения не отправлены: dsh через SDK принимает только текст и картинки	{n} частей вашего сообщения не отправлено: dsh через SDK принимает только текст и картинки
+Permission preset: {preset}	Набор разрешений: {preset}
+dsh did not take /{name}	dsh не принял команду /{name}
+dsh did not take /{name}: {why}	dsh не принял команду /{name}: {why}
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound, and the two asks of its side view
 {shown} character of what this subagent said is left out.	{shown} символ из сказанного этим субагентом не показан.	{shown} символа из сказанного этим субагентом не показаны.	{shown} символов из сказанного этим субагентом не показаны.

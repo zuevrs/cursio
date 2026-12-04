@@ -1737,6 +1737,9 @@ mod grok_antigravity_screen_tests;
 // The name that an agent compacts by (`compact`, or `compress` where that is all it says).
 #[cfg(test)]
 mod compact_word_tests;
+// `/compact`, `/goal` and `/permission` in a Thread of dsh: the agent's own where it says it has them (its SDK), and a door to its screen where it says nothing (ACP).
+#[cfg(test)]
+mod dsh_sdk_commands_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

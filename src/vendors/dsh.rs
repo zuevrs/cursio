@@ -426,6 +426,13 @@ impl VendorAcpQuirks for DshQuirks {
     fn prompt_in_turn_flag(&self) -> Option<&'static str> {
         Some(crate::acp::dsh_sdk::PROMPT_WHILE_RUNNING)
     }
+
+    /// The SDK route says in its answer to `initialize` that the agent begins turns of its own (`dsh_sdk::STARTS_OWN_TURNS`): the rounds of a goal that `/goal` set, the fire of a reminder, and a message that a turn
+    /// ended before it read, which the server runs next by itself. The engine then follows such a turn as one of the Thread's, Working with its Stop, and not as rows with no sign of work. `dsh --profile acp` says
+    /// nothing of it, so its turns stay as they were.
+    fn starts_own_turns(&self, initialize: &serde_json::Value) -> bool {
+        initialize.pointer(crate::acp::dsh_sdk::STARTS_OWN_TURNS).and_then(serde_json::Value::as_bool) == Some(true)
+    }
 }
 
 /// How the description of a model that is a second spelling of another begins (`is_spelling_of_another`).

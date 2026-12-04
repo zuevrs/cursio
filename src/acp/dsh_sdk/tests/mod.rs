@@ -16,3 +16,6 @@ mod steer;
 mod stop;
 mod turn;
 mod words;
+mod command_readers;
+mod modes_and_commands;
+mod own_turns;

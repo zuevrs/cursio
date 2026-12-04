@@ -6,7 +6,7 @@
 //! This bridge sits between that and the engine, as omp's does for its own protocol (`omp_rpc`): the engine speaks ACP to it, and it speaks the SDK's wire to the program.
 //!
 //! The parts, one file each: `wire` (the names and the lines for the server), `events` (every kind of event and what it becomes), `ask` (decisions and questions), `helpers` (the agent's
-//! helpers), and here the state of the connection and of the turn.
+//! helpers), `commands` (its modes and its own commands, which the server runs on a query and not on a prompt), and here the state of the connection and of the turn.
 //!
 //! What the Thread needs of the agent is told in ACP's words: the words of the agent and its thoughts (`agent_message_chunk`, `agent_thought_chunk`), a call with its result and its kind
 //! (`tool_call`, `tool_call_update`), the plan of the model's own tasks (`plan`), the use of the context (`usage_update`, once the size of the window is known: no cost is on the wire), and the end of
@@ -21,6 +21,7 @@
 //! (the new process is not open yet) ends nothing: a second Stop never begins a second process.
 
 mod ask;
+mod commands;
 mod events;
 mod helpers;
 mod wire;
@@ -54,6 +55,10 @@ fn carried(line: &str) -> String {
 
 /// Where in its answer to `initialize` the bridge says that it takes a message into the turn that runs (the card reads it: `VendorAcpQuirks::prompt_in_turn_flag`).
 pub(crate) const PROMPT_WHILE_RUNNING: &str = "/agentCapabilities/_meta/dsh/promptWhileRunning";
+
+/// Where it says that the agent begins turns of its own, with no prompt of the Thread's open (the rounds of a goal, the fire of a reminder, a message that a turn ended before it read and the server runs next): the card
+/// reads it (`VendorAcpQuirks::starts_own_turns`), and the engine then follows such a turn as one of the Thread's, Working with its Stop.
+pub(crate) const STARTS_OWN_TURNS: &str = "/agentCapabilities/_meta/dsh/startsOwnTurns";
 
 /// The last generation that a bridge was given: each bridge has the next, so that the loop that runs the agent knows a request of a bridge that is not the newest for a stale one.
 static LATEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -145,7 +150,46 @@ enum Pending {
     Resume,
     /// The receipt of a message, for the prompt of this id of the engine's.
     Prompt(Value),
+    /// The answer to a `session/query`, and what it was asked for.
+    Query(Query),
     Shutdown,
+}
+
+/// What a `session/query` was asked for, so that whoever waits for its end is answered by it.
+enum Query {
+    /// A command that the person typed: the prompt of this id of the engine's is over when it ends.
+    Command { engine_id: Value, name: &'static str },
+    /// A change of the mode that the engine asked for, by the id of its request: whether the mode asked for is plan, whether the Thread showed plan before it (to put it back where it fails), and whether the answer holds
+    /// the options (a change of an option) or is empty (`session/set_mode`).
+    Mode { engine_id: Value, plan: bool, was: bool, options: bool },
+    /// `/plan` said again to a process that was begun again after a Stop: nobody waits for it, and a refusal puts the Mode control right.
+    Again,
+}
+
+impl Query {
+    /// The command's name, for what is said of it.
+    fn name(&self) -> &'static str {
+        match self {
+            Query::Command { name, .. } => name,
+            Query::Mode { .. } | Query::Again => "plan",
+        }
+    }
+}
+
+/// The last query that was answered as done, kept until what the server says of its end comes or the next query is asked: a notice that says it failed after all (a server that answers when it TOOK the command and
+/// says its end after) is not lost.
+struct Last {
+    name: &'static str,
+    /// For a change of the mode, whether the Thread showed plan before it, to put it back.
+    was_plan: Option<bool>,
+}
+
+/// How a query ended, as the failure that the engine is answered with where it failed.
+fn outcome_of(ended: commands::Ended, name: &str) -> Result<Option<String>, Failure> {
+    match ended {
+        commands::Ended::Done(words) => Ok(words),
+        commands::Ended::Failed(why) => Err(Failure { code: INTERNAL_ERROR, message: commands::refused_words(name, &why), data: None }),
+    }
 }
 
 /// A message that the engine sent as a prompt, as the bridge keeps it until the turn that reads it is over.
@@ -198,8 +242,8 @@ fn refused(id: Value, code: i64, message: String) -> Message {
 }
 
 /// The answer to `initialize` that the engine is given at once: no word of it is the server's, which is asked when a session is opened. It says the one thing that makes the engine send a
-/// message into a turn that runs as the prompt that it is (`PROMPT_WHILE_RUNNING`), that sessions can be taken back (`resume`) and none can be loaded: what a session said is read from its own
-/// file by the card (`local_history`).
+/// message into a turn that runs as the prompt that it is (`PROMPT_WHILE_RUNNING`), that the agent begins turns of its own (`STARTS_OWN_TURNS`), that sessions can be taken back (`resume`) and none can
+/// be loaded: what a session said is read from its own file by the card (`local_history`).
 fn initialized() -> Value {
     json!({
         "protocolVersion": PROTOCOL,
@@ -208,7 +252,7 @@ fn initialized() -> Value {
             "loadSession": false,
             "promptCapabilities": {"image": true, "embeddedContext": true},
             "sessionCapabilities": {"resume": {}},
-            "_meta": {"dsh": {"promptWhileRunning": true}},
+            "_meta": {"dsh": {"promptWhileRunning": true, "startsOwnTurns": true}},
         },
         "authMethods": [],
     })
@@ -295,6 +339,8 @@ pub(crate) struct DshSdkBridge {
     asks: ask::Asks,
     /// The background jobs of the agent that began and did not settle.
     jobs: HashSet<String>,
+    /// The last query that was answered as done (`Last`).
+    last_query: Option<Last>,
 }
 
 impl DshSdkBridge {
@@ -313,6 +359,7 @@ impl DshSdkBridge {
             helpers: helpers::Helpers::default(),
             asks: ask::Asks::default(),
             jobs: HashSet::new(),
+            last_query: None,
         }
     }
 
@@ -357,6 +404,11 @@ impl DshSdkBridge {
                 None => said.engine(refused(id, INVALID_REQUEST, format!("{method} names no session"))),
             },
             "session/prompt" => self.prompt(id, params, line, said),
+            "session/set_config_option" => match text(params, "configId") {
+                Some(option) if commands::is_mode_option(option) => self.change_mode(id, text(params, "value"), true, line, said),
+                other => said.engine(refused(id, INVALID_PARAMS, format!("dsh over its SDK has no option `{}`", other.unwrap_or_default()))),
+            },
+            "session/set_mode" => self.change_mode(id, text(params, "modeId"), false, line, said),
             other => said.engine(refused(id, NO_SUCH_METHOD, format!("dsh over its SDK takes no `{other}`"))),
         }
     }
@@ -401,6 +453,7 @@ impl DshSdkBridge {
             Some(Opening::New(id)) => {
                 let session = self.session.clone().unwrap_or_default();
                 said.engine(Message::Response { id, result: Ok(json!({"sessionId": session})) });
+                self.announce(said);
                 self.opened(said);
             }
             Some(opening @ (Opening::Resume(_) | Opening::Restart)) => {
@@ -450,8 +503,13 @@ impl DshSdkBridge {
                 self.link = Link::Stopped;
             }
             (Pending::Resume, Ok(_)) => {
-                if let Some(Opening::Resume(id)) = self.opening.take() {
-                    said.engine(Message::Response { id, result: Ok(json!({})) });
+                match self.opening.take() {
+                    Some(Opening::Resume(id)) => {
+                        said.engine(Message::Response { id, result: Ok(json!({})) });
+                        self.announce(said);
+                    }
+                    Some(Opening::Restart) => self.plan_again(said),
+                    Some(Opening::New(_)) | None => {}
                 }
                 self.opened(said);
             }
@@ -480,17 +538,116 @@ impl DshSdkBridge {
                 self.prompts.retain(|prompt| prompt.engine_id != engine_id);
                 said.engine(Message::Response { id: engine_id, result: Err(failure) });
             }
+            (Pending::Query(query), result) => {
+                let name = query.name();
+                let outcome = match result {
+                    Ok(answer) => outcome_of(commands::ended(&answer), name),
+                    // A server that has no such method (an older dsh) or that refuses it says so in its own words, after the command's name.
+                    Err(failure) => Err(Failure { message: commands::refused_words(name, &failure.said()), ..failure }),
+                };
+                self.finish_query(query, outcome, said);
+            }
             (Pending::Shutdown, _) => {}
         }
     }
 
-    /// What waited for the server to open is answered with the failure, each message that was a prompt, and dropped. How many messages were answered.
+    /// What the Thread is told of the session once it is open: its mode and its commands, as the updates that any agent's options and commands come as, so that the answers to `session/new` and to `session/resume` are
+    /// what they were and the engine reads these as it reads the options of every agent.
+    fn announce(&mut self, said: &mut Said) {
+        let Some(session) = self.session.clone() else { return };
+        said.update(&session, commands::options_update(self.tracker.plan));
+        said.update(&session, commands::commands_update());
+    }
+
+    /// The process was begun again after a Stop and has taken the session back: where the Thread shows plan mode the server is asked for it once more, for nothing says that a session that was taken back is in the mode
+    /// it was in, and a Mode control that says `plan` over a session that edits is worse than one that asks twice.
+    fn plan_again(&mut self, said: &mut Said) {
+        if !self.tracker.plan {
+            return;
+        }
+        let Some(session) = self.session.clone() else { return };
+        let request = self.ask_server(Pending::Query(Query::Again));
+        said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, commands::plan_line(true))));
+    }
+
+    /// A change of the mode that the Mode control asked for: dsh's own `/plan` or `/plan off`, as a query. `options` is whether the engine asked it as a change of an option (the answer then holds the options) or as
+    /// `session/set_mode`. A mode that the session is in already asks nothing.
+    fn change_mode(&mut self, id: Value, mode: Option<&str>, options: bool, line: &str, said: &mut Said) {
+        let Some(plan) = mode.and_then(commands::plan_named) else {
+            said.engine(refused(id, INVALID_PARAMS, format!("dsh over its SDK has no mode `{}`", mode.unwrap_or_default())));
+            return;
+        };
+        if self.wait_for_open(&id, line, said) {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            said.engine(refused(id, INVALID_REQUEST, "no session is open".to_string()));
+            return;
+        };
+        if plan == self.tracker.plan {
+            said.engine(Message::Response { id, result: Ok(if options { commands::options_answer(plan) } else { json!({}) }) });
+            return;
+        }
+        self.last_query = None;
+        let request = self.ask_server(Pending::Query(Query::Mode { engine_id: id, plan, was: self.tracker.plan, options }));
+        said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, commands::plan_line(plan))));
+    }
+
+    /// A query is over, with how it ended. A command that ended well answers the prompt that carried it (and says what it printed where that has no row of its own, `commands::says_words`); one that failed gives the
+    /// engine the failure, which the Thread shows. A change of the mode that went through is the mode now, and one that failed leaves it as it was. The words of a refusal that the server gave are its own.
+    fn finish_query(&mut self, query: Query, outcome: Result<Option<String>, Failure>, said: &mut Said) {
+        let session = self.session.clone().unwrap_or_default();
+        match (query, outcome) {
+            (Query::Command { engine_id, name }, Ok(words)) => {
+                if let Some(words) = words.filter(|_| commands::says_words(name)) {
+                    said.note(&session, words);
+                }
+                self.last_query = Some(Last { name, was_plan: None });
+                said.engine(Message::Response { id: engine_id, result: Ok(json!({"stopReason": "end_turn"})) });
+            }
+            (Query::Command { engine_id, .. } | Query::Mode { engine_id, .. }, Err(failure)) => said.engine(Message::Response { id: engine_id, result: Err(failure) }),
+            (Query::Mode { engine_id, plan, was, options }, Ok(_)) => {
+                self.last_query = Some(Last { name: "plan", was_plan: Some(was) });
+                self.tracker.plan = plan;
+                said.engine(Message::Response { id: engine_id, result: Ok(if options { commands::options_answer(plan) } else { json!({}) }) });
+            }
+            (Query::Again, Err(failure)) => {
+                // The session is not in the mode that the Thread shows: the control is put right, and the person is told.
+                self.tracker.plan = false;
+                said.update(&session, commands::mode_update(false));
+                said.update(&session, json!({"sessionUpdate": "notice", "level": "error", "message": failure.said()}));
+            }
+            (Query::Again, Ok(_)) => {}
+        }
+    }
+
+    /// A command is over by what the server says of it (`session.query.completed`, the event `command/done`): the oldest query that waits is the one. Where none waits, its answer came already, and what is said now is news
+    /// only when it is a failure: the command did not take after all, which the Thread says, and a change of the mode is put back.
+    fn query_over(&mut self, session: &str, ended: commands::Ended, said: &mut Said) {
+        let oldest = self.pending.iter().filter(|(_, what)| matches!(what, Pending::Query(_))).map(|(id, _)| *id).min();
+        if let Some(id) = oldest {
+            if let Some(Pending::Query(query)) = self.pending.remove(&id) {
+                let outcome = outcome_of(ended, query.name());
+                self.finish_query(query, outcome, said);
+            }
+            return;
+        }
+        let Some(last) = self.last_query.take() else { return };
+        if let commands::Ended::Failed(why) = ended {
+            said.update(session, json!({"sessionUpdate": "notice", "level": "error", "message": commands::refused_words(last.name, &why)}));
+            if let Some(was) = last.was_plan {
+                self.tracker.plan = was;
+                said.update(session, commands::mode_update(was));
+            }
+        }
+    }
+
+    /// What waited for the server to open is answered with the failure, each request that was held, and dropped. How many were answered.
     fn give_up_held(&mut self, why: Option<&str>, said: &mut Said) -> usize {
         let mut answered = 0;
         for held in std::mem::take(&mut self.held) {
-            if let Some(Message::Request { id, method, .. }) = parse(&held)
-                && method == "session/prompt"
-            {
+            // A message, and a change of the mode that waited too: each is answered, so that the Thread never waits for what nobody will do.
+            if let Some(Message::Request { id, .. }) = parse(&held) {
                 let message = why.unwrap_or("dsh is not open").to_string();
                 said.engine(refused(id, INTERNAL_ERROR, message));
                 answered += 1;
@@ -499,29 +656,37 @@ impl DshSdkBridge {
         answered
     }
 
-    /// A message of the person's.
-    fn prompt(&mut self, id: Value, params: &Value, line: &str, said: &mut Said) {
+    /// Where a request of the engine that needs the server goes while the server is not open (`Link`): held until it opens, and the session taken back first where a Stop left it unresumed, or refused where too
+    /// many wait. True where it was dealt with so and the caller has nothing more to do.
+    fn wait_for_open(&mut self, id: &Value, line: &str, said: &mut Said) -> bool {
         match self.link {
-            Link::Ready => {}
+            Link::Ready => false,
             Link::Unresumed => {
                 if self.held.len() < MOST_HELD {
                     self.held.push(line.to_string());
                     self.opening = Some(Opening::Restart);
                     self.resume(said);
                 } else {
-                    said.engine(refused(id, INTERNAL_ERROR, "too many messages wait for dsh to open".to_string()));
+                    said.engine(refused(id.clone(), INTERNAL_ERROR, "too many messages wait for dsh to open".to_string()));
                 }
-                return;
+                true
             }
             Link::Fresh | Link::Starting | Link::Resuming => {
                 if self.held.len() < MOST_HELD {
                     self.held.push(line.to_string());
                 } else {
-                    said.engine(refused(id, INTERNAL_ERROR, "too many messages wait for dsh to open".to_string()));
+                    said.engine(refused(id.clone(), INTERNAL_ERROR, "too many messages wait for dsh to open".to_string()));
                 }
-                return;
+                true
             }
-            Link::Stopped => return,
+            Link::Stopped => true,
+        }
+    }
+
+    /// A message of the person's.
+    fn prompt(&mut self, id: Value, params: &Value, line: &str, said: &mut Said) {
+        if self.wait_for_open(&id, line, said) {
+            return;
         }
         let Some(session) = self.session.clone() else {
             said.engine(refused(id, INVALID_REQUEST, "no session is open".to_string()));
@@ -543,6 +708,15 @@ impl DshSdkBridge {
                 ),
             );
         }
+        // A command of the program's own is run by a query, which reads it as that command: a prompt would give it to the model as words. It is answered when the server says that it is over (`query_over`).
+        if let Some(typed) = commands::typed(&blocks) {
+            self.last_query = None;
+            let request = self.ask_server(Pending::Query(Query::Command { engine_id: id, name: typed.name }));
+            said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, &typed.line)));
+            return;
+        }
+        // A message goes on from the command that came before it: what that command's end says later is no longer news to put right (`query_over`).
+        self.last_query = None;
         let steer = !self.prompts.is_empty();
         let request = self.ask_server(Pending::Prompt(id.clone()));
         let words = first_words(&blocks);
@@ -555,14 +729,29 @@ impl DshSdkBridge {
         if self.link == Link::Stopped {
             return;
         }
-        let at_the_server = self.link == Link::Ready && !self.prompts.is_empty();
-        // The turn's own prompt first, then each that was sent into it, and then what waited for the server to open.
+        // A command that the server runs is at the server as a message is, and ends with the process too.
+        let mut queries: Vec<u64> = self.pending.iter().filter(|(_, what)| matches!(what, Pending::Query(_))).map(|(id, _)| *id).collect();
+        queries.sort_unstable();
+        let at_the_server = self.link == Link::Ready && (!self.prompts.is_empty() || !queries.is_empty());
+        // The turn's own prompt first, then each that was sent into it, then the queries, and then what waited for the server to open.
         let mut answers: Vec<Value> = self.prompts.drain(..).map(|prompt| json!({"id": prompt.engine_id, "result": {"stopReason": "cancelled"}})).collect();
+        for id in queries {
+            match self.pending.remove(&id) {
+                Some(Pending::Query(Query::Command { engine_id, .. })) => answers.push(json!({"id": engine_id, "result": {"stopReason": "cancelled"}})),
+                // A change of the mode that was cut off did not happen: the options go back as they were.
+                Some(Pending::Query(Query::Mode { engine_id, options, .. })) => {
+                    answers.push(json!({"id": engine_id, "result": if options { commands::options_answer(self.tracker.plan) } else { json!({}) }}));
+                }
+                _ => {}
+            }
+        }
         for held in std::mem::take(&mut self.held) {
-            if let Some(Message::Request { id, method, .. }) = parse(&held)
-                && method == "session/prompt"
-            {
-                answers.push(json!({"id": id, "result": {"stopReason": "cancelled"}}));
+            match parse(&held) {
+                Some(Message::Request { id, method, .. }) if method == "session/prompt" => answers.push(json!({"id": id, "result": {"stopReason": "cancelled"}})),
+                // A change of the mode that waited for the process to open did not happen either, and the Thread waits for its answer as it does for a message's.
+                Some(Message::Request { id, method, .. }) if method == "session/set_config_option" => answers.push(json!({"id": id, "result": commands::options_answer(self.tracker.plan)})),
+                Some(Message::Request { id, method, .. }) if method == "session/set_mode" => answers.push(json!({"id": id, "result": {}})),
+                _ => {}
             }
         }
         if !at_the_server {
@@ -595,13 +784,14 @@ impl DshSdkBridge {
         let resume = json!({
             "jsonrpc": "2.0",
             "method": RESUME,
-            "params": {"session": session, "cwd": self.cwd.to_string_lossy(), "window": self.tracker.window},
+            "params": {"session": session, "cwd": self.cwd.to_string_lossy(), "window": self.tracker.window, "plan": self.tracker.plan},
         })
         .to_string();
         said.engine(Message::Notice { method: STOPPED.to_string(), params: json!({"generation": self.generation, "resume": resume, "answers": answers}) });
     }
 
-    /// The first line of the bridge of a process that was begun again after a Stop: the session that goes on, the folder it is in and the size of the context window, which the new process does not say again.
+    /// The first line of the bridge of a process that was begun again after a Stop: the session that goes on, the folder it is in, the size of the context window, which the new process does not say again, and whether
+    /// the Thread shows plan mode.
     fn take_over(&mut self, params: &Value, said: &mut Said) {
         if self.link != Link::Fresh {
             return;
@@ -610,7 +800,7 @@ impl DshSdkBridge {
         self.cwd = folder_of(params, &self.cwd);
         // The session is the same one that the old process had, so what it knew is kept (`begin_session` begins again with what it knows of a session of another id).
         self.session = Some(session.to_string());
-        self.tracker = events::Tracker::kept(params.get("window").and_then(Value::as_u64));
+        self.tracker = events::Tracker::kept(params.get("window").and_then(Value::as_u64), params.get("plan").and_then(Value::as_bool).unwrap_or(false));
         self.begin_session(session.to_string(), Opening::Restart, said);
     }
 
@@ -679,7 +869,11 @@ impl DshSdkBridge {
                     said.engine(withdrawn);
                 }
             }
-            // `session.query.completed` (this bridge asks no query), and a notice that this build does not know, are left alone.
+            // The end of a query of the Thread's own session (a notice of another's is not what waits here, and falls to the arm below).
+            wire::QUERY_COMPLETED if text(params, "sessionId").is_none_or(|who| who == session) => {
+                self.query_over(&session, commands::ended(params), said);
+            }
+            // A notice that this build does not know is left alone.
             _ => {}
         }
     }
@@ -709,6 +903,7 @@ impl DshSdkBridge {
     fn marked(&mut self, session: &str, mark: Mark, said: &mut Said) {
         match mark {
             Mark::TurnOver(over) => self.turn_over(session, over, said),
+            Mark::CommandDone(ended) => self.query_over(session, ended, said),
             Mark::Read { id, said: words, person } => self.read(session, id.as_deref(), words.as_deref(), person, said),
             Mark::JobOpened(id) => {
                 if let Some(id) = id {
@@ -742,7 +937,14 @@ impl DshSdkBridge {
     /// A turn is over, with the reason that the server gave: the prompt that began it is answered (the engine waits for that), and so is each message that a step of it read. A message that it
     /// ended before reading stays at the server, which reads it in the turn that comes next: the Thread is told so, and the message is the next prompt that is answered.
     fn turn_over(&mut self, session: &str, over: Over, said: &mut Said) {
-        let Some(first) = self.prompts.pop_front() else { return };
+        let Some(first) = self.prompts.pop_front() else {
+            // A turn that the server began itself (a round of a goal, a reminder's fire) has no message of the Thread's to answer. Nothing else tells the engine that it is over, and it ends such a turn a moment
+            // after the `usage_update` that an agent says when it has finished (`own_turn_usage`), so the use of the context is said again here, where the end is known, rather than left to its guess of how long a quiet is.
+            if let Some(usage) = self.tracker.usage() {
+                said.update(session, usage);
+            }
+            return;
+        };
         let (result, unread) = match &over {
             Over::Done => (Ok(json!({"stopReason": "end_turn"})), false),
             Over::Stopped => (Ok(json!({"stopReason": "cancelled"})), false),

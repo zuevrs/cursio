@@ -119,7 +119,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // the list has (the window draws it in the quietest ink; nothing is hidden).
     // Mended to the new fact: `sdk_route` says that dsh has a second way in, its own SDK (`dsh --profile sdk`), which a bridge in this program turns into ACP, and names the flag and the two values of it;
     // `prompt_in_turn_flag` is where the answer to `initialize` of that bridge says that a message goes into the turn that runs (the ACP of dsh says nothing of it, so on ACP the turn is stopped and the message sent).
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route"]),
+    // Mended to the new fact: `starts_own_turns` is where that answer says that the agent begins turns of its own (the rounds of a goal, a reminder's fire), which the Thread follows as turns; ACP's says nothing of it.
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).

@@ -667,9 +667,15 @@ impl Engine {
                 // What `parse_goal` reads as none is none: a goal omp dropped, one with no objective, what is not a goal. It reads Cursio's own
                 // shape too (the bridge's, with the budgets in snake case), so a second reading of the value as a `chat::Goal` had nothing to add
                 // but a goal made of defaults: no status goes on, and the Thread said Working for a goal that was gone (b164).
-                let goal: Option<chat::Goal> = update.get("goal").and_then(omp_rpc::parse_goal);
+                let mut goal: Option<chat::Goal> = update.get("goal").and_then(omp_rpc::parse_goal);
+                // A goal that its agent keeps as the state of the session lists the actions that the agent takes (`Goal::actions`): dsh over its SDK lists none, so its line is drawn with no button. omp sends no such
+                // list and keeps its three.
+                if let (Some(goal), Some(listed)) = (goal.as_mut(), update.pointer("/goal/actions").and_then(Value::as_array)) {
+                    goal.actions = Some(listed.iter().filter_map(Value::as_str).map(str::to_string).collect());
+                }
                 self.window(out, chat::Event::Goal { goal: goal.clone() });
-                if self.phase == Phase::Idle {
+                // The goal of an agent that keeps it as the state of its session is no work that goes on between turns (`air_goal_news`): the agent's own turns tell the rail whether it works, as they do for every goal of that kind.
+                if self.phase == Phase::Idle && !goal.as_ref().is_some_and(chat::Goal::is_session_state) {
                     let state = match &goal {
                         Some(g) if g.is_paused() || g.is_budget_limited() => Some(AgentState::Waiting),
                         Some(g) if !g.is_done() => Some(AgentState::Working),
