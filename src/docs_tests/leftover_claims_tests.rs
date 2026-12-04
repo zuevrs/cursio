@@ -82,15 +82,16 @@ fn the_page_of_the_release_says_that_the_governor_it_describes_is_not_in_this_re
     assert!(flat(&read("release/RUNNER.md")).contains("(on the Mac mini, not in this repository)"), "release/RUNNER.md no longer says where the governor is: the page of the release says it by it");
 }
 
-/// The words of the picture of the search are what it shows: frames 10 to 13 show the word `notes`, a tab, two commands that were run and the commands of Cursio, and the heading of the
-/// files cut by the foot of the list; no file and no session is shown (the sessions are in the list of the empty search, and in the panel that the picture opens later).
+/// The words of the picture of the search are what it shows. Mended to the new fact (the picture was drawn again from the current app, whose list holds the sessions under the tabs): the
+/// word `notes` finds a tab, two commands that were run, the commands of Cursio and the files `release-notes.md` and `notes.md` (the sessions are the rows of the list, and one of them
+/// is opened as a Thread from its menu). The old words said that no file was shown.
 #[test]
 fn the_alt_text_of_the_picture_of_the_search_says_what_the_search_shows() {
     let page = read("docs/GUIDE.md");
     let line = page.lines().find(|line| line.contains("img/gif/find-anything.gif")).expect("the picture of the search in docs/GUIDE.md");
     let alt = line.split("alt=\"").nth(1).and_then(|rest| rest.split('"').next()).expect("the alt text of the picture of the search");
-    assert!(!alt.contains("files and a session"), "the alt text says that the search finds files and a session, and the picture shows neither: {alt}");
-    assert!(alt.contains("finds a tab, commands that were run and commands of Cursio"), "the alt text does not say what the search finds in the picture: {alt}");
+    assert!(!alt.contains("files and a session"), "the alt text says that the search finds files and a session, and the picture shows the files and the session apart: {alt}");
+    assert!(alt.contains("finds a tab, commands that were run, commands of Cursio and files"), "the alt text does not say what the search finds in the picture: {alt}");
     assert!(alt.contains("Return goes to the notes tab") && alt.contains("Open as Thread"), "the rest of the alt text is what the picture goes on to show: {alt}");
 }
 

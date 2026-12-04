@@ -96,7 +96,7 @@ For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, Devi
   <img alt="The Board with a card for each agent that is not done. Codex asks whether to drop the legacy table and its card has three answers to click. Gemini CLI failed its tests and has Open. Claude Code is working and OpenCode is done." src="img/board-cards-light.png">
 </picture>
 
-<img alt="Two agents wait for you, and the rail has a card for each. The first is answered with a click on one of its choices, which is held for a moment so that it can be taken back; the second is answered by writing in its field. Both go on working." src="img/gif/rail-reply.gif">
+<img alt="Two agents wait for you, and the rail at the edge of the screen opens a card for each: a click on a choice is held a moment so that it can be taken back, then sent, and the other card opens." src="img/gif/rail-reply.gif">
 
 **Next:** [Switch between the agent's own screen and a Thread](#switch-between-the-agents-own-screen-and-a-thread).
 
@@ -113,7 +113,7 @@ An agent starts as a Thread when Settings, Agents says so (`acp_agents`). omp an
 
 Claude Code, Codex and pi are Threads through adapters that the registry of the Agent Client Protocol project names. They need Node.js: Cursio puts each adapter on your Mac once, with `npm`, and starts it with `node`. An adapter is a program that other people wrote, and it uses the sign-in the agent already has. Whether a company accepts that is the company's to say, and [SECURITY.md](../SECURITY.md#will-i-be-banned) has what we know. [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what the adapters ask of the network.
 
-<img alt="One pane: claude on its own screen after a job. A click on the icon in the pane's head makes it a Thread of the same conversation, with its rows, its answer and the model Sonnet 4.5 under the field. A click on the icon again brings the agent's own screen back." src="img/gif/terminal-thread.gif">
+<img alt="A click on the icon in a pane's head turns the agent's own screen into a Thread of the same conversation; a line opens into rows, a new message ends with the card of the file it changed, and the icon goes back." src="img/gif/terminal-thread.gif">
 
 **Next:** [Take a turn back](#take-a-turn-back).
 
@@ -177,7 +177,7 @@ You get a checkout of its own for each job, so agents never trip over each other
 
 A Worktree that cannot be made says why in the Thread and leaves your words in the field. Cancel, or Escape, stops the making and keeps what git had made. `cursio worktree` does the same from the command line, and `.cursio/worktree.toml` lets a project name more files to copy and a setup to run ([REFERENCE.md](REFERENCE.md#a-worktrees-own-setup)).
 
-<img alt="A task from words to a pull request. In a New Thread whose chip says New worktree, the words Fix the failing parser test make the worktree fix-the-failing-parser-test, and the Thread goes on in it. An agent changes three files, and the Changes panel lists them. They are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="img/gif/new-task-pr.gif">
+<img alt="The palette command New task opens a New Thread whose chip says New worktree; the first message makes the worktree, an agent changes three files in it, and they are committed, pushed and made into a pull request ready to merge." src="img/gif/new-task-pr.gif">
 
 **Next:** [Find anything](#find-anything).
 
@@ -190,7 +190,7 @@ You get to any tab, command, file, session or word you said with a few letters, 
 3. Or go straight to one kind: ⇧⌘O tabs, ⌘O projects, ⇧⌘S sessions, ⇧⌘B a file, ⇧⌘F the words in the files (with words selected in a pane, they are typed for you), ⌘R the history of your commands.
 4. The sessions that agents had in the project are rows under the tabs of the list, the newest first, each with how long ago it was. Twelve show at first, and *Show 8 more* at the foot lists the next ones. A row goes back to its session, and the menu of a row has *Open as Thread*. ⌥⌘S takes you to the rows and to the filter at the foot of the list, and with the tabs along the top it opens them as a card under the clock in the bar. The switch *Past sessions* under *Keep in the list*, in the menu that a right press on the funnel at the foot of the list opens, puts the rows away, and *Show archived* there lists the sessions that were put away. ⇧⌘E puts the session of the pane in front away from the list (in a Terminal pane the same key is Copy mode's, and the palette's *Archive session* does it there), and the palette's *Unarchive session* takes it back.
 
-<img alt="The one search with the word notes finds a tab, commands that were run and commands of Cursio, and Return goes to the notes tab. The sessions that agents had in the project are rows of the list; the menu of the first row has Open as Thread, and the session opens in a tab of its own with what was said in it." src="img/gif/find-anything.gif">
+<img alt="The one search with the word notes finds a tab, commands that were run, commands of Cursio and files; Return goes to the notes tab, and the menu of a session in the list has Open as Thread." src="img/gif/find-anything.gif">
 
 **Next:** [Work on another computer](#work-on-another-computer).
 
