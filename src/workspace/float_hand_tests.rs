@@ -171,13 +171,15 @@ fn a_pane_carried_over_the_corner_of_another_shows_where_the_float_would_stand_a
     run(cx, handle, &view, |ws, _, cx| {
         let rect = ws.layout.rect_of(2).expect("pane 2 is laid out");
         let area = super::drop_preview::area_of(&ws.layout).expect("the panes have a room");
+        let tile = ws.layout.rect_of(1).expect("pane 1 is laid out");
         ws.lift_pane(1);
         // Over the top right corner of the right pane: the zone is that corner, and the box is the float in the corner of the TAB.
         let over = gpui_kit::point(gpui_kit::px(rect.right() - 6.0), gpui_kit::px(rect.y + 6.0));
         ws.carry_over(over, cx);
         assert_eq!(ws.drop_look.at, Some((2, Zone::Float(Corner::TopRight))));
         let (shown, radius) = ws.drop_look.drawn(widgets::now(), false).expect("a box is shown");
-        assert_eq!(shown, float_rect(area, Corner::TopRight, None), "the box is the float where it would stand");
+        // Mended to the new fact (rule 8, b5224): a pane that is tiled pops out at the size of its tile, so the box that promises the float is that size.
+        assert_eq!(shown, float_rect(area, Corner::TopRight, Some(model::size_of_tile(area, tile))), "the box is the float where it would stand");
         assert_eq!(radius, crate::design::Form::Panel.corner().points(), "with the float's own corners");
         // Over the top left corner of the same pane the nearest corner of the tab is the top left one only where the pane touches it: here the
         // pane is the right half, so its left corner is in the middle of the tab, and it is the nearer side that is taken.
@@ -196,8 +198,12 @@ fn a_pane_carried_over_the_corner_of_another_shows_where_the_float_would_stand_a
         // The drop: the corner of the pane maps to the nearest corner of the tab.
         let want = model::tab_corner_for(area, rect, Corner::TopRight);
         assert_eq!(want, Corner::TopRight);
+        let tile = ws.layout.rect_of(1).expect("pane 1 is laid out");
         ws.drop_pane_on_corner(1, 2, Corner::TopRight, window, cx);
         assert_eq!(corner_of(ws, 1), Some(Corner::TopRight));
+        // The float that the drop makes is the one that the box promised: the size of the tile it came out of.
+        let kept = ws.float.get(ws.tabs[ws.active].id, 1).expect("pane 1 floats").size;
+        assert_eq!(kept, Some(model::size_of_tile(area, tile)), "the drop makes the float that the box showed");
         ws.put_down_pane();
     });
 }

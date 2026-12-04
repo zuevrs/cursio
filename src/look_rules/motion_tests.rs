@@ -83,6 +83,7 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/workspace/browser_view/loading_bar.rs", "repeat 1", "-", "the lit part of the line under the address while a page loads: a load, not an agent's work; where motion is not wanted the line is one steady bar"),
     ("src/workspace/empty_window.rs", "repeat 1", "-", "the ripple of the window that has no tab: no agent in it"),
     ("src/workspace/float/frame.rs", "-", "head 1", "the head of a floating pane asks the rule"),
+    ("src/workspace/float/morph.rs", "-", "elsewhere 1, head 1", "the tile of a card on its way is the head's while it is nearer the head and the chip's while it is nearer the chip, so it asks the rule as each of them does"),
     ("src/workspace/files_view.rs", "spinner 1", "-", "the ring over the words of the Files tab while the files are being read: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/workspace/pane_view.rs", "-", "head 1", "the head of a pane asks the rule"),
     // b3330 (his A1065a, a new row): the head of the card of a tab at work has the dots of that work before its line where no program says a number, so it asks the rule too.

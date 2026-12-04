@@ -626,6 +626,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`landing_frame` asks only while a landing is on its way (it waits at most 0.4 s for the strip to say where the chip stands), never with a stepped clock or where motion is not wanted; a window with no landing asks nothing",
     },
+    // A NEW row (b5227): a pane that comes out of its tile, folds into its chip or opens out of it is one card on its way, and takes the place of the chip's own short arrival.
+    Row {
+        file: "src/workspace/float/morph.rs",
+        calls: 1,
+        what: "the card of a pane that is popped out of its tile, put away into its chip or brought back from it moves from the one box to the other (0.4 s, one curve, the corner and the shadow of each end by the way)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`float_morphs` asks only while a card is on its way, 0.4 s after the pane changed its place, and never with a stepped clock or where motion is not wanted (the pane is where it goes at once); a tab whose panes stand asks nothing",
+    },
     // A NEW row (b3321, added where the pack met the whole suite: its own lane step does not run this lint): the tab that a carried pane rests on blinks twice before it opens.
     Row {
         file: "src/workspace/spring_load.rs",

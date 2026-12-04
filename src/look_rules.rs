@@ -472,6 +472,7 @@ const CORNER_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("src/tabs/lean.rs", 1, "the plate of a tab chip is painted as one quad, a capsule at the chip's own height"),
     ("src/tabs/tear.rs", 1, "a tab torn out of the strip grows from its own corner to the window's while it is dragged, so its corner is a value of the animation"),
     ("src/workspace/browser_view/annotating.rs", 1, "the box that a person draws round an element of the page follows the element's own corner and is a drawing, not a shape of the window"),
+    ("src/workspace/float/morph.rs", 1, "the card that goes between a tile, a float and a chip takes its corner from the form at one end to the form at the other while it moves, so its corner is a value of the animation"),
     ("src/workspace/nest_rows.rs", 1, "the elbow of a line of the tree rounds one corner of a line one point thick, which is a drawing and not a shape of the window"),
     ("src/workspace/pane_view.rs", 2, "the head of a pane keeps the top corners of the pane's own continuous shape, which come from the shape and not from a form"),
     ("src/workspace/sheet_look.rs", 4, "a pane of a sheet is round only at the ends of the sheet, so its four corners come one by one from the sheet's shape"),

@@ -2,7 +2,7 @@
 //! file that was written by hand, or by a newer Cursio, with a word that is none of them reads as the corner of Tern's picture and as no
 //! place to go back to, and never fails to read.
 
-use super::model::{Corner, Float, Home, Size};
+use super::model::{self, Corner, Float, Home, Size};
 use crate::config::{FloatHome, FloatState};
 use crate::layout::{Direction, PaneId};
 
@@ -42,7 +42,7 @@ pub(in crate::workspace) fn to_state(float: &Float, cwd: Option<String>) -> Floa
 pub(in crate::workspace) fn from_state(saved: &FloatState, pane: PaneId, now: &dyn Fn(u32) -> Option<PaneId>) -> Float {
     let size = saved
         .size
-        .filter(|(w, h)| w.is_finite() && h.is_finite() && (0.05..=0.5).contains(w) && (0.05..=0.5).contains(h))
+        .filter(|(w, h)| w.is_finite() && h.is_finite() && (0.05..=model::MAX_W_SHARE).contains(w) && (0.05..=model::MAX_H_SHARE).contains(h))
         .map(|(w, h)| Size { w, h });
     let home = saved.home.as_ref().and_then(|home| {
         Some(Home { beside: now(home.beside)?, side: side_from_word(&home.side)?, corner: Corner::from_word(&home.corner) })

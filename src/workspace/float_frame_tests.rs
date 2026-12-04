@@ -54,7 +54,10 @@ fn a_float_is_drawn_in_its_corner_over_the_panes_with_a_slim_head_and_the_pane_h
     let (_guard, handle, view) = with_a_float(cx);
     sized(cx, handle, 1000.0);
     let area = panes_area(cx, handle, &view);
-    let want = float_rect(area, Corner::BottomRight, None);
+    // Mended to the new fact (rule 8, b5224): a float that pops out has the size of its tile, so the box that its frame is read against is the one the model gives for the
+    // size that the float keeps, and not the one of a float that was never sized.
+    let kept = cx.update(|cx| view.read(cx).float.get(view.read(cx).tabs[0].id, 2).expect("pane 2 floats").size);
+    let want = float_rect(area, Corner::BottomRight, kept);
     let seen = spots(cx, handle, "float-");
     let [x, y, w, h] = seen["float-2"];
     // The box a script knows is the room inside the hairline of the frame (a name is a child of the element that carries it). Mended by design34 (rule 8, the reading and not the
@@ -138,6 +141,12 @@ fn a_double_press_on_the_head_returns_the_float(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_grips_resize_the_float_within_the_least_and_the_most_and_a_double_press_gives_the_size_back(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_a_float(cx);
+    // The grips are read on a float that was never sized: a float that pops out has the size of its tile (b5224), and one that comes from a tall pane is already as tall as a
+    // float may be, so it has nowhere to grow down. Its size is put back to the first one, as a double press on a grip does it.
+    run(cx, handle, &view, |ws, _, _| {
+        let tab = ws.tabs[0].id;
+        ws.float.get_mut(tab, 2).expect("pane 2 floats").size = None;
+    });
     sized(cx, handle, 1000.0);
     let area = panes_area(cx, handle, &view);
     let corner = spots(cx, handle, "float-grip-")["float-grip-corner-2"];
@@ -154,8 +163,9 @@ fn the_grips_resize_the_float_within_the_least_and_the_most_and_a_double_press_g
     let first = float_rect(area, Corner::BottomRight, None);
     assert!(near(w, first.w + 100.0, 0.5) && near(h, first.h + 60.0, 0.5), "({w}, {h}): {}x{} and 100 by 60 more", first.w, first.h);
     run(cx, handle, &view, |ws, window, cx| ws.drag_float(&moved(x - 4000.0, y - 4000.0), window, cx));
+    // Mended to the new fact (rule 8, b5224): the most is 55 per cent of the width and 60 of the height, no longer half of each.
     let (w, h) = model::size_in(area, size(cx));
-    assert!(near(w, area.w * 0.5, 0.5) && near(h, area.h * 0.5, 0.5), "never over half the tab: ({w}, {h})");
+    assert!(near(w, area.w * model::MAX_W_SHARE, 0.5) && near(h, area.h * model::MAX_H_SHARE, 0.5), "never over the most of the tab: ({w}, {h})");
     run(cx, handle, &view, |ws, window, cx| ws.drag_float(&moved(x + 4000.0, y + 4000.0), window, cx));
     // Mended to the new fact (rule 8, zone S9 of the Rex pass): the least is 240 across, as it is for a floating window of Rex Beta (it was 260, Tern's). A size is kept as a share of
     // the tab, and 240 read back through a share of some widths comes out a hair off in the last bit of an f32 (260 never did), so the least is read to a thousandth of a point.

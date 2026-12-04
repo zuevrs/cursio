@@ -283,10 +283,13 @@ impl Workspace {
             Zone::Swap => Some(swap_box(rect)),
             Zone::Float(corner) => {
                 // The box is the float where it would stand: the corner of the TAB nearest to the corner of this pane, at the size the carried
-                // pane has when it is a float already.
+                // pane has when it is a float already, and at the size of its tile when it is tiled (what the pop-out makes of it).
                 let area = area?;
                 let tab = self.tabs.get(self.active)?;
-                let size = self.float.get(tab.id, carried).and_then(|float| float.size);
+                let size = match self.float.get(tab.id, carried) {
+                    Some(float) => float.size,
+                    None => self.float_size_of_tile(carried),
+                };
                 Some((float_model::float_rect(area, float_model::tab_corner_for(area, rect, corner), size), Form::Panel.corner().points()))
             }
         });

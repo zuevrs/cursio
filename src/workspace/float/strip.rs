@@ -8,15 +8,15 @@
 //!
 //! What is arithmetic is at the top and pinned by its own tests (`plan_at`: where the chips stand, which of them are a `+N`); what the window draws is
 //! `render_float_strip`, called from `render_floats` and from nowhere else, so that there is one place where the strip is drawn and one place where
-//! it is not: with nothing put away it draws nothing at all. A chip that comes into the strip moves in over 0.15 s where motion is wanted
-//! (`widgets::moves`), and the chips over the line that the person types on turn see-through, as a float does (`SEE_THROUGH`).
+//! it is not: with nothing put away it draws nothing at all. A chip is where a float folds to and opens out from as one card (`morph.rs`; it has no move of its own), and the
+//! chips over the line that the person types on turn see-through, as a float does (`SEE_THROUGH`).
 
+use super::cast;
 use super::frame::{FloatLook, float_fill};
 use super::model::{self, Corner, INSET, NARROW, SEE_THROUGH_MS, float_rect};
 use super::put_away::{DraggedChip, corner_of};
 use super::*;
-use crate::design::{self, Tone};
-use crate::design::{Form, Shaped, Surface as _};
+use crate::design::{self, Form, Shaped, Surface as _};
 
 /// How tall a chip is: 30 points, as high as the capsules of the floating taskbar of Rex Beta (his A1046d; it was 26). It holds words, so it is a rectangle of the ladder of corners.
 /// The family steps from a chip's corner to a control's at 28 points and the chip keeps the small corner it had, because that item moved the numbers and nothing else.
@@ -31,12 +31,16 @@ pub(in crate::workspace) const CHIP_GAP: f32 = 8.0;
 pub(in crate::workspace) const MORE_W: f32 = 40.0;
 /// The tile in a chip: the head's, a little smaller, so that the dot at its corner is the head's dot. In a chip of 30 points, 28 inside its hairline, it has 5 above it and 5 under it,
 /// which is what the chip keeps at its left (`CHIP_PAD_L`); in the chip of 26 it had 3 above and under it and 5 at its left.
-const CHIP_TILE: f32 = 18.0;
+pub(super) const CHIP_TILE: f32 = 18.0;
+/// The size of the name in a chip, which a card on its way takes towards the head's (`HEAD_NAME_SIZE`).
+pub(super) const CHIP_NAME_SIZE: f32 = 12.0;
+/// What the tile of a chip is called to the window's element state, which the card on its way keeps for its tile (so that the work of a pane does not begin again where the card turns into the chip).
+pub(super) const CHIP_MARK: &str = "float-chip-mark";
 /// The room that a chip keeps between its hairline and its tile.
-const CHIP_PAD_L: f32 = 5.0;
-/// How long a chip takes to come into the strip, and how far under its place it sets out.
-const ARRIVE: Duration = Duration::from_millis(150);
-const ARRIVE_RISE: f32 = 8.0;
+pub(super) const CHIP_PAD_L: f32 = 5.0;
+/// The room between a chip's tile and its name, and the room after its name: said here for the chip and for the card that carries the same two marks while it folds into a chip or opens out of one (`morph.rs`).
+pub(super) const CHIP_MARKS_GAP: f32 = 6.0;
+pub(super) const CHIP_PAD_R: f32 = 8.0;
 
 /// What one chip says: the pane it stands for, and how that pane shows itself (`FloatLook`, the head's own).
 pub(in crate::workspace) struct Chip {
@@ -128,6 +132,16 @@ pub(in crate::workspace) fn plan_at(area: Rect, count: usize, avoid: &[Rect], co
     Some(Plan { row: Rect::new(if at_left { left } else { right - row_w }, band.y, row_w, CHIP_H), chips, more: Some((count - fit, more)) })
 }
 
+/// How far a line over the foot of the tile `tile`, at its left, has to be raised so that the strip of chips (`plan`, drawn over the panes) does not cover it: `line_left` is the line's left edge in
+/// the coordinates of the panes, `line_bottom` and `line_height` where it stands and how tall it is from the tile's foot. It is raised to stand a gap of air over the row, and not at all where
+/// the row is not over it: beside it, under it, over another tile or at a corner at the top.
+fn lift_over(plan: &Plan, tile: Rect, line_left: f32, line_bottom: f32, line_height: f32) -> f32 {
+    let row = plan.row;
+    let (near, far) = (tile.bottom() - row.bottom(), tile.bottom() - row.y);
+    let beside = row.right() <= line_left || row.x >= tile.right();
+    if beside || near >= line_bottom + line_height || far <= line_bottom { 0.0 } else { far + CHIP_GAP - line_bottom }
+}
+
 /// The plan of a strip at the foot at the left, where it stood before it could be moved.
 #[cfg(test)]
 pub(in crate::workspace) fn plan(area: Rect, count: usize, avoid: &[Rect]) -> Option<Plan> {
@@ -140,45 +154,36 @@ fn clearness_of(rect: Rect, typing: Option<Rect>, since_ms: Option<u64>) -> f32 
     model::clearness(typing.is_some_and(|typing| model::covers(rect, typing)), since_ms)
 }
 
-/// A chip that came into the strip lately: its pane, when, and the number of the run (an animation is keyed by it).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Arrival {
-    pane: PaneId,
-    began: Instant,
-    number: u64,
+/// What rings a chip: a pane that asks for the person (it asks, it failed, it stopped at a limit) rings its chip in the colour of its dot, seen from the strip without reading the tile's
+/// corner. None for a chip that is quiet.
+pub(super) fn chip_ring(status: Option<mark::Status>, theme: Theme) -> Option<Hsla> {
+    status.filter(|status| matches!(status, mark::Status::Needs | mark::Status::Failed | mark::Status::Limit)).map(|status| status.colour(theme))
 }
 
-/// What the move of a chip keeps between two frames. It lives in the window's keyed state, so that the workspace has no field for it.
-#[derive(Default)]
-struct Memory {
-    /// The tab in front on the last frame, and the panes that had a chip on it.
-    seen: Option<(u64, Vec<PaneId>)>,
-    runs: Vec<Arrival>,
-    count: u64,
-}
-
-impl Memory {
-    /// Looks at a frame: a chip that was not in the strip of this tab on the frame before begins a run; a run is dropped after `ARRIVE` and when
-    /// another tab comes to the front. The first frame, and a tab that was not in front, have nothing to come from: what is there stands still.
-    fn look(&mut self, tab: u64, chips: &[PaneId], now: Instant) {
-        self.runs.retain(|run| now.saturating_duration_since(run.began) < ARRIVE);
-        match self.seen.take() {
-            Some((was_tab, was)) if was_tab == tab => {
-                for pane in chips.iter().filter(|pane| !was.contains(pane)) {
-                    self.count += 1;
-                    self.runs.retain(|run| run.pane != *pane);
-                    self.runs.push(Arrival { pane: *pane, began: now, number: self.count });
-                }
-            }
-            _ => self.runs.clear(),
-        }
-        self.seen = Some((tab, chips.to_vec()));
-    }
-
-    /// The runs that are on at `now`.
-    fn running(&self, now: Instant) -> Vec<Arrival> {
-        self.runs.iter().copied().filter(|run| now.saturating_duration_since(run.began) < ARRIVE).collect()
-    }
+/// The two marks that a chip is made of: the pane's tile with its dot, and its name. The chip of the strip and the label that its card wears while it folds or opens (`morph.rs`) both take
+/// them from here, so that the card that turns into a chip changes none of what it says. `key` names the tile's element, one for each place that draws it.
+pub(super) fn chip_marks(
+    tint: widgets::Tint,
+    face: widgets::Face,
+    status: Option<mark::Status>,
+    name: SharedString,
+    theme: Theme,
+    key: &'static str,
+    id: PaneId,
+) -> [gpui_kit::AnyElement; 2] {
+    [
+        div().flex_none().child(mark::tile(CHIP_TILE, tint, face, status, theme, (key, id))).into_any_element(),
+        div()
+            .min_w(px(0.0))
+            .flex_1()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(px(CHIP_NAME_SIZE))
+            .text_color(theme.text_dim)
+            .child(name)
+            .into_any_element(),
+    ]
 }
 
 impl Workspace {
@@ -197,29 +202,30 @@ impl Workspace {
         avoid
     }
 
-    /// The chips that came into the strip a moment ago, and the frame looked at (`Memory::look`). None where motion is not wanted (`widgets::moves`).
-    fn chip_arrivals(&self, tab: u64, chips: &[PaneId], window: &mut Window, cx: &mut Context<Self>) -> Vec<Arrival> {
-        if !widgets::moves() {
-            return Vec::new();
-        }
-        let memory = window.use_keyed_state("float-strip-memory", cx, |_, _| Memory::default());
-        let now = widgets::now();
-        memory.update(cx, |memory, _| memory.look(tab, chips, now));
-        memory.read(cx).running(now)
+    /// Where the strip of `tab` stands in `area`: none where nothing is put away or no room is left (`plan_at`). The strip of every tab stands at the one corner (`put_away_at`); under a
+    /// corner at the top the heads of the panes are the room that it leaves free: a head's own line and its height. The strip is drawn from this, and so is the box that a card folds to
+    /// or opens out from (`morph.rs`).
+    pub(super) fn strip_plan(&self, tab: &Tab, area: Rect) -> Option<Plan> {
+        let corner = corner_of(self.config.put_away_at);
+        let heads = one_row::PANE_EDGE + design::pane_head().height;
+        plan_at(area, self.float.minimized(tab.id).count(), &self.strip_avoids(tab, area), corner, heads)
+    }
+
+    /// How far a line that stands over the foot of the tile `id`, at its left, has to be raised to stand clear of the strip of chips, which is drawn over the panes (`lift_over`). `line_left`
+    /// is the line's left edge from the tile's left, `line_bottom` and `line_height` say where it stands and how tall it is from the tile's foot. None for a pane that is no tile: a float
+    /// stands clear of the strip, which the plan keeps away from it. The room of the panes is the one of the frame before this, so that a strip that comes or goes is met one frame late.
+    pub(in crate::workspace) fn lift_over_strip(&self, id: PaneId, line_left: f32, line_bottom: f32, line_height: f32) -> f32 {
+        let (Some(tile), Some(tab)) = (self.layout.rect_of(id), self.tabs.get(self.active)) else { return 0.0 };
+        self.strip_plan(tab, self.pane_room.get()).map_or(0.0, |plan| lift_over(&plan, tile, tile.x + line_left, line_bottom, line_height))
     }
 
     /// The strip of `tab` over its panes: one chip for each float that is put away, in one row at the corner that the setting names, and nothing at all where none is. It stands
     /// over the frames of the floats, but clear of them, so that a chip is never under one. While a chip is carried the four quarters of the panes stand under it to take it
-    /// (`render_put_away_zones`), and they are drawn from here too.
-    pub(in crate::workspace) fn render_float_strip(&self, tab: &Tab, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    /// (`render_put_away_zones`), and they are drawn from here too. `plan` is where the strip stands (`strip_plan`) and `moving` the panes whose card is on its way, which have no chip yet.
+    pub(in crate::workspace) fn render_float_strip(&self, tab: &Tab, area: Rect, plan: Option<Plan>, moving: &[PaneId], cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let chips = self.chips(tab, cx);
         let panes: Vec<PaneId> = chips.iter().map(|chip| chip.pane).collect();
-        // Looked at on every frame, also when there is no chip, so that the first chip that comes is seen to come.
-        let arrivals = self.chip_arrivals(tab.id, &panes, window, cx);
-        // The strip of every tab stands at the one corner (`put_away_at`). Under a corner at the top the heads of the panes are the room that it leaves free: a head's own line and its height.
-        let corner = corner_of(self.config.put_away_at);
-        let heads = one_row::PANE_EDGE + design::pane_head().height;
-        let Some(plan) = plan_at(area, chips.len(), &self.strip_avoids(tab, area), corner, heads) else { return Vec::new() };
+        let Some(plan) = plan else { return Vec::new() };
         let now = widgets::now();
         let since = self.float.typed.get().map(|at| now.saturating_duration_since(at).as_millis() as u64);
         let typing = self.typing_box(tab, cx);
@@ -228,10 +234,12 @@ impl Workspace {
         let mut see_through = false;
         let mut strip = div().absolute().left(px(plan.row.x)).top(px(plan.row.y)).w(px(plan.row.w)).h(px(plan.row.h));
         for (chip, rect) in chips.into_iter().zip(plan.chips.iter().copied()) {
+            if moving.contains(&chip.pane) {
+                continue;
+            }
             let clear = clear_at(rect);
             see_through |= clear < 1.0;
-            let arrival = arrivals.iter().copied().find(|arrival| arrival.pane == chip.pane);
-            strip = strip.child(self.render_chip(chip, rect, area, clear, arrival, cx));
+            strip = strip.child(self.render_chip(chip, rect, area, clear, cx));
         }
         if let Some((count, rect)) = plan.more {
             let clear = clear_at(rect);
@@ -247,15 +255,13 @@ impl Workspace {
     }
 
     /// One chip at `rect` of the strip: the pane's tile with its dot, and its name. It lies over the panes and takes the press itself. `clear` is how
-    /// clear it is, and `arrival` its move when it has just come. A chip can be carried to another corner of the `area` of the panes (the strip goes there when it is let go), and a chip
+    /// clear it is. A chip can be carried to another corner of the `area` of the panes (the strip goes there when it is let go), and a chip
     /// that another is let go over takes that drop the same way, because the zones of the panes are under it.
-    fn render_chip(&self, chip: Chip, rect: Rect, area: Rect, clear: f32, arrival: Option<Arrival>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn render_chip(&self, chip: Chip, rect: Rect, area: Rect, clear: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = chip.pane;
         let FloatLook { name, tint, face, status } = chip.look;
-        // What asks for the person (it asks, it failed, it stopped at a limit) rings its chip in the colour of its dot: seen from the strip without
-        // reading the tile's corner.
-        let ring = status.filter(|status| matches!(status, mark::Status::Needs | mark::Status::Failed | mark::Status::Limit)).map(|status| status.colour(theme));
+        let ring = chip_ring(status, theme);
         let fill = float_fill(&theme);
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
         let tip = widgets::tip_with(name.clone(), tr!("Show pane").to_string(), theme);
@@ -271,12 +277,12 @@ impl Workspace {
             .h(px(rect.h))
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(CHIP_MARKS_GAP))
             .pl(px(CHIP_PAD_L))
-            .pr(px(8.0))
+            .pr(px(CHIP_PAD_R))
             .shaped(Form::Chip)
             .bg(fill)
-            .shadow(design::shadow(&theme, Tone::Raised))
+            .shadow(cast::chip_cast(&theme).shadow())
             .edged(ring.unwrap_or_else(|| design::edge_on(&theme, fill)))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
@@ -298,29 +304,8 @@ impl Workspace {
             // strip lifted, as high as this one, which draws its frame once for every chip that is carried.
             .on_drag(DraggedChip { label: label.clone() }, move |dragged, _, _, cx| cx.new(|_| crate::tabs::TabGhost::new(dragged.label.clone(), theme).of_chip(CHIP_H)))
             .on_drop(cx.listener(move |this, _: &DraggedChip, window, cx| this.drop_chip(area, window, cx)))
-            .child(div().flex_none().child(mark::tile(CHIP_TILE, tint, face, status, theme, ("float-chip-mark", id))))
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .flex_1()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_dim)
-                    .child(label),
-            );
-        let chip = probe::named(chip, move || format!("float-chip-{id}"));
-        match arrival {
-            // The chip comes up from a little below its place and clears as it comes.
-            Some(run) => chip
-                .with_animation(("float-chip-arrive", (run.number << 16) | u64::from(id)), Animation::new(ARRIVE), move |chip, done| {
-                    let way = widgets::settle(done);
-                    chip.top(px(rect.y + (1.0 - way) * ARRIVE_RISE)).opacity(clear * way)
-                })
-                .into_any_element(),
-            None => chip.into_any_element(),
-        }
+            .children(chip_marks(tint, face, status, label, theme, CHIP_MARK, id));
+        probe::named(chip, move || format!("float-chip-{id}")).into_any_element()
     }
 
     /// The `+N` chip at `rect`: `count` floats that are put away have no room in the row, and a press lists them (`hidden`, in the order of the chips). A chip that is carried and let go
@@ -343,7 +328,7 @@ impl Workspace {
             .justify_center()
             .shaped(Form::Chip)
             .bg(fill)
-            .shadow(design::shadow(&theme, Tone::Raised))
+            .shadow(cast::chip_cast(&theme).shadow())
             .edged(design::edge_on(&theme, fill))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
@@ -511,6 +496,28 @@ mod tests {
     }
 
     #[test]
+    fn a_line_over_the_foot_of_a_tile_is_raised_clear_of_the_strip_where_it_is_over_it_and_left_alone_where_it_is_not() {
+        let left_tile = Rect::new(0.0, 40.0, 500.0, 700.0);
+        let plan = plan_of(2, &[]);
+        let (line_left, line_bottom, line_height) = (24.0, 22.0, 32.0);
+        let lift = lift_over(&plan, left_tile, line_left, line_bottom, line_height);
+        assert!(lift > 0.0, "the strip is over the foot of the tile at its left, where the line stands");
+        let foot = left_tile.bottom() - (line_bottom + lift);
+        assert!(foot + CHIP_GAP <= plan.row.y + 0.01, "raised, the line stands over the row with a gap of air: its foot is at {foot}, the row's top at {}", plan.row.y);
+        assert!(foot + CHIP_GAP >= plan.row.y - 0.01, "and not higher than that");
+        // Where the line already stands over the row it is left where it is.
+        assert_eq!(lift_over(&plan, left_tile, line_left, left_tile.bottom() - plan.row.y + CHIP_GAP, line_height), 0.0);
+        // A tile at the right, which the row does not reach, and a tile above the row, which it is not under.
+        assert_eq!(lift_over(&plan, Rect::new(500.0, 40.0, 500.0, 700.0), 524.0, line_bottom, line_height), 0.0, "the chips end before this tile begins");
+        assert_eq!(lift_over(&plan, Rect::new(0.0, 40.0, 500.0, 300.0), line_left, line_bottom, line_height), 0.0, "the row is under this tile, not over its foot");
+        // A line that begins after the last chip is not under one.
+        assert_eq!(lift_over(&plan, left_tile, plan.row.right() + 1.0, line_bottom, line_height), 0.0);
+        // The strip at a corner at the top is not over the foot of anything that is tall.
+        let top = plan_at(area(), 2, &[], Corner::TopLeft, 36.0).expect("a strip");
+        assert_eq!(lift_over(&top, left_tile, line_left, line_bottom, line_height), 0.0);
+    }
+
+    #[test]
     fn a_chip_over_the_line_that_is_typed_on_is_see_through_for_a_while() {
         let chip = Rect::new(12.0, 700.0, CHIP_W, CHIP_H);
         let typing = Rect::new(20.0, 706.0, 8.0, 16.0);
@@ -519,41 +526,5 @@ mod tests {
         assert_eq!(clearness_of(chip, Some(Rect::new(500.0, 300.0, 8.0, 16.0)), Some(100)), 1.0, "a line that it does not cover");
         assert_eq!(clearness_of(chip, None, Some(100)), 1.0, "a float has the keyboard: nothing is typed under the chips");
         assert_eq!(clearness_of(chip, Some(typing), None), 1.0, "nothing was typed yet");
-    }
-
-    #[test]
-    fn a_chip_that_comes_has_a_run_of_its_own_and_what_was_there_stands_still() {
-        let mut memory = Memory::default();
-        let start = Instant::now();
-        let after = |millis: u64| start + Duration::from_millis(millis);
-        memory.look(1, &[], start);
-        assert!(memory.running(start).is_empty(), "the first frame has nothing to come from");
-        memory.look(1, &[5], after(10));
-        assert_eq!(memory.running(after(10)).iter().map(|run| run.pane).collect::<Vec<_>>(), vec![5], "a chip that was not there comes");
-        let number = memory.running(after(10))[0].number;
-        // Looking again keeps the run and its number, so that the animation is not begun again.
-        memory.look(1, &[5], after(60));
-        assert_eq!(memory.running(after(60))[0].number, number);
-        // A second chip comes while the first is on its way: each has its own run.
-        memory.look(1, &[5, 6], after(80));
-        assert_eq!(memory.running(after(80)).len(), 2);
-        // The run ends after its time, and a chip that was there stays still.
-        let end = ARRIVE.as_millis() as u64;
-        memory.look(1, &[5, 6], after(10 + end + 5));
-        assert_eq!(memory.running(after(10 + end + 5)).iter().map(|run| run.pane).collect::<Vec<_>>(), vec![6]);
-        memory.look(1, &[5, 6], after(80 + end + 5));
-        assert!(memory.running(after(80 + end + 5)).is_empty());
-    }
-
-    #[test]
-    fn another_tab_in_front_has_no_chips_that_come_and_the_chips_of_the_tab_before_are_dropped() {
-        let mut memory = Memory::default();
-        let start = Instant::now();
-        memory.look(1, &[], start);
-        memory.look(1, &[5], start + Duration::from_millis(5));
-        memory.look(2, &[7], start + Duration::from_millis(10));
-        assert!(memory.running(start + Duration::from_millis(10)).is_empty(), "the tab that comes to the front stands as it is");
-        memory.look(1, &[5], start + Duration::from_millis(20));
-        assert!(memory.running(start + Duration::from_millis(20)).is_empty(), "and so does the one that comes back");
     }
 }

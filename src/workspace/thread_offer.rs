@@ -26,6 +26,9 @@ const EDGE: f32 = 12.0;
 /// How far it is lifted over the line of the pane's size, which stands at the same place, where both are there.
 const LIFT: f32 = 40.0;
 
+/// About how tall it is (its button and the room of its frame), for the arithmetic of whether the strip of chips of the floats that are put away stands over it (`lift_over_strip`).
+const HEIGHT: f32 = 32.0;
+
 /// The least width of a pane that has it: in a narrower one the words would be most of the pane.
 const NARROWEST: f32 = 320.0;
 
@@ -67,8 +70,10 @@ impl Workspace {
             return None;
         };
         let theme = self.theme;
-        // The line of the pane's size stands at the same place, over the foot of the text at the left: this one is lifted over it where both are there.
-        let lift = if self.panes.get(&id).is_some_and(|pane| pane.view.read(cx).ceded.is_some()) { LIFT } else { 0.0 };
+        // The line of the pane's size stands at the same place, over the foot of the text at the left: this one is lifted over it where both are there, and over the strip of chips where that is
+        // drawn over this corner of the pane, so that a person who put a float away still sees the offer and can press it.
+        let ceded = if self.panes.get(&id).is_some_and(|pane| pane.view.read(cx).ceded.is_some()) { LIFT } else { 0.0 };
+        let lift = ceded + self.lift_over_strip(id, side + EDGE, foot + EDGE + ceded, HEIGHT);
         let show = probe::named(
             controls::chip((SHOW, id as usize), tr!("Show Thread"), theme)
                 .on(Tone::Floating)

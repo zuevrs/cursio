@@ -28,7 +28,9 @@ fn zoom_leaves_the_float_over_the_zoomed_pane_and_zooming_the_float_zooms_the_pa
         assert_eq!(ws.tabs[0].zoomed, Some(1), "pane 1 fills the tab");
         assert_eq!(ws.float.of(ws.tabs[0].id).len(), 1, "and the float is still one of the tab's");
     });
-    let want = float_rect(area, Corner::BottomRight, None);
+    // Mended to the new fact (rule 8, b5224): the float has the size of the tile it came out of, so the frame is read against the box for the size that it keeps.
+    let kept = cx.update(|cx| view.read(cx).float.get(view.read(cx).tabs[0].id, 2).expect("pane 2 floats").size);
+    let want = float_rect(area, Corner::BottomRight, kept);
     let seen = spots(cx, handle, "float-");
     assert!(is_the_frame(seen["float-2"], want), "{:?}, wanted {want:?}", seen["float-2"]);
     // A float is in no tree and has no room to fill: its zoom is the zoom of the pane it floats over, and the float stays over it.

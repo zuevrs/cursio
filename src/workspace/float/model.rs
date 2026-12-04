@@ -1,7 +1,8 @@
 //! A float as plain arithmetic: where it sits in a tab, how big it is, which way it goes back into the split, and what it covers. The window's
 //! drawing (`frame.rs`) and its hands (`mod.rs`, `drag.rs`) only read these, so that `float_tests.rs` can pin each number against Tern 0.9.5's
 //! picture in picture (the evidence of the study `research18_tern_tabs_panes`: `css_pip.txt`, `css_drag_drop.txt`): an inset of 12 points from the tab's
-//! edges, about 38 per cent of its width and 34 per cent of its height, never under 240 by 150 nor over half the tab, a slim head of 26.
+//! edges, about 38 per cent of its width and 34 per cent of its height when it was never sized, never under 240 by 150 nor over 55 per cent of the tab's
+//! width or 60 of its height, a slim head of 26. A float that comes out of a tile is the size of that tile within those bounds (`size_of_tile`).
 
 use crate::layout::{Axis, Direction, Node, PaneId, Place, Rect, Side};
 
@@ -14,11 +15,13 @@ pub(in crate::workspace) const HEAD: f32 = 26.0;
 /// How much of the tab's room a float takes when it was never resized: 38 per cent of the width and 34 of the height.
 pub(in crate::workspace) const WIDTH_SHARE: f32 = 0.38;
 pub(in crate::workspace) const HEIGHT_SHARE: f32 = 0.34;
-/// The least a float is, in points, and the most it takes of the tab (half of each way). 240 across is the smallest that a floating window of Rex Beta may be
-/// (it was 260, Tern's); the 150 down is the same in both.
+/// The least a float is, in points, and the most it takes of the tab. 240 across is the smallest that a floating window of Rex Beta may be (it was 260, Tern's); the
+/// 150 down is the same in both. The most is 55 per cent of the tab's width and 60 of its height, the two bounds that Rex Beta holds the frame of a window that comes out
+/// of its tile to (it was half of each way, which made a tall pane's float shorter than its tile needed and a wide one narrower).
 pub(in crate::workspace) const MIN_W: f32 = 240.0;
 pub(in crate::workspace) const MIN_H: f32 = 150.0;
-pub(in crate::workspace) const MAX_SHARE: f32 = 0.5;
+pub(in crate::workspace) const MAX_W_SHARE: f32 = 0.55;
+pub(in crate::workspace) const MAX_H_SHARE: f32 = 0.60;
 /// A tab with less room than this across draws no floats: they are docked beside their panes while it is narrow, and come back to their
 /// corners when it grows (the floats stay in the state either way).
 pub(in crate::workspace) const NARROW: f32 = 520.0;
@@ -114,12 +117,21 @@ pub(in crate::workspace) struct Float {
     pub minimized: bool,
 }
 
-/// The size of a float in points in a tab with `area`: the share asked for, never under 240 by 150 nor over half the tab (a tab too small for
-/// the least gives the half: it is not made bigger than the tab allows).
+/// The size of a float in points in a tab with `area`: the share asked for, never under 240 by 150 nor over 55 per cent of the width or 60 of the
+/// height (a tab too small for the least gives the most: it is not made bigger than the tab allows).
 pub(in crate::workspace) fn size_in(area: Rect, size: Option<Size>) -> (f32, f32) {
     let size = size.unwrap_or(Size::DEFAULT);
-    let fit = |share: f32, whole: f32, least: f32| (share * whole).max(least).min(whole * MAX_SHARE);
-    (fit(size.w, area.w, MIN_W), fit(size.h, area.h, MIN_H))
+    let fit = |share: f32, whole: f32, least: f32, most: f32| (share * whole).max(least).min(whole * most);
+    (fit(size.w, area.w, MIN_W, MAX_W_SHARE), fit(size.h, area.h, MIN_H, MAX_H_SHARE))
+}
+
+/// The size a float has when it comes out of `tile`, a tile of a tab with `area`: the tile's own, held between the least and the most a float is (the frame of a window of
+/// Rex Beta that is lifted out of its tile is made so), said as shares of the tab like every size that a float keeps. A tall pane gives a tall float and a wide one a wide float,
+/// where every float used to be the same 38 by 34 per cent whatever it came from. The shares are held to the most after they are divided, so that a size read back from them
+/// is never a hair over what a saved one may be (`state::from_state`).
+pub(in crate::workspace) fn size_of_tile(area: Rect, tile: Rect) -> Size {
+    let (w, h) = size_in(area, Some(Size { w: tile.w / area.w.max(1.0), h: tile.h / area.h.max(1.0) }));
+    Size { w: (w / area.w.max(1.0)).clamp(0.05, MAX_W_SHARE), h: (h / area.h.max(1.0)).clamp(0.05, MAX_H_SHARE) }
 }
 
 /// The box of a float in `corner` of a tab with `area`, an inset from its edges.
@@ -135,7 +147,7 @@ pub(in crate::workspace) fn float_rect(area: Rect, corner: Corner, size: Option<
 /// least size of the live float does not apply: a picture is a third of a tab.
 pub(in crate::workspace) fn miniature(picture: Rect, corner: Corner, size: Option<Size>) -> Rect {
     let size = size.unwrap_or(Size::DEFAULT);
-    let (w, h) = (picture.w * size.w.min(MAX_SHARE), picture.h * size.h.min(MAX_SHARE));
+    let (w, h) = (picture.w * size.w.min(MAX_W_SHARE), picture.h * size.h.min(MAX_H_SHARE));
     let inset = (picture.w * INSET / 1000.0).clamp(1.5, INSET);
     let x = if corner.at_left() { picture.x + inset } else { picture.right() - inset - w };
     let y = if corner.at_top() { picture.y + inset } else { picture.bottom() - inset - h };
@@ -276,8 +288,8 @@ pub(in crate::workspace) fn resized(area: Rect, corner: Corner, before: (f32, f3
     if grip != Grip::Across {
         h += taller;
     }
-    let share = |points: f32, whole: f32, least: f32| (points.max(least).min(whole * MAX_SHARE) / whole.max(1.0)).clamp(0.05, MAX_SHARE);
-    Size { w: share(w, area.w, MIN_W), h: share(h, area.h, MIN_H) }
+    let share = |points: f32, whole: f32, least: f32, most: f32| (points.max(least).min(whole * most) / whole.max(1.0)).clamp(0.05, most);
+    Size { w: share(w, area.w, MIN_W, MAX_W_SHARE), h: share(h, area.h, MIN_H, MAX_H_SHARE) }
 }
 
 /// Whether a float is drawn over the part of the pane under it where the person types: the pane's cursor line or the field of its Thread. A
@@ -321,24 +333,27 @@ mod tests {
         assert!((picture.right() - made.right() - 3.6).abs() < 0.01 && (picture.bottom() - made.bottom() - 3.6).abs() < 0.01, "{made:?}: an inset of 12 in a thousand");
         let top_left = at(Corner::TopLeft, None);
         assert!((top_left.x - 3.6).abs() < 0.01 && (top_left.y - 3.6).abs() < 0.01, "{top_left:?}");
-        // A float that was made bigger by hand is that share of the picture too, and never over half of it.
+        // A float that was made bigger by hand is that share of the picture too, and never over the most that a float has. Mended to the new fact (rule 8, zone of the floats of
+        // the Rex pass): the most is 55 per cent across and 60 down, no longer half each way; the line is said with the constants, so it pins the holding and not the numbers.
         assert_eq!(at(Corner::TopRight, Some(Size { w: 0.5, h: 0.5 })).w, 150.0);
-        assert_eq!(at(Corner::TopRight, Some(Size { w: 0.9, h: 0.9 })).w, 150.0, "the most a float has is half");
+        let most = at(Corner::TopRight, Some(Size { w: 0.9, h: 0.9 }));
+        assert_eq!((most.w, most.h), (picture.w * MAX_W_SHARE, picture.h * MAX_H_SHARE), "the most a float has");
         // A tiny picture never has an inset of less than a point and a half, nor one of more than the live 12.
         assert_eq!(miniature(Rect::new(0.0, 0.0, 50.0, 30.0), Corner::TopLeft, None).x, 1.5);
         assert_eq!(miniature(Rect::new(0.0, 0.0, 4000.0, 2000.0), Corner::TopLeft, None).x, 12.0);
     }
 
     #[test]
-    fn it_is_never_under_240_by_150_nor_over_half_the_tab() {
+    fn it_is_never_under_240_by_150_nor_over_55_per_cent_of_the_width_or_60_of_the_height() {
         // 38 per cent of 600 is 228: the least wins. 34 per cent of 400 is 136: the least wins.
         // Mended to the new fact (rule 8, zone S9 of the Rex pass): the least is 240 across, the smallest a floating window of Rex Beta may be (it was 260, Tern's).
         let small = Rect::new(0.0, 0.0, 600.0, 400.0);
         assert_eq!(size_in(small, None), (240.0, 150.0));
-        // A share of 0.9 is held to half the tab.
-        assert_eq!(size_in(area(), Some(Size { w: 0.9, h: 0.9 })), (500.0, 350.0));
-        // A tab too small for the least gives half of it: the float is never bigger than half the tab.
-        assert_eq!(size_in(Rect::new(0.0, 0.0, 400.0, 200.0), None), (200.0, 100.0));
+        // A share of 0.9 is held to the most: it was half the tab each way and is now 55 per cent across and 60 down (the line says it with the constants, a pin of the holding).
+        assert_eq!(size_in(area(), Some(Size { w: 0.9, h: 0.9 })), (area().w * MAX_W_SHARE, area().h * MAX_H_SHARE));
+        // A tab too small for the least gives the most of it: the float is never bigger than the tab allows.
+        let tiny = Rect::new(0.0, 0.0, 400.0, 200.0);
+        assert_eq!(size_in(tiny, None), (tiny.w * MAX_W_SHARE, tiny.h * MAX_H_SHARE));
     }
 
     #[test]
@@ -480,8 +495,9 @@ mod tests {
         // Mended to the new fact (rule 8, zone S9 of the Rex pass): 240 across, no longer 260.
         let least = resized(area(), Corner::BottomRight, before, Grip::Corner, 400.0, 400.0);
         assert_eq!((least.w * 1000.0, least.h * 700.0), (240.0, 150.0));
+        // And the most is 55 per cent across and 60 down, no longer half each way (the same mend; read to a millionth, since a share is a divided f32).
         let most = resized(area(), Corner::BottomRight, before, Grip::Corner, -900.0, -900.0);
-        assert_eq!(most, Size { w: 0.5, h: 0.5 });
+        assert!((most.w - MAX_W_SHARE).abs() < 1e-6 && (most.h - MAX_H_SHARE).abs() < 1e-6, "{most:?}");
     }
 
     #[test]

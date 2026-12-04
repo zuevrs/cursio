@@ -11,10 +11,12 @@
 //!
 //! `model.rs` is the arithmetic (corners, sizes, where a float goes back to) and pinned in its own tests; this file is what the window holds.
 
+mod cast;
 mod fresh;
 pub(super) mod frame;
 mod minimize;
 pub(super) mod model;
+pub(super) mod morph;
 mod put_away;
 mod state;
 pub(super) mod strip;
@@ -40,6 +42,9 @@ pub(super) struct Floats {
     /// put away with its own minus stays away (Rex's `FloatingVisibilityMemory`, b2272). A float that comes back some other way, or is gone, leaves it
     /// at once (`came_back`, `take`).
     away_by_all: HashMap<u64, Vec<PaneId>>,
+    /// Whether a window test asks to see the card of a pane on its way (`morph.rs`). A test sees a move as it ends, as a scripted run does, because a card stands for the frame or the chip
+    /// of its pane while it moves and most tests read those; the tests of the card turn this on. Not read outside tests.
+    pub(in crate::workspace) morphs_asked: bool,
 }
 
 impl Floats {
@@ -322,6 +327,14 @@ impl Workspace {
         self.carrying.is_some_and(|id| self.float_hand(id).why_not().is_none())
     }
 
+    /// The size that the pane `id` has as a float when it comes out of its tile in the tab in front: the tile's own (`model::size_of_tile`). None when the box of the tile is not
+    /// known (the pane is in a tab behind, or the tab was not laid out yet): the float then has the size that a float has that was never sized.
+    pub(super) fn float_size_of_tile(&self, id: PaneId) -> Option<model::Size> {
+        let tile = self.layout.rect_of(id)?;
+        let area = super::drop_preview::area_of(&self.layout)?;
+        Some(model::size_of_tile(area, tile))
+    }
+
     /// The pane `id` pops out of its tab's split into the first free corner, and keeps the keyboard if it had it. Whether it did.
     pub(super) fn pop_out(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.pop_out_at(id, None, window, cx)
@@ -356,6 +369,8 @@ impl Workspace {
             None => model::free_corner(&taken),
         };
         let home = model::home_of(&tab.root, id).map(|(beside, side)| Home { beside, side, corner });
+        // The float is the size of the tile it comes out of, read before the tile is taken out of the tree.
+        let size = self.float_size_of_tile(id);
         let order = tab.root.leaves();
         let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
         let Some(rest) = root.remove(id) else {
@@ -373,7 +388,7 @@ impl Workspace {
             .or_else(|| move_pane::focus_after(&order, id, &remaining))
             .unwrap_or(remaining[0]);
         let had_the_keyboard = tab.focused == id;
-        self.float.add(tab_id, Float { pane: id, corner, size: None, owner, home, minimized: false });
+        self.float.add(tab_id, Float { pane: id, corner, size, owner, home, minimized: false });
         if had_the_keyboard {
             self.tabs[ix].focused = id;
         }

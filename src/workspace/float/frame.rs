@@ -7,11 +7,11 @@
 //! snapped to another corner (`Memory`, as the zoom keeps its own), a resize that is on (`Grab`), and when the last key was typed (the float
 //! turns see-through over the cursor or the field that the person types in, and clear again 1.5 s after the last key).
 
+use super::cast;
 use super::model::{self, Corner, Float, Grip, HEAD, SEE_THROUGH_MS, SNAP_MS, float_rect};
 use super::*;
 use crate::design::skin::Skin;
-use crate::design::{self, Tone};
-use crate::design::{Form, Shaped};
+use crate::design::{self, Form, Shaped};
 
 /// How thick a grip is along an inner edge of a float (8 points, as thick as the edge handles of a floating window of Rex Beta; it was 6), and how big the one
 /// at the inner corner is. They lie inside the frame, in the room the body keeps free at its sides (12 points), so they never cover a letter.
@@ -24,6 +24,19 @@ const COMPOSER: f32 = 110.0;
 const OWNER_RING: f32 = 0.5;
 /// How long a float takes to glide to the corner it was let go near.
 const SNAP: Duration = Duration::from_millis(SNAP_MS);
+
+/// What the head of a float keeps round its tile and name, said once for the head and for the card that carries the same two marks while it folds into a chip or opens out of one
+/// (`morph.rs`): the room before the tile, the room between the tile and the name, the room after the last button and between the buttons.
+pub(super) const HEAD_ROOM_START: f32 = 10.0;
+pub(super) const HEAD_MARKS_GAP: f32 = 8.0;
+pub(super) const HEAD_ROOM_END: f32 = 4.0;
+pub(super) const HEAD_BUTTONS_GAP: f32 = 2.0;
+/// The size of the name in the head, which a card on its way takes towards the chip's (`CHIP_NAME_SIZE`).
+pub(super) const HEAD_NAME_SIZE: f32 = 12.5;
+/// What the tile of the head is called to the window's element state, which the card on its way keeps for its tile (so that the work of a pane does not begin again where the card turns into the head).
+pub(super) const HEAD_MARK: &str = "float-head-mark";
+/// How far from the end of the head the name has to stop: the room at the end, and the three buttons (Minimize, Return, Close), each with its gap before it.
+pub(super) const HEAD_NAME_STOPS: f32 = HEAD_ROOM_END + 3.0 * (controls::ICON_BUTTON + HEAD_BUTTONS_GAP);
 
 /// What a float is filled with: the colour a pane of the split shows (`card` laid on the window's ground), solid. A pane of the split is drawn
 /// at the card's alpha because only the ground is under it; a float lies over another pane's text, and at that alpha the text showed through
@@ -104,18 +117,25 @@ impl Memory {
 
 impl Workspace {
     /// The floats of the tab in front as the layer draws them, over its panes: the frames of the floats that are drawn, then the strip of chips that
-    /// stands for the ones that are put away (`strip.rs`, drawn from here and nowhere else).
+    /// stands for the ones that are put away (`strip.rs`, drawn from here and nowhere else), then the card of each pane that is on its way from a tile to its float or between its float and its
+    /// chip (`morph.rs`). A pane that has a card has neither its frame nor its chip for as long as the card moves.
     pub(in crate::workspace) fn render_floats(&self, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let Some(tab) = self.tabs.get(self.active) else { return Vec::new() };
-        let mut layer = self.render_float_frames(tab, area, window, cx);
-        layer.extend(self.render_float_strip(tab, area, window, cx));
+        let plan = self.strip_plan(tab, area);
+        // Looked at on every frame, also when nothing floats, so that the first pane that comes out of its tile is seen to come.
+        let morphs = self.float_morphs(tab, area, plan.as_ref(), window, cx);
+        let moving: Vec<PaneId> = morphs.iter().map(|morph| morph.pane).collect();
+        let mut layer = self.render_float_frames(tab, area, &moving, window, cx);
+        layer.extend(self.render_float_strip(tab, area, plan, &moving, cx));
+        layer.extend(morphs.iter().map(|morph| self.render_float_morph(morph, morph.pane == tab.focused, cx)));
         layer
     }
 
     /// The frames of the floats that are drawn, over the panes: first a ring round the pane that a float with the keyboard floats over, then each
     /// float, the one with the keyboard last so that it is over the others. A tab with less room across than `NARROW` draws none: its floats are
-    /// docked in the layout (`Floats::docked_tree`) and come back to their corners when it grows. A float that is put away has no frame.
-    fn render_float_frames(&self, tab: &Tab, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    /// docked in the layout (`Floats::docked_tree`) and come back to their corners when it grows. A float that is put away has no frame, and one whose card is on its way (`moving`) has
+    /// none yet.
+    fn render_float_frames(&self, tab: &Tab, area: Rect, moving: &[PaneId], window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let floats: Vec<Float> = self.float.drawn(tab.id).copied().collect();
         if floats.is_empty() || area.w < model::NARROW || self.layout_holds_the_floats(tab) {
             return Vec::new();
@@ -143,6 +163,9 @@ impl Workspace {
         order.sort_by_key(|at| floats[*at].pane == focused);
         for at in order {
             let float = floats[at];
+            if moving.contains(&float.pane) {
+                continue;
+            }
             let run = runs.iter().copied().find(|run| run.pane == float.pane);
             layer.push(self.render_float(&float, rects[at], run, clear[at], float.pane == focused, cx));
         }
@@ -153,7 +176,7 @@ impl Workspace {
     /// again as a float over it. The layout goes by the room the panes END with, where `area` is the room they have in this frame, which is wider while a list that came is still on its
     /// slide, so for that while the two disagreed and one Thread was drawn in two places: its strip measured one room and the other in turn, and every frame asked for the next, for ever
     /// where the clock does not move (the model walk's seed 5).
-    fn layout_holds_the_floats(&self, tab: &Tab) -> bool {
+    pub(super) fn layout_holds_the_floats(&self, tab: &Tab) -> bool {
         self.float.drawn(tab.id).any(|float| self.layout.rect_of(float.pane).is_some())
     }
 
@@ -267,7 +290,7 @@ impl Workspace {
             .flex_col()
             .shaped(Form::Card)
             .border_1()
-            .shadow(design::shadow(&theme, Tone::Floating))
+            .shadow(cast::float_cast(&theme).shadow())
             .when(!carried, |frame| frame.occlude())
             .when(clear < 1.0, |frame| frame.opacity(clear))
             .child(skin.fill(float_fill(&theme)).element())
@@ -294,10 +317,9 @@ impl Workspace {
     /// It lies over the top of the frame (`HEAD` of it, which the frame keeps free with an empty box) so that it can be painted after the body.
     fn float_head(&self, id: PaneId, group: SharedString, has_it: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let FloatLook { name: heading, tint, face, status } = self.float_look(id, cx);
-        // The head of a float is a pane's head: a Thread with its live line up tells its work by that line (A829).
-        let line_up = self.pane_line_up(id, cx);
-        let label = SharedString::from(heading.clone());
+        let look = self.float_look(id, cx);
+        let label = SharedString::from(look.name.clone());
+        let [tile, name] = self.head_marks(id, look, has_it, cx);
         let picked_up = probe::named(
             div()
                 .id(("float-drag", id))
@@ -306,26 +328,14 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(HEAD_MARKS_GAP))
                 .cursor_grab()
-                .on_drag(DraggedPane { id, label: label.clone() }, {
+                .on_drag(DraggedPane { id, label }, {
                     let this = cx.entity().downgrade();
                     move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
                 })
-                .child(div().flex_none().child(mark::tile_with(tabs::DISC, tint, face, status, theme, move || {
-                    crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, ("float-head-mark", id))
-                })))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(12.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(if has_it { theme.text } else { theme.text_dim })
-                        .child(label),
-                ),
+                .child(tile)
+                .child(name),
             move || format!("float-drag-{id}"),
         );
         // The minus puts the float away: its chip stands in the strip along the foot of the tab until a press brings it back (`minimize.rs`).
@@ -371,9 +381,9 @@ impl Workspace {
             .h(px(HEAD))
             .flex()
             .items_center()
-            .gap(px(2.0))
-            .pl(px(10.0))
-            .pr(px(4.0))
+            .gap(px(HEAD_BUTTONS_GAP))
+            .pl(px(HEAD_ROOM_START))
+            .pr(px(HEAD_ROOM_END))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -397,6 +407,33 @@ impl Workspace {
             .child(back)
             .child(close);
         probe::named(head, move || format!("float-head-{id}")).into_any_element()
+    }
+
+    /// The two marks that the head of a float is made of: the pane's tile and its name. The head of a float and the head that its card wears while it moves (`morph.rs`) both take them from
+    /// here, so that a card that turns into a float changes none of what it says.
+    pub(super) fn head_marks(&self, id: PaneId, look: FloatLook, has_it: bool, cx: &mut Context<Self>) -> [gpui_kit::AnyElement; 2] {
+        let theme = self.theme;
+        let FloatLook { name, tint, face, status } = look;
+        // The head of a float is a pane's head: a Thread with its live line up tells its work by that line (A829).
+        let line_up = self.pane_line_up(id, cx);
+        [
+            div()
+                .flex_none()
+                .child(mark::tile_with(tabs::DISC, tint, face, status, theme, move || {
+                    crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, (HEAD_MARK, id))
+                }))
+                .into_any_element(),
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(HEAD_NAME_SIZE))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(if has_it { theme.text } else { theme.text_dim })
+                .child(SharedString::from(name))
+                .into_any_element(),
+        ]
     }
 
     /// The three grips of a float, on its inner edges (the ones that face the middle of the tab): the edge across, the edge down and the corner

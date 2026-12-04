@@ -3,6 +3,8 @@
 // as they did at the long list of `workspace.rs`; a union keeps a line that stands on both sides once, which is why an attribute never stands on a line of its own over a `mod` here.
 mod tab_group;
 #[cfg(all(test, feature = "offscreen"))] mod float_put_away_tests;
+#[cfg(all(test, feature = "offscreen"))] mod float_tile_size_tests;
+#[cfg(all(test, feature = "offscreen"))] mod float_morph_tests;
 mod nav_buttons;
 #[cfg(all(test, feature = "offscreen"))] mod nav_buttons_tests;
 #[cfg(all(test, feature = "offscreen"))] mod tab_tear_kinds_tests;
