@@ -375,7 +375,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4), and six since a model that is only another
     // spelling of a route is told by `is_spelling_of_another` (r259): the pin goes to the new fact, it is not loosened.
     // Mended to the new fact again (dsh over its SDK): two more, `prompt_in_turn_flag` and `sdk_route`, the flag where the bridge's `initialize` says that a message goes into the turn and the card's second way in; the pin said `quirks: 6`.
-    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 8"), "{dsh}");
+    // Mended to the new fact once more (the plan mode, goal line and compact of a dsh Thread over its SDK): a ninth, `starts_own_turns`, where the bridge's `initialize` says that the agent begins turns of its own; the pin said `quirks: 8`.
+    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 9"), "{dsh}");
     // And its second line says which route a build begins its Threads on, and what the other one does that this one does not: the only card that says one.
     assert!(dsh.contains("| route: acp (sdk: takes the message into the turn) | send now:"), "{dsh}");
     assert_eq!(text.matches("| route: ").count(), 1, "no other card has a second way in: {text}");
