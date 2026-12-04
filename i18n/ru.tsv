@@ -6263,6 +6263,7 @@ no task is called {name} ({})	задачи с именем {name} нет ({})
 {} (pane {})	{} (панель {})
 # src/chat_checkpoint.rs
 The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.	Контрольной точки этого хода больше нет: её убрали или изменили git проекта.
+The files of {shown} turn stay as they are: its checkpoint cannot be read	Файлы {shown} хода остаются как есть: контрольные точки не удалось прочитать	Файлы {shown} ходов остаются как есть: контрольные точки не удалось прочитать	Файлы {shown} ходов остаются как есть: контрольные точки не удалось прочитать
 `{oid}` is not the name of a checkpoint	`{oid}` — не имя контрольной точки
 Files already match this checkpoint	Файлы уже совпадают с этой контрольной точкой
 Undo {shown} file (+{added} -{removed})	Отменить {shown} файл (+{added} -{removed})	Отменить {shown} файла (+{added} -{removed})	Отменить {shown} файлов (+{added} -{removed})

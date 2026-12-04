@@ -402,3 +402,41 @@ fn a_git_that_never_counts_is_waited_for_until_the_time_is_out_and_then_the_look
     assert!(looks >= 2, "looked {looks} times");
     assert!(began.elapsed() >= Duration::from_millis(150), "ended after {:?}", began.elapsed());
 }
+
+/// What `worktree::plan` says of a name that is taken is told in the language of the window, and the start goes round again on it in every language: a name found taken at the last
+/// moment is the case that `helpers_that_choose_one_name_at_once_each_get_a_worktree_of_their_own` runs, and a helper of a Russian window was lost to it.
+#[test]
+fn a_name_found_taken_is_tried_again_whatever_language_the_refusal_is_told_in() {
+    use crate::i18n::{self, Lang};
+    let (dir, top) = repository("taken-words");
+    let (project, _) = ready(&top);
+    let options = worktree::Options { branch: None, dir: None, cow: Some(false), prefix: None };
+    let folder = worktree::plan(&project, "twice", None, &options).unwrap().path;
+    fs::create_dir_all(&folder).unwrap();
+    git(&top, &["branch", "cursio/other"]);
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = i18n::forced::speak(lang);
+        let by_folder = worktree::plan(&project, "twice", None, &options).unwrap_err();
+        let by_branch = worktree::plan(&project, "other", None, &options).unwrap_err();
+        assert_ne!(by_folder, by_branch, "{lang:?}: two refusals");
+        for said in [&by_folder, &by_branch] {
+            assert!(mends_by_trying_again(said), "{lang:?}: {said}");
+        }
+        let elsewhere = worktree::plan(&project, "fresh", Some("no-such-branch"), &options).unwrap_err();
+        assert!(!mends_by_trying_again(&elsewhere), "{lang:?}: a refusal of another kind is not mended by a new name: {elsewhere}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A folder that is in no repository is no refusal of git's, whatever language `worktree::look` says so in: the helper shares the folder it was started in, as it does in English.
+#[test]
+fn a_folder_in_no_repository_is_told_so_whatever_language_it_is_said_in() {
+    use crate::i18n::{self, Lang};
+    let dir = folder("no-repository");
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = i18n::forced::speak(lang);
+        let looked = look_repo(&dir);
+        assert!(matches!(looked.repo, Repo::No(_)), "{lang:?}: {:?}", looked.repo);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

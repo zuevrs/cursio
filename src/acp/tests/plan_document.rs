@@ -329,6 +329,53 @@ fn the_removal_of_a_plan_that_is_a_document_leaves_the_steps_of_the_agent_where_
     assert!(!cleared.is_empty() && cleared.iter().all(Vec::is_empty), "{cleared:?}");
 }
 
+/// A checklist as an agent sends it once the plan is typed: the list whole, with the id of its plan.
+fn list_of(id: &str, entries: &[(&str, &str)]) -> Value {
+    let entries: Vec<Value> = entries.iter().map(|(what, status)| json!({"content": what, "priority": "medium", "status": status})).collect();
+    json!({"sessionUpdate": "plan_update", "plan": {"type": "items", "planId": id, "entries": entries}})
+}
+
+/// SDK 2.12.0 (`PlanUpdate`): the `plan` of an update "replaces the whole plan with this `planId`, even if its `type` changes". A checklist that the agent sends again as a document under its
+/// id is not the checklist any more, so its card of steps goes, as it does for a plan of a kind that is not read, and the document is drawn as any other. Another id is another plan.
+#[test]
+fn a_plan_that_comes_as_a_document_replaces_the_checklist_with_its_id() {
+    let mut talk = in_a_turn();
+    talk.update(list_of("plan", &[("Read the parser", "in_progress")]));
+    assert_eq!(steps_told(&talk.heard()).len(), 1);
+    talk.update(typed("plan-mode", PLAN));
+    let told = talk.heard();
+    assert!(steps_told(&told).is_empty() && said_told(&told).len() == 1, "another id is another plan, and the card of steps stays: {told:?}");
+    talk.update(typed("plan", "# Instead\n\n1. Do it\n"));
+    let told = talk.heard();
+    let cleared = steps_told(&told);
+    assert!(!cleared.is_empty() && cleared.iter().all(Vec::is_empty), "the card of steps goes: {told:?}");
+    assert_eq!(said_told(&told), [("# Instead\n\n1. Do it".to_string(), true)], "{told:?}");
+    // A document with no words in it replaces the list all the same: the card goes and nothing is said.
+    talk.update(list_of("plan", &[("Again", "pending")]));
+    assert_eq!(steps_told(&talk.heard()).len(), 1);
+    talk.update(typed("plan", ""));
+    let told = talk.heard();
+    let cleared = steps_told(&told);
+    assert!(said_told(&told).is_empty() && !cleared.is_empty() && cleared.iter().all(Vec::is_empty), "{told:?}");
+}
+
+/// SDK 2.12.0 (`PlanRemoved`): "Clients MUST ignore a removal for an unknown ID". The card of steps is the checklist of one plan: the removal of a plan that the Thread does not have under that id
+/// leaves it where it is, and the removal of its own takes it away. (A list that the older `plan` update told has no id, and any removal clears it, as it did.)
+#[test]
+fn the_removal_of_a_plan_that_the_thread_does_not_have_leaves_the_checklist_it_has() {
+    let mut talk = in_a_turn();
+    talk.update(list_of("plan", &[("Read the parser", "in_progress"), ("Run the tests", "pending")]));
+    assert_eq!(steps_told(&talk.heard()).len(), 1);
+    for unknown in ["plan-mode", "another"] {
+        talk.update(json!({"sessionUpdate": "plan_removed", "planId": unknown}));
+        let told = talk.heard();
+        assert!(steps_told(&told).is_empty() && said_told(&told).is_empty(), "{unknown}: the card of steps stays: {told:?}");
+    }
+    talk.update(json!({"sessionUpdate": "plan_removed", "planId": "plan"}));
+    let cleared = steps_told(&talk.heard());
+    assert!(!cleared.is_empty() && cleared.iter().all(Vec::is_empty), "the removal of its own plan takes it away: {cleared:?}");
+}
+
 // ---- the permission is the agent's, and goes as it did
 
 #[test]

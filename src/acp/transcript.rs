@@ -1569,8 +1569,8 @@ impl Transcript {
             }
             Some("plan_removed") => {
                 // The removal of a plan that was drawn as a document takes nothing out of the Thread and touches no steps (`plan_document`), and nor does
-                // the removal of a helper's checklist, which the Thread never drew as its list (`is_helpers_plan`).
-                if self.document_removed(text(update, "planId")) || is_helpers_plan(text(update, "planId")) || self.plan.is_empty() {
+                // the removal of a helper's checklist, which the Thread never drew as its list (`is_helpers_plan`), or of a plan that the Thread has not (`is_unknown_plan`).
+                if self.document_removed(text(update, "planId")) || is_helpers_plan(text(update, "planId")) || self.is_unknown_plan(text(update, "planId")) || self.plan.is_empty() {
                     return Vec::new();
                 }
                 self.plan.clear();

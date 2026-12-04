@@ -78,7 +78,7 @@ impl Ask {
 /// What git says of the Folder, as far as a Worktree is concerned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Repo {
-    /// It is in no git repository (the reason, in git's own words: `/x is not in a git repository`), or git is not there to ask, or the
+    /// It is in no git repository (the reason, as `worktree::look` says it in the window's language: `/x is not in a git repository`), or git is not there to ask, or the
     /// Folder is a bare repository, which has no files of its own to make a Worktree from.
     No(String),
     /// A repository where no commit is checked out yet: a Worktree starts from a commit.

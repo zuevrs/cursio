@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::acp::strict::table::{self, EXTENSIONS, Kind, Verdict};
-use crate::acp::strict::walk::{ANNOTATIONS, HANDLED};
+use crate::acp::strict::walk::{ANNOTATIONS, HANDLED, Walker};
 
 /// What a fixture must be told.
 enum Want {
@@ -36,6 +36,11 @@ fn capabilities() -> Value {
         "subagents": {},
         "session": {"configOptions": {"boolean": {}}},
     })
+}
+
+/// What `session/update` carries: the session and the update.
+fn said(update: Value) -> Value {
+    json!({"sessionId": "s1", "update": update})
 }
 
 fn stdio_server() -> Value {
@@ -180,6 +185,23 @@ fn fixtures() -> Vec<Fixture> {
             json!({"stopReason": "tired"}),
             Bad("result.stopReason: wants one of \"end_turn\", \"max_tokens\", \"max_turn_requests\", \"refusal\" or \"cancelled\", got \"tired\""),
         ),
+        // what an agent may say in `session/update` since SDK 2.12.0, in the shapes the schema gives: a plan by its id, a helper told and where it stands, and
+        // the messages between sessions
+        fixture("session/update: a plan of items, by its id", N, "session/update", said(json!({"sessionUpdate": "plan_update", "plan": {"type": "items", "planId": "plan", "entries": [{"content": "Read the parser", "priority": "high", "status": "in_progress"}]}})), Valid),
+        fixture("session/update: a plan as markdown with the file that holds it", N, "session/update", said(json!({"sessionUpdate": "plan_update", "plan": {"type": "markdown", "planId": "plan-mode", "content": "# Plan\n\n1. Read it\n", "path": "/work/plan.md"}})), Valid),
+        fixture("session/update: a plan taken away", N, "session/update", said(json!({"sessionUpdate": "plan_removed", "planId": "plan"})), Valid),
+        fixture("session/update: a helper that is told and set to work", N, "session/update", said(json!({"sessionUpdate": "subagent_update", "sessionId": "s1:subagent:t1", "title": "hubble", "description": "explorer", "capabilities": {"cancel": {}}, "state": {"state": "running"}})), Valid),
+        fixture("session/update: a helper that stopped on a fault", N, "session/update", said(json!({"sessionUpdate": "subagent_update", "sessionId": "s1:subagent:t1", "state": {"state": "idle", "stopReason": "error", "error": {"code": -32603, "message": "the model gave up"}}})), Valid),
+        fixture("session/update: a helper whose state is cleared", N, "session/update", said(json!({"sessionUpdate": "subagent_update", "sessionId": "s1:subagent:t1", "state": null, "title": null})), Valid),
+        fixture("session/update: a message between two sessions", N, "session/update", said(json!({"sessionUpdate": "session_message", "messageId": "m1", "senderSessionId": "s1", "recipientSessionId": "s1:subagent:t1", "content": [{"type": "text", "text": "look at the tests"}]})), Valid),
+        fixture("session/update: a piece of such a message", N, "session/update", said(json!({"sessionUpdate": "session_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "look at"}})), Valid),
+        fixture("session/update: a call that points at another session", N, "session/update", said(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "Ask hubble", "kind": "other", "status": "in_progress", "content": [{"type": "session", "sessionId": "s1:subagent:t1"}]})), Valid),
+        fixture("session/update: a helper with no session", N, "session/update", said(json!({"sessionUpdate": "subagent_update", "title": "hubble"})), Bad("params.update: none of the 19 variants fits: the subagent_update one wants \"sessionId\"")),
+        fixture("session/update: a plan as markdown with no words", N, "session/update", said(json!({"sessionUpdate": "plan_update", "plan": {"type": "markdown", "planId": "plan-mode"}})), Bad("params.update.plan: none of the 2 variants fits: the markdown one wants \"content\"")),
+        // the unstable copy says of an MCP request that a call that names a tool call names its session too (`if` and `then`)
+        fixture("mcp/message with a session and its tool call", Q, "mcp/message", json!({"serverId": "docs", "requestId": "r1", "method": "tools/list", "sessionId": "s1", "toolCallId": "t1"}), Unstable),
+        fixture("mcp/message with neither", Q, "mcp/message", json!({"serverId": "docs", "requestId": "r1", "method": "tools/list"}), Unstable),
+        fixture("mcp/message with a tool call and no session", Q, "mcp/message", json!({"serverId": "docs", "requestId": "r1", "method": "tools/list", "toolCallId": "t1"}), Bad("params: wants \"sessionId\"")),
         // names that no schema has
         fixture("a method that is an agent's own", Q, "cursor/ask_question", json!({"anything": 1}), Extension),
         fixture("a slip in the protocol's own names", Q, "session/promt", json!({}), Bad("no schema has this method, and it is not one of the known extensions")),
@@ -286,6 +308,20 @@ fn an_error_has_a_code_and_words() {
     assert_eq!(table::check_error(-32602, "Invalid params", Some(&json!({"why": "x"}))), Verdict::Valid);
     // A code outside the list is the schema's `Other`, and it is a number: any integer takes.
     assert_eq!(table::check_error(-31999, "ours", None), Verdict::Valid);
+}
+
+#[test]
+fn a_list_that_is_shorter_than_the_schema_asks_is_refused_and_one_that_is_long_enough_is_not() {
+    // SDK 2.12.0 (unstable): a suggestion of the next prompt holds at least one block, which is `minItems`, a keyword that the walk did not read.
+    let doc = table::unstable();
+    let walker = Walker::new(doc.root());
+    let suggestion = &doc.root()["$defs"]["PromptSuggestion"];
+    assert!(walker.fits(suggestion, &json!({"prompt": [{"type": "text", "text": "run the tests"}]})).is_ok());
+    let refused = walker.fits(suggestion, &json!({"prompt": []})).map_err(|fail| fail.told("params"));
+    assert_eq!(refused, Err("params.prompt: wants at least 1 item, got 0".to_string()));
+    // The list that the update of suggestions carries is not asked for a length: an empty one withdraws what was offered.
+    let update = &doc.root()["$defs"]["PromptSuggestionsUpdate"];
+    assert!(walker.fits(update, &json!({"suggestions": []})).is_ok());
 }
 
 // ---- the schema's own copies

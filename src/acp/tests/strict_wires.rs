@@ -3,7 +3,7 @@
 //! Strict mode (`src/acp/strict.rs`) judges what Cursio SENDS. This file turns the same checker on what an agent SAYS: the wires that
 //! `fix128_recorded_wires` recorded from real agents (`src/acp/tests/wires/`) and the traces of the vendors' golden corpus
 //! (`src/vendors/traces/`, replayed in `trace_tests.rs`). Every line that an agent sent is judged against the STABLE copy of the schema
-//! (SDK 2.6.0): an answer against the answer of the method that Cursio had asked, a notice against its notice, an error against `Error`.
+//! (SDK 2.12.0): an answer against the answer of the method that Cursio had asked, a notice against its notice, an error against `Error`.
 //!
 //! It is DATA for the `acp_quirks` slice of each card and no verdict: the engine reads these lines as they are, and an agent that words a
 //! thing its own way is not Cursio's to refuse. A line that the schema does not take stands in `KNOWN` with the words of the checker; a
@@ -144,15 +144,19 @@ const EXTENSIONS_SAID: &[(&str, usize, &str)] =
 
 /// The lines that the schema does not take, read once: (source, line, method, the words of the checker). The first column says what the
 /// engine does with it.
+///
+/// The words count the kinds of `session/update` that the copy has, and list them. The copy of SDK 2.12.0 has nineteen, five more than the one of 2.6.0 had
+/// (`plan_update`, `plan_removed`, `subagent_update`, `session_message` and `session_message_chunk`), so each row that says "14 variants" or lists the kinds
+/// was mended to those numbers and that list when the copy was taken; the lines themselves, and what the engine does with them, did not change.
 const KNOWN: &[(&str, usize, &str, &str)] = &[
     // Codex's trace words a patch as a kind of its own: the schema has `edit`; `dialect.rs` reads the tool by its name and its input.
-    ("codex_patch", 3, "session/update", "params.update: none of the 14 variants fits: the tool_call one: kind wants one of \"read\", \"edit\", \"delete\", \"move\", \"search\", \"execute\", \"think\", \"fetch\", \"switch_mode\" or \"other\", got \"patch\""),
+    ("codex_patch", 3, "session/update", "params.update: none of the 19 variants fits: the tool_call one: kind wants one of \"read\", \"edit\", \"delete\", \"move\", \"search\", \"execute\", \"think\", \"fetch\", \"switch_mode\" or \"other\", got \"patch\""),
     // Codex's trace tells its tokens as OpenAI does (`usage.input_tokens`), the schema has `used` and `size`; `wire.rs` reads both.
-    ("codex_patch", 5, "session/update", "params.update: none of the 14 variants fits: the usage_update one wants \"used\""),
+    ("codex_patch", 5, "session/update", "params.update: none of the 19 variants fits: the usage_update one wants \"used\""),
     // omp's own updates, taken from its stand-in: the engine reads `subagent_progress`, `task_done` and a `cost` of its own shape.
-    ("omp_subagent", 4, "session/update", "params.update.sessionUpdate: wants one of \"user_message_chunk\", \"agent_message_chunk\", \"agent_thought_chunk\", \"tool_call\", \"tool_call_update\", \"plan\", \"available_commands_updat…\", \"current_mode_update\", \"config_option_update\", \"session_info_update\", \"usage_update\", \"notice\", \"compaction_update\" or \"compaction_summary_chunk\", got \"subagent_progress\""),
+    ("omp_subagent", 4, "session/update", "params.update.sessionUpdate: wants one of \"user_message_chunk\", \"agent_message_chunk\", \"agent_thought_chunk\", \"tool_call\", \"tool_call_update\", \"plan\", \"plan_update\", \"plan_removed\", \"available_commands_updat…\", \"current_mode_update\", \"config_option_update\", \"session_info_update\", \"usage_update\", \"notice\", \"compaction_update\", \"compaction_summary_chunk\", \"subagent_update\", \"session_message\" or \"session_message_chunk\", got \"subagent_progress\""),
     ("omp_subagent", 7, "session/update", "params.update.cost: none of the 2 variants fits: the Cost one wants \"amount\""),
-    ("omp_subagent", 8, "session/update", "params.update.sessionUpdate: wants one of \"user_message_chunk\", \"agent_message_chunk\", \"agent_thought_chunk\", \"tool_call\", \"tool_call_update\", \"plan\", \"available_commands_updat…\", \"current_mode_update\", \"config_option_update\", \"session_info_update\", \"usage_update\", \"notice\", \"compaction_update\" or \"compaction_summary_chunk\", got \"task_done\""),
+    ("omp_subagent", 8, "session/update", "params.update.sessionUpdate: wants one of \"user_message_chunk\", \"agent_message_chunk\", \"agent_thought_chunk\", \"tool_call\", \"tool_call_update\", \"plan\", \"plan_update\", \"plan_removed\", \"available_commands_updat…\", \"current_mode_update\", \"config_option_update\", \"session_info_update\", \"usage_update\", \"notice\", \"compaction_update\", \"compaction_summary_chunk\", \"subagent_update\", \"session_message\" or \"session_message_chunk\", got \"task_done\""),
 ];
 
 fn deviations() -> Vec<Judged> {

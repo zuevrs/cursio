@@ -171,6 +171,61 @@ fn a_helper_that_stops_for_a_fault_is_a_card_that_failed() {
     assert_eq!(log.subagents.iter().map(|sub| sub.status).collect::<Vec<_>>(), [plan::AgentStatus::Failed]);
 }
 
+/// What the card of a helper that was told `state` ended with: whether it went well, and the lines it says.
+fn ended_with(state: Value) -> (bool, Vec<crate::acp::Detail>) {
+    let (mut talk, mut log) = at_work();
+    news(&mut talk, &mut log);
+    talk.update(announced(CHILD, "hubble", "worker"));
+    talk.update(standing(CHILD, state));
+    news(&mut talk, &mut log)
+        .into_iter()
+        .find_map(|event| match event {
+            chat::Event::ToolEnded { id, ok, details, .. } if id == CHILD => Some((ok, details)),
+            _ => None,
+        })
+        .expect("the card of the helper ended")
+}
+
+/// SDK 2.12.0 (`ErrorStopReason`): a helper that stops on a fault may say what failed, as a JSON-RPC error in its `state`. The card that failed said nothing of it; it says the
+/// agent's words now, as the row of any call that failed does: a line each, plain and short.
+#[test]
+fn a_helper_that_stops_on_an_error_says_what_failed_in_its_card() {
+    let fault = |error: Value| json!({"state": "idle", "stopReason": "error", "error": error});
+    let said = |words: &str| vec![crate::acp::Detail::Output(words.to_string())];
+    assert_eq!(ended_with(fault(json!({"code": -32603, "message": "the model gave up"}))), (false, said("the model gave up")));
+    // The words are the agent's: a break in them is a line of its own, a mark that turns a line round is left out, and a line is cut to what a card has room for.
+    let (ok, lines) = ended_with(fault(json!({"code": -32603, "message": format!("rate limit\nretry in 30 s\u{202e}\n\n{}", "x".repeat(400))})));
+    let texts: Vec<&str> = lines.iter().filter_map(|line| if let crate::acp::Detail::Output(words) = line { Some(words.as_str()) } else { None }).collect();
+    assert!(!ok && texts.len() == 3, "{lines:?}");
+    assert_eq!(texts[..2], ["rate limit", "retry in 30 s"]);
+    assert!(texts[2].chars().count() == 160 && texts[2].ends_with('\u{2026}'), "{:?}", texts[2]);
+    // An error that is left out, is null or has no words says nothing: the card failed all the same, as it did before.
+    for odd in [json!(null), json!({"code": 1}), json!({"code": 1, "message": "  "}), json!({"message": 7}), json!("boom")] {
+        assert_eq!(ended_with(fault(odd.clone())), (false, Vec::new()), "{odd}");
+    }
+    assert_eq!(ended_with(json!({"state": "idle", "stopReason": "error"})), (false, Vec::new()));
+    // A stop that is not an error has no error to say, though the frame has one.
+    assert_eq!(ended_with(json!({"state": "idle", "stopReason": "refusal", "error": {"message": "no"}})), (false, Vec::new()));
+}
+
+/// SDK 2.12.0 gives a parent the messages it sends a helper (`session_message` and its pieces) and a call the session it started (a block of `ToolCallContent` of the kind `session`).
+/// The Thread has no row for either yet: the messages are left out, and a call that points at a session is the call it was, with no line made of the block.
+#[test]
+fn the_messages_between_a_parent_and_its_helper_and_a_call_that_points_at_a_session_are_left_out_and_break_nothing() {
+    let (mut talk, mut log) = at_work();
+    news(&mut talk, &mut log);
+    talk.update(announced(CHILD, "hubble", "explorer"));
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "Ask hubble", "kind": "other", "status": "in_progress", "content": [{"type": "session", "sessionId": CHILD}]}));
+    talk.update(json!({"sessionUpdate": "session_message", "messageId": "m1", "senderSessionId": "s1", "recipientSessionId": CHILD, "content": [{"type": "text", "text": "look at the tests"}]}));
+    talk.update(json!({"sessionUpdate": "session_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "and at the docs"}}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed", "content": [{"type": "session", "sessionId": CHILD}]}));
+    let told = news(&mut talk, &mut log);
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Said { .. } | chat::Event::Thought { .. })), "a message between sessions is not the agent's own words: {told:?}");
+    let call = tool(&log, "c1");
+    assert_eq!((call.state, call.title.as_str(), call.details.is_empty()), (chat::ToolState::Done, "Ask hubble", true), "{call:?}");
+    assert_eq!(tool(&log, CHILD).state, chat::ToolState::Running, "the card of the helper is as it was");
+}
+
 #[test]
 fn a_helper_of_a_helper_is_a_card_in_the_card_of_the_helper_that_made_it() {
     let (mut talk, mut log) = at_work();

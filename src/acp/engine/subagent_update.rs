@@ -3,6 +3,7 @@
 //! that says `subagents` in `initialize`, which is every client whose card does not keep it back (`says_subagents`). The first update that names a session that is
 //! not known announces the child, with its `title` (a name that the adapter takes from the agent's path) and its `description` (its role); the ones after it carry
 //! what changed and leave out what did not: `state` (`running`, `idle` with how the last work ended, `requires_action`, `unknown`) and `capabilities`, which nothing here uses.
+//! A stop for a fault may carry the error (`ErrorStopReason`, SDK 2.12.0), and the card that failed says its words (`fault_lines`).
 //!
 //! The child's own calls were always read: they come on its session, and `Engine::updated` puts each under the id of that session (`parentToolCallId`). What was
 //! missing was the call that they are steps of. With no card to nest in, a person saw a helper's commands among the parent's own rows with nothing to say whose they
@@ -27,6 +28,17 @@ fn status_of(state: &Value) -> Option<plan::AgentStatus> {
         },
         _ => return None,
     })
+}
+
+/// What a helper that stopped on a fault says failed (`ErrorStopReason`, ACP of SDK 2.12.0: the `error` that comes beside `stopReason: "error"` is a JSON-RPC error, and agents are asked to
+/// send it): the lines of its `message`, each plain and short (`wire::tidy`), as many as a card keeps, so that the card that failed says why as the row of any call that failed does. Nothing
+/// where the stop is not an error, or the agent left its words out.
+fn fault_lines(state: &Value) -> Vec<Detail> {
+    if text(state, "state") != Some("idle") || text(state, "stopReason") != Some("error") {
+        return Vec::new();
+    }
+    let message = state.get("error").and_then(|error| text(error, "message")).unwrap_or_default();
+    super::super::transcript::cap(message.lines().filter_map(|line| crate::wire::tidy(line, MOST_LINE)).map(Detail::Output).collect())
 }
 
 impl Engine {
@@ -72,7 +84,8 @@ impl Engine {
         }
         if over && !known.as_ref().is_some_and(|known| known.status.is_over()) {
             let ok = status != plan::AgentStatus::Failed;
-            self.show(Draw::Ended { id: id.to_string(), title: title.clone(), ok, details: Vec::new(), printed: None }, out);
+            let details = update.get("state").map(fault_lines).unwrap_or_default();
+            self.show(Draw::Ended { id: id.to_string(), title: title.clone(), ok, details, printed: None }, out);
         }
         // What a session that is read back says of its helpers is what happened, not news: the rail is told of the ones that are at work now.
         if !self.is_replaying() {

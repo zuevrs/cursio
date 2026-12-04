@@ -601,6 +601,97 @@ fn on_another_computer_send_cuts_and_says_without_asking_about_files(cx: &mut Te
     .unwrap();
 }
 
+/// The pill under his message when the files of the turns that going back takes cannot be put back (their checkpoints cannot be read): the list is not cut until he says to go on.
+fn the_pill_that_says_how_many_turns_are_left(view: &Entity<ChatView>, cx: &App, at: usize) -> String {
+    let (ix, keep, lines) = view.read(cx).revert_confirm.clone().expect("the files of two turns cannot be put back: the pill asks before the list is cut");
+    assert_eq!((ix, keep), (at, at), "it is the pill of this message, which the cut would take");
+    assert_eq!(lines.len(), 1, "one line: {lines:?}");
+    lines[0].clone()
+}
+
+/// The files are read off the window's thread (b4843), so each press is followed by `run_until_parked`, which lets what was asked of the other thread come back.
+#[gpui_kit::test]
+fn going_back_over_turns_whose_checkpoints_cannot_be_read_asks_before_the_list_is_cut_and_says_how_many(cx: &mut TestAppContext) {
+    // The three turns kept their files in a project that is not there: nothing of the two after his second message can be put back.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        view.update(cx, |view, cx| view.revert_to_here(4, false, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "the list is whole until he says to go on");
+        let said = the_pill_that_says_how_many_turns_are_left(&view, cx, 4);
+        assert!(said.contains('2') && said.contains("Go back in the Thread only"), "how many turns, and that only the Thread goes back: {said}");
+        // Going on goes back in the Thread only: the turns are not put back, and the list is cut.
+        view.update(cx, |view, cx| view.revert_to_here(4, true, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _, cx| {
+        assert!(view.read(cx).revert_confirm.is_none());
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 4, "his second message and what came after it are cut");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_pill_of_turns_that_cannot_be_put_back_can_be_let_be_and_the_list_stays_whole(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        view.update(cx, |view, cx| view.revert_to_here(8, false, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let said = the_pill_that_says_how_many_turns_are_left(&view, cx, 8);
+        assert!(said.contains('1'), "one turn is after his third message: {said}");
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "revert-cancel-8");
+        assert!(view.read(cx).revert_confirm.is_none(), "Cancel lets it be");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "and the list is whole");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn send_over_turns_whose_checkpoints_cannot_be_read_asks_before_the_list_is_cut_as_going_back_does(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_turns(true));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        window.bounds_changed(cx);
+        let _ = frames_of(window, cx);
+        click_named(window, cx, "msg-box-4");
+        assert_eq!(the_edit_of(&view, cx).map(|edit| edit.0), Some(4));
+        // "Undo files and send": the files of the turns that the cut takes are to go back, and two of them cannot.
+        view.update(cx, |view, cx| view.edit_answer(4, true, false, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "the list is whole until he says to go on");
+        assert!(the_edit_of(&view, cx).is_some(), "and the box stays, with its words");
+        let said = the_pill_that_says_how_many_turns_are_left(&view, cx, 4);
+        assert!(said.contains('2'), "{said}");
+        // Going on, which is what the pill's button says: the list is cut and the words are said again.
+        view.update(cx, |view, cx| view.edit_answer(4, true, true, window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(the_edit_of(&view, cx), None, "the box is gone");
+        assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 4);
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("second"), "the words were said again");
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn the_files_of_his_message_ride_above_its_words_and_each_one_comes_off_with_its_x(cx: &mut TestAppContext) {
     let (one, two) = (a_file("one.txt"), a_file("two.txt"));

@@ -1,8 +1,10 @@
 //! The plan as a document (`plan_update`, b747): what the Thread does with the typed update that an agent sends its plan in once the client has said that
-//! it takes `plan` (`VendorAcpQuirks::wants_plan_document`; `session/update` of the unstable ACP `plan_update` and `plan_removed`).
+//! it takes `plan` (`VendorAcpQuirks::wants_plan_document`; `session/update` `plan_update` and `plan_removed`, which the ACP schema has had in its stable copy since SDK 2.12.0).
 //!
-//! The update has a kind. `items` is a list of steps, which `plan` always was, and the same lines read it (`Transcript::steps_update`). `file` is a URI that
-//! nothing here opens, and a kind that nothing here knows is the agent's own: both draw nothing and break nothing. `markdown` is the plan itself, and the
+//! The update has a kind. `items` is a list of steps, which `plan` always was, and the same lines read it (`Transcript::steps_update`). A kind that nothing here knows is
+//! the agent's own and draws nothing and breaks nothing (the draft had a `file` kind, a URI, which SDK 2.12.0 took away: a `markdown` plan has the `path` of its file now,
+//! and nothing here opens it). A plan with an id replaces the plan that had it, even if its kind is another (the card of steps of a list that comes again as a document is
+//! gone), and the removal of an id that the Thread has no list of is ignored (`replaced_list`, `is_unknown_plan`). `markdown` is the plan itself, and the
 //! Thread draws it as what the agent says: a message, set as every answer is (the Thread's prose, a heading a heading, a list a list), so that the card of
 //! a permission that comes after it (Codex asks `Implement this plan?` about the plan it has just said) does not set the words a second time (the window
 //! reads the message above the card: `ask_card::said_above`), and the plan that Claude Code's adapter publishes after the person approved it (its
@@ -111,25 +113,43 @@ impl Transcript {
             return if update.get("entries").is_some() || dialect::steps_of(update).is_some() { self.steps_update(update) } else { Vec::new() };
         };
         match text(plan, "type") {
-            Some("markdown") => self.document(plan),
+            // A document REPLACES the plan that has its id, even though its kind is not the kind of the plan before it (ACP, SDK 2.12.0): a checklist that comes again as
+            // a document loses its card of steps, whether or not the document has words to draw.
+            Some("markdown") => {
+                let mut draws = self.replaced_list(text(plan, "planId"));
+                draws.extend(self.document(plan));
+                draws
+            }
             // A helper's checklist is not the Thread's list (`is_helpers_plan`): it draws nothing, and the list that the Thread has stays as it is.
             Some("items") if is_helpers_plan(text(plan, "planId")) => Vec::new(),
             Some("items") => {
                 self.list_id = text(plan, "planId").map(str::to_string);
                 self.steps_update(plan)
             }
-            // A plan of a kind that is not read (a file, or one that nobody here knows yet) still REPLACES the plan that has its id (ACP): the steps that
-            // were drawn for that plan are not the plan any more, so they go, as they do when the plan is removed. Another id is another plan.
-            Some(_) if text(plan, "planId").is_some_and(|id| self.list_id.as_deref() == Some(id)) => {
-                self.list_id = None;
-                if self.plan.is_empty() {
-                    return Vec::new();
-                }
-                self.plan.clear();
-                vec![Draw::Plan(Vec::new())]
-            }
+            // A plan of a kind that is not read (one that nobody here knows yet) replaces the plan that has its id all the same.
+            Some(_) => self.replaced_list(text(plan, "planId")),
             _ => Vec::new(),
         }
+    }
+
+    /// The steps that were drawn for the plan with this id are not the plan any more: another kind of plan replaced it (ACP: the plan of an update replaces the whole plan with
+    /// its id, even if the `type` changes). They go, as they do when the plan is removed. Another id is another plan, and no id is none: nothing is drawn for them.
+    fn replaced_list(&mut self, id: Option<&str>) -> Vec<Draw> {
+        if !id.is_some_and(|id| self.list_id.as_deref() == Some(id)) {
+            return Vec::new();
+        }
+        self.list_id = None;
+        if self.plan.is_empty() {
+            return Vec::new();
+        }
+        self.plan.clear();
+        vec![Draw::Plan(Vec::new())]
+    }
+
+    /// Whether the plan with this id is one that the Thread does not have: it has a checklist, and that has another id (ACP: a removal for an unknown id is ignored). A
+    /// checklist with no id of its own, which is what the older `plan` update tells, answers to any removal, as it always did.
+    pub(in crate::acp) fn is_unknown_plan(&self, id: Option<&str>) -> bool {
+        self.list_id.as_deref().is_some_and(|own| Some(own) != id)
     }
 
     /// A plan of markdown: drawn as the agent's words (see the head of this file for when it is not, and for how it goes on).

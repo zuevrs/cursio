@@ -61,8 +61,8 @@ impl StandIn {
         self
     }
 
-    /// `read_many` of the turns with these numbers, oldest first, all of one project.
-    fn read_many(&self, numbers: &[u32]) -> Vec<(Turn, Reading)> {
+    /// What `read_many` found of the turns with these numbers, oldest first, all of one project, the turns that it could not read included.
+    fn told(&self, numbers: &[u32]) -> Readings {
         let turns: Vec<Turn> = numbers.iter().map(|&n| Turn { root: PathBuf::from("/p"), scope: "chat-s".into(), n }).collect();
         read_many_with(
             &turns,
@@ -76,6 +76,11 @@ impl StandIn {
                 }
             },
         )
+    }
+
+    /// The turns that `read_many` could read, newest first.
+    fn read_many(&self, numbers: &[u32]) -> Vec<(Turn, Reading)> {
+        self.told(numbers).read
     }
 }
 
@@ -97,6 +102,35 @@ fn the_newest_turn_comes_first_and_a_turn_that_has_no_checkpoints_is_left_out() 
     let found = git.read_many(&[1, 2, 3]);
     assert_eq!(found.iter().map(|(turn, _)| turn.n).collect::<Vec<_>>(), [3, 1], "turn 2 has none, and the newest is first");
     assert_eq!(plan(&found, 1), (vec!["a.rs"], vec![], vec![]), "a turn that no newer turn touched is as it was read");
+}
+
+#[test]
+fn a_turn_that_cannot_be_read_is_told_with_what_was_said_of_it_and_is_not_among_those_that_were_read() {
+    let git = StandIn::default().turn(1, reading("0", "1", &["a.rs"], &[], &[])).turn(3, reading("2", "3", &["c.rs"], &[], &[]));
+    let told = git.told(&[1, 2, 3]);
+    assert_eq!(told.read.iter().map(|(turn, _)| turn.n).collect::<Vec<_>>(), [3, 1]);
+    assert_eq!(told.left.iter().map(|(turn, why)| (turn.n, why.as_str())).collect::<Vec<_>>(), [(2, GONE)], "turn 2 is not dropped without a word: it is left, and the reason is its own");
+}
+
+#[test]
+fn where_no_turn_can_be_read_every_turn_is_left_newest_first_and_none_is_read() {
+    let told = StandIn::default().told(&[1, 2, 3]);
+    assert!(told.read.is_empty());
+    assert_eq!(told.left.iter().map(|(turn, _)| turn.n).collect::<Vec<_>>(), [3, 2, 1]);
+}
+
+#[test]
+fn where_every_turn_is_read_none_is_left() {
+    let git = StandIn::default().turn(1, reading("0", "1", &["a.rs"], &[], &[])).turn(2, reading("1", "2", &["b.rs"], &[], &[]));
+    let told = git.told(&[1, 2]);
+    assert_eq!((told.read.len(), told.left.len()), (2, 0), "{:?}", told.left);
+}
+
+#[test]
+fn the_words_for_the_turns_that_were_left_count_them() {
+    assert_eq!(left_words(1), "The files of 1 turn stay as they are: its checkpoint cannot be read");
+    assert_eq!(left_words(2), "The files of 2 turns stay as they are: their checkpoints cannot be read");
+    assert_eq!(left_words(1200), "The files of 1,200 turns stay as they are: their checkpoints cannot be read", "a count is in thousands, as the others are");
 }
 
 #[test]

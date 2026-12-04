@@ -38,7 +38,7 @@ fn two_turns(between: Option<Vec<&str>>) -> (Vec<(Turn, Reading)>, usize) {
             other => panic!("nothing else is asked: {other:?}"),
         }
     };
-    let got = read_many_with(&[turn(1), turn(2)], |one| reading(one, &files), diff);
+    let got = read_many_with(&[turn(1), turn(2)], |one| reading(one, &files), diff).read;
     let asks = *asked.borrow();
     (got, asks)
 }

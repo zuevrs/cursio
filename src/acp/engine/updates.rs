@@ -269,6 +269,8 @@ impl Engine {
             Some("plan_removed") if self.transcript.holds_document(text(update, "planId")) => {}
             // Nor does the removal of a helper's checklist take the agent's own list away: the Thread never drew it as the list (`transcript::is_helpers_plan`).
             Some("plan_removed") if super::super::transcript::is_helpers_plan(text(update, "planId")) => {}
+            // Nor does the removal of a plan that the Thread has no checklist of: a removal for an unknown id is ignored (ACP, `transcript::is_unknown_plan`).
+            Some("plan_removed") if self.transcript.is_unknown_plan(text(update, "planId")) => {}
             Some("todo_auto_clear" | "plan_removed") => {
                 self.tell_todos(Vec::new(), out);
                 self.plan_hold.begin();

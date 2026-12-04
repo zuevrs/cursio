@@ -700,21 +700,27 @@ enum Stopped {
 }
 
 /// Reads what putting the turns back would do, and puts them back, newest first (`read_many`). This asks git and writes the files, so it is for a thread of its own and never the window's. Files that were
-/// changed since a turn ended are asked about before anything is written, unless `force_overwrite` says that they go too; the first turn that cannot be put back stops it, and what it said is why.
+/// changed since a turn ended are asked about before anything is written, unless `force_overwrite` says that they go too, and so are the turns whose checkpoints cannot be read (b5327: a cut would take them
+/// from the list and leave their files as the turn left them with nothing to say so); the first turn that cannot be put back stops it, and what it said is why.
 fn put_back_turns(turns: &[crate::chat_checkpoint::Turn], force_overwrite: bool) -> Result<(), Stopped> {
     let readings = crate::chat_checkpoint::read_many(turns);
     let mut changed: Vec<String> = Vec::new();
-    for (_, reading) in &readings {
+    for (_, reading) in &readings.read {
         for file in &reading.conflicts {
             if !changed.contains(file) {
                 changed.push(file.clone());
             }
         }
     }
+    if !force_overwrite && !readings.left.is_empty() {
+        // One line, so that the pill counts the dirty files by their names and does not count the words about the turns as one more; going on goes back in the Thread only for those turns.
+        let left = tr_f!("{err} (Go back in the Thread only)", err = crate::chat_checkpoint::left_words(readings.left.len()));
+        return Err(Stopped::Changed(vec![if changed.is_empty() { left } else { format!("{}; {left}", changed.join(", ")) }]));
+    }
     if !changed.is_empty() && !force_overwrite {
         return Err(Stopped::Changed(changed));
     }
-    for (turn, reading) in readings {
+    for (turn, reading) in readings.read {
         let overwrite = if force_overwrite { reading.conflicts.clone() } else { Vec::new() };
         crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &overwrite).map_err(Stopped::Failed)?;
     }

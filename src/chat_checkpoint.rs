@@ -76,11 +76,29 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
     Ok(Reading::of(start, end, &plan))
 }
 
+/// What `read_many` found: the turns whose checkpoints could be read, newest first, and the turns whose checkpoints could not (with what was said of each), oldest last. The files
+/// of a turn that is in `left` are not put back by anything that goes over `read`, and stay as the turn left them: whoever cuts the conversation over them says so (`left_words`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Readings {
+    pub read: Vec<(Turn, Reading)>,
+    pub left: Vec<(Turn, String)>,
+}
+
 /// Reads a chronological sequence of turns (`turns`) for rollback from newest to oldest, accounting for
 /// intermediate changes made by newer turns in the sequence so that files modified by turn `k + 1` do not
-/// appear as false-positive conflicts on turn `k`.
-pub fn read_many(turns: &[Turn]) -> Vec<(Turn, Reading)> {
+/// appear as false-positive conflicts on turn `k`. A turn that cannot be read is not dropped without a word: it is in `left`.
+pub fn read_many(turns: &[Turn]) -> Readings {
     read_many_with(turns, read, |root, from, to| checkpoint::turn_diff(root, from, to).map_err(|error| error.to_string()))
+}
+
+/// What is said where the conversation goes back over `turns` turns whose checkpoints could not be read (`Readings::left`): the files of those turns stay as they are.
+pub fn left_words(turns: usize) -> String {
+    tr_n!(
+        turns,
+        "The files of {shown} turn stay as they are: its checkpoint cannot be read",
+        "The files of {shown} turns stay as they are: their checkpoints cannot be read",
+        shown = crate::diff::thousands(turns)
+    )
 }
 
 /// `read_many` with what it asks of git given: `read_one` reads the checkpoints of a turn and what an undo of it would do (`read`), and `diff` tells the files that
@@ -90,13 +108,17 @@ fn read_many_with(
     turns: &[Turn],
     mut read_one: impl FnMut(&Turn) -> Result<Reading, String>,
     mut diff: impl FnMut(&Path, &str, &str) -> Result<Vec<checkpoint::FileChange>, String>,
-) -> Vec<(Turn, Reading)> {
-    let mut out = Vec::new();
+) -> Readings {
+    let mut out = Readings::default();
     let mut after_newer: std::collections::HashMap<(PathBuf, String), Checkpoint> = std::collections::HashMap::new();
     let mut newer_conflicts: std::collections::HashSet<(PathBuf, String)> = std::collections::HashSet::new();
     for turn in turns.iter().rev() {
-        let Ok(mut reading) = read_one(turn) else {
-            continue;
+        let mut reading = match read_one(turn) {
+            Ok(reading) => reading,
+            Err(why) => {
+                out.left.push((turn.clone(), why));
+                continue;
+            }
         };
         // What differs between the end of this turn and the start of a newer one, which git is asked once for each such start and not once for each file that both turns changed:
         // the paths that differ, and none where git cannot say.
@@ -159,7 +181,7 @@ fn read_many_with(
             after_newer.insert(key.clone(), reading.start.clone());
             newer_conflicts.remove(&key);
         }
-        out.push((turn.clone(), reading));
+        out.read.push((turn.clone(), reading));
     }
     out
 }
@@ -549,6 +571,8 @@ mod tests {
 
         // Single-turn `read(&t1)` sees v2 on disk != v1 (t1.end), whereas `read_many(&[t1, t2])` accounts for t2 undoing v2 -> v1 first.
         let readings = read_many(&[t1.clone(), t2.clone()]);
+        assert!(readings.left.is_empty(), "both turns were read: {:?}", readings.left);
+        let readings = readings.read;
         assert_eq!(readings.len(), 2);
         assert!(readings[0].1.conflicts.is_empty(), "t2 has no conflicts: {:?}", readings[0].1.conflicts);
         assert!(readings[1].1.conflicts.is_empty(), "t1 must not false-conflict on t2's edit: {:?}", readings[1].1.conflicts);

@@ -2,11 +2,12 @@
 //!
 //! It reads the keywords that the schema of the Agent Client Protocol uses and no others (`HANDLED` and `ANNOTATIONS` are the whole list, and a
 //! test walks both copies of the schema to say so when a new copy brings one more): `$ref` into `$defs`, `type`, `const`, `enum`, `minimum`,
-//! `maximum`, `minLength`, `required`, `properties`, `additionalProperties`, `items`, `allOf`, `anyOf`, `oneOf` and `not`. `format` and the
-//! rest are notes for a person and are not read.
+//! `maximum`, `minLength`, `minItems`, `required`, `properties`, `additionalProperties`, `items`, `allOf`, `anyOf`, `oneOf`, `not`, and `if` with
+//! `then` (a value that fits the condition must fit what follows from it; `else` is read by nothing, for no copy has one). `format` and the rest
+//! are notes for a person and are not read.
 //!
 //! A walk keeps every failure it meets, up to `MOST`, in the order of the keywords below: the value's own type, then what the schema fixes in
-//! the value itself, then its properties, then what the schema takes in from elsewhere (`allOf`, `$ref`) and last its unions. The first is what
+//! the value itself, then its properties, then what the schema takes in from elsewhere (`allOf`, `$ref`, `then`) and last its unions. The first is what
 //! is told. The count is what a union weighs its variants by, to say which variant was the nearest to what the value was meant to be.
 
 use serde_json::Value;
@@ -23,8 +24,8 @@ const SAID: usize = 24;
 /// The keywords that a walk reads (only the tests ask: they prove that the two copies of the schema use no other).
 #[cfg(test)]
 pub(crate) const HANDLED: &[&str] = &[
-    "$ref", "type", "const", "enum", "minimum", "maximum", "minLength", "required", "properties", "additionalProperties", "items", "allOf", "anyOf",
-    "oneOf", "not",
+    "$ref", "type", "const", "enum", "minimum", "maximum", "minLength", "minItems", "required", "properties", "additionalProperties", "items", "allOf",
+    "anyOf", "oneOf", "not", "if", "then",
 ];
 
 /// The keywords that the schema has and a walk does not read: notes for a person, hints for the code that makes readers, and one
@@ -243,6 +244,12 @@ impl<'a> Walker<'a> {
         {
             out.push(Fail::new(at, format!("wants at least {least} characters, got {}", text.chars().count())));
         }
+        if let (Some(list), Some(least)) = (value.as_array(), schema.get("minItems").and_then(Value::as_u64))
+            && (list.len() as u64) < least
+        {
+            let noun = if least == 1 { "item" } else { "items" };
+            out.push(Fail::new(at, format!("wants at least {least} {noun}, got {}", list.len())));
+        }
         if let Some(object) = value.as_object() {
             let properties = schema.get("properties").and_then(Value::as_object);
             if let Some(properties) = properties {
@@ -291,6 +298,15 @@ impl<'a> Walker<'a> {
         if let Some(parts) = schema.get("allOf").and_then(Value::as_array) {
             for part in parts {
                 self.walk(part, value, at, out);
+            }
+        }
+        // A value that fits the condition must fit what follows from it, and is told in the schema's own words (`wants "sessionId"`). One that does
+        // not fit the condition is not asked, and a `then` with no `if` (or an `if` with no `then`) asks nothing.
+        if let (Some(condition), Some(follows)) = (schema.get("if"), schema.get("then")) {
+            let mut inside = Vec::new();
+            self.walk(condition, value, at, &mut inside);
+            if inside.is_empty() {
+                self.walk(follows, value, at, out);
             }
         }
         if let Some(variants) = schema.get("anyOf").and_then(Value::as_array) {
