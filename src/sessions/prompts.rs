@@ -2,11 +2,14 @@
 //! They are read from the files that the Sessions panel lists (`vendors::omp`), in every folder of omp's home, and only from the newest of them: a
 //! long life of sessions is never read whole. The files are omp's own: they are read and never written.
 //!
+//! The same is read for one project from the files of Claude Code and of Codex (`earlier_prompts`): what the arrow up of a new Thread brings back, as the
+//! agent's own screen brings back what was typed in the project's earlier sessions.
+//!
 //! What is left out: what the agents put in the place of words (`title_of`: a reminder, a caveat, a paste of AGENTS.md), anything that the shell's
 //! secret rule (`typeahead::looks_secret`) would not offer, and a prompt that is a paste of more than `MOST_CHARS` characters, which is nobody's
 //! words to put in a field again. A prompt that was typed more than once is listed once, at its newest.
 
-use super::{open_regular, title_of};
+use super::{Homes, Product, Reach, SessionFormat, open_regular, project_roots, title_of, wall_now};
 use serde_json::Value;
 use std::hash::Hash;
 use std::io::{BufRead, BufReader, Read};
@@ -48,6 +51,11 @@ pub(super) fn prompts_by<K: Hash + Eq>(home: &Path, most: usize, key: impl Fn(&s
         in_file.reverse();
         found.extend(in_file);
     }
+    newest_once(found, most, key)
+}
+
+/// `found`, which holds each file's prompts newest first, as one list: newest first, each text once at its newest, and no more than `most`.
+fn newest_once<K: Hash + Eq>(mut found: Vec<Prompt>, most: usize, key: impl Fn(&str) -> K) -> Vec<Prompt> {
     // A file that was touched later may still hold older words: the order is by the time of each prompt, and equal times keep the order they were found in.
     found.sort_by_key(|prompt| std::cmp::Reverse(prompt.at));
     // Each text once, at its newest: a look in a set for each, and not a look through all the texts before it (a file of 50,000 different prompts
@@ -55,6 +63,56 @@ pub(super) fn prompts_by<K: Hash + Eq>(home: &Path, most: usize, key: impl Fn(&s
     let mut seen: std::collections::HashSet<K> = std::collections::HashSet::new();
     found.retain(|prompt| seen.insert(key(&prompt.text)));
     found.truncate(most);
+    found
+}
+
+/// The newest `most` prompts typed in the earlier sessions of the project at `root` that `product` kept in files under `homes`, newest first, each once. It is what
+/// the arrow up of a new Thread brings back below what was said in that Thread: Claude Code's own screen brings back what was typed in the project's earlier sessions
+/// (per working directory), and Codex's keeps a history of drafts. Only the files of Claude Code and of Codex are read here (omp's are `omp_prompts`): for any other
+/// agent it is empty. The files are the agent's own: read, never written, the newest `MOST_FILES` of them, and with the filters of `omp_prompts` (what a program put in
+/// the place of words, what looks like a secret and a paste are left out).
+pub fn earlier_prompts(product: Product, root: &Path, homes: &Homes, most: usize) -> Vec<Prompt> {
+    let spec = product.spec();
+    let (Some(store), Some(format)) = (spec.sessions, spec.session.format) else { return Vec::new() };
+    let shape = match format {
+        SessionFormat::Claude => Shape::Claude,
+        SessionFormat::Codex => Shape::Codex,
+        _ => return Vec::new(),
+    };
+    // The sessions that are going on are the project's too: the agent's own screen brings back what a session beside it was just asked.
+    let reach = Reach { files: MOST_FILES, since: None, only: None };
+    let listed = store.sessions(&project_roots(root), store.home_in(homes), wall_now(), true, reach);
+    let mut files: Vec<(SystemTime, PathBuf)> = listed.into_iter().filter_map(|past| Some((past.at, past.file?))).collect();
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
+    files.truncate(MOST_FILES);
+    let mut found: Vec<Prompt> = Vec::new();
+    for (modified, file) in files {
+        // Nothing was typed after the file was last written: once the list is full of words newer than that, no file after this one (the files are newest first) can
+        // change it, and the long life of a big project is not read each time a Thread opens.
+        if found.len() >= most && found.last().is_some_and(|oldest| oldest.at >= modified) {
+            break;
+        }
+        let mut in_file = session_prompts(shape, &file, modified);
+        in_file.reverse();
+        found.extend(in_file);
+        found = newest_once(found, most, str::to_owned);
+    }
+    found
+}
+
+/// What was typed in the session whose newest file is `file`, in the order of the session. A thread of Codex that went on in a second file after a rewind is its
+/// first file up to where the rewind was and then the second (`codex::pieces`), and a rollout that Codex packed is read as what it unpacks to.
+fn session_prompts(shape: Shape, file: &Path, modified: SystemTime) -> Vec<Prompt> {
+    if shape != Shape::Codex {
+        return open_regular(file).map(|opened| prompts_from(opened, modified, shape)).unwrap_or_default();
+    }
+    let mut found = Vec::new();
+    for piece in super::codex::pieces(file) {
+        let most = piece.limit.map_or(MOST_PER_FILE, |limit| limit.min(MOST_PER_FILE));
+        if let Some(opened) = super::codex::open_rollout_within(&piece.path, most) {
+            found.extend(prompts_from(opened, modified, shape));
+        }
+    }
     found
 }
 
@@ -78,10 +136,23 @@ fn newest_files(home: &Path) -> Vec<(SystemTime, PathBuf)> {
     files
 }
 
-/// What was typed in one file, in the order of the file. A prompt that says no time of its own has the time that the file was last written.
+/// How an agent's lines say what the person typed: each has its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Omp,
+    Claude,
+    Codex,
+}
+
+/// What was typed in one file of omp, in the order of the file. A prompt that says no time of its own has the time that the file was last written.
 fn prompts_of(file: &Path, modified: SystemTime) -> Vec<Prompt> {
     let Some(opened) = open_regular(file) else { return Vec::new() };
-    let mut reader = BufReader::new(opened.take(MOST_PER_FILE));
+    prompts_from(opened, modified, Shape::Omp)
+}
+
+/// What was typed in the lines of `source`, in the order they come, as the agent of `shape` writes them.
+fn prompts_from(source: impl Read, modified: SystemTime, shape: Shape) -> Vec<Prompt> {
+    let mut reader = BufReader::new(source.take(MOST_PER_FILE));
     let mut found = Vec::new();
     let mut line: Vec<u8> = Vec::new();
     let mut first = true;
@@ -99,11 +170,12 @@ fn prompts_of(file: &Path, modified: SystemTime) -> Vec<Prompt> {
             continue;
         }
         let Ok(text) = std::str::from_utf8(&line) else { continue };
-        // Most of a file is what the tools said: only a record that names the person's role is read as one.
-        if !text.contains("\"user\"") {
+        // Most of a file is what the tools said: only a record that names the person's role is read as one (and Claude Code's note of what was typed while a turn was at
+        // work, which names the kind of it instead).
+        if !text.contains("\"user\"") && !(shape == Shape::Claude && text.contains("\"queued_command\"")) {
             continue;
         }
-        if let Some(prompt) = prompt_of(text, modified) {
+        if let Some(prompt) = prompt_of(shape, text, modified) {
             found.push(prompt);
         }
     }
@@ -111,8 +183,11 @@ fn prompts_of(file: &Path, modified: SystemTime) -> Vec<Prompt> {
 }
 
 /// The prompt that a line of a session file is, where it is one that is listed.
-fn prompt_of(line: &str, modified: SystemTime) -> Option<Prompt> {
+fn prompt_of(shape: Shape, line: &str, modified: SystemTime) -> Option<Prompt> {
     let record: Value = serde_json::from_str(line).ok()?;
+    if shape != Shape::Omp {
+        return typed_in(shape, &record, modified);
+    }
     if record.get("type").and_then(Value::as_str) != Some("message") {
         return None;
     }
@@ -139,6 +214,12 @@ fn typed_words(content: &Value) -> Option<String> {
             .join("\n"),
         _ => return None,
     };
+    keep_words(&whole)
+}
+
+/// `whole` as a prompt that is listed: with nothing in it that no key of the field could have typed, and none for what the agents put in the place of words, for a
+/// secret and for a paste that is too long.
+fn keep_words(whole: &str) -> Option<String> {
     // What no key of the field could have typed is not kept (an escape in a prompt would be put into the field again).
     let clean: String = whole.chars().filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t')).collect();
     let clean = clean.trim().to_string();
@@ -149,6 +230,48 @@ fn typed_words(content: &Value) -> Option<String> {
         return None;
     }
     Some(clean)
+}
+
+/// The prompt that a record of a session of Claude Code or of Codex is, where it is one that is listed: a message of the person, and none of what a helper said, what
+/// a tool answered, what a program added in front of the words (a wrapper in angle brackets, the instructions of a folder) or what stands where the session was
+/// compacted (`handoff::is_unsaid`, `handoff::is_added`, the same rule that a brief of the session is made by). Its time is the one the record says, else the file's.
+fn typed_in(shape: Shape, record: &Value, modified: SystemTime) -> Option<Prompt> {
+    let said = match shape {
+        Shape::Claude => {
+            if crate::handoff::is_unsaid(record) {
+                return None;
+            }
+            match record.get("type").and_then(Value::as_str)? {
+                "user" => crate::handoff::words_of(record.pointer("/message/content")?),
+                // What was typed in the middle of a turn is no `user` record of its own.
+                "attachment" => crate::vendors::claude::queued_prompt(record)?,
+                _ => return None,
+            }
+        }
+        Shape::Codex => {
+            if record.get("type").and_then(Value::as_str)? != "response_item" {
+                return None;
+            }
+            let payload = record.get("payload")?;
+            if payload.get("type").and_then(Value::as_str)? != "message" || payload.get("role").and_then(Value::as_str)? != "user" {
+                return None;
+            }
+            crate::handoff::words_of(payload.get("content")?)
+        }
+        Shape::Omp => return None,
+    };
+    if crate::handoff::is_added(&said) {
+        return None;
+    }
+    let text = keep_words(&said)?;
+    let at = record
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(crate::limits::rfc3339)
+        .and_then(|secs| u64::try_from(secs).ok())
+        .and_then(|secs| crate::asked::time_of_millis(secs.checked_mul(1000)?))
+        .unwrap_or(modified);
+    Some(Prompt { text, at })
 }
 
 #[cfg(test)]

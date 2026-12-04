@@ -58,6 +58,7 @@ mod start_line;
 mod start_line_old_words;
 mod live_line;
 mod first_words;
+mod recall_earlier;
 mod recall_files;
 mod long_line_find;
 mod counts_in_thousands;

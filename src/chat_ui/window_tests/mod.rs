@@ -324,6 +324,7 @@ mod models_odd_narrow;
 mod models_odd_picks;
 mod models_odd_unnamed;
 mod field_while_looked_up;
+mod recall_earlier;
 mod recall_files;
 mod queue_files;
 mod recall_late_history;

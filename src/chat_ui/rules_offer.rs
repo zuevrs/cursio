@@ -23,7 +23,7 @@ impl ChatView {
     /// (a press that was just made has sent its message before the agent has told it back, and must not be made twice), the field is empty and takes words, the agent is one of
     /// those that have a file to offer, and the folder of the Thread has no rules file (`RulesFile::is_in`).
     pub(super) fn rules_offer_now(&self, cx: &App) -> Option<(VendorId, RulesFile)> {
-        if !self.tips.on || !self.local || !self.empty || !self.recall.said.is_empty() || !self.takes_words(cx) {
+        if !self.tips.on || !self.local || !self.empty || self.recall.said_here() || !self.takes_words(cx) {
             return None;
         }
         let vendor = crate::vendors::by_name(&self.terminal.read(cx).chat()?.who)?;

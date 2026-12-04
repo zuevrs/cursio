@@ -143,8 +143,10 @@ mod persistent_tests;
 mod prompts;
 #[cfg(all(test, feature = "gui"))]
 mod prompts_hostile_tests;
+#[cfg(test)]
+mod prompts_earlier_tests;
 #[allow(unused_imports)]
-pub use prompts::{MOST_PROMPTS, Prompt, omp_prompts};
+pub use prompts::{MOST_PROMPTS, Prompt, earlier_prompts, omp_prompts};
 // What "Write for me" leaves in an agent's own list of sessions: how it is told, left out of the lists and swept (`acp::write_within`).
 pub(crate) mod one_off;
 
@@ -872,14 +874,11 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
     earlier_where(root, homes, most, now, |_| true)
 }
 
-/// `earlier`, with the rows that `keep` refuses left out BEFORE the cut to the newest `most`: a project whose newest rows are what the card
-/// does not list (dsh's logs, the one-offs of `Write for me`) would otherwise have them take the places of sessions that are listed, and show
-/// fewer than `most` rows, with no `More sessions`, while real sessions stood behind them (build164 s5).
-fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool) -> Vec<Past> {
-    // The agents say where they were as the system tells them (a program's folder never goes through a
-    // link), and the shell may say it as it was typed: both are the project. A folder as a prompt completes it has a separator at its end: the
-    // place is the same without it, a `Path` takes no notice of it, but the name that Claude Code gives its folder is made of the letters of the text
-    // (`project_folder`), so the folder without it is a root of its own where the text is another.
+/// Every place that the sessions of the project at `root` may be said to have been in: the agents say where they were as the system tells them (a program's folder
+/// never goes through a link), and the shell may say it as it was typed: both are the project. A folder as a prompt completes it has a separator at its end: the
+/// place is the same without it, a `Path` takes no notice of it, but the name that Claude Code gives its folder is made of the letters of the text
+/// (`project_folder`), so the folder without it is a root of its own where the text is another. The copies of the project (`projects::copies_of`) are its places too.
+pub(crate) fn project_roots(root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![root.to_path_buf()];
     let plain: PathBuf = root.components().collect();
     if plain.as_os_str() != root.as_os_str() {
@@ -901,6 +900,14 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
             roots.push(copy.root);
         }
     }
+    roots
+}
+
+/// `earlier`, with the rows that `keep` refuses left out BEFORE the cut to the newest `most`: a project whose newest rows are what the card
+/// does not list (dsh's logs, the one-offs of `Write for me`) would otherwise have them take the places of sessions that are listed, and show
+/// fewer than `most` rows, with no `More sessions`, while real sessions stood behind them (build164 s5).
+fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool) -> Vec<Past> {
+    let roots = project_roots(root);
     let mut all = Vec::new();
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
         // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as

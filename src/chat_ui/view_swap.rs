@@ -145,6 +145,8 @@ impl ChatView {
         self.cancelled_subagents.clear();
         self.arrived.clear();
         self.unread = 0;
+        // The earlier prompts go below what the Thread said; the log is not borrowed any more.
+        self.read_earlier_prompts(cx);
         let count = self.rows.len() + usize::from(from > 0);
         let mut pairs: Vec<(Range<usize>, Range<usize>)> = Vec::new();
         for (item, old) in kept {

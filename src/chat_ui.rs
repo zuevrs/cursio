@@ -222,6 +222,8 @@ mod tray;
 pub(crate) use tray::ChipBack;
 mod tray_view;
 mod view_swap;
+// What the arrow up of a new Thread brings back from the project's earlier sessions: read from the agent's own files (`sessions::earlier_prompts`).
+mod recall_earlier;
 mod view_thoughts;
 mod view_calls;
 mod view_links;
@@ -683,6 +685,8 @@ pub(crate) struct Recall {
     brought: Vec<String>,
     /// The chips that stood in the words of the messages that were sent, by their words: the arrow brings a message back with them (`keep`).
     chips: Vec<(String, Vec<crate::scrollsave::SavedChip>)>,
+    /// How many of the oldest messages of `said` come from the project's earlier sessions (`seed_older`) and are not this Thread's own: what this Thread said follows them.
+    earlier: usize,
 }
 
 impl Recall {
@@ -697,7 +701,13 @@ impl Recall {
         self.said.push(chat::Message { text: text.to_string(), files: files.to_vec() });
         if self.said.len() > MOST_RECALLED {
             self.said.remove(0);
+            self.earlier = self.earlier.saturating_sub(1);
         }
+    }
+
+    /// Whether this Thread has said something itself: the messages that came from earlier sessions do not make it one that has.
+    fn said_here(&self) -> bool {
+        self.said.len() > self.earlier
     }
 
     /// The chips that stood in the words of a message that was sent: `field` is the words as the field held them and `chips` are where they stood in it. The message is kept without the white
@@ -724,6 +734,30 @@ impl Recall {
     /// The chips that stood in the words of the message that was sent with these words, none when it had none.
     fn chips_of(&self, words: &str) -> &[crate::scrollsave::SavedChip] {
         self.chips.iter().rev().find(|(kept, _)| kept == words).map_or(&[][..], |(_, chips)| chips.as_slice())
+    }
+
+    /// What was typed in the project's earlier sessions (`sessions::earlier_prompts`, `older` is OLDEST first) goes below what this Thread said: at the old end of the
+    /// list, each once, and none that this Thread said itself (that one is the newer, and stays where it is). The list keeps to `MOST_RECALLED`: the old ones give way
+    /// first, and what the Thread said is never pushed out by them. Where the arrows stand is the same message after it as before.
+    fn seed_older(&mut self, older: &[String]) {
+        let mut put: Vec<chat::Message> = Vec::new();
+        for text in older {
+            let text = text.trim();
+            if text.is_empty() || self.said.iter().chain(put.iter()).any(|said| said.text == text) {
+                continue;
+            }
+            put.push(chat::Message { text: text.to_string(), files: Vec::new() });
+        }
+        let room = MOST_RECALLED.saturating_sub(self.said.len());
+        if put.len() > room {
+            put.drain(..put.len() - room);
+        }
+        if put.is_empty() {
+            return;
+        }
+        self.at = self.at.map(|at| at + put.len());
+        self.earlier += put.len();
+        self.said.splice(0..0, put);
     }
 
     /// What the field holds is not what was brought back any more, or nothing was: the files that came with it are the field's own.
@@ -2352,6 +2386,7 @@ impl ChatView {
         view.draft_restore(window, cx);
         view.address(window, cx);
         view.keep_time(cx);
+        view.read_earlier_prompts(cx);
         view
     }
 }
