@@ -451,6 +451,38 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Edits,
             why: "its help (1.0.89) lists `auto`; `22-permissions-and-safety.md` (Auto-review): it checks many tool calls before they run and routine local work often proceeds; read as Edits, for the ladder has no step between asking and files (as Claude Code's `auto` is)",
         },
+        // ---- The words that the 2.x program adds (its `--help` of 2.0.9, which the Cursor card holds too): `grok` and `cursor-agent` are one file on a computer that Grok Build's updater has run on, and a
+        // word of either name that raises a start must be read as raising under both cards, or a helper started as `grok --no-plan` would be read at the floor.
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("dontAsk"),
+            level: super::power::Level::Full,
+            why: "the 2.x program's help (2.0.9) lists `--permission-mode <default|acceptEdits|auto|dontAsk|bypassPermissions|plan>` and says nothing of what `dontAsk` does here; Claude Code's word of the same name refuses what it was not told it may do, but this program's own was not read, so it is held at the top until it is: a helper that asks for it is refused unless its Manager is Full",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: the 2.x program's help (2.0.9) lists `plan`, a mode that plans and changes nothing",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("default"),
+            level: super::power::Level::Safe,
+            why: "not raised: the 2.x program's help (2.0.9) lists `default`, the program's own: it asks as it always does",
+        },
+        super::power::PowerWord {
+            flags: &["--no-plan"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the 2.x program's help (2.0.9) lists `--no-plan`, and the words after it were not read: whether it only skips a plan or also skips the approval that a plan waits for is not known, so it is held at the top until it is",
+        },
+        super::power::PowerWord {
+            flags: &["--deny"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: the 2.x program's help (2.0.9) names `--deny <RULE>`; a rule that denies narrows what the agent may do",
+        },
         super::power::PowerWord {
             flags: &["--allow", "--allowedTools", "--allowed-tools"],
             value: None,
@@ -692,14 +724,23 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
-    // Its session folder says the model (`summary.json`, and the `turn_started` lines of `events.jsonl`; SEEN on 1.0.89, 2026-12-04, `session_picks_newer`). Its Thread has no mode to lay a permission state on.
-    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::GrokSession), mode: None },
+    // Its session folder says the model (`summary.json`, and the `turn_started` lines of `events.jsonl`; SEEN on 1.0.89, 2026-12-04, `session_picks_newer`; the 2.x program keeps two small files under `agent-host/sessions/<id>/`,
+    // which the same reader falls back to). The Thread of 1.0.89 has no mode to lay a permission state on; the Thread of the 2.x program lists `plan`, and its help (2.0.9) takes `--permission-mode plan`, so the screen
+    // opens in the plan that the Thread was in (the Cursor card says the same of the same program, `cursor/kind.rs`).
+    session_picks: super::session_picks::SessionPicks {
+        record: Some(super::session_picks::Record::GrokSession),
+        mode: Some(super::session_picks::ModeFlag { flag: "--permission-mode", words: &[("plan", "plan")], any_word: false }),
+    },
     // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
     running: None,
     // None: the `session/new` of 1.0.89 lists no mode (SEEN: `modes` is absent and `configOptions` has the model alone), and the 1.0.41 capture (a third party's) listed none either. Its SCREEN has modes of its own
     // (`Shift+Tab:mode`, and the input box read `deepseek · auto-review` in a real window), and the permission mode of its hooks said `default`: none of those words reaches a Thread, so a mode is a quiet dot and
-    // the table is empty (`--always-approve` is a flag of its start and not a mode: its row is in the power table).
-    mode_look: super::mode_look::NO_MODE_LOOK,
+    // the table is empty (`--always-approve` is a flag of its start and not a mode: its row is in the power table). The 2.x program lists two (`session/new` of 2.0.9, read for the Cursor card): `default`, which
+    // asks as it always does and so is no look of its own, and `plan`; naming them lets a Thread that goes back from Plan to `default` lose the Plan look instead of keeping it.
+    mode_look: super::mode_look::ModeLook {
+        modes: &[("default", super::mode_look::ModeKind::Other), ("plan", super::mode_look::ModeKind::Plan)],
+        others: &[],
+    },
     // No command of Grok CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
     air: &[],

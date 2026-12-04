@@ -123,7 +123,6 @@ fn a_plain_start_the_line_of_a_thread_and_the_words_that_only_narrow_ask_for_not
         "grok --no-auto-update agent stdio",
         "grok --permission-mode default",
         "grok --permission-mode plan",
-        "grok --permission-mode dontAsk",
         "grok --sandbox workspace",
         "grok --sandbox read-only",
         "grok --sandbox off",
@@ -134,6 +133,9 @@ fn a_plain_start_the_line_of_a_thread_and_the_words_that_only_narrow_ask_for_not
     ] {
         assert_eq!(level(line), Level::Safe, "{line}");
     }
+    // Mended to the new fact: `grok` and `cursor-agent` are one program since 2.0.9, and its `--permission-mode dontAsk` never asks, so a start that carries it is full power under the Grok name
+    // as it is under Cursor's (`grok_unified_tests.rs` holds the rows).
+    assert_eq!(level("grok --permission-mode dontAsk"), Level::Full);
     let rule = vec!["grok".to_string(), "--allow".to_string(), "Bash(git status)".to_string()];
     assert_eq!(power_of(&rule, grok()), Level::Safe, "a rule's width is not read");
     // A word of another agent is not a word of Grok's.
@@ -148,7 +150,10 @@ fn the_table_says_what_a_plain_start_is_at_least_and_that_the_default_mode_is_no
     // mode: the page says the screen begins in auto-review, the payloads of the real run said `permissionMode: "default"` (the page words it as a collapse of modes it does not map),
     // so what a plain start begins in is NOT settled, and nothing is read for it beyond the floor (owed).
     assert!(table.mode_power.is_empty() && table.bare.is_none());
-    assert_eq!(grok().mode_look, super::mode_look::NO_MODE_LOOK, "no mode was listed by the real session/new, so a mode is a quiet dot");
+    // Mended to the new fact: the card names the two modes that the 2.x program lists (Grok's own since 2026-11-30); the Thread of 1.0.89 still lists none, so every other word is a quiet dot.
+    let look = grok().mode_look;
+    let (other, plan) = (super::mode_look::ModeKind::Other, super::mode_look::ModeKind::Plan);
+    assert_eq!((look.mode_kind("default"), look.mode_kind("plan"), look.mode_kind("acceptEdits")), (Some(other), Some(plan), None));
 }
 
 /// Every word of the table says which file of the real run it was read in, as Gemini's says that it was not seen on a real help.
@@ -156,7 +161,11 @@ fn the_table_says_what_a_plain_start_is_at_least_and_that_the_default_mode_is_no
 fn every_word_of_the_table_says_where_it_was_read() {
     assert!(!grok().power.words.is_empty());
     for word in grok().power.words {
-        assert!(word.why.contains("1.0.89") || word.why.contains("22-permissions-and-safety.md") || word.why.contains("18-sandbox.md"), "a fact says where it was read: {word:?}");
+        // Mended to the new fact: the words that the 2.x program adds say the help of 2.0.9 as the place they were read in, as the Cursor card's rows for the same program do.
+        assert!(
+            word.why.contains("1.0.89") || word.why.contains("2.0.9") || word.why.contains("22-permissions-and-safety.md") || word.why.contains("18-sandbox.md"),
+            "a fact says where it was read: {word:?}"
+        );
     }
     let yolo = grok().power.words.iter().find(|word| word.flags.contains(&"--yolo")).expect("the alias is named");
     assert!(yolo.why.contains("not in the help of 1.0.89"), "{}", yolo.why);

@@ -8,7 +8,8 @@
 //! - Devin keeps `~/.local/share/devin/cli/sessions.db` (SQLite), a row of `sessions` for each session: its `model`, its `agent_mode` (the Thread's own mode id, word for word) and `last_activity_at`.
 //!   A mode that was picked over the protocol was seen to land in `agent_mode`; the unit of the time was not written down, so the size of the number says it (`seconds_of`).
 //! - Grok keeps `<its folder>/sessions/<the folder, percent-encoded>/<session id>/`: `summary.json` has the `current_model_id`, and `events.jsonl` a `turn_started` line for each turn with the `model_id`
-//!   that it ran with and its `ts`. Its Thread has no mode, and the one thing that names a permission state (`yolo_mode` of a turn) has no option of the Thread to be laid on, so it is not read.
+//!   that it ran with and its `ts`. Its Thread has no mode, and the one thing that names a permission state (`yolo_mode` of a turn) has no option of the Thread to be laid on, so it is not read. The 2.x program
+//!   (Grok's own since 2026-11-30) keeps no such folder: its two small files are under `<its folder>/agent-host/sessions/<session id>/`, and are read by `session_picks_unified` where the folder above has none.
 //! - Gemini CLI keeps `<its folder>/tmp/<project>/chats/session-<time>-<first eight of the id>.jsonl`: a line for each message, and the `gemini` ones carry the `model` that answered and a `timestamp`.
 //!   That model is a word that the agent RAN with (`Pick::Ran`). Its mode and its level live in the process and are in no file.
 //! - Hermes Agent keeps `<its folder>/state.db` (SQLite), a row of `sessions` for each session with its `model` as its own screen names it, the `billing_provider` it ran through and
@@ -187,8 +188,12 @@ pub(super) fn grok(look: &Look, since: u64) -> Found {
     if !is_safe_id(look.session) {
         return Found::default();
     }
-    let Some(sessions) = folder_of(Product::Grok).map(|folder| folder.join("sessions")) else { return Found::default() };
-    let Some(dir) = in_a_folder_below(&sessions, look.session, true) else { return Found::default() };
+    let Some(folder) = folder_of(Product::Grok) else { return Found::default() };
+    // The 2.x program (Grok's own since 2026-11-30, and what `cursor-agent` is on a computer it has updated) keeps a session as two small files under `agent-host/sessions/<id>/` and no folder below `sessions/`:
+    // the layout of 1.0.89 is looked for first, and the other only where it has no folder for the session.
+    let Some(dir) = in_a_folder_below(&folder.join("sessions"), look.session, true) else {
+        return super::session_picks_unified::read_in(&folder.join("agent-host").join("sessions").join(look.session), since);
+    };
     let summary = dir.join("summary.json");
     let from_summary = if written_since(&summary, since) { document(&summary).and_then(|summary| model_word(&summary, "current_model_id")) } else { None };
     let model = from_summary.or_else(|| crate::sessions::tail::tail_of(&dir.join("events.jsonl")).and_then(|(bytes, whole_start)| model_of_newest_turn(&bytes, whole_start, since)));

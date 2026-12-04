@@ -242,6 +242,9 @@ mod grok_customize_tests;
 // Codex's custom agents, the TOML files of `agents` and `.codex/agents`, as the Customize view reads them.
 #[cfg(test)]
 mod codex_agents_tests;
+// What the Grok card says of the 2.x program, which is Grok's own since 2026-11-30 (`grok` and `cursor-agent` are one file): its words of power, its modes and the screen's start in plan.
+#[cfg(test)]
+mod grok_unified_tests;
 #[cfg(test)]
 mod grok_trust_screen_tests;
 #[cfg(test)]

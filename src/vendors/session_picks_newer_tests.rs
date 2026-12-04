@@ -3,7 +3,7 @@
 //! The files are made by the test in a home of its own, as each program writes them (the folders and keys of the recorded shapes, never a person's own file); the home and the environment are
 //! pinned, and the two databases are made with the `sqlite3` program that the reader itself uses: a test that needs it says so and passes where there is none. No agent runs.
 
-use super::session_picks::{self, Found, Look, NO_PICKS, Pick, Record, SessionPicks, choice_for};
+use super::session_picks::{self, Found, Look, ModeFlag, NO_PICKS, Pick, Record, SessionPicks, choice_for};
 use super::session_picks_fixture::{devin_database, devin_home, hermes_database, hermes_home, place, seconds_ago, seconds_on, session_row, sql_text};
 use super::session_picks_newer::{found_in_devin, found_in_droid, found_in_hermes, model_of_newest_turn, seconds_of};
 use super::session_picks_read::found_in_lines;
@@ -150,8 +150,10 @@ fn the_five_cards_name_their_readers_and_antigravitys_stays_without_one() {
         (Product::Gemini, Record::GeminiChats),
         (Product::Hermes, Record::HermesStore),
     ] {
-        // No flag of their `--help` that takes the mode for the screen's start was read, so none of the five names one.
-        assert_eq!(product.spec().session_picks, SessionPicks { record: Some(record), mode: None }, "{product:?}");
+        // No flag of their `--help` that takes the mode for the screen's start was read, so four of the five name none. Mended to the new fact: Grok's card names `--permission-mode plan`, the flag of the 2.x
+        // program's help (2.0.9) that Grok's own is since 2026-11-30, for the one mode of its Thread that goes on a line.
+        let mode = (product == Product::Grok).then_some(ModeFlag { flag: "--permission-mode", words: &[("plan", "plan")], any_word: false });
+        assert_eq!(product.spec().session_picks, SessionPicks { record: Some(record), mode }, "{product:?}");
     }
     assert_eq!(Product::Antigravity.spec().session_picks, NO_PICKS, "its record is protobuf in BLOBs and is not decoded");
 }
@@ -399,6 +401,24 @@ fn grok_says_the_model_that_its_summary_names_when_the_screen_wrote_it_and_nothi
     // The newest turn ran in yolo mode: Grok's Thread has no mode to lay that on, so it is not read.
     write(&grok_dir(&home.join(".grok"), ID).join("events.jsonl"), &lines_of(&[turn(&later(), "glm-5.3-flash").replace(r#""yolo_mode":false"#, r#""yolo_mode":true"#)]), seconds_on(60));
     assert_eq!(read_in(&home, Product::Grok, ID), Found { model: pick("glm-5.3-flash"), ..Found::default() });
+}
+
+#[test]
+fn grok_reads_the_two_small_files_of_the_2x_program_where_the_older_layout_has_no_folder_for_the_session() {
+    // The 2.x program (Grok's own since 2026-11-30) keeps `agent-host/sessions/<id>/grok-session-model` and `grok-session-effort` and no folder below `sessions/`.
+    let home = place("grok-2x");
+    let folder = home.join(".grok/agent-host/sessions").join(ID);
+    write(&folder.join("grok-session-model"), "grok-4.7", seconds_on(60));
+    write(&folder.join("grok-session-effort"), "grok-4.7\nhigh", seconds_on(60));
+    assert_eq!(read_in(&home, Product::Grok, ID), Found { model: pick("grok-4.7"), effort: pick("high"), ..Found::default() });
+    // A session that both layouts hold is read in the older one: it was the first to say, and its summary names the model.
+    write(&grok_dir(&home.join(".grok"), ID).join("summary.json"), r#"{"current_model_id":"glm-5.3-flash"}"#, seconds_on(60));
+    assert_eq!(read_in(&home, Product::Grok, ID), Found { model: pick("glm-5.3-flash"), ..Found::default() });
+    // Nothing the 2.x files hold counts from before the screen began, or from a session that is not this one.
+    let old = place("grok-2x-old");
+    write(&old.join(".grok/agent-host/sessions").join(ID).join("grok-session-model"), "grok-4.7", seconds_ago(3600));
+    assert_eq!(read_in(&old, Product::Grok, ID), Found::default());
+    assert_eq!(read_in(&home, Product::Grok, "00000000-0000-0000-0000-000000000000"), Found::default());
 }
 
 #[test]

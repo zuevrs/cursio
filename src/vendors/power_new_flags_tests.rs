@@ -485,9 +485,9 @@ fn every_fact_of_geminis_table_says_which_real_help_it_was_read_off_and_groks_sa
         assert!(!word.why.contains("not seen on a real help"), "gemini: its help was seen: {word:?}");
         assert!(word.why.contains("0.68.0") && word.why.contains("read on 2026-11-21"), "gemini: a row says which help it was read off, and when: {word:?}");
     }
-    // Mended to the NEW fact (pack_grok_real_look_card_m): the help of Grok WAS seen (1.0.89, run once on 2026-11-21), so its card has words, and each says which help or page it was read in (`grok_real_card_tests.rs` holds the words themselves).
+    // Mended to the NEW fact (pack_grok_real_look_card_m): the help of Grok WAS seen (1.0.89, run once on 2026-11-21), so its card has words, and each says which help or page it was read in (`grok_real_card_tests.rs` holds the words themselves); the rows of the unified program (2.0.9) say that version.
     assert!(VendorId::Grok.spec().power.is_known());
-    assert!(VendorId::Grok.spec().power.words.iter().all(|word| word.why.contains("1.0.89") || word.why.contains(".md")), "a fact that a real help or a page gave says which");
+    assert!(VendorId::Grok.spec().power.words.iter().all(|word| word.why.contains("1.0.89") || word.why.contains("2.0.9") || word.why.contains(".md")), "a fact that a real help or a page gave says which");
     // The cards that WERE read from a help of their own say where: the file that the help is kept in, and the day.
     for vendor in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::Omp, VendorId::OpenCode] {
         let table = vendor.spec().power;

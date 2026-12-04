@@ -90,9 +90,10 @@ fn the_kinds_of_codex_follow_its_four_presets_and_its_older_three() {
 fn a_mode_that_no_card_names_has_no_kind_and_a_card_that_says_nothing_says_nothing() {
     assert_eq!(VendorId::Claude.spec().mode_look.mode_kind("something-new"), None);
     assert_eq!(VendorId::Claude.spec().mode_look.other_kind("sandbox", "read-only"), None, "a setting of another agent");
-    for vendor in [VendorId::Pi, VendorId::Grok] {
-        assert_eq!(vendor.spec().mode_look, NO_MODE_LOOK, "{vendor:?} has no modes that were seen");
-    }
+    assert_eq!(VendorId::Pi.spec().mode_look, NO_MODE_LOOK, "Pi has no modes that were seen");
+    // Mended to the new fact: Grok's program is the unified one since 2.0.9, and its `--permission-mode` names `default` and `plan` (`grok_unified_tests.rs`); no other word is a mode of it.
+    let grok = VendorId::Grok.spec().mode_look;
+    assert_eq!((grok.mode_kind("plan"), grok.mode_kind("default"), grok.mode_kind("something-new")), (Some(ModeKind::Plan), Some(ModeKind::Other), None));
 }
 
 #[test]
