@@ -1,6 +1,6 @@
 //! The two rows of the settings about how the lines of a Thread are set (`thread_width`, `wrap_code`), as a Thread that is open takes them up with no restart: the messages and the
 //! field are as wide as the step says in a pane that is wider (`Wide` has no cap), a pane that is narrower than any of them has all of itself, and the long lines of a block of code, of
-//! what a command printed and of a diff wrap to the next line where the settings say so and go on past the edge (or are cut) where they do not. No agent runs.
+//! a diff wrap to the next line where the settings say so and go on past the edge where they do not; what a command printed always wraps. No agent runs.
 
 use super::edit_and_revert::{Boxes, drawn_at};
 use super::menus_and_slash::names_with;
@@ -124,26 +124,27 @@ fn a_block_of_code_whose_lines_all_fit_is_the_same_with_the_wrap_on_or_off(cx: &
 }
 
 #[gpui_kit::test]
-fn the_long_line_a_command_printed_is_cut_and_wraps_where_the_settings_say_so(cx: &mut TestAppContext) {
+fn the_long_line_a_command_printed_wraps_whatever_the_settings_say(cx: &mut TestAppContext) {
+    // Mended to the new fact (b4723): what a command printed is never cut at its end, and the setting is not asked; it was cut where the setting said no.
     let long = format!("compiling {}", "x".repeat(600));
     let (_guard, handle, view) = well_rule::opened(cx, vec![Detail::Output(long)]);
-    let cut = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
+    let off = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
+    assert!(off.3 > 2.0 * well::line(), "the line is set over rows of its own with the wrap off: {} high", off.3);
     choose(cx, &view, ThreadWidth::Normal, true);
-    let wrapped = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
-    assert!(wrapped.3 > cut.3 + 2.0 * well::line(), "the line is set over rows of its own: {} high, was {} cut", wrapped.3, cut.3);
-    choose(cx, &view, ThreadWidth::Normal, false);
-    let again = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
-    assert!((again.3 - cut.3).abs() < 1.0, "and it is cut again as it was: {} high", again.3);
+    let on = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
+    assert!((on.3 - off.3).abs() < 1.0, "and the same with it on: {} high, was {}", on.3, off.3);
 }
 
 #[gpui_kit::test]
-fn the_long_lines_of_a_diff_wrap_as_the_lines_of_a_command_do(cx: &mut TestAppContext) {
+fn the_long_lines_of_a_change_in_the_box_of_a_command_wrap_as_the_lines_it_printed_do(cx: &mut TestAppContext) {
+    // Mended to the new fact (b4723): the box of a command wraps every line it holds, the lines of a change too, and the setting is not asked; they were cut where the setting said no.
     let (old, new) = (format!("let old = \"{}\";", "a".repeat(500)), format!("let new = \"{}\";", "b".repeat(500)));
     let (_guard, handle, view) = well_rule::opened(cx, vec![Detail::File("src/parse.rs".into()), Detail::Removed(old), Detail::Added(new)]);
-    let cut = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
+    let off = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
+    assert!(off.3 > 4.0 * well::line(), "the two lines of the change are set over rows of their own with the wrap off: {} high", off.3);
     choose(cx, &view, ThreadWidth::Normal, true);
-    let wrapped = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
-    assert!(wrapped.3 > cut.3 + 3.0 * well::line(), "the two lines of the change are set over rows of their own: {} high, was {} cut", wrapped.3, cut.3);
+    let on = well_rule::drawn_at(cx, handle, &view, 860.0)[&format!("chat-tool-out-{}", well_rule::CALL)];
+    assert!((on.3 - off.3).abs() < 1.0, "and the same with it on: {} high, was {}", on.3, off.3);
 }
 
 #[gpui_kit::test]

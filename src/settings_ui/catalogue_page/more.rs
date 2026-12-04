@@ -75,7 +75,7 @@ pub(in crate::settings_ui) const THREAD_WIDTH_ABOUT: &str = tr_const!("How wide 
 pub(in crate::settings_ui) const THREAD_WIDTH_WORDS: &str = "width wide narrow normal column messages message thread chat pane text line length measure read margin";
 pub(in crate::settings_ui) const WRAP_CODE: &str = tr_const!("Wrap long lines");
 pub(in crate::settings_ui) const WRAP_CODE_ABOUT: &str =
-    tr_const!("Long lines of code, of a diff and of what a command printed wrap to the next line. Off: a block of code scrolls along and the others are cut.");
+    tr_const!("Long lines of code and of a diff wrap to the next line. Off: they scroll along. What a command printed always wraps.");
 pub(in crate::settings_ui) const WRAP_CODE_WORDS: &str = "wrap long lines code block diff diffs scroll sideways horizontal cut truncate printed output command text";
 /// How big the agent's words are in a Thread, apart from the size of the window (`thread_text`): the row stands after the rows about how the lines of a Thread are set.
 pub(in crate::settings_ui) const THREAD_TEXT: &str = tr_const!("Thread text size");

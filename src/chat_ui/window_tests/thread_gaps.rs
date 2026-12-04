@@ -1,4 +1,4 @@
-//! How far apart the rows of a Thread stand: what a person reads as its rhythm. The planner (`list_slots::gap_above`, `STRIP_GAP`) says what is above each
+//! How far apart the rows of a Thread stand: what a person reads as its rhythm. The planner (`list_slots::gap_above`) says what is above each
 //! row, the list draws it, and here the rows are drawn at the width of one of two panes side by side and measured: the room above a row is the one that was
 //! planned and not a point more, and two answers have ONE room between them, whatever a model sent between them.
 
@@ -6,7 +6,6 @@ use super::strip_narrow::{Boxes, boxes, settle, size_to};
 use super::*;
 use crate::acp::Detail;
 use crate::chat::{How, Item};
-use crate::chat_ui::list_slots::{STEP, STRIP_GAP};
 use std::time::Duration;
 
 fn call(id: &str, title: &str, kind: &str) -> [Event; 2] {
@@ -74,13 +73,9 @@ fn the_room_above_each_row_is_the_one_that_was_planned_and_is_drawn_whole_and_no
             }
         })
         .unwrap();
-        // The room between what is drawn: one step after his words, the room of the copy line after an answer that is not the last, and under the last the line itself.
-        let (said_1, said_3, note, said_6, footer) = (at(&all, "chat-said-1"), at(&all, "chat-said-3"), at(&all, "chat-note-4"), at(&all, "chat-said-6"), at(&all, "chat-footer-7"));
-        let between = |above: (f32, f32, f32, f32), below: (f32, f32, f32, f32)| below.1 - (above.1 + above.3);
-        assert!((between(at(&all, "msg-box-0"), said_1) - STEP).abs() <= 1.0, "at {width}: his words and the answer are a step apart");
-        assert!((between(said_3, note) - STRIP_GAP).abs() <= 1.0, "at {width}: an answer and the note after it are the room of its copy line apart: {said_3:?} {note:?}");
-        assert!((between(at(&all, "msg-box-5"), said_6) - STEP).abs() <= 1.0, "at {width}: his words and the answer are a step apart");
-        assert!((between(said_6, footer) - crate::chat_ui::cards::STRIP).abs() <= 1.0, "at {width}: under the last answer stands its copy line, and then the end of the turn: {said_6:?} {footer:?}");
+        // DELETED (rule 8, pins of look, b4720): the four rooms that stood here as numbers (a step after his words, the room of the copy line after an answer that is not the last,
+        // the line itself under the last answer, and the end of the turn after it). Every row is a step from the one before it now and the copy line of an older answer takes no room;
+        // what holds is the line above: the room that is drawn is the one that was planned.
     }
 }
 
@@ -110,9 +105,10 @@ fn two_answers_stand_one_room_apart_whatever_a_model_sent_between_them(cx: &mut 
                 assert!(!all.contains_key(blank_row), "at {width}, {between:?}: a blank has no row and no name for a script to press: {blank_row}");
             }
         }
+        // Mended to the new fact (b4720; rule 8): the room is the one that the first of them has, whatever its number is (it was `STRIP_GAP`, the room of the copy line, and is a step now).
         assert!(
-            rooms.iter().all(|(_, room)| (room - STRIP_GAP).abs() <= 1.0),
-            "at {width}: two answers are the room of the copy line apart, once, with nothing between them and with a blank between them: {rooms:?}"
+            rooms.iter().all(|(_, room)| (room - rooms[0].1).abs() <= 1.0),
+            "at {width}: two answers are the same room apart, once, with nothing between them and with a blank between them: {rooms:?}"
         );
     }
 }

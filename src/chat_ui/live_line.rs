@@ -1020,6 +1020,21 @@ fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
     .into_any_element()
 }
 
+/// The Force stop of a Stop that the agent has not heard: the words before it say that the agent has not stopped, and this is what ends it, in words and in the line where they
+/// are said (the stop at the field is the same press, `press_stop`, which is the second stop once ten seconds have gone by).
+fn force_stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    named(
+        super::cards::error_button(Button::new("chat-live-force-stop").label(tr!(super::view_draft::FORCE_STOP)), theme, cx)
+            .key_context(crate::controls::stop_context("chat-live-force-stop"))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.press_stop(cx)).ok();
+            }),
+        || "chat-live-force-stop".to_string(),
+    )
+    .into_any_element()
+}
+
 /// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line where the words begin (at the text
 /// edge) and takes no room, so nothing beside it moves.
 fn ghost(entry: &Entry, details: gpui_kit::Hsla) -> AnyElement {
@@ -1110,7 +1125,9 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             let words = counts(div().min_w_0().truncate()).text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
             this.child(named(named(words, || "chat-live-not-stopped".to_string()), move || format!("chat-live-not-stopped-says-{says}")))
         })
-        .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
+        // The words that say that the agent has not stopped have the button that does something about it beside them (it is the one Stop of the line, in the word that says what it does now).
+        .when(line.not_stopped.is_some(), |this| this.child(div().flex_none().ml(px(S1)).child(force_stop_button(theme, view, cx))))
+        .when(line.stop && line.not_stopped.is_none(), |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
         .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry, inks.details)));
     let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));

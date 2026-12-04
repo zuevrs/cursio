@@ -2377,17 +2377,15 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     let time = stamped_at.map(|at| Ago { ix, at, worked, theme }.into_any_element());
     // While a question is under the message, its buttons stay in sight.
     let questions = revert_questions(ix, confirm, asking, then, theme, view);
-    // An older answer has no room for a line that is not there: the line stands where the line of the last answer stands in flow, its top at
-    // the answer's bottom edge, in the room that the next row has above it (`mark_strips_over` makes that room as tall as the line), so that no
-    // row is moved when it shows and the line of the last answer does not move when a row comes after it (`fix8_copy_overlay`). The pointer
-    // that goes from the answer down to the line leaves the answer's group where the line begins, and the line is lit by being the thing the
-    // pointer is on. The press that lands on it does not give it the focus: a line that is drawn in the room of the next row would take the
-    // keyboard from whoever had it, and be lit for good, each time the words were pressed (the buttons are stops themselves).
+    // An older answer has no room for a line that is not there: the line hangs over the step between the answer and the row after it, in the middle of it
+    // (`STRIP_HANG`), so that no row is moved when it shows and every row stands a step from the one before it. The pointer that goes from the answer
+    // down to the line leaves the answer's group where the line begins, and the line is lit by being the thing the pointer is on. The press that lands on it
+    // does not give it the focus: a line that is drawn over the next row would take the keyboard from whoever had it, and be lit for good, each time the words
+    // were pressed (the buttons are stops themselves).
     let over = over && questions.is_none();
     let line = div().id(("msg-strip", ix)).track_focus(&focus);
     let line = if over {
-        // The row has the room of the text edge at its left (`user_box::TEXT_IN`), which an absolute child does not stand inside of: the line is put there by hand,
-        // where the line of the last answer stands in flow.
+        // The row has the room of the text edge at its left (`user_box::TEXT_IN`), which an absolute child does not stand inside of: the line is put there by hand.
         line.absolute()
             .left(px(super::user_box::TEXT_IN))
             .right_0()
@@ -2396,7 +2394,8 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .hover(|style| style.opacity(1.0))
     } else {
-        line.w_full().h(px(STRIP)).mt(px(-S2))
+        // The line of the last answer stands where the hanging one does against the answer, and its room is what it has below that edge (`STRIP_HANG`): nothing moves when a row comes after it.
+        line.w_full().h(px(STRIP)).mt(px(-S2 - (STRIP - STRIP_HANG)))
     };
     let line = named(line, move || format!("msg-strip-{ix}"));
     let line = line
@@ -2448,6 +2447,50 @@ pub(super) fn corner_stop_button(id: (&'static str, usize), theme: Theme, cx: &A
     Button::new(id).shaped(Form::Press).size(px(STRIP)).p_0().cursor_pointer().tab_stop(true).custom(look).child(crate::controls::stop_mark(dim(theme)))
 }
 
+/// How far the words fade out under the left edge of the ground of the corner: half a step, so that the last word of a line that ends before the corner is not washed.
+const CORNER_FADE: f32 = S2;
+
+/// What lies under the corner of his message: the box's own fill, whole, with the words fading out into it at its left. The corner stands over the end of the last line of his words, which keep no
+/// room for it (the box is its words and its padding, 16 points over a line's height, wherever the words end), so it carries its own ground to be read on. It is the fill that the card has at rest, and
+/// the one the pointer lights it with where the card is lit by the pointer (a message that can be edited): the layer follows the card through its group.
+#[derive(Clone)]
+pub(super) struct Backing {
+    fade: (gpui_kit::Hsla, gpui_kit::Hsla),
+    lit_fade: (gpui_kit::Hsla, gpui_kit::Hsla),
+    lights: bool,
+    group: SharedString,
+}
+
+impl Backing {
+    /// The layer: a fade and the whole fill, side by side, filling whatever box it is given.
+    fn layer(&self) -> Div {
+        let (from, to) = self.fade;
+        let (lit_from, lit_to) = self.lit_fade;
+        let edge = div().flex_none().w(px(CORNER_FADE)).h_full().bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0)));
+        let whole = div().flex_1().h_full().bg(to);
+        let (edge, whole) = if self.lights {
+            let (for_edge, for_whole) = (self.group.clone(), self.group.clone());
+            (
+                edge.group_hover(for_edge, move |style| style.bg(gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(lit_from, 0.0), gpui_kit::linear_color_stop(lit_to, 1.0)))),
+                whole.group_hover(for_whole, move |style| style.bg(lit_to)),
+            )
+        } else {
+            (edge, whole)
+        };
+        div().flex().child(edge).child(whole)
+    }
+
+    /// The ground of the buttons and the time: as wide as they are, the fade to its left and the box's padding to its right.
+    fn under_line(&self) -> Div {
+        self.layer().absolute().top_0().bottom_0().left(px(-CORNER_FADE)).right(px(-CORNER_RIGHT))
+    }
+
+    /// The ground of the place of the arc or the Stop (the last of the corner, `STRIP` wide): there at rest, as the arc is.
+    fn under_slot(&self) -> Div {
+        self.layer().absolute().top_0().bottom_0().right(px(-CORNER_RIGHT)).w(px(CORNER_FADE + STRIP + CORNER_RIGHT))
+    }
+}
+
 /// The corner of his message as the row sets it (`message_corner`): `line` is faded in with the pointer as the buttons under an answer are (`Pointed`), and `fades` says whether it is: a question under the
 /// message keeps it in sight. `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`).
 #[derive(IntoElement)]
@@ -2458,6 +2501,7 @@ pub(super) struct Corner {
     line: gpui_kit::Stateful<Div>,
     /// The Stop of the turn that this message starts, where that turn runs (`StripFacts::running`): it stands in the corner's last place, under the arc that says the turn goes on.
     stop: Option<AnyElement>,
+    backing: Backing,
     theme: Theme,
 }
 
@@ -2466,11 +2510,14 @@ impl RenderOnce for Corner {
         let line = if self.fades { pointed_fade(("chat-corner-fade", self.ix).into(), self.on, self.line, window, cx) } else { self.line.into_any_element() };
         match self.stop {
             // The arc is there at rest, and not with the pointer as the buttons are; the pointer on the message turns it into Stop (`user_state::running_slot`, b3262).
+            // The ground of the arc's place is the first child, so that the buttons that come with the pointer are over it and not under it.
             Some(stop) => div()
+                .relative()
                 .flex()
                 .items_center()
                 .justify_end()
                 .gap(px(2.0))
+                .child(self.backing.under_slot())
                 .child(line)
                 .child(user_state::running_slot(self.ix, self.on, stop, self.theme, window, cx))
                 .into_any_element(),
@@ -2479,8 +2526,8 @@ impl RenderOnce for Corner {
     }
 }
 
-/// The corner of his message: the time that he said it, quiet, and the buttons of it (`chat_msgs::actions`), at the right, as wide as
-/// `user_box::CORNER_ROOM` at the most. It is in the layout all the time, so that the box keeps its height with or without it: it is
+/// The corner of his message: the time that he said it, quiet, and the buttons of it (`chat_msgs::actions`), at the right. It lies over the end of the last
+/// line of his words, with a ground of its own (`Backing`), and takes no room from them: the box is as tall as its words and its padding with or without it. It is
 /// faded in over `COME` (100 ms) while the pointer is over the message (`Pointed`, which `pointer_here` tells) or the keyboard is among its buttons, on every message (his A933g: it was there for good on the
 /// one that began the last turn that is over), out over the same when the pointer goes, and stays while a question is under the message. Where motion is not wanted it is there or not in the frame that the pointer
 /// comes or goes. No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its own: it does not open or cut the box under it.
@@ -2504,14 +2551,17 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         let at = div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(stamp));
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
+    let backing = Backing { fade: user_box::fade(&theme), lit_fade: user_box::fade_lit(&theme), lights: facts.can_edit, group: SharedString::from(format!("msg-card-{ix}")) };
     let corner = div()
         .id(("msg-corner", ix))
         .track_focus(&facts.focus)
+        .relative()
         .h(px(STRIP))
         .flex()
         .items_center()
         .justify_end()
         .gap(px(2.0))
+        .child(backing.under_line())
         .children(time)
         .children(buttons);
     let on = view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
@@ -2525,7 +2575,7 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         button.interactivity().tooltip(widgets::tip(words, None, None, theme));
         named(button, move || format!("msg-stop-{ix}")).into_any_element()
     });
-    Corner { ix, on, fades: !has_questions, line: corner, stop, theme }
+    Corner { ix, on, fades: !has_questions, line: corner, stop, backing, theme }
 }
 
 /// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would

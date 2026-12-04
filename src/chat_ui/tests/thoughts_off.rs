@@ -128,10 +128,10 @@ fn a_thought_with_no_row_is_hidden_and_the_rows_round_it_are_neighbours() {
         assert_eq!(off[at].gap, 0.0, "and asks no room");
         assert!(!matches!(on[at].shown, Shown::Hidden), "with the thoughts shown it has one");
     }
-    // The answers are neighbours: the room between two of them is the room that a step of the list has, as with no thought at all, and the
-    // room of the older one's copy line where that is more (`fix8_copy_overlay`).
+    // The answers are neighbours: the room between two of them is the room that a step of the list has, as with no thought at all (the copy line of the older one hangs over it:
+    // mended to the new fact, b4720; it asked for more room before).
     for at in [4, 6] {
-        assert_eq!(off[at].gap, gap_above(Some(Kind::Voice), Kind::Voice, false).max(STRIP_GAP), "the answer {at} is set under the one before it");
+        assert_eq!(off[at].gap, gap_above(Some(Kind::Voice), Kind::Voice, false), "the answer {at} is set under the one before it");
     }
     let drawn: f32 = off.iter().filter(|slot| !matches!(slot.shown, Shown::Hidden)).map(|slot| slot.gap).sum();
     let plain = slots_of(Thoughts::On, &without_thoughts(&items));

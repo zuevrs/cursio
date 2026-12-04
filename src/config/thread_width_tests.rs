@@ -1,4 +1,4 @@
-//! `thread_width` and `wrap_code`: how wide the column of a Thread is at most, and whether the long lines of code, of a diff and of what a command printed wrap. What the keys say,
+//! `thread_width` and `wrap_code`: how wide the column of a Thread is at most, and whether the long lines of code and of a diff wrap. What the keys say,
 //! that a default is not written out, that a word they do not know is an error and never a quiet default, and what the Settings' picks write. What a Thread does with them is
 //! `chat_ui/window_tests/column_look.rs`; the rows are `settings_ui/window_tests/column_look_rows.rs`.
 use super::*;

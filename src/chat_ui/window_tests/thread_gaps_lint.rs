@@ -25,30 +25,8 @@ const DOCK: &[Family] = &[
     Family::once("chat-new-agent"),
 ];
 
-/// Offenders that are known and not mended: the two rooms round the card of a review, which is a card of the window's anatomy and stands in the column of the answer
-/// it is of.
-const KNOWN: &[Known] = &[
-    Known {
-        scene: "review_card",
-        width: 0.0,
-        level: "row",
-        above: "chat-said-2",
-        below: "chat-review-card-1",
-        pt: 32.0,
-        why: "the card stands `S2` under the copy line of the answer it is of (the column's gap, `reviewer::card`), which is 24 tall: 32 from the answer's last line, where the \
-              row after an answer stands `STRIP_GAP`; to make it that is to move a card that was drawn by its own anatomy, which is for him to say",
-    },
-    Known {
-        scene: "review_card",
-        width: 0.0,
-        level: "row",
-        above: "chat-review-card-1",
-        below: "chat-footer-3",
-        pt: 8.0,
-        why: "the last card carries `S2` under it so that the card of the changes that follows it is 8 from it and never touches it (`reviewer::card::under`); the set has no 8 \
-              between rows, and the card is no row of the list but a child of the answer's",
-    },
-];
+/// Offenders that are known and not mended: none. The card of a review stood 8 under its answer, where every row after an answer stands a step; it stands a step now.
+const KNOWN: &[Known] = &[];
 
 /// One gap that was read from the drawing.
 #[derive(Clone, Debug, PartialEq)]

@@ -884,7 +884,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let ink = inks_of(look, cx);
             let output = (!source.is_empty()).then(|| match &binary {
                 Some(words) => binary_line(words.clone(), look),
-                None => scrolled(printed(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, look.view, cx),
+                None => scrolled(printed(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, box_ground(look.theme), look.view, cx),
             });
             // The code is under the box that scrolls and not the last of its lines: a print of more than the 200 points that the box shows would keep it behind its scroll.
             let foot = code.map(|code| {
@@ -1059,7 +1059,9 @@ fn live_lines(look: &Look) -> Vec<Detail> {
 
 /// What a box holds of the lines of a call, as tall as its lines and no taller than `SHELL_MOST`: what is more is scrolled until the card is opened to all of its lines. The box keeps its place in the
 /// Thread's own state, and the wheel reaches it where the Thread's list cannot move (`nested_scroll`). It is the output of a command in the box of its card (`shell_card`) and the reply of a slash command.
-fn scrolled(well: AnyElement, ix: usize, all_open: bool, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// The lines that go on past the box's top or its bottom give way to its `ground` over the last 16 points on that side (`open_box::edges`), so that a box that holds back what wrapped lines pushed out of
+/// its height is seen to scroll and not to end there.
+fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let card = div().id(("tool-out", ix)).w_full().shaped(Form::Card).child(well);
     if all_open {
         return card.into_any_element();
@@ -1067,8 +1069,8 @@ fn scrolled(well: AnyElement, ix: usize, all_open: bool, view: &WeakEntity<ChatV
     let card = card.max_h(px(SHELL_MOST)).overflow_y_scroll();
     match view.read_with(cx, |this, _| this.nested.handle(ix)) {
         Ok(handle) => {
-            let scroller = nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle, view.clone(), format!("chat-tool-out-{ix}"));
-            div().relative().w_full().child(scroller).into_any_element()
+            let scroller = nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle.clone(), view.clone(), format!("chat-tool-out-{ix}"));
+            div().relative().w_full().child(scroller).child(open_box::edges(ix, handle, ground, None)).into_any_element()
         }
         Err(_) => card.into_any_element(),
     }
@@ -1085,7 +1087,7 @@ fn slash(look: &Look, cx: &App) -> AnyElement {
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
     // A reply is `SHELL_MOST` tall at most, as it was (b1813); the box that scrolls it is what stands at the header's edges.
-    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(lines, MOST_CARD, look, None), ix, all_open, look.view, cx))), None, cx)
+    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(lines, MOST_CARD, look, None), ix, all_open, well_ground(look.theme), look.view, cx))), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
@@ -1332,7 +1334,7 @@ fn hunk_cards(
                 // The hairline under a light look's head lies over its last point and moves nothing (it is not a border: the head keeps its 28).
                 .when(light, |bar| bar.child(div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(design::line(&theme, Tone::Sunken))));
             // A change that came with an exact patch has the line of each row beside it (`hunk.starts`); one that came as text has no place in its file and is as it was.
-            let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts);
+            let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts, Some(well_scroll_id(look.ix, 1 + h)));
             div().w_full().relative().flex().flex_col().shaped(Form::Card).overflow_hidden().bg(well).child(bar).child(body).child(rim(theme))
         }))
         .into_any_element()

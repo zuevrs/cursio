@@ -15,7 +15,7 @@ const NO_CAP: f32 = 100_000.0;
 thread_local! {
     /// The step of the width that the settings chose.
     static WIDTH: Cell<ThreadWidth> = const { Cell::new(ThreadWidth::Normal) };
-    /// Whether the lines of code, of a diff and of what a command printed wrap, in place of scrolling along or being cut.
+    /// Whether the lines of code and of a diff wrap, in place of scrolling along (what a command printed always wraps).
     static WRAP: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -38,7 +38,7 @@ pub(super) fn column_guess() -> f32 {
     COLUMN.min(column_cap())
 }
 
-/// Whether long lines of code, of a diff and of what a command printed wrap to the next line.
+/// Whether long lines of code and of a diff wrap to the next line, in place of scrolling along.
 pub(super) fn wrap_lines() -> bool {
     WRAP.with(Cell::get)
 }

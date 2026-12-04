@@ -616,7 +616,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 match carried {
                     Some(facts) => carried::card(&facts, text, ix, theme, view, cx),
                     None => {
-                        let row = user_row(text, files, ix, item, theme, view, window, cx);
+                        let row = user_row(text, files, ix, item, theme, view, cx);
                         // A message that was said before the agent was up has the quiet mark under its words, until the agent has it.
                         let mark = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.early_mark(ix))).ok().flatten();
                         match mark {
@@ -1130,33 +1130,20 @@ pub(super) fn ago_next(secs: u64) -> u64 {
     [AGO_TWO_MONTHS, AGO_YEAR].into_iter().find(|step| *step > secs).map_or(after, |step| after.min(step))
 }
 
-/// His words with the room at their end that the corner of his box needs (`user_box::with_corner_room`): as wide as the stamp that the message wears
-/// (`stamp`, which `message_corner` draws in `THREAD_META`: the words of its day add their width to the room that a clock has), counted in the width that
-/// this window sets an em space at, in the prose's size. Both are measured with the window's own text system, as the corner and the words are laid out
-/// with it, so a stamp of another year, which is wider than one of this year, which is wider than a clock, never stands over the last line.
-fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
-    let set_in = |words: &str, size: f32| {
-        let run = window.text_style().to_run(words.len());
-        f32::from(window.text_system().shape_line(SharedString::from(words.to_string()), px(size), &[run], None).width)
-    };
-    let day = stamp.map(user_box::day_part).filter(|day| !day.is_empty()).map_or(0.0, |day| set_in(day, THREAD_META));
-    user_box::with_corner_room(text, day, set_in(&user_box::EM_SPACE.to_string(), PROSE))
-}
-
 /// What the user said, across the column from its left edge to its right one, as a card with the box's fill (`user_box::ground`, one solid colour) and NO edge (his A930b:
 /// build306 took the whole box off and he said that the card stays, with its fill and without the line round it; the box that edits and the files changed
 /// keep theirs, and the pinned prompt has none now either, `cursor::sticky_card`): his words stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above
 /// them. The row keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited fills the card
 /// with `user_box::card_pointed` (the wash over the fill, solid), and a press opens the box that edits it (`edit_row`, which is a card). A message of pictures alone has no
 /// card. A message that waits for its turn is the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom
-/// right, and the words leave them room at the end of their last line; what is asked about taking the message back is under it. Words of more than three and a half lines
+/// right, over the end of the last line of the words, which keep no room for them: the box is its words and its padding, and the corner has a ground of its own (`cards::Backing`); what is asked about taking the message back is under it. Words of more than three and a half lines
 /// are cut (`user_box::Cut`), and the cut ends on the card's fill either way: where the pane has a colour of its own the half line fades into the fill and a press opens the
 /// message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass) the cut is at the whole third line and `Show more` stands
 /// under it in the card (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then). Open, in either look, the words are as tall as they are up
 /// to `user_box::OPEN_MOST` and scroll their own lines past it (`open_box`, `msg-open-N`: the wheel is the box's first, its soft edges are `msg-open-fade-N-above` and `-below`),
 /// and `Show less` stands in the foot under them.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &mut App) -> AnyElement {
+pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &mut App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
     let sender = crate::control::untagged(text);
     let text = sender.as_ref().map_or(text, |sender| sender.words);
@@ -1222,11 +1209,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     });
     let (words_row, alone_row) = if has_words { (thumbs_row, None) } else { (None, thumbs_row) };
     let card = has_words.then(|| {
-        // The corner stands at the end of the last line of the words, which keep room for it (`corner_words`); under a message cut at its whole third line it stands in the
-        // foot, beside `Show more`, and the words keep no room for it.
+        // The corner stands over the end of the last line of the words, which keep no room for it; under a message cut at its whole third line it stands in the
+        // foot, beside `Show more`. The blank lines at the end of the words are let go, so that the corner is on the last line of words.
         let (corner_in_foot, corner_at_end) = if foot { (in_card, None) } else { (None, in_card) };
         let said = if too_long { tr!("Message is too long to display") } else { text };
-        let words = if corner_at_end.is_some() { corner_words(said, facts.as_ref().and_then(|facts| facts.stamp.as_deref()), window) } else { said.to_string() };
+        let words = if corner_at_end.is_some() { said.trim_end().to_string() } else { said.to_string() };
         // The words that are laid out are his, selected as the agent's are; the notice of a message that is not laid out is the window's, quiet, and nothing to select or to copy.
         let set: AnyElement = if too_long {
             named(div().w_full().text_color(dim(theme)).child(SharedString::from(words)), move || format!("msg-toolong-{ix}")).into_any_element()
@@ -2465,12 +2452,22 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
 /// says the same words as a line of the table is drawn with the runs of that line, in the colours of `ink::highlights`; the others are as they were. Each such line is named
 /// `chat-ink-ROW-N` (N counts the lines that are shown), which is how a test or a script knows that the colours are drawn.
 pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString, lang: Option<highlight::Lang>, ink: Option<(usize, &[Inked])>) -> Div {
-    details_placed(lines, most, theme, mono, lang, ink, None)
+    // A card of a row (it knows its place) moves its long lines along instead of cutting them (`well_scroll_id`).
+    details_placed(lines, most, theme, mono, lang, ink, None, ink.map(|(row, _)| well_scroll_id(row, 0)))
+}
+
+/// The number under which the lines of a well that moves sideways keep their scroll (`code_fade::SideScroll`), apart from the numbers of the blocks of code: `row` is the row of the card
+/// and `part` which of its wells (a change that came as hunks has one for each).
+pub(super) fn well_scroll_id(row: usize, part: usize) -> usize {
+    (1 << 40) + row * 64 + part.min(63)
 }
 
 /// `details_ink`, for the lines of a change that came with an exact patch, which says where in its file they are: `starts` is the line of the first of them in the file as it was and as it
 /// is (`ToolHunk::starts`; a `Detail::At` among the lines says it as well), and each row has its two numbers in a gutter before its sign (`gutter`). With no place told there is no gutter,
-/// and the rows are as they always were.
+/// and the rows are as they always were. `scroll` is the number that the lines keep their place under where they are to be moved along with the wheel or a swipe when one is longer than the
+/// well (`well_scroll_id`): the well is then as wide as its longest line, every row and its fill with it, and the well's own two edges stay where they were. None: a long line is cut at its end,
+/// where the settings do not say that it wraps.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn details_placed(
     lines: &[Detail],
     most: usize,
@@ -2479,6 +2476,7 @@ pub(super) fn details_placed(
     lang: Option<highlight::Lang>,
     ink: Option<(usize, &[Inked])>,
     starts: Option<(usize, usize)>,
+    scroll: Option<usize>,
 ) -> Div {
     let dim = dim(theme);
     let well = well_ground(theme);
@@ -2489,8 +2487,9 @@ pub(super) fn details_placed(
     let numbered = super::gutter::numbers(lines, starts);
     let columns = super::gutter::digits(&numbered);
     let mut reading = lang.map(|lang| Reading::new(lang, theme));
-    // A line that is longer than the room is cut at its end, and wraps to the next row where the settings say so (`wrap_code`).
+    // A line that is longer than the room wraps to the next row where the settings say so (`wrap_code`), and goes on past the edge of the well where it has a place for its scroll.
     let wrap = wrap_lines();
+    let slides = !wrap && scroll.is_some();
     let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
     // One row of the well. A row that is a line that was printed has no mark of its own: the rule down the left edge of the lines is one box for the whole
     // run of them (`ruled`), where each line used to carry a `│` of the font, which stood in the line's own height and left a gap between two lines.
@@ -2543,7 +2542,7 @@ pub(super) fn details_placed(
                 .text_color(color)
                 .children(cells.into_iter().flatten())
                 .child(div().w(px(S3)).flex_none().text_color(sign).when(!matches!(line, Detail::Output(_)), |this| this.child(mark)))
-                .child(div().flex_1().min_w_0().when(!wrap, |this| this.truncate()).child(body))
+                .child(div().when(slides, |this| this.flex_none().whitespace_nowrap()).when(!slides, |this| this.flex_1().min_w_0().when(!wrap, |this| this.truncate())).child(body))
     };
     // The rows go into blocks: a run of the lines that were printed is one block with its rule, every other row (a head, a line added or taken away, a
     // gap) stands by itself.
@@ -2564,6 +2563,11 @@ pub(super) fn details_placed(
     }
     if !printed.is_empty() {
         blocks.push(ruled(printed, row, runs, dim));
+    }
+    // The rows are one box as wide as the longest of them and at least as wide as the well, which the wheel and a swipe move along.
+    if let (true, Some(id)) = (slides, scroll) {
+        let lines = div().flex().flex_col().min_w_full().flex_none().children(blocks).into_any_element();
+        blocks = vec![super::code_fade::SideScroll::new(id, lines, well).into_any_element()];
     }
     // A well: the block's one surface (`well_ground`), with no frame of its own (`rim` is laid over it by the card that stands it on the pane). The lines that were added and taken away are the well
     // with a little of green and of red in it (solid, not a tint laid over it).
@@ -2595,12 +2599,11 @@ fn ruled(rows: Vec<AnyElement>, row: usize, run: usize, ink: gpui_kit::Hsla) -> 
 }
 
 /// What a command printed, as the box of its card (`rich::shell_card`) holds it, the way Cursor's card does: the lines one under the other in the quiet ink `quiet`, in the font of code that the box sets,
-/// wrapped where the settings say so (`wrap_code`) and cut at their end where not, with no ground of their own, no rule down their edge and no column for signs (the box has the ground, and a
+/// always wrapped to the next row where one is longer than the box (Cursor's `white-space: pre-wrap`: nothing that was printed is cut, and the setting `wrap_code` does not ask), with no ground of their own, no rule down their edge and no column for signs (the box has the ground, and a
 /// line stands at its left edge, under the `$`). A line that is no output, the code that a command ended with or the lines that a print left out, is a line of the same ink. `ink` is the row of the
 /// card and the table of the lines that the command said in colour (`ChatLog::inks`): a line that says the same words as one of the table is drawn in the runs of that line, read on `ground`, and is
 /// named `chat-ink-ROW-N` as `details_ink` names it, which is how a test or a script knows that the colours are drawn.
 pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gpui_kit::Hsla, ground: gpui_kit::Hsla, ink: Option<(usize, &[Inked])>) -> Div {
-    let wrap = wrap_lines();
     let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
     let shown = lines.iter().filter(|line| !matches!(line, Detail::At(_))).take(most);
     let rows = shown.enumerate().map(|(place, line)| {
@@ -2619,7 +2622,7 @@ pub(super) fn printed_ink(lines: &[Detail], most: usize, theme: Theme, quiet: gp
             _ => SharedString::from(text).into_any_element(),
         };
         // An empty line is a line high all the same.
-        div().w_full().min_h(px(well::line())).px(px(S3)).when(!wrap, |this| this.truncate()).child(body).into_any_element()
+        div().w_full().min_h(px(well::line())).px(px(S3)).child(body).into_any_element()
     });
     div().w_full().flex().flex_col().text_color(quiet).children(rows)
 }

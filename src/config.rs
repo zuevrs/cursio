@@ -5219,8 +5219,8 @@ pub struct Config {
     /// How wide the column of a Thread is at most: `narrow`, `normal` (not said: 780 points, as it has always been) or `wide` (no cap). Read it through `thread_width()`;
     /// the file's own word is kept so that a default is not written out.
     pub thread_width: Option<ThreadWidth>,
-    /// Whether long lines of code, of a diff and of what a command printed wrap to the next line, which they do not unless this says `true` (a block of code scrolls
-    /// along and the other lines are cut). Read it through `wrap_code()`; the file's own word is kept so that a default is not written out.
+    /// Whether long lines of code and of a diff wrap to the next line, which they do not unless this says `true` (they scroll along; what a command printed always wraps).
+    /// Read it through `wrap_code()`; the file's own word is kept so that a default is not written out.
     pub wrap_code: Option<bool>,
     /// How big the agent's words are in a Thread, apart from the window: `small`, `normal` (not said: 15 points, as it has always been) or `large`. Read it through `thread_text()`; the file's
     /// own word is kept so that a default is not written out.
@@ -6264,7 +6264,7 @@ impl Config {
         self.thread_width.unwrap_or_default()
     }
 
-    /// Whether long lines of code, of a diff and of what a command printed wrap: not unless the file says so.
+    /// Whether long lines of code and of a diff wrap: not unless the file says so. What a command printed always wraps.
     pub fn wrap_code(&self) -> bool {
         self.wrap_code.unwrap_or(false)
     }
@@ -7814,8 +7814,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # "narrow": a little narrower, for shorter lines. "wide": no cap, the messages and the field are as
 # wide as the pane. (The settings, Agents, More, choose it.)
 # thread_width = "normal"
-# Whether long lines of code blocks, of diffs and of what a command printed wrap to the next line.
-# false: a block of code scrolls along and the other lines are cut at the edge, as they always were.
+# Whether long lines of code blocks and of diffs wrap to the next line.
+# false: they scroll along, as they always did. What a command printed always wraps, whatever this says.
 # (The settings, Agents, More, switch it on or off.)
 # wrap_code = false
 # How big the words of the agent are in a thread, apart from the window. "normal": 15 points, as it has

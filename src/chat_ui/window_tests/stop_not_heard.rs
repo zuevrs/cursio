@@ -74,8 +74,13 @@ fn a_stop_that_the_agent_does_not_hear_is_a_force_stop_after_ten_seconds_and_its
     let (line, words) = (deaf["chat-live-line"], deaf["chat-live-not-stopped"]);
     assert!(line.3 <= 28.0, "one line still: {line:?}");
     assert!(words.0 >= line.0 && words.0 + words.2 <= line.0 + line.2 + 0.5, "the words are inside the line: {words:?} in {line:?}");
+    // The line has the button that does it, in the word that says what it does, beside the words; a press on it is the second stop, and the button at the field is the same press.
+    let force = deaf["chat-live-force-stop"];
+    assert!(force.0 >= line.0 && force.0 + force.2 <= line.0 + line.2 + 0.5 && force.1 >= line.1 - 0.5 && force.1 + force.3 <= line.1 + line.3 + 0.5, "the button is inside the line: {force:?} in {line:?}");
+    press(cx, handle, "chat-live-force-stop");
+    assert_eq!(said_so(), vec![crate::chat::Input::Cancel, crate::chat::Input::Cancel], "a press on the Force stop of the line is the second stop");
     press(cx, handle, "chat-force-stop");
-    assert_eq!(said_so(), vec![crate::chat::Input::Cancel, crate::chat::Input::Cancel], "a press on Force stop is the second stop");
+    assert_eq!(said_so(), vec![crate::chat::Input::Cancel; 3], "and a press on Force stop at the field is the same press");
 
     // The engine reads the second stop as leave and says that the program is over. What the Thread shows then is what it shows of any program
     // that ended: its rows stay, the band says that the agent stopped and offers Resume and the Terminal, and nothing says Stop any more.
@@ -84,7 +89,7 @@ fn a_stop_that_the_agent_does_not_hear_is_a_force_stop_after_ten_seconds_and_its
     for kept in ["msg-box-0", "chat-ended", "chat-ended-line", "chat-ended-resume", "chat-ended-terminal"] {
         assert!(over.contains_key(kept), "after the agent left the Thread shows {kept}: {:?}", over.keys().filter(|name| name.starts_with("chat-") || name.starts_with("msg-")).collect::<Vec<_>>());
     }
-    for gone in ["chat-stop", "chat-stopping", "chat-force-stop", "chat-live-line", "chat-live-not-stopped"] {
+    for gone in ["chat-stop", "chat-stopping", "chat-force-stop", "chat-live-line", "chat-live-not-stopped", "chat-live-force-stop"] {
         assert!(!over.contains_key(gone), "and nothing says {gone}: {:?}", stops(&over));
     }
 }

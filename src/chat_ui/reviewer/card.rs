@@ -91,17 +91,21 @@ pub(in crate::chat_ui) fn under(ix: usize, theme: Theme, view: &WeakEntity<ChatV
     let Some(shown) = view.read_with(cx, |this, cx| this.review_cards_at(ix, cx)).ok().flatten() else {
         return Vec::new();
     };
+    // A row that comes after the answer stands a step under its last card, as under any row: it needs no room from the card.
+    let followed = view.read_with(cx, |this, _| this.slots.get(ix).is_some_and(|slot| slot.over)).unwrap_or(false);
     let last = shown.cards.len().saturating_sub(1);
     shown
         .cards
         .iter()
         .enumerate()
         .map(|(n, (card, open, going))| {
-            // The card stands out of the words' edge as every plate of the Thread does (`user_box::OUTDENT`).
+            // The card stands out of the words' edge as every plate of the Thread does (`user_box::OUTDENT`), and a step under the answer, as every row does: the answer's column has `S2`
+            // between its children, and the first card takes the rest of the step.
             let card = div().ml(px(-crate::chat_ui::user_box::OUTDENT)).child(one(card, *open, *going, &shown.main, theme, view));
-            // The row's gap lies between its children and not under the last one, so the card that comes after the cards (the changes card at the end of the turn) touched the last
-            // card (2 points apart, where two cards are 8): the last card carries the gap under it.
-            if n == last { card.pb(px(S2)).into_any_element() } else { card.into_any_element() }
+            let card = if n == 0 { card.mt(px(crate::chat_ui::list_slots::STEP - S2)) } else { card };
+            // The row's gap lies between its children and not under the last one, so a card that comes after the cards with no room of its own touched the last
+            // card (2 points apart, where two cards are 8): the last card carries the gap under it where no row follows to give a step.
+            if n == last && !followed { card.pb(px(S2)).into_any_element() } else { card.into_any_element() }
         })
         .collect()
 }

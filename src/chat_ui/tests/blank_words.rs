@@ -196,8 +196,8 @@ fn a_blank_between_two_answers_leaves_one_gap_and_not_two() {
     assert_eq!(slots[2].gap, 0.0);
     let alone = slots_of(&[user(), said("one"), said("two"), footer()]);
     assert_eq!(slots[3].gap, alone[2].gap, "the room between the answers is the one that two answers have");
-    assert_eq!(slots[3].gap, gap_above(Some(Kind::Voice), Kind::Voice, false).max(STRIP_GAP));
-    // The copy line of the first answer goes in the room above the second, past the blank, as it does with none.
+    // DELETED (rule 8, a pin of look, b4720): `slots[3].gap == gap_above(Voice, Voice).max(STRIP_GAP)`, the copy line's room; the line hangs over the step now, and the line above is what holds.
+    // The copy line of the first answer hangs over the step above the second, past the blank, as it does with none.
     assert_eq!((slots[1].over, slots[3].over), (alone[1].over, alone[2].over));
     assert!(slots[1].over, "the first answer keeps no room of its own under it: the second is the row after it");
 }

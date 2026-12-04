@@ -1383,7 +1383,7 @@ How wide the messages and the field are. Wide uses the whole pane.	Какой ш
 Narrow	Узко
 Wide	Широко
 Wrap long lines	Переносить длинные строки
-Long lines of code, of a diff and of what a command printed wrap to the next line. Off: a block of code scrolls along and the others are cut.	Длинные строки кода, изменений и вывода команд переносятся на следующую строку. Если выключено, блок кода прокручивается вбок, а остальное обрезается.
+Long lines of code and of a diff wrap to the next line. Off: they scroll along. What a command printed always wraps.	Длинные строки кода и изменений переносятся на следующую строку. Если выключено, они прокручиваются вбок. Вывод команд переносится всегда.
 Thread text size	Размер текста Треда
 How big the agent's words are in a Thread, apart from the size of the window. Your messages, code and the field keep their size.	Какого размера слова агента в Треде независимо от размера окна. Ваши сообщения, код и поле сохраняют свой размер.
 Small	Мелко

@@ -7,7 +7,7 @@
 //! takes from the last line of the words. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, column_cap, dim};
+use super::{PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, column_cap, dim};
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
 use gpui_kit::Hsla;
@@ -58,20 +58,6 @@ pub(super) const TEXT_IN: f32 = S3;
 /// them by the same number. It is the box's padding (`TEXT_IN`), which is the number that his box and the field have always had. (The row of chips over the field keeps its own 8, `foot_chips::STRIP_SIDE`.)
 pub(super) const OUTDENT: f32 = TEXT_IN;
 
-/// How much of the corner a clock takes: the time of day (`THREAD_META` words, `14:53` is about 34 points) with the 4 points that the corner
-/// keeps at its right and the 2 of the gap before the first button, 40 points. A stamp that says its day before its clock (`Nov 8, 14:53`,
-/// `Nov 8, 2025, 14:53`) takes the width of those words more, which `with_corner_room` is given.
-pub(super) const TIME_ROOM: f32 = 40.0;
-
-/// How wide the buttons of the corner are, at the most: three round buttons of `STRIP` with the 2 points between them (`chat_msgs::actions`
-/// gives his message three while the agent is idle: Copy, Quote, and the arrow back).
-const BUTTONS_ROOM: f32 = 3.0 * STRIP + 2.0 * 2.0;
-
-/// How wide the corner of the box is, at the most, when its time is a clock of today: the clock and the buttons. The words keep this much clear
-/// at the end of their last line, and the width of the day of an older message's stamp more. It is one number for every state of the buttons,
-/// so that the words do not wrap again when the agent begins its turn and the arrow goes.
-pub(super) const CORNER_ROOM: f32 = TIME_ROOM + BUTTONS_ROOM;
-
 /// The most characters of the prose that a line of the box holds, in the widest column there is: `COLUMN` less the box's padding of `S3` on each
 /// side is 756 points (the box is as wide as the column: it had a 32-point inset at the left, and was 724), and the narrowest characters of the
 /// prose font (an `i`, a `t`, a space) are 0.4 of the size (5.2 points at 13, 5.6 at 14, 6 at 15), so no line holds more than 756 / 6 = 126: 127,
@@ -85,11 +71,6 @@ const LINE_CHARS: usize = ((super::COLUMN - 2.0 * S3) / (0.4 * PROSE)) as usize 
 fn line_chars() -> usize {
     ((column_cap() - 2.0 * S3) / (0.4 * PROSE)) as usize + 1
 }
-
-/// What the corner's room is spent in at the end of the words: an em space is as wide as the type is high, in any font that has it, and
-/// the library wraps a line between one such character and the next (it breaks a line before any character that is no letter and no
-/// space), so the run is not held together. See `with_corner_room`.
-pub(super) const EM_SPACE: char = '\u{2003}';
 
 /// How many lines his words take, at the least: each line that he ended by hand is one, and a line of more than `line_chars()` characters
 /// takes as many as it needs.
@@ -121,29 +102,6 @@ pub(super) fn too_long(words: &str) -> bool {
         return false;
     }
     words.len() > TOO_LONG * 4 || words.chars().nth(TOO_LONG).is_some()
-}
-
-/// His words, set so that the last line of them leaves the room that the corner of the box needs at the bottom right, where the time,
-/// Copy and the arrow stand over it. There is no way in the library to float a box into the end of a line, so the words end in a run of
-/// em spaces as wide as the corner: where the last line has that much room left, the run is on it; where it has not, the run wraps to a
-/// line of its own, which is where the corner then stands, clear of the words. Trailing blank lines are let go: the corner has the last line.
-///
-/// The corner is as wide as the stamp that the message wears: `day` is how wide, in points, the words are that the stamp says before its clock
-/// (`day_part`; none for a clock of today, which keeps the room that it always had, `CORNER_ROOM`), and `em` is how wide the window sets an
-/// em space at the size of the prose (`PROSE` in a font that has the space; a text system that sets every glyph narrower says so, and the
-/// run is made longer by as much, so that it always covers the corner).
-pub(super) fn with_corner_room(words: &str, day: f32, em: f32) -> String {
-    let em = if em.is_finite() && em > 0.0 { em } else { PROSE };
-    let mut set = words.trim_end().to_string();
-    set.extend(std::iter::repeat_n(EM_SPACE, ((CORNER_ROOM + day.max(0.0)) / em).ceil() as usize));
-    set
-}
-
-/// What a stamp says before its clock: nothing for a clock of today (`14:53`), the day for an older message (`Nov 8, ` of `Nov 8, 14:53`) and
-/// the day and the year for one of another year (`Nov 8, 2025, `). The clock is the last word of a stamp (`rows::clock_words`), so what stands
-/// before it is everything up to its last space.
-pub(super) fn day_part(stamp: &str) -> &str {
-    stamp.rfind(' ').map_or("", |at| &stamp[..=at])
 }
 
 /// The name by which the open state of the box at `ix` is kept among what the user opened (`ChatView::toggle`), and by which a script
@@ -259,9 +217,8 @@ pub(super) fn corner_theme(theme: Theme) -> Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{COLUMN, S2, S4};
+    use super::super::{COLUMN, S2, S4, STRIP};
     use super::*;
-    use crate::chat::Item;
 
     fn lines(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
@@ -341,61 +298,7 @@ mod tests {
         assert_eq!(TEXT_IN, S3, "the padding of his box at its sides");
         assert_eq!(TEXT_IN, super::super::field::SIDE, "the room that the field's card keeps round its text");
         // The narrowest pane that is looked at is 360 points; its column is 360 less the margin on each side, and the box is all of it.
-        let box_at_360 = 360.0 - 2.0 * S4;
-        assert!(box_at_360 > CORNER_ROOM + 2.0 * S2, "a box of {box_at_360} points holds its corner and some words");
-        assert!(COLUMN > box_at_360);
-    }
-
-    #[test]
-    fn the_last_line_leaves_the_room_of_the_corner_and_nothing_else_changes() {
-        // Mended to the new fact (fix321): `with_corner_room` is given the width of the day that the stamp says and of an em space; a clock of
-        // today (no day, an em space of the prose's size) keeps the room it had.
-        let set = with_corner_room("fix the build", 0.0, PROSE);
-        let room = set.chars().rev().take_while(|c| *c == EM_SPACE).count();
-        assert_eq!(set.trim_end_matches(EM_SPACE), "fix the build");
-        assert!(room as f32 * PROSE >= CORNER_ROOM, "{room} em spaces are {} points; the corner needs {CORNER_ROOM}", room as f32 * PROSE);
-        assert!((room as f32 - 1.0) * PROSE < CORNER_ROOM, "and not a space more than it takes");
-        // Blank lines at the end are let go so that the corner is on the last line of words, and the lines inside are kept as they are.
-        assert_eq!(with_corner_room("a\n\nb\n\n\n", 0.0, PROSE), with_corner_room("a\n\nb", 0.0, PROSE));
-        assert!(with_corner_room("a\n\nb", 0.0, PROSE).starts_with("a\n\nb"));
-        assert_eq!(with_corner_room("", 0.0, PROSE).trim_end_matches(EM_SPACE), "");
-    }
-
-    #[test]
-    fn a_clock_of_today_keeps_the_room_it_always_had_and_a_stamp_that_says_its_day_adds_the_width_of_the_day() {
-        let spaces = |set: String| set.chars().rev().take_while(|c| *c == EM_SPACE).count();
-        // 116 points of the corner in spaces of 15: the 8 that every message of his has had.
-        assert_eq!(spaces(with_corner_room("x", 0.0, PROSE)), 8, "a clock of today");
-        // The day of `Nov 8, 14:53` is about 40 points at 12.5, that of `Nov 8, 2025, 14:53` about 77.
-        assert_eq!(spaces(with_corner_room("x", 40.0, PROSE)), 11, "a stamp of this year");
-        assert_eq!(spaces(with_corner_room("x", 77.0, PROSE)), 13, "a stamp of another year");
-        // A window that sets an em space narrower than the type is high (a text system that sets every glyph at 0.6 of it) is given more of them.
-        assert!(spaces(with_corner_room("x", 77.0, 9.0)) as f32 * 9.0 >= CORNER_ROOM + 77.0);
-        // A measure that is none (no width, not a number) is never a run of none: the prose's size is taken.
-        assert_eq!(spaces(with_corner_room("x", 0.0, 0.0)), 8);
-        assert_eq!(spaces(with_corner_room("x", 0.0, f32::NAN)), 8);
-    }
-
-    #[test]
-    fn the_day_of_a_stamp_is_what_stands_before_its_clock() {
-        assert_eq!(day_part("14:53"), "", "a clock of today says no day");
-        assert_eq!(day_part("Nov 8, 14:53"), "Nov 8, ");
-        assert_eq!(day_part("Nov 8, 2025, 14:53"), "Nov 8, 2025, ");
-        assert_eq!(day_part(""), "");
-    }
-
-    #[test]
-    fn the_corner_is_wide_enough_for_the_time_and_the_longest_list_of_buttons_that_a_message_of_his_has() {
-        use crate::chat_msgs::{Now, actions};
-        let his = Item::User { text: "hi".into(), queued: false, files: Vec::new() };
-        let most = [Now { open: true, busy: false, can_fork: false }, Now { open: true, busy: false, can_fork: true }]
-            .into_iter()
-            .map(|now| actions(&his, false, now).len())
-            .max()
-            .unwrap();
-        // Mended to the new fact (fix321): the 40 of the time is `TIME_ROOM` now, and a dated stamp is given its day over it.
-        let wanted = TIME_ROOM + most as f32 * STRIP + (most as f32 - 1.0) * 2.0;
-        assert!(CORNER_ROOM >= wanted, "the corner needs {wanted} for {most} buttons and the time, and is given {CORNER_ROOM}");
+        assert!(COLUMN > 360.0 - 2.0 * S4);
     }
 
     #[test]

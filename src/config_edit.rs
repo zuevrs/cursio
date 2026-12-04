@@ -580,7 +580,7 @@ pub enum Pick {
     QueueSendNow(config::QueueSendNow),
     /// How wide the column of a Thread is at most (`thread_width`: `normal` unless the file says otherwise; the row `Thread width` of the Agents page).
     ThreadWidth(config::ThreadWidth),
-    /// Whether long lines of code, of a diff and of what a command printed wrap (`wrap_code`: off unless the file says so; the row `Wrap long lines` of the Agents page).
+    /// Whether long lines of code and of a diff wrap (`wrap_code`: off unless the file says so; the row `Wrap long lines` of the Agents page).
     WrapCode(bool),
     /// How a change shows its two versions (`diff_view`: `unified` unless the file says `split`; the row `Diff view` of the Agents page, beside the pane's own switch of the same key).
     DiffView(config::DiffView),

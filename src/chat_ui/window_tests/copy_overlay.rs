@@ -1,8 +1,7 @@
-//! The copy line under an older answer (`fix8_copy_overlay`): it stands where the line of the last answer stands in flow, wholly under the
-//! answer's bottom edge, and keeps no room of its own, so the next row stands 28 points from the answer (the line and 4 points of air) where
-//! it stood 38; it is lit by the pointer being on the answer or on the line itself, and no row moves when it shows. The last answer of a turn
-//! that is over keeps what it had of room: the line in the room under it, at the same place when a row comes after it; the pointer lights it too, as it lights every
-//! line, where it stood in the open before (his A933g).
+//! The copy line under an older answer (`fix8_copy_overlay`): it stands where the line of the last answer stands in flow, hung over the step between the
+//! answer and the next row (`STRIP_HANG`), and keeps no room of its own, so the next row stands a step from the answer like every row; it is lit by the pointer being on the
+//! answer or on the line itself, and no row moves when it shows. The last answer of a turn that is over keeps what it had of room: the line in the room under it, at the same place
+//! when a row comes after it; the pointer lights it too, as it lights every line, where it stood in the open before (his A933g).
 //! The rule that says which answer is which is `list_slots::row_after_answer` (`tests/strip_over.rs`).
 
 use super::*;
@@ -75,6 +74,9 @@ fn two_turns() -> Vec<Event> {
     vec![user("first"), said(&answer("older")), end(), user("second"), said(&answer("last")), end()]
 }
 
+/// Where the top of a copy line stands against its answer's bottom edge: the line hangs in the step, so the part of it that is over the answer is above the edge.
+const LINE_TOP: f32 = STRIP_HANG - STRIP;
+
 fn at(found: &Boxes, name: &str) -> (f32, f32, f32, f32) {
     found.get(name).copied().unwrap_or_else(|| panic!("{name} is not drawn: {:?}", found.keys().collect::<Vec<_>>()))
 }
@@ -89,9 +91,9 @@ fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_room_under_it_an
     size_to(cx, handle, 860.0, 760.0);
     let found = boxes(cx, handle);
     let (last, strip, end_row) = (at(&found, "chat-said-4"), at(&found, "msg-strip-4"), at(&found, "chat-footer-5"));
-    assert!((strip.1 - bottom(last)).abs() <= 1.0, "the line of the last answer is right under it, as it was: {strip:?} under {last:?}");
+    assert!((strip.1 - bottom(last) - LINE_TOP).abs() <= 1.0, "the line of the last answer is where a hanging one is, against its answer: {strip:?} under {last:?}");
     assert!((strip.3 - STRIP).abs() <= 1.0, "{strip:?}");
-    assert!((end_row.1 - bottom(last) - STRIP).abs() <= 1.0, "the room for the line is under the answer: {end_row:?} under {last:?}");
+    assert!((end_row.1 - bottom(last) - STRIP_HANG).abs() <= 1.0, "the room for the line is under the answer: {end_row:?} under {last:?}");
     cx.read(|cx| {
         let weak = view.downgrade();
         let item = Item::Said(String::new());
@@ -144,7 +146,7 @@ fn the_copy_line_is_reached_from_the_answer_by_the_way_the_pointer_goes_and_a_pr
     press_at(cx, handle, copy.0 + copy.2 / 2.0, copy.1 + copy.3 / 2.0);
     assert!(cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts").copied), "the press on the button, where it stands under the answer, copies");
     // The row after the answer is not pressed by it: it is the user's box and it stays as it was (a press on it would open it for an edit).
-    assert!(at(&boxes(cx, handle), "msg-box-3").1 > copy.1 + copy.3 - 1.0, "the box of the next message is under the button");
+    assert!(at(&boxes(cx, handle), "msg-box-3").1 > copy.1 + copy.3 / 2.0, "the box of the next message begins under the middle of the button, where the press is");
 }
 
 #[gpui_kit::test]
@@ -155,7 +157,7 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_wh
     let found = boxes(cx, handle);
     let (answer_box, strip) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"));
     let in_flow = strip.1 - bottom(answer_box);
-    assert!(in_flow.abs() <= 1.0, "the only answer has its line in the room under it: {strip:?} under {answer_box:?}");
+    assert!((in_flow - LINE_TOP).abs() <= 1.0, "the only answer has its line in the room under it: {strip:?} under {answer_box:?}");
     // A message is sent: the answer has a row after it, and the room goes with the row that comes.
     let hear = |cx: &mut TestAppContext, events: &[Event]| {
         cx.update(|cx| {
@@ -168,10 +170,9 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_wh
     let begun = boxes(cx, handle);
     let (answer_box, strip, next) = (at(&begun, "chat-said-1"), at(&begun, "msg-strip-1"), at(&begun, "msg-box-3"));
     assert!((strip.1 - bottom(answer_box) - in_flow).abs() <= 1.0, "the line is where it was against the answer, the room being gone: {strip:?} under {answer_box:?}");
-    // (the line that says `New` stands over a message that came while the window was open, a few points of it: what is looked for is that the
-    // 24 points of room and the step are not there)
-    let gap = next.1 - bottom(answer_box);
-    assert!((STRIP_GAP - 1.0..STRIP_GAP + STRIP / 2.0).contains(&gap), "and the next message stands {STRIP_GAP} points under the answer, and not {} as it did: {gap}", STEP + STRIP);
+    // DELETED (rule 8, a pin of look, b4720): the next message standing `STRIP_GAP` under the answer, the room that the line asked for above it; it is a step now, like every row, and the line
+    // lies over the step: `next` is what the line has to be hung over.
+    assert!(next.1 > bottom(answer_box) && next.1 - bottom(answer_box) < STEP + STRIP, "and the next message is under the answer, without the room of the line and a step: {next:?} under {answer_box:?}");
     let weak = view.downgrade();
     let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
     assert!(facts.over, "the line has no room of its own now that a row comes after the answer, while the turn of that row goes on");
@@ -186,7 +187,7 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_wh
     let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
     assert!(facts.over, "the first answer is an older one now: it has no room of its own");
     let (last, last_strip) = (at(&ended, "chat-said-4"), at(&ended, "msg-strip-4"));
-    assert!((last_strip.1 - bottom(last)).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
+    assert!((last_strip.1 - bottom(last) - LINE_TOP).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
 }
 
 /// How far under its answer's bottom edge the top of the line `strip` stands.
@@ -202,7 +203,7 @@ fn the_line_of_the_last_answer_stands_still_when(cx: &mut TestAppContext, arriva
     size_to(cx, handle, 860.0, 760.0);
     let before = boxes(cx, handle);
     let flow = under(&before, "chat-said-1", "msg-strip-1");
-    assert!(flow.abs() <= 1.0, "the last answer has its line right under it, in its room: {flow}");
+    assert!((flow - LINE_TOP).abs() <= 1.0, "the last answer has its line under it, in its room: {flow}");
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&arrival, cx));
         view.update(cx, |view, cx| view.sync(cx));

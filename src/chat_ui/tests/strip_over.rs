@@ -1,6 +1,6 @@
-//! Which answers have their copy line in the room above the next row and keep no room of their own under it (`Slot::over`,
-//! `list_slots::row_after_answer`): the ones that a row follows, and no others; that the row after them has the room of the line above
-//! it; and that the row knows when it changes. The window that shows it is `window_tests/copy_overlay.rs`.
+//! Which answers have their copy line over the step above the next row and keep no room of their own under it (`Slot::over`,
+//! `list_slots::row_after_answer`): the ones that a row follows, and no others; that the row knows when it changes. The window that shows it is
+//! `window_tests/copy_overlay.rs`.
 
 use super::*;
 
@@ -37,10 +37,9 @@ fn overs(items: &[Item]) -> Vec<bool> {
 fn an_answer_that_a_row_follows_has_its_line_over_its_edge_and_the_last_answer_of_a_turn_that_is_over_keeps_its_room() {
     let items = [a_turn("one"), a_turn("two")].concat();
     // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
-    // Mended to the new fact (fix465): the end of a turn that a row follows has `over` too (it gives up the room that the last end keeps under its line), so the older footer is true.
+    // The end of a turn that a row follows has `over` too (it gives up the room that the last end keeps under its line), so the older footer is true.
     assert_eq!(overs(&items), [false, true, true, false, false, false], "only the older answer hangs its line over its edge, and the older end has a row after it");
     let three = [a_turn("one"), a_turn("two"), a_turn("three")].concat();
-    // Mended to the new fact (fix465): each end of a turn that a row follows is true as well.
     assert_eq!(overs(&three), [false, true, true, false, true, true, false, false, false], "each older answer does, the last one keeps the room");
 }
 
@@ -57,7 +56,6 @@ fn an_answer_that_nothing_follows_keeps_its_room_so_that_nothing_moves_when_its_
 #[test]
 fn a_note_after_an_older_answer_is_a_row_that_follows() {
     let items = [vec![user(), said("one"), footer(How::Fine), note()], a_turn("two")].concat();
-    // Mended to the new fact (fix465): the end of the first turn has the note after it.
     assert_eq!(overs(&items), [false, true, true, false, false, false, false]);
 }
 
@@ -72,23 +70,22 @@ fn the_checkpoint_of_a_turn_that_changed_no_file_is_an_end_of_no_height_and_the_
     let turn = |answer: &str, files| vec![user(), said(answer), footer(How::Fine), kept(files)];
     let none = [turn("one", 0), turn("two", 0)].concat();
     // 0 user, 1 the older answer, 2 its footer, 3 its checkpoint, 4 user, 5 the last answer, 6 its footer, 7 its checkpoint.
-    // Mended to the new fact (fix465): the older footer has the next user after its checkpoint of no height; the last footer has none, and keeps its room.
     assert_eq!(overs(&none), [false, true, true, false, false, false, false, false], "past a checkpoint of no file the older answer is over its edge");
-    // A checkpoint of files that no card of the footer speaks for is a line of its own (`Undo`), and the answer keeps the room above it.
+    // A checkpoint of files that no card of the footer speaks for is a line of its own (`Undo`): the line hangs over the step above it, as over the step above any row.
     let some = [turn("one", 2), turn("two", 0)].concat();
-    assert!(!overs(&some)[1], "a checkpoint with a line is a visible end");
+    assert!(overs(&some)[1], "a checkpoint with a line is a visible end, and a row that follows");
 }
 
 #[test]
-fn a_visible_end_of_a_turn_keeps_the_room_of_its_answer_for_what_hangs_over_would_cover_it() {
+fn a_visible_end_of_a_turn_is_a_row_that_follows_its_answer_and_stands_a_step_from_it() {
     // A turn that failed has its own line, with the way to try again, right under the answer.
     let failed = [vec![user(), said("could not"), footer(How::Failed)], a_turn("two")].concat();
-    // Mended to the new fact (fix465): the failed end has a row after it, and says so (its line keeps no room of its own to give up).
-    assert_eq!(overs(&failed), [false, false, true, false, false, false]);
+    // Mended to the new fact (b4720): the answer hangs its line over the step above the failed end, which has the step of every row (the line that stood between them has gone).
+    assert_eq!(overs(&failed), [false, true, true, false, false, false]);
+    assert_eq!(slots(&failed, &[])[2].gap, STEP, "the line of what failed is a step from the answer, as every row is from the one before it");
     // A turn that changed files has the card of them there.
     let changed = [vec![user(), tool(ToolState::Done, vec![Detail::File("a.rs".into()), Detail::Added("x".into())]), said("done"), footer(How::Fine)], a_turn("two")].concat();
-    // Mended to the new fact (fix465): the end with the card has a row after it (index 3).
-    assert_eq!(overs(&changed), [false, false, false, true, false, false, false], "the card of the changed files is under the answer");
+    assert_eq!(overs(&changed), [false, false, true, true, false, false, false], "the card of the changed files is under the answer, which hangs its line over the step above it");
     // The same turn with nothing changed has no line there, and the row after it is the user's.
     let nothing = [vec![user(), tool(ToolState::Done, Vec::new()), said("done"), footer(How::Fine)], a_turn("two")].concat();
     assert!(overs(&nothing)[2], "an end of no height is passed over to the row after it");
@@ -123,20 +120,15 @@ fn the_slots_of_a_turn_that_is_added_hold_what_a_whole_set_of_them_holds() {
 }
 
 #[test]
-fn the_row_after_an_older_answer_has_the_room_of_the_line_above_it_and_no_other_row_changes() {
+fn the_row_after_an_older_answer_has_no_room_for_the_line_and_no_other_row_changes() {
     // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
     let two = slots(&[a_turn("one"), a_turn("two")].concat(), &[]);
-    assert_eq!(two[3].gap, STRIP_GAP, "the message after an older answer has the line's room above it, past the end of no height (a step, 14, before)");
+    // DELETED (rule 8, pins of look, b4720): `two[3].gap == STRIP_GAP` and the line's `STRIP_HANG + STRIP_AIR` and `STRIP_HANG == STRIP`, the room above the row after an older answer for its copy
+    // line, and the same for a note after it and for the second of two answers in one turn; no row has more above it than a step (a note, its own) because of the line now: it hangs over the step.
     assert_eq!((two[1].gap, two[5].gap), (STEP, 0.0), "the answer has what it had, and so has the end of a turn");
-    assert_eq!(STRIP_GAP, STRIP_HANG + STRIP_AIR);
-    assert_eq!(STRIP_HANG, STRIP, "the line lies wholly under the answer's edge, where the line of the last answer stands in flow");
-    // A note was 6 from the answer; the line stands there now, so it is the line's room away.
-    let noted = slots(&[vec![user(), said("one"), footer(How::Fine), note()], a_turn("two")].concat(), &[]);
-    assert_eq!(noted[3].gap, STRIP_GAP, "a note after an older answer is not 6 from it but the line's room");
-    // DELETED (rule 8, a pin of look, b4863): `working[2].gap == STRIP_GAP`, the room of the row of work after a sentence; it is a step from it now, and which answers keep the room of
-    // the line is what `an_answer_that_work_follows_has_no_copy_line_under_it` holds.
+    assert!(two[1].over, "and its line hangs over the step above the row that follows it");
     let two_answers = slots(&[user(), said("one"), said("two"), footer(How::Fine)], &[]);
-    assert_eq!(two_answers[2].gap, STRIP_GAP, "an answer that another answer follows in the same turn is an older one");
+    assert!(two_answers[1].over, "an answer that another answer follows in the same turn is an older one");
     assert_eq!(two_answers[3].gap, 0.0);
 }
 
@@ -150,23 +142,11 @@ fn an_answer_that_work_follows_has_no_copy_line_under_it() {
     let ended = a_turn("one");
     let set = slots(&ended, &[]);
     assert!(!work_follows(&ended, 0, &set, 1), "the end of the turn follows the last sentence of a turn that is over");
-    // A row that is not work (the user's next message, another answer, the card of a failed turn) keeps the room of the line over it.
+    // A row that is not work (the user's next message, another answer, the card of a failed turn) has the line hung over the step above it.
     let two = [a_turn("one"), a_turn("two")].concat();
     let set = slots(&two, &[]);
     assert!(!work_follows(&two, 0, &set, 1), "a message after an older answer follows no work");
     let answers = [user(), said("one"), said("two"), footer(How::Fine)];
     let set = slots(&answers, &[]);
     assert!(!work_follows(&answers, 0, &set, 1), "nor does an answer after an answer");
-}
-
-#[test]
-fn an_answer_that_keeps_its_room_gives_no_room_to_the_row_after_it() {
-    // A failed turn has its own line right under the answer; the user's next message is a step from that line, as it was (it says other
-    // words than the first: the same words after a failed turn are a retry, which folds the first try away).
-    let next = Item::User { text: "something else".into(), queued: false, files: Vec::new() };
-    let failed = slots(&[vec![user(), said("could not"), footer(How::Failed), next], vec![said("two"), footer(How::Fine)]].concat(), &[]);
-    assert_eq!((failed[2].gap, failed[3].gap), (0.0, STEP), "the line of the end is the room, and the row after the end is a step away");
-    // Nothing follows the last answer: nothing is raised.
-    let alone = slots(&a_turn("one"), &[]);
-    assert!(alone.iter().all(|slot| slot.gap < STRIP_GAP), "{alone:?}");
 }

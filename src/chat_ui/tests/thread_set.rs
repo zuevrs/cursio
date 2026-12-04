@@ -41,13 +41,7 @@ pub(in crate::chat_ui) const ROW_GAPS: &[Allowed] = &[
     // The line of the agent at work hangs `live_line::AIR` under the end of the row above it, and that is `STEP` itself since the work lines went to Cursor's pitch (his A1188: a row of
     // 24 and a gap of 14, 38 from top to top), so it has no number of its own here any more: it was 12 (b2492), a row of this set that only the live line spoke for.
     allowed(list_slots::STEP, "STEP", "the room between rows, and the room the live line hangs under the row above it (`live_line::AIR` is this number): Cursor's `AGENT_TRANSCRIPT_ROW_GAP_PX`, 14 (`list_slots::STEP`)"),
-    allowed(list_slots::STRIP_HANG, "STRIP_HANG", "the copy line hangs under an answer, and what takes no room of its own stands under the line (`list_slots::STRIP_HANG`)"),
-    allowed(
-        list_slots::STRIP_GAP,
-        "STRIP_GAP",
-        "the room above a row that follows an older answer: the line's `STRIP_HANG` and `STRIP_AIR` of air (`list_slots::STRIP_GAP`), the air that a line inside a turn has (`BLOCK_GAP`), \
-         chosen so that nothing moves when a row comes after the last answer",
-    ),
+    allowed(list_slots::STRIP_HANG, "STRIP_HANG", "the copy line of the last answer of the Thread takes this room under it, in flow, and the end of the last turn keeps the same room under its line, so that the last row of a Thread has air over the strip of the field (`list_slots::STRIP_HANG`): the one strip that takes room"),
 ];
 
 /// The room between two blocks of one answer: a paragraph, a list, a heading, a rule, a block of code, a quotation, a call or a fold.
@@ -142,8 +136,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
         ("S1", S1, ROW_GAPS),
         ("the note's room", list_slots::NOTE, ROW_GAPS),
         ("the row gap", list_slots::STEP, ROW_GAPS),
-        ("the line of the copy strip", list_slots::STRIP_HANG, ROW_GAPS),
-        ("the room a strip leaves", list_slots::STRIP_GAP, ROW_GAPS),
+        ("the room of the copy strip", list_slots::STRIP_HANG, ROW_GAPS),
         ("the block gap", BLOCK_GAP, BLOCK_GAPS),
         ("the list gap", LIST_GAP, BULLET_GAPS),
         ("the box of a row of work", user_box::TEXT_IN - user_box::OUTDENT, LEFTS),
@@ -163,13 +156,13 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     // A new number is a new row, and a person who adds one changes the count here on purpose.
     assert_eq!(
         (ROW_GAPS.len(), BLOCK_GAPS.len(), BULLET_GAPS.len(), DOCK_GAPS.len(), LEFTS.len(), RIGHTS.len()),
-        (6, 5, 1, 2, 3, 1),
+        (5, 5, 1, 2, 3, 1),
         "the sets are small: a number that is new has its reason written in its set"
     );
 }
 
 /// What the list gives a row to stand under what comes before it can be none of the numbers that the set has not: the one place that makes the room between
-/// rows (`list_slots::gap_above`, and the room that a hanging copy line asks for) is read for every kind of thing that can follow every other.
+/// rows (`list_slots::gap_above`) is read for every kind of thing that can follow every other.
 #[test]
 fn every_room_that_the_list_gives_a_row_is_a_number_of_the_set() {
     use list_slots::Kind;
@@ -189,7 +182,7 @@ fn a_gap_is_found_in_its_set_within_half_a_point_and_a_heading_alone_has_room_ov
     assert!(find(BLOCK_GAPS, 16.4, "chat-prose-", "chat-prose-").is_some() && find(BLOCK_GAPS, 15.4, "chat-prose-", "chat-prose-").is_none(), "half a point is the same number, a point is not");
     assert!(find(BLOCK_GAPS, 24.0, "chat-prose-", "chat-heading-").is_some(), "a heading has room of its own over it");
     assert!(find(BLOCK_GAPS, 24.0, "chat-prose-", "chat-prose-").is_none(), "a paragraph does not");
-    assert!(find(ROW_GAPS, 30.5, "chat-note-", "chat-note-").is_none(), "2.5 points over the room that a strip leaves is none of the numbers");
+    assert!(find(ROW_GAPS, 30.5, "chat-note-", "chat-note-").is_none(), "2.5 points over a number is none of the numbers");
 }
 
 /// A row that names the pair is the pair's: the block under a heading is 4 from it and the general block gap does not let 16 through there, nor the room

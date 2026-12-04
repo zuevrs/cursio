@@ -500,7 +500,7 @@ mod tests {
             };
             let (answer, strip) = seen(0, window, cx);
             let flow = strip.1 - (answer.1 + answer.3);
-            assert!(flow.abs() <= 0.5, "the last answer has its line right under it, in its room: {flow}");
+            assert!((flow - (STRIP_HANG - STRIP)).abs() <= 0.5, "the last answer has its line under it, in its room: {flow}");
             terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Note { text: "Plan mode off.".into(), bad: false }], cx));
             view.update(cx, |view, cx| view.sync(cx));
             let mut tops = Vec::new();
@@ -513,11 +513,11 @@ mod tests {
             }
             // Mended to the new fact (`build120_thread_calm`, t4): nobody works, so the ease is not asked for (`follows_end`) and the list is at its end in
             // the frame in which the note comes. That frame takes it up by all that is new, the note and its room above it less the room that went
-            // (the {STRIP} points of the line under the answer: they do not make it jump, they are taken out of what the new row asks), and no frame
+            // (the room of the line under the answer, `STRIP_HANG`: it does not make it jump, it is taken out of what the new row asks), and no frame
             // after it moves it again.
             let first = tops[0].1;
             let note = box_of("chat-note-48");
-            let new = STRIP_GAP + note.3 - STRIP;
+            let new = NOTE + note.3 - STRIP_HANG;
             assert!((answer.1 - first - new).abs() <= 1.0, "the frame that the note comes in takes the list up by what is new, {new} for a note {} tall: {} to {first}", note.3, answer.1);
             for (ms, top) in &tops {
                 assert!((top - first).abs() <= 1.0, "{ms} ms: the list stays where the first frame put it: {tops:?}");
