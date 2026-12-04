@@ -893,6 +893,9 @@ const ADVANCED_AGENT_MODELS: &str = "agent-models";
 /// The fold inside it that holds the field of the program line of an agent that is here: `settings-advanced-agent-program`, open where a line is saved. The page of an agent that is not here has
 /// the field in sight, for it is how a program that is off the `PATH` is told.
 const ADVANCED_AGENT_PROGRAM: &str = "agent-program";
+/// The fold inside it that lists the rules of the agent's own settings file one by one (`agent_page::allowed`): `settings-advanced-agent-rules`, shut whenever another agent's page is begun, for it is
+/// a list that a person looks into and not a setting that was made.
+const ADVANCED_AGENT_RULES: &str = "agent-rules";
 
 /// The groups of a page that hold something that was set, as the config says it: they are open whenever the page is opened, so
 /// that what a person chose is never behind a line they have to find. This is the one rule of every fold of the pages (`Advanced` and

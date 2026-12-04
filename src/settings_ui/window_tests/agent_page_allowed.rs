@@ -35,7 +35,8 @@ fn the_page_of_an_agent_whose_card_holds_its_rules_says_what_its_file_allows_wit
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("allowed own: "), "the file's rules as the card counts them, and no rule's own words: {lines:?}");
     assert!(lines[0].ends_with("| screen /permissions"), "the agent's own screen is the one that changes them: {lines:?}");
-    assert!(!said(cx, &view).contains("Bash(ls"), "what a rule says is not on the page");
+    // Mended to the new fact: the rules are listed one by one in the fold `The rules, one by one` (`agent_page_rules.rs`), which a person opens; shut, as it is when the page opens, none of their words is on the page.
+    assert!(!said(cx, &view).contains("Bash(ls"), "what a rule says is behind the fold that is shut");
     // `Manage with WORD` starts the agent in a new tab, typed and not run; `Open file` asks the Mac for the settings file as text.
     let (tabs, _listening) = listen_for_tabs(cx, &view);
     // The frame stands at the foot of the page: a press needs it taken into the window, as a person scrolls.

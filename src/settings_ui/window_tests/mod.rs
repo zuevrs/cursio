@@ -621,6 +621,8 @@ mod accounts_page;
 mod accounts_sign_out;
 // The frame `Allowed` of the page of one agent: its own rules from its file where the card holds the place, `Not read yet` and the word of its own screen where not, and what Cursio allowed for the Thread in front with a `Forget` for each.
 mod agent_page_allowed;
+// The fold `The rules, one by one` of that frame: shut when the page opens, pressed it lists the file's rules with their answers in the words that are safe to show, and the row `Sandbox` where the file sets it.
+mod agent_page_rules;
 // The one row of motion (his A1163d: `Reduce motion` is gone from the page, and the key the file has had since b269 is read as ever): the page has `Animation style` and no second row, and the readout and the search still know the file's word.
 mod motion_one_row;
 // The row `Diff colours` of the group `Window style`, after `Animation style`: Standard, Colour-blind and High contrast, a press picks a word, and what a change is drawn in.

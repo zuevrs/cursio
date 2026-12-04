@@ -10,13 +10,15 @@
 //!   card marks `Pick` or `Toggle` (Codex's four; the pages of the other six agents only read) and from no other place (`never_tests`).
 //! - A value that may be a secret is never put into a `Facts`. A key the card does not name is not read; an `env` is counted and not read;
 //!   a server is told by its program (and, for a launcher such as `npx`, the package it starts) or by the host of its address, and never
-//!   by an option, an environment value, a header or the rest of a URL; a parse error is told by its line and never by the text.
+//!   by an option, an environment value, a header or the rest of a URL; a rule of a `permissions` table is told by its plain words (a program, a subcommand, a flag) and never by
+//!   what comes after the first word that is not plain (`permissions`); a parse error is told by its line and never by the text.
 //! - What it cannot say, it does not say: a file it cannot read is told in words that carry nothing of the file or of the system.
 
 use crate::vendors::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, SettingsSheet, Word};
 #[cfg(test)]
 use crate::vendors::settings_sheet::{Rule, RuleBase, Skip};
 use crate::vendors::{McpConfigShape, VendorId};
+pub use permissions::Permission;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -153,6 +155,11 @@ pub struct Facts {
     /// The settings file; none for an agent that has none (dsh).
     pub file: Option<FileFact>,
     pub settings: Vec<Setting>,
+    /// The rules of the key that the card marks `PermissionRules`, one by one in the words that are safe to show (`permissions::rule_words`): the first `permissions::MOST_RULES` of the table's
+    /// allow, ask and deny lists in that order. None where the card has no such key or the file does not hold a table.
+    pub permissions: Vec<Permission>,
+    /// How many more rules that table has than `permissions` lists.
+    pub permissions_more: usize,
     /// What is to be said of the file itself, under its size (how many environment variables it sets).
     pub file_notes: Vec<String>,
     /// Whether the agent has servers at all: dsh has not, and its page has no such part.
@@ -507,6 +514,8 @@ impl Facts {
             folder_exists: places.folder.is_dir(),
             file: None,
             settings: Vec::new(),
+            permissions: Vec::new(),
+            permissions_more: 0,
             file_notes: Vec::new(),
             #[cfg(test)]
             has_servers: spec.mcp_shape.is_some(),
@@ -555,6 +564,11 @@ impl Facts {
             let empty = Value::Object(Default::default());
             let tree = root.as_ref().unwrap_or(&empty);
             facts.settings = sheet.keys.iter().map(|key| Setting { key: *key, shown: shown_of(key, tree), held: held_of(key, tree) }).collect();
+            // The rules, one by one, of the key that holds them: in plain words only (see the third rule above).
+            let table = sheet.keys.iter().find(|key| key.kind == KeyKind::PermissionRules).and_then(|key| key.paths.iter().find_map(|path| walk(tree, path)));
+            if let Some(table) = table.filter(|table| table.is_object()) {
+                (facts.permissions, facts.permissions_more) = permissions::permissions_of(table);
+            }
             for counted in sheet.counted {
                 match walk(tree, counted.path).map_or(0, entries_of) {
                     0 => {}
@@ -676,7 +690,10 @@ impl Facts {
 }
 
 pub mod write;
+pub(crate) mod permissions;
 
+#[cfg(test)]
+mod permissions_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

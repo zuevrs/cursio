@@ -319,6 +319,7 @@ impl SettingsView {
         self.expanded_advanced.remove(ADVANCED_AGENT);
         self.expanded_advanced.remove(ADVANCED_AGENT_MODELS);
         self.expanded_advanced.remove(ADVANCED_AGENT_PROGRAM);
+        self.expanded_advanced.remove(ADVANCED_AGENT_RULES);
         if vendor.is_some_and(|vendor| self.agent_more_is_set(vendor)) {
             self.expanded_advanced.insert(ADVANCED_AGENT);
         }

@@ -559,6 +559,8 @@ const SHEET: SettingsSheet = SettingsSheet {
         },
         SettingKey { id: "think", label: "Always think", about: "Extended thinking on in every new Thread", paths: &[&["alwaysThinkingEnabled"]], kind: KeyKind::Switch },
         SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
+        // Claude Code's documented `sandbox.enabled`: only read (the page of the agent says it in the group `Allowed` where the person's own file sets it, and writes nothing of it).
+        SettingKey { id: "sandbox", label: "Sandbox", about: "Whether its commands run inside the sandbox", paths: &[&["sandbox", "enabled"]], kind: KeyKind::Switch },
         SettingKey {
             id: "rules",
             label: "Permission rules",

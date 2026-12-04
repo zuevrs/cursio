@@ -9309,3 +9309,8 @@ This part of the Thread could not be read back.	Эту часть Треда н�
 This subagent's steps and words are not sent to this window.	Шаги и слова этого субагента не приходят в это окно.
 # src/vendors/hermes.rs (a call that hands work to helpers in the background: its card ends with these words)
 dispatched in the background	запущено в фоне
+Denied	Запрещено
+The rules, one by one	Правила по одному
+As its settings file lists them	Как их перечисляет файл настроек
+{n} more rule in its settings file	ещё {n} правило в файле настроек	ещё {n} правила в файле настроек	ещё {n} правил в файле настроек
+A … stands for words that may be a secret: the file has them	… заменяет слова, которые могут быть секретом: они остались в файле

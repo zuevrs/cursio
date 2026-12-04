@@ -67,7 +67,8 @@ pub enum KeyKind {
     /// On or off that the page writes into the file as well as reads.
     Toggle,
     Text,
-    /// How many commands and files the key `permissions` allows and denies, and nothing of what they are.
+    /// The commands and files that the key `permissions` allows, asks about and denies: the count, and the rules one by one in the words that are safe to show (`agent_sheet::permissions`:
+    /// a command by its plain words, so that a secret in one never leaves the file).
     PermissionRules,
 }
 
