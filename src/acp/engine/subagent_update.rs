@@ -15,6 +15,9 @@ use super::*;
 /// The most characters of a child's role that a chip of its card says (the same bound as the kind of child that a call says, `child::agent_of`).
 const MOST_ROLE: usize = 40;
 
+/// The most characters of the name of the model that a child runs.
+const MOST_MODEL: usize = 200;
+
 /// Where a child is, as the `state` of an update says it, for the roster and its card: `running` and `requires_action` (the question has a card of its
 /// own) are at work, `idle` is done for now and how its last work ended is told by its `stopReason` where the agent says one. Nothing for `unknown`, a state of a
 /// kind that is not known, or none at all: what is known of the child stays.
@@ -42,6 +45,19 @@ fn fault_lines(state: &Value) -> Vec<Detail> {
 }
 
 impl Engine {
+    /// What a child session says of its own options: the model it runs, and nothing else of them. Codex's adapter sends it as a `config_option_update` on the child's session
+    /// after it announced the child, and again when the model is learnt better (`reportModel`). The options of a child are never the Thread's own (`learn_settings`), so the
+    /// rest of them is left, as the words and thoughts of a child are.
+    pub(super) fn child_model(&mut self, child: &str, update: &Value, out: &mut Vec<Out>) {
+        let Some(model) = settings_of(update.get("configOptions")).into_iter().find(|setting| setting.category == "model" || setting.id == "model") else {
+            return;
+        };
+        if self.chat.roster.runs_model(child, &cut(&model.current, MOST_MODEL)) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+    }
+
     /// A `subagent_update` that `update` is. `from` is the child's session that said it, where that is a helper's helper; none where the Thread's own did.
     pub(super) fn subagent_update(&mut self, update: &Value, from: Option<&str>, out: &mut Vec<Out>) {
         let Some(id) = text(update, "sessionId").map(str::trim).filter(|id| !id.is_empty()) else {

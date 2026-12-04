@@ -1038,6 +1038,7 @@ mod odd_picture_tests;
 // OpenCode's models are asked for by their ids, and its refusal of any other word is a failure of the model and not an answer (b2375).
 mod opencode_model_ids;
 mod codex_helper_card;
+mod codex_helper_model;
 // A picture at a path with parentheses in it is taken in with its words (b2468).
 mod paren_picture_tests;
 // The first message of a turn goes to the agent at once, and only its first ask for a tool waits for the snapshot of the turn's start (b2160).

@@ -673,6 +673,16 @@ impl Roster {
         changed
     }
 
+    /// The model that the agent says a child session runs (Codex's adapter sends it as a `config_option_update` on the child's session, after it announced the child): the
+    /// label of the card. A helper that is not known gets none, so that a child is made by its own announcement and by nothing before it. Whether the roster changed.
+    pub fn runs_model(&mut self, id: &str, model: &str) -> bool {
+        let model = model.trim();
+        if model.is_empty() || !self.agents.iter().any(|agent| agent.id == id) {
+            return false;
+        }
+        self.touch(id, |agent| agent.glance.get_or_insert_with(Glance::default).model = Some(model.to_string()))
+    }
+
     /// omp says that no background work remains (`session_settled`): a helper that runs apart from its turn and was never told to end is not at work, and the frame
     /// that would have said so was lost on the way (omp's own roster is known to invert or drop a terminal frame, and nothing asks it again). Each such row is marked
     /// as stopped and never as completed, since nobody said that it was; a word of its own that comes later is still taken. The rows that were closed, as they are now:

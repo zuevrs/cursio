@@ -434,7 +434,8 @@ fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App
     let all_steps = this.tree.steps(ix);
     let (nested, rest) = split_steps(&log.items, all_steps);
     let (steps, cut) = rich::shown_steps(&log.items, &rest);
-    let glance = log.subagents.iter().find(|roster| roster.id == sub).and_then(|roster| roster.glance.as_ref());
+    // omp's cards are `CALL:NAME` and its roster says `NAME`; Codex's card is the child's session and its roster says the same whole id.
+    let glance = log.subagents.iter().find(|roster| roster.id == tool.id || roster.id == sub).and_then(|roster| roster.glance.as_ref());
     // What the agent says it is at is its own word for it: the step it names, else what it meant to do with its last tool. Only while it works.
     let says = (phase == Phase::Working).then(|| glance.and_then(|glance| glance.stage.clone().or_else(|| glance.intent.clone()))).flatten();
     let doing = matches!(phase, Phase::Working).then(|| doing_now(&log.items, &this.tree, ix, own)).flatten();

@@ -198,6 +198,11 @@ impl Engine {
             if !known_child {
                 return;
             }
+            // A child's options are its own: its model is the label of its card, and the rest of them is not the Thread's (`child_model`).
+            if text(update, "sessionUpdate") == Some("config_option_update") {
+                self.child_model(theirs, update, out);
+                return;
+            }
             if !matches!(
                 text(update, "sessionUpdate"),
                 Some("tool_call" | "tool_call_update" | "subagent_spawned" | "subagent_state_update" | "subagent_update")
