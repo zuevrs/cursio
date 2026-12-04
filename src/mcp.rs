@@ -5912,6 +5912,8 @@ mod tests {
             "from_y": 20,
             "to_x": 30,
             "to_y": 40,
+            // `pane_swap` is told the pane to change places with.
+            "with": "3",
             "lines": 5
         });
         for tool in all_tools(&all_opts) {

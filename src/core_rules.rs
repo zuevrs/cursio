@@ -51,7 +51,7 @@ const CORE: &[&str] = &[
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
     "motion_flags", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
     "os_paths", "os_process", "os_pty", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
-    "pane_tape", "peer", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included",
+    "pane_arrange", "pane_tape", "peer", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included",
     "plugin_install", "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "pricing",
     "procinfo", "profiles", "program_status", "progress", "project", "projects", "pty", "refusal_words", "remarks",
     "remote", "remote_update", "remote_windows", "report", "resize_look", "running", "runs", "schedule",

@@ -45,14 +45,16 @@ fn a_look_has_the_time_of_a_look_and_a_probe_has_the_time_of_the_probe_and_the_l
     assert!(probe > patience && probe <= Duration::from_secs(60), "{probe:?} for a probe that waits {patience:?} at the most");
 }
 
+// It was the last of the pane tools until the ones that arrange panes came after it (`pane_split` to `tab_rename`): what it pins now is its place.
 #[test]
-fn it_is_the_last_of_the_pane_tools_and_only_looks() {
+fn it_keeps_its_place_among_the_pane_tools_and_only_looks() {
     let tools = pane_tools();
-    let last = tools.last().expect("tools");
-    assert_eq!(last.name, "machines", "a tool is added at the END of the list: what an agent has kept of the others keeps its place");
-    assert_eq!(last.effect, Effect::Reads);
-    assert_eq!(last.level(), "read", "a tool that only looks is in the first level that has tools");
-    assert!(matches!(last.group, Group::Panes));
+    let at = tools.iter().position(|tool| tool.name == "machines").expect("the tool is among the pane tools");
+    assert_eq!(at, 21, "a tool is added at the END of the list: what an agent has kept of the others keeps its place");
+    let machines = &tools[at];
+    assert_eq!(machines.effect, Effect::Reads);
+    assert_eq!(machines.level(), "read", "a tool that only looks is in the first level that has tools");
+    assert!(matches!(machines.group, Group::Panes));
     assert!(is_builtin_tool_name("machines") && !is_builtin_tool_name("machine"));
     let listed = listing().into_iter().find(|tool| tool.name == "machines").expect("the tool is listed");
     assert_eq!((listed.group, listed.level, listed.effect), ("panes", "read", "reads"));

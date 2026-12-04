@@ -396,7 +396,7 @@ fn bash_offers_the_panes_the_tabs_and_the_machines_where_a_name_goes_and_nothing
     // After a word of the verb: the tabs for `tab go|close`, the panes for `agent prompt|stop|explain`, and the word itself while it is typed.
     assert_eq!(bash_offers_names(&["cursio", "tab", "go", ""]).unwrap(), ["5", "6"]);
     assert_eq!(bash_offers_names(&["cursio", "tab", "close", "6"]).unwrap(), ["6"]);
-    assert_eq!(bash_offers_names(&["cursio", "tab", ""]).unwrap(), ["new", "ls", "go", "close"]);
+    assert_eq!(bash_offers_names(&["cursio", "tab", ""]).unwrap(), ["new", "ls", "go", "rename", "close"]);
     assert_eq!(bash_offers_names(&["cursio", "tab", "go"]).unwrap(), ["go"]);
     for word in ["prompt", "stop", "explain"] {
         assert_eq!(bash_offers_names(&["cursio", "agent", word, ""]).unwrap(), ["3", "12", "40"], "{word}");

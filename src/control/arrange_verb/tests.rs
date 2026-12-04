@@ -31,7 +31,10 @@ fn panes() -> Vec<PaneInfo> {
     vec![pane_info_for_test(1), pane_info_for_test(2), called(3, "build"), called(4, "tests")]
 }
 
-fn split_of(asked: &Asked) -> (Edge, Option<&str>, Option<&str>, Option<&str>, Option<u32>, bool) {
+/// What a split asks, in the order of the line: the side, the command, the name, the folder, the share and whether the folder is the pane's own.
+type SplitAsked<'a> = (Edge, Option<&'a str>, Option<&'a str>, Option<&'a str>, Option<u32>, bool);
+
+fn split_of(asked: &Asked) -> SplitAsked<'_> {
     match &asked.what {
         Wants::Split { edge, input, name, cwd, share, same_folder } => (*edge, input.as_deref(), name.as_deref(), cwd.as_deref(), *share, *same_folder),
         other => panic!("not a split: {other:?}"),

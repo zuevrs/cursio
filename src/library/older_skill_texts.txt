@@ -711,7 +711,7 @@ description: Manual for working inside Cursio, the terminal app that runs coding
 ---
 # Cursio
 You are running inside Cursio, in a pane of a tab with other panes (in its Thread or on its own screen); other agents may run in them. `cursio whoami`, or the tool `pane_whoami` where you have Cursio's tools, says which pane you are, who started you and what is left of the cap on agents.
-Cursio's commands for panes and agents are `cursio ps|list|whoami|spawn|read|send|keys|answer|wait|name|close|kill|tab|agent|machine|skill|restart|open|notify|run|workflow|pane`; `cursio --help` and `cursio actions --json` list every command and tool it has, always current. When the user asks for something about Cursio itself (its window, tabs, panes, sessions, other agents), look there before you do it another way.
+Cursio's commands for panes and agents are `cursio ps|list|whoami|spawn|read|send|keys|answer|wait|name|close|kill|tab|agent|machine|skill|restart|open|notify|run|workflow|events|pane`; `cursio --help` and `cursio actions --json` list every command and tool it has, always current. When the user asks for something about Cursio itself (its window, tabs, panes, sessions, other agents), look there before you do it another way.
 Start or message other agents only when the user asks you to. A worker you start that may write gets a Worktree of its own (`--same-folder`, or `same_folder: true`, keeps it in your Folder); one that only reads shares your Folder.
 A Cursio plugin is Rust, Python or Node: `cursio plugin new NAME`; `cursio plugin --skill` has the guide.
 When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card.
@@ -736,7 +736,7 @@ description: Manual for working inside Cursio, the terminal app that runs coding
 ---
 # Cursio
 You are running inside Cursio, in a pane of a tab with other panes (in its Thread or on its own screen); other agents may run in them. `cursio whoami`, or the tool `pane_whoami` where you have Cursio's tools, says which pane you are, who started you and what is left of the cap on agents.
-Cursio's commands for panes and agents are `cursio ps|list|whoami|spawn|read|send|keys|answer|wait|name|close|kill|tab|agent|machine|skill|restart|open|notify|run|workflow|pane`; `cursio --help` and `cursio actions --json` list every command and tool it has, always current. When the user asks for something about Cursio itself (its window, tabs, panes, sessions, other agents), look there before you do it another way.
+Cursio's commands for panes and agents are `cursio ps|list|whoami|spawn|read|send|keys|answer|wait|name|close|kill|tab|agent|machine|skill|restart|open|notify|run|workflow|events|pane`; `cursio --help` and `cursio actions --json` list every command and tool it has, always current. When the user asks for something about Cursio itself (its window, tabs, panes, sessions, other agents), look there before you do it another way.
 Start or message other agents only when the user asks you to. A worker you start that may write gets a Worktree of its own (`--same-folder`, or `same_folder: true`, keeps it in your Folder); one that only reads shares your Folder.
 A Cursio plugin is Rust, Python or Node: `cursio plugin new NAME`; `cursio plugin --skill` has the guide.
 When you ask the user a question, its text may include `![alt](/abs/path.png)` to show a picture in the card.
