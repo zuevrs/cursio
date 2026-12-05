@@ -1557,6 +1557,9 @@ mod report_marks_tests;
 /// What a hook line does once the app is dragged to the Trash: nothing, outside a pane, whether the server's socket is still there or not.
 #[cfg(all(test, unix))]
 mod app_gone_tests;
+/// `cursio hook` as a process: the bytes of a hostile or broken agent at its pipe, and a server that is not there or does not answer (b4941).
+#[cfg(all(test, unix))]
+mod process_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
