@@ -6,18 +6,19 @@
 //! every other program.
 //!
 //! `Pressure::answer` says what is let go of at each level. The places that do it are `Shell::memory_told`, which hands the level to each window of this Mac, and
-//! `server_light::light_after`, which gives a pane of the server less grace when the system is short. Windows and Linux have no such word to ask for, so there the level is always
-//! `Normal` and nothing is let go of.
+//! `server_light::light_after`, which gives a pane of the server less grace when the system is short. Linux has no such word to ask for, so there the level is always `Normal` and
+//! nothing is let go of. Windows has two things to read instead, how much memory is left and its own notice that it is low, and `windows_level` makes the same three levels of them
+//! when `now` asks; it says nothing by itself, so there `listen` asks `now` every few seconds and passes a change on.
 
 #[cfg(any(feature = "gui", test))]
 use std::time::Duration;
 
 /// How long a Browser must have been out of view before the system's first word of trouble takes its pages.
-#[cfg(any(all(feature = "gui", target_os = "macos"), test))]
+#[cfg(any(all(feature = "gui", any(target_os = "macos", windows)), test))]
 const PAGES_HIDDEN_AT_WARN: Duration = Duration::from_secs(2 * 60);
 
 /// How long a Thread must have been quiet before the system's last word of trouble puts its agent to sleep.
-#[cfg(any(all(feature = "gui", target_os = "macos"), test))]
+#[cfg(any(all(feature = "gui", any(target_os = "macos", windows)), test))]
 const AGENTS_QUIET_AT_CRITICAL: Duration = Duration::from_secs(2 * 60);
 
 /// How short of memory the system says it is.
@@ -27,10 +28,10 @@ pub enum Pressure {
     #[default]
     Normal,
     /// The system has begun to compress what is idle and to write it out: what a program can build again from something kept elsewhere should go.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", windows, test))]
     Warn,
     /// The system is about to end programs: everything that can be built again goes, and what has been quiet for a while is put to sleep.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", windows, test))]
     Critical,
 }
 
@@ -53,9 +54,9 @@ impl Pressure {
     pub fn answer(self) -> Answer {
         match self {
             Pressure::Normal => Answer { lighten_hidden: false, pages_hidden_for: None, agents_quiet_for: None },
-            #[cfg(any(target_os = "macos", test))]
+            #[cfg(any(target_os = "macos", windows, test))]
             Pressure::Warn => Answer { lighten_hidden: true, pages_hidden_for: Some(PAGES_HIDDEN_AT_WARN), agents_quiet_for: None },
-            #[cfg(any(target_os = "macos", test))]
+            #[cfg(any(target_os = "macos", windows, test))]
             Pressure::Critical => Answer { lighten_hidden: true, pages_hidden_for: Some(Duration::ZERO), agents_quiet_for: Some(AGENTS_QUIET_AT_CRITICAL) },
         }
     }
@@ -64,9 +65,9 @@ impl Pressure {
     pub fn word(self) -> &'static str {
         match self {
             Pressure::Normal => "normal",
-            #[cfg(any(target_os = "macos", test))]
+            #[cfg(any(target_os = "macos", windows, test))]
             Pressure::Warn => "warn",
-            #[cfg(any(target_os = "macos", test))]
+            #[cfg(any(target_os = "macos", windows, test))]
             Pressure::Critical => "critical",
         }
     }
@@ -103,8 +104,14 @@ pub fn now() -> Pressure {
     system::level().unwrap_or_default()
 }
 
+/// The level the system is at now, made of what Windows says of its memory (`windows_level`). A call that fails says there is room, as on a Mac.
+#[cfg(windows)]
+pub fn now() -> Pressure {
+    windows_level::level().unwrap_or_default()
+}
+
 /// The level the system is at now: this system does not say, so there is always room.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn now() -> Pressure {
     Pressure::Normal
 }
@@ -137,10 +144,29 @@ pub fn listen(heard: impl FnMut(Pressure) -> bool + Send + 'static) -> bool {
     true
 }
 
-/// Hears the system's word as it changes: this system says none, so nothing is ever heard and the answer is false.
+/// Hears the system's word as it changes: `heard` is called with each new level and stays for as long as it says `true`. Windows says nothing by itself, so a thread of Cursio's asks
+/// `now` every few seconds and passes the level on when it is not the one passed last; it ends once `heard` says it is done. Where the system says none, nothing is ever heard and the
+/// answer is false.
 #[cfg(all(feature = "gui", not(target_os = "macos")))]
-pub fn listen(_heard: impl FnMut(Pressure) -> bool + Send + 'static) -> bool {
-    false
+pub fn listen(mut heard: impl FnMut(Pressure) -> bool + Send + 'static) -> bool {
+    const ASK_EVERY: Duration = Duration::from_secs(5);
+    if !cfg!(windows) {
+        return false;
+    }
+    let asking = std::thread::Builder::new().name("memory-level".into()).spawn(move || {
+        let mut told = Pressure::Normal;
+        loop {
+            std::thread::sleep(ASK_EVERY);
+            let level = now();
+            if level != told {
+                told = level;
+                if !heard(level) {
+                    break;
+                }
+            }
+        }
+    });
+    asking.is_ok()
 }
 
 #[cfg(target_os = "macos")]
@@ -220,6 +246,11 @@ mod system {
         }
     }
 }
+
+/// The level that Windows's own report of its memory makes (`now` asks it there; the table of readings and levels is a test on every system).
+#[cfg(any(windows, test))]
+#[path = "windows_level.rs"]
+mod windows_level;
 
 #[cfg(test)]
 #[path = "pressure_tests.rs"]
