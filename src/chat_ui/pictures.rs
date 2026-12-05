@@ -116,13 +116,12 @@ fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
 /// gaps between them. Measured, not worked out from a picture: `window_tests/ask_card_keeps.rs` draws the card of the golden
 /// `golden_ask_pictures_one` (a quiet title over a question of one line and a note, one picture with its words, three choices and the row
 /// for words of the user's own, a foot of one button) and takes the box of its pictures and the box of its rows from the card's height:
-/// 134 points (it was 138 while the buttons of the foot were `CONTROL`, 28 high: they are the pill, 24, since the foot of the card that asks is the foot of every card; it was 137 while the small
-/// print was 12.5: the title over the question and the note under it are 13 now, `THREAD_META`, on lines of 1.4 of that, 18.2 where they were 17.5, and the same test measures a point more; it
-/// was 135.4 while the card's words were 12 points).
+/// 140 points (it was 134 before the card had a title line of its own over the question: 24 for the line and 2 under it, the question 22 where it was 20, the note as it was; the padding is
+/// 2 x 12, the gaps between the head, the pictures, the rows and the foot are 3 x 8 and the foot is the pill, 24).
 /// This is that, up to the point: a card that is given exactly its room must not scroll for a fraction of
-/// one. A question of a second line is 22 points more than this (it was 20), and the card's own scroll keeps its buttons where they are
+/// one. A question of a second line is 22 points more than this, and the card's own scroll keeps its buttons where they are
 /// for them.
-pub(super) const CARD_KEEPS: f32 = 134.0;
+pub(super) const CARD_KEEPS: f32 = 140.0;
 /// What the well of the pictures keeps of its own: the room round them, and a line for a caption when one of them has words.
 const WELL_ROOM: f32 = 16.0;
 const CAPTION_ROOM: f32 = 20.0;
@@ -733,11 +732,12 @@ mod tests {
         assert_eq!(height_in(180.0, 560.0, kept(3, 0), true), 180.0);
         assert_eq!(height_in(140.0, 560.0, kept(6, 0), true), 140.0);
         // A window of 700 points (a card of 450) keeps three rows whole and gives the picture what is left of the card. MENDED to the new fact (build315: the rows of the Thread's
-        // cards are 26 high and not 32): three rows leave 195 points, so a lone picture has all of its 180, and it is the fourth row that takes some of it.
+        // cards are 26 high and not 32; and again for the card with tiles and bands: its rows are 30 high and it keeps 140): three rows leave 180 points, so a lone picture has all of
+        // its 180, and it is the fourth row that takes some of it (148 are left).
         let at_700 = height_in(180.0, 450.0, kept(3, 0), true);
         assert_eq!(at_700, 180.0, "three rows leave a lone picture all of its height: {at_700}");
         let with_four = height_in(180.0, 450.0, kept(4, 0), true);
-        assert!(with_four > 150.0 && with_four < 180.0, "four rows leave it most of it, and not all: {with_four}");
+        assert!(with_four > 140.0 && with_four < 180.0, "four rows leave it most of it, and not all: {with_four}");
         assert_eq!(
             height_in(400.0, 450.0, kept(3, 0), false) - height_in(400.0, 450.0, kept(3, 0), true),
             CAPTION_ROOM,

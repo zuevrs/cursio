@@ -294,7 +294,7 @@ impl Render for AskField {
                 .flex()
                 .items_center()
                 .overflow_hidden()
-                .child(MaskedLine::new(&self.line).id("chat-ask-secret").appearance(false).bordered(false).focus_bordered(false).px_0().py_0().text_size(px(THREAD_ROW)))
+                .child(MaskedLine::new(&self.line).id("chat-ask-secret").appearance(false).bordered(false).focus_bordered(false).px_0().py_0().text_size(px(ask_card::ROW_TEXT)))
                 .into_any_element();
         }
         // The text area keeps a padding of its own at the left and the right of its words (`Size::XSmall`: 4 points, and none above and below);
@@ -304,7 +304,7 @@ impl Render for AskField {
             .min_w_0()
             .child(
                 div().mx(px(-ask_card::FIELD_PAD)).child(
-                    Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(THREAD_ROW)).line_height(px(ask_card::LINE_HEIGHT)),
+                    Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(ask_card::ROW_TEXT)).line_height(px(ask_card::LINE_HEIGHT)),
                 ),
             )
             .into_any_element()

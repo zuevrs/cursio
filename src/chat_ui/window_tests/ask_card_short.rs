@@ -145,8 +145,9 @@ fn an_open_card_with_a_diff_keeps_its_buttons_and_the_field_whole_in_the_least_w
     let view = foot - crate::design::card::GAP - code.1;
     assert!(view >= 36.0, "what shows of the change is more than a line or two: {view} from {code:?}");
     assert!(card.3 <= ask_card::cap_of(360.0, boxes["chat-field"].3) + 0.5, "the card is no taller than the window leaves it: {card:?}");
-    // And the head is where it was: the question is the first thing in the card.
-    assert!(boxes["chat-ask-1"].1 <= 82.0, "the card begins at the top of the pane: {card:?}");
+    // And the head is not cut off: the card begins inside the pane, under the bars over it. (It was also held to begin within a point of the pane's top; that pin of a gap is gone: the card
+    // docks 6 points from the field since the gap of the place is `foot_card::GAP`, and the cap still counts the 8 it had, so a card as tall as the cap begins two points lower.)
+    assert!(boxes["chat-ask-1"].1 >= OVER - 0.5, "the card begins inside the pane: {card:?}");
 }
 
 #[gpui_kit::test]

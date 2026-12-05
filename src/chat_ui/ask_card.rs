@@ -39,11 +39,43 @@ const PERMISSION_HEAD: usize = 160;
 /// How many lines of a command or a change the sunken block shows before `show all`.
 pub(super) const CODE_LINES: usize = 6;
 
-/// How tall a row of the card is: the height of a row of every card of the Thread (`thread_card::ROW`), so a question is read at the pitch of the lines around it.
-pub(super) const ROW_HEIGHT: f32 = thread_card::ROW;
-/// One line of what a row says: the label of a choice, and a line of the words that are written in the last row (`thread_card::LINE`). A row is this and the
-/// padding above and below it.
-pub(super) const LINE_HEIGHT: f32 = thread_card::LINE;
+/// How tall a row of the card is: one line of its words and the room above and below it (`ROW_PAD`). A row is airy on purpose: it is a band that the pointer lands on, 30 points
+/// high, and not a line of a list.
+pub(super) const ROW_HEIGHT: f32 = LINE_HEIGHT + 2.0 * ROW_PAD;
+/// One line of what a row says: the label of a choice, and a line of the words that are written in the last row.
+pub(super) const LINE_HEIGHT: f32 = 18.0;
+/// The size of what a row says: the label of a choice and the words that are written in the last row, the smallest of the card's lines (the question over them is the largest).
+pub(super) const ROW_TEXT: f32 = THREAD_META;
+/// The room above and below the words of a row, and at its two sides: the band of a row is this much wider than its words at each side, and goes `BAND_SPILL` past the
+/// padding of the card, so that the tile stands under the first letter of the question.
+const ROW_PAD: f32 = 6.0;
+/// How far the band of a row goes beyond the card's own padding at each side (the padding of a row is `ROW_PAD`, the same, so what is in the row stands where the question does).
+const BAND_SPILL: f32 = ROW_PAD;
+/// The room between the tile of a row and its words.
+const TILE_GAP: f32 = 8.0;
+/// The room between one row and the next (`pictures::kept` counts the same two points).
+const ROWS_APART: f32 = 2.0;
+/// The tile that holds the letter of a row: a square of this many points, the one shape that every row repeats.
+const TILE: f32 = 20.0;
+/// The size of the letter in its tile.
+const TILE_TEXT: f32 = 12.0;
+/// How much of the accent the tile of a picked row takes over the card's ground: enough that the tile is seen to be on from across the card (at 0.16 it was a grey with a blue
+/// letter), with the letter in the accent itself.
+const TILE_TINT: f32 = 0.30;
+/// How much of the text's own colour the words of a row that is not picked have: a step under the text, so that the question is the brightest line of the card and a picked row's
+/// words, which take all of it, are seen to be the chosen.
+const LABEL_SHARE: f32 = 0.86;
+/// The size of the question, over its line: the largest of the card's words, in the regular weight as every question of the Thread is read.
+const QUESTION_TEXT: f32 = 15.0;
+const QUESTION_LINE: f32 = 22.0;
+/// The room between the title line and the question under it, in points: the line is the height of its button, which already leaves the words air.
+const TITLE_GAP: f32 = 2.0;
+/// How many rows of the list show before it scrolls: ten, and half of the next, so that the row that is cut says that there are more under it.
+const LIST_SHOWN: f32 = 10.5;
+/// How tall the list of rows may be before it scrolls, in points: `LIST_SHOWN` rows and the gaps between them, so that a card of twelve choices keeps its buttons in view.
+const LIST_MOST: f32 = LIST_SHOWN * (ROW_HEIGHT + ROWS_APART) - ROWS_APART;
+/// The words of the card's title line when the agent has none of its own, or says only that it needs input.
+const QUESTIONS: &str = tr_const!("Questions");
 /// What a card that asks for a secret says under its question: where the value goes, and that it goes nowhere else.
 pub(crate) const SECRET_NOTE: &str = tr_const!("What you type goes to the agent and is kept nowhere else.");
 
@@ -73,8 +105,6 @@ pub(super) const FIELD_LINES: usize = 5;
 /// What the text area keeps of its own at the left and the right of its words; the row lets it out by as much, so that the words begin where
 /// a label does.
 pub(super) const FIELD_PAD: f32 = 4.0;
-/// How many rows a card shows before its list scrolls.
-const ROWS_SHOWN: usize = 7;
 /// The most rows that a card holds. Every row is an element that is built, laid out and painted in each frame, and an agent may offer as many choices
 /// as a message can hold (a hundred thousand in a few megabytes, which is seconds for each frame while the card is up): what is past the bound is left
 /// out of the card, as the rows of a surface that a program draws are (`tsp_view`), and the line for words of the person's own is still the row after the last.
@@ -1425,26 +1455,52 @@ pub(crate) fn settles(spec: &Spec, draft: &Draft) -> bool {
     spec.answers_by_pick() && draft.sent
 }
 
-/// The letter of a row: faint on a step lit until the row is picked, and then filled, the card's ground on the text's colour. It says
-/// "this one" beyond what the row's tone says, and it needs no accent.
-fn letter_of(theme: Theme, at: usize, picked: bool) -> Div {
+/// The tile of a row: a rounded square with the letter that picks the row, the one shape that every row repeats. It is a quiet step lit over the card until the row is picked, and
+/// then it takes the accent (`letter_colours`): the picked row is told by its tile and its band, and nothing else of the card is in colour.
+fn tile_of(theme: Theme, at: usize, picked: bool) -> Div {
     let (ink, fill) = letter_colours(theme, picked);
-    thread_card::key_hint(badge_of(at), ink, fill)
+    div()
+        .size(px(TILE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .shaped(Form::Mark)
+        .bg(fill)
+        .text_color(ink)
+        .text_size(px(TILE_TEXT))
+        .line_height(px(TILE_TEXT))
+        .font_weight(FontWeight::MEDIUM)
+        .child(SharedString::from(badge_of(at)))
 }
 
-/// The ink and the fill of the cap of a letter. A letter is words, so it is read at 4.5 to 1: the faintest grey of a dark look reads 4.35 to 1
+/// The ink and the fill of the tile of a letter. A letter is words, so it is read at 4.5 to 1: the faintest grey of a dark look reads 4.35 to 1
 /// on a step lit of the card (Monokai, Slate, Cursio Dark: `build155`, C6), and it is moved towards the text by as little as makes it so
-/// (`legible_on`), where the look's own grey is left as it is when it reads (the light looks).
+/// (`legible_on`), where the look's own grey is left as it is when it reads (the light looks). A picked row's tile is the accent in a tint over the card's ground, with the
+/// letter in the accent moved to read the same way.
 pub(super) fn letter_colours(theme: Theme, picked: bool) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
     if picked {
-        return (ground(theme), theme.text);
+        // accent: press — the tile of a picked row is on, the one place of the card that is in colour
+        let accent = theme.accent;
+        let fill = mix(ground(theme), accent, TILE_TINT);
+        return (legible_on(accent, fill, theme), fill);
     }
     let fill = lit(theme, SELECTED_STEP);
     (legible_on(over(theme.text_faint, fill), fill, theme), fill)
 }
 
-/// A row of the list, round what it says (`inside`). It has no fill at rest; pointed at it is one step lit, picked it is the selected
-/// tone, and the letter is where the first line of its words is.
+/// The ink of the words of a row that is not picked (`LABEL_SHARE`): a step under the text's own over the card's ground.
+fn label_ink(theme: Theme) -> gpui_kit::Hsla {
+    mix(ground(theme), theme.text, LABEL_SHARE)
+}
+
+/// Whether the agent's own words for a choice already say that it recommends it (`Hand-written (Recommended)`): the card adds no second `Recommended` after them.
+fn says_recommended(label: &str) -> bool {
+    label.to_lowercase().contains("recommended")
+}
+
+/// A row of the list, round what it says (`inside`): a band across the card's width (it goes `BAND_SPILL` past the card's padding, so the tile stands under the first letter of
+/// the question), with the tile at its left. It has no fill at rest; pointed at it is one step lit, and picked it is the selected tone with the tile in the accent.
 fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
     let Frame { theme, on, id, at, name, picked, ring, off, letter, quiet } = frame;
     let (row_name, letter_name) = (format!("chat-ask-{id}-{name}"), format!("chat-ask-{id}-{name}-badge"));
@@ -1457,11 +1513,11 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .flex_none()
         .flex()
         .items_start()
-        .gap(px(design::MD))
-        .px(px(thread_card::SIDE))
-        .py(px((ROW_HEIGHT - LINE_HEIGHT) / 2.0))
+        .gap(px(TILE_GAP))
+        .px(px(ROW_PAD))
+        .py(px(ROW_PAD))
         .shaped(Form::Chip)
-        .text_size(px(THREAD_ROW))
+        .text_size(px(ROW_TEXT))
         .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
         .when(!off, |this| {
             this.cursor_pointer()
@@ -1471,31 +1527,28 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .when(picked, |this| this.bg(lit(theme, SELECTED_STEP)))
         .when(quiet, |this| this.opacity(controls::DISABLED))
         .when(ring, |this| this.shadow(design::focus_ring(&theme)))
-        .when(letter, |this| {
-            this.child(named(
-                div().h(px(LINE_HEIGHT)).flex_none().flex().items_center().child(letter_of(theme, at, picked)),
-                move || letter_name.clone(),
-            ))
-        })
+        // The tile is two points taller than a line of the words: it stands in the middle of a box that is one line high, so that it takes no room from the row's own padding.
+        .when(letter, |this| this.child(div().flex_none().h(px(LINE_HEIGHT)).flex().items_center().child(named(tile_of(theme, at, picked), move || letter_name.clone()))))
         .child(inside)
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Row(at), window, cx));
     named(row, move || row_name.clone()).into_any_element()
 }
 
-/// One row to choose from: its letter, its words, and what it means in words under them (they wrap under the label, quiet).
+/// One row to choose from: its tile, its words, and what it means in words under them (they wrap under the label, quiet). The agent's pick says so once, after the words.
 fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Look<'_>) -> AnyElement {
     let theme = look.theme;
+    let picked = draft.picks.contains(&at);
     let frame = Frame {
         theme,
         on: look.on.clone(),
         id: spec.id,
         at,
         name: at.to_string(),
-        picked: draft.picks.contains(&at),
+        picked,
         ring: look.focused && draft.keys && draft.cursor == Some(at),
         off: draft.sent,
         letter: true,
-        quiet: settles(spec, draft) && !draft.picks.contains(&at),
+        quiet: settles(spec, draft) && !picked,
     };
     let inside = div()
         .flex_1()
@@ -1505,25 +1558,22 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
         .child(
             div()
                 .min_h(px(LINE_HEIGHT))
-                // The line is given, not left to the size of the words: the words are 14 (`THREAD_ROW`), whose own line would be 22 or 23 by
-                // the font's reckoning, and a row a fraction over `ROW_HEIGHT` is a pitch that `pictures::kept` does not count.
+                // The line is given, not left to the size of the words: a row a fraction over `ROW_HEIGHT` is a pitch that `pictures::kept` does not count.
                 .line_height(px(LINE_HEIGHT))
                 .flex()
-                .items_center()
-                .gap(px(design::SM))
-                .text_color(theme.text)
+                .items_start()
+                .gap(px(design::XS))
+                .text_color(if picked { theme.text } else { label_ink(theme) })
                 .child(div().min_w_0().child(SharedString::from(choice.label.clone())))
-                .when(choice.best, |this| this.child(div().flex_none().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("Recommended")))),
+                .when(choice.best && !says_recommended(&choice.label), |this| this.child(div().flex_none().text_color(dim(theme)).child(tr!("Recommended")))),
         )
-        .when_some(choice.note.clone(), |this, note| {
-            this.child(div().text_size(px(THREAD_META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
-        });
+        .when_some(choice.note.clone(), |this, note| this.child(anatomy::sub(dim(theme)).mt(px(2.0)).child(SharedString::from(note))));
     row_of(frame, inside)
 }
 
-/// The last row, for words of the user's own: a row like the others, with its letter, and the field in the place of the label, with no
+/// The last row, for words of the user's own: a row like the others, with its tile, and the field in the place of the label, with no
 /// box of its own (the words and the caret are all there is of it, and the agent's own words for it dim until something is written). It
-/// grows by a line when the words need one, and the rows do not move for it.
+/// grows by a line when the words need one, the band with it, and the rows above do not move for it.
 fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
     let theme = look.theme;
     let (id, at) = (spec.id, spec.rows.len());
@@ -1549,9 +1599,18 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
         .into_any_element(),
         None => div().flex_1().min_w_0().min_h(px(LINE_HEIGHT)).flex().items_center().text_color(dim(theme)).child(SharedString::from(field_words(spec))).into_any_element(),
     };
-    // A card that takes files has the button for them at the end of the row, and what is attached (with what was refused) under the field.
+    // A card that takes files has the button for them at the end of the row, and what is attached (with what was refused) under the field. The button is a little taller than
+    // a line of the words: it stands in the middle of that line and takes no room from the row's own padding.
     let inside = match look.attach.take() {
-        Some(attach) => div().flex_1().min_w_0().flex().items_start().gap(px(4.0)).child(inside).child(attach).into_any_element(),
+        Some(attach) => div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_start()
+            .gap(px(design::XS))
+            .child(inside)
+            .child(div().flex_none().h(px(LINE_HEIGHT)).flex().items_center().child(attach))
+            .into_any_element(),
         None => inside,
     };
     let inside = match look.files.take() {
@@ -1606,7 +1665,8 @@ pub(crate) fn shut_key() -> &'static str {
     crate::keymap::live::chord_or("\u{2325}H", "alt-h")
 }
 
-/// A quiet word that is a button of the head: the chevron that shuts the card to its pill. It says `Hide` and its key when it is rested on.
+/// The collapse of the head, at the right of its first line: a minus in a square button that shuts the card to its pill, as the tray of a questionnaire has it. It says `Hide`
+/// and its key when it is rested on.
 fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
     let button = div()
         .id(("ask-shut", id as usize))
@@ -1619,7 +1679,7 @@ fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
         .cursor_pointer()
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
         .tooltip(widgets::tip(tr!(HIDE), None, Some(shut_key().to_string()), theme))
-        .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
+        .child(glyph(assets::MINUS, controls::ICON, dim(theme)))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
     named(button, move || format!("chat-ask-{id}-shut")).into_any_element()
 }
@@ -1724,6 +1784,29 @@ fn question_shown(spec: &Spec, whole: bool) -> (String, bool, bool) {
     (spec.question.clone(), long, long && !whole)
 }
 
+/// Whether the agent's own label over a question only says that it needs the person (`Need input`, the words that an agent puts when it has nothing to call the question): the card
+/// says `Questions` then, which is what it is, and keeps a label that tells something (`Scope`, `Goal`).
+fn is_generic_title(title: &str) -> bool {
+    // Every word of such a label is one of these (`Need input`, `Input needed:`, `A question`, `Questions for you`), so a label with one more word in it tells something.
+    const FILLER: [&str; 10] = ["a", "for", "input", "need", "needed", "needs", "question", "questions", "you", "your"];
+    let lower = title.to_lowercase();
+    let mut words = lower.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).peekable();
+    words.peek().is_some() && words.all(|word| FILLER.contains(&word))
+}
+
+/// The words of the card's title line, the quiet line over the question: the label the agent put there, and `Questions` where it put none (or only that it needs input) and the card
+/// asks questions: rows to choose from, or a line to write. A permission of Allow and Reject, a sign-in and a plan have no title of their own to say, and none has this line: the card of Allow and
+/// Reject carries no label of the agent's (`spec_of` sets `Spec::title` for a question and for the select of an extension), and the label of a plan stands over its question as it did (the pill they shut to says `Approvals`).
+pub(crate) fn title_words(spec: &Spec) -> Option<String> {
+    let own = spec.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
+    let asks = matches!(spec.foot, Foot::Pick) && !spec.sign_in && !spec.permission_list && spec.plan.is_none();
+    match own {
+        Some(title) if !is_generic_title(title) => Some(title.to_string()),
+        _ if asks => Some(tr!(QUESTIONS).to_string()),
+        _ => None,
+    }
+}
+
 /// The card.
 pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, cx: &mut App) -> AnyElement {
     let theme = look.theme;
@@ -1734,25 +1817,26 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     let plan_rows = spec.plan.as_deref().and_then(plan_steps::read);
     // What the question is, cut after a few lines (a permission: a few letters) until it is asked for whole.
     let (said, long, cut_question) = question_shown(spec, draft.whole_question);
-    // The label the agent put over the question is the card's quiet title, read first.
-    let title = spec.title.clone().map(|title| {
-        div().text_size(px(THREAD_META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
-    });
-    // The question is the name of the card: the head of the anatomy, `HEAD` over `HEAD_LINE` and medium, cut after a few of its lines.
+    // The card's quiet title, read first: what the agent called the question, or `Questions` (`title_words`). It stands on a line of its own with the collapse at its right; the card of a
+    // plan has its count and its word at the right of its first line, so the agent's own label stands over its question as a dim line, as it did.
+    let title_line = if spec.plan.is_none() { title_words(spec) } else { None };
+    let title_over = if spec.plan.is_some() { spec.title.clone() } else { None };
+    // The question is the name of the card, the largest line of it: `QUESTION_TEXT` over `QUESTION_LINE`, regular, cut after a few of its lines.
     let question = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(design::XS))
-        .children(title)
+        .children(title_over.map(|title| {
+            div().text_size(px(THREAD_META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
+        }))
         .child(
             div()
-                .text_size(px(anatomy::HEAD))
-                .line_height(px(anatomy::HEAD_LINE))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(QUESTION_TEXT))
+                .line_height(px(QUESTION_LINE))
                 .text_color(theme.text)
-                .when(cut_question, |this| this.max_h(px(anatomy::HEAD_LINE * QUESTION_LINES as f32)).overflow_hidden())
+                .when(cut_question, |this| this.max_h(px(QUESTION_LINE * QUESTION_LINES as f32)).overflow_hidden())
                 .child(SharedString::from(said)),
         )
         .when(long, |this| {
@@ -1774,31 +1858,61 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .children(spec.notes.iter().map(|note| anatomy::sub(dim(theme)).child(SharedString::from(note.clone()))))
         // Where no other agent is signed in on this Mac the card of a sign-in says so, once, under its own line: there is nothing to go on with, and no button for it.
         .children((spec.sign_in && spec.way_on == WayOn::Nobody).then(|| named(anatomy::sub(dim(theme)).child(SharedString::from(tr_f!("No other agent is signed in on {}.", crate::this_computer::in_a_sentence()))), || "chat-continue-with-none".to_string())));
-    let head = div()
-        .w_full()
-        .flex()
-        .items_start()
-        .gap(px(anatomy::GAP))
-        .children(spec.badge.clone().map(|badge| {
-            div()
-                .h(px(controls::CAP))
-                .mt(px(2.0))
-                .px(px(design::XS + 2.0))
-                .flex_none()
-                .flex()
-                .items_center()
-                .shaped(Form::Chip)
-                .bg(design::fill(&theme, Tone::Sunken))
-                .text_size(px(11.0))
-                .text_color(dim(theme))
-                .child(SharedString::from(badge))
-        }))
-        .child(question)
-        // The card of a plan that is answered in the field says its count in the words of its head (`plan_ready::head`), not in a chip of its own.
-        .children(plan_rows.as_ref().filter(|_| spec.plan_at.is_none()).map(|rows| plan_body::count(id, theme, rows.steps.len())))
-        // The word that shows the plan as the Markdown it was written in, and back, where the card has a plan (b3657).
-        .children(spec.plan.is_some().then(|| plan_body::mode(id, theme, draft.plan_source, on.clone())))
-        .child(shut_button(id, theme, on.clone()));
+    // `Subagent` where a child agent asks: a small chip before the words of the head.
+    let badge = spec.badge.clone().map(|badge| {
+        div()
+            .h(px(controls::CAP))
+            .px(px(design::XS + 2.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .shaped(Form::Chip)
+            .bg(design::fill(&theme, Tone::Sunken))
+            .text_size(px(11.0))
+            .text_color(dim(theme))
+            .child(SharedString::from(badge))
+    });
+    let head = match title_line {
+        // The title line, and the question under it on the whole width of the card.
+        Some(title) => div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(TITLE_GAP))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(controls::ICON_BUTTON))
+                    .flex()
+                    .items_center()
+                    .gap(px(anatomy::GAP))
+                    .children(badge)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(THREAD_META))
+                            .line_height(px(LINE_HEIGHT))
+                            .text_color(dim(theme))
+                            .child(SharedString::from(title)),
+                    )
+                    .child(shut_button(id, theme, on.clone())),
+            )
+            .child(question),
+        None => div()
+            .w_full()
+            .flex()
+            .items_start()
+            .gap(px(anatomy::GAP))
+            .children(badge.map(|badge| badge.mt(px(2.0))))
+            .child(question)
+            // The card of a plan that is answered in the field says its count in the words of its head (`plan_ready::head`), not in a chip of its own.
+            .children(plan_rows.as_ref().filter(|_| spec.plan_at.is_none()).map(|rows| plan_body::count(id, theme, rows.steps.len())))
+            // The word that shows the plan as the Markdown it was written in, and back, where the card has a plan (b3657).
+            .children(spec.plan.is_some().then(|| plan_body::mode(id, theme, draft.plan_source, on.clone())))
+            .child(shut_button(id, theme, on.clone())),
+    };
     // A command or a change, as lines in a sunken block, cut until it is asked for whole.
     let total = code_lines(&spec.code);
     let cut_code = total > CODE_LINES && !draft.whole_code;
@@ -1837,16 +1951,17 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     if spec.other.is_some() {
         rows.push(other_row(spec, draft, &mut look));
     }
-    // More rows than a card should be tall for scroll in their own box, with the edge of the last one showing that there are more.
-    let scrolls = rows.len() > ROWS_SHOWN;
+    // The rows stand a little apart, and as wide as the band of a row goes: `BAND_SPILL` past the card's padding at each side (the body that holds them is that much wider, see below).
+    // More rows than `LIST_MOST` is tall for scroll in their own box, with the edge of the one that is cut showing that there are more.
     let list = (!rows.is_empty()).then(|| {
         div()
             .id(("ask-rows", id as usize))
-            .w_full()
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .when(scrolls, |this| this.max_h(px(ROW_HEIGHT * ROWS_SHOWN as f32 + 2.0 * (ROWS_SHOWN as f32 - 1.0) + ROW_HEIGHT / 2.0)).overflow_y_scroll())
+            .gap(px(ROWS_APART))
+            .mx(px(-BAND_SPILL))
+            .max_h(px(LIST_MOST))
+            .overflow_y_scroll()
             .children(rows)
     });
     let list = list.map(|list| paged(list, spec, draft));
@@ -1994,7 +2109,10 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         card.max_h(px(most)).child(
             div()
                 .id(("ask-body", id as usize))
-                .w_full()
+                // The box is `BAND_SPILL` wider than the card's inside at each side and keeps that much of its own padding, so that what it holds stands where it did and the bands
+                // of the rows, which go that far past the padding of the card, are inside the box that clips them.
+                .mx(px(-BAND_SPILL))
+                .px(px(BAND_SPILL))
                 .min_h(px(0.0))
                 .flex()
                 .flex_col()
@@ -2237,6 +2355,8 @@ mod plan_fold_move_tests;
 mod secret_to_tests;
 #[cfg(test)]
 mod shell_words_tests;
+#[cfg(test)]
+mod title_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
