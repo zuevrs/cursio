@@ -12,6 +12,8 @@
 //! the agent's own screen carries no level (`TerminalPicks::words_in`).
 //!
 //! Only the one level word is read out of a file. Nothing else of it is kept, shown, or written, and never a key: the `env` of a settings file holds the person's own.
+//!
+//! The same environment carries the one word that Cursio gives the Claude Code it starts, tool search (`tool_search_in`): the person's own word comes first there too, and nothing is written into a settings file.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -107,6 +109,43 @@ pub fn forced_effort_in(spec: &super::VendorSpec, cwd: &str) -> Option<Forced> {
     let card = spec.forced_effort.as_ref()?;
     let folder = (!cwd.trim().is_empty()).then(|| Path::new(cwd));
     card.read_lately(spec.config_env_vars.first().copied(), spec.default_home_rel, folder)
+}
+
+/// The name of Claude Code's tool search switch, in the environment of its program: `true`, `false`, `auto` or `auto:N`. Its own default, `auto`, defers the definitions of the tools only when they would
+/// fill a tenth of the window, and the 45 tools of Cursio's own list (37 KB of JSON, about 9,000 tokens) never do, so every request of a Thread carried them all.
+const TOOL_SEARCH: &str = "ENABLE_TOOL_SEARCH";
+
+/// What the environment of a Claude Code that Cursio starts is given besides what it inherits: tool search turned on (`ENABLE_TOOL_SEARCH=true`, b5366), for the adapter of a Thread and for the agent's own
+/// screen alike. The names of the tools are sent and a definition is looked up when the model needs one: measured on 2026-12-04 with Claude Code 2.1.332 the first request of a Thread fell from 118,122 bytes to
+/// 54,398, and what it costs is one `ToolSearch` turn, only in a session that uses a tool of Cursio's. Only the card of Claude Code is given it, and only where the person has set no word of their own: `own` says
+/// whether the name is in the environment that Cursio runs in (an empty value is theirs too). A word that the person keeps later stands without a test: the shell of a pane reads its rc files after this
+/// environment is made, and Claude Code reads the `env` of its settings files after the environment it inherits. Nothing is written into the person's settings.
+pub fn tool_search_in(card: Option<&super::VendorSpec>, own: &dyn Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    let given = card?.id == super::VendorId::Claude && !own(TOOL_SEARCH);
+    given.then_some((TOOL_SEARCH, "true"))
+}
+
+/// `tool_search_in` for a pane that is started with `line` typed into its shell, or with `program` in place of the shell: the Claude Code of its own screen. A pane is given it when a command of its line names
+/// Claude Code (`power::agents_in`: `claude --resume`, `cd work && claude`) or its program is Claude Code's, and no other pane is, so a shell that the person types `claude` into by hand is left as it is. The line
+/// of a Thread (`cursio acp`) is not asked: its engine gives its adapter the same word.
+pub fn tool_search_for_pane(line: Option<&str>, program: Option<&[String]>, own: &dyn Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    let claude = super::VendorId::Claude;
+    let by_program = program.is_some_and(|words| super::power::agent_of(words) == Some(claude));
+    let by_line = line.is_some_and(|line| crate::agents::form_of(line) == crate::agents::Form::Terminal && super::power::agents_in(line).contains(&claude));
+    (by_program || by_line).then(|| tool_search_in(Some(claude.spec()), own)).flatten()
+}
+
+/// Whether the person has `name` in the environment that Cursio runs in, which every agent it starts inherits: the process's own, and in a test only what the test pinned (`pin_environment_in_test`), so that no
+/// test reads the shell it was started from. A variable that is set and empty is theirs too.
+pub fn set_in_environment(name: &str) -> bool {
+    #[cfg(test)]
+    {
+        environment(name).is_some()
+    }
+    #[cfg(not(test))]
+    {
+        std::env::var_os(name).is_some()
+    }
 }
 
 /// What a file of the agent's settings or config holds, as JSON: none where there is no such file, it is too large to be the agent's, or it is no JSON. The one
@@ -305,5 +344,63 @@ mod tests {
         assert_eq!(with, ["claude"], "the other agents' own settings are `Seen, not mended` until each one is read for it");
         let card = claude();
         assert!(card.levels.iter().all(|level| !level.is_empty() && level.chars().all(|ch| ch.is_ascii_lowercase())) && !card.levels.contains(&"auto"));
+    }
+
+    /// The name that Claude Code reads, written out here and not taken from the constant, so that a rename of the constant cannot pass.
+    const SEARCH: &str = "ENABLE_TOOL_SEARCH";
+
+    #[test]
+    fn only_the_card_of_claude_code_is_given_tool_search_and_a_word_of_the_person_stops_it() {
+        let given = |id: VendorId| tool_search_in(Some(id.spec()), &|_| false);
+        assert_eq!(given(VendorId::Claude), Some((SEARCH, "true")));
+        let others: Vec<&str> = VendorId::ALL.iter().filter(|id| **id != VendorId::Claude && given(**id).is_some()).map(|id| id.spec().key).collect();
+        assert!(others.is_empty(), "no other agent is given it: {others:?}");
+        assert_eq!(tool_search_in(None, &|_| false), None, "a program that no card knows");
+        // The person's word is asked by this one name, whatever it holds, and where it is there nothing is given.
+        let asked = RefCell::new(Vec::new());
+        let own = |name: &str| {
+            asked.borrow_mut().push(name.to_string());
+            name == SEARCH
+        };
+        assert_eq!(tool_search_in(Some(VendorId::Claude.spec()), &own), None);
+        assert_eq!(*asked.borrow(), [SEARCH]);
+        // Another variable of theirs is none of its business.
+        assert_eq!(tool_search_in(Some(VendorId::Claude.spec()), &|name| name == KEY), Some((SEARCH, "true")));
+    }
+
+    #[test]
+    fn a_pane_is_given_tool_search_when_its_line_or_its_program_is_claude_codes_and_not_otherwise() {
+        let by_line = |line: &str| tool_search_for_pane(Some(line), None, &|_| false);
+        for yes in ["claude", "claude\r", "claude --resume 3f2a9c", "FOO=1 claude", "cd work && claude", "cd work\nclaude --continue\n", "/opt/homebrew/bin/claude --continue"] {
+            assert_eq!(by_line(yes), Some((SEARCH, "true")), "{yes:?}");
+        }
+        // The shell of a person who types the name by hand has no line of ours; the other agents, other programs and the line of a Thread (its engine gives its adapter the word) are not asked.
+        for no in ["", "codex", "gemini --resume", "cargo test", "claude-notes", "cursio acp -- claude-agent-acp"] {
+            assert_eq!(by_line(no), None, "{no:?}");
+        }
+        let by_program = |words: &[&str]| tool_search_for_pane(None, Some(&crate::testkit::small::strings(words)), &|_| false);
+        assert_eq!(by_program(&["/opt/homebrew/bin/claude", "--continue"]), Some((SEARCH, "true")));
+        assert_eq!(by_program(&["/opt/homebrew/bin/codex"]), None);
+        assert_eq!(tool_search_for_pane(None, None, &|_| false), None);
+        // The person's own word stops it for a pane as it does for a Thread.
+        assert_eq!(tool_search_for_pane(Some("claude"), None, &|name| name == SEARCH), None);
+    }
+
+    #[test]
+    fn the_agents_that_the_commands_of_a_line_name_are_read_once_each_and_in_order() {
+        use crate::vendors::power::agents_in;
+        assert_eq!(agents_in("claude"), [VendorId::Claude]);
+        assert_eq!(agents_in("cd work && codex; claude --resume 1 && codex"), [VendorId::Codex, VendorId::Claude]);
+        assert!(agents_in("cargo test && ls").is_empty());
+        assert!(agents_in("").is_empty());
+    }
+
+    #[test]
+    fn the_environment_of_a_test_has_only_what_the_test_pinned_and_an_empty_word_is_the_persons_too() {
+        let _env = pin_environment_in_test(&[]);
+        assert!(!set_in_environment(SEARCH));
+        let _env = pin_environment_in_test(&[(SEARCH, "")]);
+        assert!(set_in_environment(SEARCH), "a word that is set and empty is theirs");
+        assert!(!set_in_environment("ENABLE_TOOL_SEARCH_OTHER"));
     }
 }

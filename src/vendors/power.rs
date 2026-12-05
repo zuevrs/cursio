@@ -1175,6 +1175,20 @@ pub fn agent_of(argv: &[String]) -> Option<VendorId> {
     spell(argv).found.first().map(|found| found.vendor)
 }
 
+/// Which agents of a card the commands of a start line name, each once, in the order of the line: the commands that `asked_by` and `level_by` read, asked for the names instead of the power. It is how
+/// a pane that is typed a line is told what runs in it (`cd work && claude --resume` is Claude Code). A line that names none gives none; one that a bound cut short gives what stood before the cut.
+pub fn agents_in(line: &str) -> Vec<VendorId> {
+    let mut named = Vec::new();
+    for words in &commands_in(line).0 {
+        for found in spell(words).found {
+            if !named.contains(&found.vendor) {
+                named.push(found.vendor);
+            }
+        }
+    }
+    named
+}
+
 /// What a Manager may do NOW: the mode its Thread is in, where its card has a row for it that says a level, and else the words it was started with
 /// (`level_of`) (build76, the owner's answer "Да: по текущему режиму, а где он неизвестен, по словам запуска"). `mode` is the id the Thread said, and
 /// none where the server has heard none. `None` where the words name no agent of a card: a Manager that cannot be read, which no mode can make readable.

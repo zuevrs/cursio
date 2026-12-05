@@ -905,6 +905,10 @@ pub(super) fn agent_command(start: &Start) -> Built {
     if let Some((name, program)) = &own_program {
         cmd.env(name, program);
     }
+    // A Claude Code adapter is given tool search turned on (b5366: Cursio's own tools are sent by name and looked up when one is needed). The card and the person's own word are asked in `tool_search_in`.
+    if let Some((name, value)) = crate::vendors::forced_effort::tool_search_in(crate::vendors::acp_vendor(command, "", omp_rpc), own) {
+        cmd.env(name, value);
+    }
     // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
     // the engine, which looks at the store when a turn begins and begins the agent again when the account in use is not this one.
     let account = account_env_in(accounts, command, own, cwd).map(|(var, dir)| {

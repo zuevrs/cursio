@@ -1075,6 +1075,8 @@ mod first_prompt_waits;
 mod warm_look;
 // What the process of Droid is given besides what it inherits: the two variables that keep it from updating itself in a Thread, and nothing of the person's own overwritten.
 mod droid_env;
+// What the process of Claude Code's adapter is given besides what it inherits: tool search turned on, and nothing of the person's own overwritten.
+mod claude_launch_env;
 mod fence;
 // The program of an agent of one's own in a folder with a space in its name is one argument of the process that starts it, which no shell reads.
 mod program_with_space;

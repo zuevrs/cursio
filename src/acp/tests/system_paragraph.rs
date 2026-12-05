@@ -382,7 +382,8 @@ fn the_other_seven_agents_are_sent_none_though_they_advertise_the_field() {
 
 #[test]
 fn the_requests_that_do_not_begin_a_thread_have_none_even_where_the_agent_advertises_it() {
-    // The hidden one-off session that writes a subject or a name (`write_within`) is a session of its own with no tools and no Thread: nothing is told.
+    // The hidden one-off session that writes a subject or a name (`write_within`) is a session of its own with no tools and no Thread: nothing is told, while the text-only shape of a one-off question
+    // (`write::Shape`, which does send a system text of its own, in the mode that replaces) is off, as it is until the environment turns it on.
     #[cfg(feature = "gui")]
     {
         let mut scribe = crate::acp::write::Scribe::new("/tmp/folder-of-its-own", "write a subject").with_card(Some(VendorId::Claude.spec()));

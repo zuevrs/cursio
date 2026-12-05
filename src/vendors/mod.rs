@@ -1135,6 +1135,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// The `_meta` that a one-off session puts in its `session/new` when it is asked as text only (`acp::write::Shape::TextOnly`, b1652), for an agent that has a way to be told to start lighter still than
+    /// `one_off_session_meta` has it: it takes the place of that one and is never added to it. `keep_settings` says whether the person's own settings of the agent stay, where its sign-in may live. `None`, the
+    /// default, is that the card has nothing more to say, and the session is made as `one_off_session_meta` has it. Only a one-off session asks, and only of an agent that said in `initialize` that it takes
+    /// a replacement of its system text.
+    fn one_off_text_only_meta(&self, _keep_settings: bool) -> Option<serde_json::Value> {
+        None
+    }
+
     /// Returns a JSON-RPC `(method, params)` notice when a user message is queued behind an active turn (`omp/follow_up`).
     fn follow_up_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
         None

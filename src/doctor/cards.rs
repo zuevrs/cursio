@@ -40,6 +40,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "steer_into_turn_request",
             "steer_moves_command_to_background",
             "one_off_session_meta",
+            // Mended to the new fact: `one_off_text_only_meta` is what the same one-off session asks of Claude Code's adapter when it is asked as text only (no tool server, and no settings unless they are kept); it is asked only behind a switch that is off.
+            "one_off_text_only_meta",
             "stop_leaves_commands_note",
             "stop_ends_commands",
             "native_program",

@@ -6320,6 +6320,11 @@ fn pane_chat_and_env(spec: &Spawn, standalone: bool) -> (Option<crate::chat::Tok
     if let Some(token) = &chat {
         extra.push((crate::chat::PANE_VARIABLE, token.reveal().to_string()));
     }
+    // The own screen of Claude Code is given tool search turned on, as the adapter of a Thread is (`forced_effort::tool_search_for_pane`, b5366); the engine of a chat does that for its adapter.
+    if chat.is_none() {
+        let own = crate::vendors::forced_effort::set_in_environment;
+        extra.extend(crate::vendors::forced_effort::tool_search_for_pane(spec.input.as_deref(), spec.program_to_run(), &own).map(|(name, value)| (name, value.to_string())));
+    }
     // What omp looks at to ask for the Tern Surface Protocol (it asks, and `read_pane` answers).
     if spec.tsp {
         extra.push(("TERM_PROGRAM", "tern".to_string()));
@@ -7911,6 +7916,11 @@ mod rename_lock_tests;
 #[cfg(test)]
 #[path = "server_start_line_tests.rs"]
 mod start_line_tests;
+
+/// The own screen of Claude Code is given tool search turned on by the environment of its pane, and nothing the person set is overwritten.
+#[cfg(test)]
+#[path = "server_tool_search_tests.rs"]
+mod tool_search_tests;
 
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]

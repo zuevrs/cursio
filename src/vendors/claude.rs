@@ -646,6 +646,18 @@ impl VendorAcpQuirks for ClaudeQuirks {
         Some(json!({"claudeCode": {"options": {"tools": []}}}))
     }
 
+    /// The options of the one-off session that is asked as text only (b1652): the empty `tools` of `one_off_session_meta`, and besides no tool server but the adapter's own (`strictMcpConfig`: the session's list is
+    /// empty, and the servers of the person's own files are not read in its place) and no suggestion of a next prompt (`promptSuggestions`, which the adapter asks for after a turn and a question of a few words never uses).
+    /// Unless `keep_settings`, the person's settings are taken away too (`settingSources: []`). That is the shape that C48 tried first, and the real adapter answered `Authentication required` for a person who keeps their
+    /// token and base URL in the `env` of `~/.claude/settings.json`: so the switch has a word that keeps them (`keep`), and the way that takes them away is for a person whose sign-in lives elsewhere.
+    fn one_off_text_only_meta(&self, keep_settings: bool) -> Option<Value> {
+        let mut options = json!({"tools": [], "strictMcpConfig": true, "promptSuggestions": false});
+        if !keep_settings {
+            options["settingSources"] = json!([]);
+        }
+        Some(json!({"claudeCode": {"options": options}}))
+    }
+
     /// A Stop ends Claude Code's turn and the command that the turn was waiting for, and not a command that Send now moved to the background
     /// (seen with the real adapter, C52, 2026-10-29: the Stop ended the turn in 0.9 s, and the sleeper that the steer had moved was alive after it).
     /// The words are the adapter's own, read from the command's result in the turn, never a guess: the Thread says nothing for a command that was
