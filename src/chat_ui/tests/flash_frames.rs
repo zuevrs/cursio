@@ -445,7 +445,7 @@ fn the_elements_of_one_row_that_moved_together_are_one_event_and_are_counted_onc
     assert_eq!(events.len(), 4, "the same words in one frame and one kind are one event: {events:?}");
     let together = events.iter().find(|event| event.why == moved).expect("the event of the two");
     assert_eq!(together.elements, ["chat-copy-3", "msg-strip-3"], "the elements are in the order of their names");
-    let ranked = ranked_events(&events, |name| family(name));
+    let ranked = ranked_events(&events, family);
     assert_eq!(ranked[0], (Kind::Flash, "chat-copy".to_string(), 2), "an event is named by the element whose name comes first, and the most come first: {ranked:?}");
     assert_eq!(ranked.iter().map(|row| row.2).sum::<usize>(), 4);
 }

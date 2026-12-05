@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(TEXT_IN, S3, "the padding of his box at its sides");
         assert_eq!(TEXT_IN, super::super::field::SIDE, "the room that the field's card keeps round its text");
         // The narrowest pane that is looked at is 360 points; its column is 360 less the margin on each side, and the box is all of it.
-        assert!(COLUMN > 360.0 - 2.0 * S4);
+        const { assert!(COLUMN > 360.0 - 2.0 * S4) }
     }
 
     #[test]

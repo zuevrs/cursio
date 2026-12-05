@@ -533,6 +533,7 @@ impl Roster {
     }
 
     /// How many subagents the list let go of to stay within its bound.
+    #[cfg(test)]
     pub fn left_out(&self) -> usize {
         self.left_out
     }

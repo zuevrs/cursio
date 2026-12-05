@@ -210,6 +210,7 @@ impl Workspace {
 
     /// The Threads whose agents may be let go of now, and the look that finds them: it keeps how long each has been quiet (`Watch`), and it is
     /// cheap, for what runs in a pane's process list is looked at only for a Thread that every other fact lets go.
+    #[cfg(test)]
     pub(super) fn threads_to_let_go(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<PaneId> {
         let after = self.idle_after();
         self.threads_to_let_go_after(after, window, cx)

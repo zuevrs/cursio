@@ -3909,6 +3909,7 @@ pub struct Handle {
 
 impl Handle {
     /// Returns the current `PluginSummary` list for all discovered plugins; none when the host does not answer (`try_list`), for a caller that has nothing better to do with that.
+    #[cfg(test)]
     pub fn list(&self) -> Vec<PluginSummary> {
         self.try_list().unwrap_or_default()
     }

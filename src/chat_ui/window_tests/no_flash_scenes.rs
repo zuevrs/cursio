@@ -240,7 +240,7 @@ impl Stage {
             }
             self.frame(cx);
             frame += 1;
-            if frame % 60 == 0 {
+            if frame.is_multiple_of(60) {
                 self.tell(cx, &[Event::Working { doing: None, secs: frame / 60 }]);
             }
         }

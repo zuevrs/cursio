@@ -1007,6 +1007,7 @@ pub fn reset_in(window: Window, now: i64) -> String {
 
 /// When it resets on the clock of the user, which is `offset` seconds ahead of UTC: `17:00` today, the day and the time
 /// another day (`Thu 09:00`).
+#[cfg(test)]
 pub fn reset_clock(at: i64, now: i64, offset: i64) -> String {
     reset_clock_by(at, now, |_| offset)
 }

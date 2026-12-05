@@ -431,8 +431,7 @@ fn the_buttons_of_the_drawers_head_stand_on_the_middle_of_the_first_head_which_i
     let head = *seen.get("pane-head-100").unwrap_or_else(|| panic!("the first pane has its head: {:?}", list::names(&seen)));
     let middle = head[1] + head[3] / 2.0;
     // MENDED to the new fact (his A1234d, rule 8): the drawer's head has no Sessions clock any more, so the pin is the one button of it that must stand on the middle.
-    for name in ["side-keep"] {
-        let button = *seen.get(name).unwrap_or_else(|| panic!("{name} is in the drawer's head: {:?}", list::names(&seen)));
-        assert!((button[1] + button[3] / 2.0 - middle).abs() < 0.5, "{name} stands on the middle of the first head: {button:?} against {head:?}");
-    }
+    let name = "side-keep";
+    let button = *seen.get(name).unwrap_or_else(|| panic!("{name} is in the drawer's head: {:?}", list::names(&seen)));
+    assert!((button[1] + button[3] / 2.0 - middle).abs() < 0.5, "{name} stands on the middle of the first head: {button:?} against {head:?}");
 }
