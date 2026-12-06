@@ -5,8 +5,8 @@
 //! The pill is what the first head wore in one row (`workspace/one_row.rs`): the window's own buttons, the way back for the list and Sessions. At rest none of it is
 //! drawn and none of it takes a press: the place is a plain pane. It comes the moment the pointer is in the band along the top of the window (`Zone`), stays while the pointer
 //! is in that band or in the margin under it or something that belongs to it is open, and goes the moment none of that is so: nothing waits. Like the drawer's rule (`hide.rs`) it
-//! needs a pointer and what the window knows of the moment (`Moment`), and nothing else, so every case of it is a test without a window (`reveal_tests.rs`). The one row that does wait
-//! is the title row of the list (`Wait`, his A1234c): it is brought by the very top of the window alone, and a pointer that only passes there neither brings it nor drops it.
+//! needs a pointer and what the window knows of the moment (`Moment`), and nothing else, so every case of it is a test without a window (`reveal_tests.rs`). The title row of a list that is
+//! shown is no part of it: that row is drawn all the time (his A1283i).
 //!
 //! The numbers are those of Rex's own top buttons, read from its code (his A1044a-b of 2026-11-21): they come in 120 ms and go in 120 ms, fading and sliding eight points (they stand
 //! eight points nearer the window's top edge at rest and come down to their place as they fade in), on an ease-out going in and an ease-in coming out; the band that brings them
@@ -14,7 +14,7 @@
 //! band for a moment does not lose it, and bring nothing; and there is no timer.
 
 use crate::design::motion::{self, Move};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// How the pill comes: 120 ms, an ease-out (`motion::CHROME_IN`).
 pub const COME: Move = motion::CHROME_IN;
@@ -108,8 +108,6 @@ pub struct Zone {
     pub width: f32,
     pub height: f32,
     pub margin: f32,
-    /// How far down the pointer brings a pill that is away: all of `height` unless the band says less (`with_strip`). A press is on the pill's own place all the way down `height`, whatever this is.
-    pub bring: f32,
 }
 
 impl Zone {
@@ -117,30 +115,19 @@ impl Zone {
     /// `ZONE_MARGIN` under it.
     pub fn across(window: f32, foot: f32) -> Zone {
         let foot = foot.max(1.0);
-        Zone { width: window.max(1.0), height: foot, margin: ZONE_MARGIN, bring: foot }
+        Zone { width: window.max(1.0), height: foot, margin: ZONE_MARGIN }
     }
 
     /// The band of a pill at a corner of a window of Windows, whose far edge is `right` design points from that corner, in a row `row` high: as far as the pill goes and `ZONE_MARGIN`
     /// (`ZONE_WIDTH` at least), with the same margin under it.
     pub fn of(right: f32, row: f32) -> Zone {
         let row = row.max(1.0);
-        Zone { width: ZONE_WIDTH.max(right + ZONE_MARGIN), height: row, margin: ZONE_MARGIN, bring: row }
+        Zone { width: ZONE_WIDTH.max(right + ZONE_MARGIN), height: row, margin: ZONE_MARGIN }
     }
 
-    /// The same band that brings the pill only in its top `strip` points, and holds a pill that is up in all of `height` and the margin as before. It is the title row of the list: what stands under
-    /// that row (the chip of the projects, the first rows of the tabs) is where the pointer goes for them, and the row that came for the pointer on its way took them from under it (his A1234c).
-    pub fn with_strip(self, strip: f32) -> Zone {
-        Zone { bring: strip.clamp(1.0, self.height), ..self }
-    }
-
-    /// Whether a pointer at `at` is in the band: a press there is on the pill's own place, and a pill that is up is kept by it.
+    /// Whether a pointer at `at` is in the band: it brings a pill that is away, a press there is on the pill's own place, and a pill that is up is kept by it.
     pub fn in_band(self, at: Option<(f32, f32)>) -> bool {
         self.holds(at, 0.0)
-    }
-
-    /// Whether a pointer at `at` is where it brings a pill that is away: the band, or the top of it that `with_strip` leaves.
-    pub fn in_strip(self, at: Option<(f32, f32)>) -> bool {
-        at.is_some_and(|(x, y)| (0.0..self.width).contains(&x) && (0.0..self.bring).contains(&y))
     }
 
     /// Whether a pointer at `at` is in the band or in the margin under it: it keeps a pill that is up.
@@ -194,7 +181,7 @@ impl Pill {
         self.at = at.filter(|(x, y)| x.is_finite() && y.is_finite());
     }
 
-    /// THE rule: whether the pill is up now. It is asked after every pointer move and at every frame, and moves the pill up or down itself: a pointer in the band (its strip, `Zone::in_strip`) brings it, and
+    /// THE rule: whether the pill is up now. It is asked after every pointer move and at every frame, and moves the pill up or down itself: a pointer in the band (`Zone::in_band`) brings it, and
     /// it goes the moment the pointer is past the margin under the band (or out of the window) and nothing holds it. Nothing waits.
     pub fn settle(&mut self, moment: &Moment) -> bool {
         if moment.covered {
@@ -202,7 +189,7 @@ impl Pill {
             return false;
         }
         if !self.up {
-            self.up = moment.zone.in_strip(self.at) && moment.free && !moment.pressed;
+            self.up = moment.zone.in_band(self.at) && moment.free && !moment.pressed;
         } else if !(moment.zone.in_reach(self.at) || moment.held) {
             self.up = false;
         }
@@ -226,49 +213,6 @@ impl Pill {
     /// The pill is put away at once: the window stopped hiding its buttons, or something covers it. Where the pointer is stays known.
     pub fn forget(&mut self) {
         self.up = false;
-    }
-}
-
-/// How long the pointer has to stay in the strip before the title row of the list comes (his A1234c: «постоянно вылезает светофор»): a pointer that only crosses the top on its way elsewhere
-/// brings nothing.
-pub const ROW_COME_AFTER: Duration = Duration::from_millis(200);
-
-/// How long the pointer has to stay out of the title row's reach before the row goes: a pointer that slips out and comes back keeps it.
-pub const ROW_GO_AFTER: Duration = Duration::from_millis(400);
-
-/// The short wait of the title row of the list between what the rule says and what is drawn. The rule (`Pill::settle`) answers at once; this holds the row where it is until the answer
-/// has been the same for `ROW_COME_AFTER` (coming) or `ROW_GO_AFTER` (going), and an answer that changes back before then has changed nothing. The corner's pill takes no wait.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Wait {
-    up: bool,
-    /// Since when the rule has said the other thing than what is drawn.
-    since: Option<Instant>,
-}
-
-impl Wait {
-    /// Whether a change is waiting to be made: the next frame is wanted to see its time out.
-    pub fn waiting(&self) -> bool {
-        self.since.is_some()
-    }
-
-    /// The row is `up` now and nothing waits: the first frame of a row, a glance a key asked for, a window that does not move.
-    pub fn put(&mut self, up: bool) {
-        self.up = up;
-        self.since = None;
-    }
-
-    /// Whether the row is up at `now`, `wants` being what the rule says of the pointer at this moment.
-    pub fn settle(&mut self, wants: bool, now: Instant) -> bool {
-        if wants == self.up {
-            self.since = None;
-            return self.up;
-        }
-        let since = *self.since.get_or_insert(now);
-        let wait = if wants { ROW_COME_AFTER } else { ROW_GO_AFTER };
-        if now.saturating_duration_since(since) >= wait {
-            self.put(wants);
-        }
-        self.up
     }
 }
 

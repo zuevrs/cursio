@@ -258,7 +258,10 @@ fn a_long_list_fades_where_it_goes_on_and_the_plate_of_a_row_at_the_edge_goes_wi
     assert!(whole > 0.0);
 
     // A few points down, the first row's middle is in the ramp of the top edge: the list says both edges fade, and the plate under that row is fainter than it was.
-    scroll_to(cx, &scene, 6.0);
+    // MENDED to the new fact (rule 8): the first row of a list with no heading stands a little under the top of the list's length (the room that keeps it clear of the head's buttons), so the
+    // "few points down" is counted from the row's own top, which the window says, and the test pins no gap.
+    let boxes = spots(cx, scene.1, "side-");
+    scroll_to(cx, &scene, boxes["side-tab-0"][1] - boxes["side-list"][1] + 6.0);
     assert!(said(cx, &scene).contains("list fades: above and below\n"), "a few points down: {}", said(cx, &scene));
     let faint = plate_alpha(cx, &scene).expect("a plate that is only fainter is still drawn");
     assert!(faint < whole * 0.8, "the plate fades with its row at the top edge: {faint} against {whole}");

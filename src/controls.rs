@@ -923,6 +923,10 @@ pub struct Chip {
     theme: Theme,
     label: SharedString,
     icon: Option<&'static str>,
+    /// The picture is `ICON` (an icon button's own) and not `ICON_SMALL` (beside words): a chip with no words stands among icon buttons (`big_icon`).
+    big_icon: bool,
+    /// It stands in the window's frame beside buttons of it, and its picture is worn as theirs is (`chrome`).
+    chrome: bool,
     chevron: bool,
     selected: bool,
     bright: bool,
@@ -959,6 +963,8 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         theme,
         label: label.into(),
         icon: None,
+        big_icon: false,
+        chrome: false,
         chevron: false,
         selected: false,
         bright: false,
@@ -977,6 +983,19 @@ impl Chip {
     /// A picture before the words.
     pub fn icon(mut self, path: &'static str) -> Self {
         self.icon = Some(path);
+        self
+    }
+
+    /// The picture is the size of an icon button's (`ICON`): a chip with no words stands among icon buttons and draws its picture as theirs are, where beside words it is `ICON_SMALL`.
+    pub fn big_icon(mut self) -> Self {
+        self.big_icon = true;
+        self
+    }
+
+    /// It stands in the window's frame beside buttons of it (`bar_button`): its picture rests in `Theme::chrome_rest` and, once the pointer is on its box, in the quiet ink, as theirs does
+    /// (`picture_inks`); open, in the text's colour. A chip that has a tint wears that.
+    pub fn chrome(mut self) -> Self {
+        self.chrome = true;
         self
     }
 
@@ -1065,18 +1084,31 @@ impl RenderOnce for Chip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
         let state = if self.selected { State::Active } else { State::Rest };
-        let colour = self.tint.unwrap_or_else(|| ink(state, &theme));
+        let (colour, pointed) = match self.tint {
+            Some(own) => (own, None),
+            None if self.chrome => picture_inks(state, true, &theme),
+            None => (ink(state, &theme), None),
+        };
+        // The chip's own group, which `lit_face` names the same way: it is how the picture is told that the pointer is on the chip, on any point of its box.
+        let box_group = SharedString::from(format!("{}-box", self.id));
         let words = self.tint.unwrap_or(if self.selected || self.bright { theme.text } else { theme.text_dim });
         // A chevron says that it opens a list, and `selected` that the list is open.
         let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
         let el = lit_pressed_on(self.el, self.id, self.selected, self.corner, self.on, self.height, &theme, window, cx);
+        let el = if pointed.is_some() { el.group(box_group.clone()) } else { el };
         el.when_some(gate, pressed_gate)
             .when(self.selected, |el| {
                 let el = el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on });
                 // A chip in a capsule has the capsule's rim: a lighter line along its own top would be a second one (his A1144f).
                 el.children(top_edge(&theme, self.corner).filter(|_| !self.in_plate))
             })
-            .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
+            .children(self.icon.map(|icon| {
+                let picture = if self.big_icon { glyph(icon, ICON, colour) } else { glyph(icon, ICON_SMALL, colour) };
+                match pointed {
+                    Some(full) => picture.group_hover(box_group, move |style| style.text_color(full)),
+                    None => picture,
+                }
+            }))
             .child(
                 div()
                     .min_w_0()

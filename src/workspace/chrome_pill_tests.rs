@@ -546,11 +546,11 @@ fn with_motion_off_it_shows_and_hides_at_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_list_put_away_under_the_pointer_in_the_strip_leaves_the_buttons_where_they_were(cx: &mut TestAppContext) {
-    // The list is shown: the corner has no pill, and the list's own title row has the buttons while the pointer is in the strip (b3172; `list_head` reads that hand-over with the row's own button).
+    // The list is shown: the corner has no pill, and the list's own title row has its buttons all the time (his A1283i: it is never hidden).
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100]);
     assert!(motion(cx, true), "motion is on");
     names(cx, handle);
-    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "the list is shown: the corner hides nothing, the list's row does");
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "the list is shown: the corner hides nothing, and neither does the list's row");
     point_at(cx, handle, IN_THE_STRIP);
     // The list is put away: the pill is up in the first frame, with nothing that glides, because the buttons were under the pointer.
     edit(cx, &workspace, |ws, cx| {
@@ -597,8 +597,8 @@ fn the_buttons_stay_drawn_in_a_window_that_is_narrow_or_in_full_screen(cx: &mut 
     assert!(!names(cx, handle).contains_key("side-show"), "and away again when the window is out of full screen");
 }
 
-// MENDED to the new fact (b3172, his A1065a, rule 8): it was `..._brings_nothing_because_nothing_is_hidden` and said that a window with the list shown hides nothing; the list's own title row is
-// hidden at rest now and the strip brings IT (read in `list_head`), so what stays is the pill: none comes, whatever the pointer does, and the corner's rule is not asked.
+// A window with the list shown hides nothing, and since his A1283i neither does the list's own title row (it was hidden at rest by his A1065a): no pill comes, whatever the pointer does, and the
+// corner's rule is not asked.
 #[gpui_kit::test]
 fn with_the_list_shown_the_strip_brings_no_pill_because_the_buttons_come_where_they_stand(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100]);
@@ -628,8 +628,8 @@ fn the_list_comes_back_from_the_pill_and_the_buttons_are_the_corner_again(cx: &m
     settle(cx);
     draw(cx, handle);
     assert!(!read(cx, &workspace, |ws| ws.sidebar.away), "the way back for the list brought it back");
-    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "a window with its list shown has no pill to hide (its title row is hidden by its own rule, `list_head`)");
-    // The pointer is still in the strip where the pill's button was pressed, so the list's row comes up whole in the first frame and the buttons do not blink (b3172).
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "a window with its list shown has no pill to hide (its title row is never hidden)");
+    // The pointer is still in the strip where the pill's button was pressed, and the list's row is whole in the first frame: the buttons do not blink (b3172).
     assert_eq!(lights(cx, &workspace), 1.0, "and its own buttons are clear");
     assert!(!names(cx, handle).contains_key("chrome-pill"));
 }
@@ -799,7 +799,5 @@ mod right_pill;
 // Rex's numbers for the pill (his A1044a-b, rule 18): it goes the moment the pointer is past the margin, the band is the window's width, 120 ms and eight points: read in its own file.
 mod rex_numbers;
 
-// The title row of a list that is shown, hidden at rest by the same rule (b3172, his A1065a): read in its own file.
-mod list_head;
 // The scrim under the pill that comes over the panes (b3303): read in its own file.
 mod scrim;

@@ -465,7 +465,7 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/workspace/chrome_pill.rs",
         calls: 1,
-        what: "the pill over the top left corner (design40), and the buttons of the list's title row where that is hidden at rest (b3172), come in or go out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second",
+        what: "the pill over the top left corner (design40) comes in or goes out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second (the title row of a shown list is never hidden any more, his A1283i)",
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "the glide is dropped at the frame that finds it over (`glide.over(now)`), so a pill that is up or away asks nothing; where motion is not wanted there is no glide, and a stepped clock asks nothing",

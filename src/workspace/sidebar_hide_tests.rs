@@ -668,8 +668,11 @@ fn the_drawer_of_a_list_that_hides_is_the_lists_own_column_and_has_no_first_butt
         let at = *seen.get(door).unwrap_or_else(|| panic!("{door} is not in the drawer: {:?}", names(&seen)));
         assert!(in_the_drawer(at), "{door} is in the drawer's own column: {at:?}");
     }
+    // Mended to the new fact (his A1283i, rule 8): the chip of the projects stood in a row of its own under the search; it stands in the first row beside it now (a column with no room for it
+    // there gives it that row again), and what stays true is that no button of the head is drawn over another.
     let row = bar_row();
-    assert!(seen["side-search"][1] < row && seen["strip-scope-chip"][1] >= row, "the search is in the first row and the chip in the row under it: {:?} {:?}", seen["side-search"], seen["strip-scope-chip"]);
+    let (search, chip) = (seen["side-search"], seen["strip-scope-chip"]);
+    assert!(search[1] < row && (chip[0] + chip[2] <= search[0] || chip[1] >= row), "the search is in the first row and the chip is drawn over it in none: {search:?} {chip:?}");
     assert!(seen["side-eye"][0] < seen["side-more"][0] && seen["side-more"][0] < seen["new-tab"][0], "the foot is the list's: the funnel at its left, then the menu, then the plus");
     assert!(seen["side-eye"][1] > 600.0 && seen["side-more"][1] > 600.0 && seen["new-tab"][1] > 600.0, "and it is the last row of the column");
     for gone in ["tabs-layout", "side-show", "side-hide"] {

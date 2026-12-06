@@ -227,12 +227,12 @@ fn the_pill_stands_eight_points_toward_the_top_edge_when_it_is_away_and_comes_do
 
 #[test]
 fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_the_pill_and_a_margin() {
-    // Mended to the new fact (his A1234c, rule 8): a band says how far down the pointer brings the pill (`bring`), which is all of the band unless `with_strip` takes it from the top.
-    assert_eq!(Zone::across(900.0, 44.0), Zone { width: 900.0, height: 44.0, margin: ZONE_MARGIN, bring: 44.0 }, "all the window across, the row down, and the margin under it");
-    assert_eq!(Zone::across(0.0, 0.0), Zone { width: 1.0, height: 1.0, margin: ZONE_MARGIN, bring: 1.0 }, "a window with no size has a band of a point and not none");
+    // Mended to the new fact (his A1283i, rule 8): the title row of a shown list is never brought by a strip of its own any more, so a band is the whole of its width and height again (`Zone` has no `bring`).
+    assert_eq!(Zone::across(900.0, 44.0), Zone { width: 900.0, height: 44.0, margin: ZONE_MARGIN }, "all the window across, the row down, and the margin under it");
+    assert_eq!(Zone::across(0.0, 0.0), Zone { width: 1.0, height: 1.0, margin: ZONE_MARGIN }, "a window with no size has a band of a point and not none");
     let plain = shape(1.0, 2, usual());
     assert!(plain.right + ZONE_MARGIN <= ZONE_WIDTH, "the usual pill ends at {} inside a strip of {ZONE_WIDTH}", plain.right);
-    assert_eq!(corner(), Zone { width: ZONE_WIDTH, height: 44.0, margin: ZONE_MARGIN, bring: 44.0 });
+    assert_eq!(corner(), Zone { width: ZONE_WIDTH, height: 44.0, margin: ZONE_MARGIN });
     // The buttons the system draws on this Mac (14 across on a pitch of 23, fix422) make the pill wider by two pitches' difference, and the strip is made for it: it grows with the pill.
     // Mended to the new fact (the capsule-size pack, rule 8): the capsule is two pitches and its own thickness wide, so the size of a button no longer adds to it (it added 2 more).
     let drawn = shape(1.0, 2, Some(LightsSize::square(14.0, 23.0).capsule()));

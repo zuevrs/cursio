@@ -1160,9 +1160,9 @@ mod list_curve_tests;
 // The fold of the list, frame by frame: the first pane and each control that stands before the door and after the move are where the list's one curve puts them in every frame, and the program in the pane is told its size once, when the move is over (his A1118).
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_fold_tests;
-// The stack of the list at the window's top at rest and with the title row in, which comes over it (his A1117 had it go down, his A1234c has it stay): the row is brought by the very top alone, after a wait, and held by a press, a drag and a menu.
+// The head of the list is ONE row at the window's top, in every look and wherever the pointer is: the lights' room, the button that puts the list away, the chip of the projects and the search, none over another and none that moves (his A1283i, A1234c).
 #[cfg(all(test, feature = "offscreen"))]
-mod list_top_stack_tests;
+mod head_one_row_tests;
 // The picked tab's shadow is not cut at the pill's own edge: the strip's box reaches past its first and its last chip, and the layout reads the room as it did (`fix406`).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_shadow_room_tests;

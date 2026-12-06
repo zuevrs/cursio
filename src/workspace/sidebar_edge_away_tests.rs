@@ -248,9 +248,8 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
 /// The list put away by the first button of its head, as a person does it, and the pointer then left over the panes for long enough that nothing of the press (the pill that came for the
 /// place of the button, a drawer) is left up.
 fn put_away(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
-    // MENDED to the new fact (b3172, his A1065a, rule 8): with the key at `hover` the title row of a shown list is hidden at rest, so the button is not drawn until the pointer is in the top
-    // row, where a hand finds it.
-    // MENDED to the new fact (his A1234c, rule 8): the row is brought by the top few points alone now, so the hand finds it there (motion is off here: nothing waits).
+    // The title row of a shown list is never hidden since his A1283i, so the button is drawn at rest; the pointer goes to the top row first, where a hand finds it (and where the pill, once the
+    // list is away, comes for the place of the button).
     if read(cx, workspace, |ws| ws.config.chrome_when_list_away()) == ChromeWhenListAway::Hover {
         point_at(cx, handle, OVER_THE_LIST, 3.0);
     }
@@ -376,7 +375,8 @@ fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_s
     }
     let (search, chip, eye, more, plus) = (seen["side-search"], seen["strip-scope-chip"], seen["side-eye"], seen["side-more"], seen["new-tab"]);
     assert!(search[1] < bar_row() && search[0] + search[2] > model::WIDTH / 2.0, "the search is the one button of the first row, at its far end: {search:?}");
-    assert!(chip[1] >= bar_row(), "the chip of the projects is in the row under it: {chip:?}");
+    // Mended to the new fact (his A1283i, rule 8): the chip stood in the row under the search; it stands beside it now unless the column has no room for it there, and is drawn over no other button.
+    assert!(chip[0] + chip[2] <= search[0] || chip[1] >= bar_row(), "the chip of the projects is drawn over no other button of the first row: {chip:?} {search:?}");
     assert!(eye[0] < more[0] && more[0] < plus[0] && eye[1] > 600.0 && more[1] > 600.0 && plus[1] > 600.0, "the foot is the list's: the funnel, the one menu, the plus: {eye:?} {more:?} {plus:?}");
     let said = lines(cx);
     // Mended to the new fact (his A1263a, rule 8): the line for the Sessions stood here with the funnel's gone, but the drawer is the list over the panes with the past rows in it (the switch

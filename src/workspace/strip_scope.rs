@@ -7,8 +7,9 @@
 //! and not the old one at the right end; a bar with no strip (the list put away, in its drawer) keeps the old one. A scope is a look and never a place for a tab: the window never
 //! moves, closes or hides a tab of its own for it.
 //!
-//! The list of the vertical tabs has the same chip (`build_vertical_list_project_chip`, his A983a, the answer to «в горизонтальной есть projects, а вертикальной нет»): the second row
-//! of its head holds it, made by the same function (`scope_chip_in`), reading the same state (`Workspace::strip_scope`), and the list shows only the tabs that the strip would
+//! The list of the vertical tabs has the same chip (`build_vertical_list_project_chip`, his A983a, the answer to a question about the horizontal tabs having a Projects chip and the vertical
+//! ones not): the title row of its head holds it, beside the button that puts the list away (his A1283i; it had a second row of its own before), made by the same function (`scope_chip_in`)
+//! in the form that the room of the row holds (`chip_form`), reading the same state (`Workspace::strip_scope`), and the list shows only the tabs that the strip would
 //! (`sidebar::sections_in`). Its menu is this menu, hung under the chip that was pressed.
 //!
 //! What this file keeps true is one thing: the tab in front is always in the strip. Whatever puts a tab in front (a notification, the palette, the Board, a hook, ⌘1 to ⌘9 of a tab
@@ -41,11 +42,49 @@ const FIELD: f32 = 28.0;
 const MENU_LEAST: f32 = 264.0;
 const MENU_MOST: f32 = 424.0;
 
-/// How the chip is made for the place it stands in (`scope_chip_in`): the bar's, or the second row of the list's head.
+/// How much of the chip is drawn (`scope_chip_in`): all of it where there is room, less where there is not. The bar's chip is `Words` or `Compact`; the chip of the list's head is `Words`,
+/// `Folder` or `Bare` by the room that the head leaves it (`chip_form`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ChipForm {
+    /// The folder, the name of the scope, the chevron, and the project's colour and lock.
+    Words,
+    /// The folder and the chevron: the name is the tooltip's. The head's chip in a column that has no room for the words.
+    Folder,
+    /// The folder alone, as square as the head's other buttons, with the dot of how the other tabs stand at its corner: the head's chip in the narrowest column.
+    Bare,
+    /// The folder and the quiet dot, no words, no chevron, no lock and no colour: the bar's chip in a window under `COMPACT_UNDER`.
+    Compact,
+}
+
+/// The room, in design points, that the chip of the list's head needs for each of its forms: the folder alone is a square like the head's other buttons, the folder and its chevron are
+/// 8 + 16 + 4 + 12 + 8 wide, and the words come where the room holds "All projects" (the longest of the two words the chip says before a project is chosen, 66 points) besides what
+/// the chip is round them.
+pub(super) const BARE_ROOM: f32 = design::rhythm::CONTROL;
+pub(super) const FOLDER_ROOM: f32 = 48.0;
+pub(super) const WORDS_ROOM: f32 = 116.0;
+/// The dot at the corner of the folder in the small forms: its size, and how far it stands from the chip's top and left edge. The folder is as big as the picture of the head's other buttons
+/// (`controls::ICON`, 16): in the folder and its chevron it stands 8 from the left, alone in its square it stands in the middle (6), and the dot is on its top right corner in both.
+const BADGE: f32 = 6.0;
+const BADGE_TOP: f32 = 5.0;
+const BADGE_LEFT_FOLDER: f32 = 20.0;
+const BADGE_LEFT_BARE: f32 = 18.0;
+
+/// The form of the chip of the list's head in the room `room` that the head leaves it, in design points: the words where the room holds them, else the folder with its chevron, else
+/// the folder alone. A room under `BARE_ROOM` holds none: the chip has a row of its own then (`sidebar.rs`).
+pub(super) fn chip_form(room: f32) -> ChipForm {
+    if room >= WORDS_ROOM {
+        ChipForm::Words
+    } else if room >= FOLDER_ROOM {
+        ChipForm::Folder
+    } else {
+        ChipForm::Bare
+    }
+}
+
+/// How the chip is made for the place it stands in (`scope_chip_in`): the bar's, or the list's head.
 #[derive(Clone, Copy)]
 struct Place {
-    /// The folder and the dot alone: no words, no chevron, no lock and no colour.
-    compact: bool,
+    form: ChipForm,
     /// The most it is wide, in points.
     widest: f32,
     /// Where its menu hangs from, in points of the window; none is the bar's place (`open_scope_menu`).
@@ -475,25 +514,35 @@ impl Workspace {
     /// with none, for the project of the tab in front. In a window under 576 points (`COMPACT_UNDER`) it is the folder and the dot, with no words, no chevron, no lock and no colour.
     pub(super) fn scope_chip(&self, window_width: f32, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let compact = window_width < COMPACT_UNDER;
-        self.scope_chip_in(Place { compact, widest: if compact { CHIP_LEAST } else { CHIP_MOST }, hangs: None }, agents, cx)
+        let form = if compact { ChipForm::Compact } else { ChipForm::Words };
+        self.scope_chip_in(Place { form, widest: if compact { CHIP_LEAST } else { CHIP_MOST }, hangs: None }, agents, cx)
     }
 
-    /// The same chip in the second row of the list's head (`sidebar.rs`, his A983a): it is never the folder alone (the narrowest column, 200 points, has this row to itself), it
-    /// is as wide as the room `room` that the column leaves it up to what a chip is at most, and its menu hangs under its own left edge, at `hangs`, where the bar's chip's hangs
-    /// from the bar's.
+    /// The same chip in the title row of the list's head (`sidebar.rs`, his A983a, and since his A1283i the one row of the head, beside the button that puts the list away): in the form that
+    /// the room `room` that the head leaves it holds (`chip_form`), up to what a chip is at most, and its menu hangs under its own left edge, at `hangs`, where the bar's chip's hangs from the
+    /// bar's. A chip that is given a row of its own (the head has no room for the folder beside what the person put in it) is given the width of that row and has its words.
     pub(super) fn scope_chip_in_list(&self, room: f32, hangs: gpui_kit::Point<gpui_kit::Pixels>, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        self.scope_chip_in(Place { compact: false, widest: room.clamp(CHIP_LEAST, CHIP_MOST), hangs: Some(hangs) }, agents, cx)
+        self.scope_chip_in(Place { form: chip_form(room), widest: room.clamp(BARE_ROOM, CHIP_MOST), hangs: Some(hangs) }, agents, cx)
     }
 
     /// The one chip, made for the place it stands in: what it says, its press, its right press and its dot are the same wherever it is.
     fn scope_chip_in(&self, place: Place, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let scope = self.strip_scope.clone();
-        let Place { compact, widest, hangs } = place;
+        let Place { form, widest, hangs } = place;
+        let words = form == ChipForm::Words;
+        // The head's chip with no room for the words says that a project is chosen by the colour of its folder, and how the other tabs stand by a dot at the folder's corner.
+        let small = matches!(form, ChipForm::Folder | ChipForm::Bare);
         let open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER);
-        let locked = !compact && scope.as_deref().is_some_and(|root| self.is_project_locked(root));
-        let colour = if compact { None } else { self.project_mark(scope.as_deref(), "strip-scope-colour".to_string()) };
-        let status = self.out_of_sight_status(agents, cx);
+        let locked = words && scope.as_deref().is_some_and(|root| self.is_project_locked(root));
+        let colour = if words { self.project_mark(scope.as_deref(), "strip-scope-colour".to_string()) } else { None };
+        let folder_ink = if small && scope.is_some() { Some(self.project_ink(scope.as_deref()).unwrap_or(theme.text)) } else { None };
+        let (badge, status) = {
+            let status = self.out_of_sight_status(agents, cx);
+            if small { (status, None) } else { (None, status) }
+        };
+        // The small forms say in their tip what the words would have said: which project the list is narrowed to.
+        let title = if small { widgets::tip_words(&self.scope_label(), 40) } else { tr!("Projects").to_string() };
         let about = scope.clone().or_else(|| self.tab_root_at(self.active));
         // In the bar the chip is a capsule as thick as the capsules of its row (Rex Beta's chip of the project is the thickness of its lights' capsule, a picture of its bar has both 34 where its tabs
         // are 30), with the room before its words that a capsule's have (`CAPSULE_ROOM`); the list's head keeps the corner of a control. A strip that hides has the chip in a capsule of its own,
@@ -503,21 +552,36 @@ impl Workspace {
             if hangs.is_some() { chip.boxed(design::rhythm::CONTROL) } else { chip.capsule(height).px(px(controls::CAPSULE_ROOM)) }
         };
         probe::named(
-            shaped(controls::chip("strip-scope-chip", if compact { String::new() } else { self.scope_label() }, theme))
+            shaped(controls::chip("strip-scope-chip", if words { self.scope_label() } else { String::new() }, theme))
                 .on(Tone::Ground)
                 .icon(assets::FOLDER)
-                .when(!compact, |chip| chip.chevron())
+                // With no words the folder is a button's picture, as big as the toggle's and the search's beside it (beside words it is the small one), and it stands in the head's row among
+                // them, so it wears their ink: quiet at rest, the quiet ink under the pointer, the text's while the menu is open.
+                .when(small, |chip| chip.big_icon().chrome())
+                .when(matches!(form, ChipForm::Words | ChipForm::Folder), |chip| chip.chevron())
                 .selected(open)
                 // In the bar the chip stands in a capsule while the strip hides (`strip_capsules.rs`): the capsule's rim is the one line, so an open chip adds none of its own. The chip of the list's head stands on no capsule.
                 .in_plate(hangs.is_none() && self.strip_in_capsules())
                 .bright(scope.is_some())
                 .max_w(px(widest))
+                // With no words between them the folder and the chevron stand 4 apart (two gaps round the empty words), and the folder alone is as square as the head's other buttons.
+                .when(small, |chip| chip.gap(px(if form == ChipForm::Bare { 0.0 } else { 2.0 })))
+                // The folder alone is a square of the head's other buttons with its picture in the middle, whatever the picture's size is.
+                .when(form == ChipForm::Bare, |chip| chip.w(px(BARE_ROOM)).px(px(0.0)).justify_center())
+                .when_some(folder_ink, |chip, ink| chip.tint(ink))
                 .children(colour)
                 .when(locked, |chip| {
                     chip.child(probe::named(div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)), || "strip-scope-lock".to_string()))
                 })
                 .children(status.map(|status| probe::named(div().flex_none().child(mark::alone(status, theme, ("strip-scope-busy", 0_u64))), || "strip-scope-dot".to_string())))
-                .tooltip(widgets::tip(tr!("Projects"), Some(tr!("Show the tabs of one project")), None, theme))
+                // The dot of the small forms stands at the folder's top right corner, over the chip's own face and over no other control.
+                .children(badge.map(|status| {
+                    probe::named(
+                        div().absolute().top(px(BADGE_TOP)).left(px(if form == ChipForm::Bare { BADGE_LEFT_BARE } else { BADGE_LEFT_FOLDER })).child(widgets::dot(status.colour(theme), BADGE)),
+                        || "strip-scope-dot".to_string(),
+                    )
+                }))
+                .tooltip(widgets::tip_of(title, Some(tr!("Show the tabs of one project")), theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_scope_menu(hangs, window, cx)))
                 .when_some(about, |chip, root| {
                     chip.on_mouse_down(

@@ -60,12 +60,55 @@ const NO_ROWS: f32 = 64.0;
 pub(super) const NO_AGENT_FILLS: &str = tr_const!("Agents you start show up here");
 /// What the head of the list keeps clear at its right: its last button is not at the very edge of the column.
 const HEAD_RIGHT: f32 = 12.0;
-/// How tall the head's second row is (`build_vertical_list_project_chip`, his A983a): the strip's chip of the projects, 28 high with four points above and below it. The list of
-/// the tabs begins this much lower than the bar's row, 80 points from the window's top in the comfortable look.
+/// How far the first row of a list that has no heading stands under the head's buttons: a heading has its own room over its word (`HEADING_TOP`), a row has none, and the plate of the first
+/// would touch the buttons of the row over it. It is made of the list's own length (the list's box does not move), so it scrolls away with the rows.
+const HEAD_GAP: f32 = 6.0;
+/// How tall the row is that the chip of the projects has under the title row where the title row has no room for it (`build_vertical_list_project_chip`, his A983a; since his A1283i that is the
+/// one case, the Back and Forward capsule drawn in a column too narrow to hold it and the chip together): the strip's chip, 28 high with four points above and below it. The list of the tabs
+/// begins this much lower then.
 pub(super) const CHIP_ROW: f32 = 36.0;
 /// How far the chip of that row stands from the column's edge, on each side: what the head keeps clear at its right (`HEAD_RIGHT`). In the narrowest column, 200 points, the chip has
 /// 176 of them at the most.
 pub(super) const CHIP_SIDE: f32 = 12.0;
+
+/// What the title row of the list holds besides the chip of the projects, and how it is padded (`head_room`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HeadHolds {
+    /// The room the row keeps clear at its left (the window's own buttons, or the head's padding) and at its right, in design points.
+    pub(super) head_left: f32,
+    pub(super) head_right: f32,
+    /// The row is turned round (`turned_head`): the chip and the search stand at its left end, the capsule and the button that puts the list away at its right.
+    pub(super) turned: bool,
+    /// The button that puts the list away (or the drawer's pin), the capsule of Back and Forward, and the search are drawn in the row.
+    pub(super) hide: bool,
+    pub(super) nav: bool,
+    pub(super) search: bool,
+}
+
+/// Where the chip of the projects stands in the title row and how much room it has there, for a column `width` design points wide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HeadRoom {
+    /// How far from the column's left edge the chip begins.
+    pub(super) chip_at: f32,
+    /// How wide it may be: what is left of the row between the buttons on either side of it, a gap from each. Under `strip_scope::BARE_ROOM` the row has no room for even the folder.
+    pub(super) room: f32,
+}
+
+/// The one row of the head: the window's own buttons (their room is `head_left`), the button that puts the list away, the capsule of Back and Forward where it is drawn, the chip of the projects, and
+/// the search at the far end; turned round, the search and the chip first and the capsule and the button last (his A1283i). Everything stands at a place that is the same in every frame: the chip
+/// begins where the buttons before it end and has what is left of the row before the buttons after it, so that nothing is drawn over anything else and nothing moves for the pointer.
+pub(super) fn head_room(width: f32, holds: HeadHolds) -> HeadRoom {
+    let gap = design::rhythm::BETWEEN_THINGS;
+    let control = design::rhythm::CONTROL;
+    let hide = if holds.hide { control } else { 0.0 };
+    let nav = if holds.nav { super::nav_buttons::room() } else { 0.0 };
+    let search = if holds.search { control } else { 0.0 };
+    let group = hide + nav + if holds.hide && holds.nav { gap } else { 0.0 };
+    let (before, after) = if holds.turned { (search, group) } else { (group, search) };
+    let before = if before > 0.0 { before + gap } else { 0.0 };
+    let after = if after > 0.0 { after + gap } else { 0.0 };
+    HeadRoom { chip_at: holds.head_left + before, room: width - holds.head_left - holds.head_right - before - after }
+}
 
 /// Whether the bar's one menu has a line for the filter's funnel (design36, his A735 and A762): the funnel is no choice and stands in the foot of the list whenever the
 /// list is drawn, so the line is for the places where that foot is not on the screen. One is a list that is put away (`put_away`: its button, the palette's command or a
@@ -236,6 +279,12 @@ pub(super) struct SidebarState {
     /// The tab that was in front when the list last showed its row, to know when another comes to the front: the list is scrolled to
     /// the open row then, and not at the frames between (a person who scrolled it away keeps it where it was left).
     shown_front: Cell<Option<u64>>,
+    /// Whether the last column drew the chip of the projects in a row of its own under the title row, because the title row had no room for even the folder beside what the person has put in it
+    /// (`side_column`): the rows of the tabs begin `CHIP_ROW` lower then, which the ring of a focus area reads (`list_chip_row`). Every other column has the chip in its title row.
+    chip_apart: Cell<bool>,
+    /// Whether the last column drew the chip of the projects with its words, or in a row of its own that has them (`side_column`): the chip names the project that the list is narrowed to then,
+    /// and the one group that is left needs no heading for it. With no room for the words the heading says it (`sections_in_mode`).
+    chip_says_scope: Cell<bool>,
     /// Paints the ages again every little while, as long as the window is in front.
     ages: Option<Task<()>>,
     /// The last time it came or went: how the panes got from where they stood to where they are. It is kept after its
@@ -437,6 +486,8 @@ impl SidebarState {
             menu_focus: None,
             scroll: ScrollHandle::new(),
             shown_front: Cell::new(None),
+            chip_apart: Cell::new(false),
+            chip_says_scope: Cell::new(true),
             ages: None,
             sway: None,
             laid: None,
@@ -1108,9 +1159,10 @@ impl Workspace {
         self.sidebar.laid.is_some_and(|width| width > 0.0) || self.drawer_is_drawn()
     }
 
-    /// How tall the head's second row is in a window this wide: `CHIP_ROW` where the column has it, else nothing. The list of the tabs begins this much under the bar's row.
+    /// How tall the row is that the chip of the projects has under the title row in a window this wide: `CHIP_ROW` where the last column drew it apart (`chip_apart`), else nothing. The list of
+    /// the tabs begins this much under the bar's row.
     pub(super) fn list_chip_row(&self, window_width: f32) -> f32 {
-        if self.list_has_chip(window_width) { CHIP_ROW } else { 0.0 }
+        if self.list_has_chip(window_width) && self.sidebar.chip_apart.get() { CHIP_ROW } else { 0.0 }
     }
 
     /// What the heading of this Mac says when a computer stands beside it: the name that the settings give it (`this_mac_name`), or `This Mac`
@@ -1177,7 +1229,16 @@ impl Workspace {
 
     fn sections_in_mode(&self, activity: bool, rows: &[Row], narrowed: bool, cx: &gpui_kit::App, force: Option<FoldSaid<'_>>) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
-        let sections = model::sections_named(self.strip_scope.as_deref().filter(|_| narrowed), rows, activity, &[], &|root| self.config.project_label(root));
+        let scope = self.strip_scope.as_deref().filter(|_| narrowed);
+        let mut sections = model::sections_named(scope, rows, activity, &[], &|root| self.config.project_label(root));
+        // One group needs no name when the chip says which project it is. A chip with no room for its words does not (its tip does), so the one group that is left keeps its heading.
+        if scope.is_some() && !self.sidebar.chip_says_scope.get() {
+            for section in sections.iter_mut().filter(|section| section.machine.is_none()) {
+                if let [group] = section.groups.as_mut_slice() {
+                    group.headed = true;
+                }
+            }
+        }
         // The projects in the order that the settings ask for (`project_order`), before the order of the eye: what stands alike there keeps this order.
         let sections = self.order_projects(rows, sections);
         let sort = self.list_sort_now();
@@ -2490,17 +2551,40 @@ impl Workspace {
             update: self.update_mark_count() > 0,
             waits: alerts.total() > 0,
         });
-        // The second row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a), and the list is narrowed by what the chip
-        // says. The frames in which the list fades out keep the row (the plan has already moved the chip to the bar then), so that the rows do not jump up while the column goes.
+        // The title row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a; his A1283i put it in the one row, beside the button that
+        // puts the list away), and the list is narrowed by what the chip says. The frames in which the list fades out keep the chip (the plan has already moved it to the bar then), so that the rows do
+        // not jump while the column goes.
         let with_chip = doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some();
-        // Where the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, `chrome_pill.rs`), the stack of the list begins at the window's top, with the
-        // row away AND with it in: the row comes over the stack and nothing under it moves (his A1234c; his A1117 had the stack go down with it and the chip of the projects ran away from the pointer).
-        // The drawer's head and a list at the right edge are not that row, and a column that is going keeps the stack and the buttons it had (`head_shown_while`).
-        let head_shown = (!in_drawer && !self.list_at_right()).then(|| self.sidebar.chrome.head_shown_while(self.sidebar_leaving().is_some())).flatten();
-        let head_h = super::chrome_pill::head_height(head_shown);
+        // A list at the right edge is the same head seen in a mirror: the lights stay with the bar at the left, so there is no room kept for them here, and the buttons are at the right end with the
+        // one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the left, and its button stays in the bar), and its drawer has no first button either: the bar's
+        // own, at the left, is not covered. The foot is not mirrored.
+        let at_right = self.list_at_right();
+        // The order of the buttons in the head and in the foot (`list_buttons`): `reversed` turns both rows round, on a list at either edge (the head of a list at the right is turned round already,
+        // so for it the turn is the head as a list at the left has it).
+        let turned_head = at_right != self.config.list_buttons.is_reversed();
+        let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
+        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
+        let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
+        // What the title row holds, and so how much room the chip of the projects has in it (`head_room`). A column that has no room for even the folder beside it (the capsule of Back and Forward
+        // drawn in the usual column) gives the chip a row of its own under the title row, as every column did before his A1283i.
+        let head = head_room(
+            width,
+            HeadHolds {
+                head_left,
+                head_right,
+                turned: turned_head,
+                hide: self.tabs_control_kind(in_drawer).is_some(),
+                nav: !in_drawer && !at_right && self.nav_buttons_shown(),
+                search: doors.search == chrome_buttons::Home::Head,
+            },
+        );
+        let apart = with_chip && head.room < strip_scope::BARE_ROOM;
+        self.sidebar.chip_apart.set(apart);
+        // The chip says which project the list is narrowed to when it has its words, in the title row or in the row of its own: with none, the heading does (`sections_in_mode`).
+        self.sidebar.chip_says_scope.set(apart || strip_scope::chip_form(head.room) == strip_scope::ChipForm::Words);
         // The limits of the agents that have told stand over the foot, a line for each (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
         let limit_lines = self.list_limit_lines();
-        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_lines.len()) - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - bar_row() - FOOT - list_limits::height(limit_lines.len()) - if apart { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -2601,8 +2685,10 @@ impl Workspace {
             self.sidebar.morph.view_turned(self.sidebar.swaps);
             // What the glide of each row says of it in this frame, by its place in `rows`: the pass below that counts the list makes it and the pass that draws the rows reads it.
             let mut parts_of: Vec<Option<Parts>> = vec![None; rows.len()];
+            // A list of one computer whose first group has no heading begins with a row, which keeps `HEAD_GAP` clear of the head's buttons.
+            let top_gap = if count == 1 && sections.first().and_then(|section| section.groups.first()).is_some_and(|group| !group.headed) { HEAD_GAP } else { 0.0 };
             // How high the list would be if it showed every row: what the scroll is counted along.
-            let mut want = LIST_END;
+            let mut want = LIST_END + top_gap;
             // Where the row of the tab in front stands, from the top of the list, and how high it is.
             let mut front_at: Option<(f32, f32)> = None;
             // The same for the plate under that row: the tab, and the row alone (the lines of its busy panes under it are not under the plate).
@@ -2771,8 +2857,8 @@ impl Workspace {
             // The plate is the first of the list, so that every row is drawn over it.
             list.extend(plate_at.map(|spot| self.side_plate(spot, fade.clearness(spot.top, spot.height))));
             let mut heading = 0;
-            let mut y = 0.0_f32;
-            let mut spacer = 0.0_f32;
+            let mut y = top_gap;
+            let mut spacer = top_gap;
             // Where the rows of this computer stand along the list, and the stretch of the list that is this computer's: what the pointer of a carried pane is told from (`pane_place.rs`).
             let (mut listed_rows, mut spans, mut block) = (0, Vec::new(), (0.0_f32, 0.0_f32));
             let flush_spacer = |list: &mut Vec<gpui_kit::AnyElement>, spacer: &mut f32| {
@@ -3026,18 +3112,9 @@ impl Workspace {
                 ),
             || "side-eye".to_string(),
         );
-        // A list at the right (`tabs_side`, build187) is the same head seen in a mirror: the lights stay with the bar at the left, so there is no room kept for
-        // them here, and the buttons are at the right end with the one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the
-        // left, and its button stays in the bar), and its drawer has no first button either: the bar's own, at the left, is not covered. The foot is not mirrored.
-        let at_right = self.list_at_right();
-        // The order of the buttons in the head and in the foot (`list_buttons`): `reversed` turns both rows round, on a list at either edge (the head of a list at the right is turned round already,
-        // so for it the turn is the head as a list at the left has it).
+        // The order of the buttons in the head and in the foot (`list_buttons`): `reversed` turns both rows round, on a list at either edge (`turned_head`, above).
         let reversed = self.config.list_buttons.is_reversed();
-        let turned_head = at_right != reversed;
         let board_count = doors.board == Some(chrome_buttons::Home::Funnel);
-        let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
-        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
-        let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
         // The head's buttons (`build130_tab_list_one_list`, his A1212c): the first is the ONE control of the tabs (`tabs_control`, `strip_hide.rs`), the same in the bar along the top or the foot: where the list
         // stands in the layout it puts the whole list away; where the list HIDES itself (the drawer) it is the pin that holds the drawer out and lets it go (his A1179a); and where a hand put the list away the
         // drawer has none, for the drawer is a list that is away already.
@@ -3048,13 +3125,10 @@ impl Workspace {
         // list`, the View menu's `Show or Hide Tab List` or a swipe (`bring_back_the_list`). The head has no clock of the Sessions, in the list or in the drawer (his A1234d, 2026-12-03, «часы не нужны в
         // вертикальном списке»; it stood second there from his A1212a): the strip's bar keeps it, and the list's past rows are folded with their heading, opened in place by `More`, or shown by ⌥⌘S, the
         // palette and the menus. The place at the far end of the head is the search's.
-        let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
-        // The buttons of that row are drawn as far as the row has come in (`head_shown`): none at rest, so that they take no press, and the window's own buttons in the row are as clear.
-        let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button));
-        let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
+        let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx).into_any_element());
         // The capsule of Back and Forward (`nav_buttons.rs`, b4145) stands in this head, after the button that puts the list away, while the list is in the layout at the left; the bar has it
         // everywhere else (a drawer is no head of its own, and a list at the right edge leaves the bar's left to the lights and the capsule).
-        let nav = (!in_drawer && !at_right).then(|| self.nav_capsule(cx)).flatten().and_then(|capsule| super::chrome_pill::in_the_list_head(head_shown, capsule));
+        let nav = (!in_drawer && !at_right).then(|| self.nav_capsule(cx)).flatten();
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
         // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`). A column that is going
@@ -3063,6 +3137,36 @@ impl Workspace {
         // line of the window's buttons and of the panes' own, and not six points above it (his A1212c: the same button in the same place whatever the choice of the row).
         let on_the_heads = self.bar_over_the_heads() || (!at_right && self.sidebar_leaving().is_some()) || (in_drawer && self.one_row(f32::from(viewport.width)));
         let top_pad = if on_the_heads { (2.0 * super::one_surface::head_middle() - bar_row()).max(0.0) } else { 0.0 };
+        // The chip of the projects (his A983a, his A1283i): in the title row, in the form that the room it has holds (`strip_scope::chip_form`), its menu hung under its own left edge two points below
+        // the row's buttons. Where the row has no room for even the folder (`apart`) it has a row of its own under the title row, as wide as the column leaves it.
+        let chip = with_chip.then(|| {
+            // The column's left edge is the window's, or `width` from the window's right edge for a list at the right.
+            let left = if at_right { f32::from(viewport.width) - width } else { 0.0 };
+            let control = design::rhythm::CONTROL;
+            if apart {
+                let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(bar_row() + (CHIP_ROW + control) / 2.0 + 2.0));
+                self.scope_chip_in_list(width - 2.0 * CHIP_SIDE, hangs, &self.agents(cx), cx)
+            } else {
+                // The buttons stand on the middle of the row's content: `top_pad` is what puts the middle of a row `bar_row()` tall there.
+                let hangs = gpui_kit::point(px(left + head.chip_at), px((bar_row() + top_pad) / 2.0 + control / 2.0 + 2.0));
+                self.scope_chip_in_list(head.room, hangs, &self.agents(cx), cx)
+            }
+        });
+        let (chip_in_row, chip_row) = if apart {
+            (None, chip.map(|chip| div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip)))
+        } else {
+            (chip, None)
+        };
+        // What stands at each end of the row, in the order it stands in from the left: Rex's first row has the button that puts the list away at the left (the drawer, which is a list that is away
+        // already, has the pin of a list that hides itself there instead), the capsule of Back and Forward after it where it is drawn, the chip of the projects after that, and the search at the far end,
+        // away from the button that puts the list away. A head that is turned round (`turned_head`: a list at the right edge, or the buttons in the other order) has the search and the chip at the
+        // column's inner edge and the capsule and the button that puts the list away at its outer one.
+        let (near, far): (Vec<gpui_kit::AnyElement>, Vec<gpui_kit::AnyElement>) = if turned_head {
+            (search.into_iter().chain(chip_in_row).collect(), nav.into_iter().chain(hide_button).collect())
+        } else {
+            (hide_button.into_iter().chain(nav).chain(chip_in_row).collect(), search.into_iter().collect())
+        };
+        let cluster = |items: Vec<gpui_kit::AnyElement>| div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(items);
         let top = div()
             .relative()
             .h(px(bar_row()))
@@ -3071,33 +3175,13 @@ impl Workspace {
             .pl(px(head_left))
             .pr(px(head_right))
             .flex()
-            .when(turned_head, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
-            // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows). A row that comes over the stack
-            // (`head_shown`) takes that press at its very top only: what is under the rest of it, the chip of the projects, takes its own presses (his A1234c).
-            .children(if head_shown.is_some() {
-                (!crate::caption::windows_window()).then(|| crate::caption::drags_the_window(div().absolute().top_0().left_0().w_full().h(px(design::list_rest()))))
-            } else {
-                crate::caption::drag_under_row()
-            })
-            // Rex's first row: the button that puts the list away at the left. The drawer, which is a list that is away already, has the pin of a list that hides itself there instead. The capsule of Back and Forward
-            // follows it where it is drawn.
-            .child(div().flex().when(turned_head, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_THINGS)).children(hide_button).children(nav))
+            // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
+            .children(crate::caption::drag_under_row())
+            .child(cluster(near))
             .children(crate::caption::drag_between())
-            // The search is the last button of the head, at the end away from the one that puts the list away (design: Rex's first row has the search at its right).
-            .children(search);
-        // The head's second row (his A983a): the strip's own chip of the projects, as wide as the column leaves it, with the strip's menu hung under it. The row is `CHIP_ROW` tall and the
-        // chip `CONTROL` in it, `CHIP_SIDE` from the column's edge; the list begins under it.
-        let chip_row = with_chip.then(|| {
-            // The column's left edge is the window's, or `width` from the window's right edge for a list at the right.
-            let left = if at_right { f32::from(viewport.width) - width } else { 0.0 };
-            let control = design::rhythm::CONTROL;
-            let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(head_h + (CHIP_ROW + control) / 2.0 + 2.0));
-            let chip = self.scope_chip_in_list(width - 2.0 * CHIP_SIDE, hangs, &self.agents(cx), cx);
-            // The row's buttons come over the chip where it stands (the chip does not go anywhere for them, his A1234c): it fades while they are in, and takes its press between them.
-            div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip).when(head_shown.is_some(), |row| row.opacity(super::chrome_pill::left_under_the_row(head_shown)))
-        });
+            .child(cluster(far));
         // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
         // A new tab that the person hid has no plus in the foot, as the strip and the capsule have none (`chrome_buttons::offered` lists it for the list too): its key and the palette's line stay.
         let plus = (!self.config.bar_buttons().has("new-tab")).then(|| probe::named(
@@ -3244,13 +3328,6 @@ impl Workspace {
                 ),
             || "side-edge".to_string(),
         );
-        // Where the row is hidden at rest the column's first child only holds the stack's place (`head_h` tall, the same whether the buttons are in or not) and the row itself, with the buttons
-        // that are drawn, is laid over the stack, last, over the window's top: the buttons fade and come down, and nothing under them moves. At rest there is no row to draw, and what is at the
-        // window's top is the stack.
-        let (first, over) = match head_shown {
-            None => (top, None),
-            Some(shown) => (div().flex_none().h(px(head_h)), (shown > 0.0).then(|| top.absolute().top_0().left_0().w(px(width)))),
-        };
         probe::named(
             div()
                 .absolute()
@@ -3264,13 +3341,12 @@ impl Workspace {
                 // The list paints no fill and no line of its own, on the Glass as in Classic: it is the window's ground. On the Glass that ground is the
                 // sidebar's fill, laid once under the whole window (`Workspace::render`), so the rim round the cards and the gaps between them are the
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
-                .child(first)
+                .child(top)
                 .children(chip_row)
                 .child(scrolling)
                 .children(limits)
                 .child(foot)
-                .child(edge)
-                .children(over),
+                .child(edge),
             || "sidebar".to_string(),
         )
     }

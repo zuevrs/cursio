@@ -35,8 +35,8 @@ const FIRST: PaneId = 100;
 const FRAME: u64 = 20;
 const FRAMES: u64 = 17;
 
-/// A place in the very top strip at the top left corner, where the pointer that stays brings the pill and the title row of the list. MENDED to the new fact (his A1234c, rule 8): it was a place 20
-/// points down, in the whole row of the bar; the row of a shown list is brought by the top few points alone now, and after a wait (`reveal::Wait`, `bring_the_row`).
+/// A place in the very top strip at the top left corner, where the pointer that stays brings the pill. (The title row of a shown list is never hidden since his A1283i, so a pointer there brings
+/// nothing of it: `bring_the_row` is only the pointer on its way to a button, as a person's is.)
 const IN_THE_STRIP: (f32, f32) = (40.0, 3.0);
 
 /// How many presses a press is on a place that drags the window (a bar's button is one): a plain one asks GPUI's test window to move, which it cannot do.
@@ -130,7 +130,7 @@ fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)
     send(cx, handle, vec![PlatformInput::MouseMove(MouseMoveEvent { position: here(x, y), pressed_button: None, modifiers: Modifiers::none() })]);
 }
 
-/// The pointer comes to the very top and stays: the wait of the title row (a fifth of a second) is out in the first frame after it, and the glide of its buttons (120 ms) is over in the second.
+/// The pointer comes to the very top and stays a moment, as a person's does before a press on a button there (the pill, where the list is away, is brought by it).
 fn bring_the_row(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     point_at(cx, handle, IN_THE_STRIP);
     pass(cx, handle, 250);
@@ -367,8 +367,7 @@ fn walk(cx: &mut TestAppContext, way: ChromeWhenListAway, panel: bool) {
             let (away, trace, numbers) = moved(cx, handle, &workspace, &at("goes"), |cx| match door_by {
                 Door::Button => {
                     if hovers {
-                        // MENDED to the new fact (b3172, his A1065a, rule 8): the title row of a shown list is hidden at rest on hover too; it comes with the pointer in the strip, and its button
-                        // is pressed when the row is whole.
+                        // The title row of a shown list is always whole (his A1283i); the pointer goes to its button as a person's does.
                         bring_the_row(cx, handle);
                     }
                     press_named(cx, handle, "side-hide");
