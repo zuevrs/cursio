@@ -475,7 +475,7 @@ impl Workspace {
     /// message of the plugin that the script names with `plugin` (its key and its name; what comes after a `|` is the message's second line). They go the way the code's own words go. The
     /// level `offer` or `ask` makes the line at the foot one with the button of a worktree that a task left behind (`Remove worktree`, of a folder that is not there), which goes by itself or waits.
     pub(crate) fn say_by_script(&mut self, how: &str, level: &str, words: &str, plugin: (&str, &str), window: &mut Window, cx: &mut Context<Self>) {
-        let button = || Action::RemoveWorktree(PathBuf::from("/tmp/cursio-script-worktree-that-is-not-there"));
+        let button = || Action::RemoveWorktree(PathBuf::from("cursio-script-worktree-that-is-not-there"));
         match (how, level) {
             ("notice", "offer") => return self.notice_offering(words, button(), cx),
             ("notice", "ask") => return self.notice_asking(words, button(), window, cx),
