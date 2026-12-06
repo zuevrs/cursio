@@ -978,7 +978,7 @@ impl ChatView {
         // a Small pane may leave out.
         let (place_glyph, place_words) = match &facts.computer {
             Some(name) => (assets::SERVER, name.clone()),
-            None => (assets::LAPTOP, facts.this_mac.clone()),
+            None => (crate::this_computer::picture(), facts.this_mac.clone()),
         };
         let said = !small || facts.computer.is_some() || self.placing.computers.as_ref().is_some_and(|open| open(cx));
         // The chip that says where the work will run (`isolation`): in a Small pane only where a worktree is chosen, the one thing that is not the usual.

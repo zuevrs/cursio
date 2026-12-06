@@ -12,6 +12,53 @@ pub fn in_a_sentence() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("this Mac")))
 }
 
+mod hardware;
+
+/// What kind of machine this computer is, which decides the picture that stands for it where the lists name it (`picture`): a laptop, or a computer for a desk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Laptop,
+    Desktop,
+}
+
+/// The kind that a machine is, from whether the system lists an internal battery for it.
+pub(crate) fn kind_from(has_battery: bool) -> Kind {
+    if has_battery { Kind::Laptop } else { Kind::Desktop }
+}
+
+/// The picture of a kind in the assets.
+pub fn picture_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Laptop => crate::assets::LAPTOP,
+        Kind::Desktop => crate::assets::DESKTOP,
+    }
+}
+
+/// What this computer is: read from the system once and kept, since a machine does not turn into the other kind while the window is open.
+#[cfg(not(any(test, feature = "offscreen")))]
+pub fn kind() -> Kind {
+    static KIND: std::sync::OnceLock<Kind> = std::sync::OnceLock::new();
+    *KIND.get_or_init(hardware::kind_now)
+}
+
+/// What a test or a scripted run says this computer is: a laptop, as a test is a Mac's on every system (`in_a_list`), because a picture that followed the Mac that draws it would differ
+/// from one Mac to the next and could not be compared. A script that draws both says `CURSIO_THIS_MAC_KIND=desktop` (or `laptop`), and one that checks the read on the machine it runs on
+/// says `real`, which is the system's own answer.
+#[cfg(any(test, feature = "offscreen"))]
+pub fn kind() -> Kind {
+    use std::env::var;
+    match var("CURSIO_THIS_MAC_KIND").ok().as_deref() {
+        Some("desktop") => Kind::Desktop,
+        Some("real") => hardware::kind_now(),
+        _ => Kind::Laptop,
+    }
+}
+
+/// The picture that stands for this computer in a list, a chip and a menu: a laptop's, or the monitor of a computer with no battery.
+pub fn picture() -> &'static str {
+    picture_of(kind())
+}
+
 #[cfg(test)]
 mod language_tests;
 
@@ -43,6 +90,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// What stands for this computer follows the hardware: a battery makes a laptop and none a computer for a desk, each with a picture of its own, and a test says laptop whatever Mac it
+    /// runs on (a picture that followed the machine that draws it could not be compared from one Mac to the next).
+    #[test]
+    fn a_battery_makes_a_laptop_and_none_a_desk_computer_each_with_a_picture_of_its_own_and_a_test_is_a_laptops() {
+        use super::{Kind, kind_from, picture, picture_of};
+        assert_eq!((kind_from(true), kind_from(false)), (Kind::Laptop, Kind::Desktop));
+        assert_eq!((picture_of(Kind::Laptop), picture_of(Kind::Desktop)), (crate::assets::LAPTOP, crate::assets::DESKTOP));
+        assert_eq!(picture(), crate::assets::LAPTOP, "the window of a test is a laptop's on every Mac");
+        assert_eq!(crate::computer_looks::asset_for(None, false), picture(), "this Mac, with no picture chosen, is what it is");
+        assert_eq!(crate::computer_looks::asset_for(Some("desktop"), true), crate::assets::DESKTOP, "and a computer over ssh may be given the monitor");
+    }
+
+    /// The read of the power sources runs on a Mac and answers one of the two kinds (which one depends on the machine, so only that it answers and does not trip over what it frees).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_read_of_the_power_sources_answers_with_a_kind_and_is_the_same_twice() {
+        let first = super::hardware::kind_now();
+        assert!(matches!(first, super::Kind::Laptop | super::Kind::Desktop));
+        assert_eq!(super::hardware::kind_now(), first, "the machine does not change between two reads");
     }
 
     #[test]

@@ -166,6 +166,9 @@ pub struct Machines {
     /// The computers that ssh is asking something of while they are reached (`ssh_ask`): the window has a card for the question, its heading says that
     /// it waits and its menu has a row that brings the card back. In memory, by name.
     asking: Vec<SharedString>,
+    /// What ssh said when a computer could not be reached the first time, as the shell worded it (`remote::told`): the heading of the list says why from it in two or three words, and the
+    /// popover that the heading opens shows it. Kept for as long as the computer stays unreached and dropped when it is reached. In memory, by name.
+    told: Vec<(SharedString, SharedString)>,
 }
 
 /// How long the row of a computer says that a new try is being made after the button was pressed, whatever the try comes to and however soon: a try that is
@@ -203,6 +206,7 @@ impl Machines {
             by_hand: Vec::new(),
             retrying: Vec::new(),
             asking: Vec::new(),
+            told: Vec::new(),
         }
     }
 
@@ -309,6 +313,28 @@ impl Machines {
             self.by_hand.push(SharedString::from(name.to_string()));
         } else {
             self.by_hand.retain(|held| held.as_ref() != name);
+        }
+        cx.notify();
+    }
+
+    /// What ssh said when the computer called `name` could not be reached, for as long as it stays so.
+    pub fn told_of(&self, name: &str) -> Option<SharedString> {
+        self.told.iter().find(|(held, _)| held.as_ref() == name).map(|(_, said)| said.clone())
+    }
+
+    /// The shell says what ssh said when the computer called `name` could not be reached, or (`None`) that it was reached. The list is drawn again only when it is not what was said before.
+    pub fn set_told(&mut self, name: &str, said: Option<String>, cx: &mut Context<Self>) {
+        let same = match (&said, self.told_of(name)) {
+            (None, None) => true,
+            (Some(new), Some(old)) => new.as_str() == old.as_ref(),
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.told.retain(|(held, _)| held.as_ref() != name);
+        if let Some(said) = said {
+            self.told.push((SharedString::from(name.to_string()), SharedString::from(said)));
         }
         cx.notify();
     }
@@ -473,6 +499,7 @@ impl Machines {
         self.by_hand.retain(|held| *held != removed.name);
         self.retrying.retain(|retry| retry.name != removed.name);
         self.asking.retain(|held| *held != removed.name);
+        self.told.retain(|(held, _)| *held != removed.name);
         if self.active > ix {
             self.active -= 1;
         } else if self.active == ix {
@@ -1133,7 +1160,7 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, this_mac
                 .shaped(Form::Chip)
                 .when(active, |this| this.selected_tone(&theme, Tone::Ground))
                 .child(glyph(
-                    if remote { assets::SERVER } else { assets::LAPTOP },
+                    if remote { assets::SERVER } else { crate::this_computer::picture() },
                     crate::controls::ICON,
                     theme.text_dim,
                 ))

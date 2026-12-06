@@ -407,7 +407,7 @@ impl ChatView {
     pub(super) fn place_words(&self) -> (&'static str, String) {
         match self.machine.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
             Some(name) => (assets::SERVER, cut(name, COMPUTER_MOST)),
-            None => (assets::LAPTOP, cut(&crate::sidebar::this_mac_label(&self.this_mac), COMPUTER_MOST)),
+            None => (crate::this_computer::picture(), cut(&crate::sidebar::this_mac_label(&self.this_mac), COMPUTER_MOST)),
         }
     }
 

@@ -86,6 +86,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/workspace/float/morph.rs", "-", "elsewhere 1, head 1", "the tile of a card on its way is the head's while it is nearer the head and the chip's while it is nearer the chip, so it asks the rule as each of them does"),
     ("src/workspace/files_view.rs", "spinner 1", "-", "the ring over the words of the Files tab while the files are being read: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/workspace/pane_view.rs", "-", "head 1", "the head of a pane asks the rule"),
+    // A new row (the table is mended to the new fact): the heading of a computer in the list of the vertical tabs has the dot of a computer that is being reached breathe as its chip in the bar does.
+    ("src/workspace/sidebar.rs", "breathing 1", "-", "the dot at the end of the heading of a computer that is being reached: a link, not an agent's work, and still where motion is not wanted"),
     // b3330 (his A1065a, a new row): the head of the card of a tab at work has the dots of that work before its line where no program says a number, so it asks the rule too.
     ("src/workspace/tab_facts.rs", "-", "tab 1", "the head of the card of a tab at work has the dots of its work before the line that says how it stands, and asks the rule for them"),
     // b3316 (his A1065a, the table is mended to the new fact): the plate of a tab does not breathe any more, the one thing that moves on its card is the sign of its work.

@@ -9392,3 +9392,18 @@ Group activity by session	Группировать активность по с�
 Group activity by what needs you first	Группировать активность: сначала то, что ждёт вас
 group activity by session order sort eye funnel vertical tabs list what goes on projects as they stand agents rows panes	группировать активность по сессиям порядок сортировка глаз воронка вертикальные вкладки список что происходит проекты как стоят агенты строки панели
 group activity by needs you first order sort priority eye funnel vertical tabs list what goes on asks waiting failed finished working urgent top attention agents rows panes	группировать активность сначала те кто ждёт вас порядок сортировка приоритет глаз воронка вертикальные вкладки список что происходит спрашивают ждут ошибка закончили работают срочное верх внимание агенты строки панели
+# src/computer_looks.rs (`label`): the picture of a computer for a desk, in the tooltip of the picker in Settings, Computers
+Desktop	Настольный компьютер
+# src/workspace/sidebar_computer_says.rs (`says`, `needs_title`, `cause_of`, `reason_of`): what the heading of a computer says of how it stands, and why
+Connecting	Подключение
+Needs a login	Нужен вход
+Unknown host key	Ключ неизвестен
+Host key changed	Ключ изменился
+No Cursio there	Там нет Cursio
+Other build there	Там другая сборка
+Refused	Отказ
+Unknown host	Неизвестный хост
+No route	Нет маршрута
+The link is up and the computer has not answered for a few seconds	Связь есть, но компьютер несколько секунд не отвечает
+# src/workspace/sidebar.rs (`why_button`): what the sign and the words of a computer in trouble say when rested on
+Show why	Показать причину

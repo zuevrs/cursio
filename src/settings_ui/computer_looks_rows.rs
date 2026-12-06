@@ -65,7 +65,7 @@ impl SettingsView {
         });
     }
 
-    /// Under the line of an added computer that is open: the picture it has in the lists (six to choose from, the first is what it has when none was chosen), and whether the list of the tabs shows it.
+    /// Under the line of an added computer that is open: the picture it has in the lists (seven to choose from, the first is what it has when none was chosen), and whether the list of the tabs shows it.
     pub(super) fn computer_looks_rows(&self, ix: usize, name: &str, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let chosen = computer_looks::icon_of(&self.config.computer_icons, name);

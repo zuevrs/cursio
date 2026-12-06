@@ -20,6 +20,17 @@ pub(super) const HEADING_TOP: f32 = 6.0;
 /// The size of the `+` that a project's heading draws under the pointer (his A858, R7): the heading's line without its top padding (`HEADING` less `HEADING_TOP`), so that it fills the line.
 const HEADING_PLUS: f32 = HEADING - HEADING_TOP;
 const MACHINE: f32 = HEADING;
+/// The most that the words a computer's heading says of how it stands may take (`says.rs`, 11 points): the longest of them, `Other build there`, is about 90, so the name keeps the rest of the line and
+/// is the part that gives way when it is long.
+const WORDS_MOST: f32 = 104.0;
+/// How far under the point that was pressed the popover of a computer's sign or words opens: a press is on the middle of the 18-point button in the heading's 25, so this puts the popover's top just under
+/// the heading, which stays in view above it with the words that the popover explains. Where the window has no room for it there it opens over the heading instead (`computer_menu::rises`).
+pub(in crate::workspace) const WHY_BELOW: f32 = 16.0;
+/// The words of a heading are 11 points and the name 13, and each is centred in the line, so the words ride a point above the name's baseline; this much top padding lowers them onto it.
+const WORDS_DOWN: f32 = 2.0;
+/// The most characters of a computer's name that are cut at the END like any other line of the list; a longer name is cut in the middle, where `build-eu-west-1` and `build-eu-west-2` still differ. A short name
+/// cut in the middle (`sta...x`) reads as a fault, so it keeps its start.
+const LONG_NAME: usize = 14;
 /// How much of the column is left clear on each side of the rows (from the model).
 pub(super) const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
@@ -74,6 +85,12 @@ const SIDE_OVERSCAN: f32 = 72.0;
 /// with `SIDE_OVERSCAN` of room on each side.
 pub(super) fn row_in_view(top: f32, height: f32, view_top: f32, view_height: f32) -> bool {
     top + height >= view_top - SIDE_OVERSCAN && top <= view_top + view_height + SIDE_OVERSCAN
+}
+
+/// Where the popover of a computer in trouble opens for a press at `at` on its heading: under the heading (`WHY_BELOW`), whether the press was on its sign, its words or its name with the right button, so
+/// that the popover never stands over the words that it explains.
+fn under_heading(at: gpui_kit::Point<gpui_kit::Pixels>) -> gpui_kit::Point<gpui_kit::Pixels> {
+    gpui_kit::point(at.x, at.y + px(WHY_BELOW))
 }
 
 /// What says of a project, by its root, that the list draws it folded (`Some(true)`), whole (`Some(false)`) or as the press of its heading left it (`None`): the `force` of
@@ -1969,22 +1986,30 @@ impl Workspace {
 
     /// The name of a computer, with its icon: the heading over its rows (`computers.rs`: the rows of every computer stand under its own heading).
     /// A press goes to the computer when it is not in front, as it always did, and folds the heading when it is; the chevron at the end, drawn for as
-    /// long as the pointer is on the heading and not before, folds it for any computer, and a folded one says how many of its rows it put away
+    /// long as the pointer is on the heading and not before, folds it for any computer that has rows (one that is being reached, or could not be, has none, and no chevron to fold nothing with), and a folded one says how many of its rows it put away
     /// (`away`). The plus after the chevron, drawn with it, is a new tab on that computer (`machine_new_tab_button`). A computer that cannot be reached has the alert sign where its icon stands (`machines::lead_of`), and then no dot at the far end,
-    /// which would say it twice.
+    /// which would say it twice. What the computer is doing is said in words at the end of the name, in the ink of how bad it is, and why where it is in trouble: a press on the sign or on the words opens the popover
+    /// with the reason (`says.rs`, `computer_menu.rs`).
     fn side_machine(&self, ix: usize, first: bool, away: usize, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         use crate::machines::{Lead, Status};
         let theme = self.theme;
-        let (chip, front, folded, asking) = {
+        let (chip, front, folded, asking, quiet, told) = {
             let machines = self.machines.read(cx);
             let chip = machines.chips[ix].clone();
             let folded = machines.is_folded(chip.name.as_ref());
             let asking = machines.is_asking(chip.name.as_ref());
-            (chip, machines.active == ix, folded, asking)
+            let quiet = machines.is_quiet(chip.name.as_ref());
+            let told = machines.told_of(chip.name.as_ref());
+            (chip, machines.active == ix, folded, asking, quiet, told)
         };
+        let says = says::says(chip.is_remote(), chip.status, quiet, told.as_deref());
+        let explains = says.as_ref().is_some_and(|says| says.explains);
+        // A computer that is being reached, or could not be, has no window and no rows (`sidebar_computers.rs`, `reached`): its heading has nothing to fold.
+        let has_rows = matches!(chip.status, Status::Ready | Status::Reconnecting(_) | Status::Stuck(_));
         let pointed = window.use_keyed_state(("side-machine-pointed", ix), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
         let name = if chip.is_remote() { chip.name.to_string() } else { self.this_mac_label() };
+        let long_name = chip.is_remote() && name.chars().count() > LONG_NAME;
         let new_tab_tip = name.clone();
         let lead = crate::machines::lead_of(chip.status, chip.is_remote());
         // What ssh asks of a person while the computer is reached is what the computer waits for: the dot of a thing that needs the person, whatever else the heading says.
@@ -1996,13 +2021,29 @@ impl Workspace {
             _ => None,
         };
         let lead = match lead {
-            Lead::Alert(severity) => probe::named(
-                div().flex_none().size(px(controls::ICON)).child(glyph(assets::ALERT, controls::ICON, severity.ink(&theme))),
-                move || format!("side-machine-sign-{ix}"),
-            )
-            .into_any_element(),
+            Lead::Alert(severity) => {
+                let sign = div().flex_none().size(px(controls::ICON)).child(glyph(assets::ALERT, controls::ICON, severity.ink(&theme))).into_any_element();
+                self.why_button(ix, "side-machine-sign", format!("side-machine-sign-{ix}"), sign, cx).into_any_element()
+            }
             Lead::Own => glyph(self.heading_picture(chip.name.as_ref(), chip.is_remote()), controls::ICON, theme.text_dim).into_any_element(),
         };
+        // The words of how it stands, at the end of the name where the eye is (`says.rs`): a computer in trouble has them pressable, as the sign is, and one that is only being reached has them plain.
+        let words = says.as_ref().map(|says| {
+            let text = div()
+                .flex_none()
+                .max_w(px(WORDS_MOST))
+                .pt(px(WORDS_DOWN))
+                .truncate()
+                .text_size(px(11.0))
+                .text_color(says.ink.of(&theme))
+                .child(SharedString::from(says.words.clone()))
+                .into_any_element();
+            if explains {
+                self.why_button(ix, "side-machine-why", format!("side-machine-words-{ix}"), text, cx).into_any_element()
+            } else {
+                probe::named(div().flex_none().child(text), move || format!("side-machine-words-{ix}")).into_any_element()
+            }
+        });
         // Asked for in every frame, with the pointer on the heading or not, so that a fold is seen when it is made (`fold_turn`).
         let chevron = super::fold_turn::chevron(("side-machine-turn", ix), folded, theme.text_faint, window, cx);
         probe::named(
@@ -2027,7 +2068,9 @@ impl Workspace {
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
-                            this.open_computer_menu(ix, event.position, window, cx);
+                            // Where there is a reason on top of the menu it opens under the heading, as the press on the sign does, and not over the words that it explains.
+                            let at = if explains { under_heading(event.position) } else { event.position };
+                            this.open_computer_menu(ix, at, window, cx);
                         }),
                     )
                 })
@@ -2045,11 +2088,15 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        // A computer's name is a host name, and what tells `build-eu-west-1` from `build-eu-west-2` is its end: a long one is cut in the middle, so that the words at its end do not take that;
+                        // a short one keeps its start like any other line (`LONG_NAME`).
+                        .when(long_name, |this| this.text_ellipsis_middle())
                         .text_size(px(13.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(if front { theme.text } else { theme.text_dim })
                         .child(SharedString::from(name)),
                 )
+                .children(words)
                 // What a fold says, at the end of the line as a project's does: how many rows it put away, and, under the pointer, the chevron.
                 .when(folded && away > 0, |this| {
                     this.child(probe::named(
@@ -2057,7 +2104,7 @@ impl Workspace {
                         move || format!("side-machine-away-{ix}"),
                     ))
                 })
-                .when(under_pointer, |this| {
+                .when(under_pointer && has_rows, |this| {
                     this.child(probe::named(
                         div()
                             .id(("side-machine-fold", ix))
@@ -2071,7 +2118,12 @@ impl Workspace {
                     ))
                 })
                 .when(under_pointer, |this| this.children(self.machine_new_tab_button(ix, &new_tab_tip, cx)))
-                .children(marker.map(|colour| probe::named(widgets::dot(colour, 7.0), move || format!("side-machine-dot-{ix}")))),
+                .children(marker.map(|colour| {
+                    // A computer that is being reached breathes as its chip in the bar does (no turning wheel: the words say what it is doing); the dot of a question that waits stays still.
+                    let dot = widgets::dot(colour, 7.0);
+                    let dot = if chip.status == Status::Connecting && !asking { widgets::breathing(dot, ("side-machine-connecting", ix)) } else { dot.into_any_element() };
+                    probe::named(div().flex_none().child(dot), move || format!("side-machine-dot-{ix}"))
+                })),
             move || format!("side-machine-{ix}"),
         )
         .into_any_element()
@@ -2240,6 +2292,29 @@ impl Workspace {
                     this.open_new_tab_in(root.clone(), window, cx);
                 })),
             move || format!("side-project-new-{at}"),
+        )
+    }
+
+    /// What opens the popover of a computer that is in trouble: its sign and its words, which say `Show why` when rested on, as Rex's attention button does. The popover is the computer's menu with the
+    /// reason on top of its rows (`computer_menu.rs`), and opens just under the heading (`WHY_BELOW`). A press on it is not a press on the heading, which goes to the computer or folds it. The tip is
+    /// left off while a menu is open: the pointer is still on the button, and the tip would stand over the title of the popover that the press has put there.
+    fn why_button(&self, ix: usize, id: &'static str, name: String, child: gpui_kit::AnyElement, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = self.theme;
+        let resting = self.sidebar.menu.is_none();
+        probe::named(
+            div()
+                .id((id, ix))
+                .flex_none()
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .when(resting, |this| this.tooltip(widgets::tip(tr!("Show why"), None, None, theme)))
+                .child(child)
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_computer_menu(ix, under_heading(event.position()), window, cx);
+                })),
+            move || name,
         )
     }
 
@@ -3877,6 +3952,15 @@ impl Workspace {
             if let Some(far) = &far {
                 out.push_str(&far.describe());
             }
+            // What the heading says of how the computer stands, in a line of its own after the computer's rows (a line that ends in a newline is no text of the window): nothing for a computer that is well.
+            // It stands last so that the lines that other pins read straight after the computer's own (`quiet:`, `left out`, its first row) are where they were.
+            if let Some(says) = says::says(chip.is_remote(), chip.status, machines.is_quiet(chip.name.as_ref()), machines.told_of(chip.name.as_ref()).as_deref()) {
+                out.push_str(&if says.explains {
+                    format!("    says {} [{:?}, shows why]\n", says.words, says.ink)
+                } else {
+                    format!("    says {} [{:?}]\n", says.words, says.ink)
+                });
+            }
             if !front {
                 continue;
             }
@@ -4055,6 +4139,10 @@ mod tests {
 #[path = "sidebar_computers.rs"]
 mod computers;
 
+// What a computer's heading says of how it stands, in words, and what its popover says under them (`b5232`).
+#[path = "sidebar_computer_says.rs"]
+pub(in crate::workspace) mod says;
+
 // The rows near an edge that more rows continue past fade out (b3349); `past_rows.rs` and `session_rows.rs` read the same fade for the past rows.
 #[path = "sidebar_fade.rs"]
 pub(in crate::workspace) mod fade;
@@ -4070,6 +4158,11 @@ mod ink_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_machine_tests.rs"]
 mod machine_tests;
+
+// What a computer's heading says and what a press on its words opens, and the New tab of an empty computer's line (`b5232`, `b5213`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_computer_says_tests.rs"]
+mod says_tests;
 
 #[cfg(test)]
 #[path = "sidebar_perf_tests.rs"]

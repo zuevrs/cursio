@@ -51,6 +51,8 @@ pub const CLOSE: &str = "cursio/close.svg";
 pub const SPLIT_RIGHT: &str = "cursio/split-right.svg";
 pub const SPLIT_DOWN: &str = "cursio/split-down.svg";
 pub const LAPTOP: &str = "cursio/laptop.svg";
+/// A monitor on its stand: what this computer is when it has no battery, and one of the pictures that a computer may be given (`computer_looks`).
+pub const DESKTOP: &str = "cursio/desktop.svg";
 pub const PROMPT: &str = "cursio/prompt.svg";
 /// A prompt in a box: the pane head's switch to the Terminal. Its twin is `CHAT`, the speech bubble that switches to the Thread; the set draws
 /// the box 18 points across and the bubble 20, and the two are never shown together, one at a time in the same place.
@@ -244,6 +246,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("split-right"),
     icon_file!("split-down"),
     icon_file!("laptop"),
+    icon_file!("desktop"),
     icon_file!("prompt"),
     icon_file!("terminal"),
     icon_file!("search"),

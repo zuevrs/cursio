@@ -918,6 +918,7 @@ impl Shell {
                 };
                 self.machines.update(cx, |machines, cx| {
                     machines.set_by_hand(name, false, cx);
+                    machines.set_told(name, None, cx);
                     machines.set_status(name, Status::Ready, cx);
                 });
                 // Its tabs are known now: the list of the window in front has them under the computer's heading.
@@ -942,9 +943,12 @@ impl Shell {
                 let told = crate::remote::told(&error);
                 // Whether ssh has to ask a person something (a login, a host key never trusted): the menu of the computer's heading offers the line to type then (b3339).
                 let by_hand = crate::remote::needs_of(&told).is_some_and(crate::remote::Needs::asks_by_hand);
+                // The heading says why in words and its popover shows what ssh said (`Machines::told_of`): told before the status, so that no frame has a failure with no reason.
+                let said = told.clone();
                 self.list[ix].slot = Slot::Failed(told);
                 self.machines.update(cx, |machines, cx| {
                     machines.set_by_hand(name, by_hand, cx);
+                    machines.set_told(name, Some(said), cx);
                     machines.set_status(name, Status::Failed, cx);
                 });
             }

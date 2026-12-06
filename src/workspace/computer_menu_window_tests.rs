@@ -60,10 +60,11 @@ fn close_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Wo
     settle(cx);
 }
 
-/// The rows of the open menu, top to bottom, by the names that a script presses them by (the menu itself is `computer-menu`, with no row's name after it).
+/// The rows of the open menu, top to bottom, by the names that a script presses them by (the menu itself is `computer-menu`, with no row's name after it). The reason that stands on top of
+/// the menu of a computer in trouble (`computer-menu-why`, with its title and its body) is no row to press and is left out here; `the_menu_of_a_computer_in_trouble_says_why_on_top_of_its_rows` reads it.
 fn rows_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     let seen = spots(cx, handle, "computer-menu-");
-    let mut rows: Vec<(f32, String)> = seen.into_iter().map(|(name, at)| (at[1], name)).collect();
+    let mut rows: Vec<(f32, String)> = seen.into_iter().filter(|(name, _)| !name.starts_with("computer-menu-why")).map(|(name, at)| (at[1], name)).collect();
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.into_iter().map(|(_, name)| name).collect()
 }
@@ -181,6 +182,9 @@ fn each_row_asks_for_what_the_window_already_knows_how_to_ask_for_and_the_menu_g
 
     press(cx, "computer-menu-again");
     assert_eq!(asked.take(), ["reconnect 2"], "the try again is the chip's own");
+    // MENDED to the new fact (`show_a_retry`): for `RETRY_SHOWN` after the button the row says that a new try is being made and the menu offers no line to type while it does, so the time of
+    // that try goes by before the next press, as it does for a person.
+    crate::testkit::steps::wait(cx, crate::machines::RETRY_SHOWN);
     press(cx, "computer-menu-set-up");
     assert_eq!(asked.take(), ["set up 2"], "the line is typed where the shell opens the Terminal tab");
     press(cx, "computer-menu-edit");

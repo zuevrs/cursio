@@ -435,6 +435,31 @@ fn a_computer_that_cannot_be_reached_has_no_plus_for_a_new_tab_and_one_that_is_b
     }
 }
 
+/// Whether the chevron of the heading at `ix` is built while the pointer is on that heading.
+fn chevron_is_built(cx: &mut TestAppContext, handle: AnyWindowHandle, ix: usize) -> bool {
+    let (x, y) = middle_of(cx, handle, &format!("side-machine-{ix}"));
+    point_at(cx, handle, x, y);
+    spots(cx, handle, "side-machine-").contains_key(&format!("side-machine-chevron-{ix}"))
+}
+
+#[gpui_kit::test]
+fn a_heading_with_no_rows_to_fold_has_no_chevron_under_the_pointer_and_one_with_rows_veiled_or_not_has_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
+    add(cx, &view, "studio", Status::Ready, vec![told("studio", 0, "api", Look::Working, None)]);
+    for (status, built) in [
+        (Status::Ready, true),
+        (Status::Connecting, false),
+        (Status::Failed, false),
+        (Status::Reconnecting(2), true),
+        (Status::Stuck("sign in"), true),
+        (Status::Ready, true),
+    ] {
+        say(cx, &view, "studio", status);
+        assert_eq!(chevron_is_built(cx, handle, 1), built, "{status:?}: a computer that is being reached, or could not be, has no rows, and nothing for a chevron to fold");
+    }
+    assert!(chevron_is_built(cx, handle, 0), "this Mac always has rows to fold");
+}
+
 #[gpui_kit::test]
 fn what_a_window_tells_again_unchanged_draws_nothing_again_and_a_closed_computer_is_forgotten(cx: &mut TestAppContext) {
     let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));

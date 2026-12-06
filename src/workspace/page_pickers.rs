@@ -175,7 +175,7 @@ fn place_row(ix: usize, words: &str, mac: bool, theme: Theme, inner: f32) -> Any
             .gap(px(design::SM))
             .text_size(px(12.5))
             .text_color(theme.text)
-            .child(picture(if mac { assets::LAPTOP } else { assets::SERVER }, theme))
+            .child(picture(if mac { crate::this_computer::picture() } else { assets::SERVER }, theme))
             .child(div().flex_1().min_w_0().truncate().child(words)),
         move || format!("chat-new-where-row-{ix}"),
     )

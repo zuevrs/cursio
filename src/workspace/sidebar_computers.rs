@@ -359,10 +359,10 @@ impl Workspace {
     }
 
     /// The picture at the heading of the computer called `name`: the one that was chosen for it in Settings, Computers (`computer_icons`, `computer_looks.rs`), else the server for a computer over ssh. This Mac
-    /// is not one of the computers that a person gives a picture, and keeps its own, a laptop.
+    /// is not one of the computers that a person gives a picture, and has the picture of what it is, a laptop or a computer for a desk (`this_computer::picture`).
     pub(super) fn heading_picture(&self, name: &str, remote: bool) -> &'static str {
         if !remote {
-            return crate::assets::LAPTOP;
+            return crate::this_computer::picture();
         }
         crate::computer_looks::asset_for(crate::computer_looks::icon_of(&self.config.computer_icons, name), true)
     }
@@ -486,7 +486,7 @@ impl Workspace {
         match item {
             FarItem::Heading(n, name) => self.side_far_heading(ix, *n, name, far),
             FarItem::Row(at) => self.side_far_row(ix, far, *at, numbers, window, cx),
-            FarItem::Quiet => self.side_far_quiet(ix, far),
+            FarItem::Quiet => self.side_far_quiet(ix, far, cx),
         }
     }
 
@@ -609,9 +609,34 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The one quiet line under the heading of a computer with no row to list: why there is none, in its own words (`model::quiet_line`).
-    fn side_far_quiet(&self, ix: usize, far: &Far) -> gpui_kit::AnyElement {
+    /// The one quiet line under the heading of a computer with no row to list: why there is none, in its own words (`model::quiet_line`), and the way out of the emptiness at the end of the line: where the
+    /// computer is reached and its link is not down, `New tab`, which does what the plus of the heading does (`new_tab_on_computer`, `b5213`); where it is down or waits for a person, the first row of its menu,
+    /// which tries the link again (`computer_menu::ComputerRow::Again`, in the chip's own words for how it stands), so that a person who sees `Not connected` has something to press where the eye is.
+    fn side_far_quiet(&self, ix: usize, far: &Far, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let status = self.machines.read(cx).chips.get(ix).map(|chip| chip.status);
+        let down = status.filter(|status| matches!(status, Status::Failed | Status::Stuck(_) | Status::Reconnecting(_)));
+        let link = match (far.reached && !far.veiled, down) {
+            (true, _) => Some(("side-machine-empty-new", tr!("New tab"), None)),
+            (false, Some(status)) => Some(("side-machine-empty-again", super::computer_menu::ComputerRow::Again.words(status), Some(()))),
+            (false, None) => None,
+        }
+        .map(|(id, words, again)| {
+            probe::named(
+                div()
+                    .id((id, ix))
+                    .flex_none()
+                    .cursor_pointer()
+                    .text_color(theme.text_dim)
+                    .hover(move |style| style.text_color(theme.text))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match again {
+                        Some(()) => this.machines.update(cx, |machines, cx| machines.reconnect(ix, cx)),
+                        None => this.new_tab_on_computer(ix, cx),
+                    }))
+                    .child(SharedString::from(words)),
+                move || format!("{id}-{ix}"),
+            )
+        });
         probe::named(
             div()
                 .mx(px(SIDE))
@@ -620,9 +645,11 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .items_center()
+                .gap(px(controls::SM))
                 .text_size(px(STATE_SIZE))
                 .text_color(theme.text_faint)
-                .child(SharedString::from(model::quiet_line(far.reached, far.activity))),
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(model::quiet_line(far.reached, far.activity))))
+                .children(link),
             move || format!("side-machine-empty-{ix}"),
         )
         .into_any_element()

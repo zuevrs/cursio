@@ -63,3 +63,29 @@ fn the_answer_row_is_there_while_ssh_waits_and_stands_after_the_try_again_and_be
 fn the_words_of_the_try_again_of_a_link_that_does_not_answer_are_the_chips() {
     assert_eq!(Again.words(Status::Ready), crate::machines::RETRY_NOW);
 }
+
+#[test]
+fn a_popover_with_no_room_under_its_heading_opens_over_it_where_there_is_more_room() {
+    use super::computer_menu::rises;
+    // Room enough under the heading: under it, whatever lies over it.
+    assert!(!rises(200.0, 1000.0, 300.0));
+    assert!(!rises(600.0, 1000.0, 300.0));
+    // A heading low in a window that is too short for the popover under it, with room over it: over it.
+    assert!(rises(500.0, 700.0, 300.0));
+    // A heading so near the top that there is more room under it than over it: under it, though the window is too short for the popover.
+    assert!(!rises(40.0, 180.0, 400.0));
+    // A window shorter than the popover on both sides: where there is more room, which is over a heading in its lower half and under one in its upper half.
+    assert!(rises(150.0, 180.0, 400.0));
+    assert!(!rises(60.0, 180.0, 400.0));
+}
+
+#[test]
+fn the_guess_of_the_popovers_height_grows_with_the_reason_and_the_rows_and_stops_at_the_lines_the_menu_shows() {
+    use super::computer_menu::popover_height;
+    let short = popover_height("a short line", 3);
+    assert!(popover_height(&"a word ".repeat(60), 3) > short, "a longer reason is taller");
+    assert!(popover_height("a short line", 4) > short, "a row more is taller");
+    assert!(popover_height("", 3) <= short, "no reason is not taller than a short one");
+    // The menu cuts the reason at its last line, so a reason of a thousand words is as tall as one of three hundred.
+    assert_eq!(popover_height(&"a word ".repeat(1000), 3), popover_height(&"a word ".repeat(300), 3));
+}

@@ -3,7 +3,7 @@
 //! A name that is no computer's stays in the file and means nothing until a computer is called that again.
 
 /// The pictures to choose from, as the words that the file says: each is a picture that the window has already. A computer that was given none has the first.
-pub const ICONS: [&str; 6] = ["server", "laptop", "terminal", "globe", "bot", "zap"];
+pub const ICONS: [&str; 7] = ["server", "laptop", "desktop", "terminal", "globe", "bot", "zap"];
 
 /// The picture that the list gives the computer called `name`: the word of the last entry that names it, if that is one of `ICONS`.
 pub fn icon_of<'a>(list: &'a [String], name: &str) -> Option<&'a str> {
@@ -43,18 +43,20 @@ pub fn with_hidden(list: &[String], name: &str, hidden: bool) -> Vec<String> {
     kept
 }
 
-/// The picture of a computer in the assets: the one it was given, else the server for a computer over ssh and a laptop for this Mac.
+/// The picture of a computer in the assets: the one it was given, else the server for a computer over ssh and, for this Mac, the picture of what it is (`this_computer::picture`: the
+/// laptop, or the monitor of a Mac that has no battery).
 pub fn asset_for(word: Option<&str>, remote: bool) -> &'static str {
     use crate::assets;
     match word {
         Some("server") => assets::SERVER,
         Some("laptop") => assets::LAPTOP,
+        Some("desktop") => assets::DESKTOP,
         Some("terminal") => assets::TERMINAL,
         Some("globe") => assets::GLOBE,
         Some("bot") => assets::BOT,
         Some("zap") => assets::ZAP,
         _ if remote => assets::SERVER,
-        _ => assets::LAPTOP,
+        _ => crate::this_computer::picture(),
     }
 }
 
@@ -62,6 +64,7 @@ pub fn asset_for(word: Option<&str>, remote: bool) -> &'static str {
 pub fn label(word: &str) -> &'static str {
     match word {
         "laptop" => tr!("Laptop"),
+        "desktop" => tr!("Desktop"),
         "terminal" => tr!("Terminal"),
         "globe" => tr!("Globe"),
         "bot" => tr!("Bot"),

@@ -113,6 +113,7 @@ pub(super) const INK_INSET: &[(&str, f32)] = &[
     (assets::PENCIL, 1.3),
     (assets::FOLDER, 0.55),
     (assets::LAPTOP, 0.3),
+    (assets::DESKTOP, 0.6),
     (assets::SERVER, 0.6),
 ];
 
