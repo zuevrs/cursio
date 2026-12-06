@@ -11957,6 +11957,8 @@ mod agent_start_tests;
 // Which way an agent that has two is reached by, `[agent_route]`: the file, the environment's word before it, and ACP when neither says.
 #[cfg(test)]
 mod agent_route_tests;
+#[cfg(test)]
+mod agent_start_route_tests;
 pub mod project;
 // The editor that a kind of file opens in, `[editor_kinds]` (Settings, Projects, `Editor for a kind of file`).
 mod editor_kinds;

@@ -24,6 +24,8 @@ pub mod devin;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
+// The second road of a Thread of pi, `pi --mode rpc` driven by Cursio itself: the card of pi with the words of that road (`pi::Route`).
+pub mod pi_rpc;
 pub mod power;
 pub mod settings_sheet;
 pub mod update_feed;
@@ -1650,6 +1652,10 @@ impl Eq for &'static dyn VendorAcpQuirks {}
 pub(crate) fn acp_vendor(command: &[String], who: &str, omp_rpc: bool) -> Option<&'static VendorSpec> {
     if omp_rpc {
         return Some(VendorId::Omp.spec());
+    }
+    // A command that is pi's own protocol is the road of pi that Cursio drives itself: the same card, with the words of that road (`pi::Route`).
+    if pi::is_rpc_line(command) {
+        return Some(&pi_rpc::SPEC);
     }
     if let Some(id) = by_name(who) {
         return Some(id.spec());

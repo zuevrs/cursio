@@ -44,7 +44,7 @@ fn values(control: &Control) -> Vec<Option<&str>> {
 }
 
 fn said(model: Option<&str>, effort: Option<&str>, mode: Option<&str>) -> AgentStart {
-    AgentStart { model: model.map(str::to_string), effort: effort.map(str::to_string), mode: mode.map(str::to_string), tools: None }
+    AgentStart { model: model.map(str::to_string), effort: effort.map(str::to_string), mode: mode.map(str::to_string), tools: None, route: None }
 }
 
 #[test]

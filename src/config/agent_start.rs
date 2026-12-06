@@ -34,6 +34,9 @@ pub struct AgentStart {
     pub mode: Option<String>,
     /// What the agent is given of Cursio's tools. Left out: the level of the Tools page.
     pub tools: Option<ChatTools>,
+    /// The road that a Thread of this agent takes, for the one agent that has two (`[agent_start.pi] route = "rpc"`: `acp` is the adapter, `rpc` is pi's own protocol driven by Cursio,
+    /// `vendors::pi::Route`). Left out: the card's own (`pi::DEFAULT_ROUTE`). It is no word of the start line, so the table's other words never carry it.
+    pub route: Option<String>,
 }
 
 /// The four words of the table, as the window names them when it writes one.
@@ -60,7 +63,7 @@ impl StartWord {
 impl AgentStart {
     /// Whether the table says nothing at all.
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.tools.is_none()
+        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.tools.is_none() && self.route.is_none()
     }
 
     /// Whether the table has a word for the line of a start (the tools level is not one).
@@ -88,6 +91,8 @@ pub(super) fn settle(table: &mut BTreeMap<String, AgentStart>) {
         start.model = profile::word(start.model.take(), profile::MOST_PROFILE_WORD);
         start.effort = profile::word(start.effort.take(), profile::MOST_PROFILE_WORD);
         start.mode = profile::word(start.mode.take(), profile::MOST_PROFILE_WORD);
+        // The road is pi's alone, and only a word that names one is kept (written as the card writes it): any other is not heard, and the Thread takes the card's own road.
+        start.route = start.route.take().filter(|_| card == VendorId::Pi).and_then(|word| vendors::pi::Route::of_word(&word)).map(|route| route.key().to_string());
         if !start.is_empty() {
             kept.entry(card.spec().key.to_string()).or_insert(start);
         }
@@ -99,6 +104,11 @@ impl Config {
     /// What the person said a new Thread of this agent starts with, none where the table says nothing for it.
     pub fn agent_start_of(&self, card: VendorId) -> Option<&AgentStart> {
         self.agent_start.get(card.spec().key)
+    }
+
+    /// The road that the person said a Thread of pi takes (`[agent_start.pi] route`), as the word that `vendors::pi::Route` knows it by; none where nothing was said.
+    pub fn pi_route_setting(&self) -> Option<&str> {
+        self.agent_start_of(VendorId::Pi)?.route.as_deref()
     }
 
     /// The way the Threads of the agent with this key are reached by, as the file says it (`[agent_route]`): ACP where it says nothing, which is how every agent was and is reached.

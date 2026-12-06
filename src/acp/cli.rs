@@ -1033,6 +1033,8 @@ pub(super) fn start_agent_logged(
     let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
     // An agent whose card has a second way in and whose line is on it (dsh's `--profile sdk`) is bridged to ACP here, as omp's own protocol is above.
     let sdk_bridge = (!omp_rpc && super::dsh_sdk::is_sdk_command(command)).then(|| Arc::new(std::sync::Mutex::new(super::dsh_sdk::DshSdkBridge::new())));
+    // pi's own protocol is spoken for by a bridge of its own, where the line is `pi --mode rpc` (`vendors::pi::Route`).
+    let pi_bridge = crate::vendors::pi::is_rpc_line(command).then(|| Arc::new(std::sync::Mutex::new(super::pi_rpc::PiRpcBridge::for_command(command))));
 
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -1047,6 +1049,7 @@ pub(super) fn start_agent_logged(
     let write_sdk = sdk_bridge.clone();
     let mut skip = taken_skip;
     let write_held = held.clone();
+    let write_pi = pi_bridge.clone();
     std::thread::spawn(move || {
         let mut stdin = stdin;
         // The holder of the agent's group is let go of when what writes to the agent is over, however it ends: the engine let go of the agent (its input closes then)
@@ -1063,6 +1066,10 @@ pub(super) fn start_agent_logged(
                 guard.from_engine(&line)
             } else if let Some(ref b) = write_sdk {
                 b.lock().unwrap_or_else(|e| e.into_inner()).hear_engine(&line)
+            } else if let Some(ref b) = write_pi {
+                // What the engine says is made into pi's commands; what pi's reader says in answer to a dialog goes through as it is (`PiRpcBridge::from_engine`).
+                let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
+                guard.from_engine(&line)
             } else if let Some(ref sock) = write_steer
                 && crate::codex_bridge::is_steer_request(&line)
                 && sock.exists()
@@ -1130,6 +1137,7 @@ pub(super) fn start_agent_logged(
     });
     let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.replies());
     let says_sdk = sdk_bridge;
+    let says_pi = pi_bridge;
     let (mute_tx, mute_retired) = (tx.clone(), retired.clone());
     // Whether the reader of its messages holds a line that it is making an event of, for the thread that waits for the agent (`wait_for_last_words`).
     let says_holding = Arc::new(AtomicBool::new(false));
@@ -1200,6 +1208,30 @@ pub(super) fn start_agent_logged(
                     }
                 }
                 true
+            } else if let Some(ref b) = says_pi {
+                if long {
+                    return says_backlog.send(&says_tx, event_of(line, true), &says_retired);
+                }
+                let heard = {
+                    let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.from_pi(&line)
+                };
+                match heard {
+                    // A line that is no record is what a program prints, and is talk; the engine never reads it as a message. (What pi writes on its error output is talk too,
+                    // by the thread above, and is never read as a record.)
+                    None => says_backlog.send(&says_tx, Ev::Noise(line), &says_retired),
+                    Some((replies, msgs)) => {
+                        for reply in replies {
+                            let _ = says_to.send(reply);
+                        }
+                        for message in msgs {
+                            if !says_backlog.send(&says_tx, Ev::Agent(message), &says_retired) {
+                                return false;
+                            }
+                        }
+                        true
+                    }
+                }
             } else {
                 says_backlog.send(&says_tx, event_of(line, long), &says_retired)
             }
@@ -1734,7 +1766,15 @@ fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
-    if let Some(resolved_cmd) = super::omp_rpc::resolve_omp_rpc_command(&options.command, options.omp_rpc) {
+    // pi has two roads to a Thread (`vendors::pi::Route`): the adapter, as it is started by default, and pi's own protocol, `pi --mode rpc`, which the bridge of `pi_rpc` speaks for.
+    // The route is read only for the line of pi's adapter, and the choice is made before omp's resolve below, which takes any line that says `--mode rpc` for omp's own.
+    if crate::vendors::pi::is_adapter_line(&options.command)
+        && let Some(line) = crate::vendors::pi::rpc_start(&options.command, crate::vendors::pi::route_here())
+    {
+        options.command = line;
+    }
+    let pi_rpc = crate::vendors::pi::is_rpc_line(&options.command);
+    if !pi_rpc && let Some(resolved_cmd) = super::omp_rpc::resolve_omp_rpc_command(&options.command, options.omp_rpc) {
         options.command = resolved_cmd;
         options.omp_rpc = true;
     }

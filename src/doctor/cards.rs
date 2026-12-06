@@ -301,6 +301,34 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
             "bare": spec.power.bare.map(|bare| json!({"mode": bare.mode, "level": level_word(bare.level)})),
         },
         "hooks": {"kind": hooks_kind(spec)},
+        "roads": roads_of(spec),
+    })
+}
+
+/// The roads that a Thread of an agent can take, for the one agent that has more than one (pi: the adapter, and its own protocol that Cursio drives): the road that a Thread takes where
+/// nothing says another, where a person says which (the config's setting and the environment word), and what each road does with Send now, with Stop and with a line that waits, in the words
+/// of the road's own card. Null for an agent with one road. These are the facts of the build; which road is ON, on this computer, is `health.rs`'s.
+fn roads_of(spec: &VendorSpec) -> Value {
+    use crate::vendors::pi::{DEFAULT_ROUTE, ROUTE_ENV, Route};
+    if spec.id != VendorId::Pi {
+        return Value::Null;
+    }
+    json!({
+        "default": DEFAULT_ROUTE.key(),
+        "setting": "route in [agent_start.pi]",
+        "env": ROUTE_ENV,
+        "ways": Route::ALL
+            .iter()
+            .map(|route| {
+                let words = route.words();
+                json!({
+                    "key": route.key(),
+                    "send_now": {"way": words.send_now.key(), "words": words.send_now.words()},
+                    "stop": words.stop,
+                    "queued": words.queued,
+                })
+            })
+            .collect::<Vec<_>>(),
     })
 }
 

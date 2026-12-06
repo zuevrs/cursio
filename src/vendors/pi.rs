@@ -476,6 +476,120 @@ impl VendorAcpQuirks for PiQuirks {
     }
 }
 
+/// How a Thread of pi reaches it. `Acp` is the adapter `pi-acp`, the road that runs today. `Rpc` is `pi --mode rpc`, which Cursio drives itself (`acp::pi_rpc`): the person's `route` in
+/// `[agent_start.pi]` or the word of `ROUTE_ENV` picks it, once, when the Thread starts, and `cursio doctor --agents` says which is on. The default stays the adapter until the other
+/// has been seen with a real pi (`DEFAULT_ROUTE`); a person who says nothing is on the road they were on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    Acp,
+    Rpc,
+}
+
+/// The road a Thread of pi takes when nothing says another.
+pub const DEFAULT_ROUTE: Route = Route::Acp;
+
+/// The environment word that picks the road, for a test and for a person who tries it for one start: it wins over the config.
+pub const ROUTE_ENV: &str = "CURSIO_PI_ROUTE";
+
+/// The line that starts pi's own protocol.
+pub const RPC_COMMAND: [&str; 3] = ["pi", "--mode", "rpc"];
+
+/// What a road does with the three things that a person presses while pi works, in the words that the doctor says them with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RouteWords {
+    /// What Send now does with a message that waits (`SendNow`).
+    pub send_now: super::SendNow,
+    /// What Stop does.
+    pub stop: &'static str,
+    /// What becomes of a line that is said while pi works.
+    pub queued: &'static str,
+}
+
+impl Route {
+    pub const ALL: [Route; 2] = [Route::Acp, Route::Rpc];
+
+    /// The word that names it in the config, in the environment and in the doctor's document.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Route::Acp => "acp",
+            Route::Rpc => "rpc",
+        }
+    }
+
+    /// The road that a word names (case and the spaces around it do not matter), none for any other word.
+    pub fn of_word(word: &str) -> Option<Route> {
+        Route::ALL.into_iter().find(|route| route.key().eq_ignore_ascii_case(word.trim()))
+    }
+
+    /// The card that a Thread on this road is given: pi's own, or the same with the words of the road (`pi_rpc`).
+    pub fn spec(self) -> &'static VendorSpec {
+        match self {
+            Route::Acp => &SPEC,
+            Route::Rpc => &super::pi_rpc::SPEC,
+        }
+    }
+
+    /// What Send now, Stop and a queued line do on this road. `send_now` is read from the card's own methods, as for every agent.
+    pub fn words(self) -> RouteWords {
+        match self {
+            Route::Acp => RouteWords {
+                send_now: self.spec().send_now(),
+                stop: "cancels the turn (session/cancel); the adapter ends it",
+                queued: "waits in the Thread and goes as the next prompt",
+            },
+            Route::Rpc => RouteWords {
+                send_now: self.spec().send_now(),
+                stop: "empties pi's own queue (clear_queue) and aborts the run (abort); a retry wait and a compaction are stopped too",
+                queued: "waits in the Thread and goes as the next prompt; Send now steers it into the run (steer)",
+            },
+        }
+    }
+}
+
+/// The road that is on: the word of the environment wins over the config's, a word that names neither road is not heard, and no word at all is `DEFAULT_ROUTE`.
+pub fn route_chosen(env: Option<&str>, setting: Option<&str>) -> Route {
+    [env, setting].into_iter().flatten().find_map(Route::of_word).unwrap_or(DEFAULT_ROUTE)
+}
+
+/// Where the word that picked the road was said, as the doctor names it: the environment, the config, or `default` where nothing was said (or what was said is no road's name).
+pub fn route_source(env: Option<&str>, setting: Option<&str>) -> &'static str {
+    if env.and_then(Route::of_word).is_some() {
+        "environment"
+    } else if setting.and_then(Route::of_word).is_some() {
+        "config"
+    } else {
+        "default"
+    }
+}
+
+/// The road of this process: `ROUTE_ENV`, else `route` of `[agent_start.pi]`. The config is read only where a start asks, which is the one start of the card's own adapter line.
+pub fn route_here() -> Route {
+    let env = std::env::var(ROUTE_ENV).ok();
+    route_chosen(env.as_deref(), crate::config::Config::load().0.pi_route_setting())
+}
+
+/// Whether a command is pi's own protocol: `pi --mode rpc`, by the program's name (a path to it, `pi.exe` too) and the mode's word, in either of its two spellings.
+pub fn is_rpc_line(command: &[String]) -> bool {
+    let Some(first) = command.first() else { return false };
+    if super::without_program_extension(crate::os_paths::last_part(first.trim_matches(['"', '\'']))) != "pi" {
+        return false;
+    }
+    command.iter().any(|word| word == "--mode=rpc") || command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "rpc")
+}
+
+/// Whether a command is the card's own adapter line and nothing the person added to it: `npx -y pi-acp@0.0.34`, or `pi-acp` alone. A line with words after the adapter is the
+/// person's own and is never rewritten.
+pub fn is_adapter_line(command: &[String]) -> bool {
+    let is_adapter = |word: &String| crate::os_paths::last_part(word.trim_matches(['"', '\''])).starts_with("pi-acp");
+    let Some(at) = command.iter().position(is_adapter) else { return false };
+    at + 1 == command.len() && command[..at].iter().all(|word| matches!(word.as_str(), "npx" | "-y" | "--yes" | "bunx" | "pnpx"))
+}
+
+/// The line that starts a Thread of pi on the road `rpc`, in place of the card's own adapter line; none where the line is not that adapter line, or this is not the road that is on.
+pub fn rpc_start(command: &[String], route: Route) -> Option<Vec<String>> {
+    (route == Route::Rpc && is_adapter_line(command)).then(|| RPC_COMMAND.iter().map(|word| word.to_string()).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,5 +677,99 @@ mod tests {
             assert_eq!(told(nothing.clone()), None, "{nothing}");
         }
         assert_eq!(QUIRKS.startup_info(&json!({"sessionId": "s1"})), None);
+    }
+
+    fn line(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn the_default_road_is_the_adapter_and_a_word_picks_another_only_when_it_names_one() {
+        assert_eq!(DEFAULT_ROUTE, Route::Acp, "pi stays on the adapter until the other road has been seen with a real pi");
+        assert_eq!(route_chosen(None, None), Route::Acp);
+        assert_eq!(route_chosen(Some("rpc"), None), Route::Rpc);
+        assert_eq!(route_chosen(None, Some("rpc")), Route::Rpc);
+        assert_eq!(route_chosen(Some("acp"), Some("rpc")), Route::Acp, "the environment wins over the config");
+        assert_eq!(route_chosen(Some("rpc"), Some("acp")), Route::Rpc);
+        assert_eq!(route_chosen(Some("nonsense"), Some("rpc")), Route::Rpc, "a word that names no road is not heard, and the next one is");
+        assert_eq!(route_chosen(Some(""), Some("")), Route::Acp);
+        for (word, route) in [("rpc", Some(Route::Rpc)), (" RPC\n", Some(Route::Rpc)), ("Acp", Some(Route::Acp)), ("pi-acp", None), ("rpc2", None), ("", None)] {
+            assert_eq!(Route::of_word(word), route, "{word:?}");
+        }
+        assert_eq!(
+            [route_source(None, None), route_source(None, Some("rpc")), route_source(Some("rpc"), Some("acp")), route_source(Some("x"), Some("acp")), route_source(Some("x"), Some("y"))],
+            ["default", "config", "environment", "config", "default"]
+        );
+        assert_eq!([Route::Acp.key(), Route::Rpc.key()], ["acp", "rpc"]);
+        assert_ne!(Route::Acp.words(), Route::Rpc.words(), "each road says what Send now, Stop and a queued line do on it");
+    }
+
+    #[test]
+    fn a_line_is_pis_own_protocol_by_the_program_and_the_mode() {
+        for yes in [
+            &["pi", "--mode", "rpc"][..],
+            &["pi", "--mode=rpc"],
+            &["/usr/local/bin/pi", "--mode", "rpc", "--no-themes"],
+            &["pi.exe", "--mode", "rpc"],
+            &["\"pi\"", "--mode", "rpc"],
+            &["pi", "--no-themes", "--mode", "rpc"],
+        ] {
+            assert!(is_rpc_line(&line(yes)), "{yes:?}");
+        }
+        for no in [
+            &[][..],
+            &["pi"],
+            &["pi", "--mode", "json"],
+            &["pi", "--mode"],
+            &["omp", "--mode", "rpc"],
+            &["npx", "-y", "pi-acp@0.0.34"],
+            &["pi-acp", "--mode", "rpc"],
+            &["pip", "--mode", "rpc"],
+            &["pi", "rpc"],
+        ] {
+            assert!(!is_rpc_line(&line(no)), "{no:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_cards_own_adapter_line_becomes_the_bridges_and_a_line_the_person_wrote_is_never_rewritten() {
+        for adapter in [&["npx", "-y", "pi-acp@0.0.34"][..], &["pi-acp"], &["npx", "--yes", "pi-acp"], &["bunx", "pi-acp@latest"], &["pnpx", "pi-acp"], &["/opt/bin/pi-acp"]] {
+            assert!(is_adapter_line(&line(adapter)), "{adapter:?}");
+            assert_eq!(rpc_start(&line(adapter), Route::Rpc), Some(line(&RPC_COMMAND)), "{adapter:?}");
+            assert_eq!(rpc_start(&line(adapter), Route::Acp), None, "the adapter's road leaves its line as it is: {adapter:?}");
+        }
+        for own in [
+            &[][..],
+            &["pi"],
+            &["pi", "--mode", "rpc"],
+            &["npx", "-y", "pi-acp@0.0.34", "--verbose"],
+            &["node", "pi-acp"],
+            &["sh", "-c", "pi-acp"],
+            &["npx", "-y", "other-acp"],
+            &["env", "X=1", "pi-acp"],
+        ] {
+            assert!(!is_adapter_line(&line(own)), "{own:?}");
+            assert_eq!(rpc_start(&line(own), Route::Rpc), None, "a line that is the person's own is not rewritten: {own:?}");
+        }
+        assert!(is_rpc_line(&RPC_COMMAND.map(String::from)), "the line that the road starts is the line that the engine knows it by");
+    }
+
+    #[test]
+    fn the_engine_is_given_the_card_of_the_road_that_the_line_is_and_the_two_cards_share_every_fact_but_the_words_of_the_road() {
+        use crate::vendors::{SendNow, acp_vendor};
+        let on_rpc = acp_vendor(&line(&RPC_COMMAND), "pi", false).expect("a card for the bridge's line");
+        let on_adapter = acp_vendor(&line(&["npx", "-y", "pi-acp@0.0.34"]), "pi", false).expect("a card for the adapter's line");
+        assert_eq!((on_rpc.id, on_adapter.id), (VendorId::Pi, VendorId::Pi));
+        assert_eq!((on_rpc.send_now(), on_adapter.send_now()), (SendNow::IntoTurnWhenAgentSays, SendNow::StopsAndSends));
+        assert_eq!((Route::Rpc.spec().send_now(), Route::Acp.spec().send_now()), (SendNow::IntoTurnWhenAgentSays, SendNow::StopsAndSends));
+        // Sign-in, sign-out, files and start line are pi's on both roads: the bridge's card is the adapter's with one more way of Send now.
+        assert_eq!(on_rpc.key, on_adapter.key);
+        assert_eq!(on_rpc.default_acp_command, on_adapter.default_acp_command, "the card's own line stays the adapter's: the road is chosen when the Thread starts");
+        assert_eq!((on_rpc.config_env_vars, on_rpc.default_home_rel), (on_adapter.config_env_vars, on_adapter.default_home_rel));
+        assert_eq!(on_rpc.own_screen.sign_out, on_adapter.own_screen.sign_out);
+        assert_eq!(on_rpc.own_screen.sign_out, crate::vendors::own_screen::SignOut::Screen("/logout"));
+        // omp's own protocol is omp's, and a line that only has the same two words is not pi's.
+        assert_eq!(acp_vendor(&line(&["omp", "--mode", "rpc"]), "omp", true).map(|card| card.id), Some(VendorId::Omp));
+        assert!(!is_rpc_line(&line(&["omp", "--mode", "rpc"])));
     }
 }

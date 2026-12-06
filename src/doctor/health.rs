@@ -8,7 +8,8 @@
 
 use super::cards;
 use crate::agents_health::{self, Fact, Grade, Health, Where};
-use crate::vendors::VendorSpec;
+use crate::vendors::pi::{self, Route};
+use crate::vendors::{VendorId, VendorSpec};
 use serde_json::{Value, json};
 
 /// The six facts of every agent, in the order of the Settings Agents page, as this computer shows them now.
@@ -34,15 +35,46 @@ fn fix_key(fact: &Fact) -> Value {
     fact.fix.as_ref().map_or(Value::Null, |fix| json!(fix.key()))
 }
 
+/// The road that a Thread of an agent takes here and where the word that picked it was said, for the one agent that has two roads (pi); none for any other. `env` is the word of the
+/// environment and `setting` the config's `route`: what the Thread's start reads (`pi::route_here`).
+pub fn road_of(card: &VendorSpec, env: Option<&str>, setting: Option<&str>) -> Option<(Route, &'static str)> {
+    (card.id == VendorId::Pi).then(|| (pi::route_chosen(env, setting), pi::route_source(env, setting)))
+}
+
+/// The road of an agent on this computer, read as the start of a Thread reads it. The config is read only for the agent that has two roads.
+fn road_here(card: &VendorSpec) -> Option<(Route, &'static str)> {
+    if card.id != VendorId::Pi {
+        return None;
+    }
+    let env = std::env::var(pi::ROUTE_ENV).ok();
+    road_of(card, env.as_deref(), crate::config::Config::load().0.pi_route_setting())
+}
+
+/// What the table says beside the name of an agent that has two roads: the one that is on, and why it is.
+fn road_words((route, by): (Route, &str)) -> String {
+    let from = match by {
+        "environment" => format!("set by {}", pi::ROUTE_ENV),
+        "config" => "set in the config".to_string(),
+        _ => "the default".to_string(),
+    };
+    format!("  (Thread road: {}, {from})", route.key())
+}
+
 /// The facts as JSON: for each agent its key, the kind of its worst fact, and for each of the six facts the grade, the words that say it and the fix that it
-/// offers. No path.
+/// offers; and `road`, which of its two roads a Thread of it takes here and where that was said, null for an agent with one road. No path.
 pub fn json_of(health: &[Health]) -> Value {
+    json_with_roads(health, &road_here)
+}
+
+/// `json_of` with the roads given (a test gives its own).
+pub fn json_with_roads(health: &[Health], roads: &dyn Fn(&VendorSpec) -> Option<(Route, &'static str)>) -> Value {
     json!(health
         .iter()
         .map(|one| {
             json!({
                 "agent": one.vendor.spec().key,
                 "worst": one.worst().map_or(Value::Null, |fact| json!(fact.kind.key())),
+                "road": roads(one.vendor.spec()).map_or(Value::Null, |(route, by)| json!({"on": route.key(), "by": by})),
                 "facts": one.facts.iter().map(|fact| json!({
                     "kind": fact.kind.key(),
                     "grade": fact.grade.word(),
@@ -63,12 +95,18 @@ fn line_of(card: &VendorSpec, fact: &Fact) -> String {
     format!("          {:<10} {:<9} {}{by_hand}\n", fact.kind.label(), fact.grade.word(), fact.line())
 }
 
-/// The facts as the table that the Agents page shows under a row, six lines for each agent.
+/// The facts as the table that the Agents page shows under a row, six lines for each agent; the line of an agent that has two roads says the one that is on.
 pub fn text_of(health: &[Health]) -> String {
+    text_with_roads(health, &road_here)
+}
+
+/// `text_of` with the roads given (a test gives its own).
+pub fn text_with_roads(health: &[Health], roads: &dyn Fn(&VendorSpec) -> Option<(Route, &'static str)>) -> String {
     let mut out = String::from("How each agent stands on this computer (files only: no agent is run)\n");
     for one in health {
         let card = one.vendor.spec();
-        out.push_str(&format!("{:<9} {}\n", card.key, card.display_name));
+        let road = roads(card).map(road_words).unwrap_or_default();
+        out.push_str(&format!("{:<9} {}{road}\n", card.key, card.display_name));
         for fact in &one.facts {
             out.push_str(&line_of(card, fact));
         }

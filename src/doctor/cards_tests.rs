@@ -303,6 +303,35 @@ fn the_quirks_that_the_document_names_are_the_methods_that_each_card_overrides()
 }
 
 #[test]
+fn pi_has_two_roads_to_a_thread_and_the_one_that_runs_today_is_the_default_and_no_other_agent_has_two() {
+    let found = agents();
+    let roads = |key: &str| found.iter().find(|agent| agent["key"] == key).map(|agent| agent["roads"].clone()).unwrap();
+    let pi = roads("pi");
+    assert_eq!(pi["default"], "acp", "a person who says nothing is on the road that was there before the other");
+    assert_eq!(pi["setting"], "route in [agent_start.pi]");
+    assert_eq!(pi["env"], crate::vendors::pi::ROUTE_ENV);
+    let ways = pi["ways"].as_array().expect("the roads are listed");
+    assert_eq!(ways.iter().map(|way| way["key"].as_str().unwrap_or_default()).collect::<Vec<_>>(), ["acp", "rpc"]);
+    for way in ways {
+        for part in ["stop", "queued"] {
+            assert!(way[part].as_str().is_some_and(|words| !words.is_empty()), "{way}");
+        }
+    }
+    // What Send now does is told from each road's own card: the adapter stops the turn and sends, the bridge steers the message into the run where pi says it can.
+    assert_eq!(ways[0]["send_now"]["way"], "stops_and_sends");
+    assert_eq!(ways[1]["send_now"]["way"], "into_turn_when_agent_says");
+    assert!(ways[1]["stop"].as_str().unwrap_or_default().contains("abort"), "{}", ways[1]);
+    // The card's own line of the document is the adapter's, as it was.
+    let card = found.iter().find(|agent| agent["key"] == "pi").unwrap();
+    assert_eq!(card["send_now"]["way"], "stops_and_sends");
+    for agent in &found {
+        if agent["key"] != "pi" {
+            assert!(agent["roads"].is_null(), "{}", agent["key"]);
+        }
+    }
+}
+
+#[test]
 fn nothing_of_the_person_is_in_the_document() {
     fn strings(value: &Value, into: &mut Vec<String>) {
         match value {

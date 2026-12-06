@@ -99,6 +99,37 @@ fn no_path_of_the_persons_is_in_the_table_or_in_the_json() {
 }
 
 #[test]
+fn the_agent_with_two_roads_says_which_is_on_and_where_that_was_said_and_no_other_agent_has_the_line() {
+    use super::health::{json_with_roads, road_of, text_with_roads};
+    use crate::vendors::VendorSpec;
+    use crate::vendors::pi::Route;
+    let pi = VendorId::Pi.spec();
+    assert_eq!(road_of(pi, None, None), Some((Route::Acp, "default")), "nothing said: the road that was there before");
+    assert_eq!(road_of(pi, None, Some("rpc")), Some((Route::Rpc, "config")));
+    assert_eq!(road_of(pi, Some(" RPC "), Some("acp")), Some((Route::Rpc, "environment")), "the environment's word wins, in any case and with spaces round it");
+    assert_eq!(road_of(pi, Some("fast"), Some("rpc")), Some((Route::Rpc, "config")), "a word that names no road is not heard");
+    assert_eq!(road_of(pi, Some("fast"), Some("slow")), Some((Route::Acp, "default")));
+    for id in VendorId::ALL.iter().filter(|id| **id != VendorId::Pi) {
+        assert_eq!(road_of(id.spec(), Some("rpc"), Some("rpc")), None, "{}", id.spec().key);
+    }
+
+    let scratch = Scratch::new("doctor-health-roads");
+    let health = read_in(&Where::under(&empty_home(&scratch)), false);
+    for (env, setting, on, by) in [(None, None, "acp", "default"), (None, Some("rpc"), "rpc", "config"), (Some("rpc"), None, "rpc", "environment")] {
+        let roads = |card: &VendorSpec| road_of(card, env, setting);
+        let json = json_with_roads(&health, &roads);
+        let each = json.as_array().expect("an array");
+        let one = each.iter().find(|one| one["agent"] == "pi").expect("pi");
+        assert_eq!((one["road"]["on"].as_str(), one["road"]["by"].as_str()), (Some(on), Some(by)));
+        assert!(each.iter().filter(|other| other["agent"] != "pi").all(|other| other["road"].is_null()), "{json}");
+        let text = text_with_roads(&health, &roads);
+        let heading = text.lines().find(|line| line.starts_with("pi ")).expect("the block of pi");
+        assert!(heading.contains(&format!("Thread road: {on}")), "{heading}");
+        assert_eq!(text.matches("Thread road").count(), 1, "only the agent with two roads says one: {text}");
+    }
+}
+
+#[test]
 fn the_document_of_the_cards_is_as_it_was_and_the_facts_are_one_more_key_and_one_more_table() {
     let scratch = Scratch::new("doctor-health-document");
     let health = read_in(&Where::under(&empty_home(&scratch)), false);
