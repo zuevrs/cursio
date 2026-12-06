@@ -18,6 +18,10 @@
 //! Agent launches are staggered: the active tab's panes start first, followed by remaining tabs `RESUME_STAGGER` (700 ms) apart,
 //! capped by CPU core count (`std::thread::available_parallelism`), showing `"Resuming"` in the tab and rail activity states until
 //! the first hook or `Hello` arrives.
+//!
+//! The window of a Computer (`Workspace::machine`) does the same once the Computer has said which programs it has (`carry_on_there`,
+//! `resume_there`): its agents are judged by what the Computer has and never by this Mac, only an agent that goes back to a session is
+//! started (never one begun anew), and an agent that is up on the Computer already is never started a second time.
 
 use super::*;
 use crate::config::SavedAgent;
@@ -969,15 +973,12 @@ impl Workspace {
             }
             return;
         }
-        let entries: Vec<(PaneId, SavedAgent)> = self
-            .tabs
-            .iter()
-            .flat_map(|tab| self.float.panes(tab))
-            .filter_map(|id| {
-                let saved = self.pending_carry_on.remove(&id)?;
-                Some((id, saved))
-            })
-            .collect();
+        // A Computer's agents are judged by the programs that Computer has, which only it can say: it is asked first (`resume_there`), never judged by this Mac.
+        if self.machine.is_some() {
+            self.ask_then_resume_there(window, cx);
+            return;
+        }
+        let entries = self.take_pending_in_tab_order();
 
         let mut new_pending: HashMap<PaneId, SavedAgent> = HashMap::new();
         for (old_pane_id, saved) in entries {
@@ -994,58 +995,178 @@ impl Workspace {
                 session_exists_on_disk,
                 pointer_waits_in_kept_rows,
             );
-            match &action {
-                WhatToDo::Screen { command, session, .. }
-                | WhatToDo::Chat { command, session, .. }
-                | WhatToDo::Fresh { command, session, .. } => {
-                    if let Some(new_id) = self.replace_pane(
-                        old_pane_id,
-                        format!("{command}\r"),
-                        Some(cwd),
-                        Some(session.clone()),
-                        window,
-                        cx,
-                    ) {
-                        // A Thread that was in a turn when the restart cut it offers to go on, as it does where the carry-on is at the start (`restore`).
-                        if matches!(action, WhatToDo::Chat { .. })
-                            && saved.in_turn
-                            && let Some(pane) = self.panes.get(&new_id)
-                        {
-                            pane.terminal.update(cx, |terminal, _| {
-                                terminal.continue_offer = true;
-                                terminal.restart_cut = true;
-                            });
-                        }
-                        new_pending.insert(new_id, saved);
-                    }
-                }
-                WhatToDo::Blank { command, .. } => {
-                    if let Some(new_id) = self.replace_pane(old_pane_id, format!("{command}\r"), Some(cwd), None, window, cx) {
-                        new_pending.insert(new_id, begun_anew_record(&saved));
-                    }
-                }
-                WhatToDo::GuessOnly { .. } | WhatToDo::MissingCommand { .. } | WhatToDo::MissingSession { .. } => {
-                    if let Some(unstarted) = unstarted_of(&saved, &action) {
-                        let folder = cwd.to_string_lossy().into_owned();
-                        if let Some(pane) = self.panes.get(&old_pane_id) {
-                            pane.terminal.update(cx, |terminal, cx| leave_in_pane(terminal, &unstarted, &folder, cx));
-                        }
-                        // A Thread that stands as its card keeps its record, as it does at the start of the window.
-                        if matches!(unstarted, Unstarted::Card { .. }) {
-                            new_pending.insert(old_pane_id, saved);
-                        }
-                    }
-                }
+            if let Some((pane, kept, _)) = self.carry_on_action(old_pane_id, saved, action, cwd, window, cx) {
+                new_pending.insert(pane, kept);
             }
         }
         self.pending_carry_on.extend(new_pending);
         self.start_pending_carry_on_stagger(cx);
         self.touch(cx);
     }
+
+    /// The records of `pending_carry_on` that belong to a pane of a tab, taken out of it, in the order of the tabs.
+    fn take_pending_in_tab_order(&mut self) -> Vec<(PaneId, SavedAgent)> {
+        self.tabs
+            .iter()
+            .flat_map(|tab| self.float.panes(tab))
+            .filter_map(|id| {
+                let saved = self.pending_carry_on.remove(&id)?;
+                Some((id, saved))
+            })
+            .collect()
+    }
+
+    /// What `action` says for the pane `old_pane_id`, done: the agent is started again in a pane that takes its place, or the pane is left a shell with its one line (or a Thread
+    /// with its card). Gives the record that stays pending and under which pane (a started agent's is dropped by the stagger when it begins, a Thread's card keeps its own), and the
+    /// agent's name when one was started; none when the pane is gone.
+    fn carry_on_action(
+        &mut self,
+        old_pane_id: PaneId,
+        saved: SavedAgent,
+        action: WhatToDo,
+        cwd: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(PaneId, SavedAgent, Option<String>)> {
+        let chat = saved.chat;
+        let (new_id, kept, label) = match &action {
+            WhatToDo::Screen { command, session, label } | WhatToDo::Chat { command, session, label } | WhatToDo::Fresh { command, session, label } => {
+                let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), Some(cwd), Some(session.clone()), window, cx)?;
+                // A Thread that was in a turn when the restart cut it offers to go on, as it does where the carry-on is at the start (`restore`).
+                if matches!(action, WhatToDo::Chat { .. })
+                    && saved.in_turn
+                    && let Some(pane) = self.panes.get(&new_id)
+                {
+                    pane.terminal.update(cx, |terminal, _| {
+                        terminal.continue_offer = true;
+                        terminal.restart_cut = true;
+                    });
+                }
+                (new_id, saved, label.clone())
+            }
+            WhatToDo::Blank { command, label } => {
+                let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), Some(cwd), None, window, cx)?;
+                (new_id, begun_anew_record(&saved), label.clone())
+            }
+            WhatToDo::GuessOnly { .. } | WhatToDo::MissingCommand { .. } | WhatToDo::MissingSession { .. } => {
+                let unstarted = unstarted_of(&saved, &action)?;
+                let folder = cwd.to_string_lossy().into_owned();
+                if let Some(pane) = self.panes.get(&old_pane_id) {
+                    pane.terminal.update(cx, |terminal, cx| leave_in_pane(terminal, &unstarted, &folder, cx));
+                }
+                // A Thread that stands as its card keeps its record, as it does at the start of the window.
+                return matches!(unstarted, Unstarted::Card { .. }).then_some((old_pane_id, saved, None));
+            }
+        };
+        // What a person had half typed in the Thread's field was put under the number of the pane that `restore` made again, which is the pane that has just been let go of: it goes
+        // on with the Thread (`ChatView::carry_draft`, as a switch of form does).
+        if chat {
+            crate::chat_ui::ChatView::carry_draft(self.machine.as_deref().unwrap_or(""), old_pane_id, new_id);
+        }
+        Some((new_id, kept, Some(label)))
+    }
+
+    /// A Computer's window, just after `restore` made its panes again because its server is new: the Computer is asked which programs it has, and the agents that were in its
+    /// panes come back once it has said (`resume_there`). A window that is not a Computer's, one with no record of an agent to bring back, and one that is not to carry agents on
+    /// by itself (`resume_agents` off: the palette's `Resume agents of the last session` is the way then) ask nothing.
+    pub(super) fn carry_on_there(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_none() || self.pending_carry_on.is_empty() || !self.config.resume_agents() {
+            return;
+        }
+        self.ask_then_resume_there(window, cx);
+    }
+
+    /// Asks the Computer of the window which of the programs of its chat list it has (the question that a start there is judged by, `start_choice`), off the window's own thread, and
+    /// brings its agents back when it has answered.
+    fn ask_then_resume_there(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(far) = self.far.clone() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { far.ask(crate::far::Question::Askers) }).await;
+            let there: Option<HashSet<String>> = told.ok().and_then(|told| told.found).map(|found| found.into_iter().collect());
+            let _ = this.update_in(cx, |this, window, cx| this.resume_there(there.as_ref(), window, cx));
+        })
+        .detach();
+    }
+
+    /// The sessions that agents are in right now on the Computer of this window: those of the panes that the server was already running when the window met it (another
+    /// window's, or an earlier start of this one), and those of the panes of this window that are in one (said by the agent, by its Thread, or started back to it a moment ago).
+    /// A pane whose record still waits is not one of them: the session it holds is the one that is to be gone back to.
+    fn sessions_up_there(&self, cx: &gpui_kit::App) -> HashSet<String> {
+        let of_the_server = self.session.panes().iter().filter(|info| info.exited.is_none()).filter_map(|info| info.status.as_ref()?.session.clone());
+        let of_the_window = self.panes.iter().filter(|(id, _)| !self.pending_carry_on.contains_key(*id)).filter_map(|(_, pane)| {
+            let terminal = pane.terminal.read(cx);
+            if terminal.exited.is_some() {
+                return None;
+            }
+            terminal.session().map(str::to_string)
+        });
+        of_the_server.chain(of_the_window).collect()
+    }
+
+    /// The agents that were in the panes of a Computer's window when its server went down, brought back in those panes (the records that `restore` kept). `there` is what the
+    /// Computer says it has. Each agent is judged as a restart of this Mac judges it (`decide`) but by the Computer's programs and never by this Mac's: a program that is here and
+    /// not there is not found, and one that is there and not here is. Only what has a line of its own card that goes back to a session is started, and never a session begun anew
+    /// (`decide`, and not `decide_with_rows`): a pane whose agent never said its session, or whose program is not on the Computer, stays a shell with its one line. The Computer's
+    /// disk cannot be read from here, so a session that is gone is told by the agent's own refusal (`Terminal::set_carry_on_pending`). An agent that is up in a pane of the
+    /// Computer already (another window's, or one that was started a moment ago) is never started a second time, and a pane that has a program of the person's in front of it, or
+    /// whose folder is not known, is left alone. A Computer that has said nothing (it does not answer, or its Cursio is older and does not know the question) is not guessed about:
+    /// its records stay for `Resume agents of the last session`, which asks again. One quiet line says what was resumed.
+    pub(super) fn resume_there(&mut self, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(there) = there else {
+            return;
+        };
+        let mut up = self.sessions_up_there(cx);
+        let mut new_pending: HashMap<PaneId, SavedAgent> = HashMap::new();
+        let mut resumed: Vec<String> = Vec::new();
+        for (old_pane_id, saved) in self.take_pending_in_tab_order() {
+            let Some((cwd, free)) = self.panes.get(&old_pane_id).map(|pane| {
+                let terminal = pane.terminal.read(cx);
+                (terminal.cwd.clone(), terminal.resume_refusal().is_none())
+            }) else {
+                continue;
+            };
+            let Some(cwd) = cwd.filter(|_| free && !saved.page) else {
+                continue;
+            };
+            // An agent that no card describes (one the person added by hand) names an adapter by a path of its own, which `decide` would look for on this Mac's disk: it is left as it was.
+            if saved.product.or_else(|| Product::named(&saved.agent)).is_none() {
+                continue;
+            }
+            if saved.session.as_deref().is_some_and(|session| up.contains(session.trim())) {
+                continue;
+            }
+            let action = decide(&saved, |binary| there.contains(binary), |_, _| true);
+            if let WhatToDo::Screen { session, .. } | WhatToDo::Chat { session, .. } = &action {
+                up.insert(session.clone());
+            }
+            if let Some((pane, kept, started)) = self.carry_on_action(old_pane_id, saved, action, cwd, window, cx) {
+                new_pending.insert(pane, kept);
+                resumed.extend(started);
+            }
+        }
+        self.pending_carry_on.extend(new_pending);
+        self.start_pending_carry_on_stagger(cx);
+        if !resumed.is_empty() {
+            let mut names: Vec<&str> = Vec::new();
+            for name in &resumed {
+                if !names.contains(&name.as_str()) {
+                    names.push(name);
+                }
+            }
+            let computer = self.machine.clone().unwrap_or_default();
+            self.say_here(tr_f!("Resumed {agents} on {computer}", agents = crate::firstrun::and_list(&names), computer = computer), false, cx);
+        }
+        self.touch(cx);
+    }
 }
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod computer_tests;
 
 #[cfg(test)]
 mod tests {

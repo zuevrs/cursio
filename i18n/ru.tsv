@@ -5302,6 +5302,7 @@ Press to mark it as viewed again	Нажмите, чтобы снова отме�
 {label} could not be resumed (`{binary}` was not found on PATH) — install `{binary}` or {hint}.	{label} не удалось возобновить (`{binary}` не найден в PATH) — установите `{binary}` или {hint}.
 {label} could not resume session {session} (the session is gone) — {hint} to pick another session.	{label} не смог возобновить сессию {session} (сессии больше нет) — {hint}, чтобы выбрать другую сессию.
 No saved agents from the last session to resume	Нет сохранённых агентов с прошлого запуска, чтобы возобновить их
+Resumed {agents} on {computer}	На {computer} возобновлено: {agents}
 # src/workspace/carry_summary.rs
 Nothing was asked in this Thread yet: there is nothing to carry on from	В этом Треде пока ничего не спрашивали: продолжать не с чего
 This agent is still at work: wait for the turn to end, or stop it first	Этот агент ещё работает: дождитесь конца хода или сначала остановите его

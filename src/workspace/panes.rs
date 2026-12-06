@@ -468,7 +468,8 @@ impl Workspace {
                                 }
                             }
                         }
-                        Some(saved) if self.machine.is_none() => (None, None, Some(saved), false),
+                        // A Computer's agents wait here as they do where `resume_agents` is off: the Computer is asked which programs it has before any is judged (`carry_on_there`).
+                        Some(saved) => (None, None, Some(saved), false),
                         _ => (None, None, None, false),
                     };
                     // The server starts a pane whose folder is gone where it is itself, so that the pane comes all the same; the pane says it
@@ -649,6 +650,7 @@ impl Workspace {
                 rail::set_parent(&(self.machine.clone(), child), Some((self.machine.clone(), parent)));
             }
             self.apply_carry_on_after_restore(cx);
+            self.carry_on_there(window, cx);
         }
 
         // Panes the server runs that no tab shows: a child that a pane here began joins its parent's tab when there is room
