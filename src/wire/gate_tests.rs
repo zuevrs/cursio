@@ -51,6 +51,10 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::TapeAt { pane: 1, ago_ms: Some(60_000) }, "tape_at"),
         // `cursio events` listens only to a server that said `events`, which an older one would hang up on.
         (Request::Events { panes: Vec::new(), kinds: Vec::new() }, "events"),
+        // Panes arranged from a command line (`cursio pane split`, `cursio tab rename`): the ask, the window's word that it can carry the work out and its answer all wait at the one word `arrange`.
+        (Request::Arrange { what: Arrange::Focus { pane: 1 }, from: None, agent: false }, "arrange"),
+        (Request::Arranges, "arrange"),
+        (Request::ArrangeDone { ticket: 1, outcome: Outcome::Absent }, "arrange"),
     ]);
     later
 }
@@ -99,6 +103,8 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
     // of words that a server says was a pin of the words that the table above gives; a new request that asks for a word as well as a flag adds its word here, as `plugin_remove` did.
     words.push("plugin_prompts");
     words.sort_unstable();
+    // Mended to the NEW fact: three requests (`Arrange`, `Arranges`, `ArrangeDone`) wait at the one word `arrange`, so a word may be listed more than once above; the welcome says it once.
+    words.dedup();
     let mut said = reads();
     said.sort_unstable();
     assert_eq!(said, words, "`wire::reads()` is what a server says in its welcome: one word for each request that asks for one, and no other");

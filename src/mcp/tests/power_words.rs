@@ -5,9 +5,9 @@
 
 use super::*;
 
-/// The tools that start an agent for another: `pane_spawn` with a `run`, `agent_start`, `tab_open` with a command, and `worktree_new` with an
-/// `agent`.
-const START: [&str; 4] = ["pane_spawn", "agent_start", "tab_open", "worktree_new"];
+/// The tools that start an agent for another: `pane_spawn` with a `run`, `agent_start`, `tab_open` with a command, `worktree_new` with an
+/// `agent`, and `pane_split` with a `run`.
+const START: [&str; 5] = ["pane_spawn", "agent_start", "tab_open", "worktree_new", "pane_split"];
 
 /// The facts, in the words that every place that says them uses (`control::USAGE` too: `control/helper_power_tests.rs`).
 const SAID: [&str; 6] = ["more power than its Manager has", "refused whole", "exit 5", "`refused:`", "the Manager's person", "by hand"];
@@ -15,7 +15,7 @@ const SAID: [&str; 6] = ["more power than its Manager has", "refused whole", "ex
 /// Where each says that nothing is made by a refused start: a pane, a tab, or the task's worktree.
 fn nothing_made(name: &str) -> &'static str {
     match name {
-        "pane_spawn" | "agent_start" => "no pane made",
+        "pane_spawn" | "agent_start" | "pane_split" => "no pane made",
         "tab_open" => "nothing opens",
         _ => "before anything is made",
     }
@@ -61,6 +61,7 @@ fn the_words_that_come_back_begin_as_the_tools_say_and_the_refusal_is_a_failure_
         ("pane_spawn", json!({ "run": "claude --dangerously-skip-permissions" })),
         ("tab_open", json!({ "commands": ["claude --dangerously-skip-permissions"] })),
         ("worktree_new", json!({ "name": "wide", "agent": "claude" })),
+        ("pane_split", json!({ "run": "claude --dangerously-skip-permissions" })),
     ];
     for (name, given) in started {
         let call = comes_to(name, given, &Options::default()).unwrap_or_else(|why| panic!("{name}: {why}"));

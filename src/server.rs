@@ -1915,6 +1915,8 @@ pub struct Server {
     appearances: appearance::Appearances,
     /// The connections that said `Request::Events`, which are told what happens in the panes (`server_events`).
     listeners: pane_events::Listeners,
+    /// The windows that can carry out the arranging of panes that a command line asks for, and the work that waits for an answer (`server_arrange`).
+    arrange_book: Mutex<arranging::ArrangeBook>,
 }
 
 #[derive(Default)]
@@ -2218,6 +2220,7 @@ impl Server {
             presence: presence::Presence::default(),
             appearances: appearance::Appearances::default(),
             listeners: pane_events::Listeners::default(),
+            arrange_book: Mutex::new(arranging::ArrangeBook::default()),
         })
     }
 
@@ -4868,6 +4871,20 @@ impl Server {
         launch: Launch,
         starter: impl FnOnce(&Spawn, Option<String>) -> Result<(), String>,
     ) -> Result<u32, String> {
+        let id = self.launch_unannounced(launch, starter)?;
+        if let Some(pane) = self.pane(id) {
+            self.tell_everyone(&Reply::Appeared(pane.info()));
+        }
+        Ok(id)
+    }
+
+    /// `launch_with` without telling the windows: the pane is made and the caller says where it appears. A split that a command line asked for (`Server::arrange`) tells the window that has the room
+    /// where to put the pane, and the other windows as any pane is told.
+    fn launch_unannounced(
+        self: &Arc<Self>,
+        launch: Launch,
+        starter: impl FnOnce(&Spawn, Option<String>) -> Result<(), String>,
+    ) -> Result<u32, String> {
         // Held while the name is chosen and the pane is made, and let go of before the pane is told to the windows (see `open_tab_with`).
         let naming = lock(&self.naming);
         let idem_key = launch.idem.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
@@ -4927,9 +4944,6 @@ impl Server {
             );
         }
         drop(naming);
-        if let Some(pane) = self.pane(id) {
-            self.tell_everyone(&Reply::Appeared(pane.info()));
-        }
         Ok(id)
     }
 
@@ -5483,6 +5497,13 @@ impl Server {
             Request::TapeAt { pane, ago_ms } => {
                 client.reply(&self.tape_at(pane, ago_ms));
             }
+            // The panes that a command line arranges are the windows' to arrange: the work is offered to them and what they said is the answer (`server_arrange`). It waits for a window, and nothing of the server is held while it does.
+            Request::Arrange { what, from, agent } => {
+                let reply = self.arrange(what, from, agent);
+                client.reply(&reply);
+            }
+            Request::Arranges => self.arranges_declared(client),
+            Request::ArrangeDone { ticket, outcome } => self.arrange_done(client, ticket, outcome),
             Request::Rename { pane, name } => match self.rename(pane, name) {
                 Ok(()) => {
                     client.reply(&Reply::Ok);
@@ -6224,6 +6245,7 @@ impl Server {
         self.forget_surfaces_of(client.id);
         self.forget_prompts_of(client.id);
         self.forget_workflows_of(client.id);
+        self.forget_arranger(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         self.forget_presence(&client);
         self.forget_appearance(&client);
@@ -8065,6 +8087,15 @@ mod threads;
 #[path = "server_followups_tests.rs"]
 mod followups_tests;
 
+/// The panes that a command line or a tool arranges (`Request::Arrange`): who may arrange which pane, the work offered to the windows one at a time, and what they said.
+#[path = "server_arrange.rs"]
+mod arranging;
+
+/// That a command line's arranging is judged at the server's door, offered to the windows that can carry it out and answered with what the first of them said.
+#[cfg(test)]
+#[path = "server_arrange_tests.rs"]
+mod arranging_tests;
+
 /// How the server routes the questions that plugins ask (`ui.input`, `ui.pick`, b2918): who is asked, the first answer that counts, and the windows that go away.
 #[path = "server_plugin_prompts.rs"]
 mod plugin_prompts;
@@ -8278,6 +8309,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Notify { .. }, Reply::Banner { .. })
             | (Request::Read { .. } | Request::ReadAt { .. }, Reply::Text { .. })
             | (Request::TapeAt { .. }, Reply::Tape { .. })
+            | (Request::Arrange { .. }, Reply::Arranged { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
             | (Request::PluginListTools, Reply::PluginTools { .. })

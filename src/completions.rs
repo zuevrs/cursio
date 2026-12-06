@@ -243,10 +243,20 @@ pub const VERBS: &[Verb] = &[
     ),
     verb("events", "print what happens in the panes, a line each, until stopped", &[], &["--json", "--pane", "--kind"], More::Nothing),
     verb(
+        "pane",
+        "arrange the panes of a window: split one, give one the keyboard, zoom, move, swap or resize",
+        &["split", "focus", "zoom", "move", "swap", "resize"],
+        &[
+            "--right", "--left", "--up", "--down", "--run", "--name", "--cwd", "--share", "--same-folder", "--json", "--on", "--off", "--beside", "--edge", "--alone",
+            "--toward", "--steps", "--width", "--height",
+        ],
+        More::Nothing,
+    ),
+    verb(
         "tab",
-        "open one tab with a pane for each command, list tab groups, bring one forward, or end one",
-        &["new", "ls", "go", "close"],
-        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree", "--focus", "--same-folder"],
+        "open one tab with a pane for each command, list tab groups, bring one forward, rename one, or end one",
+        &["new", "ls", "go", "rename", "close"],
+        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree", "--focus", "--same-folder", "--pane", "--clear"],
         More::Paths,
     ),
     verb(

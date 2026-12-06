@@ -9,6 +9,10 @@
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
+/// What a program asks a window to do with the panes it shows, and what the window answers (`Request::Arrange`, `Reply::Arrange`).
+mod arrange;
+pub use arrange::{Arrange, Edge, Goes, Outcome, REFUSED, Resizing, ZoomTo};
+
 /// Bumped whenever the conversation changes, so that a window never talks to a
 /// server that was started by another build.
 pub const VERSION: u32 = 2;
@@ -817,6 +821,23 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         kinds: Vec<EventKind>,
     },
+    /// A command line or a tool asks for panes to be arranged (`cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`): the layout is the windows', so the server offers the work to
+    /// the windows that said `Arranges`, one at a time, and answers with `Arranged` (`windows: 0` where none is open that can: the command says so and ends 3) or `Error` with the words of the
+    /// refusal, which begin `refused:` where a rule held it back (an agent may arrange only its own pane and the helpers it started). `from` is the pane the command runs in, and `agent` that it runs
+    /// for an agent whatever its pane is (the MCP server says so). Only a server that said `arrange` in `Welcome::reads` can read it.
+    Arrange {
+        what: Arrange,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        agent: bool,
+    },
+    /// This window can carry out `Reply::Arrange`: from now on, and until the connection ends, the server offers it work of that kind. A window says it once after the welcome, and again when it has
+    /// mended the connection (the server keeps the word with the connection). Not answered. Only a server that said `arrange` in `Welcome::reads` can read it.
+    Arranges,
+    /// A window's answer to the work `ticket` that it was offered (`Reply::Arrange`). The first answer of the window that was offered it is the answer; one that comes late, or for a ticket that
+    /// was not offered to the window, is dropped. Not answered. Only a server that said `arrange` in `Welcome::reads` can read it.
+    ArrangeDone { ticket: u64, outcome: Outcome },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1001,6 +1022,7 @@ impl Request {
             Request::Workflow { .. } => Some(READS_WORKFLOW),
             Request::TapeAt { .. } => Some(READS_TAPE_AT),
             Request::Events { .. } => Some(READS_EVENTS),
+            Request::Arrange { .. } | Request::Arranges | Request::ArrangeDone { .. } => Some(READS_ARRANGE),
             _ => None,
         }
     }
@@ -1028,6 +1050,9 @@ pub const READS_WORKFLOW: &str = "workflow";
 pub const READS_TAPE_AT: &str = "tape_at";
 /// A server that says this reads `Request::Events` (`cursio events`) and tells the connection that asked it `Reply::Event`.
 pub const READS_EVENTS: &str = "events";
+/// A server that says this reads `Request::Arrange`, `Request::Arranges` and `Request::ArrangeDone` (`cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`): it offers the work to the windows that said
+/// they can carry it out, and answers what they said.
+pub const READS_ARRANGE: &str = "arrange";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1043,6 +1068,7 @@ pub fn reads() -> Vec<String> {
         READS_WORKFLOW.to_string(),
         READS_TAPE_AT.to_string(),
         READS_EVENTS.to_string(),
+        READS_ARRANGE.to_string(),
     ]
 }
 
@@ -1741,6 +1767,25 @@ pub enum Reply {
     },
     /// One thing that happened in a pane, told to a connection that said `Events` and to no other (`server_events`). It is news and the answer to nothing.
     Event(PaneEvent),
+    /// Work for a window that said `Request::Arranges`: carry out `what` and answer `Request::ArrangeDone` with the same `ticket`. For a split the window is first asked whether its tab has room
+    /// (`new` none), and the window that said yes is then given the pane that was started (`new` some, no answer wanted): every other window is told `Appeared` as it is of any pane.
+    Arrange {
+        #[serde(default)]
+        ticket: u64,
+        what: Arrange,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new: Option<PaneInfo>,
+    },
+    /// The answer to `Request::Arrange`, to the caller only: how many windows carried the work out (none where no window that can is open: a server that runs alone has no layout to arrange), the pane that
+    /// it made or is about (a split's new pane), and what the window said of it.
+    Arranged {
+        #[serde(default)]
+        windows: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<String>,
+    },
 }
 
 /// What happened to a pane that a script may listen for (`Request::Events`, `cursio events`): the words are the ones that the command says and takes.
@@ -3131,3 +3176,7 @@ mod pane_thread_tests;
 /// What a script that listens is sent and told (`Request::Events`, `Reply::Event`): read back as said, the word `events` of the welcome, the words of the kinds, and what a peer leaves out.
 #[cfg(test)]
 mod events_tests;
+
+/// The words that arrange panes (`Request::Arrange`, `Reply::Arrange`): every verb read back as said, the gate at the word `arrange`, the words for a side, and what a peer leaves out.
+#[cfg(test)]
+mod arrange_tests;

@@ -97,6 +97,28 @@ cursio notify --title "Tests" "3 failed, see the diff"
 - With no window open (a session server that runs alone) there is nothing to show it: the command says so on standard error and exits `3`.
 - `--json` prints what was shown (`told`, `windows`, `pane`, `title`, `text`), and `--machine NAME` asks the windows that look at another computer's panes. It is a verb of the command line and not an MCP tool: an agent runs it as it runs `cursio send`.
 
+## Arranging the window: `cursio pane`
+
+A script, or a Manager that started some panes, can lay them out in the window that shows them:
+
+```sh
+cursio pane split --right --run "npm test" --name tests
+cursio pane split 4 --down --share 30
+cursio pane focus tests
+cursio pane zoom --on
+cursio pane move tests --beside 4 --edge up
+cursio pane swap 4 tests
+cursio pane resize tests --toward left --steps 2
+cursio tab rename Build and test
+```
+
+- `split` puts a new pane against a side of a pane (its own pane when none is named, `--right` unless another side is said) and prints the new pane's number; `--run` gives the command it runs in place of a shell, `--cwd` its folder, `--share` how much of the room it takes (5 to 95, half by default) and `--json` the pane, what the window said and the notes. `move` takes a pane to a side of another one, in whatever tab that is in, or into a tab of its own with `--alone`; `swap` changes the places of two panes; `resize` moves a divider by `--steps` (a twentieth of the room each) or gives a pane a share of its tab with `--width` or `--height`; `tab rename` names the tab that holds a pane.
+- The window carries each of them out and answers, so the command says what happened and not only that it was asked. The person's view stays: the keyboard stays where it was, the tab in front stays in front, and a zoomed tab stays zoomed, even when a pane is made or moved.
+- `focus`, and a `zoom` that would hide the pane the person types in, move the person's view, so they act only when `agents_may_focus` is on. Otherwise nothing moves, the window shows a note with a Go button, and the command says that the person was asked (exit `0`): asking again changes nothing.
+- A person's command may arrange any pane. An agent arranges its own pane and the workers it started, and theirs in their turn, never a pane that a person started, nor its Manager's (a line that begins `refused:`, exit `5`). A `--run` is judged as `spawn --run` is: one that asks for more power than its Manager has is refused whole, and one that may write gets a Worktree of its own unless `--same-folder` says the Folder.
+- A tab with no room says so (each pane keeps 140 points) and makes nothing (exit `2`), and a pane that is parked, floating or in a window of its own has no tab to arrange. With no window open (a session server that runs alone) there is nothing to arrange: the command says so on standard error and exits `3`.
+- The MCP tools are `pane_split`, `pane_focus`, `pane_zoom`, `pane_move`, `pane_swap`, `pane_resize` and `tab_rename`, with the same words and the same rules for an agent. `--machine` is not one of their arguments: another computer's server does not know which pane an agent runs in, so it refuses what an agent asks of it there.
+
 ## Tools the other way: MCP
 
 You get Cursio's panes, its browser and the screen as tools for the agents themselves. `cursio mcp` is a Model Context Protocol server with them. `cursio mcp install` adds it to the agents' own lists of servers. `--read-only` leaves out every tool that types into a pane. A tool never types into, answers or ends the pane of the agent that calls it.

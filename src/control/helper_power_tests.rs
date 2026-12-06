@@ -177,7 +177,7 @@ fn entry(usage: &str, command: &str) -> String {
 
 #[test]
 fn the_help_of_each_command_that_starts_an_agent_says_what_a_helper_with_too_much_power_gets() {
-    for command in ["cursio spawn", "cursio tab new", "cursio agent start"] {
+    for command in ["cursio spawn", "cursio tab new", "cursio agent start", "cursio pane split"] {
         let said = entry(USAGE, command);
         for fact in [
             "more power than its Manager has",

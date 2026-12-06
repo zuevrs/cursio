@@ -99,6 +99,32 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               where a run stands: its phases, and each worker of it with how it stands
        cursio workflow list [--pane N] [--json]
                               the runs, the newest first: an agent's own, and the ones that wait to be taken up again
+       cursio pane split [PANE] [--right|--left|--up|--down] [--run COMMAND] [--name N] [--cwd DIR] [--share PERCENT] [--same-folder] [--json]
+                              split a pane of the window: a new pane against the side that is said (--right unless another is) of PANE, or
+                              of the pane this runs in, taking half of the room or --share per cent of it (5 to 95). It runs COMMAND where
+                              one is given (else a shell), in --cwd (else the folder of PANE), called N. Prints the new pane's number (--json:
+                              the pane, what the window said and the notes). The window puts it in without moving the keyboard or the tab in
+                              front, and a zoomed tab stays zoomed. A tab with no room for it (each pane keeps 140 points) is told in words
+                              and no pane is made (exit 2). An agent splits its own pane and the panes of its workers, never one that a person
+                              started (exit 5, a line that begins `refused:`). A --run that starts a worker with more power than its Manager
+                              has is refused whole: exit 5, a line that begins `refused:` and says what it asked for, no pane made; the
+                              Manager's person can start the wider worker by hand. One that may write gets a Worktree of its own, as `spawn`
+                              gives it (--same-folder: the Folder). With no window open (a session server that runs alone) it says so and exits 3
+       cursio pane focus [PANE]
+                              give PANE the keyboard and bring its tab to the front, when the person turned on `agents_may_focus`; else nothing
+                              moves, the window shows a note with a Go button, and the answer says so (exit 0)
+       cursio pane zoom [PANE] [--on|--off]
+                              make PANE as large as its tab, or put it back (with neither flag: whichever it is not now). A zoom that would
+                              hide the pane that has the keyboard moves the person's view, and follows `agents_may_focus` as focus does
+       cursio pane move [PANE] --beside OTHER [--edge left|right|up|down] | --alone
+                              move PANE against a side of the pane OTHER (its right unless --edge says), in whatever tab OTHER is in, or
+                              into a tab of its own (--alone). The keyboard and the tab in front stay with the pane that had them
+       cursio pane swap [PANE] OTHER
+                              change the places of two panes, in one tab or between two tabs
+       cursio pane resize [PANE] --toward left|right|up|down [--steps N] | --width PERCENT | --height PERCENT
+                              make PANE larger or smaller: --toward moves the divider on that side of it by N steps (a twentieth of the room
+                              of its split each, 1 by default; a pane with no neighbour on that side gets smaller instead), and --width or
+                              --height gives it that share of its tab (5 to 95). It says what the pane has afterwards
        cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--focus] [--same-folder] [--json] -- COMMAND... [-- COMMAND...]...
                               open one tab with a pane for each command, behind the front tab; the window says so with a note and a Go
                               button. With --focus the tab comes to the front only when the person turned on `agents_may_focus` in
@@ -110,6 +136,11 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio tab go [--json] TAB
                               ask for the tab of a group to come to the front: it does, when `agents_may_focus` is on; else the tab
                               stays where it is, the person gets a note with a Go button, and the answer says so (exit 0)
+       cursio tab rename [--pane PANE] NAME... | --clear
+                              give the tab that holds PANE (the pane this runs in unless --pane says) the name NAME, plain text with a letter
+                              in it, or its own name back with --clear. An agent renames the tab of its own pane and of its workers' panes,
+                              never one that a person started (exit 5, a line that begins `refused:`); a tab that the person is renaming at
+                              that moment is left to them (exit 5). With no window open it says so and exits 3
        cursio tab ls [--json]
                               the tabs that were opened as a group, and their panes
        cursio tab close [--subtree] TAB
@@ -226,6 +257,8 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio tab go [--json] <tab>`: Ask for a tab group's tab to come to the front, by its tab number or name. It moves the user only when `agents_may_focus` is on; when it is off (the default) nothing moves and the user decides with the Go button of the note, and the answer says `the person was asked`. Do not ask again to get past it. It fails (exit 1) when there is no such tab, or no open window could be told.
 - `cursio tab ls [--json]`: List tab groups, their name, pane numbers, and project folder.
 - `cursio tab close [--subtree] <tab>`: End all panes of a tab group by its tab number or name.
+- `cursio pane split [<pane>] [--right|--left|--up|--down] [--run <command>] [--name <name>] [--cwd <dir>] [--share <percent>] [--same-folder] [--json]` (the tool `pane_split`): Split a pane of the window: a new pane against that side of `<pane>` (your own when none is named), running `--run` or a shell. It prints the new pane's number; the person's view does not move (the keyboard and the tab in front stay, and a tab they zoomed stays zoomed). You may split your own pane and the panes of your workers, never a pane the person started (exit `5`, `refused:`). A `--run` that starts a worker with more power than its Manager (you) has is refused whole (exit `5`, nothing made), and one that may write gets a Worktree of its own, as `spawn` gives it. A tab with no room for it says so and no pane is made (exit `2`). Exit `3` means no window is open to arrange in.
+- `cursio pane focus [<pane>]`, `pane zoom [<pane>] [--on|--off]`, `pane move [<pane>] --beside <other> [--edge left|right|up|down]` or `--alone`, `pane swap [<pane>] <other>`, `pane resize [<pane>] --toward <side> [--steps <n>]` or `--width|--height <percent>`, and `cursio tab rename [--pane <pane>] <name>... | --clear` (the tools `pane_focus`, `pane_zoom`, `pane_move`, `pane_swap`, `pane_resize`, `tab_rename`): Arrange the panes you started, and say what the window did. `focus`, and a `zoom` that would hide the pane the person types in, move their view, so they happen only when `agents_may_focus` is on; else the person gets a note, the answer says `the person was asked` (exit `0`), and asking again changes nothing. A pane that a person started is theirs: arranging it is refused (exit `5`, `refused:`). Do not rearrange what the person set up unless they ask.
 ";
 
 pub fn skill_markdown() -> &'static str {
@@ -242,6 +275,9 @@ failed (or not understood or no such pane), 3 the program in the pane ended
 first, 4 stalled, 5 refused (by the cap on agents each, by an idempotence
 mismatch, or because a worker asked for more power than its Manager has),
 124 not in time.
+
+`pane` and `tab rename` arrange the tabs and splits of a window, which only a window
+has: with none open they say so and exit 3.
 
 --machine NAME, with any of them, is about the panes of another computer (a
 [[machine]] of the config file, reached over ssh) instead of this one's: the
@@ -1839,7 +1875,7 @@ pub fn whoami_text(value: &Value) -> String {
 /// fails for a command that is added here and has not been looked at there.
 pub(crate) const PANE_VERBS: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e", "notify", "run", "workflow", "events",
+    "restart", "open", "-e", "notify", "run", "workflow", "events", "pane",
 ];
 
 /// Whether `command` is one of those that work panes.
@@ -1888,6 +1924,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "run" => run_verb::run_command(rest),
         "workflow" => workflow_verb::workflow(rest),
         "events" => events_verb::events(rest),
+        "pane" => arrange_verb::pane(rest),
         _ => return None,
     };
     Some(exit_of(result))
@@ -2786,8 +2823,23 @@ fn tab(rest: &[String]) -> Done {
         Some("ls" | "list") => tab_ls(&rest[1..]),
         Some("close" | "stop" | "kill") => tab_close(&rest[1..]),
         Some("go" | "show") => tab_go(&rest[1..]),
-        _ => Err("cursio tab new ... | cursio tab go TAB | cursio tab ls [--json] | cursio tab close [--subtree] TAB (see `cursio --help`)".into()),
+        Some("rename") => arrange_verb::tab_rename(&rest[1..]),
+        _ => Err("cursio tab new ... | cursio tab go TAB | cursio tab rename NAME... | cursio tab ls [--json] | cursio tab close [--subtree] TAB (see `cursio --help`)".into()),
     }
+}
+
+/// What `cursio tab rename` was given: the pane whose tab it is (none: the pane the command runs in) and the new name, or none for `--clear`, which gives the tab its own name back. The words are read here with those of
+/// the other `tab` verbs, where `cli_contract_tests::flags_tests` holds the flags of each against its usage; `arrange_verb` asks the windows.
+fn tab_rename_words(rest: &[String]) -> Result<(Option<String>, Option<String>), String> {
+    let args = Args::read(rest, &["--clear"], &["--pane"])?;
+    let words = args.words.join(" ");
+    let name = match (args.flag(&["--clear"]), words.trim()) {
+        (true, "") => None,
+        (true, _) => return Err("--clear gives the tab its own name back, so it takes no name".into()),
+        (false, "") => return Err("tab rename wants a name: cursio tab rename [--pane PANE] NAME... (--clear gives the tab its own name back)".into()),
+        (false, name) => Some(name.to_string()),
+    };
+    Ok((args.option(&["--pane"]).map(str::to_string), name))
 }
 
 /// What a command that asked for a tab to come to the front says came of it. A window decides by `agents_may_focus` in its own
@@ -4334,6 +4386,9 @@ mod workflow_verb;
 
 /// `cursio events`: what happens in the panes, a line each, for a script that listens.
 mod events_verb;
+
+/// `cursio pane split|focus|zoom|move|swap|resize` and `cursio tab rename`: the panes of a window arranged from a command line, by a script or by an agent that started them.
+mod arrange_verb;
 
 /// How often `cursio wait` looks at its panes: a quarter of a second while what they say changes, a second once it has stood still for ten (b4278).
 mod wait_pace;

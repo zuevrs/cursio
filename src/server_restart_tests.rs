@@ -107,7 +107,8 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
     // (`plugin_cmd_remove_tests.rs`); and `away` after it for who else is attached (b3716: `wire/away_tests.rs`); and, mended in b2918 to the new fact, `plugin_prompts` after that for the questions that plugins ask;
     // and `read_at` after it for the screen of an earlier time (b1704: `server_read_at_tests.rs`); and, mended in b2778 to the new fact, `workflow` last for the runs that agents keep.
     // and `read_at` after that for the screen of an earlier time (b1704: `server_read_at_tests.rs`); mended in b1703 to the new fact, `tape_at` after that for the bar under a pane that goes back;
-    // and, mended to the new fact, `events` last for `cursio events` (`wire/events_tests.rs`).
+    // and, mended to the new fact, `events` after that for `cursio events` (`wire/events_tests.rs`);
+    // and, mended to the NEW fact, `arrange` last for the panes that a command line arranges (`wire/arrange_tests.rs`).
     assert_eq!(
         wire::reads(),
         vec![
@@ -121,7 +122,8 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
             "read_at".to_string(),
             "workflow".to_string(),
             "tape_at".to_string(),
-            "events".to_string()
+            "events".to_string(),
+            "arrange".to_string()
         ]
     );
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));

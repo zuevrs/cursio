@@ -202,6 +202,9 @@ pub enum News {
     /// The answer to a question about the tape of a pane (`Reply::Tape`, of `Request::TapeAt`): how far it reaches, when its program began to print again, and the screen of the time that was asked for as a picture, or why there is none.
     /// The bar under a pane that goes back is drawn from it. Not kept for a window that is not listening: the bar asks again when it is.
     Tape { pane: u32, reach_ms: Option<u64>, bursts: Vec<u64>, moment: Option<crate::wire::Moment>, said: Option<String> },
+    /// A command line asked this window to arrange panes (`Reply::Arrange`, after `Request::Arranges`): `ticket` is what its answer (`Request::ArrangeDone`) is for, and `new` is the pane that a split started, which the window puts
+    /// where the split says and is not asked about (the first word of a split, the question whether there is room, has none). Not kept for a window that is not listening: the server asks only the windows that said they can.
+    Arrange { ticket: u64, what: crate::wire::Arrange, new: Option<Box<PaneInfo>> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -874,6 +877,8 @@ struct Shared {
     workflows: Mutex<Vec<crate::wire::WorkflowRun>>,
     /// Whether this window said that it shows the workflow runs (`Request::Workflow` with `Watch`): said again on every connection (`resume`), for the server forgets a window with its connection.
     watching: AtomicBool,
+    /// Whether this window said that it can carry out the arranging of panes that a command line asks for (`Request::Arranges`): said again on every connection (`resume`), for the server forgets a window with its connection.
+    arranges: AtomicBool,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1150,6 +1155,7 @@ impl Session {
             prompts: AtomicBool::new(false),
             workflows: Mutex::new(Vec::new()),
             watching: AtomicBool::new(false),
+            arranges: AtomicBool::new(false),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1364,6 +1370,10 @@ impl Session {
         if matches!(request, Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, .. }) {
             self.shared.watching.store(true, Ordering::Release);
         }
+        // And one that can carry out the arranging of panes that a command line asks for (`Arranges`).
+        if matches!(request, Request::Arranges) {
+            self.shared.arranges.store(true, Ordering::Release);
+        }
         // A plugin request is for a server that said it hosts plugins; an older one would hang up on it (see `speaks_plugins`).
         if request.is_plugin() && !self.speaks_plugins() {
             return;
@@ -1486,6 +1496,7 @@ impl Session {
                 prompts: AtomicBool::new(false),
                 workflows: Mutex::new(Vec::new()),
                 watching: AtomicBool::new(false),
+                arranges: AtomicBool::new(false),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -2496,6 +2507,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if watching && serves_runs {
         let _ = writer.send(wire::control(&Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None }));
     }
+    // A window that can carry out the arranging of panes that a command line asks for says so again on the new connection, as the server forgot it with the old one: when the server says it reads it.
+    if shared.arranges.load(Ordering::Acquire) && lock(&shared.reads).iter().any(|word| word == wire::READS_ARRANGE) {
+        let _ = writer.send(wire::control(&Request::Arranges));
+    }
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.
     if same {
@@ -2534,6 +2549,19 @@ fn keys_missing(host: &str) -> String {
 fn bring_news(shared: &Shared, news: News) {
     if let Some(tx) = &*lock(&shared.news) {
         let _ = tx.unbounded_send(news);
+    }
+}
+
+/// What the session keeps of a pane that appeared (`Reply::Appeared`, and the pane that a split of a command line started, `Reply::Arrange`): how it wakes the pane that started it, who started it, and the feed of that pane.
+fn note_appeared(shared: &Shared, info: &PaneInfo) {
+    if let Some(mode) = info.wake_mode {
+        lock(&shared.wake_panes).insert(info.id, mode);
+    }
+    if let Some(parent) = info.parent.filter(|&p| p != info.id) {
+        lock(&shared.parent_panes).insert(info.id, parent);
+        if !lock(&shared.feeds).contains_key(&parent) {
+            ask_feed(shared, parent);
+        }
     }
 }
 
@@ -2650,16 +2678,15 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 }
             }
             Outgoing::Reply(Reply::Appeared(info)) => {
-                if let Some(mode) = info.wake_mode {
-                    lock(&shared.wake_panes).insert(info.id, mode);
-                }
-                if let Some(parent) = info.parent.filter(|&p| p != info.id) {
-                    lock(&shared.parent_panes).insert(info.id, parent);
-                    if !lock(&shared.feeds).contains_key(&parent) {
-                        ask_feed(shared, parent);
-                    }
-                }
+                note_appeared(shared, &info);
                 bring_news(shared, News::Appeared(Box::new(info)));
+            }
+            // Work for this window (a split, a zoom, a move ...): a pane that a split started is noted as any pane that appears is, and the window does the rest.
+            Outgoing::Reply(Reply::Arrange { ticket, what, new }) => {
+                if let Some(info) = &new {
+                    note_appeared(shared, info);
+                }
+                bring_news(shared, News::Arrange { ticket, what, new: new.map(Box::new) });
             }
             Outgoing::Reply(Reply::Named { pane, name }) => bring_news(shared, News::Named { pane, name }),
             Outgoing::Reply(Reply::Manager { pane, on }) => {

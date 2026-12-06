@@ -1314,8 +1314,9 @@ fn every_listed_tool_takes_a_value_of_the_wrong_shape_for_each_argument_without_
 
 /// The options of `cursio` that stand alone: a word that follows one of them is a word of the command, and is read as an option if it looks like one.
 const STANDING_ALONE: &[&str] = &[
-    "--all", "--any", "--append", "--double", "--draft", "--enter", "--focus", "--full", "--headed", "--hid", "--interrupt", "--json", "--no-enter",
-    "--no-setup", "--probe", "--right", "--same-folder", "--set-upstream", "--setup", "--staged", "--subtree", "--wait",
+    "--all", "--alone", "--any", "--append", "--clear", "--double", "--down", "--draft", "--enter", "--focus", "--full", "--headed", "--hid", "--interrupt",
+    "--json", "--left", "--no-enter", "--no-setup", "--off", "--on", "--probe", "--right", "--same-folder", "--set-upstream", "--setup", "--staged",
+    "--subtree", "--up", "--wait",
 ];
 
 /// Cells `json/a text that looks like an option`: a text that an agent gives a tool (each argument that takes text, one at a time, and the

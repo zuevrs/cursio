@@ -23,17 +23,23 @@ use crate::mcp::cost::{Served, served_by};
 /// say how an agent that runs the calls of one message one after another (omp) is to hand work to helpers; it is no room for a tool.
 /// MOVED from 56,500 to 57,000, on purpose: `helpers` of `agent_start` (one call that starts several Threads at the same time, 424 bytes of its schema and words)
 /// made the list 56,656 bytes in 58 tools; the line stands 344 above it, as it stood above the list before.
-const ALL: usize = 57_000;
+/// MOVED from 57,000 to 63,100, on purpose: the seven tools that arrange the panes of a window (`pane_split`, `pane_focus`, `pane_zoom`, `pane_move`, `pane_swap`, `pane_resize` and
+/// `tab_rename`: the same verbs as `cursio pane` and `cursio tab rename`, for a Manager and its workers) are 6,046 bytes of the JSON of the list, counted from their own texts with the commas
+/// between them. The 6,100 is those tools and the 54 over them, which is no room for another tool or a sentence. None of them takes a `machine`: another computer's server does not know the pane
+/// an agent runs in, so it would refuse what an agent asks of it there.
+const ALL: usize = 63_100;
 /// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
 /// MOVED from 24,000 to 24,500, on purpose, for the same 424 bytes of `helpers`: the list was 23,749 bytes and is 24,173 in 21 tools.
-const PANES: usize = 24_500;
+/// MOVED from 24,500 to 30,600, on purpose, for the same seven tools that arrange the panes of a window, 6,046 bytes (all of them are pane tools).
+const PANES: usize = 30_600;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
 const READ: usize = 17_000;
 
 /// What the list of the tools that a NEW Thread starts with may hold, in the bytes of the JSON of its tools (42,105 when it was measured, with no plugin; 44 tools). The 395 above
 /// buy a few words in a text, not a tool.
 /// MOVED from 42,500 to 42,900, on purpose, for the 424 bytes of `helpers` of `agent_start`: the list is 42,529 bytes in 44 tools, and the 371 above it buy a few words, not a tool.
-const NEW_THREAD: usize = 42_900;
+/// MOVED from 42,900 to 49,000, on purpose, for the same seven tools that arrange the panes of a window, 6,046 bytes (a new Thread starts with every group of the usual ones).
+const NEW_THREAD: usize = 49_000;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
 const INSTRUCTIONS: usize = 4_500;
 
@@ -70,12 +76,12 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_57000_bytes() {
+fn the_list_of_every_tool_is_not_more_than_63100_bytes() {
     within("all", ALL);
 }
 
 #[test]
-fn the_list_of_the_pane_tools_is_not_more_than_24500_bytes() {
+fn the_list_of_the_pane_tools_is_not_more_than_30600_bytes() {
     within("panes", PANES);
 }
 
@@ -85,7 +91,7 @@ fn the_list_of_the_tools_that_only_read_is_not_more_than_17000_bytes() {
 }
 
 #[test]
-fn the_list_that_a_new_thread_starts_with_is_not_more_than_42900_bytes() {
+fn the_list_that_a_new_thread_starts_with_is_not_more_than_49000_bytes() {
     within_list("`cursio mcp`, as a new Thread starts it,", served_by(&new_thread()), NEW_THREAD);
 }
 

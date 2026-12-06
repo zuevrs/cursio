@@ -1539,7 +1539,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .answering(&answers))
             },
         ),
-        // The last of the pane tools: what an agent has kept of the others keeps its place (build145, t7).
+        // Put after the other pane tools, so that what an agent has kept of them keeps its place (build145, t7).
         Tool::new(
             "machines",
             "List Computers",
@@ -1557,7 +1557,157 @@ pub fn pane_tools() -> Vec<Tool> {
                 Ok(Argv::of(&["machine", "list", "--json"]).flag("--probe", probe).done(if probe { 40 } else { 30 }))
             },
         ),
+        // The tools that arrange the panes of a window come after `machines`, the same way: what an agent has kept of the earlier tools keeps its place.
+        Tool::new(
+            "pane_split",
+            "Split a pane",
+            "Split a pane: a new pane on the side of it that `edge` says (right when left out), running `run` or a shell. Says the new pane's number; \
+             the person's view does not move. Yours and your workers' panes only: one the person started is refused. A `run` that starts a worker with \
+             more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it \
+             by hand. No room, or no window open, makes no pane and says so.",
+            Group::Panes,
+            // `run` is a command line that starts a program: `Does`, as for `pane_spawn`.
+            Effect::Does,
+            vec![
+                text("pane", ARRANGED),
+                pick("edge", "The side of the pane that the new one goes on (right when left out).", &["right", "left", "up", "down"]),
+                text("run", "A command to run in the new pane; a shell when left out."),
+                text("name", "A name for the new pane."),
+                text("cwd", "The folder to start it in; the folder of the pane that is split when left out."),
+                whole("share", "The part of the room the new pane takes, in per cent (5 to 95); half when left out."),
+                yes("same_folder", "Keep a worker that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree)."),
+            ],
+            |params| {
+                let share = params.whole("share").map(|per_cent| per_cent.to_string());
+                let side = params.some("edge").map(|edge| format!("--{edge}"));
+                let argv = Argv::of(&["pane", "split", "--json"])
+                    .word_if(side.as_deref())
+                    .option("--run", params.some("run"))
+                    .option("--name", params.some("name"))
+                    .option("--cwd", params.some("cwd"))
+                    .option("--share", share)
+                    .flag("--same-folder", params.yes("same_folder"));
+                Ok(on_pane(argv, params).done(45))
+            },
+        ),
+        Tool::new(
+            "pane_focus",
+            "Give a pane the keyboard",
+            "Give a pane the keyboard and bring its tab to the front, when the person turned on `agents_may_focus` (off by default). Otherwise nothing \
+             moves: the person gets a note with a Go button, and the answer says the person was asked, which is an answer and not a failure; asking \
+             again changes nothing. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![text("pane", ARRANGED)],
+            |params| Ok(on_pane(Argv::of(&["pane", "focus"]), params).done(30)),
+        ),
+        Tool::new(
+            "pane_zoom",
+            "Zoom a pane",
+            "Make a pane as large as its tab, or put it back. A zoom that would hide the pane the person types in follows `agents_may_focus` as \
+             `pane_focus` does. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                text("pane", ARRANGED),
+                pick("to", "on makes the pane as large as its tab, off puts it back; left out, the other of what it is now.", &["on", "off"]),
+            ],
+            |params| {
+                let to = params.some("to");
+                let argv = Argv::of(&["pane", "zoom"]).flag("--on", to == Some("on")).flag("--off", to == Some("off"));
+                Ok(on_pane(argv, params).done(30))
+            },
+        ),
+        Tool::new(
+            "pane_move",
+            "Move a pane",
+            "Move a pane against a side of another pane, in whatever tab that one is in, or into a tab of its own. The keyboard and the tab in front \
+             stay where they were. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                text("pane", ARRANGED),
+                text("beside", "The pane to put it against, by number or name; it may be in another tab."),
+                pick("edge", "The side of `beside` that it goes on (right when left out).", &["right", "left", "up", "down"]),
+                yes("alone", "True to put it in a tab of its own, in place of `beside`."),
+            ],
+            |params| {
+                let argv = Argv::of(&["pane", "move"])
+                    .option("--beside", params.some("beside"))
+                    .option("--edge", params.some("edge"))
+                    .flag("--alone", params.yes("alone"));
+                Ok(on_pane(argv, params).done(30))
+            },
+        ),
+        Tool::new(
+            "pane_swap",
+            "Swap two panes",
+            "Change the places of two panes, in one tab or between two. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![text("pane", ARRANGED), text("with", "The pane to change places with, by number or name.").must()],
+            |params| {
+                let other = params.some("with").ok_or("with is needed: the pane to change places with, its number or its name")?;
+                Ok(Argv::of(&["pane", "swap", "--"]).word_if(params.some("pane")).word(other).done(30))
+            },
+        ),
+        Tool::new(
+            "pane_resize",
+            "Resize a pane",
+            "Make a pane larger or smaller: `toward` a side moves its divider on that side, by `steps`, or `width` or `height` gives it that share of \
+             its tab. Says what it has after. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                text("pane", ARRANGED),
+                pick("toward", "The side whose divider moves.", &["right", "left", "up", "down"]),
+                whole("steps", "How many steps, 1 to 20 (1 when left out): a step is a twentieth of the room of the pane's split."),
+                whole("width", "The share of its tab's width that the pane gets, in per cent (5 to 95)."),
+                whole("height", "The share of its tab's height that the pane gets, in per cent (5 to 95)."),
+            ],
+            |params| {
+                let given = |name: &str| params.whole(name).map(|whole| whole.to_string());
+                let argv = Argv::of(&["pane", "resize"])
+                    .option("--toward", params.some("toward"))
+                    .option("--steps", given("steps"))
+                    .option("--width", given("width"))
+                    .option("--height", given("height"));
+                Ok(on_pane(argv, params).done(30))
+            },
+        ),
+        Tool::new(
+            "tab_rename",
+            "Rename a tab",
+            "Give the tab that holds a pane a name, plain text with a letter in it, or with `clear` take it away and have the tab's own name back. \
+             Your own tab and your workers' only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                text("name", "The new name."),
+                yes("clear", "True to take the name away."),
+                text("pane", "A pane of the tab, by number or name; left out, the pane you run in."),
+            ],
+            |params| {
+                let argv = Argv::of(&["tab", "rename"]).option("--pane", params.some("pane")).flag("--clear", params.yes("clear"));
+                Ok(match params.some("name") {
+                    Some(name) => argv.word("--").word(name),
+                    None => argv,
+                }
+                .done(30))
+            },
+        ),
     ]
+}
+
+/// What an arranging tool names as the pane to work on: its own when none is said (the command reads `CURSIO_PANE`).
+const ARRANGED: &str = "The pane's number from pane_list, or its name; yours when left out.";
+
+/// The command of an arranging tool, aimed at the pane that was named. The name goes after `--`, so that one with a dash in front is a name and not an option.
+fn on_pane(argv: Argv, params: &Params) -> Argv {
+    match params.some("pane") {
+        Some(pane) => argv.word("--").word(pane),
+        None => argv,
+    }
 }
 
 /// The number a browser tool is given for what to use on the page.
@@ -3588,7 +3738,9 @@ impl Server {
             Ok(call) => call,
             Err(message) => return Ok(Some(with_ignored(said(&format!("{name}: {message}"), true)))),
         };
+        // `pane_split` is no typing into a pane: an agent splits its own pane to put a helper beside it, and what it may split is the server's to say.
         if tool.effect == Effect::Does
+            && tool.name != "pane_split"
             && let Some(refusal) = self.aimed_at_own_pane(tool.name, &checked, cancel)
         {
             return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
@@ -4301,6 +4453,8 @@ mod tests {
             "pane_close",
             "tab_close",
             "tab_go",
+            // `pane_split` runs a command line in the pane it makes, as `pane_spawn` does, so it is among the tools that do.
+            "pane_split",
             // A Thread that `open` goes back to is an agent that starts, so it is among the tools that do (and a folder it opens is no less a tab).
             "open",
             "agent_start",
@@ -4315,6 +4469,11 @@ mod tests {
             assert!(does.contains(&tool), "{tool}");
         }
         assert!(named(Effect::Acts).contains(&"pane_name"));
+        // What only moves what is on the person's screen and is put back by moving it again is a small thing: it acts.
+        let acts = named(Effect::Acts);
+        for tool in ["pane_focus", "pane_zoom", "pane_move", "pane_swap", "pane_resize", "tab_rename"] {
+            assert!(acts.contains(&tool), "{tool}");
+        }
         // And what only looks says so, for a client that lets those through unasked.
         let looks = named(Effect::Reads);
         assert!(looks.contains(&"pane_list") && looks.contains(&"pane_read") && looks.contains(&"pane_wait") && looks.contains(&"tab_list"));
@@ -4501,6 +4660,31 @@ mod tests {
             ("open", json!({ "what": "/tmp/p" }), vec!["open", "--", "/tmp/p"]),
             ("open", json!({ "what": "cursio://thread?agent=claude&session=abc-1" }), vec!["open", "--", "cursio://thread?agent=claude&session=abc-1"]),
             ("open", json!({ "what": "--machine=x" }), vec!["open", "--", "--machine=x"]),
+            // The tools that arrange the panes of a window (`cursio pane`, `cursio tab rename`): the pane is named after `--`, so that nothing an agent says is taken for an
+            // option, and it is the agent's own when none is said.
+            ("pane_split", json!({}), vec!["pane", "split", "--json"]),
+            (
+                "pane_split",
+                json!({ "pane": 3, "edge": "down", "run": "npm test", "name": "tests", "cwd": "/tmp/p", "share": 30, "same_folder": true }),
+                vec!["pane", "split", "--json", "--down", "--run", "npm test", "--name", "tests", "--cwd", "/tmp/p", "--share", "30", "--same-folder", "--", "3"],
+            ),
+            ("pane_split", json!({ "pane": "--run", "edge": "LEFT" }), vec!["pane", "split", "--json", "--left", "--", "--run"]),
+            ("pane_focus", json!({}), vec!["pane", "focus"]),
+            ("pane_focus", json!({ "pane": "build" }), vec!["pane", "focus", "--", "build"]),
+            ("pane_zoom", json!({ "pane": 4 }), vec!["pane", "zoom", "--", "4"]),
+            ("pane_zoom", json!({ "to": "on" }), vec!["pane", "zoom", "--on"]),
+            ("pane_zoom", json!({ "pane": 4, "to": "OFF" }), vec!["pane", "zoom", "--off", "--", "4"]),
+            ("pane_move", json!({ "pane": 5, "beside": 3, "edge": "up" }), vec!["pane", "move", "--beside", "3", "--edge", "up", "--", "5"]),
+            ("pane_move", json!({ "alone": true }), vec!["pane", "move", "--alone"]),
+            ("pane_swap", json!({ "with": 3 }), vec!["pane", "swap", "--", "3"]),
+            ("pane_swap", json!({ "pane": 5, "with": "build" }), vec!["pane", "swap", "--", "5", "build"]),
+            ("pane_resize", json!({ "toward": "left" }), vec!["pane", "resize", "--toward", "left"]),
+            ("pane_resize", json!({ "pane": 5, "toward": "down", "steps": 3 }), vec!["pane", "resize", "--toward", "down", "--steps", "3", "--", "5"]),
+            ("pane_resize", json!({ "width": 60 }), vec!["pane", "resize", "--width", "60"]),
+            ("pane_resize", json!({ "pane": "build", "height": "40" }), vec!["pane", "resize", "--height", "40", "--", "build"]),
+            ("tab_rename", json!({ "name": "Build and test" }), vec!["tab", "rename", "--", "Build and test"]),
+            ("tab_rename", json!({ "pane": 4, "name": "--odd" }), vec!["tab", "rename", "--pane", "4", "--", "--odd"]),
+            ("tab_rename", json!({ "clear": true }), vec!["tab", "rename", "--clear"]),
         ];
         for (tool, given, expected) in table {
             assert_eq!(argv(tool, given.clone()), words(&expected), "{tool} {given}");
@@ -4818,9 +5002,11 @@ mod tests {
         // Nothing was run for any of that, but listing the panes to know what a name meant.
         assert!(fake.calls().iter().all(|call| call.argv[0] == "ps"), "{:?}", fake.calls());
         // A tool that works a pane and is not in that list is a tool that was not thought of here.
+        // Mended to the new fact: `pane_split` is a tool that does and takes a `pane`, and it is left out of the list on purpose, since an agent splits its own pane to put a helper
+        // beside it (the test of its own is `an_agent_may_split_the_pane_it_runs_in_and_the_server_says_what_else`).
         let mut does: Vec<&str> = all_tools(&Options::default())
             .iter()
-            .filter(|tool| tool.effect == Effect::Does && tool.args.iter().any(|arg| arg.name == "pane"))
+            .filter(|tool| tool.effect == Effect::Does && tool.name != "pane_split" && tool.args.iter().any(|arg| arg.name == "pane"))
             .map(|tool| tool.name)
             .collect();
         does.sort();
@@ -4852,6 +5038,24 @@ mod tests {
         let blind = Fake::giving(|call| if call.argv[0] == "ps" { outcome(1, "", "no session server") } else { outcome(0, "ok", "") });
         let answer = call_tool(&in_seven(&blind), "pane_send", json!({"pane": "build", "text": "x"}));
         assert_eq!(answer["result"]["isError"], false, "{}", text_of(&answer));
+    }
+
+    #[test]
+    fn an_agent_may_split_the_pane_it_runs_in_and_the_server_says_what_else() {
+        let fake = Fake::giving(|_| outcome(0, "{}", ""));
+        let in_seven = Server::new(&Options::default(), Box::new(Arc::clone(&fake))).in_pane(Some(7));
+        // Splitting its own pane is how an agent puts a helper beside it: the tool is not held back from the pane the server runs in, by number or by a name.
+        for wanted in [json!(7), json!("7"), json!("build")] {
+            let answer = call_tool(&in_seven, "pane_split", json!({ "pane": wanted, "run": "sh" }));
+            assert_eq!(answer["result"]["isError"], false, "{wanted}: {}", text_of(&answer));
+        }
+        let splits = fake.calls().iter().filter(|call| call.argv.first().map(String::as_str) == Some("pane")).count();
+        assert_eq!(splits, 3, "{:?}", fake.calls());
+        // Whether a pane may be split is for the server to say from where the command runs, which the command line tells it: nothing of that is decided here, and the
+        // other tools that arrange are not held back either (their own pane is the one an agent may move, or zoom, or rename the tab of).
+        for (tool, given) in [("pane_zoom", json!({ "pane": 7 })), ("pane_focus", json!({ "pane": 7 })), ("tab_rename", json!({ "pane": 7, "name": "me" }))] {
+            assert_eq!(call_tool(&in_seven, tool, given)["result"]["isError"], false, "{tool}");
+        }
     }
 
     #[test]

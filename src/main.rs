@@ -125,6 +125,8 @@ mod menu;
 mod motion_flags;
 mod osc;
 mod outside;
+// The arithmetic of arranging panes from a command line (`cursio pane split|move|swap|resize`): the room for a split, the divider that a resize moves.
+mod pane_arrange;
 mod pane_tape;
 // The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is the `luau` feature, a default one beside `gui`, and not in the server.
 // `cursio plugin check` runs it (`plugin_check`), and so does the window (`luau_window`).
@@ -1125,7 +1127,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "notify", "tab", "agent", "status",
-    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run", "workflow", "events",
+    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run", "workflow", "events", "pane",
 ];
 
 fn verb_help(verb: &str) -> Option<String> {

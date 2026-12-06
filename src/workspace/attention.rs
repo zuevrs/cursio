@@ -462,6 +462,8 @@ impl Workspace {
         self.plugin_prompts_declare();
         // This window shows the workflow runs on the card of the agents (`cursio workflow`); a server that does not know them is not told, and the session says it again on every connection.
         self.session.request(&crate::wire::Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None });
+        // This window carries out the arranging of panes that a command line asks for (`cursio pane split`, `cursio tab rename`); a server that does not read it is not told, and the session says it again on every connection.
+        self.session.request(&crate::wire::Request::Arranges);
         self.luau_listen(window, cx);
         self.start_update_check(cx);
         self.start_clean_merged(cx);
@@ -567,6 +569,8 @@ impl Workspace {
             }
             News::TabShown { panes, .. } => self.tab_shown(&panes, window, cx),
             News::Banner { pane, title, text } => self.banner_told(pane, title, text, window, cx),
+            // A command line asked for panes to be arranged (`workspace/arrange.rs`).
+            News::Arrange { ticket, what, new } => self.arrange_asked(ticket, what, new.as_deref(), window, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

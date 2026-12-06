@@ -2,8 +2,8 @@
 //! power than its Manager"; the other half, that an agent may answer a helper's question but may not allow its permission ask, is
 //! `Server::gate_input`, and `guard_plugin_answer` here for a plugin's answer).
 //!
-//! Every door that starts an agent for an agent ends in `Server::handle` as `Request::Launch` or `Request::OpenTab` (`cursio agent start`,
-//! `spawn --run`, `tab new`, `worktree new --agent`, and the MCP tools over them); the window's own starts are `Request::Spawn` and do not
+//! Every door that starts an agent for an agent ends in `Server::handle` as `Request::Launch`, `Request::OpenTab` or a split that runs a command (`Request::Arrange`: `cursio agent start`,
+//! `spawn --run`, `tab new`, `pane split --run`, `worktree new --agent`, and the MCP tools over them); the window's own starts are `Request::Spawn` and do not
 //! pass here, and neither does a schedule's (no Manager). So the cap is ONE look at the top of `handle`, and the person's palette, Board and
 //! plain shell are never capped. A plugin's start is not a request of a client: it comes by `handle_plugin_call`, and `check_plugin_power` is
 //! the same look for it (a plugin can be written by an agent in one turn, so its request is an agent's request).
@@ -140,6 +140,8 @@ impl Server {
             // What an agent types into a plain shell is run by that shell as a line, so a line that starts an agent is a start, whether or not it is ended with Return
             // (the next call may end it). `from` is the Manager as it is for a launch: none is a person's, and a plain shell's pane is a person typing in it.
             Request::Say { text, from, .. } => (*from, vec![text.as_str()]),
+            // A split that runs a command starts it in a pane of its own: the line is read against the power of the agent that arranges, as the line of any start is (`server_arrange`).
+            Request::Arrange { what: wire::Arrange::Split { input: Some(input), .. }, from, agent } => (self.arranger(*from, *agent).manager(), vec![input.as_str()]),
             _ => return Ok(()),
         };
         let Some(parent) = parent else {
