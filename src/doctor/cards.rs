@@ -16,7 +16,7 @@ use crate::vendors::own_log::OwnLog;
 use crate::vendors::power::Level;
 use crate::vendors::side::Held;
 use crate::vendors::wake::Wake;
-use crate::vendors::{ToolsDoor, VendorId, VendorSpec};
+use crate::vendors::{AgentRoute, ToolsDoor, VendorId, VendorSpec};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -113,7 +113,9 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another"]),
+    // Mended to the new fact: `sdk_route` says that dsh has a second way in, its own SDK (`dsh --profile sdk`), which a bridge in this program turns into ACP, and names the flag and the two values of it;
+    // `prompt_in_turn_flag` is where the answer to `initialize` of that bridge says that a message goes into the turn that runs (the ACP of dsh says nothing of it, so on ACP the turn is stopped and the message sent).
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).
@@ -216,6 +218,27 @@ fn wake_of(wake: Wake) -> Value {
     }
 }
 
+/// How Cursio reaches the agent, for this build: by ACP, which every card speaks, and by the agent's own SDK where the card has a second way in (`VendorAcpQuirks::sdk_route`). `on` is the route that a Thread
+/// begins on where nothing chose another (`AgentRoute::default`), which is ACP: the second way ships off. What a person chose for this computer (`[agent_route]`, the environment's word) is of this computer and
+/// is not in a document that is the same on every computer that runs the same build. `send_now` says what Send now does on each route, as the card's own methods say it.
+fn route_of(spec: &VendorSpec) -> Value {
+    let (acp, sdk) = (AgentRoute::Acp.key(), AgentRoute::Sdk.key());
+    let on = AgentRoute::default().key();
+    let Some(route) = spec.acp_quirks.sdk_route() else {
+        return json!({"on": on, "ways": [acp]});
+    };
+    let send_now = |way: AgentRoute| json!({"way": spec.send_now_on(way).key(), "words": spec.send_now_on(way).words()});
+    json!({
+        "on": on,
+        "ways": [acp, sdk],
+        "flag": route.flag,
+        "values": {acp: route.acp, sdk: route.sdk},
+        "setting": "agent_route",
+        "env": crate::config::route_word(spec.key),
+        "send_now": {acp: send_now(AgentRoute::Acp), sdk: send_now(AgentRoute::Sdk)},
+    })
+}
+
 fn side_of(spec: &VendorSpec) -> Value {
     match spec.side {
         Some(side) => json!({
@@ -261,6 +284,7 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         // way, read from its methods (`VendorSpec::send_now`) as a key and as words, is what `Steer` does. Claude Code takes it into the turn only where
         // the agent says it can (`_meta.steering.supported` in `initialize`), so the canary compares that answer of the real agent with `way`.
         "send_now": {"way": spec.send_now().key(), "words": spec.send_now().words(), "press": SEND_NOW_PRESS},
+        "route": route_of(spec),
         "effort": {
             "top_word": look.word,
             "rainbow": look.rainbow,
@@ -305,7 +329,7 @@ pub fn text(document: &Value) -> String {
         out.push_str(&format!("{:<11} {:<13} acp: {}\n", word("key"), word("display_name"), agent["default_acp_command"].as_str().unwrap_or("none")));
         let quirks = agent["acp_quirks"]["on"].as_array().map_or(0, Vec::len);
         out.push_str(&format!(
-            "            tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {} | send now: {}\n",
+            "            tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {}{} | send now: {}\n",
             word("tools_door"),
             yes_no(&agent["starts_as_thread"]),
             yes_no(&agent["keeps_local_session_files"]),
@@ -314,10 +338,21 @@ pub fn text(document: &Value) -> String {
             quirks,
             agent["power"]["floor"].as_str().unwrap_or("-"),
             agent["hooks"]["kind"].as_str().unwrap_or("-"),
+            route_line(&agent["route"]),
             send_now_line(&agent["send_now"]),
         ));
     }
     out
+}
+
+/// The route that the build begins a Thread on, and what the second way does that the first does not, for a card that has a second way in: nothing for the others, whose line is as it was.
+fn route_line(route: &Value) -> String {
+    let ways = route["ways"].as_array().map_or(0, Vec::len);
+    if ways < 2 {
+        return String::new();
+    }
+    let sdk = AgentRoute::Sdk.key();
+    format!(" | route: {} ({sdk}: {})", route["on"].as_str().unwrap_or("-"), route["send_now"][sdk]["words"].as_str().unwrap_or("-"))
 }
 
 /// What a press of Send now does, and in brackets what `Steer` does where it is another thing: the press comes first because it is what a person who has chosen nothing gets.

@@ -412,6 +412,18 @@ impl VendorAcpQuirks for DshQuirks {
     fn is_spelling_of_another(&self, description: &str) -> bool {
         description.trim_start().starts_with(SPELLING_NOTE)
     }
+
+    /// dsh has a second way in beside `--profile acp`: `--profile sdk`, the runtime that its own programs are built on, which speaks JSON-RPC over its input and output (not ACP) and which this program
+    /// bridges (`acp::dsh_sdk`). It is off until the person turns it on (`[agent_route]`, or the environment word that tests use): the line that the card gives is the ACP one.
+    fn sdk_route(&self) -> Option<super::SdkRoute> {
+        Some(super::SdkRoute { flag: "--profile", acp: "acp", sdk: "sdk" })
+    }
+
+    /// Where the answer to `initialize` says that a message that comes while its turn runs is taken into that turn: the bridge of the SDK route answers `initialize` itself and says it, since the server
+    /// queues a second `session/prompt` at once and its running turn reads it at the next step. `dsh --profile acp` says no such thing, so the flag is true on the SDK route alone (`VendorSpec::send_now_on`).
+    fn prompt_in_turn_flag(&self) -> Option<&'static str> {
+        Some(crate::acp::dsh_sdk::PROMPT_WHILE_RUNNING)
+    }
 }
 
 /// How the description of a model that is a second spelling of another begins (`is_spelling_of_another`).

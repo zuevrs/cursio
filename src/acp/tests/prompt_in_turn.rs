@@ -158,8 +158,9 @@ fn the_real_handshakes_of_droid_and_devin_are_read_for_the_flag() {
         assert_eq!(prompts_sent(&talk), ["first", "also check Cargo.toml"], "{who}");
     }
     // No other card names a flag: Hermes Agent and Grok queue a second prompt, Antigravity ends the first turn with it, and nobody else was seen to take one.
+    // Mended to the new fact (dsh over its SDK): dsh's card names the flag that its own bridge answers `initialize` with (`acp::dsh_sdk`), which no dsh on ACP says; its `send_now` stays the one of ACP.
     for card in VendorId::ALL {
-        if !matches!(card, VendorId::Droid | VendorId::Devin) {
+        if !matches!(card, VendorId::Droid | VendorId::Devin | VendorId::Dsh) {
             assert_eq!(card.spec().acp_quirks.prompt_in_turn_flag(), None, "{}", card.spec().key);
         }
     }

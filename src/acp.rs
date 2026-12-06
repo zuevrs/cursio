@@ -21,6 +21,8 @@ mod cli;
 mod dialect;
 mod direct;
 pub(crate) mod dsh_history;
+// dsh over its own SDK (`dsh --profile sdk`): the second bridge for the agent, beside the one that ACP gives it, chosen by the card.
+pub(crate) mod dsh_sdk;
 mod engine;
 pub(crate) mod git_roots;
 #[cfg(test)]

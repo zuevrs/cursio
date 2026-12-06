@@ -9323,3 +9323,28 @@ The rules, one by one	Правила по одному
 As its settings file lists them	Как их перечисляет файл настроек
 {n} more rule in its settings file	ещё {n} правило в файле настроек	ещё {n} правила в файле настроек	ещё {n} правил в файле настроек
 A … stands for words that may be a secret: the file has them	… заменяет слова, которые могут быть секретом: они остались в файле
+# dsh over its own SDK (src/acp/dsh_sdk)
+Allow once	Разрешить один раз
+Answer these questions	Ответьте на вопросы
+This session is open in another dsh	Эта сессия открыта в другом dsh
+Close it there, or wait for it to end, and send your message again	Закройте её там или дождитесь конца и отправьте сообщение снова
+dsh has no record of this session any more	У dsh больше нет записи об этой сессии
+Start a new Thread to go on	Чтобы продолжить, начните новый Тред
+dsh could not read the history of this session	dsh не смог прочитать историю этой сессии
+dsh could not take the session back: {why}	dsh не смог вернуть сессию: {why}
+Send your message again to try once more	Отправьте сообщение снова, чтобы попробовать ещё раз
+dsh could not start over its SDK: {why}	dsh не смог запуститься через свой SDK: {why}
+To use dsh the usual way again, set dsh = "acp" under [agent_route] in the settings file	Чтобы снова использовать dsh обычным способом, укажите dsh = "acp" в разделе [agent_route] файла настроек
+Stopping dsh ends its process, so its helpers end with it: {names}	Остановка dsh завершает его процесс, поэтому его помощники завершатся вместе с ним: {names}
+Stopping dsh ends its process, so the background jobs it runs end with it	Остановка dsh завершает его процесс, поэтому фоновые задачи, которые он запустил, завершатся вместе с ним
+dsh took your message into the turn that was running	dsh принял ваше сообщение в ход, который шёл
+dsh did not read your message before the turn failed, and keeps it for the next turn	dsh не успел прочитать ваше сообщение до сбоя хода и оставляет его для следующего хода
+dsh keeps your message for its next turn: the turn ended before it could be read	dsh оставляет ваше сообщение для следующего хода: ход закончился раньше, чем его прочитали
+dsh is asking the model again (attempt {attempt}): {why}	dsh снова обращается к модели (попытка {attempt}): {why}
+dsh is asking the model again (attempt {attempt})	dsh снова обращается к модели (попытка {attempt})
+dsh is asking the model again: {why}	dsh снова обращается к модели: {why}
+dsh is asking the model again	dsh снова обращается к модели
+dsh lists the helpers that run inside its own process. A helper that runs somewhere else is not listed, and its end is not told.	dsh показывает помощников, которые работают внутри его собственного процесса. Помощник, который работает где-то ещё, не показывается, и о его завершении не сообщается.
+a helper	помощник
+the helper failed	помощник завершился с ошибкой
+{n} part of your message was not sent: dsh over its SDK takes text and pictures only	{n} часть вашего сообщения не отправлена: dsh через SDK принимает только текст и картинки	{n} части вашего сообщения не отправлены: dsh через SDK принимает только текст и картинки	{n} частей вашего сообщения не отправлено: dsh через SDK принимает только текст и картинки

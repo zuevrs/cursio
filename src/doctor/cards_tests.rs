@@ -172,6 +172,44 @@ fn a_card_that_has_the_request_for_it_is_the_way_the_doctor_says_and_one_that_do
     assert!(!crate::vendors::steers_in_turn("Cursor Agent") && !crate::vendors::steers_in_turn(""));
 }
 
+/// How a build reaches each agent: by ACP, and for dsh also by its own SDK, a second way that ships off (`AgentRoute::default`). What a person chose for this computer is of this computer and is not in the document.
+#[test]
+fn the_route_that_a_build_begins_on_is_acp_for_every_card_and_only_dsh_says_that_it_has_a_second_way() {
+    use crate::vendors::{AgentRoute, SendNow};
+    assert_eq!(AgentRoute::default(), AgentRoute::Acp, "the second way ships off: no Thread begins on it until a person says so or the default is flipped");
+    for (agent, id) in agents().iter().zip(VendorId::ALL) {
+        let spec = id.spec();
+        assert_eq!(agent["route"]["on"], "acp", "{}", spec.key);
+        let ways = if id == VendorId::Dsh { json!(["acp", "sdk"]) } else { json!(["acp"]) };
+        assert_eq!(agent["route"]["ways"], ways, "{}", spec.key);
+        assert_eq!(spec.acp_quirks.sdk_route().is_some(), id == VendorId::Dsh, "{}: the card says the second way, and no name does", spec.key);
+        // What a card does on the route that the build begins on is the card's `send_now`; the other cards have the one route, and nothing of it moves with a second.
+        assert_eq!(agent["send_now"]["way"], json!(spec.send_now_on(AgentRoute::default()).key()), "{}", spec.key);
+        assert_eq!(spec.send_now_on(AgentRoute::Sdk), if id == VendorId::Dsh { SendNow::IntoTurn } else { spec.send_now() }, "{}", spec.key);
+    }
+    let dsh = agents().into_iter().find(|agent| agent["key"] == "dsh").expect("dsh has a card");
+    assert_eq!(
+        dsh["route"],
+        json!({
+            "on": "acp",
+            "ways": ["acp", "sdk"],
+            "flag": "--profile",
+            "values": {"acp": "acp", "sdk": "sdk"},
+            "setting": "agent_route",
+            "env": "CURSIO_ROUTE_DSH",
+            "send_now": {
+                "acp": {"way": "stops_and_sends", "words": "stops the turn and sends the message"},
+                "sdk": {"way": "into_turn", "words": "takes the message into the turn"},
+            },
+        })
+    );
+    // The line that the card starts a Thread with is the first route's: the flag says `acp`, and the build moves it to the other value only where the route says it.
+    let line: Vec<String> = VendorId::Dsh.spec().default_acp_command.expect("dsh has a line").split_whitespace().map(str::to_string).collect();
+    let route = VendorId::Dsh.spec().acp_quirks.sdk_route().expect("dsh has a second way");
+    assert!(!route.is_on(&line), "{line:?}");
+    assert!(route.is_on(&route.put_on(&line, AgentRoute::Sdk)), "{line:?}");
+}
+
 #[test]
 fn the_argv_of_an_agent_is_its_line_cut_at_the_spaces_and_an_adapter_is_named_where_one_is_kept() {
     for agent in agents() {
@@ -307,7 +345,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // dsh's card has five quirks since a Stop was seen to leave a background job that an earlier turn began (`local_history`, `stop_leaves_commands`, `stop_left_jobs`,
     // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4), and six since a model that is only another
     // spelling of a route is told by `is_spelling_of_another` (r259): the pin goes to the new fact, it is not loosened.
-    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 6"), "{dsh}");
+    // Mended to the new fact again (dsh over its SDK): two more, `prompt_in_turn_flag` and `sdk_route`, the flag where the bridge's `initialize` says that a message goes into the turn and the card's second way in; the pin said `quirks: 6`.
+    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 8"), "{dsh}");
+    // And its second line says which route a build begins its Threads on, and what the other one does that this one does not: the only card that says one.
+    assert!(dsh.contains("| route: acp (sdk: takes the message into the turn) | send now:"), "{dsh}");
+    assert_eq!(text.matches("| route: ").count(), 1, "no other card has a second way in: {text}");
     // Mended to the new fact (the places of the four cards after dsh): they stand in the order of the registry, two lines each, Droid at 18, Hermes Agent at 20, Antigravity at 22 and
     // Devin at 24. Each of the packs wrote its own card as the one after dsh or as the end of the text, and the merge kept all three, so each card takes ITS two lines now.
     // Droid: the program line of its Thread, no session files read, and the floor of its power (a plain start only reads). Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `droid_hooks_tests`):

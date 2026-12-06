@@ -5676,6 +5676,9 @@ pub struct Config {
     /// given in place of the general one). A word that is left out is the agent's own choice. The page of one agent writes it (`settings_ui/agent_page.rs`); the template does not show it
     /// (`config/agent_start.rs`).
     pub agent_start: std::collections::BTreeMap<String, AgentStart>,
+    /// Which way an agent that has two is reached by, by the agent's key (`[agent_route]`: `dsh = "sdk"`): `acp`, the way every agent was reached, or `sdk`, the agent's own wire, which a bridge in this
+    /// program turns into ACP (`acp/dsh_sdk.rs`). Left out, an agent is reached by ACP, and one whose card has no second way is not listed. Read it through `agent_route_of` (`config/agent_start.rs`).
+    pub agent_route: std::collections::BTreeMap<String, crate::vendors::AgentRoute>,
     /// Which agents the `+` menu lists and in what order (`[agent_menu]`: `order` and `hidden`, each agent by its id in the catalogue). Left out, the list is the usual one
     /// (`config/agent_menu.rs`).
     pub agent_menu: AgentMenu,
@@ -6007,6 +6010,7 @@ impl Default for Config {
             chrome_when_list_away: None,
             browser_view: None,
             agent_start: std::collections::BTreeMap::new(),
+            agent_route: std::collections::BTreeMap::new(),
             agent_menu: AgentMenu::default(),
             window_follows_list: false,
             computers_only_online: false,
@@ -6613,6 +6617,7 @@ impl Config {
         config.services.settle();
         profile::settle(&mut config.profiles);
         agent_start::settle(&mut config.agent_start);
+        agent_start::settle_routes(&mut config.agent_route);
         agent_menu::settle(&mut config.agent_menu);
         let mut enabled_plugins = std::collections::HashSet::new();
         config.plugins.enabled.retain_mut(|id| {
@@ -8310,6 +8315,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # started with. (The settings, Agents, choose it, among the models that you starred.)
 # [small_job_model]
 # claude = "haiku"
+
+# Which way an agent is reached by, for an agent that has two, by its key: `acp`, the way every agent is
+# reached, or `sdk`, the agent's own wire that Cursio turns into the same conversation (dsh has both; the
+# others are left as they are). What is left out is `acp`.
+# [agent_route]
+# dsh = "acp"
 
 # Which agents the + menu lists, and in what order, each by its id as the list of agents spells it
 # (claude-code, codex, gemini-cli ...). `order` puts the agents it names first, in that order (the agent
@@ -11938,11 +11949,14 @@ pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROF
 mod profile_tests;
 // What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent).
 mod agent_start;
-pub use agent_start::{AgentStart, StartWord};
+pub use agent_start::{AgentStart, StartWord, route_for_line, route_word};
 #[allow(unused_imports)]
 pub use agent_start::card_of_line;
 #[cfg(test)]
 mod agent_start_tests;
+// Which way an agent that has two is reached by, `[agent_route]`: the file, the environment's word before it, and ACP when neither says.
+#[cfg(test)]
+mod agent_route_tests;
 pub mod project;
 // The editor that a kind of file opens in, `[editor_kinds]` (Settings, Projects, `Editor for a kind of file`).
 mod editor_kinds;

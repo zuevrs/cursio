@@ -1,0 +1,785 @@
+//! dsh over its SDK: a second bridge for the agent, beside the one that ACP gives it, chosen by the card (`SdkRoute`) and never by a name.
+//!
+//! `dsh --profile sdk` runs the runtime that dsh's own programs are built on and speaks JSON-RPC 2.0 over its input and output, one message to a line. What it says is not ACP: a session
+//! is told as the durable facts of its log (`session.event`, `session.status`), a message sent while a turn runs is queued at the server and read by the turn at its next step, there is
+//! no cancel and no close, and the server asks the client for a decision on an operation (`approval/request`) and for the answer to a question of the agent's (`user-question/ask`).
+//! This bridge sits between that and the engine, as omp's does for its own protocol (`omp_rpc`): the engine speaks ACP to it, and it speaks the SDK's wire to the program.
+//!
+//! The parts, one file each: `wire` (the names and the lines for the server), `events` (every kind of event and what it becomes), `ask` (decisions and questions), `helpers` (the agent's
+//! helpers), and here the state of the connection and of the turn.
+//!
+//! What the Thread needs of the agent is told in ACP's words: the words of the agent and its thoughts (`agent_message_chunk`, `agent_thought_chunk`), a call with its result and its kind
+//! (`tool_call`, `tool_call_update`), the plan of the model's own tasks (`plan`), the use of the context (`usage_update`, once the size of the window is known: no cost is on the wire), and the end of
+//! a turn with its reason (the answer to the prompt).
+//!
+//! A message that comes while a turn runs goes to the server at once, as the second `session/prompt` that it is: the server keeps it durably and the turn reads it at its next step. The answer
+//! to that prompt comes with the end of the turn that read it, which is what the engine waits for; one that the turn ended before reading stays at the server for the next turn, and the Thread is told so.
+//!
+//! A Stop is the end of the process, since the server has nothing that cancels: the bridge answers the turn `cancelled` at once and says (`STOPPED`) that the process is to be ended and begun again,
+//! which the loop that runs the agent does (`cli::resume_after_stop`); the new bridge is told, as its first line (`RESUME`), what the old one knew, opens the server again and asks it to take the session back
+//! (`session/resume`, with the id that the session has been known by from the start), and what the person typed meanwhile waits and is sent when it is open. A Stop that finds nothing at the server
+//! (the new process is not open yet) ends nothing: a second Stop never begins a second process.
+
+mod ask;
+mod events;
+mod helpers;
+mod wire;
+
+#[cfg(test)]
+pub(in crate::acp) mod stand_in;
+#[cfg(test)]
+mod tests;
+
+use self::events::{Mark, Over};
+use super::*;
+use crate::vendors::AgentRoute;
+use std::collections::HashSet;
+use std::time::SystemTime;
+
+/// The notice by which a bridge that was stopped asks the loop that runs the agent to end the process and begin another (`Stopped`).
+pub(super) const STOPPED: &str = "_cursio/dsh_sdk_stopped";
+
+/// The notice that is the first line of the bridge of a process that was begun again after a Stop: what the one before it knew.
+const RESUME: &str = "_cursio/dsh_sdk_resume";
+
+/// The notice that carries one line for the server through the channel that the engine's lines go by. What the reader of the bridge has to say to the server (the request that opens a session, the
+/// answer to a decision, a refusal) is said to the writer, which is the thread that holds the server's input, and every line that the writer is given is first read as one of the engine's: a request
+/// that the bridge makes of the server (`initialize`, `session/resume`) would be read as the engine's own, so each is carried in this notice and the writer sends what is in it as it is.
+const SEND: &str = "_cursio/dsh_sdk_send";
+
+/// A line for the server, carried as a line that the writer reads as the bridge's own (`SEND`).
+fn carried(line: &str) -> String {
+    json!({"jsonrpc": "2.0", "method": SEND, "params": {"line": line}}).to_string()
+}
+
+/// Where in its answer to `initialize` the bridge says that it takes a message into the turn that runs (the card reads it: `VendorAcpQuirks::prompt_in_turn_flag`).
+pub(crate) const PROMPT_WHILE_RUNNING: &str = "/agentCapabilities/_meta/dsh/promptWhileRunning";
+
+/// The last generation that a bridge was given: each bridge has the next, so that the loop that runs the agent knows a request of a bridge that is not the newest for a stale one.
+static LATEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether this is the generation of the newest bridge.
+pub(super) fn is_latest(generation: u64) -> bool {
+    LATEST.load(std::sync::atomic::Ordering::Acquire) == generation
+}
+
+/// The code of a request whose parameters are not what it needs (JSON-RPC's "invalid params").
+const INVALID_PARAMS: i64 = -32602;
+
+/// The most messages that wait for the server to open: past it a message is refused, so that a server that never opens does not fill the memory.
+const MOST_HELD: usize = 64;
+
+/// Whether this start line is the one of an agent whose card has an SDK route and says that it is on it (`dsh --profile sdk`).
+pub(crate) fn is_sdk_command(command: &[String]) -> bool {
+    crate::vendors::acp_vendor(command, "", false).and_then(|card| card.acp_quirks.sdk_route()).is_some_and(|route| route.is_on(command))
+}
+
+/// The line that a Thread of an agent with a second way in is started with, on the route that is chosen for it (`[agent_route]` and the environment's word, `config::route_for_line`): where it is the
+/// SDK's, the card's own flag is moved to the SDK's value. Any other line is returned as it was, and a line that already says the SDK's value is never moved back: it is what the person wrote.
+pub(super) fn routed(command: &[String]) -> Vec<String> {
+    let Some(route) = crate::vendors::acp_vendor(command, "", false).and_then(|card| card.acp_quirks.sdk_route()) else {
+        return command.to_vec();
+    };
+    match crate::config::route_for_line(command) {
+        AgentRoute::Sdk => route.put_on(command, AgentRoute::Sdk),
+        AgentRoute::Acp => command.to_vec(),
+    }
+}
+
+/// What a Stop asks of the loop that runs the agent: end the process and begin another, say what the new bridge is to know, and give the engine its answers.
+pub(super) struct Stopped {
+    /// Which bridge asked: a request of a bridge that is not the one that runs is stale and ends nothing.
+    pub(super) generation: u64,
+    /// The first line of the new bridge.
+    pub(super) resume: String,
+    /// What the engine waits for: the answers of the prompts that were cut off. They go to the engine before the process is ended, so that a Thread shows `Stopped` at once.
+    pub(super) answers: Vec<Message>,
+}
+
+/// The request that a notice is, if it is that of a bridge that was stopped.
+pub(super) fn stopped_of(message: &Message) -> Option<Stopped> {
+    let Message::Notice { method, params } = message else { return None };
+    if method != STOPPED {
+        return None;
+    }
+    let answers = params
+        .get("answers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|answer| Some(Message::Response { id: answer.get("id")?.clone(), result: Ok(answer.get("result")?.clone()) }))
+        .collect();
+    Some(Stopped { generation: params.get("generation").and_then(Value::as_u64)?, resume: text(params, "resume")?.to_string(), answers })
+}
+
+/// Where the connection to the server is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Link {
+    /// Nothing was written to the server.
+    Fresh,
+    /// `initialize` was written.
+    Starting,
+    /// `session/resume` was written.
+    Resuming,
+    /// The session is open: a message goes to the server as it comes.
+    Ready,
+    /// The server was begun again after a Stop and would not take the session back: the next message tries once more.
+    Unresumed,
+    /// A Stop ended the process (or it could not start): nothing it says is heard and nothing is said to it.
+    Stopped,
+}
+
+/// What opens the session, and who waits for it.
+enum Opening {
+    /// `session/new`, by the id of the engine's request.
+    New(Value),
+    /// `session/resume` or `session/load`, by the id of the engine's request.
+    Resume(Value),
+    /// The process was begun again after a Stop: no request of the engine waits.
+    Restart,
+}
+
+/// What a request that was made of the server is waiting to do with the answer.
+enum Pending {
+    Initialize,
+    Resume,
+    /// The receipt of a message, for the prompt of this id of the engine's.
+    Prompt(Value),
+    Shutdown,
+}
+
+/// A message that the engine sent as a prompt, as the bridge keeps it until the turn that reads it is over.
+struct Prompt {
+    /// The id of the engine's `session/prompt`, which is answered when the turn that read it is over.
+    engine_id: Value,
+    /// The first words of the message, to know it among the messages that the stream says were read, where its receipt is not here yet.
+    said: Option<String>,
+    /// The id that the server queued it under (`messageId`).
+    receipt: Option<String>,
+    /// Whether the stream said that a step took it.
+    read: bool,
+    /// Whether it was sent while a turn ran.
+    steer: bool,
+}
+
+/// What a line said to the bridge came to: lines for the server, and messages for the engine.
+#[derive(Default)]
+struct Said {
+    to_server: Vec<String>,
+    to_engine: Vec<Message>,
+}
+
+impl Said {
+    fn server(&mut self, line: String) {
+        self.to_server.push(line);
+    }
+
+    fn engine(&mut self, message: Message) {
+        self.to_engine.push(message);
+    }
+
+    /// An update of the session, as ACP's `session/update`.
+    fn update(&mut self, session: &str, update: Value) {
+        self.to_engine.push(Message::Notice { method: "session/update".to_string(), params: json!({"sessionId": session, "update": update}) });
+    }
+
+    /// A quiet note in the Thread, in the words of the agent.
+    fn note(&mut self, session: &str, words: String) {
+        self.update(session, json!({"sessionUpdate": "notice", "level": "info", "message": words}));
+    }
+
+    fn done(self) -> (Vec<String>, Vec<Message>) {
+        (self.to_server, self.to_engine)
+    }
+}
+
+fn refused(id: Value, code: i64, message: String) -> Message {
+    Message::Response { id, result: Err(Failure { code, message, data: None }) }
+}
+
+/// The answer to `initialize` that the engine is given at once: no word of it is the server's, which is asked when a session is opened. It says the one thing that makes the engine send a
+/// message into a turn that runs as the prompt that it is (`PROMPT_WHILE_RUNNING`), that sessions can be taken back (`resume`) and none can be loaded: what a session said is read from its own
+/// file by the card (`local_history`).
+fn initialized() -> Value {
+    json!({
+        "protocolVersion": PROTOCOL,
+        "agentInfo": {"name": "dsh", "title": "dsh", "version": "sdk"},
+        "agentCapabilities": {
+            "loadSession": false,
+            "promptCapabilities": {"image": true, "embeddedContext": true},
+            "sessionCapabilities": {"resume": {}},
+            "_meta": {"dsh": {"promptWhileRunning": true}},
+        },
+        "authMethods": [],
+    })
+}
+
+/// The first words of the first text block of a message, as the stream will say them when the message is read.
+fn first_words(blocks: &[Value]) -> Option<String> {
+    blocks.iter().filter(|block| text(block, "type") == Some("text")).find_map(|block| text(block, "text")).and_then(|words| words.lines().map(str::trim).find(|line| !line.is_empty()).map(str::to_string))
+}
+
+/// What the server refused when it was asked to take a session back, told by the words it used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// Another process has the session open (the first process is still alive).
+    Occupied,
+    /// There is no such session.
+    Missing,
+    /// Its log cannot be read, or was written by a version that this one does not read.
+    Unreadable,
+    Other,
+}
+
+fn refusal_of(failure: &Failure) -> Refusal {
+    let said = failure.said().to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    if has(&["occupied", "already owned", "in use", "active write"]) {
+        Refusal::Occupied
+    } else if has(&["not found", "no such", "does not exist", "missing", "unknown session"]) {
+        Refusal::Missing
+    } else if has(&["unreadable", "corrupt", "incompatible", "unsupported", "version"]) {
+        Refusal::Unreadable
+    } else {
+        Refusal::Other
+    }
+}
+
+/// What the person is told when dsh would not take a session back after it was stopped, in plain words and with the way on: where another dsh has the session open, that it is open there and what
+/// to do; where it is gone or cannot be read, that a new Thread is the way on.
+fn resume_failed_words(failure: &Failure) -> String {
+    use crate::io_words::with_next;
+    match refusal_of(failure) {
+        Refusal::Occupied => with_next(tr!("This session is open in another dsh"), tr!("Close it there, or wait for it to end, and send your message again")),
+        Refusal::Missing => with_next(tr!("dsh has no record of this session any more"), tr!("Start a new Thread to go on")),
+        Refusal::Unreadable => with_next(tr!("dsh could not read the history of this session"), tr!("Start a new Thread to go on")),
+        Refusal::Other => with_next(&tr_f!("dsh could not take the session back: {why}", why = cut(failure.said().lines().next().unwrap_or_default(), 200)), tr!("Send your message again to try once more")),
+    }
+}
+
+/// What the person is told when dsh's SDK could not start at all (`initialize` was refused).
+fn start_failed_words(failure: &Failure) -> String {
+    crate::io_words::with_next(&tr_f!("dsh could not start over its SDK: {why}", why = cut(failure.said().lines().next().unwrap_or_default(), 200)), tr!("To use dsh the usual way again, set dsh = \"acp\" under [agent_route] in the settings file"))
+}
+
+/// The failure that the engine is given for a session that could not be taken back. Where another process has it, the engine reads the words of a held session (`HELD_SESSION_PHRASES`) and waits
+/// for the other to let go, so the words of the failure are English and say so whatever the language of the window: they are the wire's, as an agent's own are.
+fn resume_failure(failure: Failure) -> Failure {
+    if refusal_of(&failure) != Refusal::Occupied || HELD_SESSION_PHRASES.iter().any(|phrase| failure.said().to_lowercase().contains(phrase)) {
+        return failure;
+    }
+    Failure { message: format!("{} (the session is already in use by another dsh)", failure.message), ..failure }
+}
+
+/// The folder that a request names, where it names one that is not empty.
+fn folder_of(params: &Value, other: &Path) -> PathBuf {
+    text(params, "cwd").map(str::trim).filter(|folder| !folder.is_empty()).map_or_else(|| other.to_path_buf(), PathBuf::from)
+}
+
+/// The stateful bridge: the engine's ACP in, dsh's SDK out, and the other way round.
+pub(crate) struct DshSdkBridge {
+    /// Which process this bridge serves, by the order the bridges were made in (`LATEST`).
+    generation: u64,
+    link: Link,
+    opening: Option<Opening>,
+    next_id: u64,
+    pending: HashMap<u64, Pending>,
+    cwd: PathBuf,
+    /// The id of the session, which is the one the Thread keeps and the server's log is under.
+    session: Option<String>,
+    /// What the engine said while the server was not open, in the order it said it.
+    held: Vec<String>,
+    prompts: VecDeque<Prompt>,
+    tracker: events::Tracker,
+    helpers: helpers::Helpers,
+    asks: ask::Asks,
+    /// The background jobs of the agent that began and did not settle.
+    jobs: HashSet<String>,
+}
+
+impl DshSdkBridge {
+    pub(crate) fn new() -> DshSdkBridge {
+        DshSdkBridge {
+            generation: LATEST.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1,
+            link: Link::Fresh,
+            opening: None,
+            next_id: 0,
+            pending: HashMap::new(),
+            cwd: PathBuf::new(),
+            session: None,
+            held: Vec::new(),
+            prompts: VecDeque::new(),
+            tracker: events::Tracker::default(),
+            helpers: helpers::Helpers::default(),
+            asks: ask::Asks::default(),
+            jobs: HashSet::new(),
+        }
+    }
+
+    /// The id of the next request that is made of the server, and what is to be done with its answer.
+    fn ask_server(&mut self, what: Pending) -> u64 {
+        self.next_id += 1;
+        self.pending.insert(self.next_id, what);
+        self.next_id
+    }
+
+    /// What the engine said, as lines for the server and messages for the engine.
+    pub(crate) fn hear_engine(&mut self, line: &str) -> (Vec<String>, Vec<Message>) {
+        let mut said = Said::default();
+        if self.link == Link::Stopped {
+            return said.done();
+        }
+        match parse(line) {
+            Some(Message::Request { id, method, params }) => self.engine_asks(id, &method, &params, line, &mut said),
+            Some(Message::Notice { method, params }) => self.engine_says(&method, &params, &mut said),
+            Some(Message::Response { id, result }) => {
+                if let Some(answer) = self.asks.answered(&id, &result) {
+                    said.server(answer);
+                }
+            }
+            None => {}
+        }
+        said.done()
+    }
+
+    fn engine_asks(&mut self, id: Value, method: &str, params: &Value, line: &str, said: &mut Said) {
+        match method {
+            "initialize" => said.engine(Message::Response { id, result: Ok(initialized()) }),
+            "session/new" => {
+                self.cwd = folder_of(params, &self.cwd);
+                self.begin_session(super::omp_copy::new_id(SystemTime::now()), Opening::New(id), said);
+            }
+            "session/resume" | "session/load" => match text(params, "sessionId").map(str::trim).filter(|session| !session.is_empty()) {
+                Some(session) => {
+                    self.cwd = folder_of(params, &self.cwd);
+                    self.begin_session(session.to_string(), Opening::Resume(id), said);
+                }
+                None => said.engine(refused(id, INVALID_REQUEST, format!("{method} names no session"))),
+            },
+            "session/prompt" => self.prompt(id, params, line, said),
+            other => said.engine(refused(id, NO_SUCH_METHOD, format!("dsh over its SDK takes no `{other}`"))),
+        }
+    }
+
+    fn engine_says(&mut self, method: &str, params: &Value, said: &mut Said) {
+        match method {
+            "session/cancel" => self.stop(said),
+            RESUME => self.take_over(params, said),
+            SEND => {
+                if let Some(line) = text(params, "line") {
+                    said.server(line.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A session is asked for: the server is opened first, or the session is taken at once where it is open already.
+    fn begin_session(&mut self, session: String, opening: Opening, said: &mut Said) {
+        // A session of another id is a new start of what the bridge knows of the session, as a Thread that opens another one in the same process has.
+        if self.session.as_deref() != Some(&session) {
+            self.tracker = events::Tracker::default();
+            self.helpers = helpers::Helpers::default();
+            self.prompts.clear();
+        }
+        self.session = Some(session);
+        self.opening = Some(opening);
+        match self.link {
+            Link::Fresh => {
+                let id = self.ask_server(Pending::Initialize);
+                said.server(wire::request_line(id, wire::INITIALIZE, wire::initialize_params(&self.cwd, wire::PROVIDER, wire::MODEL)));
+                self.link = Link::Starting;
+            }
+            Link::Ready | Link::Unresumed => self.open_session(said),
+            Link::Starting | Link::Resuming | Link::Stopped => {}
+        }
+    }
+
+    /// The server is up: a new session is told to the engine (the server makes it with the first message, by the id that was chosen), and a session that exists is taken back.
+    fn open_session(&mut self, said: &mut Said) {
+        match self.opening.take() {
+            Some(Opening::New(id)) => {
+                let session = self.session.clone().unwrap_or_default();
+                said.engine(Message::Response { id, result: Ok(json!({"sessionId": session})) });
+                self.opened(said);
+            }
+            Some(opening @ (Opening::Resume(_) | Opening::Restart)) => {
+                self.opening = Some(opening);
+                self.resume(said);
+            }
+            None => self.opened(said),
+        }
+    }
+
+    fn resume(&mut self, said: &mut Said) {
+        let session = self.session.clone().unwrap_or_default();
+        let id = self.ask_server(Pending::Resume);
+        said.server(wire::request_line(id, wire::RESUME, json!({"sessionId": session})));
+        self.link = Link::Resuming;
+    }
+
+    /// The session is open: what waited is sent, in the order it was said.
+    fn opened(&mut self, said: &mut Said) {
+        self.link = Link::Ready;
+        for held in std::mem::take(&mut self.held) {
+            let (to_server, to_engine) = self.hear_engine(&held);
+            said.to_server.extend(to_server);
+            said.to_engine.extend(to_engine);
+        }
+    }
+
+    /// What the server answered.
+    fn server_answered(&mut self, id: u64, result: Result<Value, Failure>, said: &mut Said) {
+        let Some(what) = self.pending.remove(&id) else { return };
+        match (what, result) {
+            (Pending::Initialize, Ok(_)) => self.open_session(said),
+            (Pending::Initialize, Err(failure)) => {
+                let words = start_failed_words(&failure);
+                match self.opening.take() {
+                    Some(Opening::New(id) | Opening::Resume(id)) => said.engine(refused(id, failure.code, words.clone())),
+                    Some(Opening::Restart) | None => {
+                        // A message that waited is answered with the words; with none that waited, a note says them.
+                        if self.give_up_held(Some(&words), said) == 0
+                            && let Some(session) = self.session.clone()
+                        {
+                            said.update(&session, json!({"sessionUpdate": "notice", "level": "error", "message": words.clone()}));
+                        }
+                    }
+                }
+                self.give_up_held(Some(&words), said);
+                self.link = Link::Stopped;
+            }
+            (Pending::Resume, Ok(_)) => {
+                if let Some(Opening::Resume(id)) = self.opening.take() {
+                    said.engine(Message::Response { id, result: Ok(json!({})) });
+                }
+                self.opened(said);
+            }
+            (Pending::Resume, Err(failure)) => {
+                self.link = Link::Unresumed;
+                match self.opening.take() {
+                    Some(Opening::Resume(id)) => said.engine(Message::Response { id, result: Err(resume_failure(failure)) }),
+                    Some(Opening::Restart) | Some(Opening::New(_)) | None => {
+                        let words = resume_failed_words(&failure);
+                        // A message that waited is answered with the words; with none that waited, a note says them.
+                        if self.give_up_held(Some(&words), said) == 0
+                            && let Some(session) = self.session.clone()
+                        {
+                            said.update(&session, json!({"sessionUpdate": "notice", "level": "error", "message": words}));
+                        }
+                    }
+                }
+            }
+            (Pending::Prompt(engine_id), Ok(receipt)) => {
+                if let Some(prompt) = self.prompts.iter_mut().find(|prompt| prompt.engine_id == engine_id) {
+                    prompt.receipt = text(&receipt, "messageId").map(str::to_string);
+                }
+            }
+            (Pending::Prompt(engine_id), Err(failure)) => {
+                // The server did not take the message: the prompt is over with the refusal, and what the engine did for a message that goes into a turn (`fail_pending_steer`) gives it back.
+                self.prompts.retain(|prompt| prompt.engine_id != engine_id);
+                said.engine(Message::Response { id: engine_id, result: Err(failure) });
+            }
+            (Pending::Shutdown, _) => {}
+        }
+    }
+
+    /// What waited for the server to open is answered with the failure, each message that was a prompt, and dropped. How many messages were answered.
+    fn give_up_held(&mut self, why: Option<&str>, said: &mut Said) -> usize {
+        let mut answered = 0;
+        for held in std::mem::take(&mut self.held) {
+            if let Some(Message::Request { id, method, .. }) = parse(&held)
+                && method == "session/prompt"
+            {
+                let message = why.unwrap_or("dsh is not open").to_string();
+                said.engine(refused(id, INTERNAL_ERROR, message));
+                answered += 1;
+            }
+        }
+        answered
+    }
+
+    /// A message of the person's.
+    fn prompt(&mut self, id: Value, params: &Value, line: &str, said: &mut Said) {
+        match self.link {
+            Link::Ready => {}
+            Link::Unresumed => {
+                if self.held.len() < MOST_HELD {
+                    self.held.push(line.to_string());
+                    self.opening = Some(Opening::Restart);
+                    self.resume(said);
+                } else {
+                    said.engine(refused(id, INTERNAL_ERROR, "too many messages wait for dsh to open".to_string()));
+                }
+                return;
+            }
+            Link::Fresh | Link::Starting | Link::Resuming => {
+                if self.held.len() < MOST_HELD {
+                    self.held.push(line.to_string());
+                } else {
+                    said.engine(refused(id, INTERNAL_ERROR, "too many messages wait for dsh to open".to_string()));
+                }
+                return;
+            }
+            Link::Stopped => return,
+        }
+        let Some(session) = self.session.clone() else {
+            said.engine(refused(id, INVALID_REQUEST, "no session is open".to_string()));
+            return;
+        };
+        let (blocks, left) = wire::blocks_of(params.get("prompt").unwrap_or(&Value::Null));
+        if blocks.is_empty() {
+            said.engine(refused(id, INVALID_PARAMS, "the message has nothing that dsh takes".to_string()));
+            return;
+        }
+        if left > 0 {
+            // What the server cannot take is said, and not dropped in silence.
+            said.note(
+                &session,
+                tr_n!(
+                    left,
+                    "{n} part of your message was not sent: dsh over its SDK takes text and pictures only",
+                    "{n} parts of your message were not sent: dsh over its SDK takes text and pictures only"
+                ),
+            );
+        }
+        let steer = !self.prompts.is_empty();
+        let request = self.ask_server(Pending::Prompt(id.clone()));
+        let words = first_words(&blocks);
+        said.server(wire::request_line(request, wire::PROMPT, wire::prompt_params(&session, blocks)));
+        self.prompts.push_back(Prompt { engine_id: id, said: words, receipt: None, read: false, steer });
+    }
+
+    /// A Stop. The server has nothing that cancels, so the turn is ended with the process; where nothing is at the server (it is not open yet) what waits is given up and no process is ended.
+    fn stop(&mut self, said: &mut Said) {
+        if self.link == Link::Stopped {
+            return;
+        }
+        let at_the_server = self.link == Link::Ready && !self.prompts.is_empty();
+        // The turn's own prompt first, then each that was sent into it, and then what waited for the server to open.
+        let mut answers: Vec<Value> = self.prompts.drain(..).map(|prompt| json!({"id": prompt.engine_id, "result": {"stopReason": "cancelled"}})).collect();
+        for held in std::mem::take(&mut self.held) {
+            if let Some(Message::Request { id, method, .. }) = parse(&held)
+                && method == "session/prompt"
+            {
+                answers.push(json!({"id": id, "result": {"stopReason": "cancelled"}}));
+            }
+        }
+        if !at_the_server {
+            // Not a process to end: the answers go as the answers of the prompts that were cut off, with nothing to begin again.
+            for answer in answers {
+                if let (Some(id), Some(result)) = (answer.get("id"), answer.get("result")) {
+                    said.engine(Message::Response { id: id.clone(), result: Ok(result.clone()) });
+                }
+            }
+            return;
+        }
+        let Some(session) = self.session.clone() else { return };
+        // What is at work is said before it ends: the process is what ends, and the helpers and the jobs go with it.
+        let names = self.helpers.names();
+        if !names.is_empty() {
+            said.note(&session, tr_f!("Stopping dsh ends its process, so its helpers end with it: {names}", names = names.join(", ")));
+        }
+        if !self.jobs.is_empty() {
+            said.note(&session, tr!("Stopping dsh ends its process, so the background jobs it runs end with it").to_string());
+        }
+        // What the Thread shows as waiting for the person, or at work, is taken back.
+        for withdrawn in self.asks.withdraw_all() {
+            said.engine(withdrawn);
+        }
+        for update in self.helpers.all_stopped() {
+            said.update(&session, update);
+        }
+        self.jobs.clear();
+        self.link = Link::Stopped;
+        let resume = json!({
+            "jsonrpc": "2.0",
+            "method": RESUME,
+            "params": {"session": session, "cwd": self.cwd.to_string_lossy(), "window": self.tracker.window},
+        })
+        .to_string();
+        said.engine(Message::Notice { method: STOPPED.to_string(), params: json!({"generation": self.generation, "resume": resume, "answers": answers}) });
+    }
+
+    /// The first line of the bridge of a process that was begun again after a Stop: the session that goes on, the folder it is in and the size of the context window, which the new process does not say again.
+    fn take_over(&mut self, params: &Value, said: &mut Said) {
+        if self.link != Link::Fresh {
+            return;
+        }
+        let Some(session) = text(params, "session").filter(|session| !session.is_empty()) else { return };
+        self.cwd = folder_of(params, &self.cwd);
+        // The session is the same one that the old process had, so what it knew is kept (`begin_session` begins again with what it knows of a session of another id).
+        self.session = Some(session.to_string());
+        self.tracker = events::Tracker::kept(params.get("window").and_then(Value::as_u64));
+        self.begin_session(session.to_string(), Opening::Restart, said);
+    }
+
+    /// What the server said.
+    pub(crate) fn hear_server(&mut self, line: &str) -> (Vec<String>, Vec<Message>) {
+        let mut said = Said::default();
+        if self.link == Link::Stopped {
+            return said.done();
+        }
+        match parse(line) {
+            Some(Message::Response { id, result }) => {
+                if let Some(id) = id.as_u64() {
+                    self.server_answered(id, result, &mut said);
+                }
+            }
+            Some(Message::Request { id, method, params }) => self.server_asks(&id, &method, &params, &mut said),
+            Some(Message::Notice { method, params }) => self.server_says(&method, &params, &mut said),
+            None => {}
+        }
+        // What the reader has to say to the server goes to the writer, carried (`SEND`).
+        let (to_server, to_engine) = said.done();
+        (to_server.iter().map(|line| carried(line)).collect(), to_engine)
+    }
+
+    fn server_asks(&mut self, id: &Value, method: &str, params: &Value, said: &mut Said) {
+        let Some(session) = self.session.clone() else {
+            said.server(wire::refusal_line(id, INTERNAL_ERROR, "no session is open"));
+            return;
+        };
+        let asked = match method {
+            wire::APPROVAL => self.asks.approval(&session, id, params),
+            wire::QUESTION => self.asks.question(&session, id, params),
+            other => {
+                said.server(wire::refusal_line(id, NO_SUCH_METHOD, &format!("the client has no handler for `{other}`")));
+                return;
+            }
+        };
+        match asked {
+            ask::Asked::Card(card) => said.engine(card),
+            ask::Asked::Answer(line) => said.server(line),
+        }
+    }
+
+    fn server_says(&mut self, method: &str, params: &Value, said: &mut Said) {
+        let Some(session) = self.session.clone() else { return };
+        match method {
+            wire::EVENT => self.event(&session, params, said),
+            wire::STATUS => {
+                // The agent is quiet while a message that a step read is still waiting to be answered: the turn is over, though no `turn/end` came to say so.
+                if text(params, "status") == Some("idle") && self.prompts.front().is_some_and(|prompt| prompt.read) {
+                    self.turn_over(&session, Over::Done, said);
+                }
+            }
+            wire::HELPER_BEGAN => {
+                for update in self.helpers.began(&session, params) {
+                    said.update(&session, update);
+                }
+            }
+            wire::HELPER_ENDED => {
+                for update in self.helpers.ended(&session, params) {
+                    said.update(&session, update);
+                }
+            }
+            wire::QUESTION_CANCELLED => {
+                if let Some(withdrawn) = self.asks.cancelled(text(params, "requestId").unwrap_or_default()) {
+                    said.engine(withdrawn);
+                }
+            }
+            // `session.query.completed` (this bridge asks no query), and a notice that this build does not know, are left alone.
+            _ => {}
+        }
+    }
+
+    /// One event of a session of the runtime: of the Thread's own, it is told by what it is (`events`); of another (a helper's), only what the helper was asked is read.
+    fn event(&mut self, session: &str, params: &Value, said: &mut Said) {
+        let Some(event) = params.get("event") else { return };
+        match text(params, "sessionId") {
+            Some(who) if who == session => {
+                let heard = self.tracker.hear(event);
+                for update in heard.updates {
+                    said.update(session, update);
+                }
+                for mark in heard.marks {
+                    self.marked(session, mark, said);
+                }
+            }
+            Some(child) => {
+                for update in self.helpers.heard_child(child, event) {
+                    said.update(session, update);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn marked(&mut self, session: &str, mark: Mark, said: &mut Said) {
+        match mark {
+            Mark::TurnOver(over) => self.turn_over(session, over, said),
+            Mark::Read { id, said: words, person } => self.read(session, id.as_deref(), words.as_deref(), person, said),
+            Mark::JobOpened(id) => {
+                if let Some(id) = id {
+                    self.jobs.insert(id);
+                }
+            }
+            Mark::JobSettled(id) => {
+                if let Some(id) = id {
+                    self.jobs.remove(&id);
+                }
+            }
+            Mark::HelperCalled(input) => self.helpers.called(&input),
+        }
+    }
+
+    /// A message of the person's entered a step: it is the prompt that has its receipt, or its words, or the first that was not read. One that was sent into a turn is told, in the words of this agent, as read.
+    fn read(&mut self, session: &str, id: Option<&str>, words: Option<&str>, person: bool, said: &mut Said) {
+        if !person {
+            return;
+        }
+        let by_receipt = id.and_then(|id| self.prompts.iter().position(|prompt| !prompt.read && prompt.receipt.as_deref() == Some(id)));
+        let by_words = || self.prompts.iter().position(|prompt| !prompt.read && prompt.receipt.is_none() && prompt.said.is_some() && prompt.said.as_deref() == words);
+        let Some(at) = by_receipt.or_else(by_words).or_else(|| self.prompts.iter().position(|prompt| !prompt.read)) else { return };
+        self.prompts[at].read = true;
+        if self.prompts[at].steer {
+            said.note(session, tr!("dsh took your message into the turn that was running").to_string());
+        }
+    }
+
+    /// A turn is over, with the reason that the server gave: the prompt that began it is answered (the engine waits for that), and so is each message that a step of it read. A message that it
+    /// ended before reading stays at the server, which reads it in the turn that comes next: the Thread is told so, and the message is the next prompt that is answered.
+    fn turn_over(&mut self, session: &str, over: Over, said: &mut Said) {
+        let Some(first) = self.prompts.pop_front() else { return };
+        let (result, unread) = match &over {
+            Over::Done => (Ok(json!({"stopReason": "end_turn"})), false),
+            Over::Stopped => (Ok(json!({"stopReason": "cancelled"})), false),
+            Over::Blocked => (Ok(json!({"stopReason": "refusal"})), false),
+            Over::Cut => (Ok(json!({"stopReason": "max_tokens"})), false),
+            Over::Failed { message, code } => {
+                let words = if message.is_empty() { "dsh ended the turn with an error".to_string() } else { message.clone() };
+                (Err(Failure { code: INTERNAL_ERROR, message: words, data: (!code.is_empty()).then(|| json!({"code": code})) }), !first.read)
+            }
+        };
+        said.engine(Message::Response { id: first.engine_id, result: result.clone() });
+        if unread {
+            // The turn failed before it took the message, and the server keeps it at the head of its queue (its pages say so): the next message goes behind it.
+            said.note(session, tr!("dsh did not read your message before the turn failed, and keeps it for the next turn").to_string());
+        }
+        let mut kept = false;
+        for mut prompt in std::mem::take(&mut self.prompts) {
+            if prompt.read {
+                said.engine(Message::Response { id: prompt.engine_id.clone(), result: result.clone() });
+            } else {
+                prompt.steer = false;
+                kept = true;
+                self.prompts.push_back(prompt);
+            }
+        }
+        if kept {
+            said.note(session, tr!("dsh keeps your message for its next turn: the turn ended before it could be read").to_string());
+        }
+    }
+
+    /// What is said to the server when the Thread is closed: `shutdown`, which makes the server save what it holds and end.
+    pub(crate) fn on_input_closed(&mut self) -> Vec<String> {
+        match self.link {
+            Link::Fresh | Link::Starting | Link::Stopped => Vec::new(),
+            Link::Resuming | Link::Ready | Link::Unresumed => {
+                let id = self.ask_server(Pending::Shutdown);
+                vec![wire::request_line(id, wire::SHUTDOWN, json!({}))]
+            }
+        }
+    }
+}

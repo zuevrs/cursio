@@ -13,10 +13,13 @@
 //!
 //! The file is read like the other tables of the config: a value of the wrong kind is left out with its line and column (`Config::parse_keeping_the_good_keys`), a
 //! table whose name is no agent's card is dropped by `settle`, and nothing of an agent's own file is read or written here.
+//!
+//! `[agent_route]` stands beside it, by the same key: which way the agent is reached by where it has two (`acp`, the way of every agent, or `sdk`, dsh's own wire that a bridge turns into the same
+//! conversation). The Thread reads it where it starts (`route_for_line`), with the environment's word before the file's (`CURSIO_ROUTE_DSH`); left out, it is ACP.
 
 use super::project::{Key, View, rank};
 use super::*;
-use crate::vendors::{self, VendorId};
+use crate::vendors::{self, AgentRoute, VendorId};
 use std::collections::BTreeMap;
 
 /// The words one agent's new Threads start with. Each is `None` where the person has not said it.
@@ -97,6 +100,46 @@ impl Config {
     pub fn agent_start_of(&self, card: VendorId) -> Option<&AgentStart> {
         self.agent_start.get(card.spec().key)
     }
+
+    /// The way the Threads of the agent with this key are reached by, as the file says it (`[agent_route]`): ACP where it says nothing, which is how every agent was and is reached.
+    pub fn agent_route_of(&self, key: &str) -> AgentRoute {
+        self.agent_route.get(key).copied().unwrap_or_default()
+    }
+}
+
+/// Brings `[agent_route]` to what the window works with: the key of each word is the key of a card that has a second way in (`VendorAcpQuirks::sdk_route`), a card's own name for itself is taken for it,
+/// and two names of one card keep the first. A word for a card that has no second way, or for no card, is a promise that nothing keeps: it is dropped, and the agent is reached as it always was.
+pub(super) fn settle_routes(table: &mut BTreeMap<String, AgentRoute>) {
+    let mut kept: BTreeMap<String, AgentRoute> = BTreeMap::new();
+    for (name, route) in std::mem::take(table) {
+        let Some(card) = vendors::by_key(&name) else { continue };
+        if card.spec().acp_quirks.sdk_route().is_some() {
+            kept.entry(card.spec().key.to_string()).or_insert(route);
+        }
+    }
+    *table = kept;
+}
+
+/// The word of the environment that puts the Threads of an agent on one route, for a test and for a person who tries the other route once: `CURSIO_ROUTE_` and the key of the card in capitals
+/// (`CURSIO_ROUTE_DSH=sdk`). It is the first word: it holds over the file's, and a word that names no route is as if it were not there.
+pub fn route_word(key: &str) -> String {
+    format!("CURSIO_ROUTE_{}", key.to_ascii_uppercase())
+}
+
+/// The route that Threads of the agent with this key are reached by: the environment's word (`route_word`), then the file's (`Config::agent_route_of`), then ACP. `env` says what a variable holds, so that a
+/// test asks the question with no variable set in the process.
+pub fn route_of(key: &str, config: &Config, env: &dyn Fn(&str) -> Option<String>) -> AgentRoute {
+    env(&route_word(key)).and_then(|word| AgentRoute::from_key(&word)).unwrap_or_else(|| config.agent_route_of(key))
+}
+
+/// The route that a Thread started with this line is reached by, for this computer as it is now (the file and the environment). ACP for a line of an agent that has no second way in, whatever the file says.
+/// Read where the Thread starts, so that a change of the setting reaches the next Thread and never one that runs.
+pub fn route_for_line(command: &[String]) -> AgentRoute {
+    let Some(card) = vendors::acp_vendor(command, "", false).filter(|card| card.acp_quirks.sdk_route().is_some()) else {
+        return AgentRoute::default();
+    };
+    let (config, _) = Config::load();
+    route_of(card.key, &config, &|name| std::env::var(name).ok())
 }
 
 /// The agent of a card that the line of a Thread starts: the one that the words behind its ` -- ` name, as `vendors::power` reads them (an adapter that an `npx` line runs

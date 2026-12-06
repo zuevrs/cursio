@@ -1219,6 +1219,11 @@ mod grok_ask_question;
 // Droid and Devin take a message into the turn that runs, as a second prompt, when their handshake says so: no stop, both answers together end the turn once; Hermes Agent and Grok keep holding the message.
 mod prompt_in_turn;
 // Gemini CLI is given Cursio's question tool at the Thread's address (its real handshake allows one): a call is a card and its answer the result of the call; its ask to be let call that tool is let go once, with no card of its own.
+// dsh over its SDK, the whole way: the engine of a Thread, the bridge and a stand-in for the server, the message into a turn that runs, a Stop that ends the process and begins another, the helpers, the decisions.
+mod dsh_sdk_wired;
+// The same over real programs: a stand-in server that is this test program run again, a message into a turn, and a Stop that ends the first process and begins the second, which takes the session back by the same id.
+mod dsh_sdk_process;
+// Gemini CLI is given Cursio's question tool at the Thread's address (its real handshake allows one): a call is a card and its answer the result of the call; Hermes Agent stays without.
 mod gemini_question_tool;
 // Hermes Agent is given Cursio's question tool at the Thread's address as well, though its real handshake says no `mcpCapabilities`: its card says the address, the person's own servers go beside it, and a call is a card.
 mod hermes_question_tool;

@@ -1031,6 +1031,8 @@ pub(super) fn start_agent_logged(
     let Built { account, steer_sock, own_program, .. } = built;
     let retired = Arc::new(AtomicBool::new(false));
     let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
+    // An agent whose card has a second way in and whose line is on it (dsh's `--profile sdk`) is bridged to ACP here, as omp's own protocol is above.
+    let sdk_bridge = (!omp_rpc && super::dsh_sdk::is_sdk_command(command)).then(|| Arc::new(std::sync::Mutex::new(super::dsh_sdk::DshSdkBridge::new())));
 
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -1042,6 +1044,7 @@ pub(super) fn start_agent_logged(
         bridge.clone(),
         steer_sock.clone(),
     );
+    let write_sdk = sdk_bridge.clone();
     let mut skip = taken_skip;
     let write_held = held.clone();
     std::thread::spawn(move || {
@@ -1058,6 +1061,8 @@ pub(super) fn start_agent_logged(
             let (out_lines, loopbacks) = if let Some(ref b) = write_bridge {
                 let mut guard = b.lock().unwrap_or_else(|e| e.into_inner());
                 guard.from_engine(&line)
+            } else if let Some(ref b) = write_sdk {
+                b.lock().unwrap_or_else(|e| e.into_inner()).hear_engine(&line)
             } else if let Some(ref sock) = write_steer
                 && crate::codex_bridge::is_steer_request(&line)
                 && sock.exists()
@@ -1100,6 +1105,18 @@ pub(super) fn start_agent_logged(
             }
             waiting.fetch_sub(cost, Ordering::AcqRel);
         }
+        // The engine let go of the agent: dsh's server is asked to shut down (it has no end of a session and no cancel), and its process ends after it.
+        if let Some(ref b) = write_sdk {
+            let last = b.lock().unwrap_or_else(|e| e.into_inner()).on_input_closed();
+            for out_line in last {
+                if let Some(traffic) = traffic {
+                    traffic.line(Way::To, &out_line);
+                }
+                if stdin.write_all(format!("{out_line}\n").as_bytes()).and_then(|()| stdin.flush()).is_err() {
+                    break;
+                }
+            }
+        }
     });
 
     let (log_tx, log_retired, log_backlog) = (tx.clone(), retired.clone(), backlog.clone());
@@ -1112,6 +1129,7 @@ pub(super) fn start_agent_logged(
         });
     });
     let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.replies());
+    let says_sdk = sdk_bridge;
     let (mute_tx, mute_retired) = (tx.clone(), retired.clone());
     // Whether the reader of its messages holds a line that it is making an event of, for the thread that waits for the agent (`wait_for_last_words`).
     let says_holding = Arc::new(AtomicBool::new(false));
@@ -1158,6 +1176,23 @@ pub(super) fn start_agent_logged(
                             let _ = tool_to.send(reply.to_json_line());
                         }
                     });
+                }
+                for m in msgs {
+                    if !says_backlog.send(&says_tx, Ev::Agent(m), &says_retired) {
+                        return false;
+                    }
+                }
+                true
+            } else if let Some(ref b) = says_sdk {
+                if long {
+                    return says_backlog.send(&says_tx, event_of(line, true), &says_retired);
+                }
+                if super::wire::parse(&line).is_none() {
+                    return says_backlog.send(&says_tx, Ev::Noise(line), &says_retired);
+                }
+                let (replies, msgs) = b.lock().unwrap_or_else(|e| e.into_inner()).hear_server(&line);
+                for r in replies {
+                    let _ = says_to.send(r);
                 }
                 for m in msgs {
                     if !says_backlog.send(&says_tx, Ev::Agent(m), &says_retired) {
@@ -1244,6 +1279,69 @@ pub(super) fn restart_agent(
         }
         Err(error) => Ev::Restarted(Err(format!("cannot run {}: {}", start.command[0], why_not_run(&start.command[0], &error)))),
     }
+}
+
+/// What is left to do after a Stop of a Thread of dsh on its SDK, once the engine has said `Stopped` (`dsh_sdk::Stopped`): the process is begun again, and the new bridge is told what the old one knew.
+pub(super) struct Again {
+    /// The first line of the new bridge (`dsh_sdk::RESUME`).
+    pub(super) resume: String,
+    /// What the engine said to the agent in answer to the Stop: it is for the new process, and waits for it to open.
+    pub(super) lines: Vec<String>,
+    /// The answers of the prompts that were cut off, after the first (which the engine has heard): the engine hears them once the new process is begun.
+    pub(super) rest: Vec<Message>,
+}
+
+/// How long a process of dsh that was let go of is waited for before another is begun: the server keeps a session for one process at a time, and a second that asks for it while the first lives is
+/// told it is `occupied`. Past it the new process is begun anyway, and says so in words if the session is still held.
+const OLD_PROCESS_ENDS_WITHIN: Duration = Duration::from_secs(3);
+
+/// What a Stop of a Thread of dsh on its SDK does to its process, which has nothing that cancels (`dsh_sdk::Stopped`): the old one is let go of and waited for, a little while, and another is run for the
+/// same line. The caller says to the new one what the old one knew and what the person typed meanwhile.
+fn begin_again(old: Option<Agent>, command: &[String], cwd: &Path, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
+    if let Some(old) = old {
+        let pid = old.pid;
+        old.retire();
+        let until = Instant::now() + OLD_PROCESS_ENDS_WITHIN;
+        while os_process::is_group_alive(pid) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    start_agent_mode(command, cwd, tx, backlog, false)
+}
+
+/// What the loop does once the engine has said `Stopped` (`Again`): the old process is ended and another is begun in its place (`begin_again`) in `agent`, and the new one is told first what the old one
+/// knew (`dsh_sdk::RESUME`) and then what the engine said in answer to the Stop. What the old process said, and the ticks that went by, are not for the new one; what the person did meanwhile is kept and
+/// said again after, and so are the answers that were left. Where the new process cannot be run `agent` is left empty, and the error is the program's own.
+pub(super) fn resume_after_stop(
+    again: Again,
+    agent: &mut Option<Agent>,
+    command: &[String],
+    cwd: &Path,
+    tx: &mpsc::Sender<Ev>,
+    rx: &mpsc::Receiver<Ev>,
+    backlog: &Arc<Backlog>,
+) -> std::io::Result<()> {
+    let Again { resume, lines, rest } = again;
+    let fresh = begin_again(agent.take(), command, cwd, tx, backlog)?;
+    let mut kept = Vec::new();
+    while let Ok(pending_ev) = rx.try_recv() {
+        backlog.taken(&pending_ev);
+        if !matches!(pending_ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Gone(_) | Ev::Tick) {
+            kept.push(pending_ev);
+        }
+    }
+    say(&fresh.to, resume, tx);
+    for line in lines {
+        say(&fresh.to, line, tx);
+    }
+    *agent = Some(fresh);
+    for pending_ev in kept {
+        let _ = tx.send(pending_ev);
+    }
+    for answer in rest {
+        let _ = tx.send(Ev::Agent(answer));
+    }
+    Ok(())
 }
 
 /// What an agent that is let go of is given to end, one step after the other (`end_group`). The most an end takes is the three together.
@@ -1645,6 +1743,9 @@ fn run(mut options: Options) -> i32 {
         // exists, `VendorSpec::rpc_ui`); an omp that does not is started as it was. Made here, before the engine and the wake read the line (fix187).
         options.command = super::omp_mode::started_with(&options.command);
     }
+    // An agent whose card has a second way in, and whose Threads the person put on it (`[agent_route]`), is started by that way: dsh's `--profile acp` becomes `--profile sdk`, which the bridge of
+    // this program speaks (`dsh_sdk`). Made here, with omp's line above, before the engine and the wake read the line.
+    options.command = super::dsh_sdk::routed(&options.command);
     let mut omp_rpc = options.omp_rpc;
     // In a pane that was started to run a chat, which has a key of its own and shows the conversation in its own way
     // (see `chat::Token`). A pane that has none, as one where a person typed this by hand, is no chat: its screen is the
@@ -1809,6 +1910,8 @@ fn run(mut options: Options) -> i32 {
     // A Thread of Claude Code asks for summaries of its thoughts while the config's `thinking_summaries` is on (`thinking_summaries`), asked at the same requests.
     engine.asks_thinking_summaries_by(super::thinking_summaries::by_config);
     let mut outs = engine.on(Ev::Start, started.elapsed());
+    // A Stop of a Thread of dsh on its SDK ends the process and begins another behind it: what is left to do once the engine has said `Stopped` (`dsh_sdk::Stopped`).
+    let mut again: Option<Again> = None;
     let mut out_buf = Vec::with_capacity(64 * 1024);
     // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).
     let mut under_agent: Option<super::engine::tree::Snapshot> = None;
@@ -2006,6 +2109,23 @@ fn run(mut options: Options) -> i32 {
             outs = engine.on(Ev::LoginDone(result), started.elapsed());
             continue;
         }
+        if let Some(again) = again.take() {
+            // The Thread shows `Stopped` already (the lines above wrote it): the old process is let go of and waited for, and another is run in its place.
+            match resume_after_stop(again, &mut agent, &command, &cwd, &tx, &rx, &backlog) {
+                Ok(()) => {
+                    if let Some(fresh) = &agent {
+                        AGENT.store(fresh.pid, Ordering::Relaxed);
+                        engine.began_with(fresh.account.clone());
+                    }
+                }
+                Err(_) => {
+                    // It could not be run again: the Thread says that its agent is gone, as it does for any agent that ends.
+                    AGENT.store(0, Ordering::Relaxed);
+                    outs = engine.on(Ev::Gone(None), started.elapsed());
+                    continue;
+                }
+            }
+        }
         let Ok(ev) = rx.recv() else {
             break 1;
         };
@@ -2013,6 +2133,22 @@ fn run(mut options: Options) -> i32 {
         // The keyboard going away is the terminal going away.
         if interactive && matches!(ev, Ev::InputEnd) {
             break 0;
+        }
+        // A Thread of dsh on its SDK was stopped: the server has nothing that cancels, so its process is ended and another is begun, once the engine has said `Stopped` (`dsh_sdk::Stopped`). What the
+        // engine says to the agent in answer is for the new process. A request of a bridge that is not the newest is stale and ends nothing.
+        if let Ev::Agent(message) = &ev
+            && let Some(stopped) = super::dsh_sdk::stopped_of(message)
+        {
+            outs = Vec::new();
+            if super::dsh_sdk::is_latest(stopped.generation) {
+                let mut answers = stopped.answers.into_iter();
+                let told = answers.next().map(|answer| engine.on(Ev::Agent(answer), started.elapsed())).unwrap_or_default();
+                let (to_agent, now): (Vec<Out>, Vec<Out>) = told.into_iter().partition(|out| matches!(out, Out::Agent(_)));
+                outs = now;
+                let lines = to_agent.into_iter().filter_map(|out| if let Out::Agent(line) = out { Some(line) } else { None }).collect();
+                again = Some(Again { resume: stopped.resume, lines, rest: answers.collect() });
+            }
+            continue;
         }
         // If omp's own protocol ends before answering its first session request, it is started once more in the next plainer way for this Thread, each
         // way once: from `--mode rpc-ui` to `--mode rpc`, and from there to `omp acp` (`omp_mode::next_after_ended`), so the person never has to choose or

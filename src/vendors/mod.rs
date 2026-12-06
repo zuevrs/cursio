@@ -1613,6 +1613,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn plan_in_file(&self, _call: &CallWords<'_>, _name: Option<&str>) -> Option<String> {
         None
     }
+
+    /// The second way in that this agent has besides ACP, as the start line says it (`SdkRoute`: dsh's `--profile sdk` beside its `--profile acp`): the person's setting `[agent_route]` picks the
+    /// route of a Thread, and a Thread on the SDK route is run through the bridge of this program (`acp::dsh_sdk`) in place of the agent's own ACP. `None` for every agent but one: they have one way
+    /// in, and no word of the setting names them.
+    fn sdk_route(&self) -> Option<SdkRoute> {
+        None
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it
@@ -2204,13 +2211,99 @@ impl SendNow {
     }
 }
 
+/// How Cursio reaches an agent whose card has two ways in: ACP, which every card speaks, or the agent's own SDK wire, which a bridge in this program turns into ACP (`acp::dsh_sdk`). The card says
+/// which agents have the second (`VendorAcpQuirks::sdk_route`); the person's setting (`[agent_route]`) or the environment picks one for a Thread. Nothing picks the second by itself: ACP is the
+/// default, and the way that every agent has always been reached.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentRoute {
+    #[default]
+    Acp,
+    Sdk,
+}
+
+impl AgentRoute {
+    /// The key it has in the settings file and in the environment word that picks it.
+    pub const fn key(self) -> &'static str {
+        match self {
+            AgentRoute::Acp => "acp",
+            AgentRoute::Sdk => "sdk",
+        }
+    }
+
+    /// The route that a word names (any case, trimmed), none for a word that names neither.
+    pub fn from_key(word: &str) -> Option<AgentRoute> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "acp" => Some(AgentRoute::Acp),
+            "sdk" => Some(AgentRoute::Sdk),
+            _ => None,
+        }
+    }
+}
+
+/// The second way in that a card has: the flag of the start line that names the profile of the agent, and the two values of it, one for each route (`dsh --profile acp`, `dsh --profile sdk`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SdkRoute {
+    pub flag: &'static str,
+    pub acp: &'static str,
+    pub sdk: &'static str,
+}
+
+impl SdkRoute {
+    /// What the flag of this line says, where it says it: the word after the flag, or the part after `=` of the flag joined to its value.
+    fn said<'a>(&self, command: &'a [String]) -> Option<&'a str> {
+        let joined = format!("{}=", self.flag);
+        command.iter().enumerate().find_map(|(at, word)| {
+            if word == self.flag { command.get(at + 1).map(String::as_str) } else { word.strip_prefix(joined.as_str()) }
+        })
+    }
+
+    /// Whether this line is on the SDK route.
+    pub fn is_on(&self, command: &[String]) -> bool {
+        self.said(command) == Some(self.sdk)
+    }
+
+    /// The line, put on this route: the value of the flag is the route's. A line whose flag says another profile (a screen of the agent's own, a profile that the person made) or none is left as it was.
+    pub fn put_on(&self, command: &[String], route: AgentRoute) -> Vec<String> {
+        let (from, to) = match route {
+            AgentRoute::Acp => (self.sdk, self.acp),
+            AgentRoute::Sdk => (self.acp, self.sdk),
+        };
+        if self.said(command) != Some(from) {
+            return command.to_vec();
+        }
+        let joined = format!("{}=", self.flag);
+        let mut line = command.to_vec();
+        for at in 0..line.len() {
+            if line[at] == self.flag && line.get(at + 1).is_some_and(|word| word == from) {
+                line[at + 1] = to.to_string();
+                break;
+            }
+            if line[at].strip_prefix(joined.as_str()) == Some(from) {
+                line[at] = format!("{joined}{to}");
+                break;
+            }
+        }
+        line
+    }
+}
+
 impl VendorSpec {
-    /// What `Send now` does for this agent (`SendNow`), asked of the card's own methods with a message of a few words.
+    /// What `Send now` does for this agent (`SendNow`), asked of the card's own methods with a message of a few words. It is the way that the agent is reached by ACP, which every start has unless
+    /// the person turned another route on (`send_now_on`).
     pub fn send_now(&self) -> SendNow {
+        self.send_now_on(AgentRoute::Acp)
+    }
+
+    /// `send_now`, for the route that the agent is reached by. A card that has the SDK route says its flag for that route alone (its bridge answers `initialize` itself), and on that route the bridge takes
+    /// the message into the turn without asking the agent: `IntoTurn`, with no condition. The same card on ACP says what its methods say.
+    pub fn send_now_on(&self, route: AgentRoute) -> SendNow {
         let blocks = serde_json::json!([{"type": "text", "text": "."}]);
-        if self.acp_quirks.steer_turn_request("s", "t", ".").is_some() || self.acp_quirks.promote_queued_notice(true, ".").is_some() {
+        let flag_is_the_bridges = self.acp_quirks.sdk_route().is_some();
+        let bridge_takes_it = route == AgentRoute::Sdk && flag_is_the_bridges && self.acp_quirks.prompt_in_turn_flag().is_some();
+        if bridge_takes_it || self.acp_quirks.steer_turn_request("s", "t", ".").is_some() || self.acp_quirks.promote_queued_notice(true, ".").is_some() {
             SendNow::IntoTurn
-        } else if self.acp_quirks.steer_into_turn_request("s", &blocks).is_some() || self.acp_quirks.prompt_in_turn_flag().is_some() {
+        } else if self.acp_quirks.steer_into_turn_request("s", &blocks).is_some() || (!flag_is_the_bridges && self.acp_quirks.prompt_in_turn_flag().is_some()) {
             SendNow::IntoTurnWhenAgentSays
         } else {
             SendNow::StopsAndSends
