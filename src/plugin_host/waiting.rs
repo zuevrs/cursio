@@ -125,6 +125,8 @@ pub mod most_seen {
         MOST.fetch_max(lines, Ordering::AcqRel);
     }
 
+    // Only the test of a plugin that floods the host reads it, and that one is a shell script (`cfg(unix)`).
+    #[cfg(unix)]
     pub fn most() -> usize {
         MOST.load(Ordering::Acquire)
     }

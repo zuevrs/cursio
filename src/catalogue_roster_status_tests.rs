@@ -1,6 +1,8 @@
 //! `agent list` for the two cards whose status command ends 0 whether the person is signed in or not (Cursor Agent's `status`, Devin's `auth status`): the roster reads what the
 //! program SAYS (`first_hour::Reads`), and a program that says nothing the card knows is `unknown`, not `yes`. The programs are shell scripts of the test's own, never an agent.
 
+// Every test of this file runs a shell script, so none is made where there is no `/bin/sh` (`cfg(unix)`).
+#[cfg(unix)]
 use super::*;
 
 /// A stand-in with the card's own first binary that says `version` to `--version` and `words` to the status command (`status`, or `auth status`), ending 0 as the real ones do.

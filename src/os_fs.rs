@@ -531,9 +531,10 @@ pub fn inside_text<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
 /// The real path of a place, as `fs::canonicalize` says it: the links followed, the `.` and `..` gone. Windows says it in the long spelling
 /// (`\\?\C:\Users\me`), which git does not take as the place of a folder, which a program cannot be started in, and which nobody reads; the
 /// spelling that people and programs write (`C:\Users\me`) is given instead, and the long one stays only where the short one cannot name the
-/// place (see `plain_spelling`). A Unix says what it always said.
+/// place (see `plain_spelling`). A file that another writer has just put a new one over is no answer here, as it is none for `canonicalize`,
+/// which this asks. A Unix says what it always said.
 pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
-    std::fs::canonicalize(path).map(|real| plain(&real))
+    canonicalize(path.as_ref()).map(|real| plain(&real))
 }
 
 /// A path with the long spelling of Windows (`\\?\C:\a`, `\\?\UNC\host\share\a`) put in the short one that git, a program and a person take
@@ -1649,6 +1650,52 @@ mod tests {
         assert!(is_a_deleted_name(Path::new(&named)), "a file that was put over while it was held is named {named}");
         assert_eq!(std::fs::read(&file).unwrap(), b"new", "the name of the file is the new one's");
         assert!(canonicalize(&file).is_ok_and(|real| !is_a_deleted_name(&real)), "the file as it is now is in a real place");
+    }
+
+    /// `install::rewrite_with` was told `access denied` for a folder of `\$Extend\$Deleted` when two installs ran at the same moment: it had asked
+    /// `canonical` for the place of the file that the other install was putting a new one over, and the system answered with the name of the old
+    /// one, which was deleted while the asking held it open. Every writer asks `canonical`, so none is given that name.
+    #[cfg(windows)]
+    #[test]
+    fn the_place_of_a_file_that_is_put_over_while_it_is_asked_for_is_never_the_place_of_deleted_files() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = Scratch::new("os-fs-canonical-put-over");
+        root.create();
+        let target = root.join("shared.json");
+        std::fs::write(&target, b"first").unwrap();
+        let done = AtomicBool::new(false);
+        let told: Vec<PathBuf> = std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..3u8)
+                .map(|number| {
+                    let (root, target) = (&root, &target);
+                    scope.spawn(move || {
+                        for round in 0..300 {
+                            let staging = root.join(format!("staging-{number}-{round}"));
+                            std::fs::write(&staging, b"next").unwrap();
+                            // A rename that a reader refuses for good is the matter of the test above, not of this one.
+                            let _ = rename_over(&staging, target);
+                        }
+                    })
+                })
+                .collect();
+            let reader = scope.spawn(|| {
+                let mut told = Vec::new();
+                while !done.load(Ordering::Relaxed) {
+                    if let Ok(real) = canonical(&target)
+                        && is_a_deleted_name(&real)
+                    {
+                        told.push(real);
+                    }
+                }
+                told
+            });
+            for writer in writers {
+                writer.join().unwrap();
+            }
+            done.store(true, Ordering::Relaxed);
+            reader.join().unwrap()
+        });
+        assert!(told.is_empty(), "the place of a file that was put over was told as the place of deleted files {} times: {:?}", told.len(), told.first());
     }
 
     #[test]

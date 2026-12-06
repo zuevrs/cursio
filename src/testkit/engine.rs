@@ -135,9 +135,9 @@ pub(crate) mod models_probe {
 pub(crate) mod motion_flags {
     pub(crate) use crate::motion_flags::{asked_for_less_in_test, forget_the_ask_for_less_in_test};
 }
-#[cfg(unix)]
+#[cfg(any(unix, feature = "gui"))]
 pub(crate) mod os_socket {
-    #[cfg(unix)]
+    #[cfg(any(unix, feature = "gui"))]
     pub(crate) use crate::os_socket::Listener;
 }
 pub(crate) mod plugin_scaffold {

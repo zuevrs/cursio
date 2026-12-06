@@ -1,7 +1,9 @@
 //! A paste never writes over what is at the name it chose, and never through it (`files_ops::copy_file`): `free_name` looks at a name and the copy comes after, and in between
 //! a file or a link may have come to it. The tests give the copy a name that is taken, which is what that moment looks like to it.
 
-use super::files_ops::{copy_file, paste};
+use super::files_ops::copy_file;
+#[cfg(unix)]
+use super::files_ops::paste;
 use crate::testkit::scratch::Scratch;
 use std::fs;
 use std::io;

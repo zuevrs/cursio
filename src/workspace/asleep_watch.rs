@@ -40,8 +40,8 @@ pub(super) struct Idle {
 
 #[cfg(test)]
 impl Idle {
-    /// The panes this keeps something for: the walk of the window's model looks that none is a pane that is gone.
-    #[cfg(unix)]
+    /// The panes this keeps something for: the walk of the window's model looks that none is a pane that is gone (the walk runs where a shell script does, a test of the window on every system).
+    #[cfg(any(unix, feature = "offscreen"))]
     pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
         vec![("idle.watched", self.watched.keys().copied().collect()), ("idle.screens", self.screens.keys().copied().collect())]
     }

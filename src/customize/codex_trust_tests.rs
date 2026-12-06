@@ -31,7 +31,9 @@ fn hook(command: &str) -> Value {
 fn told(hooks: &Path, event: &str, snake: &str, entry: &Value, entry_at: usize, hook_at: usize, extra: &str) -> String {
     let real = crate::os_fs::canonical(hooks).unwrap();
     let hash = crate::codex_hooks::hash_of(event, entry, &entry["hooks"][hook_at]);
-    format!("[hooks.state.\"{}:{snake}:{entry_at}:{hook_at}\"]\ntrusted_hash = \"{hash}\"\n{extra}\n", real.display())
+    // The key is a string of TOML in quotes, where each `\` of a Windows path is written twice, as Codex writes it.
+    let key = real.display().to_string().replace('\\', "\\\\");
+    format!("[hooks.state.\"{key}:{snake}:{entry_at}:{hook_at}\"]\ntrusted_hash = \"{hash}\"\n{extra}\n")
 }
 
 const NEW_ONE: &str = "1 program of yours, not trusted: Codex skips it until /hooks";

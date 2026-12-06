@@ -4,7 +4,10 @@
 //! real one would (the adapter and the SDK that names the platform's program among its optional packages) and a stand-in `claude` prints a version.
 
 use super::own::*;
+// The tests that use these two run a stand-in `npm` that is a shell script (`cfg(unix)`).
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;

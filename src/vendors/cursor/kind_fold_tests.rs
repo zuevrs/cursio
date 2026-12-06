@@ -1,7 +1,10 @@
 //! The two names of one program: where `cursor-agent` and `grok` are one file (Grok Build's updater links both to it), the window lists that program once, under Grok. Logic only: the
 //! computer's two names are what a test says (`forced_twins`), and the only files looked at are those the test makes in a folder of its own. No agent runs.
 
-use super::{forced_twins, same_file};
+use super::forced_twins;
+// Only the test of two names that are one file reads it, and that one makes links (`cfg(unix)`).
+#[cfg(unix)]
+use super::same_file;
 use crate::agents::{self, Agent};
 use crate::catalogue::{self, Entry};
 use crate::config::Config;

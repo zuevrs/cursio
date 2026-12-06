@@ -2,9 +2,12 @@
 //! control, and is answered when they have answered (`Found::Done`). It used to plan for nobody, set nothing up, close the card with no word and mark the welcome seen, so a person who pressed it in the first
 //! second had no agent set up and was never told.
 
+// Every test of this file runs where a shell script does (`cfg(unix)`), and so does what they share.
+#[cfg(unix)]
 use super::*;
 
 /// The card as it is while its programs are asked: a window test that gave its own rows asks nothing, so a test says it.
+#[cfg(unix)]
 fn being_asked(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
     cx.update(|cx| {
         view.update(cx, |view, cx| {
@@ -15,6 +18,7 @@ fn being_asked(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
 }
 
 /// The programs have answered.
+#[cfg(unix)]
 fn have_answered(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
     cx.update(|cx| view.update(cx, |view, cx| view.heard(Found::Done, cx)));
 }

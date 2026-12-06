@@ -53,7 +53,11 @@ fn the_line_a_window_types_for_omp_ends_as_an_omp_that_was_started_with_the_fold
     let shared = work_folder("omp-folders-typed-shared");
     // The line as the window writes it for the next Thread: Cursio's own words, the folder among them, then omp's.
     let line = crate::agents::with_extra_folders("\"$CURSIO_BIN\" acp --name \"omp\" -- omp\r", std::slice::from_ref(&shared));
-    let args: Vec<String> = line.split_whitespace().skip(2).map(|word| word.trim_matches('"').to_string()).collect();
+    // The folder is one word, in the quotes that the line puts round a path that needs them (every Windows path does, for its `\`; a Unix one does for a blank): it is taken out as it was
+    // written before the line is cut at its blanks, and is the folder itself when the words are read.
+    let folder = shared.to_string_lossy().into_owned();
+    let line = line.replace(&crate::agents::quoted(&folder), "FOLDER");
+    let args: Vec<String> = line.split_whitespace().skip(2).map(|word| if word == "FOLDER" { folder.clone() } else { word.trim_matches('"').to_string() }).collect();
     assert_eq!(args.first().map(String::as_str), Some("--name"), "{args:?}");
     let mut options = crate::acp::parse_args(&args, false, false, 80).expect("a line with a folder that is added");
     options.cwd = project;

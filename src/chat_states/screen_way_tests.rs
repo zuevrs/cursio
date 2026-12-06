@@ -2,13 +2,18 @@
 //! or pi starts through `npx`, so a computer that has the agent and no Node.js had a card with a retry that could not work and no door to the agent's screen, which was there all the time.
 //! A computer that has neither has no screen to offer, and a Thread whose launcher is the agent's own program is as it always was. Each test is one computer: the folders it looks in are given.
 
+// Each computer here is a folder with shell scripts in it, so every test of this file runs where a shell script does, and so do the names that they use.
+#[cfg(unix)]
 use super::ended::{program_missing_in, screen_program_missing_in};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
 /// What a Thread of Claude Code is started with, as the pane keeps it.
+#[cfg(unix)]
 const CLAUDE: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp";
 
 /// One computer: a folder that holds the programs it is given and is the only folder a program is looked for in.

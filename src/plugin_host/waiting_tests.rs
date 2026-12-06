@@ -2,7 +2,10 @@
 //! Two million lines of a plugin that wrote faster than the host read were held (485 MiB), and the host did not answer a request for 21 s.
 
 use super::wait_tests::wait_until;
-use super::waiting::{most_seen, pump, Gate, Waiting, MAX_WAITING_LINES};
+use super::waiting::{pump, Gate, Waiting, MAX_WAITING_LINES};
+// Only the test of a plugin that floods the host reads it, and that one is a shell script (`cfg(unix)`).
+#[cfg(unix)]
+use super::waiting::most_seen;
 use super::*;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -79,12 +79,13 @@ impl Fixture {
         }
     }
 
-    /// Waits until the pane shows `needle`.
+    /// Waits until the pane shows `needle`, on a row or over the end of a full row (the text of the screen has a line end there, and a pane is 110 columns wide): the prompt of a `cmd` that
+    /// has the `PROMPT` of the person's own (a name and a machine before the folder) is longer than that for a folder of some lengths, and its last word is cut where the row breaks.
     pub(super) fn shows(&self, pane: u32, needle: &str) {
         let mut last = String::new();
         within(Duration::from_secs(60), &format!("pane {pane} to show {needle:?}"), || {
             last = self.screen(pane);
-            last.contains(needle).then_some(())
+            last.replace('\n', "").contains(needle).then_some(())
         });
         let _ = last;
     }
