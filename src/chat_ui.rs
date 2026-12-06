@@ -614,8 +614,9 @@ const SWITCH_ROW: f32 = 28.0;
 const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
 const CUT_DIFF: usize = 12;
-/// The room above the first row of the list for the drawer of to-dos, which is docked there over the list and is as high as its head when it is shut.
-const TODOS_ROOM: f32 = 40.0;
+/// The room above the first row of the list for the tray of to-dos, which is docked there over the list: its head and the air under it. An open tray asks for the room of its
+/// rows as well, as far as it is open (`ChatView::todos_room`), so that what is under it goes down and is not lain over.
+const TODOS_ROOM: f32 = rich::todo_tray::HEAD + S2;
 /// The most rows of the card of what a turn changed that are shown, once the person has asked for them all: the rest are counted.
 const MOST_EDITED: usize = 100;
 /// The most lines of what a step printed that are shown.
@@ -2291,7 +2292,7 @@ impl ChatView {
             suggested_files: Vec::new(),
             suggested_error: None,
             dismissed_suggestions: HashSet::new(),
-            todos_open: true,
+            todos_open: false,
             tray_own_open: false,
             cancelled_subagents: HashSet::new(),
             subs: subagent_list::Hold::default(),

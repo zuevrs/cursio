@@ -1471,10 +1471,12 @@ impl ChatView {
             acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), self.git_line(bar, cx)));
         }
         if wants.commit {
-            // An outline pill as the others of the row (`foot_chips`): no fill at rest, the one wash of a lit pill under the pointer and while it is pressed, the rim of the row, and the room of the
-            // row's frame less the point that its border takes.
+            // An outline pill as the others of the row (`foot_chips`): no fill at rest, the one wash of a lit pill under the pointer and while it is pressed, the rim of the row, the quiet ink of
+            // the others, and the room of the row's frame less the point that its border takes. The library's button has one ink for all its states, so the words come up under the pointer from
+            // the group (`group_hover`), as the words of the other pills do.
             let wash = super::foot_chips::chip_wash(&theme);
-            let look = ButtonCustomVariant::new(cx).color(gpui_kit::Hsla { a: 0.0, ..ground }).foreground(theme.text).hover(wash).active(wash);
+            let rest = super::foot_chips::chip_ink(theme, false);
+            let look = ButtonCustomVariant::new(cx).color(gpui_kit::Hsla { a: 0.0, ..ground }).foreground(rest).hover(wash).active(wash);
             let pill = Button::new("chat-above-commit-pill")
                 .custom(look)
                 .compact()
@@ -1506,11 +1508,11 @@ impl ChatView {
                 None => pill
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-above-commit"))
-                    .child(tr!("Commit"))
+                    .child(div().text_color(rest).group_hover("chat-above-commit-group", move |words| words.text_color(theme.text)).child(tr!("Commit")))
                     .dropdown_framed(Anchor::BottomLeft, commit_menu(theme, view.clone()))
                     .into_any_element(),
             };
-            let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
+            let commit = named(div().flex_none().group("chat-above-commit-group").child(commit), || "chat-above-commit".to_string());
             if acts.changes.is_none() {
                 acts.changes = Some((tr!("Commit").to_string(), commit.into_any_element()));
             }
@@ -1524,34 +1526,18 @@ impl ChatView {
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
             let stop = self.stop_handle("chat-above-localhost", cx);
-            // What a reader hears is what the pill says: the address and the word that opens it.
+            // What a reader hears is what the pill says: the address and the word that opens it. The pill shows the address alone, with the globe before it, as any pill of the row shows its
+            // one thing: the tip says what a press does.
             let heard = SharedString::from(tr_f!("{host_port} Open", host_port = host_port));
-            // The pill of the row (`foot_chips`): its frame, no fill at rest, the one wash and the full ink of the words under the pointer, as the count chips have them, and a stop of the Tab key as
-            // they are.
-            let preview = named(
-                crate::controls::key_stop(
-                    super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-above-localhost-pill"), theme, false)
-                        .text_size(px(super::foot_row::LABEL))
-                        .text_color(super::foot_chips::chip_ink(theme, false))
-                        .cursor_pointer()
-                        .tooltip(widgets::tip_with(tr!("Open in built-in Browser").to_string(), url.clone(), theme))
-                        .on_click(move |_: &ClickEvent, _, cx| {
-                            let url = url.clone();
-                            open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
-                        })
-                        .role(gpui_kit::Role::Button)
-                        .aria_label(heard),
-                    &stop,
-                    "chat-above-localhost",
-                    &theme,
-                )
-                    .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
-                    .child(SharedString::from(host_port.clone()))
-                    // accent: press — the Open word of a browser line, in the size and the weight of the words before it (a pill has one)
-                    .child(div().text_color(theme.accent).child(tr!("Open"))),
-                || "chat-above-localhost".to_string(),
-            );
-            acts.ports = Some((tr_f!("{host_port} Open", host_port = host_port), preview.into_any_element()));
+            let pill = super::foot_chips::pill(theme, "chat-above-localhost-pill", Some(super::foot_chips::Lead::Glyph(assets::GLOBE, super::foot_chips::chip_ink(theme, false))), heard, SharedString::from(host_port.clone()), false)
+                .tooltip(widgets::tip_with(tr!("Open in built-in Browser").to_string(), url.clone(), theme))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let url = url.clone();
+                    open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
+                });
+            // A stop of the Tab key as the other pills are.
+            let preview = named(crate::controls::key_stop(pill, &stop, "chat-above-localhost", &theme), || "chat-above-localhost".to_string());
+            acts.ports = Some((host_port.clone(), preview.into_any_element()));
         }
         acts
     }

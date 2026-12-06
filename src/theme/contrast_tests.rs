@@ -175,8 +175,8 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
     add("chips", "warn words on the Board's chip of an agent that asks".into(), theme.warn, mix(raised, theme.waiting, 0.2), WORDS);
     add("chips", "danger words on the Board's chip of an agent that failed".into(), theme.danger, mix(raised, theme.danger, 0.16), WORDS);
     add("chips", "accent words on the Board's chip of an agent at work".into(), theme.accent, mix(raised, theme.accent, 0.16), WORDS);
-    // `chat_ui/rich.rs` blocked_chip and the chip of a blocked task: the warning's words (the text where it is not read on the pane) on the
-    // user's box with a little of the red in it.
+    // The words of a blocked task in the tray of to-dos (`chat_ui/rich/todo_tray.rs`), which stand on the pane and not on a chip, kept to the harder case: the
+    // warning's words (the text where it is not read on the pane) on the user's box with a little of the red in it.
     for amount in [0.14, 0.16] {
         add("chips", format!("the words of a blocked task on its chip ({amount})"), legible(theme.warn), mix(user_box, theme.danger, amount), WORDS);
     }

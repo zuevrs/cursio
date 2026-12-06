@@ -164,8 +164,48 @@ fn pill_width(window: &Window, text: &str, lead: bool) -> f32 {
 /// one row, a leading dot first and the words after it a `S2` away (Cursor's 4 of `pillRoot` and 4 of `pillLeading`, m09032, together 8). The digits stand each in one width, as Cursor's `pillLabel` has them
 /// (`font-variant-numeric: tabular-nums`, m09032:476-481): the counts tick while the agent works, and `Queue 1` turning into `Queue 2` was a pill 2 points wider (the face's 1 is narrower) that moved
 /// every pill after it.
-pub(super) fn pill_frame(theme: Theme) -> Div {
+fn pill_frame(theme: Theme) -> Div {
     div().flex_none().h(px(POD)).px(px(foot_row::SIDE)).flex().items_center().gap(px(S2)).font_features(super::motion::tabular()).shaped(Form::Control).edged(pill_rim(theme))
+}
+
+/// How big a glyph is that stands before the words of a pill: 12 in a box of 16 in Cursor's follow-up pills (commands_keys/m08751:137), which is the size of a picture beside words (`ICON_SMALL`).
+const GLYPH: f32 = crate::controls::ICON_SMALL;
+
+/// What stands before the words of a pill: a dot that tells how a thing stands (`dot_ink`) or a glyph that tells what it is, in the ink given. Both stand centred in a box as wide as the dot is, with
+/// the pill's one gap after it, so the words begin at the same place after either and the planner's one `foot_row::LEAD` is true of both (the glyph is wider than the box and stands over it by two and a
+/// half points at each side).
+pub(super) enum Lead {
+    Dot(gpui_kit::Hsla),
+    Glyph(&'static str, gpui_kit::Hsla),
+}
+
+fn lead_box(lead: Lead) -> Div {
+    let mark = match lead {
+        Lead::Dot(ink) => widgets::dot(ink, foot_row::DOT).into_any_element(),
+        Lead::Glyph(path, ink) => glyph(path, crate::controls::ICON_SMALL, ink).flex_none().into_any_element(),
+    };
+    div().flex_none().w(px(foot_row::DOT)).h(px(GLYPH)).flex().items_center().justify_center().child(mark)
+}
+
+/// A pill that only stands: the frame and its words in the quiet ink, with no wash, no pointer and no press (the step of git while it is under way).
+pub(super) fn pill_still(theme: Theme, body: impl IntoElement) -> Div {
+    pill_frame(theme).text_size(px(foot_row::LABEL)).text_color(chip_ink(theme, false)).child(body)
+}
+
+/// A pill of the row, whatever it holds, and the only one: the frame (`pill_frame`), the one wash and the full ink of its words under the pointer and while its tray is open (`lit_chip`), the words
+/// at `LABEL` in the quiet ink at rest, what stands before them (`Lead`) and the body, which is the words as one text and, for the step of git, the state and the step side by side; a reader is told
+/// `heard`, as a button named by it. The count chips, the chip of `+N`, the step of git, the commit pill and the address of a server are this pill and differ in what they put in it and in what a
+/// press does; nothing about how they look is theirs, and no word of one has an ink of its own (the step of git and the word that opened a server were set apart in the full ink and in the accent;
+/// Cursor's pill has one ink and the pointer brings all of it up). The caller adds what makes it a control: its press, its stop of the Tab key, its tip and its name.
+pub(super) fn pill(theme: Theme, id: impl Into<gpui_kit::ElementId>, lead: Option<Lead>, heard: SharedString, body: impl IntoElement, open: bool) -> gpui_kit::Stateful<Div> {
+    lit_chip(pill_frame(theme).id(id).relative(), theme, open)
+        .cursor_pointer()
+        .text_size(px(foot_row::LABEL))
+        .text_color(chip_ink(theme, open))
+        .role(gpui_kit::Role::Button)
+        .aria_label(heard)
+        .children(lead.map(lead_box))
+        .child(body)
 }
 
 /// What the chips were told to wear in the frames drawn since `forget_chips`, by their names: the ink of the words at rest, the ink under the pointer and the fill at rest. The test
@@ -478,33 +518,22 @@ impl ChatView {
     fn count_chip(&self, chip: &Chip, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let kind = chip.kind;
-        let dot = chip.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
         let words = SharedString::from(chip.text.clone());
-        let rest_ink = chip_ink(theme, open);
         #[cfg(test)]
-        CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (rest_ink, chip_ink(theme, true), chip_fill(&theme, open))));
+        CHIPS.with(|chips| chips.borrow_mut().insert(kind.probe().to_string(), (chip_ink(theme, open), chip_ink(theme, true), chip_fill(&theme, open))));
         let at = self.pills.foot.files_at.clone();
         let stop = self.stop_handle(kind.probe(), cx);
-        let chip = pill_frame(theme).id(("chat-foot-chip", kind as usize)).relative();
-        let chip = lit_chip(chip, theme, open)
-            .cursor_pointer()
-            .text_size(px(foot_row::LABEL))
-            .text_color(rest_ink)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match kind {
-                Kind::Side => {
-                    this.foot_close(cx);
-                    this.ask_on_the_side(window, cx);
-                }
-                _ => this.foot_toggle(Slot::Chip(kind), cx),
-            }))
-            // A reader hears the pill as a button named by its words, as the Send and the Stop are heard (`screen_reader`): a stop of the Tab key that nothing announces is half a stop.
-            .role(gpui_kit::Role::Button)
-            .aria_label(words.clone());
+        // A reader hears the pill as a button named by its words, as the Send and the Stop are heard (`screen_reader`): a stop of the Tab key that nothing announces is half a stop.
+        let chip = pill(theme, ("chat-foot-chip", kind as usize), chip.dot.map(|dot| Lead::Dot(dot_ink(dot, theme))), words.clone(), words, open).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match kind {
+            Kind::Side => {
+                this.foot_close(cx);
+                this.ask_on_the_side(window, cx);
+            }
+            _ => this.foot_toggle(Slot::Chip(kind), cx),
+        }));
         let chip = crate::controls::key_stop(chip, &stop, kind.probe(), &theme)
             // Where the pill of the offered files is, so that the popover of their rows stands over it (`popover_shell`).
-            .when(kind == Kind::Files, move |chip| chip.child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()))
-            .children(dot)
-            .child(words);
+            .when(kind == Kind::Files, move |chip| chip.child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()));
         let chip = named(chip, move || kind.probe().to_string());
         // A window test reads the node that a reader is given (inert outside a test).
         #[cfg(test)]
@@ -515,20 +544,10 @@ impl ChatView {
     /// The chip that holds what did not fit (`+2`): it opens the tray that lists it.
     fn more_chip(&self, more: foot_row::More, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let dot = more.dot.map(|dot| div().flex_none().child(widgets::dot(dot_ink(dot, theme), foot_row::DOT)));
         let stop = self.stop_handle("chat-foot-chip-more", cx);
         let words = SharedString::from(more.text());
-        let chip = pill_frame(theme).id("chat-foot-chip-more").relative();
-        let chip = lit_chip(chip, theme, open)
-            .cursor_pointer()
-            .text_size(px(foot_row::LABEL))
-            .text_color(chip_ink(theme, open))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.foot_toggle(Slot::More, cx)))
-            .role(gpui_kit::Role::Button)
-            .aria_label(words.clone());
-        let chip = crate::controls::key_stop(chip, &stop, "chat-foot-chip-more", &theme)
-            .children(dot)
-            .child(words);
+        let chip = pill(theme, "chat-foot-chip-more", more.dot.map(|dot| Lead::Dot(dot_ink(dot, theme))), words.clone(), words, open).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.foot_toggle(Slot::More, cx)));
+        let chip = crate::controls::key_stop(chip, &stop, "chat-foot-chip-more", &theme);
         let chip = named(chip, || "chat-foot-chip-more".to_string());
         // A window test reads the node that a reader is given (inert outside a test).
         #[cfg(test)]

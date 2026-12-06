@@ -14,7 +14,8 @@
 //!
 //! The strip over the field is one card with the goal first, when the agent has one (`GoalWords`), and the plan under it, when there is one
 //! at work. The list of to-dos is drawn once (`todos_at`): where it is the plan's steps said again, the plan says it; where it says more
-//! (phases, blockers), the strip's open state does while the plan is at work, and the drawer at the top of the thread when none is.
+//! (phases, blockers), the tray at the top of the thread does, and while it is up the plan's chip is not drawn (the tray says how far the work has come); a list that an older
+//! turn told is not said beside the plan of the turn that goes on.
 
 use crate::acp::plan::{Phase, TodoStatus};
 use crate::chat::{Goal, QuietKey, Step, StepStatus};
@@ -155,13 +156,11 @@ pub(super) fn strip_wants(card_in_view: bool, plan: bool, changes: bool) -> Want
 /// Where the agent's list of to-dos is drawn, so that it is drawn once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TodosAt {
-    /// The agent keeps no list.
+    /// The agent keeps no list, or a plan is at work in this turn and the list is an older turn's: the plan is what is said.
     Nowhere,
     /// The plan has the same list (its card in the thread, and the strip over the field while the card is away), and nothing more is drawn.
     Plan,
-    /// The strip over the field: the plan is at work and the list says more than its steps, so the open strip lists the phases.
-    Strip,
-    /// Nothing else says it: the drawer at the top of the thread does.
+    /// Nothing else says it: the tray at the top of the thread does.
     Drawer,
 }
 
@@ -195,16 +194,17 @@ pub(super) fn same_list(steps: &[Step], phases: &[Phase]) -> bool {
         })
 }
 
-/// Where the list of to-dos is drawn. `steps` are the steps of the latest plan of the thread, when it has one; `plan_at_work` is whether
-/// that plan is pinned over the field (`chat_tools::strip`: the agent is at it and has steps to take), whether or not its card is on
-/// screen: the decision does not move as the thread is scrolled.
-pub(super) fn todos_at(steps: Option<&[Step]>, phases: &[Phase], plan_at_work: bool) -> TodosAt {
+/// Where the list of to-dos is drawn. `steps` are the steps of the latest plan of the thread, when it has one; `live` is whether the list was told in the turn that goes on;
+/// `plan_at_work` is whether a plan is pinned over the field (`chat_tools::strip`: the agent is at it and has steps to take), whether or not its card is on screen: the decision
+/// does not move as the thread is scrolled. A list that an older turn told is not drawn while a plan is at work, for the plan is the list that is being worked, and two lists with
+/// two counts, which are not the same work, were what was said twice.
+pub(super) fn todos_at(steps: Option<&[Step]>, phases: &[Phase], live: bool, plan_at_work: bool) -> TodosAt {
     if phases.is_empty() {
         TodosAt::Nowhere
     } else if steps.is_some_and(|steps| same_list(steps, phases)) {
         TodosAt::Plan
-    } else if plan_at_work {
-        TodosAt::Strip
+    } else if plan_at_work && !live {
+        TodosAt::Nowhere
     } else {
         TodosAt::Drawer
     }
@@ -600,7 +600,7 @@ mod tests {
         }
     }
     #[test]
-    fn a_list_of_to_dos_is_drawn_once_by_the_plan_where_it_is_the_steps_said_again_and_where_it_says_more_by_the_strip_or_the_drawer() {
+    fn a_list_of_to_dos_is_drawn_once_by_the_plan_where_it_is_the_steps_said_again_and_where_it_says_more_by_the_tray_or_by_nothing_while_the_plan_of_a_newer_turn_is_at_work() {
         use StepStatus::{Doing, Done, Pending};
         let steps = vec![step("Look at the code", Done), step("Change it", Doing), step("Run the tests", Pending)];
         let flat = |name: &str| {
@@ -614,7 +614,7 @@ mod tests {
             edit(&mut list);
             list
         };
-        // (what the list is, the plan at work or not) -> where it is drawn
+        // (what the list is, the plan at work or not) -> where it is drawn, for a list that was told in the turn that goes on
         let table: Vec<(&str, Vec<Phase>, TodosAt, TodosAt)> = vec![
             // The agent keeps no list: there is nothing to draw, whatever the plan does.
             ("no list", Vec::new(), TodosAt::Nowhere, TodosAt::Nowhere),
@@ -622,41 +622,45 @@ mod tests {
             ("flat, no name", flat(""), TodosAt::Plan, TodosAt::Plan),
             ("flat, named Todos", flat("Todos"), TodosAt::Plan, TodosAt::Plan),
             // omp names its phases: that is what the plan has no place for.
-            ("one phase with a name", flat("Phase 1: Setup"), TodosAt::Strip, TodosAt::Drawer),
+            ("one phase with a name", flat("Phase 1: Setup"), TodosAt::Drawer, TodosAt::Drawer),
             (
                 "two phases",
                 vec![
                     phase("Setup", vec![todo("Look at the code", TodoStatus::Completed), todo("Change it", TodoStatus::InProgress)]),
                     phase("Check", vec![todo("Run the tests", TodoStatus::Pending)]),
                 ],
-                TodosAt::Strip,
+                TodosAt::Drawer,
                 TodosAt::Drawer,
             ),
             // Marks and words that a step cannot carry.
-            ("a blocked task", with(&|list| list[0].tasks[2].status = TodoStatus::Blocked), TodosAt::Strip, TodosAt::Drawer),
-            ("an abandoned task", with(&|list| list[0].tasks[2].status = TodoStatus::Abandoned), TodosAt::Strip, TodosAt::Drawer),
-            ("a blocker", with(&|list| list[0].tasks[2].blocker = Some("the build".into())), TodosAt::Strip, TodosAt::Drawer),
-            ("a note", with(&|list| list[0].tasks[1].notes.push("tried tabs".into())), TodosAt::Strip, TodosAt::Drawer),
-            ("a detail", with(&|list| list[0].tasks[1].details = Some("in the parser".into())), TodosAt::Strip, TodosAt::Drawer),
+            ("a blocked task", with(&|list| list[0].tasks[2].status = TodoStatus::Blocked), TodosAt::Drawer, TodosAt::Drawer),
+            ("an abandoned task", with(&|list| list[0].tasks[2].status = TodoStatus::Abandoned), TodosAt::Drawer, TodosAt::Drawer),
+            ("a blocker", with(&|list| list[0].tasks[2].blocker = Some("the build".into())), TodosAt::Drawer, TodosAt::Drawer),
+            ("a note", with(&|list| list[0].tasks[1].notes.push("tried tabs".into())), TodosAt::Drawer, TodosAt::Drawer),
+            ("a detail", with(&|list| list[0].tasks[1].details = Some("in the parser".into())), TodosAt::Drawer, TodosAt::Drawer),
             ("an empty detail says nothing", with(&|list| list[0].tasks[1].details = Some("  ".into())), TodosAt::Plan, TodosAt::Plan),
             // The plan and the list have gone different ways: the list is not what the plan says.
-            ("a task that is done in the list and not in the plan", with(&|list| list[0].tasks[2].status = TodoStatus::Completed), TodosAt::Strip, TodosAt::Drawer),
-            ("another task", with(&|list| list[0].tasks[1].content = "Change something else".into()), TodosAt::Strip, TodosAt::Drawer),
-            ("one more task", with(&|list| list[0].tasks.push(todo("Ship it", TodoStatus::Pending))), TodosAt::Strip, TodosAt::Drawer),
-            ("one task less", with(&|list| drop(list[0].tasks.pop())), TodosAt::Strip, TodosAt::Drawer),
+            ("a task that is done in the list and not in the plan", with(&|list| list[0].tasks[2].status = TodoStatus::Completed), TodosAt::Drawer, TodosAt::Drawer),
+            ("another task", with(&|list| list[0].tasks[1].content = "Change something else".into()), TodosAt::Drawer, TodosAt::Drawer),
+            ("one more task", with(&|list| list[0].tasks.push(todo("Ship it", TodoStatus::Pending))), TodosAt::Drawer, TodosAt::Drawer),
+            ("one task less", with(&|list| drop(list[0].tasks.pop())), TodosAt::Drawer, TodosAt::Drawer),
         ];
         for (what, phases, at_work, at_rest) in table {
             // `at_work` is where it goes while the plan is pinned over the field, `at_rest` where it goes when no plan is.
-            assert_eq!(todos_at(Some(&steps), &phases, true), at_work, "{what}, with the plan at work");
-            assert_eq!(todos_at(Some(&steps), &phases, false), at_rest, "{what}, with no plan at work");
+            assert_eq!(todos_at(Some(&steps), &phases, true, true), at_work, "{what}, with the plan at work");
+            assert_eq!(todos_at(Some(&steps), &phases, true, false), at_rest, "{what}, with no plan at work");
+            // A list of an older turn is not said beside the plan that is at work now (his A1277: `Plan 2/5` over `5 of 5 To-dos Completed`); once the plan has ended it stays where it was.
+            let older_at_work = if at_work == TodosAt::Drawer { TodosAt::Nowhere } else { at_work };
+            assert_eq!(todos_at(Some(&steps), &phases, false, true), older_at_work, "{what}, an older turn's list with the plan at work");
+            assert_eq!(todos_at(Some(&steps), &phases, false, false), at_rest, "{what}, an older turn's list with no plan at work");
         }
         // A step is cut with an ellipsis where a to-do is not, and is still the same step.
         let cut = vec![step("Look at the code and the tests of the cards in the \u{2026}", Done), step("Change it", Doing)];
         let long = vec![phase("", vec![todo("Look at the code and the tests of the cards in the thread", TodoStatus::Completed), todo("Change it", TodoStatus::InProgress)])];
-        assert_eq!(todos_at(Some(&cut), &long, true), TodosAt::Plan, "a cut step is the same step");
+        assert_eq!(todos_at(Some(&cut), &long, true, true), TodosAt::Plan, "a cut step is the same step");
         // No plan at all (Pi keeps a list and no plan): the drawer is the one place for it.
-        assert_eq!(todos_at(None, &flat(""), false), TodosAt::Drawer);
-        assert_eq!(todos_at(None, &flat("Phase 1"), false), TodosAt::Drawer);
+        assert_eq!(todos_at(None, &flat(""), true, false), TodosAt::Drawer);
+        assert_eq!(todos_at(None, &flat("Phase 1"), true, false), TodosAt::Drawer);
     }
 
     #[test]

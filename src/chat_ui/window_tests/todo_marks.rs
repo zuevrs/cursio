@@ -37,8 +37,10 @@ fn with_todos() -> Vec<Event> {
 
 #[gpui_kit::test]
 fn the_drawer_draws_a_mark_for_each_state_in_a_box_of_the_icons_size_and_no_text_in_brackets(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, with_todos());
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, with_todos());
     cx.update_window(handle, |_, window, cx| {
+        // The tray is shut until it is pressed: it is opened to see the marks.
+        view.update(cx, |view, cx| view.toggle_todos(cx));
         let boxes = drawn_at(window, cx, 860.0);
         let mut column = None;
         for (at, kind) in KINDS.into_iter().enumerate() {
@@ -51,10 +53,10 @@ fn the_drawer_draws_a_mark_for_each_state_in_a_box_of_the_icons_size_and_no_text
             let x = *column.get_or_insert(mark.0);
             assert!((mark.0 - x).abs() < 0.5, "{name} stands where the others do: {} and {x}", mark.0);
         }
-        // The chip that counts what is blocked has the warning's mark, and its words are the count.
-        let chip = *boxes.get("chat-blocked-chip").unwrap_or_else(|| panic!("the chip of what is blocked is drawn: {:?}", names_with(&boxes, "chat-")));
-        let sign = *boxes.get("chat-blocked-chip-mark").unwrap_or_else(|| panic!("with a mark of its own in it: {:?}", names_with(&boxes, "chat-")));
-        assert!(inside(sign, chip), "the mark is inside the chip: {sign:?} in {chip:?}");
+        // What is blocked is counted in the head of the tray, in words: the pin of the warning's mark inside a chip of its own is deleted, for the count is a word of the head now and not a chip.
+        let head = boxes["chat-todos-toggle"];
+        let words = *boxes.get("chat-blocked-chip").unwrap_or_else(|| panic!("the count of what is blocked is drawn: {:?}", names_with(&boxes, "chat-")));
+        assert!(inside(words, head), "the count is in the head: {words:?} in {head:?}");
     })
     .unwrap();
 }

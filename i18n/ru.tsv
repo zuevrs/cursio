@@ -7347,9 +7347,10 @@ Pause	Пауза
 Go to the plan in the Thread	Перейти к плану в Треде
 blocked: {b}	заблокировано: {b}
 blocked	заблокировано
-note: {note}	заметка: {note}
 {n} blocked	заблокировано: {n}
 {} of {} To-dos Completed	Выполнено дел: {} из {}
+{} To-dos	Дел: {}
++ {} earlier	+ ещё {} выше
 # src/chat_ui/rich/plan_window.rs
 {n} done	готово: {n}
 {n} more	ещё {n}

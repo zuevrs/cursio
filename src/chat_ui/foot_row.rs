@@ -177,8 +177,9 @@ impl Chip {
     }
 }
 
-/// The size of the words of a chip: Cursor's bar sets its label at 12, and so do the chips under the field.
-pub(super) const LABEL: f32 = super::ROW;
+/// The size of the words of a pill: 13, the size of Cursor's `Pill` label (ui_kit/m03061 sizes `md` and `lg` take the base type of its scale, 13 with a line of 16, and the follow-up pills set
+/// only the line and tabular digits on it, composer/m09032). The labels of the bar stay at 12; a pill is not one of them.
+pub(super) const LABEL: f32 = 13.0;
 /// What the room round the words of a pill is (10 points at each side: Cursor's `Agents` pill is `0 10`, `ui-agent-tray__prompt-header-agents-pill`, composer/m09032), how wide a
 /// letter is at the size of a pill's words (six tenths of it: a little over what the face has, so that a pill that the planner kept is never cut by the room it was kept
 /// in; measured on the pills of the row, the words `Queue 2` are 45 wide at 11 and 48 at 12, and 7 letters of 7.2 are 50), and what a dot of 7 points or a glyph takes with the 8 points

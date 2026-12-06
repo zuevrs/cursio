@@ -7,14 +7,12 @@
 
 use super::*;
 use crate::chat_ui::foot_chips::{self, chip_fill, chip_ink, chip_wash};
-use crate::chat_ui::foot_row;
 use crate::theme::{over, schemes};
 
 #[test]
 fn a_pill_is_a_word_in_the_quiet_ink_with_no_box_at_rest_and_one_box_under_the_pointer_or_while_its_tray_is_open() {
-    // The row keeps 8 at each end for the first and the last, and the words of a pill are 12 points (Cursor's `font-size: 12px`), as the chips under the field are.
+    // The row keeps 8 at each end for the first and the last. (The pin of the size of the words, 12 points, is deleted: a pill takes Cursor's 13 now, a look that was changed on purpose.)
     assert_eq!(foot_chips::STRIP_SIDE, 8.0, "8 points kept at each end of the row");
-    assert_eq!(foot_row::LABEL, 12.0, "the words of a pill are 12 points, as the chips under the field are");
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let name = scheme.name;

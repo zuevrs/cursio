@@ -583,7 +583,8 @@ impl ChatView {
         let line_up = laid.line.is_some();
         let live = laid.line;
         let marks = self.rest.marks.clone();
-        let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
+        let todos_room = self.todos_room(cx);
+        let has_todos = todos_room > 0.0;
         // How far the column stands from the Thread's edge: 16 where there is room, 8 in a Small pane (`narrow::margin`), for the rows, the sticky head and the field alike.
         let margin = self.column_margin();
         // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
@@ -686,7 +687,7 @@ impl ChatView {
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin)).pr(px(margin)))
-            .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(END))
+            .with_list_padding(px(S4 + todos_room), px(END))
             .with_log_room(room)
             .with_reader_name(tr!("Thread messages"))
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))

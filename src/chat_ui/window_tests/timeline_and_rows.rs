@@ -686,6 +686,8 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        // The tray of the to-dos is shut until it is pressed: it is opened to see the rows.
+        view.update(cx, |view, cx| view.toggle_todos(cx));
         // The roster is the card of the chip `Agents` (build125): it is opened to see the rows.
         let _ = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         let all = crate::probe::all();

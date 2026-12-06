@@ -12,13 +12,14 @@ impl ChatView {
     /// Where the agent's list of to-dos is drawn: once (`strip::todos_at`). It is the plan's steps said again, or it says more; and the plan is
     /// pinned over the field or not. What is read is the log's, not what is on screen, so the decision does not move as the thread scrolls. The
     /// plan that the list is compared with is the one of the turn that told it (`ChatLog::plan_of_todos`), not the last of the whole Thread, and
-    /// the strip counts only when that turn is the one that goes on.
+    /// a list of an older turn is not said while the plan of the turn that goes on is at work.
     pub(super) fn todos_at(&self, cx: &App) -> strip::TodosAt {
         let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.todos.is_empty()) else {
             return strip::TodosAt::Nowhere;
         };
         let live = log.todos_from == log.run_start();
-        let at = strip::todos_at(log.plan_of_todos(), &log.todos, live && chat_tools::strip(&log.items, log.history, log.working.is_some()).is_some());
+        let plan_at_work = chat_tools::strip(&log.items, log.history, log.working.is_some()).is_some();
+        let at = strip::todos_at(log.plan_of_todos(), &log.todos, live, plan_at_work);
         // The settings may leave the drawer out (`sticky_todos`): the list is then drawn nowhere, as it is where the agent has told none.
         if at == strip::TodosAt::Drawer && !self.sticky_todos { strip::TodosAt::Nowhere } else { at }
     }
@@ -86,28 +87,30 @@ impl ChatView {
     /// (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight (`strip_wants`; an open card stays while the bar of the find lights its steps); a goal stays for as long as the agent has
     /// one, so with no plan it is the goal alone. Since build125 the plan is a chip of the row over the field (`Plan 3/7`, or `Goal`) and this is its
     /// card, which holds what the strip held: the goal first, and under it the plan with how far it has come and which step is at work, open to all of it
-    /// (`rich::plan_strip`). The card is made only when it is `open`; what the chip says is always asked, as the strip was.
+    /// (`rich::plan_strip`). The card is made only when it is `open`; what the chip says is always asked, as the strip was. While the tray of the to-dos is up (a list that says more
+    /// than the steps) the plan has no chip: the tray says how far the work has come, and the plan is said once.
     pub(super) fn plan_strip(&mut self, open: bool, cx: &mut Context<Self>) -> foot_chips::PlanLook {
         let at = self.todos_at(cx);
-        let (found, goal, phases) = self.terminal.read(cx).chat().map_or((None, None, Vec::new()), |log| {
+        let (found, goal) = self.terminal.read(cx).chat().map_or((None, None), |log| {
             let found = chat_tools::strip(&log.items, log.history, log.working.is_some()).and_then(|strip| match log.items.get(strip.item) {
                 Some(Item::Plan(steps)) => Some((strip, steps.clone())),
                 _ => None,
             });
-            (found, log.goal.clone(), if at == strip::TodosAt::Strip { log.todos.clone() } else { Vec::new() })
+            (found, log.goal.clone())
         });
         // The steps that say what the find looks for, by their place: the card lights them (the bar shut, or asking nothing, lights none), and the find is told which they are at every frame, so that its
-        // walk goes on to them after the last row (Enter, F3, Command-G) and a step that is not drawn is no stop of it. A card that lists the phases in the place of the steps has no step to light.
+        // walk goes on to them after the last row (Enter, F3, Command-G) and a step that is not drawn is no stop of it.
         let lit: Vec<usize> = found
             .as_ref()
-            .filter(|_| open && at != strip::TodosAt::Strip)
+            .filter(|_| open)
             .map_or_else(Vec::new, |(_, steps)| steps.iter().enumerate().filter(|(_, step)| self.find.lights(&step.what)).map(|(at, _)| at).collect());
-        // A list that says more than the plan's steps is the strip's to show while the plan is at work, and nothing else draws it: so the
-        // strip is up then, with the card of the plan in sight or not. A card that is open stays while the bar lights its steps, with the plan's own row in sight too: the walk goes on through
+        // A list that says more than the plan's steps has the tray at the top of the thread while the plan is at work (`todos_drawer`), and it says how far the work has come: the plan's
+        // chip is not drawn beside it. A card that is open stays while the bar lights its steps, with the plan's own row in sight too: the walk goes on through
         // those steps, and the card that left with its chip as the walk passed that row would have taken them away (a card that is shut is not brought back by this).
+        let tray_up = at == strip::TodosAt::Drawer;
         let wanted = found.as_ref().is_some_and(|(strip, _)| {
             let card_in_view = self.spans.borrow_mut().watch(strip.item);
-            strip::strip_wants(card_in_view && at != strip::TodosAt::Strip && lit.is_empty(), true, false).plan
+            strip::strip_wants(card_in_view && lit.is_empty(), true, false).plan && !tray_up
         });
         let found = found.filter(|_| wanted);
         let facts = found.as_ref().and_then(|(strip, _)| foot_row::PlanFacts::at(strip.done, strip.of));
@@ -129,8 +132,8 @@ impl ChatView {
         let card = (open && (found.is_some() || goal.is_some())).then(|| {
             let view = cx.entity().downgrade();
             let goal = goal.map(|words| rich::goal_row(&words, self.theme, &self.mono, &view));
-            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: true, lit: &lit, walk });
-            rich::plan_strip(goal, plan, self.theme, &self.mono, &view)
+            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, open: true, lit: &lit, walk });
+            rich::plan_strip(goal, plan, self.theme, &view)
         });
         foot_chips::PlanLook { facts, goal: has_goal, card }
     }
@@ -138,6 +141,11 @@ impl ChatView {
     /// A press on the head of the plan in its card shuts the card, and so does its key (`⌥⌘L`): it opens the card where the row has the plan's chip.
     /// What was chosen is not kept: a card that is shut is shut.
     pub(super) fn toggle_strip(&mut self, cx: &mut Context<Self>) {
+        // Where the to-dos have the tray at the top the plan has no chip, and the key that was the plan's opens and shuts that tray.
+        if self.todos_at(cx) == strip::TodosAt::Drawer {
+            self.toggle_todos(cx);
+            return;
+        }
         self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Plan), cx);
     }
 
@@ -222,8 +230,21 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Collapsible Phases & Todos drawer at the top of the thread (`chat-todos-drawer`), where `ChatLog.todos` is not said by the plan or by
-    /// the strip over the field (`todos_at`): the list is drawn once.
+    /// How much room the list keeps at its top for the tray of to-dos (`chat-todos-drawer`): the room of its head, and the room of its rows as far as it is open, going out and in with the
+    /// move that opens and shuts it (`motion::Disclosures::way`), so that what is under the tray is moved down by it as it opens, and moves back up as it shuts, and no line of it is
+    /// ever under the tray. None where there is no tray.
+    pub(super) fn todos_room(&self, cx: &App) -> f32 {
+        if self.todos_at(cx) != strip::TodosAt::Drawer {
+            return 0.0;
+        }
+        // The change is looked at here as well as where the tray is drawn: the room needs the move before the list is built, and a second look at the same instant changes nothing.
+        let _ = self.looked("todos", self.todos_open, widgets::Tempo::DRAWER);
+        let rows = self.terminal.read(cx).chat().map(|log| rich::todo_tray::rows(&log.todos)).unwrap_or_default();
+        let way = self.moves.borrow().way("todos", self.todos_open, widgets::Tempo::DRAWER, widgets::now());
+        TODOS_ROOM + way * rich::todo_tray::body_height(&rows)
+    }
+
+    /// The tray of the agent's to-dos at the top of the thread (`chat-todos-drawer`), where `ChatLog.todos` is not said by the plan (`todos_at`): the list is drawn once.
     pub(super) fn todos_drawer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.todos_at(cx) != strip::TodosAt::Drawer || !self.todos_are_in_sight(cx) {
             forget_named("chat-todos-");
@@ -240,7 +261,8 @@ impl ChatView {
         if !self.todos_open && moving.is_none() {
             forget_named("chat-todo-");
         }
-        Some(rich::todos_drawer(&phases, self.todos_open, moving, self.theme, &self.mono, &cx.entity().downgrade()))
+        let roomy = self.thread_width().is_none_or(|width| width >= rich::todo_tray::WORDS_FROM);
+        Some(rich::todo_tray::drawer(&phases, self.todos_open, moving, roomy, self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
     /// The lines that wait for their turn: those of the Thread, and after them what waits for the agent to come up (`held`); how many are the

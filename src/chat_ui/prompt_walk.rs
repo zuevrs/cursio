@@ -255,9 +255,9 @@ impl ChatView {
         Here { rows: spans.rows().to_vec(), landing: spans.top() + self.landing_inset(cx), at_end: at_end(scrolled_up, below) }
     }
 
-    /// How far under the top of the list `reveal` stands a row: the list's padding, and the room of the drawer of to-dos where it is open.
+    /// How far under the top of the list `reveal` stands a row: the list's padding, and the room of the tray of to-dos where there is one, as far as it is open.
     fn landing_inset(&self, cx: &App) -> f32 {
-        S4 + if self.todos_at(cx) == strip::TodosAt::Drawer { TODOS_ROOM } else { 0.0 }
+        S4 + self.todos_room(cx)
     }
 
     /// The list goes to the message at `item`, and the strip at the side marks it as it marks a message that was pressed.

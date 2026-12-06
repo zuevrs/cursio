@@ -178,38 +178,29 @@ impl ChatView {
         self.pills.git.source.as_ref().map_or_else(GitView::default, |source| source(cx, self.pills.paths()))
     }
 
-    /// The pill of the line: what is waited for, in the quiet words of a pill, and the one step in the full ink after it, as ONE pill that is lit and pressed as a whole, the way every pill of the row is
-    /// (`foot_chips::lit_chip`) and the way Cursor's quick-action pill is one pressable that fills as a whole (commands_keys/m08751: the pill is the button, it has no box of its own inside). It was the words
-    /// and a library button in a frame: the button's wash was a box of its own, 24 high and flush against the rim at the end, its corners not the pill's. While the step is under way the words stand alone
-    /// in the frame and nothing is pressed. A press asks the window (`ChatEvent::GitBar`).
+    /// The pill of the line: what is waited for and the one step after it, as ONE pill of the row (`foot_chips::pill`) that is lit and pressed as a whole, in the one ink that every pill has: Cursor's
+    /// quick-action pill is one pressable with one label that fills as a whole (commands_keys/m08751: the pill is the button, it has no box of its own inside). The step was set in the full ink after the
+    /// words in the quiet one, which made the pill two things; the pointer brings all of it up now, as it does every pill. While the step is under way the words stand alone in the frame and nothing
+    /// is pressed. A press asks the window (`ChatEvent::GitBar`).
     pub(super) fn git_line(&self, bar: &GitBar, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let step = bar.step;
-        let rest = super::foot_chips::chip_ink(theme, false);
         let words = div().flex_none().whitespace_nowrap().child(SharedString::from(bar.words.clone()));
         if bar.busy {
-            return named(super::foot_chips::pill_frame(theme).text_size(px(super::foot_row::LABEL)).text_color(rest).child(words), || "chat-git-bar".to_string()).into_any_element();
+            return named(super::foot_chips::pill_still(theme, words), || "chat-git-bar".to_string()).into_any_element();
         }
         let (title, hint) = step.tip();
-        // The step is in the full ink always, as it is what the pill is for; the words before it come up to it under the pointer, as the words of every pill do. The room between them is the one
-        // that stood between the words and the button's own side (4 and 8).
-        let verb = named(div().flex_none().whitespace_nowrap().text_color(theme.text).child(step.label()), move || step.probe().to_string());
+        let verb = named(div().flex_none().whitespace_nowrap().child(step.label()), move || step.probe().to_string());
         let stop = self.stop_handle("chat-git-pill", cx);
         // What a reader hears is what the pill says: the words that are waited for and the step.
         let heard = SharedString::from(format!("{} {}", bar.words, step.label()).trim().to_string());
-        let pill = super::foot_chips::lit_chip(super::foot_chips::pill_frame(theme).id("chat-git-pill"), theme, false)
-            .cursor_pointer()
-            .text_size(px(super::foot_row::LABEL))
-            .text_color(rest)
-            .tooltip(widgets::tip(title, hint, None, theme))
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |_, cx| cx.emit(ChatEvent::GitBar(step))).ok();
-            })
-            .role(gpui_kit::Role::Button)
-            .aria_label(heard);
-        // A stop of the Tab key as the other pills of the row are (`foot_chips::count_chip`), pressed by Enter and Space as by a click.
-        let pill = crate::controls::key_stop(pill, &stop, "chat-git-pill", &theme).child(div().flex().items_center().gap(px(S3)).child(words).child(verb));
+        let body = div().flex().items_center().gap(px(S3)).child(words).child(verb);
+        let pill = super::foot_chips::pill(theme, "chat-git-pill", None, heard, body, false).tooltip(widgets::tip(title, hint, None, theme)).on_click(move |_: &ClickEvent, _, cx| {
+            view.update(cx, |_, cx| cx.emit(ChatEvent::GitBar(step))).ok();
+        });
+        // A stop of the Tab key as the other pills of the row are, pressed by Enter and Space as by a click.
+        let pill = crate::controls::key_stop(pill, &stop, "chat-git-pill", &theme);
         named(pill, || "chat-git-bar".to_string()).into_any_element()
     }
 }

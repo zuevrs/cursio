@@ -721,7 +721,7 @@ impl Page {
             Some((top, _)) => {
                 (held.landed, held.blind) = (true, 0);
                 let at = top - frame.top;
-                if !(held.margin - TOLERANCE..=held.margin + TODOS_ROOM + ARRIVING + TOLERANCE).contains(&at) {
+                if !(held.margin - TOLERANCE..=held.margin + TODOS_ROOM + rich::todo_tray::BODY_MOST + ARRIVING + TOLERANCE).contains(&at) {
                     self.let_go(Why::Scrolled);
                     return None;
                 }

@@ -125,6 +125,18 @@ impl Disclosures {
         Some(Moving { epoch: moved.epoch, from: moved.from, open })
     }
 
+    /// How open the disclosure `key`, drawn `open` or shut as of now, is at `now`: where it is on the way of its move (`look` has seen it change), else all open or all shut as it
+    /// stands. What takes room in a list for a body that opens follows this, so that the room grows and shrinks with the body that is drawn in it.
+    pub(super) fn way(&self, key: &str, open: bool, tempo: Tempo, now: Instant) -> f32 {
+        let rest = f32::from(u8::from(open));
+        let Some(moved) = self.seen.get(key).and_then(|seen| seen.moved) else { return rest };
+        let since = now.saturating_duration_since(moved.at);
+        if since >= tempo.time {
+            return rest;
+        }
+        Moving { epoch: moved.epoch, from: moved.from, open }.way(fraction(since, tempo.time), tempo.curve)
+    }
+
     /// The user pressed what is at `key`: it is looked at as of now, so that the change that comes of it is a move whatever the time since
     /// it was drawn last (a card that was shut while the conversation was quiet).
     pub(super) fn touched(&mut self, key: &str, now: Instant) {
@@ -674,6 +686,22 @@ mod tests {
         let expected = shutting.way(0.5, OPEN.curve);
         assert!((turned.from - expected).abs() < 1e-4 && turned.from > 0.0 && turned.from < 1.0, "from {} on the way, expected {expected}", turned.from);
         assert!(turned.open && turned.epoch != shutting.epoch);
+    }
+
+    #[test]
+    fn the_room_of_a_body_that_opens_follows_the_move_it_is_in_and_is_whole_before_and_after() {
+        let (mut all, start) = (Disclosures::default(), Instant::now());
+        assert_eq!((all.way("todos", false, OPEN, start), all.way("todos", true, OPEN, start)), (0.0, 1.0), "nothing seen: shut or open, as it stands");
+        all.look("todos", false, OPEN, start, true);
+        all.touched("todos", at(start, 1_000));
+        all.look("todos", true, OPEN, at(start, 1_001), true).expect("pressed open");
+        let time = OPEN.time.as_millis() as u64;
+        let at_ms = |millis: u64| all.way("todos", true, OPEN, at(start, 1_001 + millis));
+        assert!(at_ms(0) < 0.05, "it begins from shut: {}", at_ms(0));
+        let middle = at_ms(time / 2);
+        assert!(middle > 0.0 && middle < 1.0, "half way through its time it is on its way: {middle}");
+        assert!(at_ms(time / 4) <= middle + 1e-6, "and only goes on opening");
+        assert_eq!(at_ms(time + 50), 1.0, "all the way open when its time is over");
     }
 
     #[test]

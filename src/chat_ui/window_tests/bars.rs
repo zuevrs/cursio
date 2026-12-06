@@ -201,35 +201,6 @@ fn a_cancel_that_did_not_go_says_that_the_link_is_down_and_not_that_the_subagent
 // ---- the plan strip and the list of to-dos ----------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
-fn a_click_on_the_plan_strip_opens_or_shuts_the_strip_and_leaves_the_drawer_of_to_dos_as_the_person_had_it(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_on_a_plan(vec![omp_phases()]));
-    cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("chat-foot-chip-plan"), "the plan is a chip over the field: {:?}", names_with(&boxes, "chat-foot"));
-        assert!(!boxes.contains_key("plan-toggle"), "and its card is shut: {:?}", names_with(&boxes, "plan-"));
-        // The person shut the drawer; a click on the chip is not a click on it.
-        view.update(cx, |view, cx| view.toggle_todos(cx));
-        assert!(!view.read(cx).todos_open);
-        assert!(!view.read(cx).strip_open());
-        click_named(window, cx, "chat-foot-chip-plan");
-        assert!(view.read(cx).strip_open(), "the card opened");
-        assert!(!view.read(cx).todos_open, "and the drawer of to-dos stayed as it was");
-        // The head of the plan in its card shuts the card (and, since his A1116, it is the one thing that does: the chip of a plan is not drawn while its card is up, as its words are the head's).
-        click_named(window, cx, "plan-toggle");
-        assert!(!view.read(cx).strip_open(), "the card shut");
-        assert!(!view.read(cx).todos_open, "and the drawer was left as it was again");
-        // And the other way: a drawer that is open stays open when the card is opened and shut.
-        view.update(cx, |view, cx| view.toggle_todos(cx));
-        click_named(window, cx, "chat-foot-chip-plan");
-        assert!(view.read(cx).todos_open && view.read(cx).strip_open());
-        // Mended to the new fact (his A1116): the card that is up is shut by a press on the head of the plan, as its chip is not drawn while the card is up.
-        click_named(window, cx, "plan-toggle");
-        assert!(view.read(cx).todos_open && !view.read(cx).strip_open());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn a_list_of_to_dos_that_is_the_plans_steps_said_again_is_not_drawn_in_a_drawer_beside_the_plan(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_on_a_plan(vec![flat_todos([TodoStatus::Completed, TodoStatus::InProgress, TodoStatus::Pending])]));
     cx.update_window(handle, |_, window, cx| {
@@ -255,27 +226,28 @@ fn a_list_of_to_dos_that_is_the_plans_steps_said_again_is_not_drawn_in_a_drawer_
 }
 
 #[gpui_kit::test]
-fn the_phases_of_omp_are_in_the_open_strip_and_not_in_a_drawer_beside_it_and_the_drawer_is_where_no_plan_is_at_work(cx: &mut TestAppContext) {
+fn the_phases_of_omp_are_in_the_tray_at_the_top_and_the_plan_has_no_chip_beside_it_and_the_tray_stays_where_no_plan_is_at_work(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_on_a_plan(vec![omp_phases()]));
     cx.update_window(handle, |_, window, cx| {
+        // Mended to the new fact: the list that says more than the plan's steps is said once, by the tray; the plan has no chip beside it.
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("chat-todos-drawer"), "one chip and no drawer: {:?}", names_with(&boxes, "chat-foot"));
-        assert!(names_with(&boxes, "chat-todo").is_empty(), "shut, it lists nothing: {:?}", names_with(&boxes, "chat-todo"));
-        // Opened, it lists what the drawer listed: a head for each phase and a row for each task.
-        click_named(window, cx, "chat-foot-chip-plan");
+        assert!(boxes.contains_key("chat-todos-drawer") && !boxes.contains_key("chat-foot-chip-plan"), "one tray and no chip: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-todos-toggle"), "the tray has its head: {:?}", names_with(&boxes, "chat-todo"));
+        assert!(names_with(&boxes, "chat-todo-").is_empty(), "shut, it lists nothing: {:?}", names_with(&boxes, "chat-todo-"));
+        // Opened by a press on its head, it lists a name for each phase and a row for each task.
+        click_named(window, cx, "chat-todos-toggle");
         let boxes = drawn_at(window, cx, 860.0);
-        for name in ["plan-steps", "chat-todo-phase-0", "chat-todo-phase-1", "chat-todo-task-0-0", "chat-todo-task-0-1", "chat-todo-task-1-0"] {
-            assert!(boxes.contains_key(name), "{name} is in the open strip: {:?}", names_with(&boxes, "chat-todo"));
+        for name in ["chat-todos-body", "chat-todo-phase-0", "chat-todo-phase-1", "chat-todo-task-0-0", "chat-todo-task-0-1", "chat-todo-task-1-0"] {
+            assert!(boxes.contains_key(name), "{name} is in the open tray: {:?}", names_with(&boxes, "chat-todo"));
         }
-        assert!(!boxes.contains_key("chat-todos-drawer"), "and there is still no drawer");
-        let (strip, phase, last) = (boxes["plan-strip"], boxes["chat-todo-phase-0"], boxes["chat-todo-task-1-0"]);
-        assert!(phase.1 >= strip.1 && last.1 + last.3 <= strip.1 + strip.3 + 0.5, "the phases are inside the strip: {strip:?} holds {phase:?} to {last:?}");
-        // The plan is done: the strip is gone, and the list, which the plan cannot say, is in the drawer at the top of the thread.
+        assert!(!boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-strip"), "and still no chip and no card of the plan");
+        // The phases are in the body of the tray, which comes out with a move where motion is wanted: the first frame of the move is as tall as the head, so the boxes are not asked for their place.
+        // The plan is done: no plan is at work, and the list, which the plan cannot say, is in the tray where it was.
         terminal.update(cx, |terminal, cx| terminal.hears(&[a_plan([StepStatus::Done, StepStatus::Done, StepStatus::Done])], cx));
         view.update(cx, |view, cx| view.sync(cx));
         let boxes = drawn_at(window, cx, 860.0);
         assert!(!boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-toggle"), "no plan is at work: {:?}", names_with(&boxes, "plan-"));
-        assert!(boxes.contains_key("chat-todos-drawer") && boxes.contains_key("chat-todo-phase-0"), "the drawer has the phases: {:?}", names_with(&boxes, "chat-todo"));
+        assert!(boxes.contains_key("chat-todos-drawer") && boxes.contains_key("chat-todo-phase-0"), "the tray has the phases: {:?}", names_with(&boxes, "chat-todo"));
     })
     .unwrap();
 }

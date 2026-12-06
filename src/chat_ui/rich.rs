@@ -2211,8 +2211,6 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
 pub(super) struct PlanParts<'a> {
     pub(super) strip: &'a tools::Strip,
     pub(super) steps: &'a [Step],
-    /// The agent's list of to-dos where it says more than the steps (`strip::todos_at`): the open strip lists its phases and not the steps.
-    pub(super) phases: Option<&'a [crate::acp::plan::Phase]>,
     pub(super) open: bool,
     /// The steps, by their place, that say what the Thread's find looks for: their rows are lit (`step_row`, b3569).
     pub(super) lit: &'a [usize],
@@ -2220,22 +2218,20 @@ pub(super) struct PlanParts<'a> {
     pub(super) walk: Option<usize>,
 }
 
-/// The plan at work as the parts of the card: in the head how far it has come and which step is at work (the ring, `3 of 7 Steps`, what is blocked and the step at work), with a
-/// thin line of how far; when it is open, the steps (done, at work, still to take: a row of the card each) or, where the list says more than the steps, its phases, and in the
-/// foot the way to the plan in the Thread.
-fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> thread_card::ThreadCard {
+/// The plan at work as the parts of the card: in the head how far it has come and which step is at work (the ring and the step at work), with a thin line of how far; when it is
+/// open, the steps (done, at work, still to take: a row of the card each) and, in the foot, the way to the plan in the Thread. The agent's list of to-dos is not here: it has
+/// its own tray (`todo_tray`), and the plan's chip is not drawn while that tray is up (`ChatView::plan_strip`).
+fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, view: &WeakEntity<ChatView>) -> thread_card::ThreadCard {
     use thread_card::{Foot, Head};
 
-    let PlanParts { strip, steps, phases, open, lit, walk } = plan;
+    let PlanParts { strip, steps, open, lit, walk } = plan;
     let percent = (strip.done * 100 / strip.of.max(1)) as u32;
     let item = strip.item;
     let toggle = view.clone();
     let reveal = view.clone();
-    // What is blocked is said in the head as well as in the list, as the drawer says it: a list that is shut must not hide it.
-    let blocked = phases.map_or(0, |phases| crate::acp::plan::tally(phases).blocked);
     // The head names the plan and the step at work; how far it has come is the ring, the line under the head and the chip under the card (`Plan 1/3`), so it is not said a fourth time.
     let mut head = Head::new(("plan", 0), tr!("Plan"))
-        .sign(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
+        .sign(widgets::ring(percent, 14.0, theme.text_dim))
         .press(
             move |_: &ClickEvent, _, cx| {
                 toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
@@ -2244,9 +2240,6 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
         )
         .actions([glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint).into_any_element()])
         .mark("plan-toggle");
-    if blocked > 0 {
-        head = head.chip(blocked_chip(blocked, theme));
-    }
     if let Some(doing) = strip.doing.clone() {
         head = head.note(format!("\u{b7} {doing}"));
     }
@@ -2265,20 +2258,18 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
         .max_h(px(220.0))
         .overflow_y_scroll()
         .flex()
-        .flex_col()
-        // The phases are lists of their own, which keep their room; the steps are rows of the card and have it in themselves.
-        .when(phases.is_some(), |this| this.gap(px(S2)).px(px(thread_card::SIDE)).py(px(S2)));
+        .flex_col();
     // Known by name, so that a script reads what the open strip lists.
     let list = named(list, || "plan-steps".to_string());
     // A plan of many steps is shown through a window of three round the one at work (`plan_window`), in a box that is as high at every step; a short one lists them all.
-    let long = phases.is_none() && steps.len() > plan_window::ALL_UP_TO;
+    let long = steps.len() > plan_window::ALL_UP_TO;
     // The lights of the last frame are taken off before the rows that are lit now are drawn: a step that is no longer lit, or is no longer shown, leaves none behind.
     forget_named("plan-step-lit-");
     forget_named("plan-step-hit-");
-    let list: AnyElement = match phases {
-        Some(phases) => list.children(phase_rows(phases, theme, mono)).into_any_element(),
-        None if long => plan_window::element(steps, theme, lit, walk),
-        None => list.children(steps.iter().enumerate().map(|(at, step)| step_row(at, step, theme, light_of(lit, walk, at)))).into_any_element(),
+    let list: AnyElement = if long {
+        plan_window::element(steps, theme, lit, walk)
+    } else {
+        list.children(steps.iter().enumerate().map(|(at, step)| step_row(at, step, theme, light_of(lit, walk, at)))).into_any_element()
     };
     // accent: press — the word button that goes to the plan in the Thread
     let to_plan = thread_card::action(("plan-reveal", 0), "plan-reveal", tr!("Go to the plan in the Thread"), legible(theme.accent, theme)).on_click(move |_: &ClickEvent, _, cx| {
@@ -2291,12 +2282,12 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
 /// first, when it has one, and the plan under it, when one is at work. Each is the card alone when the other is not there: a goal outlasts the plan of a
 /// turn, and a plan needs no goal. The card in the Thread is where the plan is looked at; this is only so that the plan is not lost when that card is
 /// scrolled away. It is the Thread's one card on the field's seat (`thread_card::ThreadCard`), as the card of the queue is: the same frame, head and rows.
-pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> AnyElement {
+pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     use thread_card::{Seat, ThreadCard};
 
     let card = ThreadCard::new(Seat::Field, theme).named("plan-strip").parts(goal);
     match plan {
-        Some(plan) => plan_lines(card, plan, theme, mono, view),
+        Some(plan) => plan_lines(card, plan, theme, view),
         None => card,
     }
     .element()
@@ -2385,241 +2376,6 @@ pub(super) fn blocker_words(status: crate::acp::plan::TodoStatus, blocker: Optio
     })
 }
 
-/// The phases of a list of to-dos as rows: a head for each phase (its name and how many of its tasks are over) and a row for each task, with its
-/// mark, a badge for what blocks it, its notes and its details. The drawer at the top of the thread and the open strip over the field draw
-/// the same rows, and `strip::todos_at` says which of the two has the list: it is drawn once.
-fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedString) -> Vec<AnyElement> {
-    use crate::acp::plan::TodoStatus;
-
-    let dim = dim(theme);
-    let mono_font = mono.clone();
-    phases
-        .iter()
-        .enumerate()
-        .map(|(p_ix, phase)| {
-            let p_done = phase
-                .tasks
-                .iter()
-                .filter(|t| matches!(t.status, TodoStatus::Completed | TodoStatus::Abandoned))
-                .count();
-            let p_total = phase.tasks.len();
-            let (head_name, head_count) = phase_head_words(&phase.name, p_done, p_total);
-            let mono_phase = mono_font.clone();
-            let phase_head = named(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(S2))
-                    .text_size(px(META))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(div().min_w_0().truncate().child(SharedString::from(head_name)))
-                    .child(div().flex_none().font_family(mono_phase).text_color(dim).child(SharedString::from(head_count))),
-                move || format!("chat-todo-phase-{p_ix}"),
-            );
-            let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
-                let (state, text_color) = match task.status {
-                    TodoStatus::Completed => (State::Done, dim),
-                    TodoStatus::InProgress => (State::Doing, theme.text),
-                    TodoStatus::Blocked => (State::Blocked, theme.text),
-                    TodoStatus::Abandoned => (State::Dropped, theme.text_faint),
-                    TodoStatus::Pending => (State::Pending, dim),
-                };
-                // The same marks as the card of the plan draws, each in a box of the icons' size, so the words of the tasks begin on one line.
-                let mark = state_mark(state, theme, format!("chat-todo-mark-{p_ix}-{t_ix}-{}", state.word()));
-                let blocker_badge = blocker_words(task.status, task.blocker.as_deref()).map(|label| {
-                    let warn_fg = legible(theme.warn, theme);
-                    div()
-                        .flex_none()
-                        .px(px(S1 + 2.0))
-                        .py(px(1.0))
-                        .shaped(Form::Chip)
-                        .bg(mix(card_ground(theme), theme.danger, 0.16))
-                        .text_size(px(META))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(warn_fg)
-                        .child(SharedString::from(label))
-                });
-                let notes = task.notes.iter().map(|note| {
-                    div()
-                        .pl(px(26.0))
-                        .text_size(px(META))
-                        .text_color(dim)
-                        .child(SharedString::from(tr_f!("note: {note}", note = note)))
-                });
-                let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
-                    div()
-                        .pl(px(26.0))
-                        .text_size(px(META))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(d.clone()))
-                });
-                let row = div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(S2))
-                            .text_size(px(ROW))
-                            .text_color(text_color)
-                            .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
-                            .child(mark)
-                            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(task.content.clone())))
-                            .children(blocker_badge),
-                    )
-                    .children(notes)
-                    .children(detail);
-                named(row, move || format!("chat-todo-task-{p_ix}-{t_ix}"))
-            });
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(S1))
-                .child(phase_head)
-                .children(tasks)
-                .into_any_element()
-        })
-        .collect()
-}
-
-/// `2 blocked` after the warning's own mark: how many tasks of a list wait for something, said where the list is shut as well as where it is open. The mark is
-/// the one that a blocked task has in the list (`state_mark`), not the `[!]` of a text.
-fn blocked_chip(blocked: usize, theme: Theme) -> Div {
-    let ink = legible(theme.warn, theme);
-    named(
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .px(px(S1 + 2.0))
-            .py(px(1.0))
-            .shaped(Form::Chip)
-            .bg(mix(card_ground(theme), theme.danger, 0.14))
-            .text_size(px(META))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(ink)
-            .child(named(div().flex_none().child(glyph(assets::ALERT, 12.0, ink)), || "chat-blocked-chip-mark".to_string()))
-            .child(SharedString::from(tr_f!("{n} blocked", n = blocked))),
-        || "chat-blocked-chip".to_string(),
-    )
-}
-
-/// Collapsible Phases & Todos drawer (`chat-todos-drawer`) for `ChatLog.todos`, docked under the card that sticks to the top of the
-/// conversation. `open` is whether it is open; `moving` is the move that it is in, if it is in one (a drawer that is shutting keeps its
-/// body for as long as the move takes, and the move is what the chevron turns with as well as what the body grows with).
-pub(super) fn todos_drawer(
-    phases: &[crate::acp::plan::Phase],
-    open: bool,
-    moving: Option<motion::Moving>,
-    theme: Theme,
-    mono: &SharedString,
-    view: &WeakEntity<ChatView>,
-) -> AnyElement {
-    use crate::acp::plan::{current, tally};
-
-    let dim = dim(theme);
-    let counts = tally(phases);
-    let finished = counts.total > 0 && counts.done == counts.total;
-    let percent = (counts.done * 100).checked_div(counts.total).unwrap_or(0).min(100) as u32;
-    let ring_color = if counts.blocked > 0 {
-        theme.warn
-    } else if finished {
-        theme.ok
-    } else {
-        theme.text_dim
-    };
-    let toggle = view.clone();
-    // The chevron says where the drawer is going, not where it has been while it gets there.
-    let opening = moving.map_or(open, |moving| moving.open);
-    let blocked_badge = (counts.blocked > 0).then(|| blocked_chip(counts.blocked, theme));
-    let active_task = current(phases).map(|todo| todo.content.clone());
-    let head = div()
-        .id("chat-todos-toggle")
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .px(px(S3))
-        .py(px(S1 + 2.0))
-        .cursor_pointer()
-        .hover(move |style| style.bg(design::pressed(&theme, Tone::Raised)))
-        .on_click(move |_: &ClickEvent, _, cx| {
-            toggle.update(cx, |this, cx| this.toggle_todos(cx)).ok();
-        })
-        .child(widgets::ring(percent, 14.0, ring_color))
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(META))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(SharedString::from(tr_f!("{} of {} To-dos Completed", counts.done, counts.total))),
-        )
-        .children(blocked_badge)
-        .when_some(active_task, |this, doing| {
-            this.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(META))
-                    .text_color(dim)
-                    .child(SharedString::from(format!("\u{b7} {doing}"))),
-            )
-        })
-        .child(div().flex_1())
-        .child(match moving {
-            // Up when it is open and down when it is shut, and the half turn between the two is the drawer's own move.
-            Some(moving) => widgets::eased(true, glyph(assets::CHEVRON_UP, 12.0, theme.text_faint), ("chat-todos-chevron", fade_key(0, u64::from(moving.epoch))), widgets::Tempo::DRAWER.time, move |svg, time| {
-                svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.5 * (1.0 - moving.way(time, widgets::Tempo::DRAWER.curve)))))
-            }),
-            None => glyph(if opening { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, 12.0, theme.text_faint).into_any_element(),
-        });
-    let head = named(head, || "chat-todos-toggle".to_string());
-    let line = div()
-        .w_full()
-        .h(px(2.0))
-        .bg(theme.card_border)
-        .child(div().h_full().w(relative(counts.done as f32 / counts.total.max(1) as f32)).bg(ring_color));
-
-    let body = (open || moving.is_some()).then(|| {
-        div()
-            .id("chat-todos-body")
-            .w_full()
-            .max_h(px(220.0))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(S2))
-            .px(px(S3))
-            .py(px(S2))
-            .children(phase_rows(phases, theme, mono))
-    });
-
-    // The body grows from the head and comes clear as it does, over the whole of its height, and goes back the same way.
-    let body = body.map(|body| motion::reveal(body, ("chat-todos-reveal", 0), moving, widgets::Tempo::DRAWER));
-    let card = div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .shaped(Form::Control)
-        .bg(card_ground(theme))
-        .child(head)
-        .child(line)
-        .children(body);
-    named(card, || "chat-todos-drawer".to_string()).into_any_element()
-}
-
 /// What a subagent counts of its work (`3 tools \u{b7} 1,200 tokens`), and nothing where both are zero or the agent told nothing of them: what the side view says of a helper that only the
 /// roster tells of (`subagent_view`).
 pub(super) fn subagent_metrics(sub: &crate::acp::plan::Subagent) -> Option<String> {
@@ -2628,6 +2384,8 @@ pub(super) fn subagent_metrics(sub: &crate::acp::plan::Subagent) -> Option<Strin
 }
 
 mod plan_window;
+/// The tray of the agent's to-dos at the top of the Thread.
+pub(super) mod todo_tray;
 // The card of a search over the row reads its places with this too (`results_card::said`, b4024).
 pub(super) mod search_places;
 #[cfg(test)]
