@@ -96,9 +96,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     }],
     counted: &[Counted { path: &["trustedFolders"], one: tr_const!("trusted folder"), many: tr_const!("trusted folders") }],
     rules: &[project_file("AGENTS.md"), project_file(".factory/AGENTS.md"), project_file("CLAUDE.md"), folder_file("AGENTS.md")],
-    rules_hint: "No AGENTS.md here. Droid reads AGENTS.md from the project, from its .factory folder and from its own folder, and CLAUDE.md in the project too.",
     project_servers: &[],
-    note: Some("Its permission rules are not read here: their shape has not been seen in a real file."),
 };
 
 /// How Droid lists its sessions: it keeps them where only it reads them, and says what it has when it is asked (ACP `session/list`, whose answer `asked`

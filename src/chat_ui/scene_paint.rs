@@ -421,7 +421,9 @@ struct Input<'a> {
     pixels: f32,
     /// How high the room is over the block of words that stands in the middle of the empty Thread (the field, its row and the starters), in points, as the last frame that had it there measured it; none before one.
     block: Option<f32>,
-    /// How much room the Thread keeps at the foot of the room for the field and what is docked over it, in points (`ChatView::field_room`); none while the field stands in the middle of the room.
+    /// How much room the Thread keeps at the foot of the room for the field and what is docked over it, in points (`ChatView::field_room`); none while the field stands in the middle of the room. Only
+    /// the programs of the scenes read it, and those are the app's on macOS.
+    #[cfg(target_os = "macos")]
     foot: Option<f32>,
 }
 
@@ -928,6 +930,7 @@ struct Frame {
     /// How high the room is over the block of words in the middle of the empty Thread (`Input::block`).
     block: Option<f32>,
     /// How much room the Thread keeps at the foot for the field (`Input::foot`).
+    #[cfg(target_os = "macos")]
     foot: Option<f32>,
     /// The corners of the pane's card (`ChatView::card_radii`): the pictures and the veil have them over the card.
     card: Radii,
@@ -973,6 +976,7 @@ fn layer(frame: Frame, heard: Rc<Heard>, state: Rc<RefCell<State>>, touches: Rc<
                 runs: frame.runs,
                 pixels: window.scale_factor(),
                 block: frame.block,
+                #[cfg(target_os = "macos")]
                 foot: frame.foot,
             };
             let output = state.borrow_mut().frame(&input);
@@ -1212,6 +1216,7 @@ pub fn layers(view: &mut ChatView, scene: Arc<SceneData>, on: bool, calm: Option
         #[cfg(target_os = "macos")]
         shader,
         block: view.block_room(),
+        #[cfg(target_os = "macos")]
         foot: view.field_room(),
         card: view.card_radii(),
     };

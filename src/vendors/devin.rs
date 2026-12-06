@@ -127,9 +127,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     ],
     counted: &[],
     rules: &[project_file("AGENTS.md"), folder_file("AGENTS.md"), project_file("CLAUDE.md"), Rule::Folder { dir: ".devin/rules" }],
-    rules_hint: "No AGENTS.md here. Devin reads AGENTS.md or CLAUDE.md from the project, AGENTS.md from its own folder, and every .md file of .devin/rules in the project.",
     project_servers: &[".devin/mcp_config.json", ".devin/mcp_config.local.json"],
-    note: None,
 };
 
 /// The events of Devin that Cursio is told of: a session begins and ends, a turn begins and ends, a tool is done, and it asks to be allowed.

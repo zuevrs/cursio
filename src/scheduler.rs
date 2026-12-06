@@ -38,6 +38,9 @@ const LATE: i64 = 90;
 const JUMP_BACK: i64 = 60;
 /// What the seat is called in a schedule's run.
 const SEAT: &str = "run";
+/// How many times one Automation may start inside one chain of Automations that follow one another (`on agent_done`). Two of them that wait for each other's agent would otherwise start
+/// each other for ever: the fourth start is not made, and the history says so.
+const CHAIN_CAP: usize = 3;
 
 pub(crate) fn unix_now() -> Unix {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
@@ -328,6 +331,11 @@ pub struct Engine {
     /// The moments (`at ...`) whose time has come since the last `take_finished`: the name of the entry and the `when` it was told as, to be
     /// written into the config as done.
     finished: Vec<(String, String)>,
+    /// For a run that an agent's turn started (`on agent_done`): the Automations that led to it, the first first and its own last. A pane of the person's own, or of a run that was started by a clock or
+    /// by files, begins a chain, and its run has none. It is kept in memory: a server that starts again begins every chain anew.
+    chains: HashMap<u64, Vec<String>>,
+    /// The chain that a run which waits for the one before it (`on_overlap = "queue"`) will have, by the name of its Automation.
+    queued_chains: HashMap<String, Vec<String>>,
 }
 
 impl Engine {
@@ -357,6 +365,8 @@ impl Engine {
             deadlines: Vec::new(),
             touched: Vec::new(),
             finished: Vec::new(),
+            chains: HashMap::new(),
+            queued_chains: HashMap::new(),
         };
         engine.arm(config, now, true);
         (engine, recovered)
@@ -398,6 +408,8 @@ impl Engine {
         }
         self.config = config;
         self.slots = slots;
+        let (slots, chains) = (&self.slots, &mut self.queued_chains);
+        chains.retain(|name, _| slots.iter().any(|slot| slot.schedule.name == *name && slot.queued.is_some()));
     }
 
     /// Arms every schedule from `now`, as a new config arms them: a moment that has run (`once_ran`) is not armed again, for the clock that is put back
@@ -453,6 +465,31 @@ impl Engine {
                 true
             }
         });
+        if !self.chains.is_empty() {
+            let kept: HashSet<u64> = self.runs.iter().map(|run| run.id).collect();
+            self.chains.retain(|id, _| kept.contains(id));
+        }
+    }
+
+    /// The Automations that led to a pane, when a run of an Automation is its seat: the chain that a run which its agent's turn starts belongs to. Any other pane is where a chain begins.
+    fn chain_of(&self, pane: &str) -> Vec<String> {
+        let Some((front, _)) = pane.split_once('/') else {
+            return Vec::new();
+        };
+        let Some(id) = front.rsplit_once('-').and_then(|(_, digits)| digits.parse::<u64>().ok()) else {
+            return Vec::new();
+        };
+        // The number must be the one of a run whose pane this is: a pane of the person's own that is called `build-7/lead` is not the seat of run 7 of another name.
+        if !self.runs.iter().any(|run| run.id == id && is_run_of(front, &run.schedule)) {
+            return Vec::new();
+        }
+        self.chains.get(&id).cloned().unwrap_or_default()
+    }
+
+    fn remember_chain(&mut self, id: u64, chain: Vec<String>) {
+        if !chain.is_empty() {
+            self.chains.insert(id, chain);
+        }
     }
 
     fn active(&self, name: &str) -> Option<&Run> {
@@ -518,19 +555,26 @@ impl Engine {
 
     /// A schedule is due, or its event happened: it starts, unless the run before it goes on.
     fn fire(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host) {
+        self.fire_in(i, why, now, host, Vec::new());
+    }
+
+    /// The same for a run that has a chain behind it (`chain`, which ends with this Automation), which it keeps if it waits for the run before it.
+    fn fire_in(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host, chain: Vec<String>) {
         let name = self.slots[i].schedule.name.clone();
         if let Some(going) = self.active(&name).map(|run| run.id) {
             match self.slots[i].schedule.on_overlap {
                 Overlap::Queue => {
                     if self.slots[i].queued.is_none() {
                         self.slots[i].queued = Some(why.to_string());
+                        self.queued_chains.insert(name, chain);
                     }
                 }
                 Overlap::Skip => self.skip(&name, why, now, format!("run {going} was still going")),
             }
             return;
         }
-        self.begin(i, why, now, host);
+        let id = self.begin(i, why, now, host);
+        self.remember_chain(id, chain);
     }
 
     /// Starts a run of the schedule at once, as a person asks: also one that is off, and not while it goes on.
@@ -578,7 +622,9 @@ impl Engine {
         for i in 0..self.slots.len() {
             if self.slots[i].queued.is_some() && self.active(&self.slots[i].schedule.name).is_none() {
                 let why = self.slots[i].queued.take().unwrap_or_default();
-                self.begin(i, &why, now, host);
+                let chain = self.queued_chains.remove(&self.slots[i].schedule.name).unwrap_or_default();
+                let id = self.begin(i, &why, now, host);
+                self.remember_chain(id, chain);
             }
         }
         self.start_due(now, host);
@@ -676,6 +722,7 @@ impl Engine {
         }
         if turns {
             for pane in host.turns() {
+                let chain = self.chain_of(&pane);
                 let hits: Vec<usize> = (0..self.slots.len())
                     .filter(|&i| {
                         let slot = &self.slots[i];
@@ -688,7 +735,15 @@ impl Engine {
                     })
                     .collect();
                 for i in hits {
-                    self.fire(i, "agent_done", now, host);
+                    let name = self.slots[i].schedule.name.clone();
+                    let times = chain.iter().filter(|link| **link == name).count();
+                    if times >= CHAIN_CAP {
+                        self.skip(&name, "agent_done", now, format!("it already started {times} times in this chain of Automations that follow one another, and the chain stops here"));
+                        continue;
+                    }
+                    let mut chain = chain.clone();
+                    chain.push(name);
+                    self.fire_in(i, "agent_done", now, host, chain);
                 }
             }
         }
@@ -1211,6 +1266,9 @@ mod lines_tests;
 
 #[cfg(test)]
 mod shells_tests;
+
+#[cfg(test)]
+mod chain_tests;
 
 #[cfg(test)]
 mod tests {

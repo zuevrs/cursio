@@ -78,7 +78,7 @@ impl PlanFacts {
 /// What the Thread knows of the agents that it started or that its agent started.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct AgentsFacts {
-    /// How many helpers the card of the agents lists, the ones that are over too: the roster of the subagents that a turn that goes on keeps (`chat::roster_shown`,
+    /// How many helpers the card of the agents lists, the ones that are over too: the roster of the subagents that a turn that goes on keeps (`subagent_list::stands`,
     /// to say how they came out) and the panes that this Thread started and that are still open though they are done (their Open and Stop, their answers and what
     /// the family cost are in that card). It is the number of the chip (`Agents 3`): a tab is counted by what is behind it, not by what is at work now.
     pub started: usize,

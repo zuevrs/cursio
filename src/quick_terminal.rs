@@ -93,7 +93,8 @@ impl Display {
 /// Gives each display that another display of the same name and size is too a name of its own, as the system's own list of displays does (`Studio`, `Studio (2)`): the one that stands furthest to the left, then
 /// the highest, keeps the name the system gave, so that what is kept for a lone display or for the first of two is kept still, and the others say their place among the like. `key` is a name and a size,
 /// so two monitors of one make and size were one display and one's drag was the other's; where a display stands is not what it is, so a desk that is put the other way round gives each its own back
-/// only by the order it is in. The list keeps its order (the one with the menu bar first).
+/// only by the order it is in. The list keeps its order (the one with the menu bar first). Only the displays that macOS lists are told apart (`displays`), so this is built there and in the tests.
+#[cfg(any(target_os = "macos", test))]
 pub fn distinguish(mut displays: Vec<Display>) -> Vec<Display> {
     let mut taken: std::collections::BTreeSet<String> = displays.iter().map(Display::key).collect();
     let keys: Vec<String> = displays.iter().map(Display::key).collect();

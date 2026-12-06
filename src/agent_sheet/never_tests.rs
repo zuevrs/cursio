@@ -87,10 +87,6 @@ fn words_of_the_cards() -> Vec<(VendorId, String)> {
         let sheet = vendor.spec().settings_sheet.expect("the agent has a sheet");
         let mut push = |text: &str| all.push((vendor, text.to_string()));
         push(sheet.door);
-        push(sheet.rules_hint);
-        if let Some(note) = sheet.note {
-            push(note);
-        }
         for key in sheet.keys {
             push(key.label);
             push(key.about);

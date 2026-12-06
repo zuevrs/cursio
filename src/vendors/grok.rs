@@ -532,9 +532,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     keys: &[],
     counted: &[Counted { path: &["marketplace", "sources"], one: tr_const!("marketplace source"), many: tr_const!("marketplace sources") }],
     rules: &[project_file("AGENTS.md"), Rule::Folder { dir: ".grok/rules" }],
-    rules_hint: "No AGENTS.md here. Grok reads AGENTS.md from the project, and every .md file of .grok/rules in the project and in its own folder.",
     project_servers: &[".grok/config.toml"],
-    note: None,
 };
 
 /// What a start line of Grok may do (`power.rs`): the words of its help (1.0.89, run for real on 2026-11-21: `help.txt` of the records) and of the guide's pages of permissions (`22-permissions-and-safety.md`) and
@@ -702,7 +700,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `command`, `args = [...]` and `enabled = true`, a `[mcp_servers.NAME.env]` table for `-e K=v`, and for a URL `url = "..."` (`-t sse` for SSE) with a `[mcp_servers.NAME.headers]` table for `-H`; `disable`
     // writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]` (a name in that list is left off whatever its table says, so the Library's give-again puts the entry back and takes the name out of it:
     // `library_mcp::off_list`, b4019); `remove` leaves the file as it was. So the file is the card's, the shape is the table of tables that Codex's file has
-    // (`CodexToml`; `customize::servers_of` reads it as TOML), the headers are `headers` (`VendorSpec::mcp_headers_key`), and a server that the Library writes takes `enabled = true` as `grok mcp add` writes it
+    // (`CodexToml`; the settings sheet's reader, `agent_sheet`, reads it as TOML), the headers are `headers` (`VendorSpec::mcp_headers_key`), and a server that the Library writes takes `enabled = true` as `grok mcp add` writes it
     // (`VendorSpec::mcp_entry_enabled`). A card that names its file is told on the Tools page by the sentence for a card with a file and no way in (`mcp_setup::apart`: `mcp_install` is false below), and the
     // Library, which gives servers to the agents of its own list (`library::Agent`), lists Grok for its servers and says why it gives it no skills (`no_skills_reason`).
     mcp_config_rel: Some("config.toml"),

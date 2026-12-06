@@ -146,20 +146,17 @@ pub enum Rule {
 pub struct SettingsSheet {
     /// The words of the door: the pane's `...` menu row, the `/settings` row and the palette row.
     pub door: &'static str,
-    /// None where no settings file is known (`dsh`): the page then offers the agent's folder only.
+    /// None where no settings file is read: dsh's is not known, and Hermes Agent keeps its settings in YAML, which has no reader here for them. The page then has no row for the file and no key to show; the
+    /// servers of a card that has a shape for them (`VendorSpec::mcp_shape`) and the rules files are read all the same.
     pub file: Option<SettingsFile>,
     /// What a new Thread starts with. A key that the page does not write is not drawn when the file does not have it; the page names it in one
     /// quiet line. A key that it writes is always drawn, with `Default` for what the file does not say.
     pub keys: &'static [SettingKey],
     pub counted: &'static [Counted],
     pub rules: &'static [Rule],
-    /// What the page says when none of the rules is in the folder.
-    pub rules_hint: &'static str,
     /// Where a project lists its MCP servers, from the project's folder, in the shape of `VendorSpec::mcp_shape`. The agent's own list
     /// is `VendorSpec::current_mcp_file`.
     pub project_servers: &'static [&'static str],
-    /// A sentence the page adds about this agent.
-    pub note: Option<&'static str>,
 }
 
 pub(super) const fn word(value: &'static str, shown: &'static str) -> Word {

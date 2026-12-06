@@ -348,9 +348,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     keys: &[],
     counted: &[],
     rules: &[],
-    rules_hint: "Cursio does not know which files dsh reads for rules.",
     project_servers: &[],
-    note: None,
 };
 
 pub struct DshAsked;

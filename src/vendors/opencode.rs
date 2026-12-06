@@ -351,9 +351,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         },
         folder_file("AGENTS.md"),
     ],
-    rules_hint: "No AGENTS.md here. OpenCode reads AGENTS.md, and CLAUDE.md when there is none.",
     project_servers: &["opencode.json"],
-    note: None,
 };
 
 /// What OpenCode says, as the whole of its answer to a turn that it ends well, when the model it was asked for is not an id of its catalog (b2375: a Thread's footer said `DeepSeek V4 Flash

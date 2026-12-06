@@ -1629,7 +1629,10 @@ pub fn plan_at_work_in(items: &[Item], history: usize) -> Option<usize> {
 
 /// Whether the roster of subagents is up over the field: while a turn goes on it says how they came out, and after it only while one of them is at
 /// work (a job that the agent says runs on its own). A roster of subagents that all ended is a list of what is over, and a turn that is over has no
-/// use for it (b631: it stayed for ever, with the pill that says `Subagents 2/2 running`, when the agent never said that they ended).
+/// use for it (b631: it stayed for ever, with the pill that says `Subagents 2/2 running`, when the agent never said that they ended). The window asks
+/// the same of the entries of its list (`subagent_list::stands`); this is the rule said over the log's own subagents, which the tests of how a turn
+/// ends hold their log to, so it is built for them only.
+#[cfg(test)]
 pub fn roster_shown(subagents: &[crate::acp::plan::Subagent], working: bool) -> bool {
     use crate::acp::plan::AgentStatus::{Pending, Running};
     (working && !subagents.is_empty()) || subagents.iter().any(|sub| matches!(sub.status, Pending | Running))

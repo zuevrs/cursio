@@ -287,9 +287,7 @@ fn a_card_whose_file_the_agent_reads_with_comments_in_it_is_never_written() {
         keys: &[KEY],
         counted: &[],
         rules: &[],
-        rules_hint: "",
         project_servers: &[],
-        note: None,
     };
     assert_eq!(written_in(&sheet(FileFormat::Json), &["t"]), Ok((KEY, FileFormat::Json)));
     assert_eq!(written_in(&sheet(FileFormat::Toml), &["t"]), Ok((KEY, FileFormat::Toml)));

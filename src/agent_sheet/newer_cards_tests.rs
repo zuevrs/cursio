@@ -84,7 +84,6 @@ fn droid_names_the_rule_files_that_its_customize_slice_lists_and_says_which_are_
     let found: Vec<(&str, usize)> = facts.rules.iter().map(|rule| (rule.label.as_str(), rule.lines)).collect();
     assert_eq!(found, [("AGENTS.md", 2), (".factory/AGENTS.md", 1), ("CLAUDE.md", 3), ("~/.factory/AGENTS.md", 1)]);
     assert!(facts.rules.iter().all(|rule| rule.state == RuleState::Read));
-    assert!(facts.rules_hint.starts_with("No AGENTS.md here."), "{}", facts.rules_hint);
 }
 
 // ---- Devin ----------------------------------------------------------------------------------------------------------------------------
@@ -235,7 +234,6 @@ fn hermes_has_a_door_and_no_settings_file_and_lists_the_names_of_its_servers_and
     assert_eq!(facts.title, "Hermes Agent");
     assert!(facts.file.is_none() && !facts.can_open_file(), "its settings are YAML, which nothing here reads, so the sheet names no file");
     assert!(facts.settings.is_empty() && facts.file_notes.is_empty() && facts.folder_exists);
-    assert!(facts.notes.iter().any(|note| note.contains("YAML")), "{:?}", facts.notes);
     assert!(!facts.writes() && !facts.can_change());
     let servers: Vec<(&str, &str, &str, bool)> = facts.servers.iter().map(|server| (server.name.as_str(), server.how.as_str(), server.scope, server.ours)).collect();
     assert_eq!(servers, [("filesystem", "", "you", false), ("remote one", "", "you", false), ("cursio", "", "you", true)], "the names in the order of the file, none of what starts a server");
@@ -361,8 +359,7 @@ fn the_rule_files_of_each_sheet_are_exactly_those_that_its_customize_slice_lists
 fn the_words_of_each_say_what_a_file_holds_and_say_nothing_of_a_running_agent_or_of_a_way_to_ask_nothing() {
     for vendor in NEWER {
         let sheet = vendor.spec().settings_sheet.expect("a sheet");
-        let mut said: Vec<&str> = vec![sheet.door, sheet.rules_hint];
-        said.extend(sheet.note);
+        let mut said: Vec<&str> = vec![sheet.door];
         for key in sheet.keys {
             said.extend([key.label, key.about]);
             said.extend(key.kind.words().into_iter().map(|word| word.shown));

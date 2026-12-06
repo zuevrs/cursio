@@ -187,13 +187,11 @@ fn its_settings_sheet_reads_the_mode_and_the_tool_permission_from_settings_json_
     // MENDED to the new fact (its own guide, seen with 1.5.11): it names the files it reads for rules and for servers, in a project under `.agents/` and its three other spellings. This line said no page did.
     assert_eq!(sheet.rules.len(), 3, "GEMINI.md, AGENTS.md and the folder `.agents/rules`");
     assert_eq!(sheet.project_servers, [".agents/mcp_config.json", ".agent/mcp_config.json", "_agents/mcp_config.json", "_agent/mcp_config.json"]);
-    assert!(sheet.rules_hint.contains("GEMINI.md") && sheet.rules_hint.contains(".agents/rules"), "{}", sheet.rules_hint);
     assert_eq!(sheet.door, "Antigravity settings");
     // Its folder is the one that holds the file: the page says `~/.gemini/antigravity-cli/settings.json`.
     assert_eq!(card().default_home_rel, ".gemini/antigravity-cli");
     // The sentences of the sheet are the window's words (`agent_sheet::tests` reads those of the seven for the same: a card of the window's own says none of these).
-    let mut said: Vec<&str> = vec![sheet.door, sheet.rules_hint];
-    said.extend(sheet.note);
+    let mut said: Vec<&str> = vec![sheet.door];
     said.extend(sheet.counted.iter().flat_map(|counted| [counted.one, counted.many]));
     for key in sheet.keys {
         said.extend([key.label, key.about]);

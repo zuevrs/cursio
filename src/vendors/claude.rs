@@ -587,9 +587,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         },
         folder_file("CLAUDE.md"),
     ],
-    rules_hint: "No CLAUDE.md here. Claude Code reads CLAUDE.md, and AGENTS.md when there is no CLAUDE.md.",
     project_servers: &[".mcp.json"],
-    note: None,
 };
 
 /// How the result of a command begins when Claude Code moved it to the background so that a message could reach the agent (Send now, `fix137`

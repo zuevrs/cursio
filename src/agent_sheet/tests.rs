@@ -199,7 +199,7 @@ fn opencode_prefers_the_json_file_that_is_there_and_names_the_one_it_would_have_
 }
 
 #[test]
-fn pi_and_gemini_say_their_few_keys_and_pi_says_it_has_no_approval() {
+fn pi_and_gemini_say_their_few_keys() {
     let home = Home::new("pi-gemini");
     home.json(".pi/agent/settings.json", &json!({ "defaultThinkingLevel": "xhigh", "theme": "solarized", "defaultModel": "claude-opus" }));
     home.json(".gemini/settings.json", &json!({ "ui": { "theme": "Dracula" }, "theme": "old" }));
@@ -213,7 +213,6 @@ fn pi_and_gemini_say_their_few_keys_and_pi_says_it_has_no_approval() {
     // A theme that is none of the three words of the card is shown as it is written.
     assert_eq!(shown(&pi, "theme"), Some("solarized"));
     assert_eq!(shown(&pi, "model"), Some("claude-opus"));
-    assert_eq!(pi.notes, ["pi has no approval step: it runs a tool call without asking, so there is no setting for it here."]);
     assert_eq!(rule(&pi, "AGENTS.md").state, RuleState::Read);
     assert_eq!(rule(&pi, "CLAUDE.md").state, RuleState::Skipped("Not read: AGENTS.md comes first"));
 
@@ -236,7 +235,6 @@ fn dsh_has_a_folder_and_no_settings_file_and_no_servers() {
     assert!(!facts.can_open_file());
     assert!(facts.folder_exists);
     assert_eq!(facts.folder_label, "~/.dsh");
-    assert_eq!(facts.rules_hint, "Cursio does not know which files dsh reads for rules.");
     // A folder that is not there cannot be opened.
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(!home.facts(VendorId::Dsh).folder_exists);
@@ -489,7 +487,7 @@ fn no_value_of_a_secret_reaches_a_fact_of_any_agent() {
         let mut words: Vec<String> = facts.settings.iter().filter_map(|setting| setting.shown.clone()).collect();
         words.extend(facts.servers.iter().flat_map(|server| [server.name.clone(), server.how.clone()]));
         words.extend(facts.rules.iter().map(|rule| rule.label.clone()));
-        words.extend(facts.file_notes.iter().chain(&facts.servers_notes).chain(&facts.notes).cloned());
+        words.extend(facts.file_notes.iter().chain(&facts.servers_notes).cloned());
         assert!(words.iter().all(|word| !word.contains("FAKE-SECRET")), "{vendor:?}: {words:?}");
     }
 }
@@ -599,8 +597,7 @@ fn the_cards_with_a_sheet_are_whole_and_the_cards_with_none_are_the_ones_that_ha
 fn the_words_of_the_cards_are_the_windows_words() {
     for vendor in SEVEN {
         let sheet = vendor.spec().settings_sheet.expect("the agent has a sheet");
-        let mut said: Vec<&str> = vec![sheet.door, sheet.rules_hint];
-        said.extend(sheet.note);
+        let mut said: Vec<&str> = vec![sheet.door];
         for key in sheet.keys {
             said.extend([key.label, key.about]);
             said.extend(key.kind.words().into_iter().map(|word| word.shown));

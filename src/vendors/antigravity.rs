@@ -605,9 +605,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     ],
     counted: &[Counted { path: &["trustedWorkspaces"], one: tr_const!("trusted folder"), many: tr_const!("trusted folders") }],
     rules: &[project_file("GEMINI.md"), project_file("AGENTS.md"), Rule::Folder { dir: ".agents/rules" }],
-    rules_hint: "No rules here. Antigravity reads GEMINI.md, AGENTS.md and .agents/rules in the project.",
     project_servers: &[".agents/mcp_config.json", ".agent/mcp_config.json", "_agents/mcp_config.json", "_agent/mcp_config.json"],
-    note: None,
 };
 
 /// How Antigravity lists its sessions: Cursio reads no file of its (the `.db` of each conversation is not read), and it says what it has when it is asked (ACP `session/list`, which its

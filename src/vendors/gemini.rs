@@ -613,9 +613,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     }],
     counted: &[],
     rules: &[project_file("GEMINI.md"), folder_file("GEMINI.md")],
-    rules_hint: "No GEMINI.md here. Gemini CLI reads GEMINI.md from the project and from its folder.",
     project_servers: &[".gemini/settings.json"],
-    note: None,
 };
 
 /// What Gemini CLI has, kept by `asked.rs`: a real 0.68.0 does not list its sessions over ACP (`session/list` answers `-32601`; see `asked_sessions`), so what is kept for a folder is what the chat files of the

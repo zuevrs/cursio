@@ -580,9 +580,7 @@ const SHEET: SettingsSheet = SettingsSheet {
             skip: Some(Skip { unless: &["AGENTS.override.md"], why: "Not read: AGENTS.override.md comes first", above: None }),
         },
     ],
-    rules_hint: "No AGENTS.md here. Codex reads AGENTS.md from your folder and from the project.",
     project_servers: &[".codex/config.toml"],
-    note: None,
 };
 
 /// The name of Codex's `/recap`, a command of its own screen that its adapter neither lists nor answers.

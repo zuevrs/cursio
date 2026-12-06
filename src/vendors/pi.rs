@@ -300,7 +300,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable { floor: super:
 /// reads `AGENTS.md` or else `CLAUDE.md` in one folder, and `.pi/SYSTEM.md`, is from memory too. `theme` (`system`, `dark`, `light`, or a name of a person's own, default `system`) and
 /// `hideThinkingBlock` (a boolean, default off) were read in pi 1.5.2's own `docs/settings.md` and `docs/themes.md`, and the page changes the two by a press (the file is `FileFormat::Json`: the
 /// writer takes strict JSON only and leaves a file with a comment or a trailing comma in it as it is); `defaultThinkingLevel` is not written from here, for the Effort row gives the level with
-/// a start.
+/// a start. pi has no approval step (it runs a tool call without asking), so the sheet has no key for one.
 const SHEET: SettingsSheet = SettingsSheet {
     door: tr_const!("pi settings"),
     file: Some(SettingsFile { names: &["settings.json"], format: FileFormat::Json }),
@@ -340,9 +340,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         project_file(".pi/SYSTEM.md"),
         folder_file("AGENTS.md"),
     ],
-    rules_hint: "No AGENTS.md here. pi reads AGENTS.md or CLAUDE.md from the project and from its folder.",
     project_servers: &[],
-    note: Some("pi has no approval step: it runs a tool call without asking, so there is no setting for it here."),
 };
 
 impl VendorSessionStore for PiSessions {

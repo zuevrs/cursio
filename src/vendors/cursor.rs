@@ -491,9 +491,7 @@ const SHEET: SettingsSheet = SettingsSheet {
     ],
     counted: &[],
     rules: &[Rule::Folder { dir: ".cursor/rules" }, project_file("AGENTS.md")],
-    rules_hint: "No rules here. Cursor Agent reads .cursor/rules and AGENTS.md.",
     project_servers: &[".cursor/mcp.json"],
-    note: None,
 };
 
 impl VendorAskedStore for CursorSessions {

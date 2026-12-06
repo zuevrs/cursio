@@ -547,8 +547,12 @@ impl Watchdog {
                     std::thread::park_timeout(Duration::from_secs(2));
                     let silent = (watching.began.elapsed().as_millis() as u64).saturating_sub(watching.last.load(Relaxed));
                     if silent > STUCK_AFTER * 1000 && !watching.done.load(Relaxed) {
+                        use std::io::Write as _;
                         let (step, what) = (watching.step.load(Relaxed), watching.what.lock().map(|what| what.clone()).unwrap_or_default());
-                        eprintln!(
+                        // Written to the process's own stderr and not through `eprintln!`: the test harness keeps what a test and its threads print until the test ends, and `exit` below
+                        // ends the process first, so these words would never reach the log of a night's run, which would say only `TIMEOUT` or the exit status 86.
+                        let _ = writeln!(
+                            std::io::stderr(),
                             "model walk: seed {seed} has made no headway for {} s, in step {step} ({what}): something in the window starts work for ever.\nagain: CURSIO_WALK_SEED={seed} CURSIO_WALK_STEPS={step} CURSIO_WALK_TALK=1 cargo test --locked --release --features offscreen \\\n       workspace::model_walk_tests::one_seed_from_the_environment -- --ignored --nocapture",
                             silent / 1000
                         );

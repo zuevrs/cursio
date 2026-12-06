@@ -173,12 +173,6 @@ pub struct Facts {
     pub servers_notes: Vec<String>,
     #[cfg(test)]
     pub rules: Vec<RuleFact>,
-    /// What the agent reads for rules when nothing is there.
-    #[cfg(test)]
-    pub rules_hint: &'static str,
-    /// What the card says of the agent that the rest does not (pi has no approval step).
-    #[cfg(test)]
-    pub notes: Vec<String>,
 }
 
 // ---- reading ------------------------------------------------------------------------------------------------------------------------
@@ -526,10 +520,6 @@ impl Facts {
             servers_notes: Vec::new(),
             #[cfg(test)]
             rules: Vec::new(),
-            #[cfg(test)]
-            rules_hint: sheet.rules_hint,
-            #[cfg(test)]
-            notes: sheet.note.map(str::to_string).into_iter().collect(),
         };
         let mut settings_path = None;
         let mut root: Option<Value> = None;

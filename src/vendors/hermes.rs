@@ -117,9 +117,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         project_file("AGENTS.md"),
         project_file("CLAUDE.md"),
     ],
-    rules_hint: "No rule file here. Hermes Agent loads the first of .hermes.md, HERMES.md, AGENTS.override.md, AGENTS.md and CLAUDE.md that it finds in the project, and SOUL.md from its own folder.",
     project_servers: &[],
-    note: Some("Its settings are in config.yaml, which is YAML: Cursio does not read that file for this page."),
 };
 
 /// What KIND of mode each of its modes is, by the agent's own words for it (`session/new`, SEEN): the three modes, and the three values of its option `edit_approval_policy` that they are.
