@@ -1249,3 +1249,7 @@ mod hermes_helper_card;
 mod gemini_helper_card;
 // Grok's helper call ends with a line of the program's own bookkeeping in its text: the card leaves it out of what the helper said, and keeps every other text whole.
 mod grok_helper_meta;
+// What a Codex helper says on the session of its own: kept as rows of its card up to a bound, the count of what was left out said on its row of the roster, and the hostile cases (a flood, a helper that never ends or says nothing, words that come after it is over).
+mod codex_helper_words;
+// `Ask to stop` and `Ask to steer` on a helper that has no stop of its own: the sentence that names it and the way it goes to the agent that holds it.
+mod helper_ask_parent;

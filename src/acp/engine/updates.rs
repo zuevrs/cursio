@@ -204,7 +204,8 @@ impl Engine {
         if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
             && mine != theirs
         {
-            let known_child = theirs.starts_with(&format!("{mine}:subagent:"))
+            let standard = theirs.starts_with(&format!("{mine}:subagent:"));
+            let known_child = standard
                 || self.chat.roster.agents().iter().any(|agent| agent.id == theirs)
                 || self.transcript.tools.contains_key(theirs);
             if !known_child {
@@ -214,6 +215,17 @@ impl Engine {
             if text(update, "sessionUpdate") == Some("config_option_update") {
                 self.child_model(theirs, update, out);
                 return;
+            }
+            // What a Codex helper says on the session of its own is held as rows of its card (`child_words`); a call of its own ends what it said before it.
+            if standard {
+                match text(update, "sessionUpdate") {
+                    Some("agent_message_chunk" | "agent_thought_chunk") => {
+                        self.child_words(theirs, update, out);
+                        return;
+                    }
+                    Some("tool_call") => self.child_words_said(theirs, out),
+                    _ => {}
+                }
             }
             // What a helper of a session of its own says and thinks is rows of its card (`helper_chunks.rs`); the brief that it was sent with is the card's own words already, and says which call that is.
             match text(update, "sessionUpdate") {
@@ -238,6 +250,13 @@ impl Engine {
                 self.helper_said(theirs, out);
             }
             child_session = Some(theirs);
+        }
+        // A Codex helper that is idle says no more: what it had open is its words now, and goes before the end of its card, with the last words of a flood that the card had no room for.
+        if text(update, "sessionUpdate") == Some("subagent_update")
+            && update.get("state").and_then(|state| text(state, "state")) == Some("idle")
+            && let Some(child) = text(update, "sessionId")
+        {
+            self.child_words_closed(child, out);
         }
         // The turn that a message is steered into is the one of THIS session: another session's update, and a sub-agent's, tell the id of a turn of their own.
         if child_session.is_none()

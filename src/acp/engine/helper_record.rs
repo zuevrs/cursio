@@ -55,4 +55,69 @@ impl Engine {
             self.updated(&json!({"sessionId": session, "update": update}), out);
         }
     }
+
+    /// A piece of the words of a Codex helper, which comes on the session of its own (`child` is that session, which is also the id of its card): the engine left such words out, and the card had
+    /// the calls of the helper and none of what it said. They are held and told as rows of the card (`omp_helper::Words::child`), as omp's are, up to a bound; the count of what the bound left out is on
+    /// the helper's row of the roster, for its panel to say. Only a helper that was announced has a card to hold them.
+    pub(super) fn child_words(&mut self, child: &str, update: &Value, out: &mut Vec<Out>) {
+        use crate::chat::{HELPER_TEXT, HELPER_THOUGHT};
+        let kind = if text(update, "sessionUpdate") == Some("agent_thought_chunk") { HELPER_THOUGHT } else { HELPER_TEXT };
+        let words = update.get("content").filter(|block| text(block, "type").is_none_or(|kind| kind == "text")).and_then(|block| text(block, "text")).unwrap_or_default();
+        let Some(session) = self.session.clone() else { return };
+        if words.is_empty() || !self.chat.roster.agents().iter().any(|agent| agent.id == child) {
+            return;
+        }
+        let (mut rows, fresh) = self.helper_words.child(child, kind, text(update, "messageId"), words);
+        // No turn is at work to end what the helper says, as it ends the words of one that is: they are told as they come, as the helper's calls are.
+        if !matches!(self.phase, Phase::Turn(_)) {
+            rows.extend(self.helper_words.child_said(child));
+        }
+        // A helper that says something in a later turn has a card of that turn: the count of the card before it is not this one's.
+        if fresh {
+            self.tell_left_out(child, 0, out);
+        }
+        self.tell_helper_rows(&session, rows, out);
+        if let Some(count) = self.helper_words.child_left_out_news(child) {
+            self.tell_left_out(child, count, out);
+        }
+    }
+
+    /// What a Codex helper had open is told as rows: one of its own calls begins, and what it said before it is told before it.
+    pub(super) fn child_words_said(&mut self, child: &str, out: &mut Vec<Out>) {
+        let rows = self.helper_words.child_said(child);
+        if let (Some(session), false) = (self.session.clone(), rows.is_empty()) {
+            self.tell_helper_rows(&session, rows, out);
+        }
+    }
+
+    /// A Codex helper is idle: what it had open is told as rows, and after them the last words that its card had no room for (the end of a flood is what a person came for), with the count of
+    /// what was left out then, for the roster.
+    pub(super) fn child_words_closed(&mut self, child: &str, out: &mut Vec<Out>) {
+        let (rows, count) = self.helper_words.child_closed(child);
+        if let (Some(session), false) = (self.session.clone(), rows.is_empty()) {
+            self.tell_helper_rows(&session, rows, out);
+        }
+        if let Some(count) = count {
+            self.tell_left_out(child, count, out);
+        }
+    }
+
+    /// The turn is over: the words that Codex helpers had open are told, and the roster is told the whole count of what each left out.
+    pub(super) fn child_words_over(&mut self, out: &mut Vec<Out>) {
+        let (rows, counts) = self.helper_words.children_over();
+        if let (Some(session), false) = (self.session.clone(), rows.is_empty()) {
+            self.tell_helper_rows(&session, rows, out);
+        }
+        for (child, count) in counts {
+            self.tell_left_out(&child, count, out);
+        }
+    }
+
+    /// The roster is told the count of the words of a helper that its card left out, when that is a change.
+    fn tell_left_out(&mut self, child: &str, count: u64, out: &mut Vec<Out>) {
+        if self.chat.roster.words_left_out(child, count) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+    }
 }

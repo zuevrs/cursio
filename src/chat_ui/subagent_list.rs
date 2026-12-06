@@ -31,6 +31,21 @@ pub(crate) mod words {
     pub(crate) fn roster_only() -> &'static str {
         tr!("This subagent's steps and words are not sent to this window.")
     }
+
+    /// The one line over the words of a subagent whose card keeps them only up to a bound: how many characters of what it said are left out. The count is written as the window writes a count, with its commas.
+    pub(crate) fn left_out(count: u64) -> String {
+        let shown = crate::diff::thousands(count as usize);
+        tr_n!(count, "{shown} character of what this subagent said is left out.", "{shown} characters of what this subagent said are left out.", shown = shown)
+    }
+
+    /// The two things that a person can ask of the agent about a helper that has no stop or steer of its own to press, and the words of the buttons that ask them.
+    pub(crate) fn ask_stop() -> &'static str {
+        tr!("Ask to stop")
+    }
+
+    pub(crate) fn ask_steer() -> &'static str {
+        tr!("Ask to steer")
+    }
 }
 
 /// How many ended helpers the list shows at first, and how many more a press on `Show more` adds: Cursor's pages (5 and 8).
@@ -292,9 +307,8 @@ impl ChatView {
         let own_card = tool.parent.is_some() || tool.id.contains(':');
         let at_work = matches!(phase, Phase::Working | Phase::Waiting);
         let took = self
-            .took
-            .get(&ix)
-            .map(|took| crate::elapsed::took(took.how_long()))
+            .helper_took(ix, phase)
+            .map(crate::elapsed::took)
             .or_else(|| glance.filter(|glance| glance.millis > 0).map(|glance| crate::elapsed::took(Duration::from_millis(glance.millis))));
         let seen = self.is_open(&format!("subagent-seen-{}", tool.id), false);
         Entry {
@@ -326,7 +340,7 @@ impl ChatView {
             _ => None,
         })?;
         let read = card::read_card(self, tool, ix, self.tree.state(&log.items, ix), cx)?;
-        Some(Run { phase: read.phase, words: read.status.words, took: self.took.get(&ix).map(|took| crate::elapsed::took(took.how_long())) })
+        Some(Run { phase: read.phase, words: read.status.words, took: self.helper_took(ix, read.phase).map(crate::elapsed::took) })
     }
 
     /// The row of a subagent that only the roster tells of.

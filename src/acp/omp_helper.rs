@@ -18,12 +18,26 @@ const LINE: usize = 150;
 /// The most lines of a row: a transcript keeps what a call printed whole up to 17 lines.
 const ROW_LINES: usize = 16;
 /// The most rows of words that one helper is given. A transcript keeps 2,000 calls of a turn, and a helper that talks for ever must not use them up.
-const MOST_ROWS: usize = 200;
+pub(super) const MOST_ROWS: usize = 200;
 /// The most rows of calls that the file of one helper makes in its card (`Held::file_update`): a helper that made a thousand calls of a tool is not a thousand rows of its card, and the
 /// calls past the bound are said to be left out, as the words are. The calls that the live frames tell are the bridge's own, and are not counted here.
 pub(super) const MOST_CALLS: usize = 200;
 /// The most bytes of one message that are kept while it is said: a runaway message stops growing here.
 const MOST_MESSAGE: usize = 128 << 10;
+/// The most characters of one Codex helper's words that its card keeps from the start (`Words::child`): the words past it are counted and left out, and its row of the roster says how many.
+/// With the closing words (`MOST_CLOSING_CHARS`) it is a quarter of the bytes that the window holds under a card (`ChatLog::bound_helper_words`, 64 KiB, and a character takes at most four
+/// of them), so that the window never has to cut a helper's words by itself, where it could not say what it cut.
+pub(super) const MOST_CHILD_CHARS: usize = 12_000;
+/// The most characters of the last words of a Codex helper that its card keeps besides when more was said than it holds (`Child::closing`): what a helper says at its end is what a person came
+/// for, so the end of a flood is told when the helper is done.
+pub(super) const MOST_CLOSING_CHARS: usize = 4_000;
+/// The most rows that those closing words make: a message of a thousand short lines is not a hundred rows.
+pub(super) const CLOSING_ROWS: usize = 8;
+/// What the open words of a Codex helper hold, in bytes, before a blank line sends what stands before it as rows: a message shows while it is said, and a helper that says one
+/// short paragraph at a time is not a row for each of them.
+const PARAGRAPH: usize = 400;
+/// What they may hold, in bytes, before they go out whether or not a line ends in them.
+const MOST_OPEN: usize = 4_000;
 /// What the row that says that more words are left out says.
 const LEFT_OUT: &str = "More words of this helper are left out.";
 /// What a row is called where its words are empty: the title is what a search of the Thread finds, and it is the row's own first words.
@@ -147,6 +161,61 @@ struct Held {
     calls_left_out: bool,
     /// How many times its file was asked for, which numbers the rows that say so.
     reads: usize,
+    /// What is kept of a Codex helper's own words, where the helper is one (`Words::child`).
+    child: Option<Child>,
+    /// How many turns' words of a Codex helper were let go of (`Words::children_over`): the rows of a later turn have ids of their own, since the helper's card of that turn is a card of its own
+    /// that the rows of the turn before would else be taken for the rows of.
+    rounds: u32,
+}
+
+/// What is kept of a Codex helper's own words apart from its rows: how many characters its card holds, how many it left out, the message that is open and the last words that had no room.
+#[derive(Debug, Default)]
+struct Child {
+    /// The characters of the words that its card holds.
+    kept: usize,
+    /// The characters that its card left out, past `MOST_CHILD_CHARS` or past `MOST_ROWS` rows, among them the closing words until they are told. Once there are any, the card holds no more words
+    /// until the helper is done.
+    left_out: u64,
+    /// The count that the roster was last told, so that a flood is not told to it one piece at a time (`Words::child_left_out_news`).
+    told: u64,
+    /// The id that the agent gave the message that is open, where it gave one: another id is another message.
+    message: Option<String>,
+    /// The last words that the card had no room for, kept to be told when the helper is done (`Held::closing_rows`).
+    closing: Option<Closing>,
+    /// How many characters of closing words were told: the card is given no more than `MOST_CLOSING_CHARS` of them.
+    closed: usize,
+}
+
+/// The end of the latest message that a card left out: its kind, the id of its message where the agent gave one, and its last `MOST_CLOSING_CHARS` characters.
+#[derive(Debug)]
+struct Closing {
+    kind: &'static str,
+    message: Option<String>,
+    text: String,
+}
+
+impl Child {
+    /// Words that the card has no room for: they are counted, and the end of the latest message is kept besides, to be told when the helper is done. A thought that comes after words does not
+    /// take their place, since what a person looks for is what the helper said; a message of another id, and words that come after thoughts, begin the closing words again.
+    fn leave_out(&mut self, kind: &'static str, message: Option<&str>, text: &str) {
+        self.left_out += text.chars().count() as u64;
+        if text.is_empty() || (kind == HELPER_THOUGHT && self.closing.as_ref().is_some_and(|closing| closing.kind == HELPER_TEXT)) {
+            return;
+        }
+        let goes_on = self.closing.as_ref().is_some_and(|closing| closing.kind == kind && message.zip(closing.message.as_deref()).is_none_or(|(said, held)| said == held));
+        if !goes_on {
+            self.closing = Some(Closing { kind, message: None, text: String::new() });
+        }
+        if let Some(closing) = self.closing.as_mut() {
+            if closing.message.is_none() {
+                closing.message = message.map(str::to_string);
+            }
+            // The end of the text is what is kept, and the cut is looked for from the end, so that a flood of megabytes costs what its last piece does.
+            closing.text.push_str(crate::graphemes::tail(text, MOST_CLOSING_CHARS));
+            let cut = closing.text.len() - crate::graphemes::tail(&closing.text, MOST_CLOSING_CHARS).len();
+            closing.text.drain(..cut);
+        }
+    }
 }
 
 /// A read of a helper's file that omp was asked for and has not answered: whose it is, the card it is for, and the row that says that it goes on.
@@ -204,6 +273,68 @@ impl Words {
     /// The helpers that have a block open, which a turn's end (and the end of a helper) has to say before it is gone: a block that nothing ended would never be rows.
     pub(super) fn saying(&self) -> Vec<String> {
         self.helpers.iter().filter(|(_, held)| held.open.is_some()).map(|(helper, _)| helper.clone()).collect()
+    }
+
+    /// A piece of the words of a Codex helper, from the session of its own (`agent_message_chunk` and `agent_thought_chunk` there; `kind` is `HELPER_TEXT` or `HELPER_THOUGHT`). `helper` is the child's
+    /// session, which is also the id of its card. The words are held as one block, and go out as rows of the card where a paragraph that is long enough ends, where the block is too long to hold, and
+    /// where something else ends it (`child_said`, `children_over`). A card holds at most `MOST_CHILD_CHARS` characters of them and `MOST_ROWS` rows from the start, and the end of the last message
+    /// besides (`child_closed`); the rest is counted (`child_left_out_news`).
+    /// The rows, and whether this is the first word of the helper since its words were last let go of: a helper that is at work in a later turn has a card of that turn, with a count of its own.
+    pub(super) fn child(&mut self, helper: &str, kind: &'static str, message: Option<&str>, text: &str) -> (Vec<Value>, bool) {
+        let held = self.helpers.entry(helper.to_string()).or_default();
+        let fresh = held.child.is_none();
+        (held.child_chunk(helper, kind, message, text), fresh)
+    }
+
+    /// What a Codex helper had open is said: a call of its own begins, or it has nothing more to say for now.
+    pub(super) fn child_said(&mut self, helper: &str) -> Vec<Value> {
+        self.helpers.get_mut(helper).filter(|held| held.child.is_some()).map(|held| held.said_child(helper)).unwrap_or_default()
+    }
+
+    /// A Codex helper is done (idle): what it had open is said, and so are the last words that its card had no room for, after the rows that it has, the end of a flood being what a person came
+    /// for. The rows, and the count of what the card left out when the closing words changed it, for the roster to be told.
+    pub(super) fn child_closed(&mut self, helper: &str) -> (Vec<Value>, Option<u64>) {
+        let Some(held) = self.helpers.get_mut(helper).filter(|held| held.child.is_some()) else { return (Vec::new(), None) };
+        let mut rows = held.said_child(helper);
+        let closing = held.closing_rows(helper);
+        let changed = !closing.is_empty();
+        rows.extend(closing);
+        let count = held.child.as_mut().filter(|_| changed).map(|child| {
+            child.told = child.left_out;
+            child.left_out
+        });
+        (rows, count)
+    }
+
+    /// The count of characters of a Codex helper's words that its card left out, to tell the roster, when it is time to: the first time that anything was left out and each time that the count has doubled since. A flood is not told to the window one piece at a
+    /// time, and the end of the turn tells the whole of it (`children_over`).
+    pub(super) fn child_left_out_news(&mut self, helper: &str) -> Option<u64> {
+        let child = self.helpers.get_mut(helper)?.child.as_mut()?;
+        if child.left_out == 0 || (child.told > 0 && child.left_out < child.told.saturating_mul(2)) {
+            return None;
+        }
+        child.told = child.left_out;
+        Some(child.left_out)
+    }
+
+    /// The turn is over: what every Codex helper had open is said and what was kept of their words is let go of, with the count that each left out, for the roster to be told whole. The cards of
+    /// a later turn begin again.
+    pub(super) fn children_over(&mut self) -> (Vec<Value>, Vec<(String, u64)>) {
+        let mut ids: Vec<String> = self.helpers.iter().filter(|(_, held)| held.child.is_some()).map(|(id, _)| id.clone()).collect();
+        ids.sort();
+        let (mut rows, mut counts) = (Vec::new(), Vec::new());
+        for id in ids {
+            if let Some(held) = self.helpers.get_mut(&id) {
+                rows.extend(held.said_child(&id));
+                rows.extend(held.closing_rows(&id));
+                counts.push((id, held.child.as_ref().map_or(0, |child| child.left_out)));
+                // What it says in a later turn begins again, in rows under ids that this turn's are not under.
+                held.child = None;
+                held.made = 0;
+                held.rounds += 1;
+            }
+        }
+        (rows, counts)
     }
 
     /// The chip of a card was pressed: the row that says that the file of helper `helper` is being read. It is a call that has begun and does not end until omp
@@ -417,6 +548,149 @@ impl Held {
             out.extend(row(&format!("{card}:words-{}", self.made), card, kind, chunk, true));
         }
         out
+    }
+
+    /// A piece of a Codex helper's words (`Words::child`): it joins the block that is open, and what the block holds goes out as rows where a paragraph that is long enough ends or where it is too long to
+    /// hold. A block of the other kind, or of another message, ends the one that was open. Once the card holds no more, the words are counted as they come and not kept, but for the end of the latest
+    /// message (`Child::leave_out`).
+    fn child_chunk(&mut self, card: &str, kind: &'static str, message: Option<&str>, text: &str) -> Vec<Value> {
+        let child = self.child.get_or_insert_with(Child::default);
+        if child.left_out > 0 {
+            child.leave_out(kind, message, text);
+            return Vec::new();
+        }
+        let other_message = matches!((message, child.message.as_deref()), (Some(said), Some(open)) if said != open);
+        let mut out = Vec::new();
+        // What stands open is said before the piece that ends it is taken in, so that it is left out as the words of its own message if the bound is reached by it.
+        if self.open.as_ref().is_some_and(|open| open.kind != kind || other_message) {
+            out.extend(self.said_child(card));
+        }
+        if let (Some(child), Some(message)) = (self.child.as_mut(), message) {
+            child.message = Some(message.to_string());
+        }
+        if self.child.as_ref().is_some_and(|child| child.left_out > 0) {
+            if let Some(child) = self.child.as_mut() {
+                child.leave_out(kind, message, text);
+            }
+            return out;
+        }
+        let open = self.open.get_or_insert_with(|| Open { index: 0, kind, text: String::new() });
+        open.text.push_str(text);
+        if let Some(at) = sendable(&open.text) {
+            let rest = open.text.split_off(at);
+            let head = std::mem::replace(&mut open.text, rest);
+            out.extend(self.child_rows(card, kind, &head));
+            self.leave_open_out();
+        }
+        out
+    }
+
+    /// What stands open behind rows that reached the bound is left out at once, so that it comes before the words that come after it.
+    fn leave_open_out(&mut self) {
+        let Some(child) = self.child.as_mut().filter(|child| child.left_out > 0) else { return };
+        if let Some(open) = self.open.take() {
+            let message = child.message.clone();
+            child.leave_out(open.kind, message.as_deref(), &open.text);
+        }
+    }
+
+    /// What is open is said, as rows within the bound of a Codex helper's words.
+    fn said_child(&mut self, card: &str) -> Vec<Value> {
+        match self.open.take() {
+            Some(open) => self.child_rows(card, open.kind, &open.text),
+            None => Vec::new(),
+        }
+    }
+
+    /// The rows that `text` is, as far as the bound of a Codex helper's words lets them be: what would go past `MOST_CHILD_CHARS` characters, and every word after the card has `MOST_ROWS` rows, is
+    /// counted and not kept (but for the end of the latest message, `Child::leave_out`).
+    fn child_rows(&mut self, card: &str, kind: &'static str, text: &str) -> Vec<Value> {
+        let child = self.child.get_or_insert_with(Child::default);
+        let message = child.message.clone();
+        if child.left_out > 0 || self.made >= MOST_ROWS {
+            child.leave_out(kind, message.as_deref(), text);
+            return Vec::new();
+        }
+        let room = MOST_CHILD_CHARS.saturating_sub(child.kept);
+        let kept = start_that_fits(text, room);
+        child.kept += kept.chars().count();
+        let lines = wrap(kept);
+        let mut out = Vec::new();
+        let mut shown = 0;
+        for chunk in lines.chunks(ROW_LINES) {
+            if self.made >= MOST_ROWS {
+                break;
+            }
+            self.made += 1;
+            shown += chunk.len();
+            out.extend(row(&self.child_row_id(card), card, kind, chunk, true));
+        }
+        // What is past the rows that the card is given (a text of very many short lines is more of them than it has), and then what is past the characters, is left out, in the order that it was said.
+        if let Some(child) = self.child.as_mut() {
+            if shown < lines.len() {
+                child.leave_out(kind, message.as_deref(), &lines[shown..].join("\n"));
+            }
+            if kept.len() < text.len() {
+                child.leave_out(kind, message.as_deref(), &text[kept.len()..]);
+            }
+        }
+        out
+    }
+
+    /// The last words that the card had no room for are rows now that the helper is done, after the rows that it has: as much as `MOST_CLOSING_CHARS` leaves of the end of the latest message, in at most
+    /// `CLOSING_ROWS` rows. What is told is no longer counted as left out.
+    fn closing_rows(&mut self, card: &str) -> Vec<Value> {
+        let Some(closing) = self.child.as_mut().and_then(|child| child.closing.take()) else { return Vec::new() };
+        let room = MOST_CLOSING_CHARS.saturating_sub(self.child.as_ref().map_or(0, |child| child.closed));
+        let text = crate::graphemes::tail(&closing.text, room);
+        let lines = wrap(text);
+        let shown = lines.len().min(CLOSING_ROWS * ROW_LINES);
+        let told = if shown == lines.len() { text.chars().count() } else { lines[..shown].iter().map(|line| line.chars().filter(|c| *c != CONTINUES && *c != CONTINUES_IN_WORD).count()).sum() };
+        if told == 0 {
+            return Vec::new();
+        }
+        if let Some(child) = self.child.as_mut() {
+            child.left_out = child.left_out.saturating_sub(told as u64);
+            child.closed += told;
+        }
+        let mut out = Vec::new();
+        for chunk in lines[..shown].chunks(ROW_LINES) {
+            self.made += 1;
+            out.extend(row(&self.child_row_id(card), card, closing.kind, chunk, true));
+        }
+        out
+    }
+
+    /// The id of the row that is made next in the card of a Codex helper: a helper that says something in a later turn has rows under ids that those of the turn before are not under.
+    fn child_row_id(&self, card: &str) -> String {
+        if self.rounds == 0 { format!("{card}:words-{}", self.made) } else { format!("{card}:words-r{}-{}", self.rounds, self.made) }
+    }
+}
+
+/// The start of `text` that fits in `room` characters, cut where a person would cut it: the whole text when it fits, else at the end of a line or, with no line to end at, at a space, as long as that
+/// keeps more than half of what fits, and else wherever the characters run out. What fits when less than a line of it does is no more than a stub of the next piece (three letters of a word are no
+/// word), and is not kept. What is cut off is left out and counted by the caller.
+fn start_that_fits(text: &str, room: usize) -> &str {
+    let fits = crate::graphemes::head(text, room);
+    if fits.len() == text.len() {
+        return fits;
+    }
+    if fits.chars().nth(LINE).is_none() {
+        return "";
+    }
+    match fits.rfind('\n').or_else(|| fits.rfind(char::is_whitespace)) {
+        Some(at) if at > fits.len() / 2 => &fits[..at],
+        _ => fits,
+    }
+}
+
+/// Where the open words of a Codex helper go out, if they do: at the end of the last blank line once what stands before it is `PARAGRAPH` bytes, and else, when they have grown to `MOST_OPEN`, at the end
+/// of the last line they have, or whole where no line ends in them.
+fn sendable(text: &str) -> Option<usize> {
+    match text.rfind("\n\n").map(|at| at + 2).filter(|end| *end >= PARAGRAPH) {
+        Some(end) => Some(end),
+        None if text.len() >= MOST_OPEN => Some(text.rfind('\n').map_or(text.len(), |at| at + 1)),
+        None => None,
     }
 }
 

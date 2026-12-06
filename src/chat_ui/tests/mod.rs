@@ -307,3 +307,5 @@ mod shipped_scenes_list;
 mod vendor_tool_rows;
 // The row of one read of `notes.txt` as four agents worded it, and as each card says it (b5377).
 mod vendor_read_rows;
+// The time of a helper's row and panel: a row that says Working counts although its call ended, a launch call is timed to the last step of the helper, and a helper that is over keeps its time.
+mod helper_clock;

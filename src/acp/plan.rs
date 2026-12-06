@@ -276,6 +276,14 @@ pub struct Glance {
     /// The try that it is at after a failure: the attempt that its record names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<u64>,
+    /// How many characters of what it said its card left out, where the card keeps a helper's words only up to a bound (a Codex helper's, which the engine reads from the session of its own).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub words_left_out: u64,
+}
+
+/// Whether a count is none, for the fields that are left out of what is told while they are.
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 impl Glance {
@@ -353,6 +361,7 @@ fn glance_of(record: &Value) -> Option<Glance> {
         context: whole(record, "contextTokens").filter(|tokens| *tokens > 0),
         percent: record.get("completionPercent").and_then(Value::as_f64).filter(|percent| percent.is_finite() && *percent >= 0.0).map(|percent| percent.min(100.0).round() as u8),
         retry: record.get("retryState").and_then(|state| whole(state, "attempt")).filter(|attempt| *attempt > 0),
+        words_left_out: 0,
     };
     (glance != Glance::default()).then_some(glance)
 }
@@ -372,6 +381,7 @@ fn glance_told(told: &Value) -> Option<Glance> {
         context: whole(told, "context").filter(|tokens| *tokens > 0),
         percent: whole(told, "percent").map(|percent| percent.min(100) as u8),
         retry: whole(told, "retry").filter(|attempt| *attempt > 0),
+        words_left_out: whole(told, "words_left_out").unwrap_or(0),
     };
     (glance != Glance::default()).then_some(glance)
 }
@@ -687,6 +697,16 @@ impl Roster {
         self.touch(id, |agent| agent.glance.get_or_insert_with(Glance::default).model = Some(model.to_string()))
     }
 
+    /// How many characters of a helper's words its card left out (`omp_helper::Words::child_left_out_news`), kept with what is known of what it did, for its panel to say. A helper that is not known gets
+    /// none, so that a child is made by its own announcement and by nothing before it; none for a helper that had none leaves it as it is. Whether the roster changed.
+    pub fn words_left_out(&mut self, id: &str, count: u64) -> bool {
+        let Some(known) = self.agents.iter().find(|agent| agent.id == id) else { return false };
+        if count == 0 && known.glance.as_ref().is_none_or(|glance| glance.words_left_out == 0) {
+            return false;
+        }
+        self.touch(id, |agent| agent.glance.get_or_insert_with(Glance::default).words_left_out = count)
+    }
+
     /// omp says that no background work remains (`session_settled`): a helper that runs apart from its turn and was never told to end is not at work, and the frame
     /// that would have said so was lost on the way (omp's own roster is known to invert or drop a terminal frame, and nothing asks it again). Each such row is marked
     /// as stopped and never as completed, since nobody said that it was; a word of its own that comes later is still taken. The rows that were closed, as they are now:
@@ -721,6 +741,49 @@ impl Roster {
         edit(&mut self.agents[at]);
         created || before != self.agents[at]
     }
+}
+
+/// What a person asks of the agent about one of its helpers when the helper has no stop or steer of its own to press: the panel of the helper has a button for each (`Ask to stop`, `Ask to steer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Stop,
+    Steer,
+}
+
+/// The most characters of a helper's title or id that an ask says: the agent knows the helper by its id, and the title is for the person who reads the message in the Thread.
+const MOST_NAMED: usize = 80;
+
+/// What a title or an id looks like in a sentence: one line, with its words as they were, cut at `MOST_NAMED` letters.
+fn named_in_a_sentence(name: &str) -> String {
+    let one_line = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    crate::graphemes::head(&one_line, MOST_NAMED).to_string()
+}
+
+/// The id of a helper as its agent knows it: the card of a Codex helper is `SESSION:subagent:THREAD`, and the agent calls the helper by its thread alone, so the session before it is left out of a
+/// sentence that the agent reads (and the person, who would else read two long ids). Any other id is whole.
+fn id_the_agent_knows(id: &str) -> &str {
+    match id.rsplit_once(":subagent:") {
+        Some((_, thread)) if !thread.is_empty() => thread,
+        _ => id,
+    }
+}
+
+/// The sentence of an ask, in the person's own voice, naming the helper by its title and its id in the Thread's word for it (a subagent), so that the agent knows which of its helpers is meant. Stop is a whole
+/// message. Steer ends where the person goes on with what to change, so it is put in the field for them to finish and is not sent as it stands.
+pub fn ask_words(ask: Ask, title: &str, id: &str) -> String {
+    let (title, id) = (named_in_a_sentence(title), named_in_a_sentence(id_the_agent_knows(id)));
+    match ask {
+        Ask::Stop => tr_f!("Please stop the subagent \"{title}\" ({id}).", title = title, id = id),
+        Ask::Steer => format!("{} ", tr_f!("Steer the subagent \"{title}\" ({id}) like this:", title = title, id = id)),
+    }
+}
+
+/// What puts the words of an ask into the Thread as a message typed while a turn works is put there (`send_with` makes the same two inputs): it is told as said, and where the agent takes a message into the turn that
+/// is at work `steer_at` is its place among the messages that wait, and it is sent in by the agent's own request (`Send now`). Where the agent takes none there is no second way: the ask is not offered.
+pub fn ask_inputs(words: &str, steer_at: Option<usize>) -> Vec<crate::chat::Input> {
+    let mut inputs = vec![crate::chat::Input::Say { text: words.to_string(), files: Vec::new() }];
+    inputs.extend(steer_at.map(|at| crate::chat::Input::SendNow { at, text: words.to_string() }));
+    inputs
 }
 
 /// The subagents, a line to each, for a test or a script to read. Nothing, when there are none. A count from a thousand up has its commas, as the row

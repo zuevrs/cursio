@@ -267,6 +267,41 @@ impl ChatView {
     }
 }
 
+impl ChatView {
+    /// How long the helper whose card is at `ix` has been at work, or was, as its row and its panel say it (`helper_time`): none for a card that was never seen at work (a Thread
+    /// that was taken up again), which says nothing of its time. `phase` is how the card stands as the window shows it.
+    pub(super) fn helper_took(&self, ix: usize, phase: Phase) -> Option<Duration> {
+        let card = self.took.get(&ix)?;
+        let steps: Vec<Took> = self.tree.steps(ix).iter().filter_map(|step| self.took.get(step).copied()).collect();
+        Some(helper_time(card, &steps, matches!(phase, Phase::Working | Phase::Waiting), Instant::now()))
+    }
+}
+
+/// What the time of a helper says, from the clock of its card (`Took`: from when the card was seen at work to when it was seen done, less the waits for a yes), the clocks of the
+/// steps under it, and how its row stands now. Two things that the card's own call does not know are mended here:
+/// - A row that says `Working` counts, whatever the call says: the call that starts a helper may end at once while the helper goes on (a spawn that Codex ends as soon as the child
+///   has started; a child that is set to work again in the same card), and a clock that stopped there would stand still under a row that says the helper works.
+/// - A call that ended while the helper kept going (Claude Code's background `Agent` call ends at once, "launched", and the helper's steps come after it) is timed to the end of
+///   the last step that ended after it, and not to the one second of the launch. An open step is left out, so that a step whose end never came makes no time that grows for ever.
+/// A helper that stands as over keeps the time it had: the end of its turn closed what was open (`view_draft`), and nothing here lets it grow.
+pub(super) fn helper_time(card: &Took, steps: &[Took], at_work: bool, now: Instant) -> Duration {
+    #[cfg(feature = "offscreen")]
+    if widgets::deterministic_clock() {
+        // A golden picture is the same every time, as for the other tools (`Took::how_long`).
+        return widgets::Dur::SLOW;
+    }
+    if at_work {
+        return Took { took: None, ..*card }.at_work(now);
+    }
+    let Some(closed) = card.took else { return card.at_work(now) };
+    let ended = card.began + card.waited + closed;
+    let last = steps.iter().filter_map(|step| step.took.map(|took| step.began + step.waited + took)).max();
+    match last {
+        Some(last) if last > ended => last.saturating_duration_since(card.began).saturating_sub(card.waited),
+        _ => closed,
+    }
+}
+
 /// What the hover over the model label of a card says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Hover {

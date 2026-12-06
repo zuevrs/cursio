@@ -84,6 +84,8 @@ struct Face {
     took: Option<String>,
     /// The id and the kind of agent where the helper can be stopped from here.
     stop: Option<(String, String)>,
+    /// The title and the id that name the helper in what the person asks of its agent, where the panel offers the two asks (`Ask to stop`, `Ask to steer`).
+    asks: Option<(String, String)>,
 }
 
 /// How a subagent stands, in the one short word of its state while it is over: the row of the list gives the reason of a failure under its title, and the panel is where it is read whole
@@ -102,6 +104,8 @@ struct Parts {
     mono: SharedString,
     /// The one line that says why there are no words, where the agent sends none.
     note: Option<String>,
+    /// The one line that says how many characters of what the helper said its card left out, where it did.
+    left_out: Option<String>,
     /// The facts of its record (omp's), or what the roster says of a helper that no card stands for.
     facts: Option<String>,
     /// Where the card of the helper stands among the Thread's items, and the steps that it opens to; none for a helper that only the roster tells of.
@@ -134,6 +138,7 @@ impl Render for Body {
         let theme = parts.theme;
         let note = parts.note.map(|words| named(div().w_full().min_w_0().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)), || "chat-subagent-view-note".to_string()));
         let facts = parts.facts.map(|words| named(div().w_full().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)), || "chat-subagent-view-facts".to_string()));
+        let left_out = parts.left_out.map(|words| named(div().w_full().min_w_0().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)), || "chat-subagent-view-left-out".to_string()));
         // The steps are drawn as the card of a subagent hangs them under its call, a little in; here nothing is over them, so they start where the title does.
         let steps = parts
             .card
@@ -169,6 +174,7 @@ impl Render for Body {
             )
             .children(note)
             .children(facts)
+            .children(left_out)
             .children(steps)
             .into_any_element()
     }
@@ -246,21 +252,74 @@ impl ChatView {
     fn view_face(&self, key: &str, cx: &App) -> Option<Face> {
         if let Some(entry) = self.sub_entries(cx).into_iter().find(|entry| entry.key == key) {
             let says = standing_words(entry.phase, &entry.says);
-            return Some(Face { title: entry.title.clone(), model: entry.model.clone(), phase: entry.phase, says, took: entry.took.clone(), stop: entry.stop.then(|| (entry.sub.clone(), entry.agent.clone())) });
+            let asks = self.helper_asks(entry.phase, entry.stop, &entry.title, &entry.sub, cx);
+            return Some(Face { title: entry.title.clone(), model: entry.model.clone(), phase: entry.phase, says, took: entry.took.clone(), stop: entry.stop.then(|| (entry.sub.clone(), entry.agent.clone())), asks });
         }
         let log = self.terminal.read(cx).chat()?;
         let (ix, tool) = self.card_of(log, key)?;
         let state = self.tree.state(&log.items, ix);
         let read = card::read_card(self, tool, ix, state, cx)?;
         let says = standing_words(read.phase, &read.status.words);
+        let asks = self.helper_asks(read.phase, read.stop, &read.title, &read.sub, cx);
         Some(Face {
             title: read.title,
             model: read.model.map(|line| line.label),
             phase: read.phase,
             says,
-            took: self.took.get(&ix).map(|took| crate::elapsed::took(took.how_long())),
+            took: self.helper_took(ix, read.phase).map(crate::elapsed::took),
             stop: read.stop.then(|| (read.sub, tool.agent.clone().unwrap_or_else(|| "subagent".to_string()))),
+            asks,
         })
+    }
+
+    /// The title and the id to name a helper by in what the person asks of its agent, when the panel offers the two asks: the helper is at work and has no Stop of its own here, its agent is Claude Code or Codex (whose
+    /// helpers have no stop or steer to press), and the agent takes a message into the turn that is at work, which is what an ask that is to be of use needs (`SendFacts::may_steer`).
+    fn helper_asks(&self, phase: Phase, real_stop: bool, title: &str, sub: &str, cx: &App) -> Option<(String, String)> {
+        if real_stop || !matches!(phase, Phase::Working | Phase::Waiting) || sub.is_empty() {
+            return None;
+        }
+        let log = self.terminal.read(cx).chat()?;
+        if !matches!(crate::vendors::by_name(&log.who), Some(crate::vendors::VendorId::Claude | crate::vendors::VendorId::Codex)) {
+            return None;
+        }
+        let facts = send_ways::SendFacts::of(log, false, self.stopping(cx), self.send_choice());
+        (log.ready && !log.over && facts.working && facts.may_steer()).then(|| (title.to_string(), sub.to_string()))
+    }
+
+    /// One of the two asks of the panel (`helper_asks`): the sentence that names the helper goes to its agent. Stop is put into the Thread as a message that is typed while a turn works is (`say_to_agent`); Steer is put
+    /// at the end of the field, for the person to finish and send as they send, since what to change is theirs to say. The panel is put away either way, so that the Thread and its field are in view.
+    fn ask_agent_about_helper(&mut self, ask: crate::acp::plan::Ask, title: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let words = crate::acp::plan::ask_words(ask, title, id);
+        self.close_subagent_view(window, cx);
+        match ask {
+            crate::acp::plan::Ask::Stop => {
+                self.say_to_agent(words, cx);
+            }
+            crate::acp::plan::Ask::Steer => self.add_text(&words, window, cx),
+        }
+    }
+
+    /// Puts one message to the agent into the Thread by the way that a message typed while a turn works goes: it is told as said and, where the agent takes a message into the turn, sent in at once as `Send now` does
+    /// (`send_with` makes the same two inputs). The field is not touched: what was written there stays. Whether it was told.
+    fn say_to_agent(&mut self, text: String, cx: &mut Context<Self>) -> bool {
+        let steer_at = {
+            let Some(log) = self.terminal.read(cx).chat() else { return false };
+            let facts = send_ways::SendFacts::of(log, false, self.stopping(cx), self.send_choice());
+            (log.ready && !log.over && facts.working && facts.may_steer()).then(|| waiting_at_end(log))
+        };
+        let mut said = false;
+        for (at, input) in crate::acp::plan::ask_inputs(&text, steer_at).iter().enumerate() {
+            if !self.tell(input, cx) {
+                break;
+            }
+            said |= at == 0;
+        }
+        if said {
+            self.sync(cx);
+            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+            cx.notify();
+        }
+        said
     }
 
     /// What the body of the panel for the helper at `key` is made of now.
@@ -273,13 +332,16 @@ impl ChatView {
             let all_steps = self.tree.steps(ix);
             let (_, rest) = card::split_steps(&log.items, all_steps);
             let (steps, cut) = rich::shown_steps_to(&log.items, &rest, MOST_CALLS);
-            // The agent that keeps no words for a helper (and has nothing to read them from) says so, once, over the steps that there are.
-            let note = (!rich::has_words(&log.items, all_steps) && !log.can_steer_subagents && !log.reads_helpers).then(|| words::steps_only(&log.who));
-            return Some(Parts { theme, mono, note, facts: read.facts, card: Some(Steps { ix, state, steps, cut, lines: read.lines, family: read.family }) });
+            // The agent that keeps no words for a helper (and has nothing to read them from) says so, once, over the steps that there are. A helper of the standard form (`SESSION:subagent:THREAD`) is one whose
+            // words the agent sends: a helper of it that has said nothing yet is not one whose words are kept back.
+            let standard = tool.id.contains(":subagent:");
+            let note = (!standard && !rich::has_words(&log.items, all_steps) && !log.can_steer_subagents && !log.reads_helpers).then(|| words::steps_only(&log.who));
+            let left_out = log.subagents.iter().find(|sub| sub.id == tool.id).and_then(|sub| sub.glance.as_ref()).map(|glance| glance.words_left_out).filter(|count| *count > 0).map(words::left_out);
+            return Some(Parts { theme, mono, note, left_out, facts: read.facts, card: Some(Steps { ix, state, steps, cut, lines: read.lines, family: read.family }) });
         }
         // A helper that only the roster tells of: what the roster says, and that nothing else is sent.
         let metrics = log.subagents.iter().find(|sub| sub.id == key).and_then(rich::subagent_metrics);
-        Some(Parts { theme, mono, note: Some(words::roster_only().to_string()), facts: metrics, card: None })
+        Some(Parts { theme, mono, note: Some(words::roster_only().to_string()), left_out: None, facts: metrics, card: None })
     }
 
     /// The panel over the Thread while a helper is open in it: a scrim that holds the pointer and puts the panel away when it is pressed, and at the right the panel: `Back` at its left
@@ -320,7 +382,32 @@ impl ChatView {
                 move || format!("chat-subagent-view-stop-{probe}"),
             )
         });
-        let top = div().w_full().min_w_0().flex().items_center().justify_between().child(back).children(stop_button);
+        // A helper whose agent has no stop or steer of its own to press is asked in words: the two asks put one sentence to the agent that names the helper.
+        let asks = face.asks.clone().map(|(title, id)| {
+            let (stop_title, stop_id) = (title.clone(), id.clone());
+            let ask_stop = named(
+                thread_card::action(("chat-subagent-view-ask-stop-btn", 0), "subagent-view-ask-stop", words::ask_stop(), dim(theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_agent_about_helper(crate::acp::plan::Ask::Stop, &stop_title, &stop_id, window, cx))),
+                || "chat-subagent-view-ask-stop".to_string(),
+            );
+            let ask_steer = named(
+                thread_card::action(("chat-subagent-view-ask-steer-btn", 0), "subagent-view-ask-steer", words::ask_steer(), dim(theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_agent_about_helper(crate::acp::plan::Ask::Steer, &title, &id, window, cx))),
+                || "chat-subagent-view-ask-steer".to_string(),
+            );
+            div().flex_none().flex().items_center().gap(px(S1)).child(ask_steer).child(ask_stop)
+        });
+        // The head wraps: in a narrow window, or in a language of longer words, the buttons go under `Back` and stay at the right, whole, where they would else be cut off by the edge of the panel.
+        let top = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_y(px(S1))
+            .child(back)
+            .child(div().flex_none().flex().items_center().gap(px(S1)).ml_auto().children(stop_button).children(asks));
         let title = named(
             div().w_full().min_w_0().text_size(px(THREAD_ROW)).text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(face.title.clone())),
             || "chat-subagent-view-title".to_string(),
