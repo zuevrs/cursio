@@ -117,7 +117,7 @@ impl Workspace {
     /// docked in the layout (`Floats::docked_tree`) and come back to their corners when it grows. A float that is put away has no frame.
     fn render_float_frames(&self, tab: &Tab, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let floats: Vec<Float> = self.float.drawn(tab.id).copied().collect();
-        if floats.is_empty() || area.w < model::NARROW {
+        if floats.is_empty() || area.w < model::NARROW || self.layout_holds_the_floats(tab) {
             return Vec::new();
         }
         let theme = self.theme;
@@ -147,6 +147,14 @@ impl Workspace {
             layer.push(self.render_float(&float, rects[at], run, clear[at], float.pane == focused, cx));
         }
         layer
+    }
+
+    /// Whether the layout of this frame has the floats of `tab` as tiles: a tab too narrow for them docks them (`Floats::docked_tree`), and a pane that stands there as a tile is not drawn
+    /// again as a float over it. The layout goes by the room the panes END with, where `area` is the room they have in this frame, which is wider while a list that came is still on its
+    /// slide, so for that while the two disagreed and one Thread was drawn in two places: its strip measured one room and the other in turn, and every frame asked for the next, for ever
+    /// where the clock does not move (the model walk's seed 5).
+    fn layout_holds_the_floats(&self, tab: &Tab) -> bool {
+        self.float.drawn(tab.id).any(|float| self.layout.rect_of(float.pane).is_some())
     }
 
     /// How clear each float of `tab` that is drawn is now, in the order of its floats (`rects` are their boxes): see-through (`SEE_THROUGH`) while

@@ -200,6 +200,23 @@ impl VendorAcpQuirks for HermesQuirks {
         let line = line.trim_start();
         OPENINGS.iter().any(|opening| line.starts_with(opening))
     }
+
+    /// SEEN on 0.23.6 (T26, `/loop 1m say ok`, the real wire): Hermes answers the command itself and ends that prompt at once, and from then on each wakeup comes with NO `session/prompt` open: a title, thoughts, the
+    /// model's words and a `usage_update`. Taken for a turn of the agent's own, a wakeup is Working with its Stop; taken for nothing, it was words with no row of work, no Stop and a message refused meanwhile.
+    fn starts_own_turns(&self, _initialize: &serde_json::Value) -> bool {
+        true
+    }
+
+    /// The model is told to end every wakeup of a loop with the bare line `LOOP_COMPLETE`, and the wakeup showed it as the person's text (T26, 0.23.6).
+    fn loop_end_word(&self) -> Option<&'static str> {
+        Some("LOOP_COMPLETE")
+    }
+
+    /// The first title that a wakeup gives the session is its own label, `[/loop wakeup #1, every 1m]` (T26, 0.23.6), and took the tab's name from the person's work. Only the label's opening is read: the number and the
+    /// cadence in it change. The title that the agent gives a moment later (`Loop wakeup say ok`) names the work and stays.
+    fn is_wakeup_label(&self, title: &str) -> bool {
+        title.trim_start().starts_with("[/loop wakeup")
+    }
 }
 
 /// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any

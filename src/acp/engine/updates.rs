@@ -276,6 +276,13 @@ impl Engine {
         if child_session.is_none() {
             self.learn_total_tokens(params, update, out);
         }
+        // The line with which an agent's loop ends each wakeup (`VendorAcpQuirks::loop_end_word`) is no part of what it says (`own_turn.rs`).
+        let carved = match self.without_loop_word(update) {
+            own_turn::Carved::Whole => None,
+            own_turn::Carved::Gone => return,
+            own_turn::Carved::Words(words) => Some(words),
+        };
+        let update = carved.as_ref().unwrap_or(update);
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
                 self.learn_settings(update, out);
@@ -875,6 +882,10 @@ impl Engine {
         // that is the person's typing and says nothing of the work. The pane keeps the name it had until the agent names the session for real, after a turn
         // that has an answer of the model's.
         if title.as_deref().is_some_and(|title| self.is_a_command_title(title)) {
+            return;
+        }
+        // The label that an agent puts on the session while a wakeup of its own runs (Hermes Agent: `[/loop wakeup #1, every 1m]`) names no work either: the name stays until the agent says the real one.
+        if title.as_deref().is_some_and(|title| self.vendor().is_some_and(|card| card.acp_quirks.is_wakeup_label(title))) {
             return;
         }
         if title == self.titled {

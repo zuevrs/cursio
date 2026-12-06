@@ -104,6 +104,13 @@ impl VendorAcpQuirks for GrokQuirks {
     fn helper_frame(&self, update: &Value, _earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
         without_meta_line(update).map(|update| HelperFrame::Said { update, fact: None })
     }
+
+    /// SEEN on 1.0.89 (T26, `/loop 1m say ok`, the real wire): Grok's `/loop` is its own tool `scheduler_create`, and each fire after it comes with NO `session/prompt` open: a `user_message_chunk` that begins
+    /// `<system-reminder>`, thoughts and the model's words, once a minute for as long as the process lives. Taken for a turn of the agent's own, a fire is Working with its Stop; taken for nothing, it was words with
+    /// no row of work and no Stop.
+    fn starts_own_turns(&self, _initialize: &serde_json::Value) -> bool {
+        true
+    }
 }
 
 /// The longest account of how often a scheduled task runs that the note repeats: the agent says a few words (`1 minute`, `5 minutes`, `day at 9am`).

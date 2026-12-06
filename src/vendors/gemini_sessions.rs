@@ -1,0 +1,239 @@
+//! The sessions that Gemini CLI keeps as files of its own, read for the Sessions panel.
+//!
+//! A real Gemini CLI 0.68.0 lists no sessions over ACP: its `initialize` has no `sessionCapabilities` and a `session/list` is answered `Method not found` (-32601), so the lister stops at `acp::NO_LIST` and
+//! the asked list of a project was empty for ever, though the program keeps every conversation as a file of its own (SEEN on 0.68.0, 2026-11-21 and 2026-12-04):
+//! `<home>/tmp/<name>/chats/session-<time>-<first eight of the id>.jsonl`, one JSON for each line. The header is `{kind: "main", sessionId, projectHash, startTime, lastUpdated}`; each message is a
+//! record (`type` `user` with `content` a list of `{text}` parts, the FIRST of them the program's own context that nobody typed; `type` `gemini` with `content` a string); and lines of the shape
+//! `{"$set": {"lastUpdated": ...}}`, which update the header, may stand anywhere. `<name>` is what `<home>/projects.json` says of the project's folder (`{"projects": {"/abs/folder": "name"}}`), and
+//! `<home>/tmp/<name>/.project_root` holds that folder's path.
+//!
+//! `fill` puts the sessions of the folder that was asked about in place of the list that Gemini could not give, so that the one cache of what each agent said (`asked.rs`) shows them: titled by what the
+//! person asked first, the newest first, and a click goes back with `gemini --resume ID` (`Product::resume`). A session whose file has no words of the person's (a program that was opened and left) is left
+//! out, a file whose last line was torn is read as far as it goes, and a folder that `projects.json` has no row for lists nothing and says nothing.
+//!
+//! WHAT IS OPENED, and nothing more (the vendors' accounts are the person's: a login of the program is never read): `projects.json`, `tmp/<name>/.project_root` and the files of `tmp/<name>/chats/` of the ONE
+//! folder asked about. Never the program's `oauth_creds.json`, `google_accounts.json`, `settings.json` (the card reads its model from that, and only that) or any other file of its home, and no chat of
+//! another folder. Every open goes through `touch`, which a test reads back.
+
+use super::VendorAcpQuirks;
+use crate::asked::Said;
+use crate::sessions::Product;
+use serde_json::Value;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// `projects.json` is a line for each folder that the program was ever run in; one larger than this is no such file.
+const MOST_DOCUMENT: u64 = 1 << 20;
+
+/// How many entries of a folder of chats are looked at: a person's sessions of one folder are some hundreds, and a folder with more is not walked to its end.
+const MOST_FILES: usize = 20_000;
+
+/// How many chat files are read, the newest ones (by the time the file was written): the panel shows what is recent, and a refresh that reads thousands of files is not made for it.
+const MOST_CHATS: usize = 400;
+
+/// How many sessions are kept for a folder.
+const MOST_ROWS: usize = 200;
+
+/// How much of the head of a chat file is read: the header and the first words of the person's are there, after the program's own context.
+const HEAD: u64 = 1 << 20;
+
+/// How much of the end of a long chat file is read for the last time that is written in it.
+const TAIL: u64 = 256 << 10;
+
+/// The longest that the file that says whose a folder of chats is can be: a path.
+const MOST_ROOT: u64 = 4096;
+
+// What this reader opened, on this test thread, in order.
+#[cfg(test)]
+thread_local! {
+    static OPENED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Notes that `path` is about to be opened or listed (a test reads the notes back: `opened_in_test`).
+#[cfg(test)]
+fn touch(path: &Path) {
+    OPENED.with(|opened| opened.borrow_mut().push(path.to_path_buf()));
+}
+
+#[cfg(not(test))]
+fn touch(_path: &Path) {}
+
+/// Every path that this reader touched on this test thread since the last call, in order.
+#[cfg(test)]
+pub(crate) fn opened_in_test() -> Vec<PathBuf> {
+    OPENED.with(|opened| std::mem::take(&mut *opened.borrow_mut()))
+}
+
+/// The folder of Gemini CLI on this computer: where its card says it is, which a person moves with `GEMINI_CLI_HOME`.
+fn home() -> Option<PathBuf> {
+    let home = Product::Gemini.spec().home_given(|name| super::forced_effort::environment(name).map(std::ffi::OsString::from), crate::procinfo::home());
+    home.is_absolute().then_some(home)
+}
+
+/// Puts the sessions that the files of the program have for `root` in place of the list that Gemini CLI answered `Method not found` to (`acp::NO_LIST`). Any other answer is left as it was: a program
+/// that did not start is a failure that the person is told, and a list that a newer Gemini gives is its own.
+pub(crate) fn fill(said: &mut Result<Vec<Said>, String>, root: &Path) {
+    if !matches!(said, Err(why) if why == crate::acp::NO_LIST) {
+        return;
+    }
+    let Some(home) = home() else { return };
+    let sessions = sessions_in(&home, root);
+    if !sessions.is_empty() {
+        *said = Ok(sessions);
+    }
+}
+
+/// The sessions that Gemini CLI kept in `home` for the folder `root`, the newest first. Nothing where the program has no row for the folder, or where the row is of another folder.
+pub(crate) fn sessions_in(home: &Path, root: &Path) -> Vec<Said> {
+    let Some(name) = project_name(home, root) else { return Vec::new() };
+    let project = home.join("tmp").join(name);
+    if !is_the_folder_of(&project, root) {
+        return Vec::new();
+    }
+    let mut sessions: Vec<Said> = Vec::new();
+    for file in newest_chats(&project.join("chats")) {
+        let Some(chat) = read_chat(&file) else { continue };
+        let said = Said { agent: String::new(), id: chat.id, cwd: root.to_string_lossy().into_owned(), title: Some(chat.title), at: chat.at };
+        // A history that was gone back to is a second file of the program's: one row for an id, the later one.
+        match sessions.iter_mut().find(|known| known.id == said.id) {
+            Some(known) if said.at > known.at => *known = said,
+            Some(_) => {}
+            None => sessions.push(said),
+        }
+    }
+    sessions.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    sessions.truncate(MOST_ROWS);
+    sessions
+}
+
+/// A JSON document in a plain file of at most `most` bytes, with a byte-order mark let go of: none for anything else.
+fn document(file: &Path, most: u64) -> Option<Value> {
+    touch(file);
+    let mut bytes = Vec::new();
+    crate::session_index::open_regular(file)?.take(most + 1).read_to_end(&mut bytes).ok().filter(|read| (*read as u64) <= most)?;
+    serde_json::from_slice(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok()
+}
+
+/// The short name that `projects.json` gives the folder `root`, as it says the folder (or as the real place of the folder says it: the program writes the real path, and a project may be opened
+/// through a link). It names a folder of `tmp`, so a name that is a path (`../x`, `a/b`) is none.
+fn project_name(home: &Path, root: &Path) -> Option<String> {
+    let projects = document(&home.join("projects.json"), MOST_DOCUMENT)?;
+    let projects = projects.get("projects")?.as_object()?;
+    let real = crate::os_fs::canonical(root).ok();
+    let name = [Some(root), real.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|folder| projects.iter().find(|(key, _)| Path::new(key.as_str()) == folder).and_then(|(_, name)| name.as_str()))?;
+    let is_a_name = !name.is_empty() && name.len() <= 255 && name != "." && name != ".." && !name.chars().any(|ch| ch.is_control() || matches!(ch, '/' | '\\'));
+    is_a_name.then(|| name.to_string())
+}
+
+/// Whether the folder of chats `project` is the folder `root`'s: where the program wrote `.project_root` into it (the folder's path), that path is `root` or its real place; where it wrote none, the row of
+/// `projects.json` is all there is to go by.
+fn is_the_folder_of(project: &Path, root: &Path) -> bool {
+    let file = project.join(".project_root");
+    touch(&file);
+    let Some(opened) = crate::session_index::open_regular(&file) else { return true };
+    let mut said = String::new();
+    if opened.take(MOST_ROOT).read_to_string(&mut said).is_err() {
+        return false;
+    }
+    let said = Path::new(said.trim());
+    if said == root {
+        return true;
+    }
+    match (crate::os_fs::canonical(said), crate::os_fs::canonical(root)) {
+        (Ok(said), Ok(root)) => said == root,
+        _ => false,
+    }
+}
+
+/// The chat files of a folder of chats, the newest first (by the time each was written), as many as `MOST_CHATS`. Only plain files whose name is the program's (`session-` and `.jsonl`).
+fn newest_chats(chats: &Path) -> Vec<PathBuf> {
+    touch(chats);
+    let Ok(entries) = std::fs::read_dir(chats) else { return Vec::new() };
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .take(MOST_FILES)
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.starts_with("session-") && name.ends_with(".jsonl")))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok().filter(|meta| meta.is_file())?;
+            Some((meta.modified().unwrap_or(UNIX_EPOCH), entry.path()))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().take(MOST_CHATS).map(|(_, path)| path).collect()
+}
+
+/// What one chat file says of its session.
+struct Chat {
+    id: String,
+    /// What the person asked first, as a line.
+    title: String,
+    /// Seconds since 1970 of the last time written in it.
+    at: Option<u64>,
+}
+
+/// The records of what was read of a file, each line that is a JSON object: a line that was torn, or cut by the end of a window, is none.
+fn records(bytes: &[u8]) -> impl Iterator<Item = Value> + '_ {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    bytes.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()).filter_map(|line| serde_json::from_slice::<Value>(line).ok()).filter(Value::is_object)
+}
+
+/// What the person typed in a record of the user's: the parts of its `content` that are theirs (not the program's own context, nor the placeholder of an answer of a tool), as one text, and none where
+/// nothing of them is. `content` is a list of `{text}` parts, or a string.
+fn words_of(record: &Value) -> Option<String> {
+    let quirks = &super::gemini::ACP_QUIRKS;
+    let theirs = |text: &str| !quirks.is_replay_preamble(text) && !quirks.is_replay_tool_answer(text);
+    let text = match record.get("content")? {
+        Value::String(text) => theirs(text).then(|| text.clone())?,
+        Value::Array(parts) => parts.iter().filter_map(|part| part.get("text").and_then(Value::as_str)).filter(|text| theirs(text)).collect::<Vec<_>>().join("\n"),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// A time that the program wrote, in seconds since 1970.
+fn seconds_of(word: &str) -> Option<u64> {
+    crate::limits::rfc3339(word).and_then(|seconds| u64::try_from(seconds).ok())
+}
+
+/// The session that a chat file holds: none for a file that is not the program's own record of a main session, and none for one in which the person said nothing (a start that was left at once).
+fn read_chat(file: &Path) -> Option<Chat> {
+    touch(file);
+    let mut opened = crate::session_index::open_regular(file)?;
+    let len = opened.metadata().ok()?.len();
+    let mut head = Vec::new();
+    (&mut opened).take(HEAD).read_to_end(&mut head).ok()?;
+    let mut tail = Vec::new();
+    if len > HEAD {
+        opened.seek(SeekFrom::Start(len.saturating_sub(TAIL).max(HEAD))).ok()?;
+        opened.take(TAIL).read_to_end(&mut tail).ok()?;
+    }
+    let (mut id, mut title) = (None, None);
+    let (mut updated, mut stamped): (Option<u64>, Option<u64>) = (None, None);
+    for record in records(&head).chain(records(&tail)) {
+        if let Some(said) = record.get("sessionId").and_then(Value::as_str) {
+            // The header: a session that is not a main one (a helper's) is no row of the panel.
+            if record.get("kind").and_then(Value::as_str).is_some_and(|kind| kind != "main") {
+                return None;
+            }
+            if id.is_none() && super::session_picks_read::is_safe_id(said) {
+                id = Some(said.to_string());
+            }
+        }
+        let set = record.get("$set").unwrap_or(&record);
+        if let Some(when) = set.get("lastUpdated").and_then(Value::as_str).and_then(seconds_of) {
+            updated = updated.max(Some(when));
+        }
+        if let Some(when) = record.get("timestamp").and_then(Value::as_str).and_then(seconds_of) {
+            stamped = stamped.max(Some(when));
+        }
+        if title.is_none() && record.get("type").and_then(Value::as_str) == Some("user") {
+            title = words_of(&record).and_then(|words| crate::sessions::title_of(&words));
+        }
+    }
+    let at = updated.or(stamped).or_else(|| std::fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|since| since.as_secs()));
+    Some(Chat { id: id?, title: title?, at })
+}

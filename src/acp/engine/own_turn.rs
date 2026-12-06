@@ -11,6 +11,9 @@
 //! into the turn by the agent's own steering, which is what Send now does). Only its end has to be guessed, for nothing says it: the agent has said nothing for `QUIET`
 //! with no call of it open and nothing asked of the person, or for `AFTER_USAGE` after the `usage_update` that it says when it has finished, or `AFTER_STOP` after a
 //! Stop at the most. A message that the agent refuses in the moment before its first word is sent again until the turn is over (`retry::ACTIVE_PROMPT_TRIES`).
+//!
+//! The wakeups of a loop that the agent keeps itself are such turns too (Hermes Agent's `/loop`, Grok's: `acp/tests/own_turns_loops.rs`). The line that Hermes' model is told to end a wakeup with
+//! (`VendorAcpQuirks::loop_end_word`) is left out of the words of such a turn, in whatever pieces the model streams it (`Engine::without_loop_word`).
 
 use super::*;
 
@@ -31,12 +34,56 @@ pub(super) const AFTER_STOP: Duration = Duration::from_secs(6);
 pub(super) const LONGEST_SILENCE: Duration = Duration::from_secs(600);
 
 /// What is known of a turn that the agent began by itself.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Own {
     /// When the agent last said or did anything of it.
     last: Duration,
     /// When the agent said `usage_update`, if it has not said anything since.
     usage: Option<Duration>,
+    /// The end of the line that the agent is saying, held back while it may still become the word that ends its loop (`carve`); empty when nothing is held.
+    held: String,
+    /// Whether the line that the agent is saying has other words on it already, so that the next piece is not a line of its own.
+    inked: bool,
+}
+
+/// What the words of a turn of the agent's own show of one piece of them, and what is held back for the next (`carve`).
+struct Carve {
+    shown: String,
+    held: String,
+    inked: bool,
+}
+
+/// What a piece of the agent's words comes to once the line that ends its loop is left out (`Engine::without_loop_word`).
+pub(super) enum Carved {
+    /// Nothing of it is left out: the update goes on as it came.
+    Whole,
+    /// None of it is shown now: it was the word that ends the loop, or the beginning of it that may become that.
+    Gone,
+    /// The update, with the words that stay.
+    Words(Value),
+}
+
+/// What shows of `piece`, said after `held`, once the lines of nothing but `word` are left out, and what is held back: the end of a line that may still become `word`. A model streams its words in pieces of
+/// a few letters, so the word may come as `LOOP`, `_COMPLETE` and a line break, and a line is judged whole. `inked` is whether the line that `piece` goes on with has other words on it already: a line with
+/// the word and any other word is the model's own and is shown as it was said, spaces and all.
+fn carve(word: &str, held: &str, piece: &str, inked: bool) -> Carve {
+    let all = format!("{held}{piece}");
+    let (mut shown, mut held, mut inked) = (String::new(), String::new(), inked);
+    for line in all.split_inclusive('\n') {
+        let body = line.trim();
+        if line.ends_with('\n') {
+            if inked || body != word {
+                shown.push_str(line);
+            }
+            inked = false;
+        } else if !inked && !body.is_empty() && word.starts_with(body) {
+            held = line.to_string();
+        } else {
+            shown.push_str(line);
+            inked |= !body.is_empty();
+        }
+    }
+    Carve { shown, held, inked }
 }
 
 /// Whether this is the agent saying or doing something of its own accord: a word, a thought, a plan, or a call that begins.
@@ -92,7 +139,7 @@ impl Engine {
         let _ = self.takes_a_place();
         let id = self.next_id();
         self.enter(Phase::Turn(id));
-        self.own = Some(Own { last: self.now, usage: None });
+        self.own = Some(Own { last: self.now, usage: None, held: String::new(), inked: false });
         self.turn_began = self.now;
         self.again.finish();
         // What waits in the queue is told as waiting, and `Started` would take the first of it out: it is told as work only.
@@ -117,20 +164,66 @@ impl Engine {
         self.tell(Told { state: Some(AgentState::Working), ..Told::default() }, out);
     }
 
+    /// A piece of the words of a turn of the agent's own, with the line that ends its loop left out (`VendorAcpQuirks::loop_end_word`): a wakeup of a loop is such a turn, and its model is told to end it with a
+    /// line of that word, which the person never asked to read. The piece of a line that may still become the word is held until the next piece says what it is (`carve`), and let go with the end of the turn
+    /// if it never became the word. Everything else, and every agent whose card names no such word, goes on as it came.
+    pub(super) fn without_loop_word(&mut self, update: &Value) -> Carved {
+        if self.own.is_none() || text(update, "sessionUpdate") != Some("agent_message_chunk") {
+            return Carved::Whole;
+        }
+        let Some(word) = self.vendor().and_then(|card| card.acp_quirks.loop_end_word()) else {
+            return Carved::Whole;
+        };
+        let Some(piece) = update.get("content").and_then(|content| text(content, "text")).filter(|piece| !piece.is_empty()) else {
+            return Carved::Whole;
+        };
+        let Some(own) = self.own.as_mut() else {
+            return Carved::Whole;
+        };
+        let carved = carve(word, &own.held, piece, own.inked);
+        own.held = carved.held;
+        own.inked = carved.inked;
+        if carved.shown == piece {
+            return Carved::Whole;
+        }
+        if carved.shown.is_empty() {
+            return Carved::Gone;
+        }
+        let mut words = update.clone();
+        words["content"]["text"] = json!(carved.shown);
+        Carved::Words(words)
+    }
+
+    /// The turn of the agent's own is over: the words that were held back as the beginning of the word that ends its loop are shown, unless they are that word whole.
+    fn let_go_of_held_words(&mut self, out: &mut Vec<Out>) {
+        let word = self.vendor().and_then(|card| card.acp_quirks.loop_end_word());
+        let Some(own) = self.own.as_mut() else {
+            return;
+        };
+        let held = std::mem::take(&mut own.held);
+        if held.is_empty() || Some(held.trim()) == word {
+            return;
+        }
+        let piece = json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": held}});
+        for draw in self.transcript.update(&piece) {
+            self.show(draw, out);
+        }
+    }
+
     /// Time passes: a turn of the agent's own is over when it has been quiet, or a little after a Stop.
     pub(super) fn own_turn_tick(&mut self, out: &mut Vec<Out>) {
-        let Some(own) = self.own else {
+        let Some((last, usage)) = self.own.as_ref().map(|own| (own.last, own.usage)) else {
             return;
         };
         if !matches!(self.phase, Phase::Turn(_)) {
             self.own = None;
             return;
         }
-        let silent = self.now.saturating_sub(own.last);
+        let silent = self.now.saturating_sub(last);
         let waits = !self.asks.is_empty() || self.transcript.calls_open();
         let over = if let Some(stopped) = self.cancelling {
             silent >= AFTER_STOP_QUIET || self.now.saturating_sub(stopped) >= AFTER_STOP
-        } else if let Some(usage) = own.usage {
+        } else if let Some(usage) = usage {
             self.now.saturating_sub(usage) >= AFTER_USAGE
         } else if waits {
             silent >= LONGEST_SILENCE
@@ -139,6 +232,7 @@ impl Engine {
         };
         if over {
             let reason = if self.cancelling.is_some() { "cancelled" } else { "end_turn" };
+            self.let_go_of_held_words(out);
             self.own = None;
             self.turn_ended(Ok(json!({"stopReason": reason})), out);
         }

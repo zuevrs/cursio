@@ -665,6 +665,10 @@ fn with_the_screens_sessions(asker: &Asker, root: &Path, said: &mut Result<Vec<S
     {
         crate::vendors::hermes_sessions::add_screen_sessions(said, &asker.argv, root, left);
     }
+    // Gemini CLI has no list to ask for (`acp::NO_LIST`): its sessions are the chat files that it keeps, read for the one folder (`gemini_sessions.rs`).
+    if Product::named(&asker.name) == Some(Product::Gemini) {
+        crate::vendors::gemini_sessions::fill(said, root);
+    }
 }
 
 /// Asks `asker.argv` directly in `root` via [`acp::list_within`] (without spawning an intermediate `cursio` process) and

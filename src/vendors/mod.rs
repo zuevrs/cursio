@@ -380,6 +380,10 @@ mod yaml_block_tests;
 pub(crate) mod yaml_mcp;
 #[cfg(test)]
 mod yaml_mcp_tests;
+// The sessions that Gemini CLI keeps as chat files, read for the one folder in place of the list that it cannot give (`asked::refresh`).
+pub(crate) mod gemini_sessions;
+#[cfg(test)]
+mod gemini_sessions_tests;
 // The sessions that Hermes's own screen began, read off the table of `hermes sessions list --source cli` and added to what its protocol lists (`asked::refresh`).
 pub(crate) mod hermes_sessions;
 #[cfg(test)]
@@ -1553,6 +1557,20 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// know to the byte. `None` for every agent whose helpers are told in the shape that the engine reads.
     fn helper_frame(&self, _update: &serde_json::Value, _earlier: Option<reword::Earlier<'_>>) -> Option<reword::HelperFrame> {
         None
+    }
+
+    /// The word that this agent's model is told to end each wakeup of a loop of the agent's own with, as a line of its own (Hermes Agent's `/loop`: `LOOP_COMPLETE`, SEEN on 0.23.6, the real run of
+    /// `/loop 1m say ok`). It is the agent's word for itself and no part of what the model has to tell the person, so the turn that the agent begins by itself for the wakeup leaves such a line out of its
+    /// words: whole, or in the pieces that the model streams it in. The same letters beside other words in a line are the model's and stay. `None` for every agent whose loops end in no such line.
+    fn loop_end_word(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Whether `title` is the label that this agent puts on a session while a wakeup of its own runs, before it names the work (Hermes Agent: `[/loop wakeup #1, every 1m]`, SEEN on 0.23.6, and
+    /// `Loop wakeup say ok` a moment later): the pane keeps the name it had for it, as it does for a title that is only a command (`is_a_command_title`). `false` for every agent that names a session
+    /// by its work alone.
+    fn is_wakeup_label(&self, _title: &str) -> bool {
+        false
     }
 }
 

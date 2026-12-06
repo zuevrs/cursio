@@ -43,6 +43,25 @@ fn codex_asks(request: u64) -> Value {
     }})
 }
 
+/// The permission as Droid's spec mode sends it for `ExitSpecMode`: the call is titled with the name of its tool, has no content, and carries the plan and its own title in
+/// `rawInput`; the offers are five, three of them levels of what the agent may run alone afterwards (the shape of the real wire of 2026-12-06).
+fn droid_asks(request: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": request, "method": "session/request_permission", "params": {
+        "sessionId": "s1",
+        "toolCall": {
+            "toolCallId": "spec-1", "title": "ExitSpecMode", "kind": "switch_mode", "status": "pending",
+            "rawInput": {"title": "Approve Spec", "plan": PLAN},
+        },
+        "options": [
+            {"optionId": "proceed_once", "name": "Allow", "kind": "allow_once"},
+            {"optionId": "proceed_auto_run_low", "name": "Allow & auto-run (low)", "kind": "allow_always"},
+            {"optionId": "proceed_auto_run_medium", "name": "Allow & auto-run (medium)", "kind": "allow_always"},
+            {"optionId": "proceed_auto_run_high", "name": "Allow & auto-run (high)", "kind": "allow_always"},
+            {"optionId": "cancel", "name": "No, keep iterating on spec", "kind": "reject_once"},
+        ],
+    }})
+}
+
 /// A conversation that is up, with `request` heard, and what the window was told of it.
 fn told_of(request: Value) -> (Talk, Vec<chat::Event>) {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
@@ -102,6 +121,26 @@ fn the_plan_that_codex_asks_to_implement_is_read_from_its_raw_input_and_the_card
     assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text.trim() == CODEX_PLAN.trim())), "{told:?}");
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
     assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "implement_plan");
+}
+
+#[test]
+fn the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id() {
+    let (_, told) = told_of(droid_asks(5));
+    let (_, what, title, offers) = ask_of(&told);
+    assert_eq!((what, title.as_str()), (chat::AskKind::Permission, "ExitSpecMode"), "the call's title is told as the agent gave it: the card words the question");
+    assert_eq!(offers, ["Allow", "Allow & auto-run (low)", "Allow & auto-run (medium)", "Allow & auto-run (high)", "No, keep iterating on spec"]);
+    let (shape, details) = the_ask(&told);
+    assert_eq!(shape.plan.as_deref(), Some(PLAN.trim_end()), "the call has no content: the plan is in its raw input");
+    assert_eq!(shape.ways, ["allow_once", "allow_always", "allow_always", "allow_always", "reject_once"]);
+    assert!(details.is_empty(), "{details:?}");
+    // Each offer is its own answer: the three levels of auto-run are told apart by the id that goes back, not by their way.
+    let ids = ["proceed_once", "proceed_auto_run_low", "proceed_auto_run_medium", "proceed_auto_run_high", "cancel"];
+    for (choice, id) in ids.iter().enumerate() {
+        let (mut talk, told) = told_of(droid_asks(5));
+        let (ask, ..) = ask_of(&told);
+        talk.says(chat::Input::Answer { ask, choice: Some(choice) });
+        assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], *id, "offer {choice}");
+    }
 }
 
 #[test]

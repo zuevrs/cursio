@@ -147,7 +147,6 @@ const GIT: &str = "starts git or gh, which a walk of thousands of steps does not
 const OPENS: &str = "starts another program of the machine (an editor, a file opener, the guide) or writes outside the test's home";
 const NEEDS_A_SERVER: &str = "asks the server to start a fresh shell in the pane, which a session that is closed cannot do (the model's side of a restart is the Restarted event of the walk)";
 const STARTS_AGENTS: &str = "starts the agents that the last session had, which are real programs (a walk never starts one)";
-const ASKS_AN_ENGINE: &str = "asks the engine of a Thread to let its agent go, which a stand-in has none of, and says one line (`asleep_watch_tests` has both). Drawn into the walk (weight 1) they moved every seed's draws, and seed 5 stood drawing for ever at step 57, `ReturnPaneToSplit`: a fault of the window that the older draws do not reach (backlog, `refs/orb/walk_seed5_hang` of cursio/ is the tree)";
 const A_WEB_VIEW: &str = "opens the browser, in its card or as a tab, whose page is a real web view with a process of its own";
 const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window: nothing of the model moves, and a frame of it costs more than a hundred steps";
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
@@ -289,8 +288,9 @@ fn part_of(command: Command) -> Part {
         CopySessionId => Part::In(1),
         // Copy link to this Thread (b3588) puts the session's link on the clipboard, as Copy session ID puts its number.
         CopyThreadLink => Part::In(1),
-        // Sleep, and Sleep idle tabs: they ask the engine of a Thread, which a stand-in has none of, and say one line.
-        SleepThread | SleepIdleTabs => Part::Out(ASKS_AN_ENGINE),
+        // Sleep, and Sleep idle tabs: they ask the engine of a Thread to let its agent go, which a stand-in has none of, so each says one line (`asleep_watch_tests` has both). They were out of the walk
+        // while seed 5 stood drawing for ever at step 57 (a pane that was a tile and a float in one frame, `float::frame::layout_holds_the_floats`); with that mended they are in again.
+        SleepThread | SleepIdleTabs => Part::In(1),
         TogglePromptBar => Part::In(1),
         // Only a word to the shell.
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting

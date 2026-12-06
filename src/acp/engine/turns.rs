@@ -186,10 +186,15 @@ impl Engine {
     /// quiet note (returned), any other words as they were said. It is over too when the agent takes a message into it (`steer_answered`): what
     /// it says from then on is the answer to that message, and is not held back. A turn that is no compaction does nothing here.
     fn shut_compaction(&mut self, out: &mut Vec<Out>) -> Option<(String, bool)> {
+        self.shut_compaction_saying(None, out)
+    }
+
+    /// `shut_compaction` for a compaction that the agent refused with an error (`quiet_compaction_refusal`): the words of the refusal stand in for the answer that it never gave.
+    fn shut_compaction_saying(&mut self, refused: Option<&str>, out: &mut Vec<Out>) -> Option<(String, bool)> {
         if !std::mem::replace(&mut self.compacting, false) {
             return None;
         }
-        let answer = self.transcript.answer().to_string();
+        let answer = refused.map_or_else(|| self.transcript.answer().to_string(), str::to_string);
         match dialect::compaction_note(&answer) {
             Some((note, bad)) => {
                 self.window(out, chat::Event::Note { text: note.clone(), bad });
@@ -206,11 +211,25 @@ impl Engine {
         }
     }
 
+    /// A `/compact` that the agent refused with an error whose words are the quiet kind of reply to one that has nothing to do is a turn that ended well, with that note: pi-acp
+    /// answers the prompt with `Internal error (pi compact failed: Nothing to compact (session too small))`, where another agent says the same as an answer (`compaction_note`).
+    /// The words ride on the result (`compactionSaid`) to the end of the turn, which says them as the note. Nothing here may pass, so nothing is sent again. Any other failure of
+    /// a compaction stays a failure.
+    fn quiet_compaction_refusal(&self, result: Result<Value, Failure>) -> Result<Value, Failure> {
+        let Err(failure) = &result else { return result };
+        let said = failure.said();
+        if !self.compacting || !matches!(dialect::compaction_note(&said), Some((_, false))) {
+            return result;
+        }
+        Ok(json!({"stopReason": "end_turn", "compactionSaid": said}))
+    }
+
     pub(super) fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         // A record of a failure that comes with the answer to the prompt (AIR `sessionFailure`) is a row of the Thread before the end of the turn is.
         if let Ok(value) = &result {
             self.air_answered(value, out);
         }
+        let result = self.quiet_compaction_refusal(result);
         // The agent that answered the prompt asks nothing more of this turn: what it asked of the window and the files of the turn were being kept for
         // is answered as given up, whether the turn is over or is sent again (`retry`).
         self.keep_answers_held(out);
@@ -286,7 +305,8 @@ impl Engine {
                 self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
             }
         }
-        let compact_note = self.shut_compaction(out);
+        let refused = result.as_ref().ok().and_then(|value| text(value, "compactionSaid")).map(str::to_string);
+        let compact_note = self.shut_compaction_saying(refused.as_deref(), out);
         let took = self.now.saturating_sub(self.turn_began);
         // A model that reads text only ends a turn with a failure when the send carried a picture: the failure is told in the agent's name and the
         // message goes back to the field (`text_only`, b797). What the send carried is read once, here, and never at a later turn's end.

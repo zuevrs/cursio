@@ -4,6 +4,7 @@
 //! lines of the test and answers `session/new` with the error that Hermes gave.
 
 use super::*;
+use crate::wire::AgentState;
 
 /// Hermes Agent as a Thread starts it, in a window (the window is told what the engine says of the failure).
 fn hermes() -> Options {
@@ -100,4 +101,61 @@ fn an_agent_that_printed_nothing_is_offered_no_line_and_no_sentence_of_ours() {
     let (said, offered) = told_of(&talk);
     assert_eq!(said, [SAID]);
     assert!(offered.is_empty(), "{offered:?}");
+}
+
+/// Pi as a Thread starts it, from a PATH that has no `pi` (C202 of 2026-12-05): the adapter starts and answers `initialize`, and then cannot start the program that it adapts.
+fn pi_without_its_program(failure: Value, printed: &[&str]) -> Talk {
+    let mut talk = Talk::new(Options { command: vec!["npx".into(), "-y".into(), "pi-acp@0.0.34".into()], chat: true, ..options(true) });
+    up_with(&mut talk, json!({}));
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    for line in printed {
+        talk.ev(Ev::Log((*line).to_string()));
+    }
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "error": failure}));
+    assert_eq!(talk.exit, Some(1), "a start that gave no session ends: {}", talk.plain());
+    talk
+}
+
+/// The adapter's own sentence for a program that is not there, as the real one said it (the way to install it is the adapter's own words).
+const SENTENCE: &str = "Internal error: Could not start pi: executable not found (command: pi). Pi needs to be installed before it can run in ACP clients. Install it via npm install -g @earendil-works/pi-coding-agent or ensure pi is on your PATH. Then try again.";
+
+/// What the adapter prints to its error output for that failure: the request that failed, with its parameters, and the error object, in the way that a program inspects an object.
+const DUMP: [&str; 9] = [
+    "Error handling request {",
+    "  jsonrpc: '2.0',",
+    "  method: 'session/new',",
+    "  id: 2,",
+    "  params: { cwd: '/private/tmp/live/work-pi', mcpServers: [] }",
+    "} {",
+    "  code: -32603,",
+    "  message: 'Internal error: Could not start pi: executable not found (command: pi). Pi needs to be installed before it can run in ACP clients.',",
+    "}",
+];
+
+#[test]
+fn a_program_that_is_not_there_is_one_note_with_the_agents_sentence_and_not_a_second_with_the_dump_of_its_request() {
+    let talk = pi_without_its_program(json!({"code": -32603, "message": SENTENCE}), &DUMP);
+    let (said, offered) = told_of(&talk);
+    assert_eq!(said, [format!("no session: {SENTENCE}")], "the sentence as the adapter said it");
+    assert!(offered.is_empty(), "no second note under the sentence: {offered:?}");
+    // The Thread's own events carry no line of the dump at all, and neither does what the pane is told or the terminal that shows the failure.
+    let all = format!("{:?}", talk.chat);
+    assert!(!all.contains("params:") && !all.contains("mcpServers"), "{all}");
+    assert!(talk.told.iter().all(|told| told.message.as_deref().is_none_or(|message| !message.contains("params:"))), "{:?}", talk.told);
+    assert!(!talk.plain().contains("mcpServers"), "{}", talk.plain());
+    assert_eq!(talk.told.last().and_then(|told| told.state), Some(AgentState::Error));
+}
+
+#[test]
+fn a_failure_with_the_name_of_a_code_and_not_a_sentence_still_offers_what_the_agent_printed() {
+    // `Internal error (storage_unavailable)` says nothing that a person can act on, so the last lines of the output are still offered under it, as before.
+    let talk = pi_without_its_program(json!({"code": -32603, "message": "Internal error", "data": {"details": "storage_unavailable"}}), &DUMP);
+    let (said, offered) = told_of(&talk);
+    assert_eq!(said, ["no session: Internal error (storage_unavailable)"]);
+    assert_eq!(offered, DUMP[3..], "the last six lines");
+    // A sentence of the agent's own with nothing printed beside it is one note, as it always was.
+    let talk = pi_without_its_program(json!({"code": -32603, "message": SENTENCE}), &[]);
+    let (said, offered) = told_of(&talk);
+    assert_eq!((said.len(), offered.len()), (1, 0));
 }

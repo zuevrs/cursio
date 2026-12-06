@@ -307,6 +307,12 @@ impl Engine {
     /// `fatal`, with `unfinished` for what is offered under the words when the agent printed nothing before its session but its own log of what it was doing: that the start did not
     /// come to an end, in our own words, where a line of that log was read as the reason (`printed_with_failure`).
     pub(super) fn fatal_saying(&mut self, words: String, unfinished: Option<String>, out: &mut Vec<Out>) {
+        self.fatal_offering(words, unfinished, true, out);
+    }
+
+    /// `fatal_saying`, with `offer_log` for whether the lines that the agent printed are offered under the words: a failure whose own words name the cause is said by those words alone
+    /// (`names_the_cause`), and the lines stay where the agent's output is kept.
+    fn fatal_offering(&mut self, words: String, unfinished: Option<String>, offer_log: bool, out: &mut Vec<Out>) {
         // Once it is said that a session could not be gone back to, it is said.
         if self.stays {
             return;
@@ -317,7 +323,7 @@ impl Engine {
         let shown = format!("{} {}", self.look.red("\u{2717}"), words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words.clone(), bad: true });
-        let log = self.printed_with_failure(unfinished);
+        let log = if offer_log { self.printed_with_failure(unfinished) } else { Vec::new() };
         if !log.is_empty() {
             let lines = log.iter().map(|line| cut(line, 200)).collect::<Vec<_>>().join("\n");
             self.window(out, chat::Event::Note { text: lines, bad: false });
@@ -1218,6 +1224,11 @@ impl Engine {
         if wants_signing_in && !self.methods.is_empty() && self.opts.interactive && self.opts.auth.is_none() && !self.signed_in {
             return self.ask_to_sign_in(&failure.said(), words, out);
         }
+        // The agent's own sentence about what went wrong (pi-acp: `Could not start pi: executable not found (command: pi). Pi needs to be installed ...`) is all that is said: what the agent printed
+        // beside it is the dump of the request and of the error (`params: { cwd: ..., mcpServers: [] }`, `code: -32603`) and says it again in code, so it is not a second note under the first.
+        if names_the_cause(&failure.said()) {
+            return self.fatal_offering(words, None, false, out);
+        }
         // What an agent printed that is only its own log of what it was doing is not offered as the reason: the start is said not to have finished (`printed_with_failure`).
         let unfinished = self.did_not_finish_words();
         self.fatal_saying(words, Some(unfinished), out);
@@ -1857,6 +1868,21 @@ fn names_options(result: &Value) -> bool {
 fn is_session_not_found_line(line: &str) -> bool {
     let line = line.trim();
     line.starts_with("Error: Session \"") && line.contains("\" not found")
+}
+
+/// Whether the words of a failure are the agent's own sentence about what went wrong, and not only the name of the code that it failed with. Once the generic lead of a JSON-RPC error (`Internal error`)
+/// is taken off, a sentence has words left (`Could not start pi: executable not found (command: pi)`); `Internal error (storage_unavailable)` has the one word of a code, and the lines that the agent printed
+/// are still what there is to say more.
+fn names_the_cause(said: &str) -> bool {
+    let lower = said.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("internal error")
+        .or_else(|| lower.strip_prefix("invalid request"))
+        .or_else(|| lower.strip_prefix("invalid params"))
+        .or_else(|| lower.strip_prefix("parse error"))
+        .or_else(|| lower.strip_prefix("server error"))
+        .unwrap_or(&lower);
+    rest.split_whitespace().filter(|word| word.chars().any(char::is_alphabetic)).count() >= 4
 }
 
 /// Whether a line that the agent printed is its own log of what it is doing and not a word of what went wrong: it begins with the tag of a level that is no error (`[INFO]`, `[DEBUG]`,

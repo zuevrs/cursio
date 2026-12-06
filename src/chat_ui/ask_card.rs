@@ -781,6 +781,10 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     if crate::chat_tools::is_own_question_tool(title) {
         return tr!(OWN_QUESTION_TOOL).to_string();
     }
+    // The approval of a plan that an agent titles with the name of its tool (Droid's spec mode: `ExitSpecMode`) says nothing to a person: what is asked is the plan.
+    if kind == PLAN_CALL && is_an_identifier(title) {
+        return tr!(PLAN_QUESTION).to_string();
+    }
     // A title that is no more than the name of the agent's tool (OpenCode's `bash`) says nothing of what is asked: the command is the question.
     if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
@@ -796,6 +800,9 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
 
 /// What a permission for Cursio's own question tool asks (`chat_tools::is_own_question_tool`): the agent's title of it is the name of a server and a tool.
 const OWN_QUESTION_TOOL: &str = tr_const!("Use Cursio's question tool?");
+
+/// What the approval of a plan asks when the agent's own title of it is the name of its tool and no words (`is_an_identifier`).
+const PLAN_QUESTION: &str = tr_const!("Approve this plan?");
 
 /// What the question over the block of a command says: `Run this command?`.
 const COMMAND_QUESTION: &str = tr_const!("Run this command?");
@@ -826,6 +833,16 @@ pub(crate) fn permission_head(kind: &str, title: &str, details: &[Detail]) -> St
             !command.is_empty() && command.chars().count() <= PERMISSION_HEAD && says_only_the_command(title, &command)
         });
     if said_by_the_block { tr!(COMMAND_QUESTION).to_string() } else { permission_question(kind, title, command) }
+}
+
+/// Whether a title is the name of a tool as a program writes it and no words: one token of letters, digits and underscores, with a lower-case letter in it and either an
+/// underscore or a capital after its first letter (`ExitSpecMode`, `exit_plan_mode`). `Approve`, `Approve Plan` and `TODO` are words.
+fn is_an_identifier(title: &str) -> bool {
+    let name = title.trim();
+    !name.is_empty()
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && name.chars().any(char::is_lowercase)
+        && (name.contains('_') || name.chars().skip(1).any(char::is_uppercase))
 }
 
 /// Whether a title is the name of the agent's tool that runs a command and no more: `bash`, `Run`, `Terminal`, `Bash command`, in any case.
@@ -2689,6 +2706,26 @@ mod tests {
         // command is, and the card clamps a long question to three lines with a press for the rest.
         let long = "x".repeat(300);
         assert_eq!(permission_question("edit", &format!("Edit {long}"), None), format!("Edit {long}?"));
+    }
+
+    #[test]
+    fn the_approval_of_a_plan_that_is_titled_with_the_name_of_a_tool_asks_about_the_plan() {
+        // Droid's spec mode titles its call `ExitSpecMode`: a name that no person reads as a question.
+        for name in ["ExitSpecMode", "exit_plan_mode", "ExitSpecMode?"] {
+            let question = permission_question(PLAN_CALL, name, None);
+            assert!(!question.to_lowercase().contains("exit"), "{name}: {question}");
+            assert!(question.ends_with('?'), "{name}: {question}");
+        }
+        // An agent that gives words keeps them, and the name of a tool on a call that is no approval of a plan is left as it was.
+        assert_eq!(permission_question(PLAN_CALL, "Approve Plan", None), "Approve Plan?");
+        assert_eq!(permission_question(PLAN_CALL, "Implement this plan?", None), "Implement this plan?");
+        assert_eq!(permission_question("other", "ExitSpecMode", None), "ExitSpecMode?");
+        for words in ["Approve", "Approve Plan", "TODO", "plan", "", "a tool call"] {
+            assert!(!is_an_identifier(words), "{words:?} is words");
+        }
+        for name in ["ExitSpecMode", "exit_plan_mode", "exitPlanMode", "todo_write"] {
+            assert!(is_an_identifier(name), "{name:?} is a name");
+        }
     }
 
     #[test]

@@ -130,8 +130,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `minRetention` "1d"; its session page). SEEN on a real 0.68.0 (2026-11-21): the folder is named for the project's folder, slugged (`gemini_home` became `gemini-home`; the page says a hash, and the header's
     // `projectHash` is one), and a session is ONE JSONL file, `session-YYYY-MM-DDTHH-MM-<first 8 hex of the id>.jsonl`: a header line `{sessionId, projectHash, startTime, lastUpdated, kind: "main"}`, then a record for
     // each message (`type` "user" with `content` a list of `{text}` parts, the FIRST record the program's own `<session_context>` preamble of about 10 KB that nobody typed; `type` "gemini" with `content` a string,
-    // `thoughts`, `tokens` and `model`) and lines `{"$set": {...}}` that update the header. A `--resume` from the screen wrote a SECOND file for the same history. Nothing of Cursio reads those files, and a
-    // reader of them is a feature that is not built, so this is false, as it must be while `sessions` is None.
+    // `thoughts`, `tokens` and `model`) and lines `{"$set": {...}}` that update the header. A `--resume` from the screen wrote a SECOND file for the same history. Mended to the new fact: Cursio reads those files
+    // for the Sessions panel (`gemini_sessions`), but only to fill the list that `session/list` cannot give, folder by folder, so this stays false as it must while `sessions` is None: a card that keeps files
+    // has no list asked of it and no reader of its own (`Product::keeps_files`).
     keeps_local_session_files: false,
     link_keeps_address: true,
     elicit_other_suffix: None,
@@ -171,9 +172,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // this session" first and `proceed_once` "Allow" second; the third was cut from the record and is assumed to be `cancel` "Reject") and then `completed`; the answer in `agent_message_chunk`s and a `stopReason` of
     // `end_turn`. What the card says is how it tells a saved session again (`GeminiQuirks`, b4736): its own context and the placeholder of the answer of a tool are no message of the person.
     acp_quirks: &ACP_QUIRKS,
-    // Kept, and the list that it gives stays EMPTY: a real 0.68.0 (2026-11-21) lists no `sessionCapabilities` in `initialize`, and a `session/list` sent all the same answered
-    // `{"code": -32601, "message": "\"Method not found\": session/list", "data": {"method": "session/list"}}`, so the lister stops at `NO_LIST` before it sends one and the Sessions panel has nothing asked of it (`acp::tests::gemini_real_list` pins both).
-    // `None` would take `Product::Gemini` away, and with it the line that starts Gemini CLI again in a session (`gemini --resume ID`: `Product::resume_pane`, `lineage::way_back`), with nothing gained: the list was never filled.
+    // Kept: a real 0.68.0 (2026-11-21) lists no `sessionCapabilities` in `initialize`, and a `session/list` sent all the same answered
+    // `{"code": -32601, "message": "\"Method not found\": session/list", "data": {"method": "session/list"}}`, so the lister stops at `NO_LIST` before it sends one (`acp::tests::gemini_real_list` pins both).
+    // Mended to the new fact: what the asked list is filled with, in place of an answer that Gemini cannot give, is what its own chat files say of the folder (`gemini_sessions::fill`, from `asked::refresh`), so the
+    // Sessions panel has its sessions and a click goes back with `gemini --resume ID` (`Product::resume_pane`, `lineage::way_back`). `None` would take `Product::Gemini` away, and with it that line.
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Solid(0x3186FF),
@@ -560,7 +562,8 @@ const SHEET: SettingsSheet = SettingsSheet {
     note: None,
 };
 
-/// What Gemini CLI says it has, kept by `asked.rs`: nothing, for a real 0.68.0 does not list its sessions over ACP (`session/list` answers `-32601`; see `asked_sessions`).
+/// What Gemini CLI has, kept by `asked.rs`: a real 0.68.0 does not list its sessions over ACP (`session/list` answers `-32601`; see `asked_sessions`), so what is kept for a folder is what the chat files of the
+/// program say of it (`gemini_sessions`).
 pub struct GeminiAsked;
 
 pub static ASKED: GeminiAsked = GeminiAsked;
@@ -579,6 +582,8 @@ impl super::VendorAskedStore for GeminiAsked {
         crate::asked::has_content(dir, who, cwd, id)
     }
 
+    /// Still false: the program answers `Method not found` to the ask. What the Agents page says of that (`agents_health.rs`: that Cursio shows only the Threads that it began) is older than the chat files that
+    /// the Sessions panel now reads (`gemini_sessions`) and is left to be reworded there; its test (`agents_health::gemini_sessions_tests`) pins the sentence as it is.
     fn lists_when_asked(&self) -> bool {
         false
     }

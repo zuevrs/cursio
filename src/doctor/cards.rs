@@ -103,7 +103,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: Grok asks its questions with a request of its own (`_x.ai/ask_user_question`), which the card reads as a form (`handle_custom_rpc`) and whose answer it words the way Grok reads it (`form_reply`).
     // Grok tells its own prompts as the person's message (the plan writer of `/goal`, the fires of `/loop`, a helper's prompt): the card says that only what this window sent is the person's in a live session, and words the fire of a scheduled task as one note.
     // Mended to the new fact: `helper_frame` takes the line of bookkeeping that Grok puts under a helper's words out of the end of the helper's call.
-    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame"]),
+    // Mended to the new fact (T26, 1.0.89): `starts_own_turns` says that a fire of its `/loop` comes with no prompt of ours open, and the Thread follows it as a turn of its own, Working with its Stop.
+    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame", "starts_own_turns"]),
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
     // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Droid's `initialize` says that it takes a second prompt into the turn that runs, so a message that is sent into a turn goes at once as a prompt.
@@ -118,7 +119,23 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `inline_launcher_words` names Hermes Agent's launcher, a Python program that is given on the command line of its process (0.23.6), so that the pane that runs its screen is called `hermes`.
     // Mended to the new fact: `slow_start_reason` says why a start of it is long whenever it is (its own background gateway, most of it), and `says_it_is_preparing` reads the lines that its launcher prints while it syncs dependencies (a new data root, the first run after an update) so that the Thread counts those seconds.
     // Mended to the new fact: `helper_frame` words the call that Hermes Agent makes to delegate work as one helper card with its goals.
-    (VendorId::Hermes, &["read_result_without_numbers", "start_means_setup", "reword_call", "inline_launcher_words", "slow_start_reason", "says_it_is_preparing", "helper_frame"]),
+    // Mended to the new fact (T26, 0.23.6): `starts_own_turns` says that each wakeup of its `/loop` comes with no prompt of ours open and is followed as a turn of its own; `loop_end_word` is the line `LOOP_COMPLETE` that its model
+    // ends every wakeup with, which is no part of what the person reads; `is_wakeup_label` is the title `[/loop wakeup #1, every 1m]` that the session is given while one runs, which the tab does not take for a name.
+    (
+        VendorId::Hermes,
+        &[
+            "read_result_without_numbers",
+            "start_means_setup",
+            "reword_call",
+            "inline_launcher_words",
+            "slow_start_reason",
+            "says_it_is_preparing",
+            "helper_frame",
+            "starts_own_turns",
+            "loop_end_word",
+            "is_wakeup_label",
+        ],
+    ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     // Mended to the new fact: `helper_frame` words the call that hands work to a helper as a card named by the helper's role.
     (VendorId::Antigravity, &["reword_call", "helper_frame"]),

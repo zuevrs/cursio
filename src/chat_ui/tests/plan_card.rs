@@ -45,6 +45,34 @@ fn the_card_of_a_plan_is_one_card_whichever_fields_the_ask_has_the_plan_in() {
     assert_eq!((claude.plan, claude.code), (codex.plan, codex.code));
 }
 
+/// The permission of Droid's spec mode: the call is titled with the name of its tool, and the agent offers five ways: yes once, yes with three levels of what it may run alone, no.
+fn droid_asks(title: &str) -> Ask {
+    let offers = ["Allow", "Allow & auto-run (low)", "Allow & auto-run (medium)", "Allow & auto-run (high)", "No, keep iterating on spec"];
+    let ways = ["allow_once", "allow_always", "allow_always", "allow_always", "reject_once"];
+    Ask {
+        id: 7,
+        what: AskKind::Permission,
+        title: title.into(),
+        details: Vec::new(),
+        offers: offers.iter().map(|offer| offer.to_string()).collect(),
+        shape: chat::Shape { ways: ways.iter().map(|way| way.to_string()).collect(), plan: Some(PLAN.into()), ..chat::Shape::default() },
+        answer: None,
+    }
+}
+
+#[test]
+fn the_plan_that_droid_asks_to_approve_is_a_card_of_the_plan_with_every_offer_a_row_and_its_question_in_words() {
+    let spec = spec_of(&droid_asks("ExitSpecMode"), "switch_mode", None, None);
+    assert_eq!(spec.plan.as_deref(), Some(PLAN), "the plan, as the agent wrote it");
+    // Three ways to say yes are more than the two buttons have: none of them is left out, and each row answers with its own offer.
+    assert!(spec.permission_list, "a list, not the buttons");
+    assert_eq!(spec.rows.iter().map(|row| row.offer).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+    assert!(!spec.question.contains("ExitSpecMode"), "the name of the tool is no question: {:?}", spec.question);
+    assert!(spec.question.ends_with('?'), "{:?}", spec.question);
+    // Where the agent gives words for the call, they are the question.
+    assert_eq!(spec_of(&droid_asks("Approve Spec"), "switch_mode", None, None).question, "Approve Spec?");
+}
+
 #[test]
 fn an_ask_with_no_plan_or_one_of_no_words_is_the_card_that_it_was() {
     let none = spec_of(&approve(None, lines_of(PLAN)), "switch_mode", None, None);
