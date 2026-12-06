@@ -720,7 +720,8 @@ impl DshSdkBridge {
                     self.jobs.remove(&id);
                 }
             }
-            Mark::HelperCalled(input) => self.helpers.called(&input),
+            Mark::HelperCalled { call, input } => self.helpers.called(&call, &input),
+            Mark::HelperCallOver(call) => self.helpers.call_over(&call),
         }
     }
 

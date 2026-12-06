@@ -45,11 +45,6 @@ fn cut_words(words: &str) -> String {
 }
 
 impl Asks {
-    #[cfg(test)]
-    pub(super) fn is_empty(&self) -> bool {
-        self.open.is_empty()
-    }
-
     fn id(&mut self) -> String {
         self.next += 1;
         format!("{ID_PREFIX}{}", self.next)

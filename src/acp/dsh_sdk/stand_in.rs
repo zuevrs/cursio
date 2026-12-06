@@ -1,5 +1,5 @@
-//! The stand-in for dsh's server, and the rig that joins it to the bridge the way the program's two threads join them: a script of frames says what the server answers and what it says after, and nothing
-//! is run, no program and no network.
+//! The stand-in for dsh's server, and the rig that joins it to the bridge the way the program's two threads join them: a script says what the server answers, and nothing is run, no program and no
+//! network.
 //!
 //! The rig keeps the two directions of the real pipe: what the engine says goes through the bridge's `hear_engine` and out to the server, what the server says goes through `hear_server`, and the lines that
 //! the reader of the bridge says back to the server (an answer to what it asked, a refusal) go through the writer again, as they do in the program (`cli::start_agent_logged`: `Replies` feeds the same
@@ -16,8 +16,7 @@ pub(in crate::acp) enum Reply {
     Silence,
 }
 
-/// The stand-in server: it records every line the bridge writes, answers each request from the script (an empty result where the script has nothing), and says the frames that the script
-/// puts after an answer.
+/// The stand-in server: it records every line the bridge writes and answers each request from the script (an empty result where the script has nothing).
 #[derive(Default)]
 pub(in crate::acp) struct Server {
     /// What the bridge wrote, parsed, in the order it wrote it.
@@ -25,7 +24,6 @@ pub(in crate::acp) struct Server {
     /// Lines of the bridge that were not JSON.
     pub(in crate::acp) not_json: Vec<String>,
     answers: HashMap<String, VecDeque<Reply>>,
-    follows: HashMap<String, VecDeque<Vec<String>>>,
     receipts: u64,
 }
 
@@ -37,12 +35,6 @@ impl Server {
     /// What the next request of this method is answered with, in place of the usual answer.
     pub(in crate::acp) fn answer(mut self, method: &str, reply: Reply) -> Server {
         self.answers.entry(method.to_string()).or_default().push_back(reply);
-        self
-    }
-
-    /// The lines that the server says after the answer to the next request of this method.
-    pub(in crate::acp) fn follow(mut self, method: &str, lines: Vec<String>) -> Server {
-        self.follows.entry(method.to_string()).or_default().push_back(lines);
         self
     }
 
@@ -60,9 +52,6 @@ impl Server {
             Reply::Result(result) => said.push(json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()),
             Reply::Failure(code, message) => said.push(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()),
             Reply::Silence => {}
-        }
-        if let Some(lines) = self.follows.get_mut(method).and_then(VecDeque::pop_front) {
-            said.extend(lines);
         }
         said
     }

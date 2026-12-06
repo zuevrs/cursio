@@ -23,6 +23,7 @@ const ASKED_KEYS: [&str; 6] = ["prompt", "task", "message", "instructions", "des
 
 /// A call of the `subagent` tool that no helper was taken for yet.
 struct Called {
+    call: String,
     name: Option<String>,
     asked: Option<String>,
 }
@@ -65,13 +66,19 @@ impl Helpers {
     }
 
     /// A call of the `subagent` tool: what it names and what it asks, kept for the helper that comes of it.
-    pub(super) fn called(&mut self, input: &Value) {
+    pub(super) fn called(&mut self, call: &str, input: &Value) {
         let name = text(input, "name").map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
         let asked = ASKED_KEYS.iter().find_map(|key| text(input, key).and_then(first_line));
         if self.calls.len() >= MOST {
             self.calls.pop_front();
         }
-        self.calls.push_back(Called { name, asked });
+        self.calls.push_back(Called { call: call.to_string(), name, asked });
+    }
+
+    /// The result of a call of the `subagent` tool. A helper that came of the call began before its result and took the call out of the line. A call that is still in the line was refused or failed and began
+    /// no helper: left there, it would give its name and its task to the next helper, and every helper after that would get the call before its own, for the rest of the Thread.
+    pub(super) fn call_over(&mut self, call: &str) {
+        self.calls.retain(|waiting| waiting.call != call);
     }
 
     /// `subagent.started`: the helper of the root session `root` that has the session `child`. A helper of a helper (its parent is another session), one with no child named, and one that is known are

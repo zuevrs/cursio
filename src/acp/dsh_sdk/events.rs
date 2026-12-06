@@ -5,7 +5,7 @@
 //! kind that is not on the list is left alone, as the readers of the log leave an event that is marked ignorable. What is left out is left out on purpose, and the reason stands beside it.
 //!
 //! The shapes of an event's `data` are read from the pages of `dsh-session` and `dsh-llm` (the ones of `assistant/message`, `tool/call`, `tool/result`, `turn/end`, `request/context`) and
-//! from what the logs of dsh hold, which `dsh_history` already reads (`todo/write`, `session/title`). The events of the plugins (`compaction/*`, `llm/retry`, `job/*`) are read as far as their
+//! from what the logs of dsh hold, which `dsh_history` already reads (`todo/write`, `session/title`, and the `tool-result` parts of a `tool/result`). The events of the plugins (`compaction/*`, `llm/retry`, `job/*`) are read as far as their
 //! pages go and no further: a field that is not there is not guessed, and the real run that is owed says the rest.
 
 use super::*;
@@ -132,7 +132,9 @@ pub(super) enum Mark {
     JobOpened(Option<String>),
     JobSettled(Option<String>),
     /// A call of the `subagent` tool, with what it was given: the name and the task of the helper that comes of it.
-    HelperCalled(Value),
+    HelperCalled { call: String, input: Value },
+    /// A call of the `subagent` tool has its result: a helper that came of it began before this, and one that did not (a call that was refused or failed) will not come.
+    HelperCallOver(String),
 }
 
 /// What one event came to.
@@ -160,6 +162,8 @@ const MOST_REASON: usize = 300;
 #[derive(Default)]
 pub(super) struct Tracker {
     calls: HashSet<String>,
+    /// The calls of the `subagent` tool that have no result yet, for the mark that says one is over.
+    helper_calls: HashSet<String>,
     /// The size of the model's context, from `request/context`.
     pub(super) window: Option<u64>,
     /// How much of it the last step used, kept for the size that comes after.
@@ -258,29 +262,47 @@ impl Tracker {
         };
         let mut heard = Heard::update(call_row(&id, &name, &input));
         if name == "subagent" {
-            heard.marks.push(Mark::HelperCalled(input));
+            self.helper_calls.insert(id.clone());
+            heard.marks.push(Mark::HelperCalled { call: id, input });
         }
         heard
     }
 
-    /// What a call came to: the words it printed, and whether it failed. A result for a call that was never told (the server was started again over a session that was at work) first makes the
-    /// row that it is the end of.
+    /// What a call came to: the words it printed, and whether it failed. The page of the server words a result as the message of one tool (`toolCallId`, `isError` and `content` on the message); its logs, which
+    /// keep these very events, word it as a message whose `content` is a list of `tool-result` parts, one for each call that it answers, with the id, the failure and the words on the part (and the id once more
+    /// on the message's `source`). Both are read, and a message of several parts ends several calls. A result for a call that was never told (the server was started again over a session that was at work)
+    /// first makes the row that it is the end of.
     fn result(&mut self, data: &Value) -> Heard {
         let message = data.get("message").unwrap_or(data);
-        let Some(id) = words(message, "toolCallId").or_else(|| message.pointer("/source/callId").and_then(Value::as_str).map(str::to_string)) else { return Heard::default() };
+        let parts: Vec<&Value> = message.get("content").and_then(Value::as_array).map(|blocks| blocks.iter().filter(|block| text(block, "type") == Some("tool-result")).collect()).unwrap_or_default();
+        // What a failed call says to the person is its reason, which the model's own words (`content`) are not: the model is told how to retry, the person what went wrong. The event has one reason, so it
+        // is the reason of a call only where the event answers one call.
+        let reason = data.get("error").and_then(|error| words(error, "reason").or_else(|| words(error, "name"))).filter(|_| parts.len() <= 1);
         let mut heard = Heard::default();
+        if parts.is_empty() {
+            self.ended(message, message, reason.as_deref(), &mut heard);
+        }
+        for part in parts {
+            self.ended(message, part, reason.as_deref(), &mut heard);
+        }
+        heard
+    }
+
+    /// The end of one call: `part` is what holds its id, its failure and its words, which is the message itself where the server words a result as its page does.
+    fn ended(&mut self, message: &Value, part: &Value, reason: Option<&str>, heard: &mut Heard) {
+        let Some(id) = words(part, "toolCallId").or_else(|| words(message, "toolCallId")).or_else(|| message.pointer("/source/callId").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string)) else { return };
         if self.calls.insert(id.clone()) {
             heard.updates.push(call_row(&id, "tool", &json!({})));
         }
-        let failed = message.get("isError").and_then(Value::as_bool).unwrap_or(false);
-        // What a failed call says to the person is its reason, which the model's own words (`content`) are not: the model is told how to retry, the person what went wrong.
-        let reason = data.get("error").and_then(|error| words(error, "reason").or_else(|| words(error, "name")));
+        if self.helper_calls.remove(&id) {
+            heard.marks.push(Mark::HelperCallOver(id.clone()));
+        }
+        let failed = [part, message].iter().find_map(|holder| holder.get("isError").and_then(Value::as_bool)).unwrap_or(false);
         let content = match (failed, reason) {
-            (true, Some(reason)) => vec![text_content(&reason)],
-            _ => content_of(message.get("content")),
+            (true, Some(reason)) => vec![text_content(reason)],
+            _ => content_of(part.get("content")),
         };
         heard.updates.push(json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": if failed { "failed" } else { "completed" }, "content": content}));
-        heard
     }
 
     fn compaction_began(&mut self, data: &Value) -> Heard {

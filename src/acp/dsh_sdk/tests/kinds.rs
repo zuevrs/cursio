@@ -89,7 +89,7 @@ fn what_is_marked_moves_the_state_of_the_bridge() {
     assert!(rig.bridge.prompts.is_empty(), "and the end of the turn answers it");
     let mut tracker = events::Tracker::default();
     let call = tracker.hear(&json!({"type": "tool/call", "data": {"callId": "h1", "name": "subagent", "arguments": {"name": "scout", "prompt": "look around"}}}));
-    assert!(matches!(call.marks.as_slice(), [Mark::HelperCalled(_)]), "a call of the helper tool is marked for the helper that comes of it: {call:?}");
+    assert!(matches!(call.marks.as_slice(), [Mark::HelperCalled { .. }]), "a call of the helper tool is marked for the helper that comes of it: {call:?}");
 }
 
 #[test]

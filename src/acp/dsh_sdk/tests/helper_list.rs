@@ -93,6 +93,31 @@ fn a_helper_is_the_one_of_the_oldest_call_that_no_helper_was_taken_for() {
 }
 
 #[test]
+fn a_call_that_began_no_helper_does_not_name_the_helpers_that_come_after_it() {
+    let (mut rig, session) = running();
+    calls(&mut rig, &session, "c1", Some("refused"), "a task that never began");
+    rig.server_says(&event(&session, "tool/result", json!({"message": {"toolCallId": "c1", "isError": true, "content": "no such kind of helper"}})));
+    calls(&mut rig, &session, "c2", Some("scout"), "the task of the second call");
+    rig.forget();
+    begins(&mut rig, &session, "child-1");
+    let began = rig.updates_of("subagent_update");
+    assert_eq!((began[0]["title"].as_str(), began[0]["description"].as_str()), (Some("scout"), Some("the task of the second call")), "{:?}", rig.updates());
+}
+
+#[test]
+fn the_result_of_a_call_that_began_a_helper_takes_no_other_call_away() {
+    let (mut rig, session) = running();
+    calls(&mut rig, &session, "c1", Some("alpha"), "task of alpha");
+    calls(&mut rig, &session, "c2", Some("beta"), "task of beta");
+    begins(&mut rig, &session, "child-a");
+    let result = json!({"message": {"source": {"kind": "tool", "callId": "c1"}, "content": [{"type": "tool-result", "toolCallId": "c1", "isError": false, "content": [{"type": "text", "text": "alpha is done"}]}]}});
+    rig.server_says(&event(&session, "tool/result", result));
+    rig.forget();
+    begins(&mut rig, &session, "child-b");
+    assert_eq!(rig.updates_of("subagent_update")[0]["title"], json!("beta"), "{:?}", rig.updates());
+}
+
+#[test]
 fn a_helper_that_no_call_named_says_what_it_was_asked_when_its_own_first_message_comes() {
     let (mut rig, session) = running();
     begins(&mut rig, &session, "child-1");

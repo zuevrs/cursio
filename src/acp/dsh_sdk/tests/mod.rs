@@ -11,6 +11,7 @@ mod handshake;
 mod helper_list;
 mod hostile;
 mod kinds;
+mod log_shapes;
 mod steer;
 mod stop;
 mod turn;
