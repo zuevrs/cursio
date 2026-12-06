@@ -51,16 +51,21 @@ use super::{CallWords, Reworded, VendorAcpQuirks, VendorId, VendorSpec};
 /// What Hermes keeps of the seven kinds of the Customize view (`customize.rs`). It has skills, servers, hooks and a plugin folder of its own. Its servers are the `mcp_servers:` mapping of `config.yaml`, and
 /// the Customize view lists their NAMES from the lines of that file (`yaml_mcp.rs`; a file that does not read cleanly is a line in words and no count). Its hooks are the `hooks:` mapping of the same
 /// file: the view shows what Cursio's own stand at (the card's hooks slice, `hermes_hooks.rs`: set up, not set up, or a file that cannot be read), and does not list the events that a person's own
-/// programs are on, because that mapping is YAML and no reader of its entries is built. Its rules are read since 2026-12-01, from the page of its context files (`rules` below). The four others stay `Unknown`
-/// with the reason over each, which is drawn as a line that says Cursio does not read it, never as none.
+/// programs are on, because that mapping is YAML and no reader of its entries is built. Its rules are read since 2026-12-01, from the page of its context files (`rules` below), and its skills from their folders
+/// with the level of categories that its page puts them in. The three others stay `Unknown` with the reason over each, which is drawn as a line that says Cursio does not read it, never as none.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, Kind, Place, Shape, Spot};
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot};
     Customize {
         // hermes-agent.nousresearch.com/docs/user-guide/features/skills, "Skill Directory Structure" and "Project-Local Skills": the skills are in `~/.hermes/skills/` and, in a git checkout, `.hermes/skills/`
-        // and `.agents/skills/`, which makes the folders known. But the page puts a skill one level below a CATEGORY folder (`~/.hermes/skills/mlops/axolotl/SKILL.md`, and the bundled and hub-installed skills
-        // are all so), while the view's `SkillDirs` lists the folders that lie directly in a place: a `Has` here would draw a person's skills as none. So it stays `Unknown` until the view can read a category
-        // level (a new shape in `customize.rs`, which would settle it), and the page does not say either whether a link that leaves `skills/` is followed (`skills_subdir` stays none).
-        skills: Cell::Unknown,
+        // and `.agents/skills/`. The page puts a skill one level below a CATEGORY folder (`~/.hermes/skills/mlops/axolotl/SKILL.md`, and the bundled and hub-installed skills are all so), so the places are read
+        // in the shape that lists that level (`Shape::SkillCategories`: the skills of the place itself and of each folder in it, named as any skill is and never by its category). The page does not say
+        // whether a link that leaves `skills/` is followed, so `skills_subdir` stays none: the cell READS and the card gives no skill (`customize_tests.rs` names the cards that read skills and give none).
+        // `.agents/skills` is named among the project's folders only, so the home's is not listed.
+        skills: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "skills", Shape::SkillCategories),
+            Spot::new(Base::Project, ".hermes/skills", Shape::SkillCategories),
+            Spot::new(Base::Project, ".agents/skills", Shape::SkillCategories),
+        ])),
         servers: Cell::Has(Place::FROM_CARD),
         // hermes-agent.nousresearch.com/docs/user-guide/features/context-files, "Supported Context Files": `.hermes.md` or `HERMES.md`, `AGENTS.override.md`, the shared rules file and `CLAUDE.md` in the project
         // (one of them is loaded for a session: "first match wins"), and `SOUL.md` of `HERMES_HOME`, "Global personality and tone customization" (`~/.hermes/SOUL.md`, in its section "SOUL.md").
@@ -86,8 +91,8 @@ const CUSTOMIZE: super::customize::Customize = {
         // hermes-agent.nousresearch.com/docs/user-guide/features/plugins: a plugin is a folder with a manifest and Python code, kept in `~/.hermes/plugins/`; none of the shapes of the view reads such a folder
         // (`PluginList` and `PluginCache` are Claude Code's and Cursor Agent's files, `SCRIPTS` is single `.ts` and `.js` files).
         plugins: Cell::Unknown,
-        // The reason of its skills, said by the page under `Not read yet` (b4753): the card knows the place and not how to list it, which is the whole of why the cell is `Unknown`.
-        unread: &[(Kind::Skills, "it keeps each skill one folder down, inside a category folder, and Cursio does not list that level yet")],
+        // No reason is said for a kind that is not read: its skills were the one that had it (b4753: the card knew the place and not how to list the level of categories), and they are read now.
+        unread: &[],
     }
 };
 
@@ -489,8 +494,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     model_list: super::model_list::ModelList::None { why: "its models come in the answer to a new session, so asking for them would leave a session in the person's list" },
     // The commands of Hermes Agent 0.23.2's own screen that its ACP side refuses. Its `/help` lists 119 rows (an alias is a row of its own) and over ACP it advertises 14: a gateway runs the commands that
     // it has reviewed and answers the rest with a note of its own ("/history is not available on the shared gateway yet", with the address of its table of what the gateway has, SEEN for `/history` and
-    // `/config`). 28 of the names here are the ones that table marks as refused or unavailable over ACP and that the window does not answer first and the common list does not hold; a Thread says where the screen is
-    // and offers it, where it used to send the line to be refused. 25 more names of its screen are not in that table (`snapshot`, `snap`, `egress`, `sessions`, `heartbeat`, `hb`, `proactive`, `subgoal`, `export`, `import`,
+    // `/config`). 27 of the names here are the ones that table marks as refused or unavailable over ACP and that the window does not answer first and the common list does not hold; a Thread says where the screen is
+    // and offers it, where it used to send the line to be refused. `stop` was a 28th and is not here any more: its docs say that `/stop` (gateway or CLI) ends the background delegations that the Stop of a
+    // turn, which is `session/cancel`, leaves running, so the line goes to the gateway, which runs the lines of its registry over ACP at once (that it ends them there is not seen yet).
+    // 25 more names of its screen are not in that table (`snapshot`, `snap`, `egress`, `sessions`, `heartbeat`, `hb`, `proactive`, `subgoal`, `export`, `import`,
     // `codex-runtime`, `battery`, `focus`, `indicator`, `subscription`, `upgrade`, `topup`, `gateway`, `hatch`, `generate-pet`, `reload-mcp`, `reload-skills` and the spellings of three with an underscore): they stay out
     // until one is tried by hand, because several write files or open a page. A name that Hermes advertises, or a skill is called, stays the agent's (`Talk::has`).
     // `yolo` and `approvals` are on the list for the opposite reason: its gateway RUNS them. `/yolo` over ACP answered "YOLO mode ON for this session - all commands auto-approved" (SEEN 2026-12-04, one
@@ -498,7 +505,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (the option `edit_approval_policy`, which speaks of edits) stays as it was and nothing tells the Thread that it happened. The one line typed here would take away what the person chose, with
     // nothing to say so, so it is said where it is: on the screen, where Hermes shows its state.
     screen_only: &[
-        "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "stop", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
+        "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
         "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
     ],
     // Its way to sign in is a terminal way of its own (`hermes acp --setup`), which a Thread already runs at the pane's terminal: nothing here changes.

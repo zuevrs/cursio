@@ -50,7 +50,8 @@ fn what_nothing_seen_places_stays_unknown_and_is_drawn_as_a_kind_that_cursio_doe
         ("rules", custom.rules, Standing::Reads),
         ("commands", custom.commands, Standing::DoesNotRead),
         ("hooks", custom.hooks, Standing::Reads),
-        ("subagents", custom.subagents, Standing::DoesNotRead),
+        // Mended to the new fact (its subagents, 2026-12-06): the card reads `.agents/agents` of a project; the pin said `DoesNotRead`.
+        ("subagents", custom.subagents, Standing::Reads),
         ("plugins", custom.plugins, Standing::DoesNotRead),
     ];
     for (kind, cell, want) in standing {

@@ -1215,3 +1215,7 @@ mod gemini_mode_words;
 mod grok_own_prompts;
 // A line that begins with the agent's command and that the agent ends with no frame at all (Grok's `/context`) is one quiet note, `NAME answered nothing to /context`; a sentence, a compaction, a stop and a failure are not.
 mod answered_nothing;
+// The call that hands work to a helper is a helper row for Antigravity (`invoke_subagent`, its frames' `name`) and for Devin (`run_subagent`, in `_meta`), and no other call of theirs is.
+mod helper_names;
+// The usage ring of Grok Build, which says no `usage_update`: the count of tokens beside each update over the window that each model says in `session/new`, and no ring where either is not known.
+mod total_tokens_ring;

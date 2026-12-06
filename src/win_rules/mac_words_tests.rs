@@ -40,10 +40,17 @@ const HELP_STAYS: &[(&str, &str)] = &[];
 
 /// Rows of the palette of Windows that name a Mac: the command as `Command` names it, a setup row as `setup TITLE` and a switch as `switch ID`; and why it stays.
 #[cfg(feature = "gui")]
-const PALETTE_STAYS: &[(&str, &str)] = &[(
-    "switch dock-badge",
-    "the switch of the row `Dock badge` of the Notifications page, which Windows keeps under that name (`SETTINGS_STAYS`): `build209_win_notifications_taskbar` lays the number over the taskbar button, so Enable and Disable are offered there as on a Mac",
-)];
+const PALETTE_STAYS: &[(&str, &str)] = &[
+    (
+        "switch dock-badge",
+        "the switch of the row `Dock badge` of the Notifications page, which Windows keeps under that name (`SETTINGS_STAYS`): `build209_win_notifications_taskbar` lays the number over the taskbar button, so Enable and Disable are offered there as on a Mac",
+    ),
+    // The palette of Windows lists `Dock pane`, the title of `ReturnPaneToSplit`: its word is the verb of putting a floating pane back into its split, and names no Mac.
+    (
+        "ReturnPaneToSplit",
+        "`Dock pane` puts a floating pane back into its split: dock is the verb for that on every system, and no Mac's Dock is meant",
+    ),
+];
 
 /// Rows of the Settings of Windows that name a Mac: `PAGE: TITLE`, the title as Windows says it; and why it stays.
 #[cfg(feature = "offscreen")]

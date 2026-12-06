@@ -17,8 +17,9 @@ const PARENT_KEYS: [&str; 6] = [
     "parent_id",
 ];
 
-/// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter). `spawn_subagent` is the unified `cursor-agent`'s (2.0.9).
-const CHILD_TOOLS: [&str; 8] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate", "spawn_subagent"];
+/// The names under which agents call the tool that starts a child, as `_meta` or `name` say it (case does not matter). `spawn_subagent` is the unified `cursor-agent`'s (2.0.9), `invoke_subagent`
+/// is Antigravity's (its frames carry the tool as `name`) and `run_subagent` is Devin's (its frames carry it in `_meta["cognition.ai/inferenceToolName"]`, which `dialect::tool_name_of` reads).
+const CHILD_TOOLS: [&str; 10] = ["task", "agent", "subagent", "sub_agent", "spawn_agent", "spawnagent", "delegate", "spawn_subagent", "invoke_subagent", "run_subagent"];
 
 /// What kind of call that starts a child it is, as the window is told: a kind of its own, since none of those of the protocol says it.
 pub(super) const KIND: &str = "subagent";
@@ -42,7 +43,7 @@ pub(super) fn parent_of(update: &Value) -> Option<String> {
     .map(str::to_string)
 }
 
-/// The name that the agent calls the tool by: `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`), or the `name` of the call.
+/// The name that the agent calls the tool by: `_meta` (`claudeCode`, `cursor`, `codex`, `opencode`, `pi`, and Devin's key), or the `name` of the call.
 pub(super) fn name_of(update: &Value) -> Option<String> {
     dialect::tool_name_of(update).or_else(|| structured_child_name(update))
 }

@@ -113,17 +113,23 @@ fn the_tip_says_how_full_and_how_much_and_what_it_cost_and_nothing_where_nothing
 
 #[test]
 fn compacting_is_offered_where_the_agent_has_it_and_pressed_only_when_the_thread_is_at_rest() {
-    for (compacts, ready, compacting, wanted) in [
-        (true, true, false, Compact::Row { ready: true }),
-        (true, false, false, Compact::Row { ready: false }),
-        (false, true, false, Compact::No),
-        (false, false, false, Compact::No),
+    // Mended to the new fact: the row carries the name that the agent compacts by (`chat_offer::Talk::compact_word`), `compact` or `compress`, so the table says it with the rest; it was a flag that the agent
+    // compacts, and its row was always `/compact`.
+    for (word, ready, compacting, wanted) in [
+        (Some("compact"), true, false, Compact::Row { ready: true, word: "compact" }),
+        (Some("compact"), false, false, Compact::Row { ready: false, word: "compact" }),
+        (None, true, false, Compact::No),
+        (None, false, false, Compact::No),
+        // An agent that has only `/compress` has the row too, by that name.
+        (Some("compress"), true, false, Compact::Row { ready: true, word: "compress" }),
+        (Some("compress"), false, false, Compact::Row { ready: false, word: "compress" }),
         // An agent that says it is compacting is compacting, with the command or without it.
-        (true, false, true, Compact::Busy),
-        (false, false, true, Compact::Busy),
-        (true, true, true, Compact::Busy),
+        (Some("compact"), false, true, Compact::Busy),
+        (None, false, true, Compact::Busy),
+        (Some("compact"), true, true, Compact::Busy),
+        (Some("compress"), true, true, Compact::Busy),
     ] {
-        assert_eq!(compact_of(compacts, ready, compacting), wanted, "compacts {compacts}, ready {ready}, compacting {compacting}");
+        assert_eq!(compact_of(word, ready, compacting), wanted, "word {word:?}, ready {ready}, compacting {compacting}");
     }
 }
 

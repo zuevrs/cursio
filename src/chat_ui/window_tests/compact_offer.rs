@@ -1,7 +1,8 @@
 //! The offer to compact a quiet Thread (b2837) as a window draws it, and what its two buttons do (`compact_offer.rs` is the rule, tested with no window there). A Thread whose agent finished a turn
 //! that was lived here, that has been quiet for as long as a cache is kept and whose context holds half of the window comes up with ONE card over the field, `Not now` before `Compact`; `Compact` says
 //! `/compact` to the agent once and `Not now` says nothing, and either answers that quiet only. While the card stands the plain line of the cache is not drawn. No agent runs: the Thread is told by
-//! hand, a turn in two parts as an agent's own words come, the window's switch is a closure, and the time is the window's motion clock.
+//! hand, a turn in two parts as an agent's own words come, the window's switch is a closure, and the time is the window's motion clock. An agent that has `/compress` and no `/compact` (Hermes Agent)
+//! is offered the card too, and is told that name.
 
 use super::message_time::{Boxes, at, boxes, pass, said, size_to, tell, user};
 use super::*;
@@ -25,7 +26,17 @@ fn done() -> Event {
 /// A Thread of `who` in a window 860 wide whose agent said its context holds `used` tokens of 200k, and in which one turn was lived (the person asked, the agent worked, the turn ended); the
 /// window's switch says `on`.
 fn after_a_turn(cx: &mut TestAppContext, who: &str, used: u64, on: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
-    let (guard, handle, terminal, view) = chat_window(cx, true, vec![hello(who), usage(used)]);
+    after_a_turn_saying(cx, who, used, on, &[])
+}
+
+/// The same for an agent that says it has the commands `commands`.
+fn after_a_turn_saying(cx: &mut TestAppContext, who: &str, used: u64, on: bool, commands: &[&str]) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let mut told = vec![hello(who)];
+    if !commands.is_empty() {
+        told.push(Event::Commands { items: commands.iter().map(|name| chat::Command { name: (*name).into(), about: String::new(), hint: None }).collect() });
+    }
+    told.push(usage(used));
+    let (guard, handle, terminal, view) = chat_window(cx, true, told);
     size_to(cx, handle, 860.0, 760.0);
     cx.update(|cx| view.update(cx, |view, _| view.set_compact_source(Rc::new(move |_: &gpui_kit::App| on))));
     pass(cx, handle, &view, 2_000);
@@ -174,4 +185,35 @@ fn a_message_that_is_sent_takes_the_card_away_and_a_thread_that_is_over_has_none
     tell(cx, handle, &terminal, &view, vec![Event::Over]);
     pass(cx, handle, &view, 30 * MINUTE);
     assert!(!card_is_up(&boxes(cx, handle)), "a Thread that is over offers nothing");
+}
+
+/// What a real Hermes Agent says it has over its protocol (`vendors/traces/hermes/hermes_read.jsonl`): `compress`, and no `compact`.
+const HERMES_SAYS: [&str; 14] = ["help", "model", "tools", "context", "reset", "compress", "steer", "queue", "usage", "status", "version", "title", "undo", "retry"];
+
+#[gpui_kit::test]
+fn an_agent_that_has_only_compress_is_offered_it_and_compact_says_that_name_once(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = after_a_turn_saying(cx, "Hermes Agent", 120_000, true, &HERMES_SAYS);
+    pass(cx, handle, &view, 6 * MINUTE);
+    let found = boxes(cx, handle);
+    assert!(card_is_up(&found), "a long Thread of Hermes Agent has the card, though it has no `/compact`: {:?}", names(&found));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-compact-offer-compact")).unwrap();
+    assert_eq!(said_so(), vec![chat::Input::Say { text: "/compress".to_string(), files: Vec::new() }], "the one command that Hermes Agent has for it, said as the person's own words");
+    pass(cx, handle, &view, 1_000);
+    assert!(!card_is_up(&boxes(cx, handle)), "answered");
+    pass(cx, handle, &view, 30 * MINUTE);
+    assert!(!card_is_up(&boxes(cx, handle)), "and not offered again for the same quiet");
+    assert_eq!(said_so().len(), 1, "nothing else was sent");
+}
+
+#[gpui_kit::test]
+fn an_agent_that_says_it_has_compact_is_told_compact_though_it_has_compress_as_well(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = after_a_turn_saying(cx, "Hermes Agent", 120_000, true, &["compress", "compact"]);
+    pass(cx, handle, &view, 6 * MINUTE);
+    assert!(card_is_up(&boxes(cx, handle)));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-compact-offer-compact")).unwrap();
+    assert_eq!(said_so(), vec![chat::Input::Say { text: "/compact".to_string(), files: Vec::new() }], "`compact` is the name that is used where the agent has both");
 }

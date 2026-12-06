@@ -127,7 +127,9 @@ fn a_line_of_what_it_has_with_nothing_in_it_says_what_to_do_and_never_none(cx: &
     // MENDED to the new fact: an agent that has no such thing at all has no line for it, where it said why (the card's words are Customize's to say).
     // Mended again (2026-12-01): it has no line of what it HAS, and the page says `None` and the card's reason in a line of its own (`agent-page-none-skills`, pinned by
     // `every_kind_is_a_line_for_every_agent_as_its_card_stands...`); the lines that begin `    has ` are still only the ones that Cursio reads.
-    let boxes = pick_open(cx, handle, &view, "gemini");
+    // Mended to the NEW fact (the skill folders of Gemini CLI, `gemini_grok_skills_tests`): Gemini CLI has a line of its skills now, so the agent that stands here for one that has none of a kind is pi, whose
+    // card says that it has no subagents.
+    let boxes = pick_open(cx, handle, &view, "pi");
     let seen = said(cx, &view);
-    assert!(!seen.contains("    has skills:") && !boxes.has("agent-page-has-skills"), "{seen} {:?}", names(&boxes));
+    assert!(!seen.contains("    has subagents:") && !boxes.has("agent-page-has-subagents"), "{seen} {:?}", names(&boxes));
 }

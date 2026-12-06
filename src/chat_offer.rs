@@ -864,10 +864,24 @@ impl Talk {
         self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name)) || skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
     }
 
-    /// The agent compacts its context when it is told `/compact`: it says so, or it is one of those that do. The menu lists the command by it, and the offer to compact a quiet Thread (`chat_ui/compact_offer.rs`) asks it.
+    /// The name of the command that the agent compacts its context by, when it is told `/NAME`: `compact` where it says it has that command or is one of those that compact when they are told it, and
+    /// `compress` where that is all it says (Hermes Agent's `/compress` sums the conversation up, and it has no `/compact`). None where it has neither. The row of the ring's menu and the offer to compact
+    /// a quiet Thread (`chat_ui/compact_offer.rs`) say the name that is returned, and the window's own `/compact` is listed only for `compact`.
+    pub fn compact_word(&self) -> Option<&'static str> {
+        let says = |name: &str| self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name));
+        if says("compact") || matches!(self.terminal(), Some(Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::OpenCode)) {
+            Some("compact")
+        } else if says("compress") {
+            Some("compress")
+        } else {
+            None
+        }
+    }
+
+    /// The agent compacts its context when it is told the name that `compact_word` gives: it says it has the command, or it is one of those that do. The menu lists the command by it, and the offer to compact a
+    /// quiet Thread (`chat_ui/compact_offer.rs`) asks it.
     pub fn compacts(&self) -> bool {
-        self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("compact"))
-            || matches!(self.terminal(), Some(Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::OpenCode))
+        self.compact_word().is_some()
     }
 
     /// The agent says what its context is made of when it is told `/context`, in its own words and with no turn of the model: omp does (parity study A, X10: a reply of lines, the system prompt, the
@@ -894,7 +908,8 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
             Builtin::Plan => plan_switch(&footer).is_some(),
             Builtin::Ask => ask_switch(&footer).is_some(),
             Builtin::Fast => fast_switch(&footer).is_some() && !talk.takes_words("fast"),
-            Builtin::Compact => talk.compacts() && !talk.takes_words("compact"),
+            // The window's `/compact` is the line that the agent is told by that name: an agent that compacts by `/compress` has no `/compact`, and its own row is the one in the menu.
+            Builtin::Compact => talk.compact_word() == Some("compact") && !talk.takes_words("compact"),
             // The pane starts its next thread by its agent's own program: an agent that is not one of the six has none to start.
             Builtin::New => talk.terminal().is_some(),
             // A branch is started the way a new thread is, by the agent's own program; going back to a message restarts the one that runs.
@@ -1710,6 +1725,12 @@ mod cursor_unified_screen_tests;
 // pi's `/debug` and `/llama` and OpenCode's `/highlights`: said where the screen is.
 #[cfg(test)]
 mod small_screen_doors_tests;
+// The names of Grok's and Antigravity's own screens that their cards were missing: said where the screen is, never billed as a turn.
+#[cfg(test)]
+mod grok_antigravity_screen_tests;
+// The name that an agent compacts by (`compact`, or `compress` where that is all it says).
+#[cfg(test)]
+mod compact_word_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,9 +1,9 @@
 //! The offer to compact a quiet Thread (b2837, `research120`). A Thread whose agent finished a turn a while ago and whose context holds a large part of what the agent can read is offered the one
-//! thing to do about it that the menu of the ring has had for long: `/compact`, said to the agent as any words of the person's are. ONE card over the field with `Compact` and `Not now`. Nothing is
+//! thing to do about it that the menu of the ring has had for long: `/compact` (`/compress` for an agent that has only that), said to the agent as any words of the person's are. ONE card over the field with `Compact` and `Not now`. Nothing is
 //! sent until `Compact` is pressed, and the card holds nothing back: the person may type and send at any time, and a message that is sent takes the card away as it takes the cache's line.
 //!
 //! WHEN IT IS THERE is a rule of plain facts (`due`), so that every case is tested without a window: the window's switch is on (`offer_compact`; Settings, Agents, More, `Offer to compact a quiet
-//! Thread`), the agent compacts when it is told `/compact` (`chat_offer::Talk::compacts`), it is up and nothing is at work in the Thread, no question of the agent's stands over the field, the Thread has
+//! Thread`), the agent compacts when it is told `/compact` or `/compress` (`chat_offer::Talk::compacts`), it is up and nothing is at work in the Thread, no question of the agent's stands over the field, the Thread has
 //! been quiet for as long as a cache is kept (`cache_hint::lifetime`: five minutes unless it was seen to be kept longer) since a turn that was lived here, and its context holds half of the window
 //! or more (never under `FROM_TOKENS`; `LARGE_TOKENS` where the agent does not say how big its window is). A Thread that was gone back to and never answered here has no moment to count from and is
 //! offered nothing. It is offered ONCE for each quiet: `Compact` and `Not now` both answer it, and the next turn that ends begins
@@ -40,7 +40,7 @@ pub(super) struct Memory {
 pub(super) struct Standing {
     /// The window's switch.
     pub wanted: bool,
-    /// The agent compacts when it is told `/compact`.
+    /// The agent compacts when it is told `/compact`, or `/compress` where that is all it has (`chat_offer::Talk::compacts`).
     pub compacts: bool,
     /// The agent is up, nothing is at work in the Thread and it is not over.
     pub at_rest: bool,
@@ -92,10 +92,12 @@ impl ChatView {
         self.compact.source = Some(source);
     }
 
-    /// `Compact`: the agent is told `/compact` as the menu of the ring tells it, and this quiet is answered. Where it could not be sent (the link is down: the Thread says so in a note) the card stays, for the person to press again.
+    /// `Compact`: the agent is told `/compact` (`/compress` where that is the name it compacts by: Hermes Agent's) as the menu of the ring tells it, and this quiet is answered. Where it could not be sent (the link is down:
+    /// the Thread says so in a note) the card stays, for the person to press again.
     fn compact_now(&mut self, cx: &mut Context<Self>) {
         let last = self.memory.cache.last_response();
-        if self.say_again("/compact".to_string(), Vec::new(), cx) {
+        let word = self.terminal.read(cx).chat().and_then(|log| crate::chat_offer::Talk::of(log, true).compact_word()).unwrap_or("compact");
+        if self.say_again(format!("/{word}"), Vec::new(), cx) {
             self.compact.answered = last;
         }
         cx.notify();

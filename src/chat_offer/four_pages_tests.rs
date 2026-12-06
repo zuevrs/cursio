@@ -3,6 +3,7 @@
 //! name that the agent's card lists (`VendorSpec::screen_only`), which is said where the screen is. A word that is neither goes to the model as a prompt that is billed, and the walk
 //! fails on it, as `screen_lists_tests` does for the first six cards. What the agent says it has under a name stays its own (`Talk::has`), which the tests of that file say of every list.
 
+use super::grok_antigravity_screen_tests::{ANTIGRAVITY_ADDED, GROK_ADDED};
 use super::screen_lists_tests::{ADVERTISED, thread_of, typed_forms};
 use super::*;
 use crate::vendors::VendorId;
@@ -43,7 +44,9 @@ const ANTIGRAVITY_WINDOW: &[&str] = &[
 
 #[test]
 fn every_word_of_antigravitys_page_is_said_where_it_is_or_answered_by_the_window_and_none_goes_to_the_model() {
-    walk_the_page(VendorId::Antigravity, ANTIGRAVITY_SCREEN, ANTIGRAVITY_WINDOW);
+    // Mended to the new fact: the card lists the four names of `ANTIGRAVITY_ADDED` after the names of the page, so the walk takes both as what the card lists.
+    let card_list: Vec<&'static str> = ANTIGRAVITY_SCREEN.iter().chain(&ANTIGRAVITY_ADDED).copied().collect();
+    walk_the_page(VendorId::Antigravity, &card_list, ANTIGRAVITY_WINDOW);
 }
 
 /// Devin's page (`devin_commands_flags`, the slash commands): `/ask` is on it, and is the window's own only where the agent has an ask mode to switch, which Devin has not.
@@ -94,5 +97,7 @@ const GROK_WINDOW: &[&str] = &["new", "clear", "resume", "status", "fork", "undo
 
 #[test]
 fn every_word_of_groks_page_is_said_where_it_is_or_answered_by_the_window_and_none_goes_to_the_model() {
-    walk_the_page(VendorId::Grok, GROK_SCREEN, GROK_WINDOW);
+    // Mended to the new fact: the card lists the nine names of `GROK_ADDED` after the names of the page, so the walk takes both as what the card lists.
+    let card_list: Vec<&'static str> = GROK_SCREEN.iter().chain(&GROK_ADDED).copied().collect();
+    walk_the_page(VendorId::Grok, &card_list, GROK_WINDOW);
 }

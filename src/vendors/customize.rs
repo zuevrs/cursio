@@ -100,6 +100,9 @@ pub enum Base {
 pub enum Shape {
     /// Folders that each hold a `SKILL.md` (the name is the folder's, or the file's own `name:`).
     SkillDirs,
+    /// The same, and one level further down, inside a CATEGORY folder of the place (`skills/mlops/axolotl/SKILL.md`: Hermes Agent's layout, where the skills that it installs all lie below a category). The name is
+    /// given as `SkillDirs` gives it, the file's own `name:` or else the skill's own folder (`axolotl`), and is never the category's; a category that holds no skill lists none, and a folder deeper than that is not read.
+    SkillCategories,
     /// Files of the folder that end in one of these words; the file's stem is the name, and its head says what it is.
     Files(&'static [&'static str]),
     /// One named file.

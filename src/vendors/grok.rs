@@ -267,17 +267,23 @@ use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Grok keeps of the seven kinds of the Customize view (`customize.rs`), as the pages of its own user guide say it (`docs/user-guide/`, which the program ships into its home; each line names
 /// its page). No place of these was tried on a real run: only its hooks were SEEN (above), and `grok inspect --json` named `skills`, `agents` and `hooks` among what it discovers. Rules, commands and
 /// subagents are read from the folders the guide names, its hooks from the card (the hooks slice) and its MCP servers from the file that the card's MCP group names (`mcp_config_rel`, SEEN in a private
-/// home); skills and plugins stay `Unknown`, which is drawn as a line that says Cursio does not read it, never as none, each for the reason in its own line. The guide reads the same kinds out of
-/// `.agents/`, `.claude/` and `.cursor/` too, by default and configurably (`compat`), and no place of those is listed: each is the folder of an agent whose own cell reads it, and a mark of Grok on a
+/// home); skills are read from the folders below and given none, and plugins stay `Unknown`, which is drawn as a line that says Cursio does not read it, never as none. The guide reads the same kinds out of
+/// `.agents/`, `.claude/` and `.cursor/` too, by default and configurably (`compat`), and no place of those is listed but `.agents/skills`: each is the folder of an agent whose own cell reads it, and a mark of Grok on a
 /// thing found there is a choice that is not made here.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, Kind, MD, Place, Spot};
+    use super::customize::{Base, Cell, Customize, MD, Place, Shape, Spot};
     Customize {
-        // `08-skills.md` ("Skill Locations") names `skills/`, a folder with a `SKILL.md` each, in `~/.grok/` (`$GROK_HOME`) and in `.grok/` from the working folder up to the repository root. Unknown and not
-        // `Has` because a skills cell that reads is also the card's `skills_subdir` (`customize_tests.rs` ties the two), and that field makes the Library give a skill to `~/.grok/skills` as a SYMLINK into its
+        // `08-skills.md` ("Skill Locations") names `skills/`, a folder with a `SKILL.md` each, in `~/.grok/` (`$GROK_HOME`) and in `.grok/` from the working folder up to the repository root; the study of the agents' skill
+        // folders (2026-12-05) adds `.agents/skills` in the home and in a project, which is read as Devin's is (its own two spots, not the whole `SHARED` set). The cell READS and the card gives none: a skills cell that
+        // reads is not the card's `skills_subdir` (`customize_tests.rs` names the cards that read skills and give none), and that field is what makes the Library give a skill to `~/.grok/skills` as a SYMLINK into its
         // own folder (`library_skills.rs`) and the first screen's Continue link the Cursio skill there (`welcome/plan.rs`). The guide says nothing of whether Grok follows a link that leaves `skills/`, and
-        // `09-plugins.md` (Troubleshooting) says it does NOT load a plugin's skill that links outside the plugin: so that is a question for one real run and for the owner, not a side effect of a cell.
-        skills: Cell::Unknown,
+        // `09-plugins.md` (Troubleshooting) says it does NOT load a plugin's skill that links outside the plugin: so that stays a question for one real run and for the owner, not a side effect of a cell.
+        skills: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "skills", Shape::SkillDirs),
+            Spot::new(Base::Project, ".grok/skills", Shape::SkillDirs),
+            Spot::new(Base::Home, ".agents/skills", Shape::SkillDirs),
+            Spot::new(Base::Project, ".agents/skills", Shape::SkillDirs),
+        ])),
         // `07-mcp-servers.md`: TOML in `~/.grok/config.toml` and `.grok/config.toml`, which `grok mcp add` writes (SEEN, `mcp_config_rel` below). The cell reads what the card's MCP group names (the file, the
         // project's file and the shape), and the view reads that file as TOML (`customize::servers_of`); `customize_tests.rs` ties a cell that reads to the card's `mcp_config_rel`.
         servers: Cell::Has(Place::FROM_CARD),
@@ -294,9 +300,8 @@ const CUSTOMIZE: super::customize::Customize = {
         // of `customize.rs` reads a folder of plugin folders (`PluginList` is Claude Code's file, `PluginCache` Cursor Agent's cache), and a listing of the folder would draw as present what the program does
         // not load.
         plugins: Cell::Unknown,
-        // The reason of its skills, said by the page under `Not read yet` (b4753): the guide names the folder, and whether to list it waits for the one real run with a linked skill (above), which is not
-        // the page's to decide; the words are the card's `no_skills_reason` said for the list and not for the Library.
-        unread: &[(Kind::Skills, "its guide names a folder of skills, and Cursio does not list it yet")],
+        // No reason is said for a kind that is not read: the skills were the one that had it (b4753), and they are read now. The card's `no_skills_reason` is the Library's and stays.
+        unread: &[],
     }
 };
 
@@ -597,14 +602,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `/plugins`, `/resume`, `/theme`, ...). `/compact` is one of them: the window says a typed `/compact` to the agent as words, so where the agent does not say it has a command of that name the
     // one that is meant is its screen's, as for Cursor Agent. `/m` and `/t` are the short names of its `/model` and `/theme` on its screen, which a Thread has neither of. The page is the docs and not
     // a run of the installed program (the names that its live `available_commands_update` gives are owed), so a name that its version lacks is a door to a screen that does not have it, which is quiet,
-    // and a name that it says it has stays the agent's (`Talk::has`). `chat_offer::four_pages_tests` walks the page word by word.
+    // and a name that it says it has stays the agent's (`Talk::has`). `chat_offer::four_pages_tests` walks the page word by word. The nine at the end of the list (`auto-review`, `connectors`,
+    // `create-workflow`, `density`, `queue`, `resume-claude`, `resume-codex`, `share`, `transcript`) are names of its table that the first reading of the page missed: they are on no list of the window
+    // and not among what the program advertises over its protocol (`grok_read.jsonl`), so a typed one was words for the model and billed as a turn. `chat_offer::grok_antigravity_screen_tests` has each.
     screen_only: &[
         "dashboard", "agents-dashboard", "sessions", "compact", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete",
         "rename", "title", "m", "context-window", "always-approve", "auto", "multiline", "ml", "history", "compact-mode", "vim-mode", "edit-prompt", "minimal",
         "fullscreen", "full", "view-plan", "show-plan", "plan-view", "memory", "mem", "flush", "dream", "remember", "marketplace", "skills", "imagine", "imagine-video",
         "loop", "goal", "deep-research", "workflow", "workflows", "t", "feedback", "mcps", "terminal-setup", "terminal-check", "terminal-info", "release-notes",
         "changelog", "docs", "howto", "guides", "tutorial", "tour", "onboarding", "import-claude", "config-agents", "agents", "personas", "usage", "cost", "privacy",
-        "preferences", "prefs", "timestamps", "find", "jump", "timeline", "expand",
+        "preferences", "prefs", "timestamps", "find", "jump", "timeline", "expand", "auto-review", "connectors", "create-workflow", "density", "queue", "resume-claude",
+        "resume-codex", "share", "transcript",
     ],
     // The page that Grok opens in the browser ends in a code to paste (the owner's words, 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»), and a Thread has no
     // place for it: `Sign in` with `grok.com` runs `grok login` at the terminal of the pane, where the code goes in. Its other way, `xai.api_key`, is a key of the person's own (`XAI_API_KEY`

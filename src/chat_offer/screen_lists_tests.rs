@@ -71,7 +71,8 @@ fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_re
         for (at, name) in card.screen_only.iter().enumerate() {
             let who = card.display_name;
             // One colon at most, between two words: Claude Code's `/ship:review` and `/ship:steward` are the names that its table gives to two aliases.
-            let spelled = |word: &str| !word.is_empty() && word.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+            // Mended to the new fact: Antigravity's screen has a `/generative_ui`, with the underscore, so a word may hold one beside the lower case, the digits and the hyphen.
+            let spelled = |word: &str| !word.is_empty() && word.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_');
             assert!(name.split(':').count() <= 2 && name.split(':').all(spelled), "{who}: /{name} is spelled as a screen spells it: lower case, no slash");
             assert!(!card.screen_only[..at].contains(name), "{who}: /{name} is listed twice");
             assert!(!TERMINAL_ONLY.contains(name), "{who}: /{name} is on the common list already, which every agent has");

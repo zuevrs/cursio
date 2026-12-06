@@ -52,6 +52,8 @@ mod helper_record;
 mod list_agents;
 // The window that Claude Code says in its answer to `/context`, which the usage ring takes in place of the adapter's size.
 mod context_window;
+// The usage ring of an agent that says no `usage_update` but the count of tokens with every update and the window of each model (Grok Build).
+mod total_tokens;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
 mod wakeups;
 // Where an MCP server is signed in to, said when a Codex or Claude Code Thread was asked to do it and cannot.
@@ -955,6 +957,8 @@ pub struct Engine {
     /// The window of each model that the card read from what the agent said when it made the session, as the model's id and its tokens (`VendorAcpQuirks::model_windows`), for the card that shows
     /// the context from the answer of a turn (`learn_context`).
     model_windows: Vec<(String, u64)>,
+    /// The windows that the agent said for its models, and whether it has said its usage in its own words, for the ring of an agent that says only the count of tokens (`total_tokens.rs`).
+    totals: total_tokens::Totals,
     /// What stood after the command's name in the text that the turn at work began with (`login scratch` for `/mcp login scratch`), empty when it began with words (`mcp_sign_in.rs`).
     turn_args: String,
     /// The line to say at the end of the turn about where an MCP server is signed in to, when the agent's answer called for it (`mcp_sign_in.rs`).
@@ -1217,6 +1221,7 @@ impl Engine {
             sign_in_line: None,
             own_window: None,
             model_windows: Vec::new(),
+            totals: total_tokens::Totals::default(),
             signing: None,
             not_read_said: false,
             keeping: keep::Keeping::default(),

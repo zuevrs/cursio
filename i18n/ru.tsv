@@ -6788,6 +6788,7 @@ Used	Использовано
 {} tokens	токенов: {}
 Cost so far	Стоимость на сейчас
 Compact context (/compact)	Сжать контекст (/compact)
+Compact context (/compress)	Сжать контекст (/compress)
 Context breakdown (/context)	Состав контекста (/context)
 The note in the Changes panel has the command that puts the files back	В заметке на панели «Изменения» есть команда, возвращающая файлы на место
 Open in built-in Browser	Открыть во встроенном Браузере

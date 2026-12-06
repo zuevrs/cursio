@@ -24,7 +24,7 @@
 //!   named `mcp_<server>_<tool>` of kind `other` with no result text on the wire, and one permission ask with the options `allow` and `deny`. That the tool's answer reaches the MODEL was not proved:
 //!   the route of that run lost the results of every tool, the program's own as well.
 //!
-//! OWED to one more real run, each left `Unknown` or off until it is seen: `agy plugin install` and where a plugin is kept; the commands and the subagents of the Customize view; which route its sign-in takes and
+//! OWED to one more real run, each left `Unknown` or off until it is seen: `agy plugin install` and where a plugin is kept; the commands of the Customize view; which route its sign-in takes and
 //! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
 //! while quiet (`wake`).
 
@@ -384,11 +384,13 @@ impl VendorHooks for AntigravityHooks {
 
 /// What Antigravity keeps of the seven kinds of the Customize view, and where. SEEN on 1.5.11 (its own guide): a project's customization is in `.agents/` (or `.agent/`, `_agents/`,
 /// `_agent/`) and a person's in `~/.gemini/config/` (`HOME` moves it): skills as `skills/<name>/SKILL.md`, rules as `GEMINI.md`, `AGENTS.md` and `rules/*.md` in a project, plugins as
-/// `plugins/<name>/plugin.json`, hooks in `hooks.json` and servers in `mcp_config.json`. Read here: skills, rules, servers and hooks. Servers and hooks are read through the card's own
+/// `plugins/<name>/plugin.json`, hooks in `hooks.json` and servers in `mcp_config.json`. Read here: skills, rules, subagents, servers and hooks. Servers and hooks are read through the card's own
 /// facts (`mcp_*` and `HOOKS`); the person's own hooks in `hooks.json` are NOT listed (the top level of that file is hook NAMES, which neither `HookShape` reads: a reader of that shape is
-/// owed), only how Cursio's own stand. Plugins stay `Unknown`: the place is known, but no `Shape` reads a folder that holds a `plugin.json`. Commands and subagents stay `Unknown`: nothing
-/// seen names a place for either. Where a PERSON's own rules are kept is not named by anything seen, so none is read. Its skills are in the `config/` root, not under the folder of the
-/// card (`default_home_rel`), so they are places counted from the home and the card has no `skills_subdir`.
+/// owed), only how Cursio's own stand. Plugins stay `Unknown`: the place is known, but no `Shape` reads a folder that holds a `plugin.json`. Commands stay `Unknown`: nothing seen names a place for
+/// them. Subagents are the `.md` files that lie directly in `.agents/agents` of a project (the study of the agents' folders, 2026-12-05, a page's word: no real `agy` was asked for one); no folder of a
+/// person's own is named for them, and the other spellings of the project's folder (`.agent`, `_agents`, `_agent`) are not named for them either, so only the one is read. Where a PERSON's own rules are
+/// kept is not named by anything seen, so none is read. Its skills are in the `config/` root, not under the folder of the card (`default_home_rel`), so they are places counted from the home and the card
+/// has no `skills_subdir`.
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, MD, Place, Shape, Spot};
     Customize {
@@ -410,7 +412,7 @@ const CUSTOMIZE: super::customize::Customize = {
         ])),
         commands: Cell::Unknown,
         hooks: Cell::Has(Place::FROM_CARD),
-        subagents: Cell::Unknown,
+        subagents: Cell::Has(Place::of(&[Spot::new(Base::Project, ".agents/agents", MD)])),
         plugins: Cell::Unknown,
         unread: &[],
     }
@@ -779,11 +781,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // text gives under them, in the page's order), but the ones that the window answers first (`/btw`, `/clear`, `/new`, `/diff`, `/effort`, `/fork`, `/model`, `/plan`, `/undo`) and the names of
     // the common list (`chat_offer::TERMINAL_ONLY`: `/settings`, `/hooks`, `/mcp`, `/resume`, ...). Its screen draws each of these and a Thread has none, so a word that is not here went to the model
     // as a prompt that is billed. The page is a saved copy and not a run of the program: a name that the agent says it has stays the agent's all the same (`Talk::has`), and
-    // `chat_offer::four_pages_tests` walks the page word by word.
+    // `chat_offer::four_pages_tests` walks the page word by word. The four at the end of the list (`automation`, `generative_ui`, `mcp-app-development`, `off`) are names of its screen that the saved
+    // page does not carry: they are on no list of the window and not among what the program advertises over its protocol, so a typed one was words for the model and billed as a turn
+    // (`run-workflow` is another name of its screen, but the program advertises it, so it stays the agent's and is not here). `chat_offer::grok_antigravity_screen_tests` has each.
     screen_only: &[
         "add-dir", "agents", "agy-customizations", "antigravity-guide", "artifact", "boost", "browser", "changelog", "codesearch", "cs", "search", "context", "copy",
         "credits", "exit", "quit", "feedback", "goal", "grill-me", "help", "keybindings", "learn", "open", "plugin", "rename", "remote-control", "switch", "conversation",
-        "rewind", "schedule", "skills", "statusline", "swarm", "teamwork", "title", "usage", "quota", "record",
+        "rewind", "schedule", "skills", "statusline", "swarm", "teamwork", "title", "usage", "quota", "record", "automation", "generative_ui", "mcp-app-development", "off",
     ],
     // Google's page ends in a code to paste (the owner's words, 2026-11-21): `Sign in` with `oauth-personal` opens Antigravity's own first screen at the terminal of the pane, where the code goes in.
     // The other three ways (`oauth-business`, `agent-platform` and the key) were not seen to open a page that ends in a code, so they stay with the agent, and the Thread offers the terminal while

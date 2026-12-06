@@ -35,23 +35,22 @@ const OTHERS: f32 = 0.45;
 /// What the foot of the tray offers about compacting: the one action of the tray.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::chat_ui) enum Compact {
-    /// The agent has no `/compact` to be told: no row is drawn.
+    /// The agent has no command to be told to compact by: no row is drawn.
     No,
-    /// The row stands. `ready` is whether pressing it is answered now: the agent is up and nothing is at work in the Thread.
-    Row { ready: bool },
+    /// The row stands. `ready` is whether pressing it is answered now: the agent is up and nothing is at work in the Thread. `word` is the name of the command that the agent compacts by, which the row
+    /// says and presses: `compact`, or `compress` for an agent that has only that.
+    Row { ready: bool, word: &'static str },
     /// The agent is compacting its context now: the row says so, and there is nothing to press.
     Busy,
 }
 
-/// What the foot of the tray is for an agent: `compacts` is whether it compacts when it is told `/compact` (`chat_offer::Talk::compacts`), `ready` whether the Thread is up and at rest,
-/// `compacting` whether the agent says it is compacting (`is_compacting`).
-pub(in crate::chat_ui) fn compact_of(compacts: bool, ready: bool, compacting: bool) -> Compact {
-    if compacting {
-        Compact::Busy
-    } else if compacts {
-        Compact::Row { ready }
-    } else {
-        Compact::No
+/// What the foot of the tray is for an agent: `word` is the name that it compacts by when it is told `/NAME` (`chat_offer::Talk::compact_word`, none where it has no such command), `ready` whether the
+/// Thread is up and at rest, `compacting` whether the agent says it is compacting (`is_compacting`).
+pub(in crate::chat_ui) fn compact_of(word: Option<&'static str>, ready: bool, compacting: bool) -> Compact {
+    match (compacting, word) {
+        (true, _) => Compact::Busy,
+        (false, Some(word)) => Compact::Row { ready, word },
+        (false, None) => Compact::No,
     }
 }
 
@@ -355,7 +354,7 @@ fn foot_action(words: &'static str, probe: &'static str, ready: bool, live: Live
     }
 }
 
-/// The action at the foot of the tray that sums the context up, drawn in `live` on each frame: `Compact context (/compact)`, or `Compacting…` while the agent does it.
+/// The action at the foot of the tray that sums the context up, drawn in `live` on each frame: `Compact context (/compact)` (`/compress` for an agent that has only that), or `Compacting…` while the agent does it.
 pub(in crate::chat_ui) fn compact_row(words: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     foot_action(words, "chat-usage-compact", ready, live)
 }
@@ -366,7 +365,7 @@ pub(in crate::chat_ui) fn parts_row(words: &'static str, ready: bool, live: Live
 }
 
 /// The menu of the ring: the tray of what the agent said, and, where the agent has them, what to do about a context that fills up: to have the agent say what it is made of
-/// (`/context`) and to have it sum it up (`/compact`), each said to it as any words of the person are. It is also what the overflow lists for a ring that the bar has no room for.
+/// (`/context`) and to have it sum it up (`/compact`, or `/compress` where that is the name it has), each said to it as any words of the person are. It is also what the overflow lists for a ring that the bar has no room for.
 pub(in crate::chat_ui) fn usage_menu(
     usage: chat::Usage,
     turn: Option<Request>,
@@ -395,13 +394,15 @@ pub(in crate::chat_ui) fn usage_menu(
         }
         match compact {
             Compact::No => menu,
-            Compact::Row { ready } => {
+            Compact::Row { ready, word } => {
                 let view = view.clone();
+                // The row says the name that the agent compacts by, and presses it: Hermes Agent has `/compress` and no `/compact`.
+                let words = if word == "compress" { tr!("Compact context (/compress)") } else { tr!("Compact context (/compact)") };
                 menu.item(
-                    crate::controls::menu_item(compact_row(tr!("Compact context (/compact)"), ready, live.clone()))
+                    crate::controls::menu_item(compact_row(words, ready, live.clone()))
                         .disabled(!ready)
                         .on_click(move |_, _, cx| {
-                            view.update(cx, |this, cx| this.say_again("/compact".to_string(), Vec::new(), cx)).ok();
+                            view.update(cx, |this, cx| this.say_again(format!("/{word}"), Vec::new(), cx)).ok();
                         }),
                 )
             }

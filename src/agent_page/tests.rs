@@ -157,11 +157,13 @@ fn an_agent_that_is_not_installed_has_no_program_and_stands_as_not_installed() {
     // Cursio has not read where Gemini CLI keeps its skills, so the page says that, with no count, and the card's own reason under it; it never says `None`.
     // Mended to the NEW fact (2026-12-02, b4756): the card's skills cell was `Not` (the agent has none), which the page drew as `None` over a reason that says Cursio has not read where they are; it is
     // `Unknown` now, so the hold is `NotReadBecause` and not `HasNone`. The pin held the cell's `Not` words since 2026-11-22 and holds now that the page says the card's own reason whatever it is.
+    // Mended to the NEW fact again (Gemini's skills): the cell reads the folders of the study of 2026-12-05 now (`gemini_grok_skills_tests.rs`), so the page counts what is in them (none here, with the place to put
+    // one) and says no reason; the reason that stands is the Library's alone, which still gives Gemini CLI no skill. The pin held the page to `NotReadBecause` and to the same words as the Library's.
     let skills = data.has.iter().find(|has| has.kind == Thing::Skills).expect("a row for every kind");
     let card = VendorId::Gemini.spec();
-    let reason = card.customize.unread_reason(Thing::Skills).expect("the card of Gemini CLI says why Cursio does not read its skills");
-    assert_eq!(skills.hold, Hold::NotReadBecause(reason), "{:?}", skills.hold);
-    assert_eq!(Some(reason), card.no_skills_reason, "the Library and the page say why in one set of words");
+    assert_eq!(skills.hold, Hold::Reads { count: 0, names: Vec::new(), add_in: Some("~/.gemini/skills".into()) }, "{:?}", skills.hold);
+    assert_eq!(card.customize.unread_reason(Thing::Skills), None, "a kind that is read has no reason to give");
+    assert!(card.no_skills_reason.is_some(), "the Library still says why it gives Gemini CLI no skill");
 }
 
 #[test]

@@ -50,7 +50,12 @@ fn a_cell_that_is_not_read_is_never_a_count_of_none() {
     // `p3_11_dsh_skills` put the folder on the card and `build172`'s `Unknown` met it in the merge); the rest of dsh is Unknown too.
     // Mended to the NEW fact (2026-12-01, the pages of the agents read again): dsh reads its rules too (its own package names the rules file of its home and the project's shared rules
     // file and `CLAUDE.md`), so its rules are `Reads` and the list said only its hooks and skills.
-    for (id, reads) in [(VendorId::Grok, &[Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills, Kind::Rules][..])] {
+    // Mended to the NEW fact (Grok's skills): its skills are read now, from `skills/` of its folder, `.grok/skills` and `.agents/skills` (`gemini_grok_skills_tests.rs`), so only its plugins stay Unknown and its
+    // list of what it reads has the skills in it. The pin said that its skills were Unknown.
+    for (id, reads) in [
+        (VendorId::Grok, &[Kind::Skills, Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers][..]),
+        (VendorId::Dsh, &[Kind::Hooks, Kind::Skills, Kind::Rules][..]),
+    ] {
         for kind in Kind::ALL {
             let cell = card(id).customize.cell(kind);
             let want = if reads.contains(&kind) { Standing::Reads } else { Standing::DoesNotRead };
@@ -77,10 +82,12 @@ fn a_card_that_says_why_it_does_not_read_a_kind_says_it_of_a_kind_that_is_unknow
         }
     }
     // The three lines of the first hour that said only `Not read yet` (b4753) and Gemini CLI's skills, which the card called `None` (b4756), say why now.
-    for (id, kind) in [(VendorId::Gemini, Kind::Skills), (VendorId::Hermes, Kind::Skills), (VendorId::Grok, Kind::Skills), (VendorId::Dsh, Kind::Servers)] {
-        assert!(matches!(card(id).customize.cell(kind), Cell::Unknown), "{} {}", card(id).key, kind.slug());
-        assert!(card(id).customize.unread_reason(kind).is_some(), "{} {}: it says why", card(id).key, kind.slug());
-    }
+    // Mended to the NEW fact (Gemini's and Grok's skills): both cells read their folders now (`gemini_grok_skills_tests.rs`), so neither has a reason to give for a kind that is not read, and the loop is the two
+    // lines that are still not read: Hermes Agent's skills and dsh's servers. The pin held the cells of the four to `Unknown`.
+    // Mended to the NEW fact again (Hermes Agent's skills): its cell reads the level of categories now (`hermes_tests/skills.rs`), so the one line that is still not read is dsh's servers.
+    let (id, kind) = (VendorId::Dsh, Kind::Servers);
+    assert!(matches!(card(id).customize.cell(kind), Cell::Unknown), "{} {}", card(id).key, kind.slug());
+    assert!(card(id).customize.unread_reason(kind).is_some(), "{} {}: it says why", card(id).key, kind.slug());
 }
 
 #[test]
@@ -93,14 +100,21 @@ fn a_pill_is_drawn_when_an_agent_here_may_have_the_kind() {
     assert!(!alone.contains(&Kind::Subagents) && alone.contains(&Kind::Plugins) && alone.len() == 6, "{alone:?}");
     let two = kinds_here(&[pi, card(VendorId::Claude)]);
     assert_eq!(two, Kind::ALL.to_vec());
-    // A kind that is not read yet still counts: Grok may have skills, Cursio does not read them, and the pill says that.
-    assert!(kinds_here(&[card(VendorId::Grok)]).contains(&Kind::Skills));
+    // A kind that is not read yet still counts: Gemini CLI may have plugins, Cursio does not read them, and the pill says that.
+    // Mended to the NEW fact (Grok's skills): Grok's skills are read now, so the card that stands for a kind that is not read is Gemini CLI's plugins (the card says no folder for them).
+    assert!(matches!(card(VendorId::Gemini).customize.plugins, Cell::Unknown));
+    assert!(kinds_here(&[card(VendorId::Gemini)]).contains(&Kind::Plugins));
 }
 
 /// The cards whose skills cell reads folders and whose `skills_subdir` is none: Cursio lists what is in them and puts no skill of its own there. Antigravity's skills are in a root that is not under
 /// its own folder; for Devin and Droid the pages name the folders and say nothing of a link. A card joins this list by a person who has read why, and the reason stands in the card's
 /// comment at its skills cell; it leaves it by getting a `skills_subdir` once a real agent was seen to follow a link.
-const READS_AND_GIVES_NONE: [&str; 3] = ["antigravity", "devin", "droid"];
+/// Gemini CLI and Grok are on it since their skills cells were given the folders of the study of 2026-12-05 (`gemini_grok_skills_tests.rs`), and Hermes Agent since its cell reads the level of categories its page puts
+/// its skills in (`hermes_tests/skills.rs`).
+const READS_AND_GIVES_NONE: [&str; 6] = ["antigravity", "devin", "droid", "gemini", "grok", "hermes"];
+
+/// Of those, the two that say WHY they give none (`no_skills_reason`), which is what makes each an agent of the Library, given its servers there and no skills; the three others say nothing and are no agent of it.
+const AND_SAY_WHY: [&str; 2] = ["gemini", "grok"];
 
 #[test]
 fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
@@ -119,10 +133,17 @@ fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
             // agent follows a LINK out of its `skills/` folder, which is what `skills_subdir` makes the Library and the setup screen put there (and a card with that field is an agent of the Library,
             // whose servers and prompts go to it as well). So these cards read skills and give none, as Antigravity does: they are named here, each with its reason at its card's skills cell, and
             // are no agent of the Library. The pin said that a card that reads skills has a folder of its own that is `skills_subdir`.
+            // Mended to the NEW fact (Gemini's and Grok's skills): two of the cards that read skills and give none say why they give none, and a card that says so is an agent of the Library (`library::Agent` takes a card
+            // that has a folder of skills or a reason for none), given its servers there and no skills. The pin said that every card that reads skills and gives none says nothing and is no agent of the Library.
             Cell::Has(place) if READS_AND_GIVES_NONE.contains(&key) => {
-                assert!(spec.skills_subdir.is_none() && spec.no_skills_reason.is_none(), "{key}: it reads its skills and gives none, so it is no agent of the Library");
-                assert!(crate::library::Agent::try_from(id).is_err(), "{key}");
-                assert!(place.spots.iter().all(|spot| spot.shape == Shape::SkillDirs) && place.spots.iter().any(|spot| spot.base == Base::Agent), "{key}: folders of skills, one of them its own");
+                assert!(spec.skills_subdir.is_none(), "{key}: it reads its skills and gives none");
+                assert_eq!(spec.no_skills_reason.is_some(), AND_SAY_WHY.contains(&key), "{key}: only the two that say why have a reason");
+                assert_eq!(crate::library::Agent::try_from(id).is_ok(), AND_SAY_WHY.contains(&key), "{key}: the reason is what makes it an agent of the Library");
+                // Mended to the NEW fact (Hermes Agent's skills): a card may read its skills one level below a category folder (`Shape::SkillCategories`), as Hermes Agent's page puts them. The pin asked for plain folders of skills.
+                assert!(
+                    place.spots.iter().all(|spot| matches!(spot.shape, Shape::SkillDirs | Shape::SkillCategories)) && place.spots.iter().any(|spot| spot.base == Base::Agent),
+                    "{key}: folders of skills, one of them its own"
+                );
             }
             Cell::Has(place) => {
                 let own = place.spots.iter().find(|spot| spot.base == Base::Agent).unwrap_or_else(|| panic!("{key}: no folder of its own"));
@@ -253,7 +274,10 @@ fn what_a_card_does_not_offer_to_the_slash_menu_is_not_scanned_by_it() {
     assert!(codex.iter().any(|spot| spot.path == "prompts" && !spot.slash));
     let cursor = spots_of(Some(VendorId::Cursor), Kind::Skills);
     assert!(cursor.iter().any(|spot| spot.base == Base::BuiltIn && spot.path == "skills-cursor" && !spot.slash));
-    assert!(spots_of(Some(VendorId::Grok), Kind::Skills).is_empty() && spots_of(None, Kind::Hooks).is_empty());
+    // Mended to the NEW fact (Grok's skills): Grok's skills have places now, and the `/` menu is offered none of them (a place is offered only where its card says `slash`); the card with no place for a kind is
+    // Hermes Agent's plugins (Cursio reads no folder of them). The pin said that Grok had no place of skills.
+    assert!(!spots_of(Some(VendorId::Grok), Kind::Skills).is_empty() && spots_of(Some(VendorId::Grok), Kind::Skills).iter().all(|spot| !spot.slash));
+    assert!(spots_of(Some(VendorId::Hermes), Kind::Plugins).is_empty() && spots_of(None, Kind::Hooks).is_empty());
 }
 
 #[test]

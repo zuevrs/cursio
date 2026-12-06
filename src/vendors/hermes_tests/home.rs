@@ -46,11 +46,14 @@ fn its_servers_are_the_yaml_file_that_the_card_names_and_no_other_file_is_read_f
 // (`Place::FROM_CARD`, read from the card's own slices); the pin said that no kind was read. The other five were not looked up and stay `Unknown`.
 // Mended to the new fact again (2026-12-01, its pages read again): its rules are the context files of its page, read from the card, so three kinds are read and four stay `Unknown`, each with the
 // reason over its cell in the card. The pin said that five stayed `Unknown`.
-fn the_customize_view_reads_its_servers_hooks_and_rules_and_says_cursio_does_not_read_the_other_four_and_never_that_it_has_none() {
+// Mended to the new fact again (its skills, 2026-12-06): its skills are read from the folders of its page, with the level of categories (`skills.rs`), so four kinds are read and three stay `Unknown`.
+// The pin said that four stayed `Unknown`.
+fn the_customize_view_reads_its_skills_servers_hooks_and_rules_and_says_cursio_does_not_read_the_other_three_and_never_that_it_has_none() {
     let c = &hermes().customize;
-    for (kind, cell) in [("skills", &c.skills), ("commands", &c.commands), ("subagents", &c.subagents), ("plugins", &c.plugins)] {
+    for (kind, cell) in [("commands", &c.commands), ("subagents", &c.subagents), ("plugins", &c.plugins)] {
         assert!(matches!(cell, Cell::Unknown), "{kind}: a kind that nobody could read is `Unknown`, which is drawn as a line that says Cursio does not read it");
     }
+    assert!(matches!(c.skills, Cell::Has(_)), "skills: read, from the folders of its page");
     for (kind, cell) in [("servers", &c.servers), ("hooks", &c.hooks)] {
         assert_eq!(cell.place(), Some(crate::vendors::customize::Place::FROM_CARD), "{kind}: read through the card's own slice");
     }
@@ -58,7 +61,7 @@ fn the_customize_view_reads_its_servers_hooks_and_rules_and_says_cursio_does_not
 }
 
 #[test]
-fn hermes_reads_the_context_files_its_page_names_and_no_skill_in_a_stand_in_home() {
+fn hermes_reads_the_context_files_its_page_names_and_the_skills_below_its_categories_in_a_stand_in_home() {
     use crate::customize::{World, read};
     use crate::vendors::{VendorId, customize::Kind};
     let dir = crate::vendors::customize_tests::stand_in("hermes");
@@ -76,9 +79,10 @@ fn hermes_reads_the_context_files_its_page_names_and_no_skill_in_a_stand_in_home
     put(project.join("CLAUDE.md"), "A compatible name.\n");
     // Cursor's file that its page reads when none of the others is there is not one of the places of the card.
     put(project.join(".cursorrules"), "Cursor's.\n");
-    // Its skills are one level below a category folder (`mlops/axolotl`), which no shape of the view reads, so the cell is `Unknown` and the view lists nothing of them, whether or not a folder is flat.
+    // Its skills are one level below a category folder (`mlops/axolotl`), and the view reads that level (`Shape::SkillCategories`), whether or not a folder is flat.
+    // Mended to the new fact (its skills, 2026-12-06): the cell was `Unknown` and the view listed nothing of them, whether or not a folder was flat; both are listed now.
     put(own.join("skills/mlops/axolotl/SKILL.md"), "---\nname: axolotl\n---\nTrain it.");
-    put(own.join("skills/flat/SKILL.md"), "---\nname: flat\n---\nNot listed.");
+    put(own.join("skills/flat/SKILL.md"), "---\nname: flat\n---\nListed too.");
 
     let list = read(&World::under(&home, Some(&project)));
     assert!(list.here.contains(&VendorId::Hermes), "{:?}", list.here);
@@ -91,6 +95,6 @@ fn hermes_reads_the_context_files_its_page_names_and_no_skill_in_a_stand_in_home
     let mut rules = ["~/.hermes/SOUL.md", ".hermes.md", "HERMES.md", "AGENTS.override.md", "AGENTS.md", "CLAUDE.md"].map(String::from).to_vec();
     rules.sort();
     assert_eq!(reads(Kind::Rules), rules, "its own `SOUL.md`, and the files of its page at the root of the project; not Cursor's `.cursorrules`");
-    assert!(reads(Kind::Skills).is_empty(), "not read, so no entry and no count that could be taken for none");
+    assert_eq!(reads(Kind::Skills), ["axolotl", "flat"], "read: the skill below a category and the one that lies in the folder itself");
     let _ = std::fs::remove_dir_all(&dir);
 }

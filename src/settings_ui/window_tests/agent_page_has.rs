@@ -83,8 +83,9 @@ fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx:
     // one that is empty. Mended to the new fact (2026-12-01): the page says what it is instead, in a line of its own (`agent-page-none-KIND`, `agent-page-unread-KIND`), which the next test pins.
     let boxes = pick_open(cx, handle, &view, "codex");
     assert!(!boxes.has("agent-page-has-plugins"), "Cursio does not read the plugins of Codex: {:?}", names(&boxes));
+    // Mended to the NEW fact (the skill folders of Gemini CLI, `gemini_grok_skills_tests`): Cursio reads its skills now, so its page has the line of them; its extensions are still not read, and are no line.
     let boxes = pick_open(cx, handle, &view, "gemini");
-    assert!(!boxes.has("agent-page-has-skills"), "Cursio has not read where Gemini CLI keeps its skills, so it has none to name: {:?}", names(&boxes));
+    assert!(boxes.has("agent-page-has-skills") && !boxes.has("agent-page-has-plugins"), "Cursio reads the skills of Gemini CLI and not its extensions: {:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

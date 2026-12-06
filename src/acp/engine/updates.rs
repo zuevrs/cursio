@@ -256,6 +256,11 @@ impl Engine {
         if child_session.is_none() {
             self.own_turn_work(update, out);
         }
+        // An agent that says no `usage_update` and says the count of tokens beside each update, with the window of its models (Grok), has its ring from them (`total_tokens.rs`). The count that a helper's
+        // update says is the helper's own and is left out.
+        if child_session.is_none() {
+            self.learn_total_tokens(params, update, out);
+        }
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
                 self.learn_settings(update, out);

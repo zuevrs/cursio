@@ -881,6 +881,7 @@ impl Engine {
             self.fatal("the agent made no session of the one it was asked to fork".to_string(), out);
             return;
         };
+        self.totals.learn(&result);
         self.learn_settings(&result, out);
         self.forked_answer = Some(result.clone());
         self.forked = Some(made);
@@ -962,6 +963,8 @@ impl Engine {
         // What the chips of the session that was left showed (`account.rs`) is what the Thread shows, and the new session says its own: it is asked for again below.
         let shown: Vec<(String, String)> =
             if self.switching.is_some() { self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect() } else { Vec::new() };
+        // The window of each model that the agent lists, for the ring of an agent that says only the count of tokens (`total_tokens.rs`).
+        self.totals.learn(&result);
         self.learn_settings(&result, out);
         // What the adapter tells of its start is said again as a chunk a moment after this answer: that chunk is a note (`failed.rs`, b745).
         self.adapter.startup = self.vendor().and_then(|card| card.acp_quirks.startup_info(&result));
@@ -1535,6 +1538,8 @@ impl Engine {
         let Some(usage) = Transcript::usage_of(update) else {
             return;
         };
+        // An agent that says its usage has said it in the way the ring is made for: the count that some say with each update is not read besides (`total_tokens.rs`).
+        self.totals.said_usage();
         let usage = self.with_own_window(usage);
         if self.is_replaying() {
             self.last_usage = crate::thread_usage::parse_usage_update(update);

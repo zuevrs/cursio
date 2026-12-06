@@ -468,8 +468,10 @@ mod tests {
             // for all: Gemini CLI's cell is `Not` (its own command manages its skills, and Cursio has not read where it keeps them), Grok's is `Unknown`. The rows said `NoSkillsFolder` for both.
             // Mended to the NEW fact (2026-12-02, b4756): Gemini CLI's cell is `Unknown` too now, for that is what its card says (Cursio has not read where it keeps its skills; it does not say that it has none),
             // so its reason is `SkillsNotRead`; the row said `NoSkillsFolder`, which says that Cursio knows of no folder for them.
-            (Gemini, Writes, false, false, vec![SkillsNotRead]),
-            (Grok, Writes, false, false, vec![SkillsNotRead]),
+            // Mended to the NEW fact (the skill folders of Gemini CLI and Grok, `gemini_grok_skills_tests`): both cells are `Has` now (their folders are read and no skill is linked in, for no page says that either
+            // follows a link out of `skills/`), so the reason is `SkillsNotLinked` for both. The rows said `SkillsNotRead`.
+            (Gemini, Writes, false, false, vec![SkillsNotLinked]),
+            (Grok, Writes, false, false, vec![SkillsNotLinked]),
             // Droid is watched by the hooks that are written for it (its folder's `hooks.json`) and is not taught: no skill is put in its skills folder, which its page names and Cursio reads now, because no page
             // says that it follows a link out of `skills/`; so no note either. Mended to the new fact (2026-12-01): its cell is `Has`, so the reason is `SkillsNotLinked` (the row said `NoSkillsFolder`).
             (Agent::from(crate::vendors::VendorId::Droid), Writes, false, false, vec![SkillsNotLinked]),
@@ -480,7 +482,8 @@ mod tests {
             // nor taught: both reasons for less were named. Mended to the new fact (its hooks, 2026-11-22, `hermes_hooks_tests`): it has hooks of Cursio's now (the block of its `config.yaml` and the pairs of its
             // allowlist), so it is watched by what is written for it; no folder of skills is read from its pages, so it is not taught. The row said `Itself` with both reasons for less.
             // Mended again to the new fact (2026-12-01): its cell is `Unknown` (its page puts a skill below a category folder, which the view cannot read), so the reason is `SkillsNotRead`.
-            (hermes(), Writes, false, false, vec![SkillsNotRead]),
+            // Mended to the NEW fact (its skills, 2026-12-06): the view reads that level now (`Shape::SkillCategories`), so its cell is `Has` and the reason is `SkillsNotLinked`, as for the others that read and give none.
+            (hermes(), Writes, false, false, vec![SkillsNotLinked]),
             // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): Antigravity has hooks of Cursio's now (its named hook `cursio` in `config/hooks.json`), so it is watched
             // by what is written for it and is no longer told by its Thread alone; its skills are in a root that is not under its folder, so it is not taught, and the note of the skills has nothing to ride on.
             // The row said `Itself` with both reasons for less. Mended again to the new fact (2026-12-01): Cursio reads those skills (the cell is `Has`) and puts none there, so the reason is `SkillsNotLinked`.
@@ -635,13 +638,17 @@ mod tests {
         for gets in all.gets() {
             assert_eq!(gets.why_not_taught().is_some(), !gets.skill, "{}", gets.agent.title());
         }
-        // The reasons are the three standings of the cell: Gemini CLI, Grok and Hermes Agent share one, Droid, Antigravity and Devin another.
+        // The reasons are the standings of the cell: the pin said that Gemini CLI, Grok and Hermes Agent share one and Droid, Antigravity and Devin another.
+        // Mended to the NEW fact (the skill folders of Gemini CLI, Grok and Hermes Agent): their cells are `Has` now, so the six agents that are not taught have the one reason that their folders are read and no skill is
+        // linked in. The other two standings stay the reasons of a card whose cell has them (the table of
+        // `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named` pins what each card has).
         let why = |title: &str| all.gets().iter().find(|gets| gets.agent.title() == title).and_then(Gets::why_not_taught);
-        assert_eq!(why("Gemini CLI"), why("Grok"));
-        assert_eq!(why("Gemini CLI"), why("Hermes Agent"));
-        assert_eq!(why("Droid"), why("Antigravity"));
-        assert_eq!(why("Droid"), why("Devin"));
-        assert_ne!(why("Gemini CLI"), why("Droid"));
+        for title in ["Grok", "Droid", "Hermes Agent", "Antigravity", "Devin"] {
+            assert_eq!(why("Gemini CLI"), why(title), "{title}");
+        }
+        for gets in all.gets().iter().filter(|gets| !gets.skill) {
+            assert_eq!(gets.less(), [Less::SkillsNotLinked], "{}: its folders are read and no skill is linked in", gets.agent.title());
+        }
     }
 
     #[test]

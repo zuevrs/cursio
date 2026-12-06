@@ -1,7 +1,7 @@
 //! The commands that only Droid's and Hermes Agent's own screens have (`VendorSpec::screen_only` of the two cards), typed in a Thread of that agent. Droid runs none of its built-in commands over
-//! its protocol, so a line that began with one went to its model as words and the model made up an answer; Hermes's gateway refuses 28 commands of its screen with a note of its own, and runs two
-//! (`yolo`, `approvals`) that take its approvals away from the person without anything of the Thread changing. Either way the Thread says where the screen is and sends nothing. The lists are of the screens as they were looked at on 2026-12-04 (Droid 1.25.0, Hermes Agent 0.23.2) and are walked with the helper of
-//! `four_pages_tests`; the rules that every card's list obeys are in `screen_lists_tests`.
+//! its protocol, so a line that began with one went to its model as words and the model made up an answer; Hermes's gateway refuses 27 commands of its screen with a note of its own (the card
+//! listed 28 until `/stop`, which the gateway runs, left it), and runs two (`yolo`, `approvals`) that take its approvals away from the person without anything of the Thread changing. Either way the Thread
+//! says where the screen is and sends nothing. The lists are of the screens as they were looked at on 2026-12-04 (Droid 1.25.0, Hermes Agent 0.23.2) and are walked with the helper of `four_pages_tests`; the rules that every card's list obeys are in `screen_lists_tests`.
 
 use super::four_pages_tests::walk_the_page;
 use super::screen_lists_tests::{ADVERTISED, thread_of, typed_forms};
@@ -58,10 +58,10 @@ fn compact_is_droids_screen_and_no_words_for_its_model_unless_it_says_it_has_the
     assert_eq!(said(&thread_of(card, &["compact"]), &[], "/compact keep the tests"), Said::Agent);
 }
 
-/// Hermes Agent 0.23.2's screen: the 28 names that its table of what the gateway has marks as refused or unavailable over its protocol, and the two that it runs and that turn its approvals off
-/// (`yolo`, `approvals`), in the order of its own `/help`.
+/// Hermes Agent 0.23.2's screen: the 27 names that its table of what the gateway has marks as refused or unavailable over its protocol and that the card lists (`stop`, the 28th, is not one of
+/// them: see `stop_typed_in_a_thread_of_hermes_reaches_its_gateway_in_every_form`), and the two that it runs and that turn its approvals off (`yolo`, `approvals`), in the order of its own `/help`.
 const HERMES_SCREEN: &[&str] = &[
-    "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "stop", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
+    "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
     "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
 ];
 
@@ -75,7 +75,32 @@ const HERMES_ADVERTISED: &[&str] = &["help", "model", "tools", "context", "reset
 #[test]
 fn every_command_of_hermes_screen_that_its_gateway_refuses_is_said_where_it_is_and_none_goes_to_the_gateway() {
     walk_the_page(VendorId::Hermes, HERMES_SCREEN, HERMES_WINDOW);
-    assert_eq!(HERMES_SCREEN.len(), 30, "the 28 that its table refuses and the two that turn its approvals off");
+    // Mended to the new fact: 29, as `stop` is not listed any more. It was 30, the 28 that its table refuses and the two that turn its approvals off.
+    assert_eq!(HERMES_SCREEN.len(), 29, "the 27 that its table refuses and that the card lists, and the two that turn its approvals off");
+}
+
+#[test]
+fn stop_typed_in_a_thread_of_hermes_reaches_its_gateway_in_every_form_and_is_no_command_of_its_screen() {
+    // `/stop` ends the background delegations of Hermes (its docs: the Stop of a turn, which is `session/cancel`, leaves a top-level background batch running), and the gateway runs the lines of
+    // its registry over its protocol at once, so the line is sent to it as it was typed and is no door to the screen. That the gateway ends them over ACP is not seen yet; here is only where the line goes.
+    let card = VendorId::Hermes.spec();
+    assert!(!card.screen_only.contains(&"stop"), "the card does not list /stop");
+    for list in [HERMES_SCREEN, HERMES_WINDOW, HERMES_ADVERTISED] {
+        assert!(!list.contains(&"stop"), "/stop is on none of the lists that the tests walk");
+    }
+    let talk = thread_of(card, HERMES_ADVERTISED);
+    for text in typed_forms("stop").into_iter().chain(["/stop all of them".to_string(), "  /stop  ".to_string()]) {
+        let answer = said(&talk, &[], &text);
+        assert_ne!(answer, Said::Away("stop"), "{text:?} is no command of Hermes' screen that the Thread keeps from its gateway");
+        assert_eq!(answer, Said::Agent, "{text:?} goes to the gateway as it was typed");
+    }
+    // The menu does not offer it as a door to the screen either: a bare `stop` typed after the slash lists no row that goes there.
+    let rows = offers(&talk, &[], "stop", usize::MAX);
+    assert!(rows.iter().all(|row| !matches!(row, Offer::TerminalOnly(away) if away.name == "stop")), "no row of the menu sends /stop to the screen: {rows:?}");
+    // The other agents' cards that list `stop` (Codex's) keep it as the screen's: the name is the card's, and only Hermes' card gave it up.
+    let codex = VendorId::Codex.spec();
+    assert!(codex.screen_only.contains(&"stop"));
+    assert_eq!(said(&thread_of(codex, &ADVERTISED), &[], "/stop"), Said::Away("stop"));
 }
 
 #[test]

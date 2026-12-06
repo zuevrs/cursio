@@ -36,7 +36,8 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("refuses_programs", "unknown: a real Hermes"),
     ("client_terminal", "unknown: a real Hermes (whether it runs its commands through the client's terminal)"),
     // Mended to the new fact (2026-12-01, its pages read again): the rows of its rules left the table (the context files its page names are read), and the lines of the four that stay say what would settle each.
-    ("customize.skills", "unknown: a reader (its page puts a skill one level below a category folder, `~/.hermes/skills/mlops/axolotl/SKILL.md`, and the view lists the folders that lie directly in a place)"),
+    // Mended to the new fact (its skills, 2026-12-06): the row of `customize.skills` left the table over its line: the view reads the level of categories now (`Shape::SkillCategories`), so the cell reads
+    // `~/.hermes/skills`, `.hermes/skills` and `.agents/skills` and is no longer a reader that is not built. What stays unknown of its skills is on the line of `skills_subdir` above (a link that leaves `skills/`).
     ("customize.commands", "unknown: a reader (what a person adds are the entries of `quick_commands:` in `config.yaml`, and no reader lists the entries of that YAML mapping)"),
     ("customize.subagents", "unknown: a page (its page of delegation, where `delegate_task` starts child agents, was not read for a file or a folder of them)"),
     ("customize.plugins", "unknown: a reader (a plugin is a folder with `plugin.yaml` and Python code in `~/.hermes/plugins/`, and no shape of the view reads such a folder)"),
@@ -44,7 +45,7 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("forced_effort", "unknown: a page (no setting that forces a level is named)"),
     ("windows", "unknown: a page (nothing of it on Windows is saved but where its installer is; only a run on a Windows computer settles the rest)"),
     ("air", "unknown: a page"),
-    // Mended to the new fact (2026-12-04, its screen's `/help` and its table of what the gateway has, read against 0.23.2): the card lists the 28 names that the gateway refuses, so the cell is no longer empty. What is still
+    // Mended to the new fact (2026-12-04, its screen's `/help` and its table of what the gateway has, read against 0.23.2): the card lists the 27 names that the gateway refuses (28 until `/stop`, which the gateway runs, left the list), so the cell is no longer empty. What is still
     // unknown is the 25 names of its screen that the table does not name (`NOT_TRIED`): they stay off the list until one of them is tried by hand.
     ("screen_only", "unknown: a real Hermes (the 25 names of its screen that its table of what the gateway has does not name: several write files or open a page, so none was tried)"),
 ];
@@ -94,7 +95,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "rpc_ui" => spec.rpc_ui.is_none(),
             "refuses_programs" => !spec.refuses_programs,
             "client_terminal" => !spec.client_terminal,
-            "customize.skills" => matches!(spec.customize.skills, Cell::Unknown),
             "customize.commands" => matches!(spec.customize.commands, Cell::Unknown),
             "customize.subagents" => matches!(spec.customize.subagents, Cell::Unknown),
             "customize.plugins" => matches!(spec.customize.plugins, Cell::Unknown),
@@ -124,5 +124,6 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // Mended to the new fact (its record of a session, 2026-12-04): 31. `session_picks` (what its screen records of what a person chose) was seen on a real 0.23.2 (its `state.db` has the model of each session, and
     // a pick of its approvals or its level leaves no trace there) and left the table; the card reads the model (`session_picks_newer`).
     // Mended to the new fact (its real screens, 2026-12-04): 30. `draft_frame` (how its screen frames what a person has typed) was seen at 110 and at 70 columns and left the table: the card has a frame.
-    assert_eq!(UNKNOWN.len(), 30);
+    // Mended to the new fact (its skills, 2026-12-06): 29. `customize.skills` (the view reads a level of categories now, `Shape::SkillCategories`, and the cell reads the folders its page names) left the table.
+    assert_eq!(UNKNOWN.len(), 29);
 }

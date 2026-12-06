@@ -21,6 +21,11 @@
 //! Since the cards of Droid and Devin read where their real handshakes say that a second prompt is taken into the turn that runs (`promptWhileRunning`, `cognition.ai/midTurnPrompts`: both
 //! recordings say true), the replay of `droid_read`, `droid_tools` and `devin_read` has one line more, `{"t":"takes_in_turn","can":true}`, right after `Forkable`. The three `.expected` files were
 //! mended to that new fact, by that line only.
+//!
+//! Since the ring of Grok is drawn from the token count beside each of its updates (`acp::engine::total_tokens`), the replays of `grok_read` and `grok_tools` have a `Usage used=... size=256000` line
+//! where an update carries a count that is new, and no longer the `Usage used=24137 size=0` and `Usage used=39095 size=0` that stood at the end of each: those are the sums of the turn's tokens that the
+//! prompt's result carries and not what the context holds, and that result is read only where nothing was told of the usage before. `grok_read.expected` and `grok_tools.expected` were mended to that new
+//! fact, by those lines only.
 
 use super::*;
 use crate::handoff::{self, Origin};

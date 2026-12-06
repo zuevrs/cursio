@@ -1,5 +1,5 @@
-//! What the Customize view reads of Grok Build: the four cells that the guide it ships settles, its servers (the file of the card's MCP group, b3781: `grok_servers_tests.rs` in `customize/` reads them), and the
-//! two that it does not settle. The guide (`user-guide/` in
+//! What the Customize view reads of Grok Build: the four cells that the guide it ships settles, its servers (the file of the card's MCP group, b3781: `grok_servers_tests.rs` in `customize/` reads them), its skills
+//! (`gemini_grok_skills_tests.rs`), and the one that it does not settle. The guide (`user-guide/` in
 //! its home, 28 pages, kept with the other facts of the 1.0.89 runs) names the folders: rules as `*.md` directly in `rules/` of the agent's folder and of `.grok/` of
 //! a project (`12-project-rules.md`: "subdirectories are not scanned"), commands as `*.md` directly in `commands/` (`08-skills.md`), subagents as `.md` files in
 //! `agents/` (`16-subagents.md`), and hooks as the JSON files of `hooks/` (`10-hooks.md`). Stand-in homes, nothing of the real home, no real agent.
@@ -32,22 +32,23 @@ fn named<'a>(list: &'a Customize, kind: Kind, name: &str) -> &'a Entry {
 }
 
 #[test]
-fn five_of_the_seven_cells_are_read_and_the_two_that_the_guide_leaves_open_say_so() {
+fn six_of_the_seven_cells_are_read_and_the_one_that_the_guide_leaves_open_says_so() {
     // Mended to the new fact (b3781): the servers are read now, from the file that the card's MCP group names, so it was four and three before and is five and two.
+    // Mended again to the new fact (Grok's skills): the skills are read now too, from the folders of the guide and of the study of 2026-12-05, so it is six and one.
     let card = VendorId::Grok.spec();
-    for kind in [Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers] {
+    for kind in [Kind::Skills, Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers] {
         assert_eq!(card.customize.cell(kind).standing(), Standing::Reads, "{}", kind.slug());
     }
-    // Skills have a folder on the guide's page (`~/.grok/skills/<name>/SKILL.md`, `.grok/skills/<name>/`), and the card does not read it: a card that reads a skills folder is
-    // given Cursio's own skill by the setup screen (`skills_subdir`), and what that writes into the folder of a person's agent is not a thing that a cell may start. Servers are
+    // Skills have a folder on the guide's page (`~/.grok/skills/<name>/SKILL.md`, `.grok/skills/<name>/`), and the card reads it and gives none: a card that has a `skills_subdir` is given Cursio's own skill by the
+    // setup screen, and what that writes into the folder of a person's agent is not a thing that a cell may start. Servers are
     // TOML (`[mcp_servers.NAME]` of `config.toml`): the view reads such a file as TOML where the card's shape says so (`customize/toml_servers_tests.rs`), and the card names the file. Plugins have a folder and a marketplace on
     // the page (`09-plugins.md`) and nothing here reads either.
     let open: Vec<Kind> = Kind::ALL.into_iter().filter(|kind| matches!(card.customize.cell(*kind), Cell::Unknown)).collect();
-    assert_eq!(open, [Kind::Skills, Kind::Plugins]);
+    assert_eq!(open, [Kind::Plugins]);
     for kind in open {
         assert_eq!(card.customize.cell(kind).standing(), Standing::DoesNotRead, "{}", kind.slug());
     }
-    assert!(card.skills_subdir.is_none() && card.mcp_config_rel.is_some() && !card.mcp_install, "the two cells are open for the reasons above, and the card's own facts say the same");
+    assert!(card.skills_subdir.is_none() && card.mcp_config_rel.is_some() && !card.mcp_install, "the cell is open for the reason above, and the card's own facts say the same");
 }
 
 #[test]
@@ -98,7 +99,8 @@ fn grok_reads_its_rules_commands_and_subagents_from_the_folders_the_guide_names(
     assert_eq!(names(&list, Kind::Subagents), ["reviewer", "tester"]);
     assert_eq!(named(&list, Kind::Subagents, "reviewer").about, "Reviews a diff");
     assert_eq!(named(&list, Kind::Subagents, "tester").scope, Scope::Project);
-    // A kind that is not read draws nothing for Grok, whatever lies in its folders: the two that stay open are not counted as none. Servers are read now (b3781) and this home has no file of them.
+    // A kind that is not read draws nothing for Grok, whatever lies in its folders: the one that stays open is not counted as none. Servers are read now (b3781) and this home has no file of them, and nor has it a skill.
+    // Mended to the new fact (Grok's skills): the skills are read now, so they are listed here as none and not as a kind that is not read (`gemini_grok_skills_tests.rs` lists some).
     for kind in [Kind::Skills, Kind::Servers, Kind::Plugins] {
         assert!(names(&list, kind).is_empty(), "{}", kind.slug());
     }

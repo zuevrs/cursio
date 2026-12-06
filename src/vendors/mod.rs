@@ -349,6 +349,12 @@ mod windows_wsl_tests;
 // Gemini CLI's folder holds Antigravity's (`~/.gemini/antigravity-cli`), so a folder is its home only where it holds a file of its own (b2804).
 #[cfg(test)]
 mod gemini_home_tests;
+// Gemini CLI's and Grok's skills are read from the folders of the study of the agents' skill folders, and the cards give them none (`gemini_grok_skills_tests.rs`).
+#[cfg(test)]
+mod gemini_grok_skills_tests;
+// Gemini CLI's and Antigravity's subagents are read from the folders of the same study (`gemini_antigravity_subagents_tests.rs`).
+#[cfg(test)]
+mod gemini_antigravity_subagents_tests;
 // What the cards say of their agents' own screens, read across all of them at once (the first message on the command line).
 #[cfg(test)]
 mod screen_door_tests;

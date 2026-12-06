@@ -240,7 +240,9 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     let said = prose();
     for owed in [
         "`agy plugin install` and where a plugin is kept",
-        "the commands and the subagents of the Customize view",
+        // Mended to the new fact (its subagents, 2026-12-06): the subagents left the list of what is owed, for the card reads `.agents/agents` of a project (a page's word, in the study of the agents' folders); it said
+        // "the commands and the subagents of the Customize view".
+        "the commands of the Customize view",
         "which route its sign-in takes and whether that sign-in writes `modelProvider` into its settings",
         "a Thread that comes back after it was let go of while quiet (`wake`)",
     ] {
@@ -264,7 +266,10 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     let why = spec.wake.why_not().expect("not let go of until a handshake of it is recorded");
     assert!(why.contains("came back from its own screen") && why.contains("let go of while quiet") && why.contains("`traces/`"), "{why}");
     assert!(matches!(spec.customize.commands, super::customize::Cell::Unknown));
-    assert!(matches!(spec.customize.subagents, super::customize::Cell::Unknown));
+    // Mended to the new fact (its subagents, 2026-12-06): the cell READS the project's `.agents/agents` (`antigravity_files_tests`), from the page of its guide and not from a run; the pin said `Unknown`. The header
+    // does not list them as owed any more, and says what the cell reads.
+    assert!(matches!(spec.customize.subagents, super::customize::Cell::Has(_)));
+    assert!(!said.contains("the commands and the subagents of the Customize view"), "the subagents are read, so they are not owed");
     assert!(matches!(spec.customize.plugins, super::customize::Cell::Unknown));
     assert!(spec.extension.is_none());
 }

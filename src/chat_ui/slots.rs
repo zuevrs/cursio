@@ -1172,7 +1172,7 @@ impl ChatView {
         let (compact, parts) = match self.terminal.read(cx).chat() {
             Some(log) => {
                 let talk = crate::chat_offer::Talk::of(log, true);
-                (cursor::compact_of(talk.compacts(), can_compact, cursor::is_compacting(log)), cursor::parts_of(talk.shows_context(), can_compact))
+                (cursor::compact_of(talk.compact_word(), can_compact, cursor::is_compacting(log)), cursor::parts_of(talk.shows_context(), can_compact))
             }
             None => (cursor::Compact::No, cursor::Parts::No),
         };

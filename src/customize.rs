@@ -11,6 +11,7 @@
 //!   indexer does) is read again at every look, with no change of the stamp to wait for, since its size and time are the same after it is let go
 //!   (`Customize::is_stale`, `Reading::may_pass`). A file that is not text, is not a plain file or is not there is as it is until it changes, and its stamp shows when.
 //! - At most `MOST_PER_AGENT` things of one kind of one agent (500); the rest is told in a note and not listed. The old scan had one cap of 500.
+//! - A place that keeps its skills below category folders (`Shape::SkillCategories`, Hermes Agent's) is read one level down and no deeper, and at most `MOST_PER_AGENT` of its folders are entered as categories.
 //! - A kind that an agent has and Cursio cannot read is NOT read here and gives no entry: the view draws a quiet line for it from the card's
 //!   `Unknown` cell (`vendors::customize::Cell::standing`), so a list that is not read is never taken for one that is empty.
 //! - What is cheap is told apart from what is dear: `stamp_of` only looks at the sizes and times of the files and folders, `read` reads them. A
@@ -326,6 +327,26 @@ impl Lister {
         }
     }
 
+    /// The skills of a place that has a level of categories (`Shape::SkillCategories`): the folders of the place that hold a `SKILL.md`, and the folders of each folder of the place that hold one. A category that
+    /// holds none lists none, and nothing deeper is read. The walk stops where the cap of what is listed was reached, and enters at most `MOST_PER_AGENT` categories (the rest is told in the note of the cut), so
+    /// a folder of thousands of categories is not read for nothing.
+    fn skill_categories(&mut self, dir: &Path, scope: Scope, out: &mut Finding) {
+        self.skill_dirs(dir, scope, out);
+        for (at, (_, category)) in names_in(dir).into_iter().enumerate() {
+            if self.cut {
+                return;
+            }
+            if at >= MOST_PER_AGENT {
+                self.cut = true;
+                return;
+            }
+            if category.is_dir() {
+                out.touched.push(category.clone());
+                self.skill_dirs(&category, scope, out);
+            }
+        }
+    }
+
     fn files(&mut self, dir: &Path, suffixes: &[&str], scope: Scope, label: &dyn Fn(&Path) -> String, out: &mut Finding) {
         for (file_name, file) in names_in(dir) {
             let Some(stem) = suffixes.iter().find_map(|suffix| file_name.strip_suffix(suffix)).filter(|stem| !stem.is_empty()) else { continue };
@@ -348,7 +369,7 @@ fn find_in(world: &World, card: Option<&VendorSpec>, kind: Kind, spots: &[Spot],
     let owner = card.map(|card| card.id);
     let mut lister = Lister { kind, owner, listed: 0, cut: false };
     for spot in spots {
-        if !matches!(spot.shape, Shape::SkillDirs | Shape::Files(_) | Shape::File) {
+        if !matches!(spot.shape, Shape::SkillDirs | Shape::SkillCategories | Shape::Files(_) | Shape::File) {
             continue;
         }
         let Some(path) = world.root_of(card, spot) else { continue };
@@ -360,6 +381,7 @@ fn find_in(world: &World, card: Option<&VendorSpec>, kind: Kind, spots: &[Spot],
         };
         match spot.shape {
             Shape::SkillDirs => lister.skill_dirs(&path, scope, out),
+            Shape::SkillCategories => lister.skill_categories(&path, scope, out),
             Shape::Files(suffixes) => lister.files(&path, suffixes, scope, &label, out),
             Shape::File => lister.one_file(&path, scope, &label, out),
             _ => {}

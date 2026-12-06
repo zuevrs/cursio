@@ -12,6 +12,7 @@ mod door;
 mod home;
 mod launcher;
 mod sign_in;
+mod skills;
 mod slices;
 mod look;
 mod power;

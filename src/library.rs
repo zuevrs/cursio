@@ -1751,7 +1751,8 @@ pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeIt
                 let stem = place.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
                 scan_single_file(&place.path, &stem, kind, source, place.project, &mut seen_paths, &mut items);
             }
-            Shape::FromCard | Shape::PluginList | Shape::PluginCache | Shape::HookEvents(_) => {}
+            // A level of categories is read by the Customize view alone: no place of it is offered to the `/` menu (a place is, only where its card says `slash`).
+            Shape::SkillCategories | Shape::FromCard | Shape::PluginList | Shape::PluginCache | Shape::HookEvents(_) => {}
         }
     }
 

@@ -89,17 +89,25 @@ fn the_sheet_shows_the_provider_a_real_file_held_and_counts_the_folders_it_trust
 // ---- the Customize view ----------------------------------------------------------------------------------------------------------
 
 #[test]
-fn four_kinds_are_read_from_the_places_its_guide_names_and_three_stay_unknown() {
+// Mended to the new fact (its subagents, 2026-12-06): five kinds are read and two stay unknown, for the card reads the subagents of a project from `.agents/agents` (`gemini_antigravity_subagents_tests`); the name said
+// "four kinds ... and three stay unknown".
+fn five_kinds_are_read_from_the_places_its_guide_names_and_two_stay_unknown() {
     let custom = card().customize;
     let standing: Vec<Standing> = Kind::ALL.iter().map(|kind| custom.cell(*kind).standing()).collect();
     assert_eq!(
         standing,
-        [Standing::Reads, Standing::Reads, Standing::Reads, Standing::DoesNotRead, Standing::Reads, Standing::DoesNotRead, Standing::DoesNotRead],
-        "skills, servers, rules and hooks are read; commands, subagents and plugins are not"
+        [Standing::Reads, Standing::Reads, Standing::Reads, Standing::DoesNotRead, Standing::Reads, Standing::Reads, Standing::DoesNotRead],
+        "skills, servers, rules, hooks and subagents are read; commands and plugins are not"
     );
-    for (kind, cell) in [(Kind::Commands, custom.commands), (Kind::Subagents, custom.subagents), (Kind::Plugins, custom.plugins)] {
+    for (kind, cell) in [(Kind::Commands, custom.commands), (Kind::Plugins, custom.plugins)] {
         assert!(matches!(cell, Cell::Unknown), "{}: nothing seen gives Cursio a place it can read", kind.slug());
     }
+    let subagents = custom.subagents.place().unwrap().spots;
+    assert_eq!(
+        subagents.iter().map(|spot| (spot.base, spot.path, spot.shape, spot.slash)).collect::<Vec<_>>(),
+        [(Base::Project, ".agents/agents", MD, false)],
+        "a project's `.agents/agents` and no other spelling of it and no folder of a person's; none is offered to the `/` menu"
+    );
     let skills = custom.skills.place().unwrap().spots;
     assert_eq!(
         skills.iter().map(|spot| (spot.base, spot.path, spot.shape, spot.slash)).collect::<Vec<_>>(),
@@ -159,7 +167,7 @@ fn what_is_in_those_places_is_found_and_marked_as_its_own() {
     // Hooks: how Cursio's own stand (not set up here), and not the person's `orb`: the top level of its file is hook NAMES, which no `HookShape` reads (a reader of that shape is owed).
     assert_eq!(names(&list, Kind::Hooks), ["Cursio status"]);
     assert_eq!(entry(&list, Kind::Hooks, "Cursio status").note, "Not set up");
-    // What is not read says so: nothing of the three unknown kinds is listed.
+    // What is not read says so: nothing of the two unknown kinds is listed. Mended to the new fact (its subagents, 2026-12-06): the subagents are read, and none was put in this project, so none is listed.
     assert!(names(&list, Kind::Commands).is_empty() && names(&list, Kind::Subagents).is_empty() && names(&list, Kind::Plugins).is_empty());
 }
 
