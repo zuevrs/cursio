@@ -11,6 +11,10 @@
 //! The names are the ones that Claude Code gives its tools, read from the adapter's own word for the call (`dialect::tool_name_of`) and, failing that, from the title of a call that has no
 //! kind. Little is read of the rest: a number of seconds, whether a job repeats, an id. A word that is not what was expected makes the call one that is waited for by the most that is
 //! believed, and a stranger's calls keep no more than `MOST_JOBS` jobs and `MOST_CALLS` calls in flight.
+//!
+//! Grok's `/loop` is a schedule that lives in the program too, and it makes no call that is read here: each fire of it is a NOTICE, and the helper that the fire runs is told right after it. The
+//! engine keeps the session that a fire was told on until that helper begins (`Wakeups::note_fire`), and a helper that the card says is such a turn (`is_scheduled_turn`) and that begins on
+//! that session is the fire's own turn and no helper of the person's: it has no row and no count. What the Thread shows of the turn is what it shows of every turn that an agent begins itself.
 
 use super::*;
 
@@ -37,6 +41,10 @@ const MOST_CALLS: usize = 64;
 
 /// The most of a job's result that is kept to find its id in.
 const MOST_SAID: usize = 2000;
+
+/// The most fires of the agent's own schedule that are held for the helper that each one runs: the helper is told right after its fire, so a stranger who tells a thousand fires and starts no helper is
+/// kept to this many, and the oldest is let go of.
+const MOST_FIRES: usize = 16;
 
 /// The tools of the schedule that make or end something.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -144,6 +152,8 @@ pub(super) struct Wakeups {
     /// What the last wakeup that the agent asked for is waited for until, by the engine's clock: its time, and the grace.
     wake_until: Option<Duration>,
     jobs: Vec<Job>,
+    /// The sessions that a fire of the agent's own schedule was told on and whose helper has not begun: the oldest first, one for each fire.
+    fired: Vec<String>,
 }
 
 impl Wakeups {
@@ -155,6 +165,23 @@ impl Wakeups {
     /// What a new connection has of the old one's: nothing.
     pub(super) fn forget(&mut self) {
         *self = Wakeups::default();
+    }
+
+    /// A fire of the agent's own schedule was told on `session`: held for the helper that it runs, and no more than `MOST_FIRES` of them.
+    pub(super) fn note_fire(&mut self, session: &str) {
+        if self.fired.len() >= MOST_FIRES {
+            self.fired.remove(0);
+        }
+        self.fired.push(session.to_string());
+    }
+
+    /// Whether a fire that was told on `session` is held; if it is, it is used up, for a fire is the turn of one helper only.
+    pub(super) fn take_fire(&mut self, session: &str) -> bool {
+        let Some(at) = self.fired.iter().position(|fired| fired == session) else {
+            return false;
+        };
+        self.fired.remove(at);
+        true
     }
 
     /// A call that ended well did what it was given to do; what a person is to be told of it, if anything, is returned.
@@ -196,6 +223,22 @@ impl Wakeups {
 }
 
 impl Engine {
+    /// Whether `helper`, which began with the notice `params`, is the turn that a fire of the agent's own schedule runs and no helper of the person's: the card says that its words are the schedule's
+    /// (`is_scheduled_turn`) AND a fire was told on the session of the notice before it, which the helper uses up. Words that only look like the schedule's, with no fire before them, are an ordinary
+    /// helper's, and so is a helper that comes for a fire that another session had. A helper that is over, a notice with no session and a card that has no such turn leave the held fires as they were.
+    pub(super) fn is_scheduled_turn(&mut self, helper: &crate::acp::plan::Subagent, params: &Value) -> bool {
+        if helper.status.is_over() || self.wakeups.fired.is_empty() {
+            return false;
+        }
+        let Some(session) = params.get("sessionId").and_then(Value::as_str) else {
+            return false;
+        };
+        if !self.vendor().is_some_and(|card| card.acp_quirks.is_scheduled_turn(&helper.description)) {
+            return false;
+        }
+        self.wakeups.take_fire(session)
+    }
+
     /// An update of a call: whether it is of one of the tools of the schedule, and what it adds to the word of the call so far. A call that ended well made (or ended) what it was given; one that
     /// failed made nothing. What is told again of a session that is gone back to is not now, and a Thread that no window shows has no sleep to be kept from.
     pub(super) fn learn_wakeups(&mut self, update: &Value, out: &mut Vec<Out>) {
@@ -326,6 +369,32 @@ mod tests {
         // The account was switched, the agent woke, a sign-in ended: whichever it is, the program that was asked is a new one and is greeted again.
         talk.engine.initialize(&mut Vec::new());
         assert!(!talk.engine.wakeups.pending(secs(20)), "the job and the wakeup lived in the program that is gone");
+    }
+
+    #[test]
+    fn a_fire_is_held_for_the_helper_that_it_runs_and_used_up_by_it_and_a_new_connection_holds_none() {
+        let mut wakeups = Wakeups::default();
+        assert!(!wakeups.take_fire("s1"), "nothing was told");
+        wakeups.note_fire("s1");
+        wakeups.note_fire("s1");
+        wakeups.note_fire("s2");
+        assert!(!wakeups.pending(secs(1)), "a fire is no reason to stay: the turn that it runs is work that the engine sees by itself");
+        assert!(wakeups.take_fire("s1") && wakeups.take_fire("s1"), "two fires, two helpers");
+        assert!(!wakeups.take_fire("s1"), "and no third");
+        wakeups.forget();
+        assert!(!wakeups.take_fire("s2"), "the fire of the old program is not the new one's");
+    }
+
+    #[test]
+    fn a_stranger_who_tells_a_thousand_fires_is_kept_to_the_most_and_the_oldest_are_let_go_of() {
+        let mut wakeups = Wakeups::default();
+        for ix in 0..1000 {
+            wakeups.note_fire(&format!("s{ix}"));
+        }
+        assert_eq!(wakeups.fired.len(), MOST_FIRES);
+        assert!(!wakeups.take_fire("s0"), "the oldest is gone");
+        assert!(wakeups.take_fire("s999"), "the newest is held");
+        assert!(wakeups.take_fire(&format!("s{}", 1000 - MOST_FIRES)), "and the oldest that is kept");
     }
 
     #[test]

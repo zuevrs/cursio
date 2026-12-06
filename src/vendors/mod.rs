@@ -430,6 +430,18 @@ mod reword_tests;
 // What Grok's card leaves out of the answer of a read, the number and the arrow before the first line (b5361).
 #[cfg(test)]
 mod grok_read_tests;
+// What Grok's card makes of the end of a call of a tool of a server, whose words are in `rawOutput` and not in the content (`result_without_marks`): the real frame and the shapes that look like it.
+#[cfg(test)]
+mod grok_result_tests;
+// What Grok's card reads of a fire of its schedule (the notice, and the helper whose description begins `loop: `): the real frame and the shapes that look like it.
+#[cfg(test)]
+mod grok_loop_tests;
+// What Hermes Agent's card leaves out of a result that its adapter heads with the tool's name and marks as a bullet (`result_without_marks`): the real frames and the texts that only look like them.
+#[cfg(test)]
+mod hermes_result_tests;
+// What Gemini CLI's card makes of the error of a tool of a server that its adapter wraps in the call and the response (`result_without_marks`): the real frame and the wrappers that do not parse.
+#[cfg(test)]
+mod gemini_result_tests;
 // The boxes of Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi: what each must never read, and every cut of their real screens.
 #[cfg(test)]
 mod draft_frame_newer_tests;
@@ -941,6 +953,9 @@ pub enum VendorRpcAction {
     /// A request that this card reads as a FORM (Grok's `_x.ai/ask_user_question`): `form` is the `elicitation/create` params that the card made of it, which the engine asks as it asks any form, and
     /// `request` is the request as the agent sent it, kept for the answer, which goes back through the card's own `form_reply`.
     Form { card: VendorId, form: serde_json::Value, request: serde_json::Value },
+    /// A fire of the schedule that the agent keeps itself (Grok's `_x.ai/scheduled_task_fired`, a notice): the session it was told on. Nothing is drawn; the engine keeps it until the helper that the
+    /// fire spawns begins (`VendorAcpQuirks::is_scheduled_turn`), so that the helper is told from one that the person's own work started.
+    TaskFired { session: String },
 }
 
 /// Outcome of a vendor-specific slash command or local setting change (`omp`'s `/modelpreset`, `/smol`, `/slow`, `/role`, `omp_preset`).
@@ -1111,9 +1126,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
-    /// The update of a call with the words of its result as a person reads them, where the program leaves marks in them that are for the model: the unified Cursor Agent follows a helper's answer with
-    /// a `<subagent_meta>` block (its ids and numbers) and a `<subagent_result>` block (how to continue it), and the card of the call would show both as lines. `None` where the update has none of
-    /// them, as it is for every card's but that one's. Only the text of the result is changed: what the engine reads of the frame besides (`rawOutput`, the helper's roster entry) is as the agent said it.
+    /// The update of a call with the words of its result as a person reads them, where the program writes into them what is for its model, or says them where the engine does not look: the unified Cursor
+    /// Agent follows a helper's answer with a `<subagent_meta>` block (its ids and numbers) and a `<subagent_result>` block (how to continue it), Hermes Agent heads a result with the tool's name and the word
+    /// `result` and marks it as a bullet, Gemini CLI wraps the error of a tool of a server in the call and the response that it sent the model, and Grok says the result of a tool of a server in `rawOutput`
+    /// and leaves the update's content empty, and begins the message of a call of its `use_tool` that failed with a line that names the call. The card of the call would show those marks as lines, or show nothing. `None` where the update has no such shape, as it is for every card's but those, and for any
+    /// shape that a recording did not show: such an update is left as the agent said it. Only what the result says is changed: what the engine reads of the frame besides (`rawOutput`, the helper's roster entry)
+    /// is as the agent said it.
     fn result_without_marks(&self, _update: &serde_json::Value) -> Option<serde_json::Value> {
         None
     }
@@ -1634,6 +1652,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// in, and no word of the setting names them.
     fn sdk_route(&self) -> Option<SdkRoute> {
         None
+    }
+
+    /// Whether a helper that began with these words for its `description` is the turn that a fire of the agent's own schedule runs (Grok's `/loop` runs each fire in a helper whose description begins `loop: `)
+    /// and no helper of the person's: the engine tells it from a helper of the person's by a fire of the schedule that was told on the same session before it (`TaskFired`), draws no row for it and counts none,
+    /// and the turn is followed as the agent's own turn as it was. `false` for every agent but one, and for any words that its recording did not show.
+    fn is_scheduled_turn(&self, _description: &str) -> bool {
+        false
     }
 }
 

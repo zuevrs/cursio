@@ -9,6 +9,7 @@ User queued=false text="list the panes"
 Started
 ToolBegan id="c05f13f9-978e-4e2a-9e29-56c81a368c31" kind="other" title="mcp__cursio__pane_list"
 Working doing="mcp__cursio__pane_list" secs=0
+Ask what=permission title="mcp__cursio__pane_list" offers=[allow_once "Allow", reject_once "Deny"]
 ToolEnded id="c05f13f9-978e-4e2a-9e29-56c81a368c31" ok=true title="mcp__cursio__pane_list" details=[]
 {"t":"titled","title":"List Panes Using Cursio Tool"}
 Said fresh=false text="The pane list showed one tab (\"bash\") with two panes: an idle shell (\"shell\") and an Antigravity agent (\"antigravity\", Gemini 3.1 Pro) that is currently working on editing `run_plan.mjs` in a worktree."

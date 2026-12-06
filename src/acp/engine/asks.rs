@@ -394,6 +394,11 @@ impl Engine {
             // notice that would change nothing is not told: the end of a helper that was never seen to begin comes to nothing (`wire::note_subagent` and `Roster::lifecycle` hold the same
             // rule), and a start that comes after the end does not bring the helper back.
             crate::vendors::VendorRpcAction::HelperNotice { helper, subagent } => {
+                // A helper that is the turn of a fire of the agent's own schedule is no helper of the person's (`is_scheduled_turn`, `wakeups.rs`): it has no row and no count, and the end that
+                // comes for it is the end of a helper that was never seen to begin, which comes to nothing below.
+                if self.is_scheduled_turn(&helper, params) {
+                    return;
+                }
                 // A helper that the card knows the way to stop carries the Stop (`helper_stop.rs`).
                 let mut helper = helper;
                 helper.can_stop |= !helper.status.is_over() && self.vendor().is_some_and(|card| card.acp_quirks.helper_stop().is_some());
@@ -423,6 +428,8 @@ impl Engine {
                 let Some(id) = id else { return };
                 self.ask_by_card(id, card, &form, request, out);
             }
+            // A fire of the agent's own schedule is a notice that nothing is drawn for: it is held until the helper that it runs begins (`HelperNotice`, above).
+            crate::vendors::VendorRpcAction::TaskFired { session } => self.wakeups.note_fire(&session),
         }
     }
 

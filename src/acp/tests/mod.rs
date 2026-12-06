@@ -1192,6 +1192,8 @@ mod helper_stop_cursor;
 // OpenCode 2 begins turns by itself (a helper that ended in the background reports to it): the Thread takes them for work, and a message said meanwhile waits or is sent again.
 mod opencode_own_turns;
 mod own_turns_loops;
+// The helper that Grok's `/loop` runs for each fire of its schedule is the turn of the loop and no helper of the person's: no row and no count, and only after a fire of the same session.
+mod grok_loop_helper;
 // OpenCode 2 asks its own questions, so a Thread of it is given none of Cursio's question tool.
 mod opencode_asks_two;
 // The answer of OpenCode 2's read tool is shown as the lines of the file, without its header and the numbers of its lines.

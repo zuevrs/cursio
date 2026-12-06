@@ -8,12 +8,12 @@ Hello who="Hermes Agent" cwd="/work/project" ready=true session="local-350f28252
 User queued=false text="list the panes"
 Started
 {"t":"titled","title":"Use the tool of the tool server named cursio…"}
-ToolBegan id="call_b94ed637a91e43738e7cbe57" kind="other" title="tool_describe: Reading tool details · 1 tool"
-Working doing="tool_describe: Reading tool details · 1 tool" secs=0
-ToolEnded id="call_b94ed637a91e43738e7cbe57" ok=true title="tool_describe: Reading tool details · 1 tool" details=[out:"tool_describe result", out:"- **tools:**", out:"  - **mcp__editor_cursio_86ff2559__pane_list:**", out:"    - **description:** The terminal panes Cursio is running, and how the agent in each is: working, waiting (for the user), done or error, with what it is doin…", out:"    - **parameters:**", out:"      - **type:** object", out:"      - **properties:** {\"machine\": {\"type\": \"string\", \"description\": \"Another computer of the config ([[machine]]) to do this on; this one when left out.\"}}"]
+ToolBegan id="call_b94ed637a91e43738e7cbe57" kind="other" title="Reading tool details · 1 tool"
+Working doing="Reading tool details · 1 tool" secs=0
+ToolEnded id="call_b94ed637a91e43738e7cbe57" ok=true title="Reading tool details · 1 tool" details=[]
 ToolBegan id="call_5c762abe8ca748da9f32ad90" kind="other" title="mcp__cursio__pane_list"
 Working doing="mcp__cursio__pane_list" secs=0
-ToolEnded id="call_5c762abe8ca748da9f32ad90" ok=true title="mcp__cursio__pane_list" details=[out:"mcp__editor_cursio_86ff2559__pane_list result", out:"- **result:** []"]
+ToolEnded id="call_5c762abe8ca748da9f32ad90" ok=true title="mcp__cursio__pane_list" details=[out:"[]"]
 Said fresh=true text="\n\nIt returned an empty list — no terminal panes are currently running in Cursio."
 Usage used=35651 size=0
 Done how=fine words="done" secs=0

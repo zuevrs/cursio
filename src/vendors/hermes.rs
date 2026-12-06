@@ -177,7 +177,7 @@ impl VendorAcpQuirks for HermesQuirks {
             && matches!(ways, [("hermes-setup", true)])
     }
 
-    /// A read, and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
+    /// A read, the call that looks a tool up (`tool_describe`), and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
     /// so a row said it with the prefix and the hash of the agent's own bookkeeping where the person knows the server by its name. The row is said from the name that was sent (`Ran pane_list in cursio`);
     /// a server of Hermes' own list keeps the name it has, which needs no mending.
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
@@ -187,6 +187,11 @@ impl VendorAcpQuirks for HermesQuirks {
             && let Some(name) = call.title.trim().strip_prefix("read_file:")
         {
             return Reworded::read(call.file().unwrap_or(name));
+        }
+        // The call that looks a tool up is titled `tool_describe: Reading tool details · 1 tool` (SEEN on 0.23.2, the real call before the one of `pane_list`: kind `other`): the name of the agent's own tool, a colon
+        // and a space before the agent's own words, as a read has. It is said as the words after them. A title that has only the name, or no words after it, or a line break in them, is left as it came.
+        if let Some(words) = call.title.trim().strip_prefix("tool_describe: ").map(str::trim).filter(|words| !words.is_empty() && !words.contains(char::is_control)) {
+            return Some(Reworded::titled(words));
         }
         let (server, tool) = call.title.trim().strip_prefix("mcp__")?.split_once("__")?;
         Reworded::mcp(name_sent_by_the_client(server)?, tool)
@@ -246,6 +251,60 @@ impl VendorAcpQuirks for HermesQuirks {
     fn takes_an_address_unsaid(&self) -> bool {
         true
     }
+
+    /// SEEN on 0.23.2 (the real call of Cursio's `pane_list`, and the `tool_describe` that came before it): the adapter writes the result of a call for its model, as the name that the model knows the tool by and the
+    /// word `result` on a first line, and the result after it as a bullet (`mcp__editor_cursio_86ff2559__pane_list result`, then `- **result:** []`): a name with a number in it, and markup of its own, around the
+    /// two characters that the tool returned. The row says the result alone (see `result_of`). The answer of `tool_describe` is the schema of a tool in nested bullets, which only the model reads, and its row says
+    /// none of it: the title says the call. Only that exact shape is cut; any other text is left as it came.
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        let blocks = update.get("content")?.as_array()?;
+        let mut kept = Vec::with_capacity(blocks.len());
+        let mut cut = false;
+        for block in blocks {
+            let words = block.get("content").unwrap_or(block).get("text").and_then(Value::as_str);
+            let Some(result) = words.and_then(result_of) else {
+                kept.push(block.clone());
+                continue;
+            };
+            cut = true;
+            // A block that says nothing now is no block: the row shows no empty line.
+            if !result.is_empty() {
+                let mut block = block.clone();
+                let at = if block.get("content").is_some() { "/content/text" } else { "/text" };
+                *block.pointer_mut(at)? = Value::String(result.to_string());
+                kept.push(block);
+            }
+        }
+        if !cut {
+            return None;
+        }
+        let mut said = update.clone();
+        said["content"] = Value::Array(kept);
+        Some(said)
+    }
+}
+
+/// The mark that the adapter puts before the result of a call: a bullet whose key is `result`, and a space.
+const RESULT_MARK: &str = "- **result:** ";
+
+/// The tool whose answer is the schema of other tools, and the bullet that its answer opens with (`- **tools:**`, then one nested bullet for each tool).
+const DESCRIBE: &str = "tool_describe";
+const DESCRIBED: &str = "- **tools:**";
+
+/// What a text that the adapter wrote as the result of a call says for a person, where it is written in exactly the shape that the real wire showed: a first line that is one word and ` result`, a line break,
+/// and then the mark of a result and what the tool returned, to the end of the text (`[]`; nothing, where the mark has no words after it). The answer of `tool_describe` has a first line of its own name and
+/// the bullet `- **tools:**` after it, and is nothing for a person: the empty string. `None` for a text that has no first line of that shape, has no such second line (a result without its first line, the mark in
+/// the middle of words, a first line and nothing else, a tool's name at the start of words that go on), and so for every text that is not the adapter's.
+fn result_of(words: &str) -> Option<&str> {
+    let (first, body) = words.split_once('\n')?;
+    let name = first.strip_suffix(" result")?;
+    if name.is_empty() || name.contains(char::is_whitespace) {
+        return None;
+    }
+    if name == DESCRIBE {
+        return body.starts_with(DESCRIBED).then_some("");
+    }
+    body.strip_prefix(RESULT_MARK)
 }
 
 /// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any

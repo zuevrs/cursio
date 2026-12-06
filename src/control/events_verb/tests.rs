@@ -350,7 +350,7 @@ fn the_server_of_this_build_tells_a_line_what_an_agent_says_and_holds_it_to_what
         let state = if round % 2 == 0 { AgentState::Working } else { AgentState::Done };
         server.say_test_pane(other, state, Some("Codex"), Some("not watched"));
         server.say_test_pane(watched, state, Some("Claude Code"), Some("watched"));
-        if let Ok(text) = lines.recv_timeout(Duration::from_millis(100)) {
+        if let Ok(text) = lines.recv_timeout(crate::testkit::slack_for(Duration::from_millis(100))) {
             line_of_json = Some(text);
             break;
         }
@@ -361,7 +361,7 @@ fn the_server_of_this_build_tells_a_line_what_an_agent_says_and_holds_it_to_what
 
     // What came since is only about the pane that was asked for.
     let mut more = Vec::new();
-    while let Ok(text) = lines.recv_timeout(Duration::from_millis(300)) {
+    while let Ok(text) = lines.recv_timeout(crate::testkit::slack_for(Duration::from_millis(300))) {
         more.push(serde_json::from_str::<Value>(&text).unwrap());
     }
     assert!(more.iter().all(|event| event["pane"] == watched && event["kind"] == "state"), "the other pane's states are not told: {more:?}");

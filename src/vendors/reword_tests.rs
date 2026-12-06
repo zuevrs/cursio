@@ -54,11 +54,13 @@ fn hermes_says_the_name_that_the_client_sent_and_not_the_agents_own_bookkeeping_
         "mcp__editor__86ff2559__pane_list",
         "mcp__editor_cursio__pane_list",
         "mcp__editor_cursio_86ff2559__",
-        "tool_describe: Reading tool details \u{b7} 1 tool",
         "Read notes.txt \u{2014} 3 total lines",
     ] {
         assert_eq!(said(VendorId::Hermes, &call(title, None, None)), None, "{title:?}");
     }
+    // Mended to the new fact: the real title of the call that looks a tool up, which was among the words left as they are, is said as the words after the name of the agent's own tool
+    // (`hermes_result_tests` has the cases of it, and the titles that only look like it).
+    assert_eq!(said(VendorId::Hermes, &call("tool_describe: Reading tool details \u{b7} 1 tool", None, None)), Some(Reworded::titled("Reading tool details \u{b7} 1 tool")));
 }
 
 #[test]

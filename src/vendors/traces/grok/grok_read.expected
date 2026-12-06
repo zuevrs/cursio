@@ -42,7 +42,7 @@ Thought text="."
 Usage used=12040 size=256000
 ToolBegan id="call_d6365be56d734beea1e986ae" kind="read" title="Read notes.txt"
 Working doing="Read notes.txt" secs=0
-ToolEnded id="call_d6365be56d734beea1e986ae" ok=true title="Read `notes.txt`" details=[out:"alpha line", out:"beta line", out:"gamma line"]
+ToolEnded id="call_d6365be56d734beea1e986ae" ok=true title="Read notes.txt" details=[out:"alpha line", out:"beta line", out:"gamma line"]
 Usage used=12049 size=256000
 Thought text="The"
 Thought text=" file"

@@ -1,0 +1,27 @@
+Hello who="grok" cwd="/work/project" ready=false session=-
+Early text="/loop 1m say ok"
+Forkable can=false
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
+Hello who="Grok Build" cwd="/work/project" ready=true session="grok-sess-1"
+User queued=false text="/loop 1m say ok"
+Started
+Usage used=12881 size=256000
+ToolBegan id="call_e8eea68dd79945f8b37587c9" kind="other" title="scheduler_create"
+Working doing="scheduler_create" secs=0
+ToolEnded id="call_e8eea68dd79945f8b37587c9" ok=true title="Create scheduled task (every 1m)" details=[]
+Usage used=12901 size=256000
+Said fresh=false text="Scheduled"
+Said fresh=false text="."
+Said fresh=false text=" Every"
+Said fresh=false text=" fire"
+Done how=fine words="done" secs=0
+Started
+Usage used=13368 size=256000
+Thought text="The"
+Thought text=" first"
+Thought text=" fire"
+Said fresh=false text="The"
+Said fresh=false text=" first"
+Said fresh=false text=" fire"

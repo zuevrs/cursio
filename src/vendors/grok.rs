@@ -39,7 +39,7 @@ pub static HOOKS: GrokHooks = GrokHooks;
 
 /// How Grok words what the Thread says in its own shape: a tool of an MCP server and what a read gave back. SEEN on 1.0.89 (the real call of Cursio's `pane_list`): Grok calls such a tool through its own tool
 /// `use_tool`, which is given `{"tool_name": "SERVER__TOOL", "tool_input": {...}}`, so the row is titled `use_tool` where the person knows a tool of a server. SEEN on 1.0.89 (the real read of `notes.txt`): the text
-/// of the result has the number of the first line and an arrow before it (`1→alpha line`), see `without_arrows`.
+/// of the result has the number of the first line and an arrow before it (`1→alpha line`), see `without_arrows`, and its title has the file in code marks (``Read `notes.txt` ``), see `read_without_marks`.
 pub struct GrokQuirks;
 
 pub static ACP_QUIRKS: GrokQuirks = GrokQuirks;
@@ -47,7 +47,11 @@ pub static ACP_QUIRKS: GrokQuirks = GrokQuirks;
 impl VendorAcpQuirks for GrokQuirks {
     /// A call of a tool of a server through `use_tool`, said as every agent's tool of a server is (`Ran pane_list in cursio`), with the words of `tool_input` for what it was given and not the wrapper
     /// around them. Grok refuses a name that is not `server__tool` (SEEN: `'pane_list' is not a valid MCP tool name`), and such a call is no call of a tool of a server: it keeps the words it had.
+    /// A read that Grok titles with the file in code marks is said without them (`read_without_marks`).
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if let Some(read) = read_without_marks(call) {
+            return Some(read);
+        }
         let input = call.input?;
         let (server, tool) = input.get("tool_name")?.as_str()?.split_once("__")?;
         let given = input.get("tool_input")?;
@@ -61,8 +65,12 @@ impl VendorAcpQuirks for GrokQuirks {
 
     /// Grok's question tool: a REQUEST of the agent (`_x.ai/ask_user_question`, or that name without the underscore) that carries questions with options. It is read as a form with a field for
     /// each question (`question_form`), so that it is put to the person as every form is, with the words that go with each option and a line for words of their own, and what the person
-    /// answers goes back in the shape that Grok reads (`form_reply`). A notice of that name has nobody to answer, and any other name is not read here.
+    /// answers goes back in the shape that Grok reads (`form_reply`). A notice of that name has nobody to answer. The one other name that is read is the NOTICE of a fire of its schedule
+    /// (`_x.ai/scheduled_task_fired`, see `task_fired`), which only tells the engine on which session a fire came: the helper that the fire spawns is then the loop's own turn (`is_scheduled_turn`).
     fn handle_custom_rpc(&self, method: &str, id: Option<&Value>, params: &Value) -> Option<VendorRpcAction> {
+        if id.is_none() && method == FIRE_METHOD {
+            return task_fired(params);
+        }
         if id.is_none() || !QUESTION_METHODS.contains(&method) {
             return None;
         }
@@ -112,6 +120,82 @@ impl VendorAcpQuirks for GrokQuirks {
     fn starts_own_turns(&self, _initialize: &serde_json::Value) -> bool {
         true
     }
+
+    /// SEEN on 1.0.89 (the real call of Cursio's `pane_list`): the update that ends a call of a tool of a server has NO `content`, and says the result in `rawOutput` as `{"type": "MCP", "tool_name": "pane_list",
+    /// "server_name": "cursio", "output": {"OkayOutput": "[]"}}`, where `output` is an object that holds the words under `OkayOutput`, and the engine reads `rawOutput.output` as words only where it is text. The
+    /// update with those words as a block of its content, where every agent says them: the row of the call says `[]` and not nothing. `None` where `output` is text (read as it always was), has no `OkayOutput`, or has
+    /// one that is not text or is empty, and where the update has words in its content already (they are what the row says). What Grok says of a call that failed is said without the line that its `use_tool`
+    /// puts before the message, in the one shape that was seen (`failure_words`); any other failed call is left as it came.
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        if let Some(words) = failure_words(update) {
+            let mut said = update.clone();
+            *block_words_mut(said.get_mut("content")?.get_mut(0)?)? = json!(words);
+            return Some(said);
+        }
+        let words = okay_output(update)?;
+        let mut blocks = match update.get("content") {
+            Some(Value::Array(blocks)) => blocks.clone(),
+            Some(Value::Null) | None => Vec::new(),
+            Some(block) => vec![block.clone()],
+        };
+        blocks.push(json!({"type": "content", "content": {"type": "text", "text": words}}));
+        let mut said = update.clone();
+        said["content"] = Value::Array(blocks);
+        Some(said)
+    }
+
+    /// SEEN on 1.0.89 (the real wire of `/loop 1m say ok`): each fire of the schedule runs in a helper of its own, told by `subagent_spawned` right after the fire with a `description` that begins `loop: `
+    /// and goes on with the first words of the task and how often it runs (`loop: Say ok. ... (every 1 minute)`). That helper is the loop's turn and no work of the person's, so the Thread draws no helper for
+    /// it. The words are exactly `loop: ` at the start, with the case and the space as they were seen; words that only look like them are an ordinary helper's.
+    fn is_scheduled_turn(&self, description: &str) -> bool {
+        description.starts_with(LOOP_WORDS)
+    }
+}
+
+/// A read whose title is `Read ` and the file in code marks, said as `Read` and the file. SEEN on 1.0.89 (the real read of `notes.txt`): the first mention of the call names it `read_file` and the row begins as
+/// `Read notes.txt`, and the update that follows it titles the same call ``Read `notes.txt` ``, Markdown of Grok's own screen, which stood in the end of the row (`ToolEnded`) where it began without the marks.
+/// Only that shape is mended: a call of the kind `read` whose title is exactly `Read ` and the first place that the call named between two backticks. Any other title is the agent's own words and is let be.
+fn read_without_marks(call: &CallWords<'_>) -> Option<Reworded> {
+    if call.kind != "read" {
+        return None;
+    }
+    let place = call.first_place()?;
+    if call.title != format!("Read `{place}`") {
+        return None;
+    }
+    Reworded::read(place)
+}
+
+/// The message of a call of `use_tool` that failed, without the line that Grok puts before it. SEEN on 1.0.89 (the real call that Grok refused for a name that is not `server__tool`): the update that ends the
+/// call says `status` `failed`, has `rawOutput` `{"error": "tool_execution_failed", "message": M}`, and its content is ONE block whose text is ``Tool `NAME` failed via `use_tool`: M``, which names the tool a second
+/// time (the title has it) and is the program's bookkeeping, no word of the message. Only that shape is read: a failed update with no `error` word or no message in `rawOutput`, with more or less than one block,
+/// or whose text is not that line and the message word for word, is left as it came. The message is trimmed.
+fn failure_words(update: &Value) -> Option<&str> {
+    if update.get("status").and_then(Value::as_str) != Some("failed") {
+        return None;
+    }
+    update.pointer("/rawOutput/error").and_then(Value::as_str)?;
+    let message = update.pointer("/rawOutput/message")?.as_str()?.trim();
+    if message.is_empty() {
+        return None;
+    }
+    let [block] = update.get("content")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let (_, tail) = block_words(block)?.strip_prefix("Tool `")?.split_once("` failed via `use_tool`: ")?;
+    (tail.trim() == message).then_some(message)
+}
+
+/// The words of a result that Grok says in `rawOutput.output.OkayOutput` and not in the content of the update: none where `output` is not an object that has them as text, or they are empty, or the
+/// update has words in its content already.
+fn okay_output(update: &Value) -> Option<&str> {
+    let words = update.pointer("/rawOutput/output/OkayOutput")?.as_str().filter(|words| !words.trim().is_empty())?;
+    let said = match update.get("content") {
+        Some(Value::Array(blocks)) => blocks.iter().any(|block| block_words(block).is_some_and(|words| !words.trim().is_empty())),
+        Some(block) => block_words(block).is_some_and(|words| !words.trim().is_empty()),
+        None => false,
+    };
+    (!said).then_some(words)
 }
 
 /// The longest account of how often a scheduled task runs that the note repeats: the agent says a few words (`1 minute`, `5 minutes`, `day at 9am`).
@@ -120,6 +204,21 @@ const MOST_OFTEN: usize = 40;
 /// The names under which Grok puts a question of its own to the client: the one in its own namespace, as a real Grok sent it, and the same name without the underscore. A request of any other name is
 /// not its question tool.
 const QUESTION_METHODS: [&str; 2] = ["_x.ai/ask_user_question", "x.ai/ask_user_question"];
+
+/// The name under which Grok tells that a task of its own schedule fired: a NOTICE, as the real wire of `/loop 1m say ok` (1.0.89) showed it, right before the helper that the fire runs is spawned.
+const FIRE_METHOD: &str = "_x.ai/scheduled_task_fired";
+
+/// How the `description` of the helper that a fire of the schedule runs begins: `loop: `, then the first words of the task and how often it runs (as the same wire showed it).
+const LOOP_WORDS: &str = "loop: ";
+
+/// A fire of the schedule as the engine keeps it: the session that it was told on. `None` where the notice does not carry the update that names it (`sessionUpdate` is `scheduled_task_fired`) or has no
+/// session to keep it for: a fire of any other shape is not guessed at.
+fn task_fired(params: &Value) -> Option<VendorRpcAction> {
+    if params.pointer("/update/sessionUpdate").and_then(Value::as_str) != Some("scheduled_task_fired") {
+        return None;
+    }
+    Some(VendorRpcAction::TaskFired { session: text(params, "sessionId")?.to_string() })
+}
 
 /// What Grok's question tool has for words of the person's own: the label `Other` in the place of an option, with the words themselves in the notes of the question.
 const OTHER_LABEL: &str = "Other";

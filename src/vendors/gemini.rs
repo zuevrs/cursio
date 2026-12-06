@@ -431,6 +431,47 @@ impl VendorAcpQuirks for GeminiQuirks {
         };
         name.strip_prefix("mcp_").and_then(|rest| rest.strip_prefix(crate::mcp_setup::NAME)).and_then(|rest| rest.strip_prefix('_')) == Some(crate::mcp::ask::NAME)
     }
+
+    /// SEEN on 0.68.0 (the real call of Cursio's `pane_list`, whose answer failed its schema): the update of a call of a tool of a server that failed says the error as the wrapper that the agent sent its model, `MCP tool
+    /// 'pane_list' reported tool error for function call: {"name":"pane_list","args":{}} with response: [{"functionResponse": ...}]`, and the message inside it is the JSON text of a list of what was wrong, each with a
+    /// `message` of its own. The row says the first of them (`Invalid input: expected record, received array`) and leaves out the call and what it was given, which the title of the row says. A failed update
+    /// whose text does not parse as that wrapper, or lacks a key of it, is left whole (see `tool_error_line`).
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        if text(update, "status") != Some("failed") {
+            return None;
+        }
+        let mut said = update.clone();
+        let mut mended = false;
+        for block in said.get_mut("content")?.as_array_mut()? {
+            let at = if block.get("content").is_some() { "/content/text" } else { "/text" };
+            let Some(words) = block.pointer_mut(at) else { continue };
+            let Some(line) = words.as_str().and_then(tool_error_line) else { continue };
+            *words = Value::String(line);
+            mended = true;
+        }
+        mended.then_some(said)
+    }
+}
+
+/// The one line that the error of a call of a tool of a server holds, where `words` is the wrapper that Gemini CLI says it in: `MCP tool 'NAME' reported tool error for function call: CALL with response: [{"functionResponse":
+/// {"name": NAME, "response": {"error": {"message": MESSAGE, "isError": true}}}}]`. What follows `with response: ` is read as JSON, and MESSAGE is taken from the first entry of the array. A MESSAGE that is the JSON text of a
+/// list is the list of what was wrong (`[{"code": ..., "message": "Invalid input: ..."}]`) and the line is the `message` of the first of them; a MESSAGE that is not JSON is the line as it stands. `None` for words that do not begin
+/// `MCP tool '` and say `reported tool error`, have no `with response: ` that is followed by an array, an array without that path of keys, a message that is the JSON text of an object, of a list with nothing in it or of one
+/// with an entry that has no `message`, and a line that is empty: all of them are left whole, as no wire showed what they mean.
+fn tool_error_line(words: &str) -> Option<String> {
+    if !words.strip_prefix("MCP tool '")?.contains("reported tool error") {
+        return None;
+    }
+    let mark = "with response: ";
+    let response = words.match_indices(mark).find_map(|(at, _)| serde_json::from_str::<Value>(&words[at + mark.len()..]).ok().filter(Value::is_array))?;
+    let message = response.pointer("/0/functionResponse/response/error/message")?.as_str()?;
+    let line = match serde_json::from_str::<Value>(message) {
+        Ok(Value::Array(list)) => list.iter().map(|issue| issue.get("message")?.as_str()).collect::<Option<Vec<_>>>()?.first()?.to_string(),
+        Ok(Value::Object(_)) => return None,
+        _ => message.to_string(),
+    };
+    let line = line.trim();
+    (!line.is_empty()).then(|| line.to_string())
 }
 
 /// The tool of Gemini CLI that hands work to a helper: its docs call the tool `invoke_agent` and the helper the `Generalist Agent`. SEEN (a real turn whose policy refused it): the call is told by ONE update and no

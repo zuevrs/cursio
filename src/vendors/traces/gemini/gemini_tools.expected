@@ -9,7 +9,8 @@ User queued=false text="list the panes"
 Started
 ToolBegan id="mcp_cursio_pane_list__mcp_cursio_pane_list_1796399407535_0" kind="other" title="mcp__cursio__pane_list"
 Working doing="mcp__cursio__pane_list" secs=0
-ToolEnded id="mcp_cursio_pane_list__mcp_cursio_pane_list_1796399407535_0" ok=false title="mcp__cursio__pane_list" details=[out:"MCP tool 'pane_list' reported tool error for function call: {\"name\":\"pane_list\",\"args\":{}} with response: [{\"functionResponse\":{\"name\":\"pane_list\",\"response\":{…"]
+Ask what=permission title="mcp__cursio__pane_list" offers=[allow_always "Allow all \"cursio\" server tools for this session", allow_always "Allow tool \"pane_list\" for this session", allow_once "Allow", reject_once "Reject"]
+ToolEnded id="mcp_cursio_pane_list__mcp_cursio_pane_list_1796399407535_0" ok=false title="mcp__cursio__pane_list" details=[out:"Invalid input: expected record, received array"]
 Said fresh=false text="The `pane_list` call returned a tool error — its response failed schema validation (\"expected record, received array\") — so no usable pane list came back."
 Done how=fine words="done" secs=0
 Over

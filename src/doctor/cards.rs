@@ -99,13 +99,17 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Gemini CLI tells a change of its mode as a message of its own (`[MODE_UPDATE] plan`) and no `current_mode_update`: the card says the one word of it, and the engine says the mode where a mode is said.
     // Mended to the new fact: `helper_frame` names a call by the tool that its id says where the frame has no title, and the call that hands work to a helper (`invoke_agent`) as that tool.
     // Mended to the new fact: `is_own_question_call` says of the id of a call that it is Gemini CLI's ask to be let call Cursio's own question tool, which the Thread lets go once with no card of its own.
-    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call"]),
+    // Mended to the new fact: `result_without_marks` is the wrapper (`MCP tool 'NAME' reported tool error ... with response: [...]`) that Gemini CLI puts round the error of a tool of a server, of which the row says the one line that the error holds.
+    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks"]),
     // Grok calls a tool of a server through its own `use_tool` and the card says it the way the window reads it (b5380); a read gives back the number of its first line, which the card leaves out (b5361).
     // Mended to the new fact: Grok asks its questions with a request of its own (`_x.ai/ask_user_question`), which the card reads as a form (`handle_custom_rpc`) and whose answer it words the way Grok reads it (`form_reply`).
     // Grok tells its own prompts as the person's message (the plan writer of `/goal`, the fires of `/loop`, a helper's prompt): the card says that only what this window sent is the person's in a live session, and words the fire of a scheduled task as one note.
     // Mended to the new fact: `helper_frame` takes the line of bookkeeping that Grok puts under a helper's words out of the end of the helper's call.
     // Mended to the new fact (T26, 1.0.89): `starts_own_turns` says that a fire of its `/loop` comes with no prompt of ours open, and the Thread follows it as a turn of its own, Working with its Stop.
-    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame", "starts_own_turns"]),
+    // Mended to the new fact: `result_without_marks` says the result of a call of a tool of a server where Grok keeps it (`rawOutput.output.OkayOutput`), as the content that every agent's result is, so the row says it and not nothing,
+    // and the message of a call of `use_tool` that failed without the line `Tool `NAME` failed via `use_tool`:` that Grok puts before it.
+    // Mended to the new fact (1.0.89): `handle_custom_rpc` also reads the notice of a fire of its schedule, and `is_scheduled_turn` says that the helper whose description begins `loop: ` is that fire's own turn, so the Thread draws no helper row for it.
+    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame", "starts_own_turns", "result_without_marks", "is_scheduled_turn"]),
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
     // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Droid's `initialize` says that it takes a second prompt into the turn that runs, so a message that is sent into a turn goes at once as a prompt.
@@ -125,6 +129,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (T26, 0.23.6): `starts_own_turns` says that each wakeup of its `/loop` comes with no prompt of ours open and is followed as a turn of its own; `loop_end_word` is the line `LOOP_COMPLETE` that its model
     // ends every wakeup with, which is no part of what the person reads; `is_wakeup_label` is the title `[/loop wakeup #1, every 1m]` that the session is given while one runs, which the tab does not take for a name.
     // Mended to the new fact: `takes_an_address_unsaid` says that its `session/new` takes a tool server at an address although its `initialize` has no `mcpCapabilities`, so its card says `tools: http`.
+    // Mended to the new fact: `result_without_marks` is the first line (`NAME result`) and the bullet (`- **result:**`) that its adapter writes round a result for its model, which the row of the call leaves out.
+    // Mended to the new fact: `reword_call` also says the title of its call that looks a tool up (`tool_describe: Reading tool details · 1 tool`) as the words after the name of the tool, as it says a read.
     (
         VendorId::Hermes,
         &[
@@ -139,6 +145,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "loop_end_word",
             "is_wakeup_label",
             "takes_an_address_unsaid",
+            "result_without_marks",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

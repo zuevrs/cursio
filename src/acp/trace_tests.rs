@@ -26,6 +26,41 @@
 //! where an update carries a count that is new, and no longer the `Usage used=24137 size=0` and `Usage used=39095 size=0` that stood at the end of each: those are the sums of the turn's tokens that the
 //! prompt's result carries and not what the context holds, and that result is read only where nothing was told of the usage before. `grok_read.expected` and `grok_tools.expected` were mended to that new
 //! fact, by those lines only.
+//!
+//! Since the card of Grok says the result of a call of a tool of a server where Grok keeps it (`rawOutput.output.OkayOutput`; `result_without_marks`) and the row no longer ends with nothing under it, the
+//! end of the call of `pane_list` in `grok_tools.expected` (`ToolEnded id="call_e0766d7c249b46ecab8edd4d"`) says `details=[out:"[]"]` where it said `details=[]`. The file was mended to that
+//! new fact, by that line only.
+//!
+//! Since the card of Hermes Agent leaves out of a result what its adapter writes into the words for its model (the first line `NAME result`, where NAME is the name that the model knows the tool by, and the
+//! bullet `- **result:** `), two lines of `hermes_tools.expected` were mended to that new fact: the end of `pane_list` (`ToolEnded id="call_5c762abe8ca748da9f32ad90"`) says `details=[out:"[]"]`
+//! where it said the two lines `mcp__editor_cursio_86ff2559__pane_list result` and `- **result:** []`, and the end of `tool_describe` (`ToolEnded id="call_b94ed637a91e43738e7cbe57"`) says `details=[]`
+//! where it said the whole schema of the tool in nested bullets (the title says the call).
+//!
+//! Since the card of Gemini CLI says the one line that the error of a call of a tool of a server holds and not the wrapper that the agent sent its model (`MCP tool 'pane_list' reported tool error for function call:
+//! {...} with response: [...]`; `result_without_marks`), the end of the failed `pane_list` in `gemini_tools.expected` (`ToolEnded id="mcp_cursio_pane_list__mcp_cursio_pane_list_1796399407535_0"`)
+//! says `details=[out:"Invalid input: expected record, received array"]` where it said the first words of the wrapper. The file was mended to that new fact, by that line only.
+//!
+//! Since the replay of `antigravity_tools`, `gemini_tools` and `grok_tools` HOLDS the request of the agent to be let call the tool and answers it with the first offer that allows once (`TRACES_THAT_ASK`), each of
+//! the three `.expected` files has lines that are NEW, the cards that the window is told, and none of its lines changed: `Ask what=permission title=... offers=[...]` once in `antigravity_tools` (line 12) and
+//! in `gemini_tools` (line 12) and twice in `grok_tools` (lines 13 and 19). Every other `.expected` file is as it was: those replays allow every request at once.
+//!
+//! `grok_loop.expected` is NEW (the real wire of Grok Build 1.0.89 running `/loop 1m say ok`, cut to its first fire) and is replayed with the Thread left open when the first turn ends
+//! (`TRACES_THAT_GO_ON`). Replayed by the engine as it was before the card of Grok said which helper is a fire's turn (`is_scheduled_turn`), it had two lines that the file now lacks:
+//! `Subagents items=[grok-sess-2:general-purpose:running:desc="loop: Say ok. Report exactly one line: ok. Do no checks, run no co... (every 1 minute)":...]` when the fire began and the same row
+//! `completed` when it ended, the helper row that every fire of the loop made. No other `.expected` file changed.
+//!
+//! Since the card of Grok says a read whose title has the file in code marks without them (`read_without_marks`), the end of the read in `grok_read.expected` (line 45, `ToolEnded
+//! id="call_d6365be56d734beea1e986ae"`) says `title="Read notes.txt"`, as the row began, where it said ``title="Read `notes.txt`"``. The file was mended to that new fact, by that line only.
+//!
+//! Since the card of Grok says the message of a call of `use_tool` that failed without the line that Grok puts before it (``Tool `pane_list` failed via `use_tool`: ``; `failure_words`), the end of the refused call in
+//! `grok_tools.expected` (line 14, `ToolEnded id="call_f61c470aed5144399ee5f30f"`) says `details=[out:"'pane_list' is not a valid MCP tool name. ..."]` where it said `details=[out:"Tool `pane_list` failed via `use_tool`:
+//! 'pane_list' is not ..."]`. The file was mended to that new fact, by that line only.
+//!
+//! Each offer of those `Ask` lines (lines 12, 12, 13 and 19) is said by its kind and then its own words as the card shows them (`allow_once "Allow"`): by the kinds only, two offers of the same kind (Gemini's
+//! two that allow always) would read as one offer said twice.
+//!
+//! Since the card of Hermes Agent says the title of its call that looks a tool up as the words after the name of the tool (`reword_call`), the three lines of that call in `hermes_tools.expected` (lines 11 to 13, `ToolBegan`,
+//! `Working` and `ToolEnded` of `call_b94ed637a91e43738e7cbe57`) say `Reading tool details · 1 tool` where they said `tool_describe: Reading tool details · 1 tool`. The file was mended to that new fact, by those lines only.
 
 use super::*;
 use crate::handoff::{self, Origin};
@@ -409,6 +444,13 @@ const ACP_WIRE_TRACES: &[AcpWireTraceCase] = &[
         expected_file: "grok/grok_read.expected",
         prompt: "read notes.txt",
     },
+    // The first fire of a `/loop` of Grok Build 1.0.89, cut from its real wire: the fire, the helper that it spawns and the turn that Grok begins by itself when the helper ends.
+    AcpWireTraceCase {
+        vendor: VendorId::Grok,
+        trace_file: "grok/grok_loop.jsonl",
+        expected_file: "grok/grok_loop.expected",
+        prompt: "/loop 1m say ok",
+    },
 ];
 
 fn format_detail(detail: &Detail) -> String {
@@ -559,9 +601,143 @@ fn format_chat_event(event: &chat::Event) -> String {
             };
             format!("Done how={how} words={words:?} secs={secs}")
         }
+        // A card that the agent asked the person to answer (only the traces in `TRACES_THAT_ASK` hold one): what it asks, the title as the window gets it, and what each offer does, in order.
+        chat::Event::Ask { what, title, .. } => {
+            let what = match what {
+                chat::AskKind::Permission => "permission",
+                chat::AskKind::Question => "question",
+                chat::AskKind::Plan => "plan",
+            };
+            format!("Ask what={what} title={title:?} offers=[{}]", card_offers(event))
+        }
         chat::Event::Over => "Over".to_string(),
         other => serde_json::to_string(other).unwrap_or_default(),
     }
+}
+
+/// The recordings in which the agent asked the person to let it call a tool (`session/request_permission`). Their replay HOLDS each request as the card that the window is told, writes it in the
+/// `.expected` file (`Ask what=... title=... offers=[...]`), and then answers it with the first offer that allows once, so that the trace goes on. A replay of any other trace allows every request at once
+/// (`--approve all`) and so shows no card.
+const TRACES_THAT_ASK: [&str; 3] = ["antigravity/antigravity_tools.jsonl", "gemini/gemini_tools.jsonl", "grok/grok_tools.jsonl"];
+
+/// The recordings in which the agent goes on by itself after the result of the prompt (the turn that Grok begins when a helper ends, the fire of its schedule): the Thread is not ended with the first
+/// turn, as it is for every other trace (`once`), so that what comes after the result is replayed as it is in a Thread that stays open.
+const TRACES_THAT_GO_ON: [&str; 1] = ["grok/grok_loop.jsonl"];
+
+/// What a replay does with a request of the agent to be let call a tool.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    /// It is allowed at once and no card is drawn (`--approve all`): how every trace is replayed but the ones in `TRACES_THAT_ASK`.
+    Allowed,
+    /// It is held as a card that a person is there to answer, and answered with the first offer that allows once.
+    Held,
+}
+
+/// What a replay gave.
+struct Replayed {
+    /// The events, one line each, as the `.expected` file has them.
+    events: Vec<String>,
+    /// The `optionId` that each held request was answered with, in the order they were asked.
+    answers: Vec<String>,
+}
+
+/// Writes down what the engine told, a line for each event, and gives back the cards that it asked now: a card that is told again (`N pending` behind it) is no new card.
+fn note_told(outs: Vec<Out>, replayed: &mut Replayed, asked: &mut Vec<u64>) -> Vec<chat::Event> {
+    let mut cards = Vec::new();
+    for out in outs {
+        let Out::Chat(ev) = out else { continue };
+        if let chat::Event::Ask { id, .. } = &ev {
+            if asked.contains(id) {
+                continue;
+            }
+            asked.push(*id);
+            cards.push(ev.clone());
+        }
+        replayed.events.push(format_chat_event(&ev));
+    }
+    cards
+}
+
+/// Answers a held card with its first offer that allows once (each offer says what it does in `shape.ways`, as the protocol has it) and gives back the cards that the answer made the engine ask next, if the agent had
+/// asked more than one. A card with no such offer is not answered, and the replay says so: no other offer is a guess that is safe to make for the person.
+fn answer_card(engine: &mut Engine, card: &chat::Event, label: &str, at_line: usize, replayed: &mut Replayed, asked: &mut Vec<u64>) -> Result<Vec<chat::Event>, String> {
+    let chat::Event::Ask { id, title, shape, .. } = card else { return Ok(Vec::new()) };
+    let Some(at) = shape.ways.iter().position(|way| way == "allow_once") else {
+        return Err(format!(
+            "{label} line {at_line}: the request {title:?} has no allow_once offer (its offers: [{}]), so the replay did not answer it",
+            card_offers(card)
+        ));
+    };
+    let json = serde_json::to_string(&chat::Input::Answer { ask: *id, choice: Some(at) }).expect("an answer is JSON");
+    let mut next = Vec::new();
+    for out in engine.on(Ev::Key(Key::Chat(json)), Duration::ZERO) {
+        match out {
+            // The answer that went to the agent: which offer it is.
+            Out::Agent(line) => {
+                let reply: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                if let Some(option) = reply.pointer("/result/outcome/optionId").and_then(Value::as_str) {
+                    replayed.answers.push(option.to_string());
+                }
+            }
+            // The card's own echo of that answer is the replay's doing and no part of what the agent said.
+            Out::Chat(chat::Event::Answered { .. }) => {}
+            other => next.extend(note_told(vec![other], replayed, asked)),
+        }
+    }
+    Ok(next)
+}
+
+/// What each offer of a card does, in order, as the protocol says it (`allow_once`, `reject_once`, ...), and the words of the offer as the person reads them on the card: a kind and then its words, or only the
+/// words where the card has no kind for the offer.
+fn card_offers(card: &chat::Event) -> String {
+    let chat::Event::Ask { offers, shape, .. } = card else { return String::new() };
+    let said: Vec<String> = offers
+        .iter()
+        .enumerate()
+        .map(|(at, offer)| match shape.ways.get(at) {
+            Some(kind) => format!("{kind} {offer:?}"),
+            None => format!("{offer:?}"),
+        })
+        .collect();
+    said.join(", ")
+}
+
+/// Replays the wire `raw` (the agent's side of a conversation) through the engine of the agent `vendor` and gives what the engine told, or why it could not go on. The Thread ends with its first turn
+/// where `once` is true.
+fn replay_wire(vendor: VendorId, label: &str, raw: &str, prompt: &str, asks: Asks, once: bool) -> Result<Replayed, String> {
+    let spec = vendor.spec();
+    let mut opts = parse_args(&[spec.tui_binary.to_string()], false, false, 80).map_err(|e| format!("{label} parse_args failed: {e}"))?;
+    opts.cwd = PathBuf::from("/work/project");
+    opts.chat = true;
+    match asks {
+        Asks::Allowed => opts.approve = Approve::All,
+        // A person is there, and nothing is allowed for them beforehand: every request is a card.
+        Asks::Held => {
+            opts.approve = Approve::Ask;
+            opts.interactive = true;
+        }
+    }
+    opts.prompt = Some(prompt.to_string());
+    opts.once = once;
+
+    let mut engine = Engine::new(opts);
+    let mut replayed = Replayed { events: Vec::new(), answers: Vec::new() };
+    let mut asked = Vec::new();
+    let started = engine.on(Ev::Start, Duration::ZERO);
+    note_told(started, &mut replayed, &mut asked);
+    for (idx, line) in raw.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let message = wire::parse(trimmed).ok_or_else(|| format!("{label} line {} is not valid JSON-RPC: {trimmed}", idx + 1))?;
+        let told = engine.on(Ev::Agent(message), Duration::ZERO);
+        let mut waiting: std::collections::VecDeque<chat::Event> = note_told(told, &mut replayed, &mut asked).into();
+        while let Some(card) = waiting.pop_front() {
+            waiting.extend(answer_card(&mut engine, &card, label, idx + 1, &mut replayed, &mut asked)?);
+        }
+    }
+    Ok(replayed)
 }
 
 fn replay_acp_wire_trace(case: &AcpWireTraceCase) -> String {
@@ -570,36 +746,10 @@ fn replay_acp_wire_trace(case: &AcpWireTraceCase) -> String {
     let trace_path = traces_dir().join(case.trace_file);
     let raw = std::fs::read_to_string(&trace_path)
         .unwrap_or_else(|e| panic!("{label} failed to read {}: {e}", trace_path.display()));
-
-    let mut opts = parse_args(&[spec.tui_binary.to_string()], false, false, 80)
-        .unwrap_or_else(|e| panic!("{label} parse_args failed: {e}"));
-    opts.cwd = PathBuf::from("/work/project");
-    opts.chat = true;
-    opts.approve = Approve::All;
-    opts.prompt = Some(case.prompt.to_string());
-    opts.once = true;
-
-    let mut engine = Engine::new(opts);
-    let mut events = Vec::new();
-    for out in engine.on(Ev::Start, Duration::ZERO) {
-        if let Out::Chat(ev) = out {
-            events.push(format_chat_event(&ev));
-        }
-    }
-    for (idx, line) in raw.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let message = wire::parse(trimmed)
-            .unwrap_or_else(|| panic!("{label} line {} is not valid JSON-RPC: {trimmed}", idx + 1));
-        for out in engine.on(Ev::Agent(message), Duration::ZERO) {
-            if let Out::Chat(ev) = out {
-                events.push(format_chat_event(&ev));
-            }
-        }
-    }
-    let mut rendered = events.join("\n");
+    let asks = if TRACES_THAT_ASK.contains(&case.trace_file) { Asks::Held } else { Asks::Allowed };
+    let once = !TRACES_THAT_GO_ON.contains(&case.trace_file);
+    let replayed = replay_wire(case.vendor, &label, &raw, case.prompt, asks, once).unwrap_or_else(|e| panic!("{e}"));
+    let mut rendered = replayed.events.join("\n");
     rendered.push('\n');
     rendered
 }
@@ -720,6 +870,120 @@ fn wire_trace_grok_tools() {
     run_acp_wire_trace_case(&ACP_WIRE_TRACES[10]);
 }
 
+/// The recording `file` of the traces, as its lines.
+fn trace_lines(file: &str) -> String {
+    std::fs::read_to_string(traces_dir().join(file)).unwrap_or_else(|e| panic!("{file}: {e}"))
+}
+
+/// A recording with the offers that allow once taken out of every request of the agent to be let call a tool: each card is left with nothing that the replay would answer it with.
+fn without_allow_once(raw: &str) -> String {
+    let lines: Vec<String> = raw
+        .lines()
+        .map(|line| {
+            let mut message: Value = serde_json::from_str(line).expect("a line of JSON-RPC");
+            if message["method"] == "session/request_permission"
+                && let Some(options) = message.pointer_mut("/params/options").and_then(Value::as_array_mut)
+            {
+                options.retain(|option| option["kind"] != "allow_once");
+            }
+            message.to_string()
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// The cards that a replay asked, one line each, as the `.expected` files of the recordings in `TRACES_THAT_ASK` have them (a card is no part of any other trace: its agent allowed the call, or asked nothing).
+#[test]
+fn the_cards_of_the_replays_that_ask_are_one_line_each_and_no_other_trace_has_one() {
+    for case in ACP_WIRE_TRACES {
+        let cards = trace_lines(case.expected_file).lines().filter(|line| line.starts_with("Ask ")).count();
+        let held = TRACES_THAT_ASK.contains(&case.trace_file);
+        let asked = trace_lines(case.trace_file).lines().filter(|line| line.contains("\"session/request_permission\"")).count();
+        assert_eq!(cards, if held { asked } else { 0 }, "{}: a card for each request that the agent made, and none where the replay allows every call at once", case.trace_file);
+        assert_eq!(asked > 0, held, "{}: the traces that hold their requests are the ones whose agent asked", case.trace_file);
+    }
+    // Grok asked twice in its recording (the name of the tool that it was refused first, and the right one), the other two once.
+    let asked = |file: &str| trace_lines(file).lines().filter(|line| line.starts_with("Ask ")).count();
+    assert_eq!(
+        (asked("grok/grok_tools.expected"), asked("gemini/gemini_tools.expected"), asked("antigravity/antigravity_tools.expected")),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn a_held_request_is_answered_with_the_first_offer_that_allows_once_so_the_trace_goes_on() {
+    // Not always the first offer: Grok and Gemini put offers that allow always before the one that allows once.
+    for (vendor, file, answers) in [
+        (VendorId::Grok, "grok/grok_tools.jsonl", vec!["allow-once", "allow-once"]),
+        (VendorId::Gemini, "gemini/gemini_tools.jsonl", vec!["proceed_once"]),
+        (VendorId::Antigravity, "antigravity/antigravity_tools.jsonl", vec!["allow"]),
+    ] {
+        let replayed = replay_wire(vendor, file, &trace_lines(file), "list the panes", Asks::Held, true).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(replayed.answers, answers, "{file}");
+        let ended = replayed.events.iter().filter(|line| line.starts_with("ToolEnded ")).count();
+        let done = replayed.events.iter().any(|line| line.starts_with("Done how=fine "));
+        assert!(ended >= 1 && done, "{file}: the trace goes on to the end of the turn:\n{}", replayed.events.join("\n"));
+    }
+}
+
+#[test]
+fn a_request_with_no_offer_that_allows_once_is_said_in_the_failure_and_not_answered() {
+    let raw = without_allow_once(&trace_lines("grok/grok_tools.jsonl"));
+    assert!(!raw.contains("\"allow_once\""), "the offers that allow once are gone");
+    let failure = match replay_wire(VendorId::Grok, "[grok: no allow_once]", &raw, "list the panes", Asks::Held, true) {
+        Err(failure) => failure,
+        Ok(replayed) => panic!("the replay answered a card that has nothing to answer it with:\n{}", replayed.events.join("\n")),
+    };
+    // It names the request, the line of the wire, and what the card offered, and it stops at the first card: nothing was answered.
+    assert!(failure.contains("\"pane_list\""), "{failure}");
+    assert!(failure.contains("line 5"), "{failure}");
+    assert!(failure.contains("no allow_once offer"), "{failure}");
+    // The offers that the card did have, each by its kind and then its own words; the one that allows once is not among them.
+    assert!(failure.contains("allow_always \"") && failure.contains("reject_once \""), "{failure}");
+    assert!(!failure.contains("allow_once \""), "{failure}");
+    assert!(failure.contains("did not answer it"), "{failure}");
+    // The same recording with its offers that allow once is answered, and the same card is the one that the failure names.
+    let held = replay_wire(VendorId::Grok, "[grok]", &trace_lines("grok/grok_tools.jsonl"), "list the panes", Asks::Held, true).expect("a replay with an offer to answer with");
+    assert!(held.events.iter().any(|line| line.starts_with("Ask what=permission title=\"pane_list\"")), "{}", held.events.join("\n"));
+}
+
+#[test]
+fn a_request_with_no_offers_at_all_is_no_card_and_the_replay_goes_on() {
+    // The engine answers a request that offers nothing `cancelled` and draws no card (there is nothing to choose from), so there is nothing to hold.
+    let mut raw = String::new();
+    for line in trace_lines("grok/grok_tools.jsonl").lines() {
+        let mut message: Value = serde_json::from_str(line).expect("a line of JSON-RPC");
+        if message["method"] == "session/request_permission" {
+            message["params"]["options"] = json!([]);
+        }
+        raw.push_str(&message.to_string());
+        raw.push('\n');
+    }
+    let replayed = replay_wire(VendorId::Grok, "[grok: no offers]", &raw, "list the panes", Asks::Held, true).expect("nothing to answer, nothing failed");
+    assert!(replayed.answers.is_empty(), "{:?}", replayed.answers);
+    assert!(replayed.events.iter().all(|line| !line.starts_with("Ask ")), "{}", replayed.events.join("\n"));
+}
+
+/// The lines of a replay that tell the window its helpers (`Subagents`).
+fn helper_rows(events: &[String]) -> Vec<&String> {
+    events.iter().filter(|line| line.starts_with("Subagents ")).collect()
+}
+
+#[test]
+fn the_helper_of_the_loops_fire_has_no_row_in_the_replay_and_the_same_wire_without_the_fire_has_two() {
+    let raw = trace_lines("grok/grok_loop.jsonl");
+    let replayed = replay_wire(VendorId::Grok, "[grok: loop]", &raw, "/loop 1m say ok", Asks::Allowed, false).unwrap_or_else(|e| panic!("{e}"));
+    assert!(helper_rows(&replayed.events).is_empty(), "the helper of a fire is the loop's turn and no helper's row:\n{}", replayed.events.join("\n"));
+    // The same wire with the notice of the fire taken out: the helper has the loop's words and no fire before it, so it is an ordinary helper, running and then over.
+    let without_fire: Vec<&str> = raw.lines().filter(|line| !line.contains("\"_x.ai/scheduled_task_fired\"")).collect();
+    assert_eq!(without_fire.len() + 1, raw.lines().count(), "the fire is one line of the wire");
+    let replayed = replay_wire(VendorId::Grok, "[grok: loop, no fire]", &without_fire.join("\n"), "/loop 1m say ok", Asks::Allowed, false).unwrap_or_else(|e| panic!("{e}"));
+    let rows = helper_rows(&replayed.events);
+    assert_eq!(rows.len(), 2, "a row when it began and one when it ended:\n{}", replayed.events.join("\n"));
+    assert!(rows[0].contains(":running:") && rows[0].contains("desc=\"loop: "), "{}", rows[0]);
+    assert!(rows[1].contains(":completed:"), "{}", rows[1]);
+}
+
 /// The title of a `ToolBegan` or a `ToolEnded` line of a replay: what stands between `title="` and the quote that ends it (a title has no quote in it, a `Debug` string escapes one).
 fn title_of(line: &str) -> Option<&str> {
     let rest = &line[line.find("title=\"")? + "title=\"".len()..];
@@ -772,6 +1036,11 @@ fn wire_trace_hermes_read() {
 #[test]
 fn wire_trace_grok_read() {
     run_acp_wire_trace_case(&ACP_WIRE_TRACES[16]);
+}
+
+#[test]
+fn wire_trace_grok_loop() {
+    run_acp_wire_trace_case(&ACP_WIRE_TRACES[17]);
 }
 
 /// The real reads of `notes.txt` begin and end as ONE row that names the file, for every agent (b5377): Droid titled its read `Read notes.txt` and it stays so; Devin titled it `Read file`, Antigravity

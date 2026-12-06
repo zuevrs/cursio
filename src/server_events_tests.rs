@@ -300,7 +300,7 @@ fn a_line_that_is_full_is_cut_and_the_pane_that_told_it_is_not_held_up() {
     for _ in 0..4 {
         server.tell_event(EventKind::Bell, &pane, &lock(&pane.inner));
     }
-    assert!(began.elapsed() < Duration::from_secs(5), "a window's line is waited for up to ten seconds; a listener's never is");
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(10)), "a window's line is waited for up to ten seconds; a listener's never is");
     assert!(!slow.alive.load(Ordering::Acquire), "the connection that could not keep up is closed");
     assert_eq!(server.held_for_listeners().0, 1, "and is no listener any more; the one that keeps up is");
     assert_eq!(heard(&fast_queue).len(), 4, "the one that keeps up is told all four");

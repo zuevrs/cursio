@@ -140,6 +140,8 @@ const JUDGED: &[(&str, usize)] = &[
     ("droid_tools", 9),
     ("gemini_read", 6),
     ("gemini_tools", 7),
+    // Mended to the new fact: a trace was added, the first fire of a Grok `/loop` (27 lines, `grok_loop.jsonl`).
+    ("grok_loop", 27),
     ("grok_read", 106),
     ("grok_tools", 13),
     ("hermes_read", 22),
@@ -153,6 +155,17 @@ const JUDGED: &[(&str, usize)] = &[
 const EXTENSIONS_SAID: &[(&str, usize, &str)] = &[
     ("claude-0.99.0-handshake", 9, "_auth/status_update"),
     ("codex-2.3.0-handshake", 4, "_auth/status_update"),
+    // Mended to the new fact: a trace was added, the first fire of a Grok `/loop` (`grok_loop`), with Grok's own notices of it: the schedule made (5) and fired (7), the helper that runs the fire as `session_notification`
+    // (8 its start, 13 its progress, 20 the end of its turn, 21 its end), and the servers and the queue (9 to 11).
+    ("grok_loop", 5, "_x.ai/scheduled_task_created"),
+    ("grok_loop", 7, "_x.ai/scheduled_task_fired"),
+    ("grok_loop", 8, "_x.ai/session_notification"),
+    ("grok_loop", 9, "_x.ai/mcp_initialized"),
+    ("grok_loop", 10, "_x.ai/queue/changed"),
+    ("grok_loop", 11, "_x.ai/queue/changed"),
+    ("grok_loop", 13, "_x.ai/session_notification"),
+    ("grok_loop", 20, "_x.ai/session_notification"),
+    ("grok_loop", 21, "_x.ai/session_notification"),
     // Grok's own notices, in the order they came in the recorded read (`grok_read`): its setup phases, its servers and queue, the interaction notices, the usage and the end of the turn (b5361).
     ("grok_read", 2, "_x.ai/session/setup"),
     ("grok_read", 3, "_x.ai/session/setup"),
