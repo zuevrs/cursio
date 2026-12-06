@@ -262,7 +262,7 @@ impl Workspace {
         let Some(url) = looking.url.clone() else { return };
         if let Err(error) = store::save(&url, &looking.record) {
             let why = crate::io_words::why(&error);
-            self.say_here(tr_f!("The loop could not keep its tries: {why}", why = why), true, cx);
+            self.say_here_error(tr_f!("The loop could not keep its tries: {why}", why = why), cx);
         }
     }
 

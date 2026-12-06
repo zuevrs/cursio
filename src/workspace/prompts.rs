@@ -46,7 +46,7 @@ impl Workspace {
                 let flow = Flow { name: prompt.name.clone(), left: prompt.asks(), ..Flow::default() };
                 self.next_question(flow, window, cx);
             }
-            Err(why) => self.say_here(why, true, cx),
+            Err(why) => self.say_here_error(why, cx),
         }
     }
 
@@ -54,7 +54,7 @@ impl Workspace {
         let Some(variable) = flow.left.first() else {
             match Library::current().render_prompt(&flow.name, &flow.values) {
                 Ok(text) => self.insert_text(&text, window, cx),
-                Err(why) => self.say_here(why, true, cx),
+                Err(why) => self.say_here_error(why, cx),
             }
             return;
         };

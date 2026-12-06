@@ -1219,6 +1219,12 @@ impl Shell {
                     source.update(cx, |workspace, cx| workspace.tell(text.clone(), cx));
                 }
             }
+            WorkspaceEvent::TellError(text) => {
+                self.notifier.announce(tr!("Cursio"), text, cx);
+                if notify::window_active(window) && self.workspace().as_ref() == Some(source) {
+                    source.update(cx, |workspace, cx| workspace.notice_error(text.clone(), cx));
+                }
+            }
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
             WorkspaceEvent::ScheduleRuns => self.show_schedule_runs(window, cx),
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),
@@ -2074,7 +2080,7 @@ impl Shell {
             if let Some(workspace) = self.workspace()
                 && let Some(problem) = self.problems().into_iter().next()
             {
-                workspace.update(cx, |workspace, cx| workspace.say_here(problem, true, cx));
+                workspace.update(cx, |workspace, cx| workspace.say_here_error(problem, cx));
             }
         }
         #[cfg(windows)]
@@ -2167,7 +2173,7 @@ impl Shell {
     fn config_trouble(&mut self, problem: String, cx: &mut Context<Self>) {
         eprintln!("cursio: {problem}");
         if let Some(workspace) = self.workspace() {
-            workspace.update(cx, |workspace, cx| workspace.say_here(problem.clone(), true, cx));
+            workspace.update(cx, |workspace, cx| workspace.say_here_error(problem.clone(), cx));
         }
         if self.config.notifications.enabled {
             self.notifier.announce(tr!("Cursio"), &problem, cx);

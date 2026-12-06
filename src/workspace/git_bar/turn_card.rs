@@ -264,7 +264,7 @@ impl Workspace {
                     this.ask_agent_with(id, text, window, cx);
                 }
                 Ok(gitops::Told::Nothing(why)) => this.say_for(id, why, false, SETTLED, cx),
-                Err(error) => this.say_for(id, tr_f!("The pull request could not be read: {error}", error = error), true, TROUBLED, cx),
+                Err(error) => this.say_error(id, tr_f!("The pull request could not be read: {error}", error = error), cx),
             });
         })
         .detach();

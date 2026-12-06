@@ -47,7 +47,7 @@ impl Workspace {
             }
             Err(refused) => {
                 let line = tr_f!("{file} was not imported: {why}", file = name, why = refused.words());
-                self.say_here(line.clone(), true, cx);
+                self.say_here_error(line.clone(), cx);
                 cx.emit(WorkspaceEvent::Tell(line));
             }
         }

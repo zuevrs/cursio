@@ -1,34 +1,33 @@
 //! The line at the foot of the window that says what the window just did: "Task cancelled. Its worktree is still there", "Worktree
 //! removed", and whatever else the window is told to say (`WorkspaceEvent::Tell`). A banner of the system says the same, but it is easy
 //! to miss, it can be switched off, and it is gone a moment later; this is the answer that is in the window. It is one line over the
-//! panes' edge at the foot (clear of the composer, which stands above it), in the colours of the theme, and one at a time: a new line
+//! panes' edge (clear of the composer, which stands above it), in the colours of the theme, and one at a time: a new line
 //! takes the place of the one that was up. The foot of the middle is where it stands until the file says another of six places
 //! (`notifications.position`, `config::NoticePosition`; Settings, Notifications has the row), always over the panes.
 //!
-//! A line goes by itself after `SETTLED`, or after `TROUBLED` when it says that something went wrong. A line with a button waits instead:
-//! the person answers it with the button, puts it away with Esc or by clicking it, or has it replaced by what the next thing says.
+//! How a line stands is its `Level` (`plugins::Level`, the one tone that every notice of the window has): plain words and what was done go by themselves after
+//! `SETTLED`, something that could not be done (a refusal) after `TROUBLED`, and something that FAILED stays until it is put away: an error with a reason is read,
+//! and a red line that went in seven seconds was not. Words that come after an error do not take its place: it stays beside them (`Notices::kept`), and the same error
+//! said again is the one that is up. A line with a button that was asked for waits instead: the person answers it with the button, puts it away with Esc or by
+//! clicking it, or has it replaced by what the next thing says.
 //! A line may have a button and go by itself as well (`Notices::offer`: what the window did and the person may take back, the Undo after
-//! Archive): it is held for as long as the pointer is on it, so that the button is not taken from under the hand, and it takes no Esc,
-//! which a pane may be waiting for. What a line says and how long it stays is `Notices`, which knows no window, so that its rules are
+//! Archive), and any line that goes by itself is held for as long as the pointer is on it, so that neither the button nor the words are taken from under the
+//! hand or the eye. It takes no Esc, which a pane may be waiting for, and nor does an error: Esc interrupts the agent in a pane, and a key that does that is not also
+//! a way to lose what failed. What a line says and how long it stays is `Notices`, which knows no window, so that its rules are
 //! tests; the rest of this file is the window's side of it: the timer, the key, the click, the pointer and the drawing.
 //!
-//! A line that is held and goes by itself shows how long it has: a hairline along its foot that is whole when the line comes and shortens over the
+//! A line that is held and has a button shows how long it has: a hairline along its foot that is whole when the line comes and shortens over the
 //! line's time (`Ebb`), so that a person who wants the Undo sees it. It stands where it is while the pointer is on the line, as the line does, goes
 //! on from there when the pointer leaves, and has run out when the line goes. A run that wants no motion has none.
 
-use super::pill::{AFTER_POINTER, Timer, WORDS};
+use super::notice_card::{BUTTON_MOST, CROSS, Face, Handler, Stand, card, come, is_long, shut_words, stack, width_of};
+#[cfg(test)]
+use super::notice_card::HEIGHT;
+use super::pill::{AFTER_POINTER, Timer};
+use super::plugins::Level;
 use super::*;
 use crate::design::{self, Surface as _, Tone};
 use crate::design::{Form, Shaped};
-
-/// How high the line is, and how far above the foot of the window it stands: over the strip that the panes leave (`INSET`) and a little
-/// of the panes, below the row under a composer.
-const HEIGHT: f32 = 28.0;
-const FOOT: f32 = 2.0;
-/// How far under the top of the panes the line stands where the person has put it at the top (`notifications.position`): clear of the pane's own edge.
-const TOP: f32 = design::MD;
-/// The most the line is wide: longer words are cut, with a mark where.
-const WIDTH_MOST: f32 = 640.0;
 
 /// How long a line stays that is a sentence or two and not a word (`Notices::tell_to_read`): about as long as it takes to read them.
 const READ: Duration = Duration::from_secs(8);
@@ -90,17 +89,24 @@ impl Action {
 /// rests where the line before it stood is not told to it again by the frame (the hover is of the element and not of the line), and a line
 /// that is not held for a hand that was there before it is the safe way to be wrong, a line that stays for ever is not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Hold {
+pub(crate) struct Hold {
     /// The pointer is on the line now.
     pub on: bool,
-    /// The line's time ran out while the pointer was on it: it was kept, and goes `AFTER_POINTER` after the pointer leaves.
+    /// The line's time ran out while the pointer was on it, or while it was open: it was kept, and goes `AFTER_POINTER` after the pointer leaves or the message is closed.
     pub due: bool,
+    /// The person opened the message to read it: it stays for as long as it is open, as it does under the pointer.
+    pub read: bool,
 }
 
 impl Hold {
-    /// Whether the line is drawn as it is and not as its time would have it: under the pointer, and for the moment after it.
+    /// Whether the time of the line may not end it now: the pointer is on it, or it is open.
+    pub fn pinned(self) -> bool {
+        self.on || self.read
+    }
+
+    /// Whether the line is drawn as it is and not as its time would have it: under the pointer, open, and for the moment after the pointer.
     pub fn keeps(self) -> bool {
-        self.on || self.due
+        self.on || self.read || self.due
     }
 }
 
@@ -184,8 +190,11 @@ pub(super) struct Notice {
     pub id: u64,
     /// What it says, on one line.
     pub text: String,
-    /// It says that something went wrong.
-    pub bad: bool,
+    /// What it said, with its line breaks, when it had any: what the card shows when it is opened (`Face::full`).
+    pub raw: Option<String>,
+    /// How it stands: plain words, something that was done, something that could not be done here (it goes by itself), or something that failed (it stays
+    /// until it is put away).
+    pub level: Level,
     /// The button on it, when it has one.
     pub action: Option<Action>,
     /// How long it stays when nobody answers it. None for a line with a button that was asked for (`Notices::ask`), which waits to be answered.
@@ -200,15 +209,40 @@ pub(super) struct Notice {
 }
 
 impl Notice {
-    /// Whether the line is held while the pointer is on it: it has a button and goes by itself. Words alone are not (there is nothing on them to
-    /// reach for), and a line that waits for the person is not (it does not go).
+    /// Whether the line is held while the pointer is on it: it goes by itself. A person who is reading it, or reaching for its button, is not to have it
+    /// taken from under the eye or the hand, whether it has a button or not; a line that stays until it is put away does not go and needs no hold.
     pub fn holds(&self) -> bool {
-        self.action.is_some() && self.lasts.is_some()
+        self.lasts.is_some()
+    }
+
+    /// It says that something went wrong, or could not be done: what the list of notices counts as a problem.
+    pub fn bad(&self) -> bool {
+        self.level.bad()
+    }
+
+    /// It stays until the person puts it away: an error with no button, which no timer ends and no other words take the place of (`Notices::put` keeps it).
+    pub fn stays(&self) -> bool {
+        self.level == Level::Error && self.lasts.is_none() && self.action.is_none()
+    }
+
+    /// Whether the hairline along its foot is drawn: only a line with a button that goes by itself, which a person who wants the button should see run out.
+    pub fn ebbs(&self) -> bool {
+        self.holds() && self.action.is_some()
+    }
+}
+
+/// How long a line of this level stays when nobody answers it: plain words and a thing that was done for `SETTLED`, a refusal for `TROUBLED`, and an error for no
+/// time at all. An error that said why something failed and went in seven seconds was never read.
+fn lasts_of(level: Level) -> Option<Duration> {
+    match level {
+        Level::Error => None,
+        Level::Warn => Some(TROUBLED),
+        Level::Info | Level::Ok => Some(SETTLED),
     }
 }
 
 /// The words on one line: a line break or a run of blanks is one space.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -216,6 +250,8 @@ fn one_line(text: &str) -> String {
 #[derive(Default)]
 pub(super) struct Notices {
     shown: Option<Notice>,
+    /// An error that other words came after: it stays beside them until it is put away (`put`, `dismiss_kept`), and is never the line that Esc, a timer or the pointer is for.
+    kept: Option<Notice>,
     notes: u64,
     /// Esc is heard for a line that waits (see `Workspace::notice_asking`): kept for as long as the window lives, once it was asked for.
     escape: Option<Subscription>,
@@ -226,6 +262,11 @@ impl Notices {
         self.shown.as_ref()
     }
 
+    /// The error that stays beside the line that is up, when another line came after it.
+    pub fn kept(&self) -> Option<&Notice> {
+        self.kept.as_ref()
+    }
+
     /// Whether the line that is up has a button that was asked for (`ask`) and was not pressed: it is waiting for the person, and Esc is
     /// for it. A line that has a button and goes by itself (`offer`) does not wait for anyone, and a key that is meant for a pane is not
     /// taken from it.
@@ -233,31 +274,36 @@ impl Notices {
         self.shown.as_ref().is_some_and(|notice| notice.action.is_some() && notice.lasts.is_none())
     }
 
-    /// Words for a moment: `SETTLED`, or `TROUBLED` when something went wrong. They take the place of the line that was up, and the
+    /// Words for a moment: `SETTLED`, or `TROUBLED` when something could not be done (`bad`). They take the place of the line that was up, and the
     /// timer to start is returned. Words that are only blanks say nothing, and the line that was up stays.
     pub fn say(&mut self, text: &str, bad: bool) -> Option<Timer> {
-        let lasts = if bad { TROUBLED } else { SETTLED };
-        let id = self.put(text, bad, None, Some(lasts))?;
-        Some(Timer { serial: id, wait: lasts })
+        self.say_at(text, if bad { Level::Warn } else { Level::Info })
+    }
+
+    /// `say` at a level: an error has no time and so no timer, it stays until it is put away (`dismiss`); the same error said again while it is up is the one that is up.
+    pub fn say_at(&mut self, text: &str, level: Level) -> Option<Timer> {
+        let lasts = lasts_of(level);
+        let id = self.put(text, level, None, lasts)?;
+        lasts.map(|wait| Timer { serial: id, wait })
     }
 
     /// Words with a button. The line stays until the person answers it, so there is no timer.
     pub fn ask(&mut self, text: &str, action: Action) {
-        self.put(text, false, Some(action), None);
+        self.put(text, Level::Info, Some(action), None);
     }
 
     /// Words with a button that go by themselves, after `UNDO_LINE`: what the window did and the person may take back (the Undo after
     /// Archive). They are held for as long as the pointer is on them (`pointed`), so that the button is not taken from under the
     /// hand, and they take no Esc (`waits`). They take the place of the line that was up, and the timer to start is returned.
     pub fn offer(&mut self, text: &str, action: Action) -> Option<Timer> {
-        let id = self.put(text, false, Some(action), Some(UNDO_LINE))?;
+        let id = self.put(text, Level::Info, Some(action), Some(UNDO_LINE))?;
         Some(Timer { serial: id, wait: UNDO_LINE })
     }
 
     /// `offer` for a line that is more than a word or two and has a button that matters (the Undo of a clean-up of branches): it stays for
     /// `READ`, as a sentence does, and not for `SETTLED`. It is held under the pointer and takes no Esc, as `offer`'s are.
     pub fn offer_to_read(&mut self, text: &str, action: Action) -> Option<Timer> {
-        let id = self.put(text, false, Some(action), Some(READ))?;
+        let id = self.put(text, Level::Info, Some(action), Some(READ))?;
         Some(Timer { serial: id, wait: READ })
     }
 
@@ -275,13 +321,36 @@ impl Notices {
         } else {
             notice.ebb.release(widgets::now(), notice.hold.due);
         }
-        if on || !notice.hold.due {
+        if on || notice.hold.read || !notice.hold.due {
             return None;
         }
         // The time of the line is past and the pointer was the reason it stayed: only the timer of this leaving can end it now.
         self.notes += 1;
         notice.timer = self.notes;
         Some(Timer { serial: self.notes, wait: AFTER_POINTER })
+    }
+
+    /// The person opened the message of the line `id` to read it, or closed it again (`open` says which): a line that goes by itself stays while its message is open, as it does
+    /// under the pointer. Closing a message whose line ran out of time meanwhile starts the time that the line is given after that (`AFTER_POINTER`): the timer to start is returned.
+    pub fn opened(&mut self, id: u64, open: bool) -> Option<Timer> {
+        let notice = self.shown.as_mut().filter(|notice| notice.id == id)?;
+        if notice.hold.read == open {
+            return None;
+        }
+        notice.hold.read = open;
+        if open || notice.hold.on || !notice.hold.due {
+            return None;
+        }
+        self.notes += 1;
+        notice.timer = self.notes;
+        Some(Timer { serial: self.notes, wait: AFTER_POINTER })
+    }
+
+    /// `opened` for the error that stays beside the line that is up: it has no time, so there is nothing to start.
+    pub fn kept_opened(&mut self, open: bool) {
+        if let Some(notice) = self.kept.as_mut() {
+            notice.hold.read = open;
+        }
     }
 
     /// What the shell was told to say (`WorkspaceEvent::Tell`): plain words for a moment. A line with a button that says just these words
@@ -297,18 +366,28 @@ impl Notices {
     /// What the shell was told to say that is more than a word or two (what a first run did, and where it is undone): plain words that stay
     /// for `READ` and not for `SETTLED`, which is for "Copied". It takes the place of the line that was up.
     pub fn tell_to_read(&mut self, text: &str) -> Option<Timer> {
-        let id = self.put(text, false, None, Some(READ))?;
+        let id = self.put(text, Level::Info, None, Some(READ))?;
         Some(Timer { serial: id, wait: READ })
     }
 
-    fn put(&mut self, text: &str, bad: bool, action: Option<Action>, lasts: Option<Duration>) -> Option<u64> {
-        let text = one_line(text);
+    fn put(&mut self, said: &str, level: Level, action: Option<Action>, lasts: Option<Duration>) -> Option<u64> {
+        let text = one_line(said);
         if text.is_empty() {
+            return None;
+        }
+        let raw = Some(said.trim()).filter(|raw| raw.contains('\n')).map(str::to_string);
+        // The same error again, while it is up, is the one that is up: it is not drawn twice.
+        let said = |notice: &Notice| notice.stays() && notice.text == text;
+        if level == Level::Error && action.is_none() && (self.shown.as_ref().is_some_and(said) || self.kept.as_ref().is_some_and(said)) {
             return None;
         }
         self.notes += 1;
         let ebb = Ebb::begin(widgets::now(), lasts.unwrap_or_default());
-        self.shown = Some(Notice { id: self.notes, text, bad, action, lasts, hold: Hold::default(), ebb, timer: self.notes });
+        // An error stays until it is put away: other words do not take its place, they come beside it, and the older of two errors goes to the list of notices only.
+        if let Some(old) = self.shown.take().filter(Notice::stays) {
+            self.kept = Some(old);
+        }
+        self.shown = Some(Notice { id: self.notes, text, raw, level, action, lasts, hold: Hold::default(), ebb, timer: self.notes });
         Some(self.notes)
     }
 
@@ -319,7 +398,7 @@ impl Notices {
         let Some(notice) = self.shown.as_mut().filter(|notice| notice.timer == serial && notice.lasts.is_some()) else {
             return false;
         };
-        if notice.hold.on {
+        if notice.hold.pinned() {
             notice.hold.due = true;
             return false;
         }
@@ -356,6 +435,11 @@ impl Notices {
         self.shown.take().is_some()
     }
 
+    /// The error that stays beside the line is put away. True when there was one.
+    pub fn dismiss_kept(&mut self) -> bool {
+        self.kept.take().is_some()
+    }
+
     /// The button was pressed: the line is over, and what the button does is given back. A line that has no button gives nothing and stays
     /// (the line that was up when the press came is not always the one that was pressed).
     pub fn press(&mut self) -> Option<Action> {
@@ -387,10 +471,53 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Words from the window's own code, for a moment (longer when something went wrong).
+    /// What a script says in the window (`notice`, `note` and `toast` of `harness.rs`): the words at a level, in the line at the foot, as the note of the pane in front, or as the
+    /// message of the plugin that the script names with `plugin` (its key and its name; what comes after a `|` is the message's second line). They go the way the code's own words go. The
+    /// level `offer` or `ask` makes the line at the foot one with the button of a worktree that a task left behind (`Remove worktree`, of a folder that is not there), which goes by itself or waits.
+    pub(crate) fn say_by_script(&mut self, how: &str, level: &str, words: &str, plugin: (&str, &str), window: &mut Window, cx: &mut Context<Self>) {
+        let button = || Action::RemoveWorktree(PathBuf::from("/tmp/cursio-script-worktree-that-is-not-there"));
+        match (how, level) {
+            ("notice", "offer") => return self.notice_offering(words, button(), cx),
+            ("notice", "ask") => return self.notice_asking(words, button(), window, cx),
+            _ => {}
+        }
+        let level = Level::of(level);
+        let bad = level.bad();
+        match how {
+            // An error is what failed and why: it stays until it is put away, as the code's own errors do (`say_here_error`), where a refusal goes by itself.
+            "note" if level == Level::Error => self.say_here_error(words.to_string(), cx),
+            "note" => self.say_here(words.to_string(), bad, cx),
+            "toast" => {
+                let (title, more) = match words.split_once('|') {
+                    Some((title, more)) => (title.trim(), Some(more.trim())),
+                    None => (words.trim(), None),
+                };
+                self.plugin_say(plugin, level, title, more, Some(window), cx);
+            }
+            _ => self.notice_at(words, level, cx),
+        }
+    }
+
+    /// Words from the window's own code, for a moment (longer when something could not be done: a refusal, which goes by itself).
     pub(super) fn notice(&mut self, text: impl AsRef<str>, bad: bool, cx: &mut Context<Self>) {
-        self.notice_of_the_foot(text.as_ref(), bad, cx);
-        if let Some(timer) = self.notices.say(text.as_ref(), bad) {
+        self.notice_at(text, if bad { Level::Warn } else { Level::Info }, cx);
+    }
+
+    /// What failed, and why: the line stays until the person puts it away (a click on it, or its X), where `notice(.., true)` goes after seven seconds. For a failure that
+    /// has a reason worth reading, not for a request that cannot be done here (`There is no tab to close`).
+    pub fn notice_error(&mut self, text: impl AsRef<str>, cx: &mut Context<Self>) {
+        self.notice_at(text, Level::Error, cx);
+    }
+
+    /// Words that say that something was done (a tick before them), for a moment.
+    pub(super) fn notice_done(&mut self, text: impl AsRef<str>, cx: &mut Context<Self>) {
+        self.notice_at(text, Level::Ok, cx);
+    }
+
+    /// The line at the foot says `text` at `level`, and the list of notices keeps it (a refusal and an error are problems there).
+    pub(super) fn notice_at(&mut self, text: impl AsRef<str>, level: Level, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(text.as_ref(), level.bad(), cx);
+        if let Some(timer) = self.notices.say_at(text.as_ref(), level) {
             self.notice_timer(timer, cx);
         }
         cx.notify();
@@ -512,6 +639,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The words that open the message of the line `id` or close it again were pressed.
+    fn notice_opened(&mut self, id: u64, open: bool, cx: &mut Context<Self>) {
+        if let Some(timer) = self.notices.opened(id, open) {
+            self.notice_timer(timer, cx);
+        }
+        cx.notify();
+    }
+
+    /// The same for the error that stays beside the line.
+    fn notice_kept_opened(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.notices.kept_opened(open);
+        cx.notify();
+    }
+
     /// A click on the words puts the line away.
     fn notice_away(&mut self, cx: &mut Context<Self>) {
         if self.notices.dismiss() {
@@ -519,71 +660,142 @@ impl Workspace {
         }
     }
 
-    /// The line, over the panes, or nothing. `area` is where the panes are.
-    pub(super) fn render_notice(&mut self, area: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let Some(notice) = self.notices.shown() else {
-            probe::forget_named("window-notice");
-            Action::PROBES.iter().for_each(|name| probe::forget_exact(name));
-            return None;
-        };
-        // A button that the line has not got is not where it was last drawn: a script that clicks its name must not find a stale box.
-        let own = notice.action.as_ref().map(Action::probe);
-        Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
-        if !(notice.holds() && widgets::moves()) {
-            probe::forget_exact("window-notice-ebb");
+    /// A click on the words of the error that stays beside the line puts it away.
+    fn notice_kept_away(&mut self, cx: &mut Context<Self>) {
+        if self.notices.dismiss_kept() {
+            cx.notify();
         }
-        let id = notice.id;
-        // The line stands over the foot of the panes by what it always stood: where the cards leave the gutter of 8 at the window's foot (a Mac, in either style, since design34) it is raised
+    }
+
+    /// The notes of the panes in front as cards, and how far over the foot of the panes the Thread's field reaches where a note is about it (what git refused, why a choice of agent did not go
+    /// on): the column is raised that far while that note is up, so that it stands over the field and not over the lower edge of its buttons. A pane's note stands in the column with the rest
+    /// of what the window says and never over it, and not in the pane's own corner, where a window of one pane showed two places for what it said.
+    fn pane_note_cards(&mut self, width: f32, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, f32) {
+        let (mut cards, mut over_field) = (Vec::new(), 0.0_f32);
+        for id in self.panes_with_notes() {
+            let pane = &self.panes[&id];
+            let Some(note) = pane.note.as_ref() else { continue };
+            let open = note.hold.read;
+            if note.above_field {
+                let room = pane.chat.as_ref().filter(|_| pane.shows_chat()).and_then(|chat| chat.read(cx).field_room());
+                over_field = over_field.max(room.map_or(0.0, |room| BODY_FOOT + room + NOTE_GAP));
+            }
+            cards.push(pane_note(
+                note,
+                self.theme,
+                cx,
+                width,
+                cx.listener(move |this, on: &bool, _, cx| this.note_pointed(id, *on, cx)),
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.note_away(id, cx);
+                }),
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.note_opened(id, !open, cx)),
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.note_away(id, cx)),
+            ));
+        }
+        (cards, over_field)
+    }
+
+    /// What the window says, over the panes in the place that the person chose, or nothing: the line that is up, the error that stays beside it, the messages of plugins and the note of a tab that a
+    /// program opened, in ONE column (`notice_card::stack`), nearest the edge first, one card over the next and none over another. `area` is where the panes are.
+    pub(super) fn render_notice(&mut self, area: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let mut cards = Vec::new();
+        match self.notices.shown() {
+            Some(notice) => {
+                // A button that the line has not got is not where it was last drawn: a script that clicks its name must not find a stale box.
+                let own = notice.action.as_ref().map(Action::probe);
+                Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
+                if !(notice.ebbs() && widgets::moves()) {
+                    probe::forget_exact("window-notice-ebb");
+                }
+                let (id, open) = (notice.id, notice.hold.read);
+                cards.push(line(
+                    notice,
+                    false,
+                    cx,
+                    area.w,
+                    self.theme,
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.notice_press(cx)),
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
+                    cx.listener(move |this, on: &bool, _, cx| this.notice_pointed(id, *on, cx)),
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.notice_opened(id, !open, cx)),
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
+                ));
+            }
+            None => {
+                probe::forget_exact("window-notice");
+                probe::forget_exact("window-notice-ebb");
+                Action::PROBES.iter().for_each(|name| probe::forget_exact(name));
+            }
+        }
+        match self.notices.kept() {
+            Some(notice) => {
+                let open = notice.hold.read;
+                cards.push(line(
+                    notice,
+                    true,
+                    cx,
+                    area.w,
+                    self.theme,
+                    |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.notice_kept_away(cx)),
+                    |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.notice_kept_opened(!open, cx)),
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.notice_kept_away(cx)),
+                ));
+            }
+            None => {
+                for name in ["window-notice-kept", "window-notice-kept-disclosure", "window-notice-kept-away", "window-notice-kept-full"] {
+                    probe::forget_exact(name);
+                }
+            }
+        }
+        let (notes, over_field) = self.pane_note_cards(width_of(area.w), cx);
+        cards.extend(notes);
+        cards.extend(self.toast_cards(width_of(area.w), cx));
+        cards.extend(self.pill_card(width_of(area.w), cx));
+        if cards.is_empty() {
+            return None;
+        }
+        // The cards stand over the foot of the panes by what the line always stood: where the cards leave the gutter of 8 at the window's foot (a Mac, in either style, since design34) it is raised
         // by the 4 points they no longer leave of the rim of 12.
-        // The strip of the tabs at the window's foot (`strip_at = "bottom"`) is a row under the panes: the line stands over it, over the foot of the panes, not over the strip.
-        let rise = INSET - self.surface.get().margins.bottom + self.strip_foot();
-        // Where in the panes it stands is the person's (`notifications.position`, b3506): the foot of the middle until the file says another place.
-        Some(line(
-            notice,
-            Stand { area, rise, place: self.config.notifications.position },
-            self.theme,
-            cx.listener(|this, _: &ClickEvent, _, cx| this.notice_press(cx)),
-            cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
-            cx.listener(move |this, on: &bool, _, cx| this.notice_pointed(id, *on, cx)),
-        ))
+        // The strip of the tabs at the window's foot (`strip_at = "bottom"`) is a row under the panes: the cards stand over it, over the foot of the panes, not over the strip.
+        let place = self.config.notifications.position;
+        let margin = self.surface.get().margins.bottom;
+        let rise = INSET - margin + self.strip_foot();
+        // A note about a Thread's field lifts the column over the field where the column stands at the foot: the card's own foot is where the note's was, `over_field` over the foot of the panes.
+        let rise = if over_field > 0.0 && !place.at_top() { rise + over_field - notice_card::FOOT + margin } else { rise };
+        // Where in the panes they stand is the person's (`notifications.position`, b3506): the foot of the middle until the file says another place.
+        Some(stack(Stand { area, rise, place }, cards))
     }
 
     /// What a script reads of the line: what it says, its button, and whether it says that something went wrong.
     pub(super) fn notice_report(&self) -> String {
-        let Some(notice) = self.notices.shown() else {
-            return String::new();
+        // A fact that a script looks for is a word between brackets after the line: a name that is not read, so that it is not counted as English that the window says.
+        let fact = |on: bool, name: &str, (open, close): (&str, &str)| if on { format!("{open}{name}{close}") } else { String::new() };
+        let one = |notice: &Notice, kept: bool| {
+            format!(
+                "window notice{}: \"{}\"{}{}{}{}\n",
+                fact(kept, "kept", (" (", ")")),
+                notice.text,
+                notice.action.as_ref().map(|action| format!(", button \"{}\"", action.label())).unwrap_or_default(),
+                if notice.bad() { " [trouble]" } else { "" },
+                fact(notice.stays(), "stays", (" [", "]")),
+                if notice.hold.keeps() { " [kept]" } else { "" },
+            )
         };
-        format!(
-            "window notice: \"{}\"{}{}{}\n",
-            notice.text,
-            notice.action.as_ref().map(|action| format!(", button \"{}\"", action.label())).unwrap_or_default(),
-            if notice.bad { " [trouble]" } else { "" },
-            if notice.hold.keeps() { " [kept]" } else { "" },
-        )
+        self.notices.shown().map(|notice| one(notice, false)).into_iter().chain(self.notices.kept().map(|notice| one(notice, true))).collect()
     }
 }
 
-/// What the line is made of: a frame of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow) that is `HEIGHT`
-/// high, with `design::MD` at its right too, or 2 points where a button stands in a well of its own (build168, s8).
-fn frame(theme: &Theme, button: bool) -> gpui_kit::Div {
-    div()
-        .elevated(theme, design::POP)
-        .h(px(HEIGHT))
-        .pr(px(if button { 2.0 } else { design::MD }))
-        .flex()
-        .items_center()
-        .gap(px(design::SM))
-        .text_size(px(WORDS))
-        .text_color(theme.text)
-}
-
-/// The hairline along the foot of a line that is held and goes by itself: one point of the dim ink, in the room that the foot has between the two ends,
+/// The hairline along the foot of a line that has a button and goes by itself: one point of the dim ink, in the room that the foot has between the two ends,
 /// as long as what is left of the line's time (`Ebb::left`) and shorter as it goes (`window-notice-ebb`). It is drawn under the button's well and not
 /// over it, and clear of the ring, in the 6 points that the frame leaves under its words. It stands, and asks for no frame, while the pointer is on the
 /// line; otherwise its frames are asked for as long as the stretch it is in lasts. Nothing where motion is not wanted: a hairline that did not move would
 /// say nothing, and a scripted run draws none.
 fn ebb_line(notice: &Notice, theme: &Theme) -> Option<gpui_kit::AnyElement> {
-    if !notice.holds() || !widgets::moves() {
+    if !notice.ebbs() || !widgets::moves() {
         return None;
     }
     let ebb = notice.ebb;
@@ -594,30 +806,25 @@ fn ebb_line(notice: &Notice, theme: &Theme) -> Option<gpui_kit::AnyElement> {
     Some(div().absolute().left(px(design::MD)).right(px(design::MD)).bottom(px(1.0)).h(px(1.0)).child(bar).into_any_element())
 }
 
-/// Where the line stands: the panes it is over, how much higher than its own `FOOT` it is raised at the foot, and the place in the panes that the person asked for.
-#[derive(Clone, Copy)]
-struct Stand {
-    area: Rect,
-    rise: f32,
-    place: crate::config::NoticePosition,
-}
-
-/// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the place of the panes that `stand` says:
-/// at the foot, its `rise` points higher than the foot of the window's own `FOOT`, or at the top, `TOP` under the top of its `area`; in the middle, or `design::MD` from the left
-/// or the right edge of `area`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused.
-/// The words are not selectable. It comes in over `widgets::FADE`, and a line that goes by itself fades out over `Motion::SLOW` before it
-/// does, where motion is wanted; where it is not, the line is there and then it is not. A line that has a button and goes by itself is told
-/// when the pointer is on it (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand.
+/// The line as it is drawn: the card (`notice_card::card`) with the mark of how it stands, the words, and the button when there is one. A line that goes by itself is told when the pointer is on it
+/// (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand. Its message has the words that open it (`toggle`) where it is longer than its line, and an
+/// error that stays has a cross (`close`). `kept` is the error that stays beside the line that is up: it has its own names.
 fn line(
     notice: &Notice,
-    stand: Stand,
+    kept: bool,
+    cx: &gpui_kit::App,
+    area_width: f32,
     theme: Theme,
     press: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    close: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
-    let Stand { area, rise, place } = stand;
-    let words = SharedString::from(notice.text.clone());
+    let width = width_of(area_width);
+    let whole = notice.raw.as_deref().unwrap_or(notice.text.as_str());
+    // The room that the words have on their line is what is left of the card when its cross and its button have theirs: a sentence that fits is not offered to be opened, which would open nothing.
+    let long = is_long(cx, whole, width, if notice.stays() { CROSS } else { 0.0 } + if notice.action.is_some() { BUTTON_MOST } else { 0.0 });
     // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
     // is not read as the last words of the sentence.
     let button = notice.action.as_ref().map(|action| {
@@ -626,66 +833,31 @@ fn line(
             cx.stop_propagation();
             press(event, window, cx);
         });
-        div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string()))
+        div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string())).into_any_element()
     });
-    let body = frame(&theme, button.is_some())
-        .id("window-notice")
-        .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    let (name, arrival) = if kept { ("window-notice-kept", "window-notice-kept-in") } else { ("window-notice", "window-notice-in") };
+    let face = Face {
+        level: notice.level,
+        who: None,
+        title: SharedString::from(shut_words(whole)),
+        more: None,
+        full: long.then(|| SharedString::from(whole.to_string())),
+        open: notice.hold.read,
+        button,
+        toggle: long.then(|| Box::new(toggle) as Handler),
+        away: notice.stays().then(|| Box::new(close) as Handler),
+    };
+    let body = card(&theme, name, name, notice.id, width, face)
         .on_click(away)
         .when(notice.holds(), |body| body.on_hover(pointed))
-        .children(ebb_line(notice, &theme))
-        .when(notice.bad, |body| body.child(glyph(assets::ALERT, controls::ICON, theme.danger)))
-        .child(div().min_w_0().truncate().child(words))
-        .children(button);
-    let body = probe::named(body, || "window-notice".to_string());
-    let (id, lasts, kept) = (notice.id, notice.lasts, notice.hold.keeps());
-    let body = match lasts {
-        // The same coming and going as the words below, drawn so that the element keeps its place on GPUI's stack (`widgets::Eased`):
-        // `with_animation` puts its own id on it, and a pointer that is on the line when that changes is lost to the hover. While the
-        // line is kept it is clear, whatever the time of the line says.
-        Some(lasts) if notice.holds() => widgets::eased(widgets::moves(), body, ("window-notice-in", id), lasts, move |body, done| {
-            body.opacity(if kept { 1.0 } else { widgets::Motion::clear(done, lasts, widgets::FADE, widgets::Motion::SLOW) })
-        })
-        .into_any_element(),
-        Some(lasts) if widgets::moves() => body
-            .with_animation(("window-notice-in", id), Animation::new(lasts), move |body, delta| {
-                body.opacity(widgets::Motion::clear(delta, lasts, widgets::FADE, widgets::Motion::SLOW))
-            })
-            .into_any_element(),
-        _ => widgets::eased(widgets::moves(), body, ("window-notice-in", id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)))
-            .into_any_element(),
-    };
-    let holder = div().absolute().left(px(area.x)).w(px(area.w)).flex();
-    let holder = if place.at_top() { holder.top(px(area.y + TOP)) } else { holder.bottom(px(FOOT + rise)) };
-    // The edge that the line leans on is kept clear by `design::MD`, which is also what the line's width leaves free (`WIDTH_MOST.min(area.w - 2 * MD)`).
-    let holder = match (place.at_left(), place.at_right()) {
-        (true, _) => holder.justify_start().pl(px(design::MD)),
-        (_, true) => holder.justify_end().pr(px(design::MD)),
-        _ => holder.justify_center(),
-    };
-    holder.child(body).into_any_element()
+        .children(ebb_line(notice, &theme));
+    let body = probe::named(body, || name.to_string());
+    come(widgets::moves(), body, (arrival, notice.id), notice.lasts, notice.hold.keeps())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// build168 s8: the line is a banner of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow), of the height
-    /// that it was, in every scheme; the room at its right is the step's `MD` or the 2 points that a button stands in from the edge.
-    #[test]
-    fn the_line_is_a_step_one_banner_in_every_scheme() {
-        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
-        for (name, theme) in themes() {
-            for (button, right) in [(false, design::MD), (true, 2.0)] {
-                let style = told(&mut frame(&theme, button));
-                assert_frame(&style, &theme, design::POP, name);
-                assert_room(&style, (design::MD, right, design::HALF, design::HALF), name);
-                assert_eq!(style.size.height, Some(px(HEIGHT).into()), "{name}: still {HEIGHT} high, which is more than the step's two rooms and a line");
-            }
-        }
-    }
 
     fn remove(path: &str) -> Action {
         Action::RemoveWorktree(PathBuf::from(path))
@@ -702,7 +874,7 @@ mod tests {
         let timer = notices.say("Archived", false).expect("a timer for the line");
         assert_eq!(words_of(&notices), "Archived");
         assert_eq!(timer.wait, SETTLED);
-        assert!(notices.shown().is_some_and(|notice| !notice.bad && notice.action.is_none() && notice.lasts == Some(SETTLED)));
+        assert!(notices.shown().is_some_and(|notice| !notice.bad() && notice.action.is_none() && notice.lasts == Some(SETTLED)));
         assert!(notices.expire(timer.serial));
         assert!(notices.shown().is_none());
         assert!(!notices.expire(timer.serial), "there is nothing left for the timer to take");
@@ -716,7 +888,7 @@ mod tests {
             .expect("a timer");
         assert_eq!(said.wait, READ);
         assert!(READ > SETTLED, "more than the time of a word");
-        assert!(notices.shown().is_some_and(|notice| !notice.bad && notice.action.is_none() && notice.lasts == Some(READ)));
+        assert!(notices.shown().is_some_and(|notice| !notice.bad() && notice.action.is_none() && notice.lasts == Some(READ)));
         // Blanks say nothing, and what is up stays.
         assert!(notices.tell_to_read("   ").is_none());
         assert_eq!(words_of(&notices), "Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.");
@@ -733,7 +905,7 @@ mod tests {
         let bad = notices.say("Worktree kept: notes.txt is not committed", true).expect("a timer");
         assert_eq!((plain.wait, bad.wait), (SETTLED, TROUBLED));
         assert!(bad.wait > plain.wait);
-        assert!(notices.shown().is_some_and(|notice| notice.bad && notice.lasts == Some(TROUBLED)));
+        assert!(notices.shown().is_some_and(|notice| notice.bad() && notice.lasts == Some(TROUBLED)));
     }
 
     #[test]
@@ -758,6 +930,130 @@ mod tests {
         let mut notices = Notices::default();
         notices.say("Stopped.\n  The setup said   \"no\"\t", false);
         assert_eq!(words_of(&notices), "Stopped. The setup said \"no\"");
+    }
+
+    #[test]
+    fn the_time_of_a_line_is_by_how_it_stands_and_an_error_has_none() {
+        assert_eq!(lasts_of(Level::Info), Some(SETTLED));
+        assert_eq!(lasts_of(Level::Ok), Some(SETTLED));
+        assert_eq!(lasts_of(Level::Warn), Some(TROUBLED));
+        assert_eq!(lasts_of(Level::Error), None, "what failed is read, and a time that ends it is a time in which it may not be");
+    }
+
+    #[test]
+    fn an_error_has_no_timer_and_stays_until_it_is_put_away() {
+        let mut notices = Notices::default();
+        assert!(notices.say_at("Push failed: the remote said no", Level::Error).is_none(), "no time, so no timer");
+        assert!(notices.shown().is_some_and(|notice| notice.stays() && notice.bad() && notice.lasts.is_none() && !notice.holds()));
+        assert!(!notices.waits(), "an error asks for nothing, and no Esc is taken for it: Esc is the agent's, in a pane");
+        assert!(!notices.expire(notices.shown().map_or(0, |notice| notice.id)), "no timer takes it");
+        assert!(notices.shown().is_some());
+        assert!(notices.dismiss(), "a click on it puts it away");
+        assert!(notices.shown().is_none());
+    }
+
+    #[test]
+    fn words_that_come_after_an_error_stand_beside_it_and_it_stays_when_they_go() {
+        let mut notices = Notices::default();
+        notices.say_at("The remote refused the key", Level::Error);
+        let later = notices.say("Copied", false).expect("a timer");
+        assert_eq!(words_of(&notices), "Copied");
+        assert_eq!(notices.kept().map(|notice| notice.text.as_str()), Some("The remote refused the key"), "beside the words that came after it");
+        assert!(notices.expire(later.serial));
+        assert!(notices.shown().is_none());
+        assert!(notices.kept().is_some_and(Notice::stays), "it stays when they go");
+        assert!(!notices.dismiss(), "the words are gone, and the click that puts away the kept error is its own");
+        assert!(notices.dismiss_kept());
+        assert!(notices.kept().is_none());
+    }
+
+    #[test]
+    fn the_same_error_said_again_is_the_one_that_is_up_and_a_newer_error_keeps_the_older_beside_it() {
+        let mut notices = Notices::default();
+        notices.say_at("Push failed: no route to host", Level::Error);
+        let id = id_of(&notices);
+        assert!(notices.say_at("Push failed:   no route to host", Level::Error).is_none());
+        assert_eq!(id_of(&notices), id, "it is not drawn twice and does not come in again");
+        notices.say_at("Pull failed: the branch is gone", Level::Error);
+        assert_eq!(words_of(&notices), "Pull failed: the branch is gone");
+        assert_eq!(notices.kept().map(|notice| notice.text.as_str()), Some("Push failed: no route to host"));
+        assert!(notices.say_at("Push failed: no route to host", Level::Error).is_none(), "an error that is kept is not said again beside itself");
+        assert_eq!(words_of(&notices), "Pull failed: the branch is gone");
+    }
+
+    #[test]
+    fn a_message_of_several_lines_has_its_words_on_one_line_and_keeps_its_lines_to_be_read_when_it_is_opened() {
+        let mut notices = Notices::default();
+        notices.say_at("Push failed:\n  the remote said no\n\nhook declined\n", Level::Error);
+        assert_eq!(words_of(&notices), "Push failed: the remote said no hook declined", "its words, which the list and the check for the same error read, are one line");
+        assert_eq!(
+            notices.shown().and_then(|notice| notice.raw.as_deref()),
+            Some("Push failed:\n  the remote said no\n\nhook declined"),
+            "and what was said, with its lines, is kept for the message that opens"
+        );
+        notices.say_at("One line only", Level::Error);
+        assert_eq!(notices.shown().and_then(|notice| notice.raw.clone()), None, "a message of one line has no more to open");
+    }
+
+    #[test]
+    fn a_line_stays_while_its_message_is_open_and_goes_when_it_is_closed_after_its_time_is_up() {
+        let mut notices = Notices::default();
+        let timer = notices.say("Worktree kept: notes.txt is not committed", true).expect("a timer");
+        let id = id_of(&notices);
+        assert!(notices.opened(id, true).is_none(), "opening starts no timer");
+        assert!(!notices.expire(timer.serial), "its time is up while it is open, and it stays");
+        assert!(notices.shown().is_some_and(|notice| notice.hold.read && notice.hold.due && notice.hold.pinned()));
+        let after = notices.opened(id, false).expect("closed with its time past: it gets the time that closing gives");
+        assert_eq!(after.wait, AFTER_POINTER);
+        assert!(!notices.expire(timer.serial), "the first timer is of a time that has passed");
+        assert!(notices.expire(after.serial));
+        // Closed before its time is up, the time is as it was.
+        let timer = notices.say("Worktree kept again", true).expect("a timer");
+        let id = id_of(&notices);
+        notices.opened(id, true);
+        assert!(notices.opened(id, false).is_none());
+        assert!(notices.expire(timer.serial));
+    }
+
+    #[test]
+    fn the_pointer_and_an_open_message_each_hold_a_line_and_the_last_to_let_go_ends_it() {
+        let mut notices = Notices::default();
+        let timer = notices.say("Worktree kept: notes.txt is not committed", true).expect("a timer");
+        let id = id_of(&notices);
+        notices.opened(id, true);
+        notices.pointed(id, true);
+        assert!(!notices.expire(timer.serial));
+        assert!(notices.pointed(id, false).is_none(), "the message is still open: the pointer's going starts no time");
+        let after = notices.opened(id, false).expect("now nothing holds it");
+        assert!(notices.expire(after.serial));
+    }
+
+    #[test]
+    fn the_message_of_the_error_that_stays_opens_and_closes_without_a_timer_and_leaves_the_line_beside_it_alone() {
+        let mut notices = Notices::default();
+        notices.say_at("Push failed:\nthe remote said no", Level::Error);
+        notices.say("Copied", false);
+        notices.kept_opened(true);
+        assert!(notices.kept().is_some_and(|notice| notice.hold.read));
+        notices.kept_opened(false);
+        assert!(notices.kept().is_some_and(|notice| !notice.hold.read));
+        assert!(notices.shown().is_some_and(|notice| !notice.hold.read), "the line beside it is not touched");
+    }
+
+    #[test]
+    fn a_line_that_goes_by_itself_is_held_while_the_pointer_is_on_it_and_an_error_is_not_held_because_it_does_not_go() {
+        let mut notices = Notices::default();
+        let timer = notices.say("Worktree kept: notes.txt is not committed", true).expect("a timer");
+        let id = id_of(&notices);
+        assert!(notices.pointed(id, true).is_none());
+        assert!(!notices.expire(timer.serial), "the line stays while the pointer is on it");
+        let after = notices.pointed(id, false).expect("a timer for the time that leaving gives it");
+        assert_eq!(after.wait, AFTER_POINTER);
+        assert!(notices.expire(after.serial));
+        notices.say_at("Push failed", Level::Error);
+        let id = id_of(&notices);
+        assert!(notices.pointed(id, true).is_none());
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default()), "an error is not held: it is not going anywhere");
     }
 
     #[test]
@@ -849,7 +1145,7 @@ mod tests {
         assert!(notices.pointed(id, true).is_none(), "coming on to it starts no timer");
         assert!(!notices.expire(first.serial), "its time is up under the pointer, and it stays");
         assert_eq!(words_of(&notices), "Archived");
-        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold { on: true, due: true }));
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold { on: true, due: true, read: false }));
         let after = notices.pointed(id, false).expect("the pointer leaves a line whose time is past: it gets the time that leaving gives");
         assert_eq!(after.wait, AFTER_POINTER);
         assert_eq!(AFTER_POINTER, Duration::from_secs(2));
@@ -896,12 +1192,15 @@ mod tests {
         let next = notices.offer("Archived again", undo("claude:b")).expect("a timer");
         assert!(notices.pointed(old, true).is_none());
         assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default()), "the line before is not the one that was pointed at");
-        // Words are not held: they have nothing on them to reach for, and a line that waits does not go.
+        // b5261 mends this pin to the new fact: words are held too, a person who is reading them is not to have them taken from under the eye (they were not: only a line with a button was).
+        // What is never held is a line that waits, which does not go.
         let words = notices.say("Copied", false).expect("a timer");
         let id = id_of(&notices);
         assert!(notices.pointed(id, true).is_none());
-        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold::default()));
-        assert!(notices.expire(words.serial), "words go by their time, a pointer on them or not");
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold { on: true, due: false, read: false } && notice.holds()));
+        assert!(!notices.expire(words.serial), "words stay while the pointer is on them");
+        assert!(notices.shown().is_some_and(|notice| notice.hold == Hold { on: true, due: true, read: false }));
+        assert!(notices.pointed(id, false).is_some(), "and go after the pointer has left, as a line with a button does");
         notices.ask("Task canceled. Its worktree is still there", remove("/p/w"));
         let id = id_of(&notices);
         assert!(notices.pointed(id, true).is_none());
@@ -1064,11 +1363,12 @@ mod tests {
         notices.pointed(id, false);
         assert_eq!(stretch(&notices), 2);
         assert!(notices.shown().is_some_and(|notice| !notice.ebb.stands()));
-        // Words are not held: the pointer is nothing to them.
+        // b5261 mends this pin to the new fact: words are held under the pointer too, but they draw no hairline (only a line with a button has one to run).
         notices.say("Copied", false).expect("a timer");
         let id = id_of(&notices);
+        assert!(notices.shown().is_some_and(|notice| notice.holds() && !notice.ebbs()));
         notices.pointed(id, true);
-        assert_eq!(stretch(&notices), 0);
+        assert!(notices.shown().is_some_and(|notice| notice.hold.on && !notice.ebbs()));
     }
 }
 
@@ -1076,6 +1376,7 @@ mod tests {
 mod window_tests {
     use super::*;
     use crate::workspace::popover_kit as kit;
+    use crate::workspace::notice_card::FOOT;
     use gpui_kit::{AnyWindowHandle, Entity, FocusHandle, Render, TestAppContext};
     use std::cell::Cell;
 
@@ -1097,17 +1398,27 @@ mod window_tests {
                 .relative()
                 .child(div().id("keys").track_focus(&self.keys).size_full())
                 .children(self.notices.shown().map(|notice| {
-                    let id = notice.id;
-                    line(
-                        notice,
+                    let (id, open) = (notice.id, notice.hold.read);
+                    stack(
                         Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default() },
-                        kit::theme(),
-                        move |_, _, _| pressed.set(pressed.get() + 1),
-                        move |_, _, _| away.set(away.get() + 1),
-                        cx.listener(move |stage, on: &bool, _, cx| {
-                            stage.notices.pointed(id, *on);
-                            cx.notify();
-                        }),
+                        vec![line(
+                            notice,
+                            false,
+                            cx,
+                            self.area.w,
+                            kit::theme(),
+                            move |_, _, _| pressed.set(pressed.get() + 1),
+                            move |_, _, _| away.set(away.get() + 1),
+                            cx.listener(move |stage, on: &bool, _, cx| {
+                                stage.notices.pointed(id, *on);
+                                cx.notify();
+                            }),
+                            cx.listener(move |stage, _: &ClickEvent, _, cx| {
+                                stage.notices.opened(id, !open);
+                                cx.notify();
+                            }),
+                            |_, _, _| {},
+                        )],
                     )
                 }))
         }

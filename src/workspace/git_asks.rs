@@ -528,7 +528,7 @@ impl Workspace {
                     Some(command) => tr_f!("{words} Run in a terminal: {command}", words = clean_line(&words), command = command),
                     None => clean_line(&words),
                 };
-                self.say_here(line, true, cx);
+                self.say_here_error(line, cx);
                 return;
             }
         };
@@ -536,7 +536,7 @@ impl Workspace {
         if to_the_pane {
             self.send_to_agent(Send::Ask(request), window, cx);
         } else if let Err(why) = self.open_task_thread(Some(&request), Some(&branch_for(&item)), window, cx) {
-            self.say_here(why, true, cx);
+            self.say_here_error(why, cx);
         }
     }
 }

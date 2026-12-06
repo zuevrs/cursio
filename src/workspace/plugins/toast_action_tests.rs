@@ -57,7 +57,8 @@ fn a_message_with_a_button_stays_twice_as_long_and_the_label_is_cut_where_it_is_
     assert!(shown.action.as_ref().is_some_and(|action| action.label.chars().count() <= ACTION_SHOWN && action.label != long), "the label is cut");
     toasts.dismiss(with);
     let error = toasts.offer("b", "B", Level::Error, "bad", None, Some(ToastAction { label: "Retry".to_string(), command: "retry".to_string() }), t0).unwrap();
-    assert_eq!(toasts.next_due(), Some(t0 + Duration::from_secs(12)), "an error with a button: six seconds, twice");
+    // Mended to the new fact: an error is put away by the person and by no timer, with a button or without one (it was six seconds, twice).
+    assert_eq!(toasts.next_due(), None, "an error with a button stays too, until it is put away");
     toasts.dismiss(error);
     toasts.offer("c", "C", Level::Info, "plain", None, None, t0).unwrap();
     assert_eq!(toasts.next_due(), Some(t0 + Duration::from_secs(4)), "no button, as before");

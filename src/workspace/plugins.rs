@@ -5,6 +5,9 @@
 //! A window that is told by an older server that it hosts no plugins asks for none and shows none: the session says so
 //! (`Session::speaks_plugins`), and `Workspace::plugins_known` is what a page asks to tell the person.
 
+use super::notice::Hold;
+use super::notice_card::{BUTTON_MOST, CROSS, Face, Handler, card, come, is_long, is_long_under, measured};
+use super::pill::AFTER_POINTER;
 use super::*;
 use crate::chat_ui::ComposerAction;
 use crate::design::{Surface as _, Tone};
@@ -232,23 +235,12 @@ pub(crate) fn look_of(tone: Option<PluginTone>) -> rail::Look {
 }
 
 /// The colour of a chip's words and picture: what the rail says of the look in words (`rail_ui::word_tone`: a chip is read, so `warn` and `ok`
-/// and not the dot's `waiting` and `done`), except that a chip with no tone is read, and not faint. The pill of a toast is a mark and has its own
-/// colours (`toast_ink`).
+/// and not the dot's `waiting` and `done`), except that a chip with no tone is read, and not faint. The mark of a toast is drawn in the same inks
+/// (`notice_card::Level::mark`).
 pub(crate) fn chip_ink(look: rail::Look, theme: &Theme) -> Hsla {
     match look {
         rail::Look::Idle => theme.text_dim,
         other => crate::rail_ui::word_tone(other, theme),
-    }
-}
-
-/// The colour of the mark of a toast, the dot and the line round its pill: how the message stands, seen and not read, so the colours of a dot (`done`,
-/// `waiting`). The words of a toast are in the ink of text and carry none of it.
-pub(crate) fn toast_ink(level: Level, theme: &Theme) -> Hsla {
-    match level {
-        Level::Info => theme.text,
-        Level::Ok => theme.done,
-        Level::Warn => theme.waiting,
-        Level::Error => theme.danger,
     }
 }
 
@@ -576,9 +568,14 @@ impl Level {
         }
     }
 
-    /// How long a message stays: an error is read more slowly.
-    pub fn stays(self) -> Duration {
-        Duration::from_secs(if self == Level::Error { 6 } else { 4 })
+    /// How long a message stays, or none: an error stays until the person puts it away, because one that said what failed and went in six seconds was never read.
+    pub fn stays(self) -> Option<Duration> {
+        (self != Level::Error).then_some(Duration::from_secs(4))
+    }
+
+    /// Whether it says that something went wrong or could not be done (a warning and an error): what a notice of the window counts as a problem.
+    pub fn bad(self) -> bool {
+        matches!(self, Level::Warn | Level::Error)
     }
 }
 
@@ -596,16 +593,24 @@ pub(crate) struct Toast {
     pub level: Level,
     pub title: String,
     pub sub: Option<String>,
+    /// The whole message, title and then line, when what the card shows of it is cut or is more than one line: the card opens to it (`notice_card::Face::full`).
+    pub full: Option<String>,
     /// A button on the message that runs a command of the plugin (`ui.toast`'s `action`).
     pub action: Option<ToastAction>,
-    pub until: Instant,
+    /// When it goes by itself, or none for an error, which stays until it is put away.
+    pub until: Option<Instant>,
+    /// What the pointer has done to it: a message is kept while the pointer is on it, as the line at the foot is.
+    pub hold: Hold,
 }
 
 /// The most characters of an action's label that its button shows: the rest is cut.
 const ACTION_SHOWN: usize = 24;
+/// The most characters of a message's title and of the line under it that its card shows: the rest is in the message that the card opens to.
+const TITLE_SHOWN: usize = 90;
+const SUB_SHOWN: usize = 140;
 
 /// The messages that are up, and what lets them in: at most three stand at once (the oldest goes when a fourth comes), each stays
-/// four seconds (six for an error), and a plugin that says more than three in ten seconds is not let say the rest.
+/// four seconds (an error until it is put away), and a plugin that says more than three in ten seconds is not let say the rest.
 #[derive(Default)]
 pub(crate) struct Toasts {
     shown: Vec<Toast>,
@@ -628,15 +633,24 @@ impl Toasts {
         times.push(now);
         self.next += 1;
         let id = self.next;
+        // The card has the title and one line under it: what is more than that is kept whole, for the card that opens.
+        let (title, sub) = (title.trim(), sub.map(str::trim).filter(|sub| !sub.is_empty()));
+        let cut_short = title.chars().count() > TITLE_SHOWN || sub.is_some_and(|sub| sub.chars().count() > SUB_SHOWN || sub.contains('\n'));
+        let full = cut_short.then(|| match sub {
+            Some(sub) => format!("{title}\n{sub}"),
+            None => title.to_string(),
+        });
         self.shown.push(Toast {
             id,
             plugin: plugin.to_string(),
             name: name.to_string(),
             level,
-            title: cut(title, 90),
-            sub: sub.map(|sub| cut(sub, 140)).filter(|sub| !sub.is_empty()),
+            title: cut(title, TITLE_SHOWN),
+            sub: sub.map(|sub| cut(&sub.split_whitespace().collect::<Vec<_>>().join(" "), SUB_SHOWN)).filter(|sub| !sub.is_empty()),
+            full,
             // A message that has a button stays twice as long: a button that is gone before it can be reached is no button.
-            until: now + if action.is_some() { level.stays() * 2 } else { level.stays() },
+            until: level.stays().map(|stays| now + if action.is_some() { stays * 2 } else { stays }),
+            hold: Hold::default(),
             action: action.map(|action| ToastAction { label: cut(&action.label, ACTION_SHOWN), command: action.command }),
         });
         while self.shown.len() > TOASTS_STACKED {
@@ -665,11 +679,53 @@ impl Toasts {
         }
     }
 
-    /// What has stayed its time goes. Whether something did.
+    /// What has stayed its time goes, but for a message that the pointer is on: that one is marked as past its time and stays, and goes `AFTER_POINTER` after the pointer leaves
+    /// (`pointed`). An error has no time. Whether something went.
     pub fn expire(&mut self, now: Instant) -> bool {
         let before = self.shown.len();
-        self.shown.retain(|toast| toast.until > now);
+        self.shown.retain_mut(|toast| match toast.until {
+            Some(until) if until <= now && toast.hold.pinned() => {
+                toast.hold.due = true;
+                true
+            }
+            Some(until) => until > now,
+            None => true,
+        });
         self.shown.len() != before
+    }
+
+    /// The pointer came onto the message `id` or left it. One that goes by itself stays while the pointer is on it; where its time ran out under the pointer it has only
+    /// `AFTER_POINTER` left once the pointer is gone. An error has no time, so the pointer changes nothing for it. Whether anything changed.
+    pub fn pointed(&mut self, id: u64, on: bool, now: Instant) -> bool {
+        let Some(toast) = self.shown.iter_mut().find(|toast| toast.id == id && toast.until.is_some()) else {
+            return false;
+        };
+        if toast.hold.on == on {
+            return false;
+        }
+        toast.hold.on = on;
+        if !on && toast.hold.due && !toast.hold.read {
+            toast.hold.due = false;
+            toast.until = Some(now + AFTER_POINTER);
+        }
+        true
+    }
+
+    /// The person opened the message `id` to read it, or closed it again: one that goes by itself stays while it is open, and where its time ran out meanwhile has only `AFTER_POINTER` left once it
+    /// is closed (and the pointer is off it). Whether anything changed.
+    pub fn opened(&mut self, id: u64, open: bool, now: Instant) -> bool {
+        let Some(toast) = self.shown.iter_mut().find(|toast| toast.id == id) else {
+            return false;
+        };
+        if toast.hold.read == open {
+            return false;
+        }
+        toast.hold.read = open;
+        if !open && toast.hold.due && !toast.hold.on {
+            toast.hold.due = false;
+            toast.until = Some(now + AFTER_POINTER);
+        }
+        true
     }
 
     /// A click takes a message away. Whether it was there.
@@ -684,9 +740,9 @@ impl Toasts {
         &self.shown
     }
 
-    /// When the first of them is to go.
+    /// When the first of them is to go: a message that stays until it is put away has no time, and one that the pointer is on waits for the pointer.
     pub fn next_due(&self) -> Option<Instant> {
-        self.shown.iter().map(|toast| toast.until).min()
+        self.shown.iter().filter(|toast| !toast.hold.pinned()).filter_map(|toast| toast.until).min()
     }
 }
 
@@ -1052,7 +1108,7 @@ impl Workspace {
     }
 
     /// A message in the window's name for a plugin: `whose` is the plugin's id and the name it is shown by.
-    fn plugin_say(&mut self, whose: (&str, &str), level: Level, title: &str, sub: Option<&str>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+    pub(super) fn plugin_say(&mut self, whose: (&str, &str), level: Level, title: &str, sub: Option<&str>, window: Option<&mut Window>, cx: &mut Context<Self>) {
         self.plugin_say_with(whose, level, title, sub, None, window, cx);
     }
 
@@ -1226,95 +1282,88 @@ impl Workspace {
         }
     }
 
-    /// The pills of the messages, at the bottom and the middle of the window, the newest at the edge. A click on one takes it away.
-    pub(super) fn render_plugin_toasts(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let shown = self.plugin_state.toasts.shown();
-        if shown.is_empty() {
-            return None;
+    /// The pointer came onto a message or left it: it stays while the pointer is on it, and the timer is set again for the time that leaving gives it (`Toasts::pointed`).
+    fn plugin_toast_pointed(&mut self, id: u64, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.plugin_state.toasts.pointed(id, on, Instant::now()) {
+            self.mind_toasts(window, cx);
+            cx.notify();
         }
+    }
+
+    /// The words that open the message `id` or close it again were pressed: it stays while it is open (`Toasts::opened`).
+    fn plugin_toast_opened(&mut self, id: u64, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.plugin_state.toasts.opened(id, open, Instant::now()) {
+            self.mind_toasts(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The messages as cards, the newest first: the newest is nearest the edge (`notice_card::stack`). A click on one takes it away, an error has a cross, and a message that is more than its line shows
+    /// has the words that open it.
+    pub(super) fn toast_cards(&self, width: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
-        // Over the strip of the tabs where it stands at the window's foot, not over it (`strip_bottom.rs`).
-        let mut column = div().absolute().left_0().right_0().bottom(px(20.0 + self.strip_foot())).flex().flex_col().items_center().gap(px(8.0));
-        for (at, toast) in shown.iter().enumerate() {
-            let id = toast.id;
-            let ink = toast_ink(toast.level, &theme);
-            let pill = div()
-                .id(("plugin-toast", id))
-                .max_w(px(560.0))
-                .min_h(px(34.0))
-                .px(px(14.0))
-                .py(px(6.0))
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .shaped(Form::Panel)
-                .cursor_pointer()
-                .border_1()
-                .border_color(ink.opacity(if toast.level == Level::Error { 0.7 } else { 0.35 }))
-                .bg(theme.card)
-                .shadow(soft_shadow(gpui_kit::black().opacity(0.28), 14.0))
-                .child(widgets::dot(ink, 8.0))
-                .child(
+        let mut cards = Vec::new();
+        for (at, toast) in self.plugin_state.toasts.shown().iter().enumerate().rev() {
+            let (id, open) = (toast.id, toast.hold.read);
+            // The button: a quiet word of the ladder's own, which runs the command once. It stops the click, so that the card does not also take it.
+            let button = toast.action.as_ref().map(|action| {
+                probe::named(
                     div()
+                        .id(("plugin-toast-action", id))
+                        .flex_none()
+                        .h(px(24.0))
+                        .px(px(crate::design::SM))
                         .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .child(
-                            // The plugin's name and the title are one line in one size: the name was 11.5 points beside a title of 12.5 and
-                            // stood half a point off it; its quiet ink tells it from the title.
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .text_size(px(12.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(toast.name.clone())))
-                                .child(div().min_w_0().text_color(theme.text).child(SharedString::from(toast.title.clone()))),
-                        )
-                        .children(toast.sub.clone().map(|sub| {
-                            div().min_w_0().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(sub))
+                        .items_center()
+                        .shaped(Form::Chip)
+                        .cursor_pointer()
+                        .text_size(px(12.0))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .hover_tone(&theme, Tone::Raised)
+                        .child(SharedString::from(action.label.clone()))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.plugin_toast_action(id, cx);
                         })),
+                    move || format!("plugin-toast-action-{at}"),
                 )
-                // The button: a quiet word of the ladder's own, which runs the command once. It stops the click, so that the pill does not also take it.
-                .children(toast.action.as_ref().map(|action| {
-                    probe::named(
-                        div()
-                            .id(("plugin-toast-action", id))
-                            .flex_none()
-                            .h(px(24.0))
-                            .px(px(crate::design::SM))
-                            .flex()
-                            .items_center()
-                            .shaped(Form::Chip)
-                            .cursor_pointer()
-                            .text_size(px(12.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .hover_tone(&theme, Tone::Raised)
-                            .child(SharedString::from(action.label.clone()))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.plugin_toast_action(id, cx);
-                            })),
-                        move || format!("plugin-toast-action-{at}"),
-                    )
-                }))
+                .into_any_element()
+            });
+            // A message that the line of its card cuts is as long as one that the model cut: what stands beside its title on the line (the plugin's name, the cross of an error, the button) is counted, and
+            // the title and the quiet line under it are set in the window's own font. One that fits has no words that open it.
+            let ends = if toast.level == Level::Error { CROSS } else { 0.0 } + if toast.action.is_some() { BUTTON_MOST } else { 0.0 };
+            let by_line = is_long(cx, &toast.title, width, ends + measured(cx, &toast.name, super::pill::WORDS) + crate::design::SM)
+                || toast.sub.as_deref().is_some_and(|sub| is_long_under(cx, sub, width, ends));
+            let full = toast.full.clone().or_else(|| {
+                by_line.then(|| match &toast.sub {
+                    Some(sub) => format!("{}\n{sub}", toast.title),
+                    None => toast.title.clone(),
+                })
+            });
+            let face = Face {
+                level: toast.level,
+                who: Some(SharedString::from(toast.name.clone())),
+                title: SharedString::from(toast.title.clone()),
+                more: toast.sub.clone().map(SharedString::from),
+                full: full.clone().map(SharedString::from),
+                open,
+                button,
+                toggle: full.is_some().then(|| Box::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_toast_opened(id, !open, window, cx))) as Handler),
+                away: (toast.level == Level::Error).then(|| Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| this.dismiss_plugin_toast(id, cx))) as Handler),
+            };
+            let card = card(&theme, "plugin-toast", ("plugin-toast", id), id, width, face)
+                .cursor_pointer()
+                .on_hover(cx.listener(move |this, on: &bool, window, cx| this.plugin_toast_pointed(id, *on, window, cx)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.dismiss_plugin_toast(id, cx);
                 }));
-            let pill = probe::named(pill, move || format!("plugin-toast-{at}"));
-            if widgets::moves() {
-                column = column.child(
-                    pill.with_animation(("plugin-toast-in", id), Animation::new(widgets::FADE), |pill, done| {
-                        pill.opacity(widgets::settle(done))
-                    }),
-                );
-            } else {
-                column = column.child(pill);
-            }
+            let card = probe::named(card, move || format!("plugin-toast-{at}"));
+            // The arrival is `widgets::eased`, which puts no id of its own on the stack: a pointer that is on the message while it arrives is not lost to its hover.
+            cards.push(come(widgets::moves(), card, ("plugin-toast-in", id), None, false));
         }
-        Some(column.into_any_element())
+        cards
     }
 
     /// The chips of the plugins on the strip of tabs, at its right end: as many as the window has room for, the rest behind one chip
@@ -1547,24 +1596,78 @@ mod tests {
         assert!(toasts.offer("a", "A", Level::Info, "later", None, None, t0 + Duration::from_secs(11)).is_some());
     }
 
+    /// b5261 mends this pin to the new fact: an error had six seconds and went whether it was read or not; it has no time now and stays until it is put away.
     #[test]
-    fn a_message_stays_four_seconds_and_an_error_six_and_a_click_takes_it_away() {
+    fn a_message_stays_four_seconds_and_an_error_stays_until_it_is_put_away() {
         let mut toasts = Toasts::default();
         let t0 = Instant::now();
         let info = toasts.offer("a", "A", Level::Info, "fine", None, None, t0).unwrap();
-        toasts.offer("b", "B", Level::Error, "bad", Some("why"), None, t0).unwrap();
+        let bad = toasts.offer("b", "B", Level::Error, "bad", Some("why"), None, t0).unwrap();
         assert_eq!(toasts.next_due(), Some(t0 + Duration::from_secs(4)));
         assert!(!toasts.expire(t0 + Duration::from_secs(3)));
         assert!(toasts.expire(t0 + Duration::from_secs(5)));
         assert_eq!(toasts.shown().len(), 1);
         assert_eq!(toasts.shown()[0].sub.as_deref(), Some("why"));
-        assert!(toasts.expire(t0 + Duration::from_secs(7)) && toasts.shown().is_empty());
+        assert!(!toasts.expire(t0 + Duration::from_secs(3600)) && toasts.next_due().is_none(), "no time ends an error");
+        assert!(toasts.dismiss(bad) && toasts.shown().is_empty());
         let again = toasts.offer("a", "A", Level::Warn, "again", None, None, t0 + Duration::from_secs(20)).unwrap();
         assert!(again > info);
         assert!(toasts.dismiss(again) && !toasts.dismiss(again));
         assert_eq!([Level::of("ok"), Level::of("warn"), Level::of("error"), Level::of("info"), Level::of("whatever")], [Level::Ok, Level::Warn, Level::Error, Level::Info, Level::Info]);
         // The host's own words for a message are its tones (`good`, `bad`, `accent` ...): they are told apart as well.
         assert_eq!([Level::of("good"), Level::of("bad"), Level::of("accent"), Level::of("neutral")], [Level::Ok, Level::Error, Level::Info, Level::Info]);
+    }
+
+    #[test]
+    fn a_message_that_goes_by_itself_stays_while_the_pointer_is_on_it_and_goes_two_seconds_after_it_leaves() {
+        let mut toasts = Toasts::default();
+        let t0 = Instant::now();
+        let id = toasts.offer("a", "A", Level::Info, "fine", None, None, t0).unwrap();
+        assert!(toasts.pointed(id, true, t0 + Duration::from_secs(1)));
+        assert!(!toasts.expire(t0 + Duration::from_secs(5)), "its time is up under the pointer, and it stays");
+        assert!(toasts.shown()[0].hold.due && toasts.next_due().is_none(), "the pointer is its timer now");
+        let left = t0 + Duration::from_secs(9);
+        assert!(toasts.pointed(id, false, left));
+        assert_eq!(toasts.next_due(), Some(left + AFTER_POINTER));
+        assert!(!toasts.expire(left + Duration::from_secs(1)));
+        assert!(toasts.expire(left + AFTER_POINTER) && toasts.shown().is_empty());
+        // A pointer that leaves before the time is up changes no time, and an error, which has none, is not held at all.
+        let warn = toasts.offer("a", "A", Level::Warn, "warn", None, None, t0).unwrap();
+        toasts.pointed(warn, true, t0);
+        toasts.pointed(warn, false, t0 + Duration::from_secs(1));
+        assert_eq!(toasts.next_due(), Some(t0 + Duration::from_secs(4)));
+        let bad = toasts.offer("a", "A", Level::Error, "bad", None, None, t0).unwrap();
+        assert!(!toasts.pointed(bad, true, t0), "an error stays whatever the pointer does");
+    }
+
+    #[test]
+    fn a_message_that_is_cut_short_keeps_its_whole_for_the_card_that_opens_it_and_is_held_while_it_is_open() {
+        let mut toasts = Toasts::default();
+        let t0 = Instant::now();
+        let fits = toasts.offer("a", "A", Level::Info, "Ready", Some("all of it fits"), None, t0).unwrap();
+        assert_eq!(toasts.shown().iter().find(|toast| toast.id == fits).and_then(|toast| toast.full.as_deref()), None, "what fits has no more to open");
+        let long_line = "word ".repeat(60);
+        let cut_one = toasts.offer("b", "B", Level::Warn, "Install failed", Some(&long_line), None, t0).unwrap();
+        let toast = toasts.shown().iter().find(|toast| toast.id == cut_one).unwrap();
+        assert!(toast.sub.as_deref().is_some_and(|sub| sub.chars().count() <= SUB_SHOWN && sub.ends_with('\u{2026}')), "the card shows one line of it, cut where it was cut");
+        let whole = format!("Install failed\n{}", long_line.trim());
+        assert_eq!(toast.full.as_deref(), Some(whole.as_str()), "and the whole is kept to be read");
+        let two_lines = toasts.offer("c", "C", Level::Info, "Done", Some("first\nsecond"), None, t0).unwrap();
+        assert_eq!(toasts.shown().iter().find(|toast| toast.id == two_lines).and_then(|toast| toast.full.as_deref()), Some("Done\nfirst\nsecond"), "a second line that has a break is more than one line");
+        // Open, it stays past its time while what fits goes; closed with its time past, it goes `AFTER_POINTER` later.
+        assert!(toasts.opened(cut_one, true, t0));
+        assert!(!toasts.opened(cut_one, true, t0), "told again, nothing changes");
+        assert!(toasts.expire(t0 + Duration::from_secs(10)), "the other two went");
+        assert_eq!(toasts.shown().iter().map(|toast| toast.id).collect::<Vec<_>>(), [cut_one]);
+        assert!(toasts.shown()[0].hold.due && toasts.next_due().is_none(), "open: its message is its timer now");
+        let closed = t0 + Duration::from_secs(12);
+        assert!(toasts.opened(cut_one, false, closed));
+        assert_eq!(toasts.next_due(), Some(closed + AFTER_POINTER));
+        assert!(toasts.expire(closed + AFTER_POINTER) && toasts.shown().is_empty());
+        // An error has no time, and the message of one opens and closes all the same.
+        let bad = toasts.offer("a", "A", Level::Error, "Could not start", Some("line one\nline two"), None, t0).unwrap();
+        assert!(toasts.opened(bad, true, t0) && toasts.opened(bad, false, t0));
+        assert!(toasts.next_due().is_none() && toasts.shown().len() == 1);
     }
 
     #[test]

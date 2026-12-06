@@ -149,7 +149,7 @@ impl Workspace {
             card.marks_version = card.marks_version.wrapping_add(1);
         }
         if let Err(why) = saved {
-            cx.emit(WorkspaceEvent::Tell(tr_f!("The note could not be saved: {why}", why = crate::io_words::why(&why))));
+            cx.emit(WorkspaceEvent::TellError(tr_f!("The note could not be saved: {why}", why = crate::io_words::why(&why))));
         }
         cx.notify();
     }

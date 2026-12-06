@@ -20,7 +20,7 @@ impl Shell {
         }
         let local = self.local();
         if let Err(why) = local.update(cx, |workspace, cx| workspace.start_keys_agent(command, brief, window, cx)) {
-            local.update(cx, |workspace, cx| workspace.say_here(why, true, cx));
+            local.update(cx, |workspace, cx| workspace.say_here_error(why, cx));
         }
     }
 

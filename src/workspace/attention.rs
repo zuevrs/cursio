@@ -934,49 +934,145 @@ impl Workspace {
         self.say(id, said, false, cx);
     }
 
-    /// Says something in the corner of a pane, for a moment.
+    /// Says something about a pane, in the window's column of notices, for a moment.
     pub(super) fn say(&mut self, id: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
         self.say_for(id, text, bad, NOTED, cx);
     }
 
-    /// Says something about the whole window, in the corner of the pane that
+    /// Says something about the whole window, as a note of the pane that
     /// has the keyboard: that the settings were taken up, or what is wrong
     /// with them. A window with no tab has no such pane, and says it on the line
     /// at its foot (`notice`).
     pub fn say_here(&mut self, text: String, bad: bool, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
-            // A window with no tab has no pane to speak in the corner of: its own line at the foot says it (b341).
+            // A window with no tab has no pane to speak for: its own line at the foot says it (b341).
             self.notice(text, bad, cx);
             return;
         };
         self.say_for(id, text, bad, if bad { TROUBLED } else { SETTLED }, cx);
     }
 
+    /// `say_here` for what failed and why: it stays until the person puts it away (a click on it), where a refusal goes after seven seconds.
+    pub fn say_here_error(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            self.notice_error(text, cx);
+            return;
+        };
+        self.say_error(id, text, cx);
+    }
+
     pub(super) fn say_for(&mut self, id: PaneId, text: String, bad: bool, lasts: Duration, cx: &mut Context<Self>) {
         self.say_note(id, text, bad, lasts, false, cx);
     }
 
-    /// `say_for`, and where the note stands: over the Thread's field when `above_field` (see `PaneNote`), in the corner of the pane when not.
+    /// What failed in a pane, and why: the note stays until the person puts it away, which a note of a few seconds never allowed (a failure that was gone before it was read).
+    pub(super) fn say_error(&mut self, id: PaneId, text: String, cx: &mut Context<Self>) {
+        self.put_note(id, text, true, None, false, cx);
+    }
+
+    /// `say_error` for what failed in the Thread's own bar (a push that git refused): it stands over the field, clear of the field's buttons.
+    pub(super) fn say_error_above_field(&mut self, id: PaneId, text: String, cx: &mut Context<Self>) {
+        self.put_note(id, text, true, None, true, cx);
+    }
+
+    /// `say_for`, and where the note stands: over the Thread's field when `above_field` (see `PaneNote`), at the foot of the window when not.
     pub(super) fn say_note(&mut self, id: PaneId, text: String, bad: bool, lasts: Duration, above_field: bool, cx: &mut Context<Self>) {
+        self.put_note(id, text, bad, Some(lasts), above_field, cx);
+    }
+
+    /// The note of a pane: it goes after `lasts`, or stays until it is put away (none). A note that the pointer is on when its time is up is kept (`note_ended`).
+    fn put_note(&mut self, id: PaneId, text: String, bad: bool, lasts: Option<Duration>, above_field: bool, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
         self.notes += 1;
         let which = self.notes;
-        pane.note = Some(PaneNote { id: which, text, bad, lasts, above_field });
+        pane.note = Some(PaneNote {
+            id: which,
+            text,
+            bad,
+            lasts: lasts.unwrap_or(TROUBLED),
+            above_field,
+            error: lasts.is_none(),
+            hold: Default::default(),
+        });
         cx.notify();
+        let Some(wait) = lasts else { return };
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(lasts).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(pane) = this.panes.get_mut(&id)
-                    && pane.note.as_ref().is_some_and(|now| now.id == which)
-                {
-                    pane.note = None;
-                    cx.notify();
-                }
-            });
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.note_ended(id, which, cx));
         })
         .detach();
+    }
+
+    /// The time of the note `which` of the pane `id` is up: it goes, unless the pointer is on it, which keeps it until the pointer leaves. An error has no time.
+    pub(super) fn note_ended(&mut self, id: PaneId, which: u64, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let Some(note) = pane.note.as_mut().filter(|note| note.id == which && !note.error) else { return };
+        if note.hold.pinned() {
+            note.hold.due = true;
+            return;
+        }
+        pane.note = None;
+        cx.notify();
+    }
+
+    /// The pointer came onto the note of a pane or left it: a note that goes by itself stays while the pointer is on it, and where its time ran out under the pointer it goes `AFTER_POINTER`
+    /// after the pointer is gone. An error is not held: it does not go.
+    pub(super) fn note_pointed(&mut self, id: PaneId, on: bool, cx: &mut Context<Self>) {
+        let Some(note) = self.panes.get_mut(&id).and_then(|pane| pane.note.as_mut()).filter(|note| !note.error && note.id != u64::MAX) else { return };
+        if note.hold.on == on {
+            return;
+        }
+        note.hold.on = on;
+        let (which, due) = (note.id, note.hold.due);
+        if !on && due && !note.hold.read {
+            note.hold.due = false;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(super::pill::AFTER_POINTER).await;
+                let _ = this.update(cx, |this, cx| this.note_ended(id, which, cx));
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// The words that open the message of the note of a pane, or close it again, were pressed: a note that goes by itself stays while it is open, and where its time ran out meanwhile goes `AFTER_POINTER`
+    /// after it is closed.
+    pub(super) fn note_opened(&mut self, id: PaneId, open: bool, cx: &mut Context<Self>) {
+        let Some(note) = self.panes.get_mut(&id).and_then(|pane| pane.note.as_mut()).filter(|note| note.id != u64::MAX) else { return };
+        if note.hold.read == open {
+            return;
+        }
+        note.hold.read = open;
+        let (which, due) = (note.id, note.hold.due);
+        if !open && due && !note.hold.on && !note.error {
+            note.hold.due = false;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(super::pill::AFTER_POINTER).await;
+                let _ = this.update(cx, |this, cx| this.note_ended(id, which, cx));
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// A click on the note of a pane puts it away.
+    pub(super) fn note_away(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.panes.get_mut(&id).and_then(|pane| pane.note.take()).is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The panes of the tab in front that have a note to show, in the order that the tab lays them out: a zoomed pane hides the others, and a pane of a tab that is not in front is not seen, so
+    /// its note is drawn when it is. The mark of a banner (`u64::MAX`) is no note.
+    pub(super) fn panes_with_notes(&self) -> Vec<PaneId> {
+        let Some(tab) = self.tabs.get(self.active) else { return Vec::new() };
+        let seen = match tab.zoomed {
+            Some(zoomed) => vec![zoomed],
+            None => tab.root.leaves(),
+        };
+        seen.into_iter().filter(|id| self.panes.get(id).and_then(|pane| pane.note.as_ref()).is_some_and(|note| note.id != u64::MAX)).collect()
     }
 
     pub(super) fn pane_exited(&mut self, id: PaneId, code: i32, window: &mut Window, cx: &mut Context<Self>) {

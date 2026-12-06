@@ -27,7 +27,7 @@ impl Workspace {
                     cx.write_to_clipboard(ClipboardItem::new_string(link));
                     this.say_here(tr!("Copied the remote URL").to_string(), false, cx);
                 }
-                Err(why) => this.say_here(why.words(), true, cx),
+                Err(why) => this.say_here_error(why.words(), cx),
             });
         })
         .detach();

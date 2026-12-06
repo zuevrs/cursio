@@ -18,7 +18,7 @@ impl Workspace {
         match crate::terminal_command::prepare(&self.config.terminal_command, home, cwd, &crate::agents::search_dirs()) {
             Ok(program) => program,
             Err(why) => {
-                self.notice(why.words(), true, cx);
+                self.notice_error(why.words(), cx);
                 None
             }
         }

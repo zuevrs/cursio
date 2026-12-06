@@ -204,7 +204,7 @@ impl Workspace {
                     Some(true) => {
                         let _ = this.update(cx, |this, cx| {
                             if let Err(why) = this.say_to_agent(id, &words, &carry, cx) {
-                                this.say_for(id, tr_f!("Not sent: {why}. Your words: {words}", why = why, words = words), true, TROUBLED, cx);
+                                this.say_error(id, tr_f!("Not sent: {why}. Your words: {words}", why = why, words = words), cx);
                             }
                         });
                         return;
@@ -212,7 +212,7 @@ impl Workspace {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.say_for(id, tr_f!("The Thread did not start in time. Your words: {words}", words = words), true, TROUBLED, cx);
+                this.say_error(id, tr_f!("The Thread did not start in time. Your words: {words}", words = words), cx);
             });
         })
         .detach();

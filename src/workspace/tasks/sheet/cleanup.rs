@@ -302,7 +302,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| match back {
                 Ok(back) => this.notice(model::restored_words(&back), false, cx),
-                Err(problem) => this.notice(tr_f!("The branches were not brought back: {problem}", problem = problem), true, cx),
+                Err(problem) => this.notice_error(tr_f!("The branches were not brought back: {problem}", problem = problem), cx),
             });
         })
         .detach();

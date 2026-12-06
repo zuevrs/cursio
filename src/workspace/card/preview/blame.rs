@@ -156,7 +156,7 @@ impl Workspace {
             Err(error) => {
                 preview.aids.blame = None;
                 let line = format!("{} {}", tr!("No blame for this file:"), crate::graphemes::head(&error.to_string(), 160));
-                self.say_here(line, true, cx);
+                self.say_here_error(line, cx);
             }
         }
         cx.notify();

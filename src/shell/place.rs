@@ -87,7 +87,7 @@ impl Shell {
         if let Some(workspace) = self.workspace()
             && let Some(problem) = self.problems().into_iter().next()
         {
-            workspace.update(cx, |workspace, cx| workspace.say_here(problem, true, cx));
+            workspace.update(cx, |workspace, cx| workspace.say_here_error(problem, cx));
         }
     }
 

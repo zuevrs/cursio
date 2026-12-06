@@ -2578,7 +2578,6 @@ impl Workspace {
     /// frame): the body, which is the terminal's view or the Thread with the notes, the veil and the cards over it, and the prompt bar
     /// under it.
     pub(super) fn pane_body(&self, id: PaneId, rect: Rect, focused: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let theme = self.theme;
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
         // The backdrop of a Thread lies over its card with the card's own corners: round at all four on a card and on a sheet only at the corners that are the sheet's (`ChatView::set_card_radii`).
@@ -2625,10 +2624,6 @@ impl Workspace {
             .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, dead, cx))
             // A Terminal pane whose person typed an agent's name offers the agent's Thread in one quiet line, over the foot of the text (`thread_offer`).
             .children(self.thread_offer(id, rect.w, side, foot, cx))
-            .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
-                let foot = note_foot(note, pane.chat.as_ref().filter(|_| shows_chat), cx);
-                this.child(pane_note(note, theme, cx.reduce_motion(), foot, rect.w - 36.0))
-            })
             .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
             // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
             .children(pane.omp_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
@@ -2709,6 +2704,8 @@ impl Workspace {
                 bad: false,
                 lasts: std::time::Duration::from_secs(60),
                 above_field: false,
+                error: false,
+                hold: Default::default(),
             });
             cx.spawn(async move |this, cx| {
                 let _ = this.update(cx, |this, _| {

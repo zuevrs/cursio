@@ -158,6 +158,8 @@
 //!                     looks of its own (`theme_light`, `theme_dark`) puts on that side's, as it does when the real system turns; `auto` gives
 //!                     the platform's own answer back (light in a test)
 //! bell                ring the bell in the focused pane, as a program would
+//! notice LEVEL WORDS  the window says WORDS in the line at its foot, as its own code says them; `note LEVEL WORDS` says them in the corner of the pane in front and
+//!                     `toast LEVEL TITLE | MORE` as the message of a plugin called Stand. LEVEL is info, ok, warn or error; `\n` in the words is a line break
 //! chatstart CMD       start a chat as the window does: a new pane, in the place of the one in front, whose shell is given CMD
 //!                     (`cursio acp ... -- agent`). The pane has a key of its own, which the conversation is heard by; a
 //!                     `cursio acp` that `type` puts into a plain pane has none and is no chat
@@ -2705,6 +2707,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, window, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.commit_text(&text, window, cx));
+                        }
+                    });
+                }
+                // `notice LEVEL WORDS`, `note LEVEL WORDS`, `toast LEVEL TITLE | MORE`: the window says WORDS as its own code says them, in the line at its foot, in the corner of the pane in front, or as the
+                // message of a plugin called Stand (a picture of each state of a notice without a real failure to raise it). LEVEL is info, ok, warn or error; `\n` in the words is a line break.
+                "notice" | "note" | "toast" => {
+                    let rest = rest.trim().replace("\\n", "\n");
+                    let (level, words) = rest.split_once(' ').unwrap_or((rest.as_str(), ""));
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.say_by_script(command, level, words, ("stand", "Stand"), window, cx));
                         }
                     });
                 }

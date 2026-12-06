@@ -125,6 +125,8 @@ mod key_mode_chip;
 mod key_run;
 mod key_commands;
 mod notice;
+/// How a notice stands, the mark that says it, and the column in which the window's notices stand at the person's place.
+mod notice_card;
 /// The panes by kind and the scene that the remark key keeps (`remarks.rs`).
 mod remark_report;
 /// The list of the notices that the pane head's `...`, the palette and the View menu open (build240, item 4).
@@ -1310,7 +1312,7 @@ mod head_at_rest_cards_tests;
 // Russian table, and no name that a machine reads put behind the language in the slice's 38 files.
 #[cfg(test)]
 mod language_a_tests;
-// What the window does for a `cursio://` link (`b3637`, `deeplink`): a Thread of its own opens with the words on its line, or the reason is said in the corner of the pane.
+// What the window does for a `cursio://` link (`b3637`, `deeplink`): a Thread of its own opens with the words on its line, or the reason is said as a note of the pane.
 #[cfg(all(test, feature = "offscreen"))]
 mod open_link_window_tests;
 // The folder and the agent of a link, in the window (b2578).
@@ -1502,6 +1504,9 @@ mod foot_narrow_window_tests;
 // Where the line that says what the window did stands (`notifications.position`, b3506): the foot of the middle of the panes, or one of five other places.
 #[cfg(all(test, feature = "offscreen"))]
 mod notice_position_tests;
+// What a notice does in the window: an error stays until it is put away, what goes by itself is held while it is read, a long message opens, and all of them stand in one column.
+#[cfg(all(test, feature = "offscreen"))]
+mod notice_card_window_tests;
 // A program's progress on the marks of the strip: the ring on its pane's card and the working dots of a program that cannot say how far (b3328).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_progress_tests;
@@ -1920,7 +1925,7 @@ use gpui_kit::component::tree::{TreeEvent, TreeItem, TreeState};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    Animation, AnimationExt as _, AppContext as _, BoxShadow, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
+    Animation, AnimationExt as _, AppContext as _, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId,
     Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
@@ -2077,8 +2082,8 @@ const FONT_STEP: f32 = 1.0;
 const FONT_MIN: f32 = 9.0;
 const FONT_MAX: f32 = 32.0;
 
-/// A few words in the corner of a pane, for a moment: that something was
-/// copied, that an agent is followed, that something could not be done.
+/// A few words that a pane says, for a moment: that something was copied, that an agent is followed, that something could not be done. It is drawn
+/// in the column of what the window says (`notice_card::stack`), at the place the person chose, and not in the pane's own corner.
 struct PaneNote {
     /// Which note it is (each is its own animation).
     id: u64,
@@ -2087,72 +2092,63 @@ struct PaneNote {
     bad: bool,
     /// How long it stays.
     lasts: Duration,
-    /// It is about the Thread's field (why a choice of agent did not go on): in a Thread it stands over the field, where the corner would have it over
-    /// the lower edge of the field's buttons. Every other note keeps the corner.
+    /// It is about the Thread's field (why a choice of agent did not go on, what git refused): at the foot of the window the column stands over the field
+    /// while it is up, where the foot would have it over the lower edge of the field's buttons.
     above_field: bool,
+    /// It says what failed and why (`say_error`): no time ends it, it stays until it is put away.
+    error: bool,
+    /// What the pointer has done to it: a note that goes by itself is kept while the pointer is on it, as the line at the foot is (`notice::Hold`).
+    hold: notice::Hold,
 }
 
-/// How far over the foot of a pane's body a note stands in the corner.
-const NOTE_FOOT: f32 = 12.0;
+impl PaneNote {
+    /// How it stands, which is its mark: an error, something that could not be done, or something that was done.
+    fn level(&self) -> plugins::Level {
+        if self.error {
+            plugins::Level::Error
+        } else if self.bad {
+            plugins::Level::Warn
+        } else {
+            plugins::Level::Ok
+        }
+    }
+}
+
 /// The room under what a Thread draws at the foot of its pane: the body's own padding (`pb` of the body in `pane_view`).
 const BODY_FOOT: f32 = 10.0;
 /// The room between a note that stands over a Thread's field and the field.
 const NOTE_GAP: f32 = 6.0;
-/// How wide a note may be at the most, and what a letter of it takes, and what stands beside its words (the picture, the gap and the padding).
-const NOTE_MAX: f32 = 640.0;
-const NOTE_LETTER: f32 = 6.0;
-const NOTE_BESIDE: f32 = 44.0;
 
-/// How far over the foot of the pane's body the note stands: in the corner, but for a note that is about the Thread's field, in a pane that draws a
-/// Thread with its field at the foot (it is in the middle of an empty one, which leaves the foot free): over everything that the Thread keeps there.
-fn note_foot(note: &PaneNote, chat: Option<&Entity<crate::chat_ui::ChatView>>, cx: &gpui_kit::App) -> f32 {
-    match chat.filter(|_| note.above_field).and_then(|chat| chat.read(cx).field_room()) {
-        Some(room) => BODY_FOOT + room + NOTE_GAP,
-        None => NOTE_FOOT,
-    }
-}
-
-/// The small note in the corner of a pane. It comes in over `Motion::FAST`, rising a few points into its place, stays for a
-/// moment and goes over `Motion::SLOW`; for someone who asked for less motion it stays, and goes. `room` is how wide the pane leaves it: a sentence
-/// that cannot be told in one line of that room (the refusal of a choice is sixty letters) goes on a second line, whole, and never stands out of the
-/// pane; a short one is the one line of 24 points it always was.
-fn pane_note(note: &PaneNote, theme: Theme, still: bool, foot: f32, room: f32) -> impl IntoElement {
-    use crate::design::Surface as _;
-    let (copy, said, bad, lasts) = (note.id, note.text.clone(), note.bad, note.lasts);
-    // About six points to a letter at this size, and the picture, the gap and the padding beside the words.
-    let lines = said.chars().count() as f32 * NOTE_LETTER > room.min(NOTE_MAX) - NOTE_BESIDE;
-    let note = probe::named(div(), || "pane-note".to_string())
-        .absolute()
-        .right(px(18.0))
-        .bottom(px(foot))
-        .when(lines, |note| note.min_h(px(24.0)).py(px(3.0)))
-        .when(!lines, |note| note.h(px(24.0)))
-        .px(px(10.0))
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .shaped(crate::design::Form::Chip)
-        .bg(theme.overlay)
-        .edge(&theme, crate::design::Tone::Floating)
-        .max_w(px(room.min(NOTE_MAX)))
-        .text_size(px(11.5))
-        .text_color(theme.text_dim)
-        .child(if bad {
-            glyph(assets::ALERT, controls::ICON, theme.danger)
-        } else {
-            glyph(assets::CHECK, controls::ICON, theme.text)
-        })
-        .child(div().min_w_0().when(!lines, |words| words.truncate()).child(SharedString::from(said)));
-    if still {
-        note.into_any_element()
-    } else {
-        note.with_animation(("note", copy), Animation::new(lasts), move |note, delta| {
-            let coming = widgets::Motion::enter(delta * lasts.as_secs_f32() / widgets::Motion::FAST.as_secs_f32());
-            let clear = widgets::Motion::clear(delta, lasts, widgets::Motion::FAST, widgets::Motion::SLOW);
-            note.opacity(clear).bottom(px(foot - controls::RISE_SHEET * (1.0 - coming)))
-        })
-        .into_any_element()
-    }
+/// The note of a pane as a card of the column (`notice_card::card`): it comes in over `widgets::FADE`; an error (`say_error`) comes in and stays until it is put away, and a note that goes
+/// by itself is kept, clear, while the pointer is on it (`pointed`) or its message is open; a click on it puts it away (`away`). `width` is how wide the column leaves a card: a sentence that
+/// cannot be told in one line of that room (the refusal of a choice is sixty letters) is cut by its line and has the words that open it (`toggle`), where an error has its cross as well (`close`).
+fn pane_note(
+    note: &PaneNote,
+    theme: Theme,
+    cx: &gpui_kit::App,
+    width: f32,
+    pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
+    away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    close: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> gpui_kit::AnyElement {
+    let (copy, lasts, held) = (note.id, (!note.error).then_some(note.lasts), note.hold.keeps());
+    let whole = note.text.trim();
+    let long = notice_card::is_long(cx, whole, width, if note.error { notice_card::CROSS } else { 0.0 });
+    let face = notice_card::Face {
+        level: note.level(),
+        who: None,
+        title: SharedString::from(notice_card::shut_words(whole)),
+        more: None,
+        full: long.then(|| SharedString::from(whole.to_string())),
+        open: note.hold.read,
+        button: None,
+        toggle: long.then(|| Box::new(toggle) as notice_card::Handler),
+        away: note.error.then(|| Box::new(close) as notice_card::Handler),
+    };
+    let card = notice_card::card(&theme, "pane-note", ("pane-note", copy), copy, width, face).cursor_pointer().on_hover(pointed).on_click(away);
+    let card = probe::named(card, || "pane-note".to_string());
+    notice_card::come(widgets::moves(), card, ("note", copy), lasts, held)
 }
 
 /// What it takes to put the agent of a pane in its other form.
@@ -2521,6 +2517,8 @@ pub enum WorkspaceEvent {
     /// A command ended in one of the panes (the shell's own word that it is over, `OSC 133;D`): told to the Settings window, whose Agents page looks again at what is installed when it
     /// is open, so that an install that was just run in a pane is not still said to be missing.
     CommandEnded,
+    /// `Tell` for what failed and why: the banner says it, and the window's line says it and stays until the person puts it away.
+    TellError(String),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -3290,16 +3288,6 @@ fn own_face(agent: Option<&rail::Agent>, one_letter: bool) -> widgets::Face {
         },
         None => widgets::Face::Glyph(assets::PROMPT),
     }
-}
-
-pub(crate) fn soft_shadow(color: Hsla, blur: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color,
-        offset: point(px(0.0), px(2.0)),
-        blur_radius: px(blur),
-        spread_radius: px(0.0),
-        inset: false,
-    }]
 }
 
 pub(crate) use crate::widgets::round_button;
@@ -4204,19 +4192,12 @@ impl Render for Workspace {
         if let Some(plate) = self.render_landing() {
             root = root.child(plate);
         }
-        // The note that says a program opened a tab stands over the panes, above the messages of plugins.
-        if let Some(pill) = self.render_tab_pill(area, cx) {
-            root = root.child(pill);
-        }
-        // The messages that plugins show stand over everything but the palette.
-        if let Some(toasts) = self.render_plugin_toasts(cx) {
-            root = root.child(toasts);
-        }
         // While the key after the prefix is waited for, what each key does is listed in a card at the foot of the panes.
         if let Some(hint) = self.render_chain_hint(area, window) {
             root = root.child(hint);
         }
-        // What the window just did is said in one line at the foot, over those messages: it answers what the person did.
+        // What the window says stands in ONE column over the panes, at the place that the person chose (`notifications.position`), over everything but the palette: what the window just did,
+        // the error that stays, the messages of plugins and the note that a program opened a tab.
         if let Some(notice) = self.render_notice(area, cx) {
             root = root.child(notice);
         }

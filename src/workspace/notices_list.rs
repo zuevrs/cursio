@@ -18,8 +18,13 @@ const LIST_WIDTH: f32 = 372.0;
 /// How tall the rows may stand before they scroll: the card is a list, never a page.
 const LIST_ROOM: f32 = 420.0;
 /// How many lines of a notice's details are drawn when they are opened: a notice's own words are one sentence, and the rest is what an agent or a program said, which
-/// the list shows as far as a person reads (what is longer is the agent's own screen's).
-const DETAIL_LINES: usize = 10;
+/// the list shows as far as a person reads (what is longer is the agent's own screen's). It is the length of a long error of a program, so that the failed push that said
+/// thirty lines of why is read here whole; the card scrolls beyond what it has room for.
+const DETAIL_LINES: usize = 40;
+/// How many lines a notice's sentence has while its row is shut, and how many letters it may have before it takes more than that in the row's width: the words that open it are then
+/// drawn, and a row that is open has the whole.
+const WORDS_LINES: usize = 2;
+const WORDS_LONG: usize = 90;
 
 /// The name of the list in every menu and in the palette.
 pub(crate) const NOTICES: &str = tr_const!("Notices");
@@ -27,7 +32,7 @@ pub(crate) const NOTICES: &str = tr_const!("Notices");
 /// What the list says when there is nothing in it.
 const NOTHING: &str = tr_const!("Nothing to tell.");
 
-/// What the window keeps of the notices: the list, whether its card is open, the keyboard it holds while it is, which rows have their `Details` open, and what each
+/// What the window keeps of the notices: the list, whether its card is open, the keyboard it holds while it is, which rows are open, and what each
 /// Thread has said of its tool servers so far (so that the words of the notice are of everything said, and a fact told again changes nothing).
 #[derive(Default)]
 pub(super) struct State {
@@ -41,6 +46,21 @@ pub(super) struct State {
 /// The names of what the card draws are known to a script only while it is drawn: each frame of the window says so first.
 pub(super) fn forget_names() {
     probe::forget_named("notices-");
+}
+
+/// Whether the sentence of a notice is more than the two lines that its row gives it while shut (`WORDS_LINES`): the row is then cut by its second line and has the words that open it.
+pub(super) fn words_are_long(words: &str) -> bool {
+    words.chars().count() > WORDS_LONG
+}
+
+/// What an open row says over its lines. Where the lines are the very words of the sentence (what a program said of why a push failed, told as one sentence while the row is
+/// shut and as its own lines when it is open), the first line is the headline and the rest are the lines, as a card that is open has them: nothing is said twice. Where the sentence
+/// is its own and the lines are details under it, the sentence stays the headline over every line.
+fn head_and_rest<'a>(words: &'a str, lines: &'a [String]) -> (&'a str, &'a [String]) {
+    match lines.split_first() {
+        Some((first, rest)) if words.starts_with(&first.split_whitespace().collect::<Vec<_>>().join(" ")) => (first, rest),
+        _ => (words, lines),
+    }
 }
 
 /// The row of a menu that opens the list: `Notices`, and for the problems that nobody has looked at yet their count, as `Notices (2)`. Facts never count
@@ -78,14 +98,16 @@ impl Workspace {
         id
     }
 
-    /// What the line at the foot said (`notice.rs`): a fact, or a problem where it said that something went wrong. The same words told again are one row.
+    /// What the line at the foot said (`notice.rs`): a fact, or a problem where it said that something went wrong. The same words told again are one row. A message of more than
+    /// one line (what a program said of why a push failed) is the row's sentence on one line and its own lines behind `Show full message`, where they are read as they were said.
     pub(super) fn notice_of_the_foot(&mut self, text: &str, bad: bool, cx: &mut Context<Self>) {
         let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if words.is_empty() {
             return;
         }
+        let lines = text.trim().contains('\n').then(|| text.trim().to_string()).unwrap_or_default();
         let notice = if bad { Notice::problem(words.clone()) } else { Notice::fact(words.clone()) };
-        self.tell_notice(notice.keyed(format!("foot: {words}")), cx);
+        self.tell_notice(notice.with_details(lines).keyed(format!("foot: {words}")), cx);
     }
 
     /// An agent said of its tool servers what the Thread does not show (`TerminalEvent::Aside`): it is put together with what that Thread said before, and told as the
@@ -232,7 +254,8 @@ impl Workspace {
         )
     }
 
-    /// One row: a dot for a problem (a fact has none), its sentence, who it is from and how long ago, a `Details` that opens what was said raw, and the row's own X.
+    /// One row: a dot for a problem (a fact has none), its sentence (two lines at the most while the row is shut), who it is from and how long ago, the same `Show full message` that a card has
+    /// where there is more to read (the raw lines of what was said, or a sentence that is longer than its lines), and the row's own X.
     fn notice_row(&self, notice: &Notice, now: u64, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = notice.id;
@@ -258,7 +281,11 @@ impl Workspace {
             cx.stop_propagation();
             this.notice_go(id, window, cx);
         });
-        let toggle = (!lines.is_empty()).then(|| {
+        let (head, rest) = head_and_rest(&notice.words, &lines);
+        let long = words_are_long(head);
+        let toggle = (!lines.is_empty() || long).then(|| {
+            // What opens is the raw lines where there are some, else the sentence itself, which is cut by its lines while the row is shut: the words are the card's, for it is the one message.
+            let label = if open { tr!("Collapse message") } else { tr!("Show full message") };
             probe::named(
                 div()
                     .id(("notice-details", id as usize))
@@ -266,7 +293,7 @@ impl Workspace {
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
                     .hover(move |style| style.text_color(theme.text))
-                    .child(if open { tr!("Hide details") } else { tr!("Details") })
+                    .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         if !this.notices_list.details.remove(&id) {
@@ -303,18 +330,30 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
-                        .child(div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(notice.words.clone())))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_size(px(13.0))
+                                .line_height(px(18.0))
+                                .text_color(theme.text)
+                                // The headline is what the card says shut and over its lines: the first line of what a program said, or the sentence where the lines are details under it. A headline that is more
+                                // than its two lines shows two of them while the row is shut and all of it when it is open; the rest of what was said stands under it, so that no line is said twice.
+                                .when(long && !open, |words| words.line_clamp(WORDS_LINES).text_ellipsis())
+                                .child(SharedString::from(head.to_string())),
+                        )
                         .child(anatomy::sub(theme.text_faint).child(SharedString::from(sub)))
                         .children(toggle)
-                        .children(open.then(|| {
+                        .children((open && !rest.is_empty()).then(|| {
                             probe::named(
                                 div()
                                     .flex()
                                     .flex_col()
+                                    // A little air between the lines, so that where one of them ends and the next begins is seen when each takes several rows of the card.
+                                    .gap(px(2.0))
                                     .text_size(px(11.5))
                                     .line_height(px(16.0))
                                     .text_color(theme.text_dim)
-                                    .children(lines.iter().map(|line| div().child(SharedString::from(line.clone())))),
+                                    .children(rest.iter().map(|line| div().child(SharedString::from(line.clone())))),
                                 move || format!("notices-details-lines-{id}"),
                             )
                         })),
@@ -334,5 +373,23 @@ mod tests {
     fn the_menus_row_counts_only_problems_that_nobody_has_seen() {
         assert_eq!(menu_words(0), "Notices");
         assert_eq!(menu_words(2), "Notices (2)");
+    }
+
+    #[test]
+    fn an_open_row_says_the_first_line_over_the_rest_where_the_lines_are_its_own_sentence() {
+        let lines: Vec<String> = ["Push failed: the remote said no:", "  remote: error: one", "remote: error: two"].map(String::from).to_vec();
+        let words = "Push failed: the remote said no: remote: error: one remote: error: two";
+        assert_eq!(head_and_rest(words, &lines), ("Push failed: the remote said no:", &lines[1..]));
+        let details: Vec<String> = ["Library: left out", "Docs: left out"].map(String::from).to_vec();
+        assert_eq!(head_and_rest("2 tool servers were left out", &details), ("2 tool servers were left out", &details[..]), "details under a sentence of their own are all read");
+        assert_eq!(head_and_rest("Nothing", &[]), ("Nothing", &[][..]));
+    }
+
+    #[test]
+    fn a_sentence_is_long_when_it_takes_more_than_the_two_lines_a_shut_row_gives_it() {
+        assert!(!words_are_long("Worktree removed"));
+        assert!(!words_are_long(&"x".repeat(WORDS_LONG)), "as many letters as the limit are not more");
+        assert!(words_are_long(&"x".repeat(WORDS_LONG + 1)));
+        assert!(words_are_long(&"\u{44b}".repeat(WORDS_LONG + 1)), "a letter is a letter, however many bytes it takes");
     }
 }

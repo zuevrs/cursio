@@ -312,7 +312,7 @@ impl Workspace {
     fn say_no_look(&mut self, id: &'static str, cx: &mut Context<Self>) {
         // The row of a file that has a mistake and no look from before is no look to keep: what is wrong in it is said again.
         if let Some(mistake) = theme::custom::mistake_of(id) {
-            self.say_here(tr_f!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
+            self.say_here_error(tr_f!("{}.toml: {}", mistake.stem, mistake.text), cx);
         } else if let Some(gone) = self.look.known.iter().find(|known| known.id == id) {
             // A row that was chosen in the moment between the file going and the picker being told: nothing is changed, and it is said why.
             self.say_here(format!("{}.", gone_words(&[gone])), true, cx);

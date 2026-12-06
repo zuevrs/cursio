@@ -84,7 +84,7 @@ impl Shell {
                 more => tr_n!(more - 1, "{first}; and {n} more looks have a mistake", "{first}; and {n} more looks have a mistake", first = told(first)),
             };
             if let Some(workspace) = self.workspace() {
-                workspace.update(cx, |workspace, cx| workspace.say_here(said, true, cx));
+                workspace.update(cx, |workspace, cx| workspace.say_here_error(said, cx));
             }
         }
         // The folder was made while the window was open: it is listened to itself from now on.

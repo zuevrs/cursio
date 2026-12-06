@@ -574,12 +574,12 @@ impl Workspace {
             Command::PreviousComputer => window.dispatch_action(Box::new(PreviousMachine), cx),
             Command::OpenConfigFile => {
                 if let Err(error) = crate::config::open_settings() {
-                    cx.emit(WorkspaceEvent::Tell(tr_f!("The settings file could not be opened: {}", crate::io_words::why(&error))));
+                    cx.emit(WorkspaceEvent::TellError(tr_f!("The settings file could not be opened: {}", crate::io_words::why(&error))));
                 }
             }
             Command::OpenSshConfig => {
                 if let Err(error) = crate::ssh_agent::open_config() {
-                    cx.emit(WorkspaceEvent::Tell(tr_f!("The ssh configuration could not be opened: {}", crate::io_words::why(&error))));
+                    cx.emit(WorkspaceEvent::TellError(tr_f!("The ssh configuration could not be opened: {}", crate::io_words::why(&error))));
                 }
             }
             Command::ToggleFullScreen => window.toggle_fullscreen(),

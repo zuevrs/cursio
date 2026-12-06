@@ -233,7 +233,7 @@ impl Workspace {
                 self.files_show_new(&made, cx);
                 self.say_here(tr_f!("Pasted {name}.", name = shown(&made)), false, cx);
             }
-            Err(trouble) => self.say_here(trouble.words(), true, cx),
+            Err(trouble) => self.say_here_error(trouble.words(), cx),
         }
         cx.notify();
     }
@@ -288,7 +288,7 @@ impl Workspace {
                 }
                 self.say_here(tr_f!("Moved {name} to the Trash.", name = shown(path)), false, cx);
             }
-            Err(trouble) => self.say_here(trouble.words(), true, cx),
+            Err(trouble) => self.say_here_error(trouble.words(), cx),
         }
         cx.notify();
     }

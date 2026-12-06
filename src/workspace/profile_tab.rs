@@ -104,7 +104,7 @@ impl Workspace {
                 self.start_thread_tab(cwd, &entry, line, window, cx)
             }
             Err(why) => {
-                self.say_here(format!("{name}: {why}"), true, cx);
+                self.say_here_error(format!("{name}: {why}"), cx);
                 None
             }
         }

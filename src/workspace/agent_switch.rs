@@ -730,8 +730,8 @@ impl Workspace {
         }
     }
 
-    /// Says, in the pane, why a choice of agent or a hand-off did not go on: over the field of a Thread (it is about what the field's row of buttons can
-    /// do, and the corner has it over the lower edge of the mic and Stop; `PaneNote::above_field`), in the corner of any other pane. The line is a
+    /// Says, in the pane, why a choice of agent or a hand-off did not go on: in the window's column of notices, which a Thread's field raises so that the card stands over it (it is about what the
+    /// field's row of buttons can do, and the card clears the lower edge of the mic and Stop; `PaneNote::above_field`), at the foot of the window for any other pane. The line is a
     /// sentence of a dozen words and not a quick note (`NOTED`, a second, which is for "Copied"): it stays as long as any trouble of the window does
     /// (`say_here`), or as long as a settled note when it is not a trouble, so that it can be read before it goes.
     pub(super) fn say_why(&mut self, pane: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {

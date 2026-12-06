@@ -480,7 +480,7 @@ impl Workspace {
                 ROSTERS.with(|rosters| rosters.borrow_mut().entry(self.hud_key(id)).or_default().told_to_stop(row.pid, told));
                 self.watch_stop(id, row.pid, told, cx);
             }
-            Err(err) => self.say_for(id, err, true, SETTLED, cx),
+            Err(err) => self.say_error(id, err, cx),
         }
         cx.notify();
     }

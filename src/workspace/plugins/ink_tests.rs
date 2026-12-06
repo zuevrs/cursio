@@ -1,6 +1,5 @@
 //! What a plugin says in colour is of two kinds. A chip on the strip, the letter and the pill on a plugin's card are WORDS (read at 4.5 to 1) and take
-//! the words' own colours, `warn` and `ok`; the dot and the line round the pill of a toast, and the wash under the letter and the pill, are MARKS
-//! (seen at 3 to 1) and keep `waiting` and `done`. In Cursio Light the dots read 3.4 to 3.8 on the pane, so a word in one of them was hard to read.
+//! the words' own colours, `warn` and `ok`; the wash under the letter and the pill is a MARK (seen at 3 to 1) and keeps `waiting` and `done`. In Cursio Light the dots read 3.4 to 3.8 on the pane, so a word in one of them was hard to read.
 
 use super::*;
 use crate::design;
@@ -19,18 +18,6 @@ fn a_chip_says_how_it_stands_in_the_colours_of_words_and_one_with_no_tone_is_rea
         assert_eq!(chip_ink(look_of(Some(PluginTone::Bad)), &theme), theme.danger, "{name}: a chip that is bad");
         assert_eq!(chip_ink(look_of(Some(PluginTone::Accent)), &theme), theme.working(), "{name}: a chip that works");
         assert_eq!(chip_ink(look_of(None), &theme), theme.text_dim, "{name}: a chip with no tone is read");
-    }
-}
-
-#[test]
-fn the_pill_of_a_toast_is_a_mark_and_keeps_the_colours_of_a_dot() {
-    for scheme in schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        let name = scheme.name;
-        assert_eq!(toast_ink(Level::Ok, &theme), theme.done, "{name}: its dot and its ring are `done`");
-        assert_eq!(toast_ink(Level::Warn, &theme), theme.waiting, "{name}: and `waiting`");
-        assert_eq!(toast_ink(Level::Error, &theme), theme.danger, "{name}: a failure is `danger` in both");
-        assert_eq!(toast_ink(Level::Info, &theme), theme.text, "{name}: and plain news is the text's");
     }
 }
 
@@ -71,5 +58,4 @@ fn in_cursio_light_a_chip_that_warns_reads_on_the_pane_and_was_not_in_the_dots_c
     let pane = to_hsla(light.term.bg);
     let ink = chip_ink(look_of(Some(PluginTone::Warn)), &light);
     assert!(contrast(ink, pane) >= WORDS, "the words of a chip on the pane: {}", contrast(ink, pane));
-    assert!(ink.l < toast_ink(Level::Warn, &light).l, "deeper than the dot of the toast that says the same");
 }

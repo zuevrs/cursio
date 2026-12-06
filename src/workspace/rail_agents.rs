@@ -613,7 +613,7 @@ impl Workspace {
         self.standings.remove(&agent);
         self.look_at_silent_agents(cx);
         match problem {
-            Some(problem) => self.say_for(id, problem, true, TROUBLED, cx),
+            Some(problem) => self.say_error(id, problem, cx),
             None => {
                 let text = tr_f!("Set up. {} says how it is from its next start", agent.title());
                 self.say_for(id, text, false, SETTLED, cx);
@@ -650,9 +650,9 @@ impl Workspace {
                             .find(|line| !line.is_empty())
                             .unwrap_or(tr!("it did not say why"))
                             .to_string();
-                        this.say_for(id, said, true, TROUBLED, cx);
+                        this.say_error(id, said, cx);
                     }
-                    Err(why) => this.say_for(id, why.to_string(), true, TROUBLED, cx),
+                    Err(why) => this.say_error(id, why.to_string(), cx),
                 }
                 this.look_at_silent_agents(cx);
                 cx.notify();

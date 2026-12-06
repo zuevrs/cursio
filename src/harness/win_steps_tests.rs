@@ -20,7 +20,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 131] = [
+const STEPS: [(&str, &str); 134] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -82,6 +82,9 @@ const STEPS: [(&str, &str); 131] = [
     ("machines", WORKS),
     ("mods", WORKS),
     ("motionstrip", WORKS),
+    // The three steps that say words to the window (`note`, `notice`, `toast`) call the window's own code for what it says and take nothing of the system in: no run on Windows has been made.
+    ("note", WORKS),
+    ("notice", WORKS),
     ("notified", WORKS),
     ("opened", WORKS),
     ("point", POINT),
@@ -150,6 +153,7 @@ const STEPS: [(&str, &str); 131] = [
     ("theme", WORKS),
     ("themeeditor", WORKS),
     ("tick", WORKS),
+    ("toast", WORKS),
     ("track", WORKS),
     ("type", WORKS),
     ("voice", VOICE),

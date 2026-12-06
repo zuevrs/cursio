@@ -79,7 +79,7 @@ impl Workspace {
                     crate::files::open(&report.path, crate::files::Open::Show);
                     cx.emit(WorkspaceEvent::Tell(crate::report::explain(&report)));
                 }
-                Err(error) => cx.emit(WorkspaceEvent::Tell(tr_f!("The report could not be made: {error}", error = error))),
+                Err(error) => cx.emit(WorkspaceEvent::TellError(tr_f!("The report could not be made: {error}", error = error))),
             });
         })
         .detach();

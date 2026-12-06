@@ -155,7 +155,7 @@ impl Workspace {
         let revisions = match found {
             Ok(revisions) => revisions,
             Err(error) => {
-                self.say_here(tr_f!("The revisions of the file could not be read: {why}", why = ship::explain(&error).0), true, cx);
+                self.say_here_error(tr_f!("The revisions of the file could not be read: {why}", why = ship::explain(&error).0), cx);
                 return;
             }
         };

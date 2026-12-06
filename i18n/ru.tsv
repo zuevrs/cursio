@@ -9382,3 +9382,6 @@ Ask to steer	Попросить направить
 # src/acp/plan.rs (`ask_words`): what the two asks of a subagent say to its agent, in the person's own voice
 Please stop the subagent "{title}" ({id}).	Остановите, пожалуйста, субагента «{title}» ({id}).
 Steer the subagent "{title}" ({id}) like this:	Направьте субагента «{title}» ({id}) так:
+Show full message	Показать сообщение целиком
+Collapse message	Свернуть сообщение
+Dismiss notice	Скрыть оповещение

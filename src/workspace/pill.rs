@@ -7,9 +7,11 @@
 //! An agent may bring a tab to the front itself only when the person allowed it (`agents_may_focus`, `config::focus_for`). The note is
 //! what happens when he has not, and it never takes the keyboard: it is something to click, not something to answer.
 
+use super::notice_card::{Face, card, come};
+use super::plugins::Level;
 use super::*;
 use crate::config::{Focus, focus_for};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::Tone;
 
 /// How long the note stays when nobody points at it: long enough to read it and reach for the mouse, short enough not to be
 /// the thing that is always there.
@@ -20,17 +22,11 @@ const TOGETHER: Duration = Duration::from_secs(2);
 /// The least the note stays after the pointer leaves it: long enough to go back to it. The line at the foot that has a button and goes by
 /// itself (`notice::Notices::offer`) is held the same way, and takes this number.
 pub(super) const AFTER_POINTER: Duration = Duration::from_secs(2);
-/// How high the note is, and how far above the foot of the panes it stands.
-const HEIGHT: f32 = 28.0;
-const ABOVE_PANES: f32 = 16.0;
 /// The size of the words of a line that floats over the panes: the note and the line at the foot (`notice`) say it in one size, 13 points, which is the size of the title of a
 /// notice of Rex Beta (its line under a title is 11). It was 12 (b5264). The height of both stays 28: a line of 13 points takes less than that with the room above and below it.
 pub(super) const WORDS: f32 = 13.0;
-/// How far a message of a plugin (they stand at the same place) takes the note up.
-const TOAST_LIFT: f32 = 44.0;
-/// The most letters of a name that the words keep (the note is one line), and the most the note is wide.
+/// The most letters of a name that the words keep (the note is one line).
 const NAME_MOST: usize = 32;
-const WIDTH_MOST: f32 = 560.0;
 
 // ---- what the note is -----------------------------------------------------------------------------------------------------
 
@@ -283,8 +279,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The note, over the panes, or nothing. `area` is where the panes are.
-    pub(super) fn render_tab_pill(&mut self, area: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// The note as a card, or nothing: it stands in the column of the window's notices (`notice_card::stack`), after the messages of plugins, and `width` is what a card is wide there.
+    pub(super) fn pill_card(&mut self, width: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if self.tab_pill.shown().is_none() {
             probe::forget_named("tab-pill");
             return None;
@@ -296,17 +292,10 @@ impl Workspace {
             probe::forget_named("tab-pill");
             return None;
         };
-        let lift = TOAST_LIFT * self.plugin_state.toasts.shown().len() as f32;
-        // The note stands `ABOVE_PANES` over the foot of the panes: the strip that the panes leave at the window's foot, the gutter of 8 in a window of a Mac in either style (design34) and
-        // the rim of 12 on the ground of a window of Windows.
-        // The strip of the tabs at the window's foot (`strip_at = "bottom"`) is a row under the panes, and the note stands over the foot of the panes.
-        let foot = self.surface.get().margins.bottom + self.strip_foot();
         Some(note(
             pill,
-            area,
-            foot,
-            lift,
             self.theme,
+            width,
             cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.pill_go(window, cx);
@@ -330,47 +319,23 @@ impl Workspace {
     }
 }
 
-/// What the note is made of: a frame of step 1 (`design::POP`: a popup's corner, which on 28 points is a capsule, `MD` across, `HALF` above and below, the one ring and the tight shadow) that is `HEIGHT`
-/// high, with 2 points at its right, where the Go button stands (build168, s8).
-fn frame(theme: &Theme) -> gpui_kit::Div {
-    div()
-        .elevated(theme, design::POP)
-        .h(px(HEIGHT))
-        .pr(px(2.0))
-        .flex()
-        .items_center()
-        .gap(px(design::SM))
-        .text_size(px(WORDS))
-        .text_color(theme.text)
-}
-
-/// The note as it is drawn: a floating banner of 28 points (a capsule: the popup's 16 is more than half of it) with the words and a Go button, at the foot of the middle of `area`, `lift`
-/// points higher than that where the messages of plugins stand, and `foot` points from the window's foot, which is the ground the panes leave there. It takes the pointer
-/// where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused. It comes in over `widgets::FADE` where motion is wanted.
+/// The note as it is drawn: the card (`notice_card::card`) with the words and a Go button. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it
+/// can be focused. It comes in over `widgets::FADE` where motion is wanted.
 fn note(
     pill: &Pill,
-    area: Rect,
-    foot: f32,
-    lift: f32,
     theme: Theme,
+    width: f32,
     go: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(pill_words(pill.who.as_deref(), &pill.tabs));
-    // The banner is a capsule (its form asks for more than half of its 28 points), so the button in it, two points in from its end, is the capsule of its own height: concentric with the end it stands in.
+    // The card is a capsule on its one line (its form asks for more than half of its 28 points), so the button in it, two points in from its end, is the capsule of its own height: concentric with the end it stands in.
     let go_chip = controls::chip("tab-pill-go", tr!("Go"), theme).on(Tone::Floating).bright(true).capsule(controls::ICON_BUTTON).px(px(controls::CAPSULE_ROOM));
-    let button = probe::named(go_chip.on_click(go), || "tab-pill-go".to_string());
-    let body = frame(&theme)
-        .id("tab-pill")
-        .max_w(px(WIDTH_MOST.min((area.w - 2.0 * design::MD).max(0.0))))
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_hover(pointed)
-        .child(div().min_w_0().truncate().child(words))
-        .child(button);
+    let button = probe::named(go_chip.on_click(go), || "tab-pill-go".to_string()).into_any_element();
+    let face = Face { level: Level::Info, who: None, title: words, more: None, full: None, open: false, button: Some(button), toggle: None, away: None };
+    let body = card(&theme, "tab-pill", "tab-pill", pill.id, width, face).on_hover(pointed);
     let body = probe::named(body, || "tab-pill".to_string());
-    let body = widgets::eased(widgets::fades(), body, ("tab-pill-in", pill.id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)));
-    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(foot + ABOVE_PANES + lift)).flex().justify_center().child(body).into_any_element()
+    come(widgets::fades(), body, ("tab-pill-in", pill.id), None, false)
 }
 
 #[cfg(test)]
@@ -378,19 +343,6 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// build168 s8: the note is a banner of step 1 (`design::POP`: a popup's corner, which on 28 points is a capsule, `MD` across, `HALF` above and below, the one ring and the tight shadow), of the height
-    /// that it was, in every scheme; the Go button stands 2 points in from its right edge.
-    #[test]
-    fn the_note_is_a_step_one_banner_in_every_scheme() {
-        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
-        for (name, theme) in themes() {
-            let style = told(&mut frame(&theme));
-            assert_frame(&style, &theme, design::POP, name);
-            assert_room(&style, (design::MD, 2.0, design::HALF, design::HALF), name);
-            assert_eq!(style.size.height, Some(px(HEIGHT).into()), "{name}: still {HEIGHT} high, which is more than the step's two rooms and a line");
-        }
-    }
 
     const SECOND: Duration = Duration::from_secs(1);
 
@@ -589,17 +541,16 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests {
     use super::*;
+    use crate::workspace::notice_card::{Stand, stack, width_of};
     use crate::workspace::popover_kit as kit;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AnyWindowHandle, Entity, FocusHandle, Modifiers, MouseMoveEvent, PlatformInput, Render, TestAppContext};
     use std::cell::{Cell, RefCell};
 
-    /// A window with the note over a field that has the keyboard, as the workspace has it over a pane. Where the panes are, how far
-    /// the messages of plugins lift the note, and what the clicks and the pointer said are the test's.
+    /// A window with the note over a field that has the keyboard, as the workspace has it over a pane. Where the panes are, and what the clicks and the pointer said are the test's.
     struct Stage {
         pills: Pills,
         area: Rect,
-        lift: f32,
         keys: FocusHandle,
         went: Rc<Cell<u32>>,
         over: Rc<RefCell<Vec<bool>>>,
@@ -613,14 +564,15 @@ mod window_tests {
                 .relative()
                 .child(div().id("keys").track_focus(&self.keys).size_full())
                 .children(self.pills.shown().map(|pill| {
-                    note(
-                        pill,
-                        self.area,
-                        INSET,
-                        self.lift,
-                        kit::theme(),
-                        move |_, _, _| went.set(went.get() + 1),
-                        move |now, _, _| over.borrow_mut().push(*now),
+                    stack(
+                        Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default() },
+                        vec![note(
+                            pill,
+                            kit::theme(),
+                            width_of(self.area.w),
+                            move |_, _, _| went.set(went.get() + 1),
+                            move |now, _, _| over.borrow_mut().push(*now),
+                        )],
                     )
                 }))
         }
@@ -641,7 +593,7 @@ mod window_tests {
             }
             let keys = cx.focus_handle();
             window.focus(&keys, cx);
-            Stage { pills, area: Rect::new(100.0, 44.0, 600.0, 400.0), lift: 0.0, keys, went: heard_went, over: heard_over }
+            Stage { pills, area: Rect::new(100.0, 44.0, 600.0, 400.0), keys, went: heard_went, over: heard_over }
         });
         (guard, handle, view, went, over)
     }
@@ -673,21 +625,6 @@ mod window_tests {
         assert!((body[0] + body[2] / 2.0 - (100.0 + 600.0 / 2.0)).abs() <= 1.5, "in the middle of the panes: {body:?}");
         assert!(go[0] >= body[0] && go[0] + go[2] <= body[0] + body[2] && go[1] >= body[1] && go[1] + go[3] <= body[1] + body[3], "Go is in the note: {body:?} {go:?}");
         assert!(go[0] > body[0] + body[2] / 2.0, "and at its end, after the words: {body:?} {go:?}");
-        let window = cx.update_window(handle, |_, window, _| f32::from(window.viewport_size().height)).expect("the window is open");
-        assert!((window - (body[1] + body[3]) - (INSET + ABOVE_PANES)).abs() <= 1.5, "at the foot of the panes, {ABOVE_PANES} points above it: {body:?} in {window}");
-    }
-
-    #[gpui_kit::test]
-    fn the_messages_of_plugins_take_the_note_up_by_what_they_take(cx: &mut TestAppContext) {
-        let (_guard, handle, view, _, _) = stage(cx, &[(1, "builder")]);
-        let low = spot(cx, handle, "tab-pill");
-        cx.update_window(handle, |_, _, cx| view.update(cx, |stage, cx| {
-            stage.lift = 2.0 * TOAST_LIFT;
-            cx.notify();
-        }))
-        .expect("the window is open");
-        let high = spot(cx, handle, "tab-pill");
-        assert!((low[1] - high[1] - 2.0 * TOAST_LIFT).abs() <= 1.0, "{low:?} {high:?}");
     }
 
     #[gpui_kit::test]

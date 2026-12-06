@@ -1,6 +1,8 @@
 //! Where the line that says why a choice of agent did not go on stands (`build87_thread_first_next`, t4, S7 of the seams that build80 left): in a Thread
-//! it stands over the field, not in the corner of the pane where it covered the lower edge of the mic and Stop buttons; the other notes of the window
-//! (`Copied`, a follow, a setting taken up) keep the corner. The words say what to do, which is to stop the agent first and then choose another.
+//! it stands over the field, not at the foot where it covered the lower edge of the mic and Stop buttons; the other notes of the window
+//! (`Copied`, a follow, a setting taken up) stand at the foot of the column that holds what the window says. The words say what to do, which is to stop the agent first and then choose another.
+//! MENDED to the new fact (the notes of the panes stand in the column at the place the person chose, with a Thread's field raising the column while a note about it is up): the old words said
+//! that the other notes keep the pane's own corner.
 
 use super::agent_door_tests::{begins_a_thread, window_of};
 use super::agent_switch_tests::own_catalogue;
@@ -94,7 +96,7 @@ fn the_line_that_refuses_a_choice_stands_over_the_field_and_not_over_its_buttons
 }
 
 #[gpui_kit::test]
-fn the_other_notes_of_the_window_keep_the_corner_and_the_refusal_says_what_to_do(cx: &mut TestAppContext) {
+fn the_other_notes_of_the_window_stand_at_the_foot_and_the_refusal_says_what_to_do(cx: &mut TestAppContext) {
     let (_guard, handle, ws) = at_work(cx, "switch-note-words");
     size_to(cx, handle, 700.0);
     pick_beta(cx, handle, &ws);
@@ -102,7 +104,7 @@ fn the_other_notes_of_the_window_keep_the_corner_and_the_refusal_says_what_to_do
     cx.executor().advance_clock(std::time::Duration::from_millis(400));
     cx.run_until_parked();
     let refusal = *spots(cx, handle, "pane-note").get("pane-note").expect("the refusal is drawn");
-    // A note of the window that is not a refusal (what `Copied` is) stays where it was: in the corner, so that it is lower than the refusal and
+    // A note of the window that is not a refusal (what `Copied` is) stands at the foot of the column, so that it is lower than the refusal and
     // reaches down into the lowest rows of the field.
     cx.update_window(handle, |_, _, cx| ws.update(cx, |ws, cx| ws.say(THREAD, "Copied".to_string(), false, cx))).unwrap();
     cx.executor().advance_clock(std::time::Duration::from_millis(400));
@@ -110,6 +112,6 @@ fn the_other_notes_of_the_window_keep_the_corner_and_the_refusal_says_what_to_do
     let drawn = spots(cx, handle, "");
     let copied = *drawn.get("pane-note").expect("the other note is drawn");
     let field = drawn["chat-field"];
-    assert!(copied[1] > refusal[1] + 20.0, "the corner is lower than the place over the field: {copied:?} against {refusal:?}");
-    assert!(copied[1] + copied[3] > field[1] + field[3] - 40.0, "the corner is the corner: {copied:?}, field {field:?}");
+    assert!(copied[1] > refusal[1] + 20.0, "the foot is lower than the place over the field: {copied:?} against {refusal:?}");
+    assert!(copied[1] + copied[3] > field[1] + field[3] - 40.0, "the foot is the foot: {copied:?}, field {field:?}");
 }

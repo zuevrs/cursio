@@ -419,7 +419,7 @@ impl Workspace {
                 ship.stale = true;
                 // The card of what the turn made says it itself, in the warm word of a state, where HEAD is a commit of the card: the red note would say it twice.
                 if !self.git_card_rejected(id, &root, &line, cx) {
-                    self.say_note(id, line, true, TROUBLED, true, cx);
+                    self.say_error_above_field(id, line, cx);
                 }
             }
             Ok(value) => {
