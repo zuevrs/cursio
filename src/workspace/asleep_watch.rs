@@ -10,11 +10,18 @@
 //!
 //! The first key typed into the field of a Thread that sleeps brings its agent back at once (b2409): the agent takes seconds to load, and
 //! they pass while the person writes the message, not after it is sent. `wakes_at_a_key` is the rule; it asks the agent once for each sleep.
+//!
+//! An agent on its own screen in a terminal pane sleeps by the same wait (`screen_driver.rs`, with the rule in `screen.rs`): the window types the agent's own exit line at its prompt, and
+//! brings it back with the line that a restart types, when a key is typed in the pane or its tab has been in front for a moment.
 
 use super::*;
 use super::asleep::{self, Cause, Facts, Stage, Verdict};
 use crate::chat::{self, ChatLog};
 use std::time::Duration;
+
+// The agent on its own screen in a terminal pane sleeps by its own exit line and wakes by the line a restart types (`g_asleep_terminal`).
+mod screen;
+mod screen_driver;
 
 /// What the window keeps of each Thread pane to know how long it has been quiet.
 #[derive(Default)]
@@ -23,6 +30,12 @@ pub(super) struct Idle {
     /// The Threads that a key was typed into while they slept, found by the look and not yet woken: the timer's look wakes them
     /// (`let_idle_threads_sleep`).
     to_wake: Vec<PaneId>,
+    /// The terminal panes, each with how far along it is in letting the agent on its own screen go and bringing it back (`screen_driver.rs`).
+    screens: HashMap<PaneId, screen::Screen>,
+    /// What the window asked its server to type for an agent's end, and whether the record that brings the agent back was already kept when it did, for the tests (a window's session in a
+    /// test is a closed stand-in that keeps nothing).
+    #[cfg(test)]
+    typed: Vec<(crate::wire::Request, bool)>,
 }
 
 #[cfg(test)]
@@ -30,7 +43,7 @@ impl Idle {
     /// The panes this keeps something for: the walk of the window's model looks that none is a pane that is gone.
     #[cfg(unix)]
     pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
-        vec![("idle.watched", self.watched.keys().copied().collect())]
+        vec![("idle.watched", self.watched.keys().copied().collect()), ("idle.screens", self.screens.keys().copied().collect())]
     }
 }
 
@@ -242,6 +255,8 @@ impl Workspace {
         for id in std::mem::take(&mut self.idle.to_wake) {
             self.wake_thread(id, cx);
         }
+        // The agents on their own screens, in the panes of a terminal, by the same wait.
+        self.look_at_screens(after, window, cx);
     }
 
     /// Asks the engine of the Thread in `id` to let its agent go, and keeps when and what for (the chip says it). Whether it was asked: a pane with no engine to ask is not.
@@ -420,6 +435,10 @@ impl Workspace {
     pub(super) fn idle_pane_gone(&mut self, id: PaneId) {
         self.idle.watched.remove(&id);
         self.idle.to_wake.retain(|woken| *woken != id);
+        // A pane that is closed while its agent slept does not bring it back: the record that was kept for the wake goes with the pane.
+        if self.idle.screens.remove(&id).is_some_and(|screen| screen.stage.keeps_a_record()) {
+            self.pending_carry_on.remove(&id);
+        }
     }
 
     /// The person's own `Sleep` for the Thread in `id`: the agent is asked to go now, with no wait and though the pane is in front. Every fact of the Thread that the rule holds to still holds: where
@@ -465,6 +484,34 @@ impl Workspace {
     fn say_of_sleep(&mut self, id: PaneId, words: String, cx: &mut Context<Self>) {
         self.say(id, words.clone(), false, cx);
         cx.emit(WorkspaceEvent::Tell(words));
+    }
+
+    // ---- a wake that found no session ---------------------------------------------------------------------------------------
+
+    /// `New Thread` on the card of a Thread that did not open: a new Thread of the same agent in the place of the old one (`new_chat_in_place`). Where the card is the one of a session that the
+    /// agent no longer has and the Thread kept words of the person's (a Thread that slept and could not come back has all its rows), the brief of those rows goes with the new Thread as the
+    /// pointer of a switch of agent does (`handoff::quiet_prelude`): the card of the pointer stands in the Thread now, and the brief goes in front of the person's first words, or of the
+    /// message that waited for the agent that did not come up. The person pressed the button and that is all that was asked: nothing is said to the agent until they say something (a
+    /// wake is a billed request, and a Thread that began by itself with a turn that nobody asked for would be one more).
+    pub(super) fn new_thread_with_brief(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let prelude = self.panes.get(&id).and_then(|pane| {
+            let terminal = pane.terminal.read(cx);
+            let log = terminal.chat()?;
+            let folder = terminal.cwd.clone().or_else(|| log.folder()).unwrap_or_default();
+            crate::thread_states::ended::new_thread_brief(log, &folder.to_string_lossy()).map(|pointer| crate::handoff::quiet_prelude(&pointer))
+        });
+        // What the person had begun in the field of the old Thread, and what waited in it for an agent that did not come up, goes on with the brief (as `carry_on_in_place` carries it).
+        let carry = prelude.as_ref().and_then(|_| self.panes.get(&id)).and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
+        let Some(new) = self.new_chat_in_place(id, window, cx) else { return };
+        let Some(prelude) = prelude else { return };
+        if let Some(pane) = self.panes.get(&new) {
+            pane.terminal.update(cx, |terminal, cx| terminal.waits_with_pointer(&prelude, cx));
+        }
+        self.chat_changed(new, window, cx);
+        if let Some(chat) = self.panes.get(&new).and_then(|pane| pane.chat.clone()) {
+            let carry = carry.unwrap_or_default();
+            chat.update(cx, |chat, cx| chat.restore_after_restart(carry, Some(prelude), window, cx));
+        }
     }
 }
 
@@ -646,3 +693,9 @@ mod tests {
         assert!(!helper_at_work(Some(Error), Some(&from_log(&log_of(vec![hello(true), Event::Over])))));
     }
 }
+
+#[cfg(test)]
+mod failed_wake_tests;
+
+#[cfg(test)]
+mod screen_tests;

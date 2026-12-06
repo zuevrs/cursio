@@ -420,6 +420,10 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        // An agent that the window itself asked to end, to let it sleep (`asleep_watch`), did not finish: it says nothing of going, and its tab is no mark of what ended.
+        if self.is_going_to_sleep(id) {
+            return;
+        }
         // The list of what goes on keeps the tab of a program that ended, until it is seen (`idle_tabs.rs`, `activity_idle`).
         self.idle_finished(id, window, cx);
         let settings = self.settings_of_pane(id, cx).notifications;

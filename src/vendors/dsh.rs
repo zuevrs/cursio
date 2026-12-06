@@ -222,6 +222,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     own_screen: super::own_screen::NOTHING_KNOWN,
+    // None: none of the commands of dsh's own screen that were read ends it (`screen_only` above holds the five, and none of them leaves), so a dsh in a terminal is never let go of.
+    exit_line: None,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 

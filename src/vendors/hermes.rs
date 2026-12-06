@@ -662,6 +662,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `HERMES_HOME` at a new folder met a dead Thread. 120 s is the bound that a package runner is given (`acp::FETCHING_START_WITHIN`); it is a bound with room and no measured time.
     initialize_within_secs: Some(120),
     own_screen: super::own_screen::NOTHING_KNOWN,
+    // Hermes Agent's screen lists `/quit` and `/exit`, two names of the command that ends the program (`chat_offer::droid_hermes_screen_tests` walks its commands word by word); the card types the first.
+    exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "its hooks run in a gateway that every screen shares, so no start note reaches one screen, and no page of it names a folder of skills",
     ),

@@ -279,6 +279,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // Claude Code's documented table of commands has `/exit` (with `/quit` as another name of it): it ends the session and leaves the shell. The table is the one that `chat_offer::documented_lists_tests` holds, read on 2026-12-05.
+    exit_line: Some("/exit"),
     delivery: super::delivery::Delivery::SYSTEM_PROMPT_AND_HOOK,
 };
 

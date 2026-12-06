@@ -863,6 +863,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // Antigravity's page of commands lists `/exit` and `/quit`, two names of the command that ends the program (`chat_offer::four_pages_tests` walks the page word by word); the card types the first.
+    exit_line: Some("/exit"),
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "no start event of its hooks has been seen to take a note, and its skills are not in a folder under its own that Cursio may link into",
     ),

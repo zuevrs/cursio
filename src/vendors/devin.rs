@@ -741,6 +741,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::AtTerminal(&["devin-browser"]),
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // Devin's page of commands lists `/exit` and `/quit`, two names of the command that ends the program (`chat_offer::four_pages_tests` walks the page word by word); the card types the first.
+    exit_line: Some("/exit"),
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "nothing says its SessionStart takes what a hook prints, and it has no folder of skills that Cursio links into",
     ),

@@ -533,6 +533,8 @@ impl Workspace {
                 }
             }
         }
+        // A pane whose agent sleeps takes the agent with it: the line that brings it back is typed before the pane goes (`wake_before_leaving`).
+        self.wake_before_leaving(id, cx);
         let pane = self.panes.remove(&id)?;
         self.idle_pane_gone(id);
         let root = pane.project.as_ref().map(|found| found.worktree().to_path_buf());

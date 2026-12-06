@@ -532,6 +532,9 @@ pub struct Terminal {
     /// out yet), kept to be sent once with the start (`launch`) and then gone (`b510`). Only a pane that will run the login shell keeps anything
     /// (`holds_typing`): a pane that starts an agent or another program is sent nothing, as it always was.
     held_input: std::cell::RefCell<Vec<u8>>,
+    /// What is typed into a pane whose agent was let go of (`hold_typing_for_wake`), kept in order for the agent's prompt, and the mark that the pane is in that state: the first key of
+    /// a person who comes back to it wakes the agent, and the keys go in behind the line that brings it back, not into the shell it left. None: typing goes out as it always did.
+    wake_hold: std::cell::RefCell<Option<Vec<u8>>>,
     /// What `launch` handed to the session out of `held_input`, one entry for each start (a test reads it: a pane starts once).
     #[cfg(test)]
     handed_on: std::cell::RefCell<Vec<Vec<u8>>>,
@@ -807,6 +810,7 @@ impl Terminal {
             waits_for_password: false,
             ahead: Default::default(),
             held_input: Default::default(),
+            wake_hold: Default::default(),
             #[cfg(test)]
             handed_on: Default::default(),
             #[cfg(test)]
@@ -2524,12 +2528,59 @@ impl Terminal {
             if sends_a_line(&bytes) {
                 self.sent_at.set(Some(now));
             }
+            // The agent in this pane is asleep (`hold_typing_for_wake`): a key is for the agent that is coming back, so it waits for the agent's prompt, whole and in order.
+            if let Some(held) = self.wake_hold.borrow_mut().as_mut() {
+                if held.len() + bytes.len() <= MOST_HELD {
+                    held.extend_from_slice(&bytes);
+                }
+                return false;
+            }
         }
         if matches!(self.link, Link::Waiting { .. }) {
             self.hold(&bytes);
             return false;
         }
         self.session.input(self.id, &bytes)
+    }
+
+    /// From now on what a person types into this pane is kept, in order, and not sent: the agent that was in it was let go of (`workspace::asleep_watch`), and the first key brings
+    /// it back, with the keys behind the line that does (`type_behind_wake`, `release_wake_hold`). What is not typing (a report of the window's focus, of the mouse) goes out as before.
+    pub fn hold_typing_for_wake(&self) {
+        self.wake_hold.borrow_mut().get_or_insert_with(Vec::new);
+    }
+
+    /// Whether a person has typed since typing was held for a wake (`hold_typing_for_wake`): the first key of one who came back to a pane whose agent sleeps.
+    pub fn typing_waits_for_wake(&self) -> bool {
+        self.wake_hold.borrow().as_ref().is_some_and(|held| !held.is_empty())
+    }
+
+    /// Whether typing is held for a wake at all (`hold_typing_for_wake`), with keys kept or none yet.
+    pub fn is_holding_for_wake(&self) -> bool {
+        self.wake_hold.borrow().is_some()
+    }
+
+    /// Types `line` and a Return into the pane's shell, as a restart types the line of an agent (`Link::Waiting` aside), and keeps holding what is typed behind it, for the agent's
+    /// prompt (`release_wake_hold`). Whether the line was sent.
+    pub fn type_behind_wake(&self, line: &str) -> bool {
+        let mut typed = line.as_bytes().to_vec();
+        typed.push(b'\r');
+        #[cfg(test)]
+        self.written.borrow_mut().push(typed.clone());
+        self.session.input(self.id, &typed)
+    }
+
+    /// Sends what was kept for the wake, in order, and ends the hold: the agent's prompt is up, or the wake was given up and the shell has the keys. Whether anything was sent.
+    pub fn release_wake_hold(&self) -> bool {
+        let Some(held) = self.wake_hold.borrow_mut().take() else {
+            return false;
+        };
+        !held.is_empty() && self.write(held)
+    }
+
+    /// What typing is kept for a wake, and whether the pane holds it at all, for a test.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn kept_for_wake(&self) -> Option<Vec<u8>> {
+        self.wake_hold.borrow().clone()
     }
 
     /// Puts typing into the pane off while the window shows it as it was (`replay`), and on again at Now.

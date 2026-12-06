@@ -826,9 +826,10 @@ impl Workspace {
     }
 
     /// A conversation with the same agent, new, in the folder and the place of this one: the way out of one that could not go back
-    /// to its session. The session it could not go back to is let go of, and kept by the agent as it was.
+    /// to its session. The session it could not go back to is let go of, and kept by the agent as it was. Where the Thread kept rows with words of the person's in them, the new one
+    /// begins from a brief of them (`new_thread_with_brief`).
     fn new_chat_here(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_chat_in_place(id, window, cx);
+        self.new_thread_with_brief(id, window, cx);
     }
 
     /// A Thread begun again in the place of the one in the pane `id` (`Try again`, `Resume Thread`, `Continue in a copy`): what waited in the strip

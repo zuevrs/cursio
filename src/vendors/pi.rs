@@ -268,6 +268,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // same words from `before_agent_start` (the page of pi's extensions: a returned `systemPrompt` is the prompt of the run), so a start typed by hand in a pane of Cursio is told as well, and
     // it leaves a prompt that the flag already filled as it is.
     own_screen: OWN_SCREEN,
+    // None: the one word that pi's screen lists for leaving is `/quit` (`screen_only` above), and a real pi 1.7.0 that was sent `/quit` at its prompt did not end, so no line is known to end it, and a pi in a
+    // terminal is never let go of.
+    exit_line: None,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL.with_extension().with_flag(
         "--append-system-prompt",
         "A start typed by hand has no flag, so pi has the skill that Set up links into its folder of skills and the extension that Cursio puts in its folder",

@@ -459,6 +459,21 @@ pub fn dead_end_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool
     buttons
 }
 
+/// What `New Thread` carries on the card of a Thread that did not open because the agent no longer has its session (the words `says_session_gone` reads): the brief of the rows
+/// that the Thread kept, as the pointer that a switch of agent makes (`handoff::gone_session_prompt`). A Thread whose agent was let go of and could not come back has all its rows,
+/// and they are the only memory of the work that is left, for the agent's own file went with the session. None for a Thread that failed for any other cause (`Try again` is its
+/// way on) and for one with nothing asked in it, which begins blank as it always did. The person presses the button; nothing here says anything to an agent.
+pub fn new_thread_brief(log: &ChatLog, folder: &str) -> Option<String> {
+    if !super::did_not_open(log) {
+        return None;
+    }
+    let (words, _) = super::failure_of(log);
+    if !super::says_session_gone(&words) || log.who.trim().is_empty() {
+        return None;
+    }
+    crate::handoff::gone_session_prompt(log.who.trim(), folder, log.session.as_deref(), &log.items)
+}
+
 /// What the line of a failed turn offers as its one thing to do: what its error calls for, but for signing in, which is done in the
 /// agent's own screen (`Action::SignIn` goes there), and for switching the account, which is done in the store of this computer. Where the
 /// agent has no screen to go to (one that Cursio does not know, dsh with no `tui` profile, dsh on another computer: `Product::has_screen`),
@@ -743,3 +758,6 @@ mod tests {
         assert_eq!(install_words_of("A custom agent", Some("/tmp/cursio acp -- /opt/mine/agent")), None);
     }
 }
+
+#[cfg(test)]
+mod failed_wake_tests;

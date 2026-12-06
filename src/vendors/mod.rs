@@ -430,6 +430,9 @@ mod draft_frame_newer_tests;
 // Gemini CLI's box in a pane that has true colour: a band of half blocks over it and one under it where the other captures have blank rows, read from three real screens.
 #[cfg(test)]
 mod draft_frame_band_tests;
+// The line that ends each agent's own screen (`exit_line`): one row for each card, and what a line may never be.
+#[cfg(test)]
+mod exit_line_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -824,6 +827,10 @@ pub struct VendorSpec {
     /// What the agent's own screen takes for the things that Settings reaches too (`own_screen`, a slice at the END of the list): how the person is signed out, the word that manages the
     /// servers, plugins, rules and hooks, and the one that shows what was allowed. `own_screen::NOTHING_KNOWN` where no list of the agent's commands was read: no link is offered.
     pub own_screen: own_screen::OwnScreen,
+    /// The line that ends the agent's session on its own screen and leaves the shell behind (`exit_line`, a slice at the END of the list): a command of the agent's own documented list, with its slash,
+    /// which the window types at the agent's prompt to let an idle agent of a terminal sleep (`workspace::asleep_watch`) and which a restart's resume line brings back. None where no page of the agent
+    /// documents a line that ends it (a card never guesses one: a line that is no command is a message to the model), and such an agent is never let go of. Never a key, a signal or a prompt of words.
+    pub exit_line: Option<&'static str>,
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).

@@ -797,6 +797,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::AtTerminal(&["grok.com"]),
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // Grok's page of commands lists `/quit` and `/exit`, two names of the command that ends the program (`chat_offer::four_pages_tests` walks the page word by word); the card types the first.
+    exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "its SessionStart is a passive event and nothing shows that a reply reaches its model; Cursio has not seen it follow a link into a skills folder and does not install its tools",
     ),

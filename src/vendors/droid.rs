@@ -649,6 +649,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     own_screen: super::own_screen::NOTHING_KNOWN,
+    // Droid's menu of commands lists `/quit` and `/exit`, two names of the command that ends the program (`chat_offer::droid_hermes_screen_tests` walks the menu word by word); the card types the first.
+    exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "no start event of its hooks has been seen to take a note, and no page of it names a folder of skills that Cursio may link into",
     )

@@ -248,6 +248,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // The commands that Cursor Agent's pages list have `/quit` with `/exit` beside it (`chat_offer::screen_lists_tests` holds the lists, read on 2026-12-05); the card types the first.
+    exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 

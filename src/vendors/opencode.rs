@@ -269,6 +269,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // OpenCode's list of commands has `/exit` (`screen_only` above; `chat_offer::screen_lists_tests` holds the list, read on 2026-12-05): it ends the program and leaves the shell.
+    exit_line: Some("/exit"),
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL
         .flag_unknown(
             "its saved help page lists no flag that adds words to its system prompt (`--agent` picks a persona and `--prompt` is the first message), and its `instructions` are a key of the person's own config, which Cursio never edits",

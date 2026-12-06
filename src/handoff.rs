@@ -757,6 +757,19 @@ pub fn first_prompt(from: &str, folder: &str, brief: Where) -> String {
     }
 }
 
+/// The pointer that a NEW Thread of the same agent begins from, in the place of one whose session the agent no longer has: what the rows of the old Thread say, made as a
+/// switch of agent makes it (`first_prompt`), with the brief in the words of the message because the agent has no file of that session to point to. None where nothing was
+/// asked in the Thread and the agent said nothing (there is nothing to go on from: the new Thread begins blank, as it always did). The window keeps it back for the person's
+/// own first words (`quiet_prelude`) and never says it by itself.
+pub fn gone_session_prompt(who: &str, folder: &str, session: Option<&str>, items: &[Item]) -> Option<String> {
+    let origin = Origin { product: who.to_string(), session: session.map(str::to_string), folder: folder.to_string(), branch: None };
+    let brief = Brief::from(&View { origin, items, changed: &[] });
+    if brief.asks == 0 && brief.last.is_empty() {
+        return None;
+    }
+    Some(first_prompt(who, folder, Where::Inline(&brief.to_markdown(DEFAULT_LIMIT))))
+}
+
 /// What the first message of a Thread says of where its work came from, read back out of the words that `first_prompt` wrote: the agent the work
 /// was started in, the folder, and the file the brief is in where the message names one (an inline brief has none).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2011,3 +2024,6 @@ mod compact_summary_tests;
 
 #[cfg(test)]
 mod queued_prompt_tests;
+
+#[cfg(test)]
+mod gone_session_tests;

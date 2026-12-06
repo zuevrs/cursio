@@ -324,6 +324,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // Gemini CLI's page of commands lists `/quit` and `/exit`, two names of the command that ends the program (`chat_offer::four_pages_tests` walks the page word by word); the card types the first.
+    exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
 };
 

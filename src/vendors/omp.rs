@@ -275,6 +275,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     initialize_within_secs: None,
     // The start line that Cursio makes takes the briefing as a file on the flag that `omp --help` lists as adding "text or file contents to the system prompt"; a start typed by hand has the skill alone.
     own_screen: OWN_SCREEN,
+    // omp's own screen takes `/exit` at its prompt and its session ends with the program: a real omp was ended by that line, and its own list of commands has `/quit` beside it (`screen_only` above).
+    exit_line: Some("/exit"),
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL
         .with_flag("--append-system-prompt", "A start typed by hand has no flag, so omp has only the skill that Set up links into its folder of skills"),
 };

@@ -252,6 +252,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,
+    // Codex's documented table of commands has `/quit` and `/exit`, two names of the command that ends the program and leaves the shell (the table is the one that `chat_offer::documented_lists_tests` holds, read
+    // on 2026-12-05); the card types the first of them.
+    exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::SYSTEM_PROMPT_AND_HOOK,
 };
 
