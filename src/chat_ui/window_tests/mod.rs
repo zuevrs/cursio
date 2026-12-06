@@ -508,6 +508,7 @@ mod thread_rubber_band;
 mod reflow_ease;
 // The scenes a Thread lives through, drawn frame by frame, and what the detector of a flash says of each (`flash_frames`).
 mod no_flash_scenes;
+mod live_run_geometry;
 mod details_fold;
 mod read_pictures;
 mod command_ink;

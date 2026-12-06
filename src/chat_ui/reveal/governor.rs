@@ -12,7 +12,7 @@
 //! - the pieces that are coming in at once add up, so a stream that is as fast as it can be is not held back: what is shown is never more
 //!   than a third of a second behind what came;
 //! - what is shown changes at most once in `STEP_MS` (29 steps in a second) and only by whole words, so that a half word never flashes (the
-//!   rest of a word that the stream stopped in is waited for for `HOLD_MS`, and not at all when the turn is over);
+//!   rest of a word that the stream stopped in is waited for for as long as `HOLD_MS`, and not at all when the turn is over);
 //! - when the turn ends, or something else follows the answer, what is left comes in within `END_MS` and one step; where the page has put the list on
 //!   the message that was sent (`end_at_once`) it comes in at the next look, whatever the clock says.
 
@@ -27,8 +27,11 @@ pub const SPEED: u64 = 700;
 pub const SPREAD_MIN_MS: u64 = STEP_MS;
 /// The most time a piece takes to come in: what is shown is never further behind what came than this (and a step).
 pub const SPREAD_MAX_MS: u64 = 300;
-/// How long the rest of a word that the stream stopped in is waited for before it is shown as it is.
-pub const HOLD_MS: u64 = 120;
+/// How long the rest of a word that the stream stopped in is waited for before it is shown as it is. The rest is nearly always the next piece, and a stop of a few hundred
+/// milliseconds is a pause of the stream (one in ten gaps is 409 ms or more): the word that was cut in two stood in view as half of itself for the whole pause, and then
+/// grew (the measure of a stand-in's run, and `De` and then `ploy` in a frame of the owner's). A stream that really stopped is left with its last word whole, and after
+/// this it is shown as it is, so that a word that has no end is never held for ever.
+pub const HOLD_MS: u64 = 1500;
 /// How long the end of a turn is given to show what is left: the last step is at most this and a step after the end.
 pub const END_MS: u64 = 100;
 /// How much of the first piece of an answer is in view as it comes: about the first words. A row with nothing in it is never drawn, and
@@ -163,11 +166,11 @@ impl Governor {
         }
         let mut next = None;
         let place = if raw + 1e-6 >= self.arrived as f64 {
-            // All that came is due. The end of the text is the middle of a word when the stream stopped in one: it waits for its rest a
-            // moment, unless the turn is over.
+            // All that came is due. The end of the text may be the middle of a word when the stream stopped in one (`may_go_on`): it waits for its rest a
+            // moment, unless the turn is over. A word that a mark ends is whole.
             let all = cut::place_of(text, self.at, self.arrived);
             let holds_until = self.last_at + HOLD_MS;
-            if self.ending.is_none() && cut::ends_in_a_word(text) && t < holds_until {
+            if self.ending.is_none() && cut::may_go_on(text) && t < holds_until {
                 next = Some(holds_until.div_ceil(STEP_MS) * STEP_MS);
                 // Never nothing: the first word of an answer is shown as it is, though its end is not known.
                 match cut::snap_place(text, all) {

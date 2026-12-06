@@ -187,10 +187,18 @@ fn a_pause_is_a_pause_and_asks_for_no_frame() {
     let gap_to = 10 * 30 + 2000;
     let quiet: Vec<&Sample> = samples.iter().filter(|s| s.t >= gap_from && s.t < gap_to).collect();
     assert!(quiet.len() > 80);
+    // MENDED to the new fact: a stream that stops inside a word holds the word's rest for `HOLD_MS` (the one frame that is asked for in such a pause is the one at the end of the hold, never sooner),
+    // and then shows the word as it is; a stream that stops at the end of a word asks for nothing at all.
+    let heard = &text[..cut::byte_of(&text, 10 * 18)];
+    let held_until = if cut::may_go_on(heard) { Some((10 * 30 + HOLD_MS).div_ceil(STEP_MS) * STEP_MS) } else { None };
     let first = quiet[0].shown;
     for sample in &quiet {
-        assert_eq!(sample.shown, first, "at {} ms: something was shown in a pause", sample.t);
-        assert_eq!(sample.next, None, "at {} ms: a frame is asked for in a pause", sample.t);
+        let holding = held_until.is_some_and(|until| sample.t < until);
+        if holding || held_until.is_none() {
+            assert_eq!(sample.shown, first, "at {} ms: something was shown in a pause", sample.t);
+        }
+        let asked = if holding { held_until } else { None };
+        assert_eq!(sample.next, asked, "at {} ms: a frame is asked for in a pause", sample.t);
     }
 }
 
@@ -199,12 +207,12 @@ fn a_piece_comes_into_view_in_the_time_of_its_size_and_a_step() {
     for size in [10usize, 23, 24, 50, 93, 140, 210, 301, 517, 4000] {
         let text = prose(6000, 13);
         // After a first piece, which is in view as it comes (`FIRST_CHARS`).
-        let samples = play(&vec![(10, 30), (90, size)], &text, None, 1_000);
+        let samples = play(&vec![(10, 30), (90, size)], &text, None, HOLD_MS + 1_000);
         let total = 30 + size;
         let spread = (size as u64 * 1000 / SPEED).clamp(SPREAD_MIN_MS, SPREAD_MAX_MS);
         let full = samples.iter().find(|s| s.shown == total.min(s.arrived) && s.t > 100).expect("it comes into view");
         // The piece may end in a half word that waits for its rest, which is longer than a step.
-        let ends_in_word = cut::ends_in_a_word(&text[..cut::byte_of(&text, total)]);
+        let ends_in_word = cut::may_go_on(&text[..cut::byte_of(&text, total)]);
         let allowed = spread + STEP_MS + 16 + if ends_in_word { HOLD_MS + STEP_MS } else { 0 };
         assert!(full.t - 100 <= allowed, "{size} chars: in view after {} ms, allowed {allowed}", full.t - 100);
     }
@@ -268,6 +276,76 @@ fn half_a_word_waits_for_its_rest_and_does_not_flash() {
     gov.arrive(0, 9);
     gov.end(10);
     assert_eq!(gov.show(10 + END_MS + STEP_MS, "hello wor").chars, 9);
+}
+
+#[test]
+fn a_stop_inside_a_word_shows_the_words_before_it_and_waits_for_the_rest_of_it() {
+    // "the quick brown fo" comes and the stream stops: "the quick brown" is in view and "fo" is not, however long the stop is until the hold is over.
+    let text = "the quick brown fox jumps ";
+    let mut gov = Governor::begin(0, 0);
+    gov.arrive(0, 18);
+    let mut seen = Vec::new();
+    for t in (0..HOLD_MS - STEP_MS).step_by(16) {
+        seen.push(gov.show(t, &text[..18]).chars);
+    }
+    assert!(seen.iter().all(|&chars| chars <= 15), "half a word was in view during the stop: {seen:?}");
+    assert!(seen.iter().any(|&chars| chars == 15), "the words before the half word came into view: {seen:?}");
+    // The rest of the word comes a moment later: the word is in view whole, and never as half of itself.
+    gov.arrive(400, 20);
+    for t in (400..700).step_by(16) {
+        let chars = gov.show(t, &text[..20]).chars;
+        assert!(chars <= 15 || chars == 19 || chars == 20, "{t} ms: {chars}, in the middle of the word 'fox'");
+    }
+    // A stream that really stopped is left with its last word as it is, after the hold and not before.
+    let mut gov = Governor::begin(0, 0);
+    gov.arrive(0, 18);
+    assert!(gov.show(HOLD_MS - 2 * STEP_MS, &text[..18]).chars <= 15);
+    assert_eq!(gov.show(HOLD_MS + STEP_MS, &text[..18]).chars, 18);
+}
+
+#[test]
+fn a_word_that_a_mark_ends_is_not_waited_at() {
+    // "He said so." has no space after it, and a stop there is the end of a sentence (a call follows it, or a pause): its last word is in view at once and not after a hold.
+    let text = "He said so.";
+    for total in [11usize, 6] {
+        let mut gov = Governor::begin(0, 0);
+        gov.arrive(0, total.min(24));
+        let whole = gov.show(2 * STEP_MS, &text[..total]);
+        if total == 11 {
+            assert_eq!(whole.chars, 11, "the sentence is in view in its first steps");
+            assert_eq!(whole.next, None);
+        } else {
+            assert!(whole.chars <= 6, "'He sai' is not a whole word");
+        }
+    }
+    let mut gov = Governor::begin(0, 0);
+    gov.arrive(0, 24);
+    let long = "A first line with some words in it that ends here.";
+    gov.arrive(40, cut::chars_of(long));
+    let frame = gov.show(40 + SPREAD_MAX_MS + 2 * STEP_MS, long);
+    assert_eq!(frame.chars, cut::chars_of(long), "the last word of the paragraph is in view when the piece is");
+}
+
+#[test]
+fn the_text_does_not_stand_still_while_whole_words_wait_for_a_turn() {
+    // Whole words that came and are not in view are not left waiting for more than the longest spread of a piece and two steps: the pace never stops the text while there is something to show.
+    let bound = SPREAD_MAX_MS + 2 * STEP_MS;
+    for (name, profile) in all_profiles() {
+        let text = prose(40_000, 13);
+        let samples = play(&profile, &text, Some(500), 2_000);
+        let mut stuck: Option<(u64, usize)> = None;
+        for pair in samples.windows(2) {
+            let (before, now) = (pair[0], pair[1]);
+            let heard = &text[..cut::byte_of(&text, now.arrived)];
+            let waiting = cut::snap(heard, now.arrived) > now.shown;
+            if waiting && now.shown == before.shown {
+                let (since, _) = *stuck.get_or_insert((before.t, before.shown));
+                assert!(now.t - since <= bound, "{name}: the text stood at {} for {} ms with whole words waiting (came {})", now.shown, now.t - since, now.arrived);
+            } else {
+                stuck = None;
+            }
+        }
+    }
 }
 
 #[test]

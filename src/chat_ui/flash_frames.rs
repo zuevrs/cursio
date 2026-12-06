@@ -683,6 +683,40 @@ std::thread_local! {
     static LIST: RefCell<Option<WeakEntity<MessageScrollerState>>> = const { RefCell::new(None) };
     /// What kind of row a name was last drawn as (`row_mark`), so that a finding can say whether it was an answer, a tool, a thought.
     static KINDS: RefCell<BTreeMap<String, &'static str>> = const { RefCell::new(BTreeMap::new()) };
+    /// How much of the answer that is paced was in view at the last look of the pace, and how much of it had come: its item, the bytes in view, the bytes that came (`note_cut`).
+    static CUT: std::cell::Cell<Option<(usize, usize, usize)>> = const { std::cell::Cell::new(None) };
+    /// How tall the row in the glide box at the end of the list is when it is laid out whole (`note_natural`): its item and part, and its own height; the box is as tall as the glide has got to.
+    static NATURAL: std::cell::Cell<Option<(usize, usize, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The box at the end of the list says how tall its row is, for the frame that is drawn next to write down (a recording only).
+pub(super) fn note_natural(item: usize, part: usize, height: f32) {
+    if wanted() {
+        NATURAL.with(|slot| slot.set(Some((item, part, height))));
+    }
+}
+
+/// The pace of the answer that is being written says how much of it is in view and how much has come, for the frame that is drawn next to write down (a recording only).
+pub(super) fn note_cut(cut: Option<(usize, usize, usize)>) {
+    if wanted() {
+        CUT.with(|slot| slot.set(cut));
+    }
+}
+
+/// What a recording knows of a frame that the places do not say: the cut of the paced answer (`ITEM:IN_VIEW:CAME`, bytes; `-` where no answer is paced), the height of the row in the
+/// glide box at the end (`ITEM.PART:POINTS`) and the kind of each row that is in the table (`ITEM.PART=kind`). A window test writes its own note over this.
+fn frame_note(places: &BTreeMap<String, Place>) -> Option<String> {
+    if !wanted() {
+        return None;
+    }
+    let cut = CUT.with(std::cell::Cell::take).map_or_else(|| "-".to_string(), |(item, shown, came)| format!("{item}:{shown}:{came}"));
+    let kinds = KINDS.with(|kinds| {
+        let kinds = kinds.borrow();
+        places.keys().filter_map(|name| Some(format!("{}={}", name.strip_prefix(ROW_PREFIX)?, kinds.get(name)?))).collect::<Vec<_>>().join(",")
+    });
+    let natural = NATURAL.with(std::cell::Cell::take).map_or_else(|| "-".to_string(), |(item, part, height)| format!("{item}.{part}:{height:.1}"));
+    // Three pieces with no blank in them, as a key and its value are, and not one text with words in it (the lint of the English outside `tr!` reads a recording's note as a sentence).
+    Some([format!("cut={cut}"), format!("nat={natural}"), format!("kinds={kinds}")].join(" "))
 }
 
 /// A window test or a script begins (or ends) to record: only then does a Thread name its rows (`row_mark`).
@@ -811,7 +845,8 @@ impl Recorder {
         if self.frames.len() >= MOST_FRAMES {
             self.frames.remove(0);
         }
-        self.frames.push(Frame { n, ms, places, list, note: None });
+        let note = frame_note(&places);
+        self.frames.push(Frame { n, ms, places, list, note });
     }
 
     /// Everything that the frames so far hold.

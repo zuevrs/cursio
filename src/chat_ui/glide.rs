@@ -104,6 +104,8 @@ fn id_of(entry: RowEntry) -> ElementId {
 /// presses) when the box comes and goes with the end of the list.
 struct Glide {
     id: ElementId,
+    /// The item and the part of it, for the recording's note of how tall the row is.
+    at: (usize, usize),
     came: bool,
     /// How much room under the answer above it went when the row came (`ChatView::room_gone_before`), for a row that came.
     room: f32,
@@ -174,6 +176,7 @@ impl Element for Glide {
     ) {
         // The row was laid out at its own height, inside a box that is as tall as the move has got to: this is how tall it is.
         let natural = f32::from(window.layout_bounds(*inside).size.height);
+        super::flash_frames::note_natural(self.at.0, self.at.1, natural);
         let now = clock();
         let moving = self.with_height(window, |height| height.see(natural, now));
         if moving && !widgets::step_mode() {
@@ -199,7 +202,7 @@ impl Element for Glide {
 /// The row as it is, or held in a box that glides where `on` is true: it is the row at the end of a list that follows its end, and motion
 /// is wanted. `came` is that the row was not there a moment ago.
 fn wrap(row: AnyElement, entry: RowEntry, came: bool, room: f32, on: bool) -> AnyElement {
-    if on { Glide { id: id_of(entry), came, room, child: Some(row) }.into_any_element() } else { row }
+    if on { Glide { id: id_of(entry), at: (entry.ix, entry.part), came, room, child: Some(row) }.into_any_element() } else { row }
 }
 
 /// What the window knows of the end of its list: which row it is while the list follows its end and motion is wanted (the item and the
@@ -222,16 +225,32 @@ impl State {
 impl ChatView {
     /// The item and the list row that are the end of what is drawn, while the list follows its end, the agent works and motion is wanted; none
     /// otherwise. The end is the last row of the last item that has a row of its own (the messages that wait have none). The list's own state
-    /// cannot be read while it lays rows out, so this is read in the frame's render and kept (`State::end`). The ease is for the work: a row that
-    /// comes when nobody works (a late line, a note, the end of a turn) is where it is in the frame in which it comes, and the list is at its end
-    /// in that frame.
+    /// cannot be read while it lays rows out, so this is read in the frame's render and kept (`State::end`). The ease is for the work, and for the end of
+    /// it (`turn_just_ended`): a row that comes when nobody works (a late line, a note) is where it is in the frame in which it comes, and the list is
+    /// at its end in that frame.
     pub(super) fn follows_end(&self, cx: &App) -> Option<(usize, usize)> {
-        if !widgets::moves() || !self.list.read(cx).is_following_tail() || self.terminal.read(cx).chat().is_none_or(|log| log.working.is_none()) {
+        if !widgets::moves() || !self.list.read(cx).is_following_tail() {
             return None;
         }
+        let log = self.terminal.read(cx).chat()?;
         let item = last_drawn(&self.slots)?;
         let rows = self.list_rows_of(item)?;
-        Some((item, rows.end.checked_sub(1)?))
+        if log.working.is_some() {
+            return Some((item, rows.end.checked_sub(1)?));
+        }
+        if !self.turn_just_ended(log) {
+            return None;
+        }
+        // The end of a turn is its footer and what hangs under it (a checkpoint, a note of the undo): the rows of the end, each in a box of its own, and the glide is theirs from the first of them.
+        let first = (0..=item).rev().take_while(|at| log.items.get(*at).is_some_and(|it| kind_of(it) == Kind::End)).last().unwrap_or(item);
+        Some((first, self.list_rows_of(first)?.start))
+    }
+
+    /// Whether the turn ended a moment ago: its footer is among the last three items (what hangs under the footer, its checkpoint and the note of the undo, come with it) and came less than
+    /// `ARRIVED` ago. The end of the work is the last move of the work: the line that ends the turn, and the card of the files it changed, come by the glide as every row of the work does, and
+    /// not in one frame by all their height (176 points in the measure of a stand-in's run, and the answer above them went up by that at once).
+    fn turn_just_ended(&self, log: &chat::ChatLog) -> bool {
+        log.items.iter().enumerate().rev().take(3).any(|(at, item)| matches!(item, Item::Footer { .. }) && self.arrival(at).is_some())
     }
 
     /// Whether the row `entry`, which is the list row `at`, came a moment ago: an item that arrived and is whole in its row, or the next
@@ -275,12 +294,18 @@ pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntit
             // The room that the row above gave up when this one came: the answer above it keeps room for its copy line until a row follows it (`room_gone_before`), and the part of an answer
             // above a part that came is the same: the last part carries the copy line and the part that comes makes it the part before the last, so its line goes in the frame the new part
             // is laid out in. The box of the part starts at that room, and the rows above stay where they were instead of going down by it and up again as the box eases.
+            // Only the first row of the end has it: the room went once, and the rows of the end that follow it (a footer's checkpoint) come after the footer, with none of their own.
+            let first = this.glide.end.is_none_or(|(_, row)| row >= at);
+            // The footer of a turn that is over has none either: the copy line of the answer above it did not go, it is the line of a finished answer (`closes_last`), taller by a few points than
+            // the one it kept while the agent wrote, and the footer's box that began at the room of a line that was still there moved every row over it by that room in its first frame.
+            let over = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_none());
             let room = match (came, entry.part) {
                 (false, _) => 0.0,
+                (true, _) if !first || over => 0.0,
                 (true, 0) => this.room_gone_before(entry.ix, cx),
                 (true, _) => STRIP,
             };
-            (this.glide.end.is_some_and(|(_, row)| row == at), came, room)
+            (this.glide.end.is_some_and(|(_, row)| row <= at), came, room)
         })
         .unwrap_or((false, false, 0.0));
     wrap(row, entry, came, room, end)
@@ -443,7 +468,9 @@ mod tests {
         // Mended to the new fact (`build120_thread_calm`, t4): this test drew the row that comes at the end of a Thread at rest and read its ease. The
         // ease is for the work now (`follows_end`), and a row that comes when nobody works is where it is in its first frame (`follow_calm.rs`), so what
         // is read here is which of the two the end of the list is in: the box of a row that comes while the agent works (the ease itself is
-        // `Height`, above, and the e2e script `chat_follow_gui.sh` reads it in the window), and no box when the turn is over.
+        // `Height`, above, and the e2e script `chat_follow_gui.sh` reads it in the window). Mended again (the motion of a live run, 2026-12-06): the end of
+        // the turn is the last move of the work, and the footer that comes with it is in the box too, for the moment that it comes (`turn_just_ended`): it
+        // came whole in one frame, with the card of the files and the strip under it, by 176 points that the answer above it went up by at once.
         let mut said = turns(16);
         said.push(Event::Started);
         said.push(Event::ToolBegan { id: "c1".into(), title: "Read a.rs".into(), kind: "read".into(), parent: None, agent: None, args: None });
@@ -464,7 +491,27 @@ mod tests {
             view.update(cx, |view, cx| view.sync(cx));
             frame(&view, start, 100, window, cx);
             assert!(terminal.read(cx).chat().is_some_and(|log| log.working.is_none()), "the turn is over");
-            assert_eq!(view.read(cx).glide.end, None, "nobody works: the list is at its end in the frame in which a row comes, and no row is in a box");
+            // The footer is item 49, the first of the end of the turn, and it is in the box that glides while it is coming (`ARRIVED`).
+            assert_eq!(view.read(cx).glide.end, Some((49, 49)), "the turn ended a moment ago: the footer that ends it comes by the glide as the rows of the work do");
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_thread_at_rest_has_no_row_in_a_box(cx: &mut TestAppContext) {
+        // Nobody works and no turn ended a moment ago: the list is at its end in the frame in which a row comes, and no row is in a box.
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, turns(16));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(600.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            for _ in 0..4 {
+                frame(&view, start, 0, window, cx);
+            }
+            assert!(view.read(cx).list.read(cx).is_following_tail(), "the list is at its end, which it follows");
+            assert_eq!(view.read(cx).glide.end, None);
+            assert_eq!(view.read(cx).follows_end(cx), None);
             STEPPED.with(|stepped| stepped.set(None));
         })
         .unwrap();

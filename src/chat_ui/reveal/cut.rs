@@ -48,9 +48,11 @@ pub fn byte_of(text: &str, chars: usize) -> usize {
     text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at)
 }
 
-/// Whether the text ends in the middle of a word: its last `char` is not a space.
-pub fn ends_in_a_word(text: &str) -> bool {
-    text.chars().next_back().is_some_and(|ch| !ch.is_whitespace())
+/// Whether the text ends where a word may go on in the next piece of the stream: its last `char` is a letter, a digit or one of the marks that join the parts of a word or of a name.
+/// A text that ends in a full stop, a comma, a bracket or a quote ends its word whole (what comes next begins with a space or a line), and a stop of the stream there is not waited at:
+/// the last word of a sentence stood out of sight for as long as the pause before the call that followed it.
+pub fn may_go_on(text: &str) -> bool {
+    text.chars().next_back().is_some_and(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '\'' | '\u{2019}' | '/'))
 }
 
 /// The most `char`s, up to `at`, that make a start of `text` which is whole words: it ends where a word does, and a word is over when a
@@ -319,10 +321,17 @@ mod tests {
     }
 
     #[test]
-    fn a_text_that_ends_in_a_word_is_known() {
-        assert!(ends_in_a_word("one tw"));
-        assert!(!ends_in_a_word("one two "));
-        assert!(!ends_in_a_word("one two\n"));
-        assert!(!ends_in_a_word(""));
+    fn a_text_that_may_go_on_in_the_next_piece_is_known() {
+        assert!(may_go_on("one tw"));
+        assert!(may_go_on("one 12"));
+        assert!(may_go_on("src/client"));
+        assert!(may_go_on("it's"));
+        assert!(may_go_on("snake_"));
+        assert!(!may_go_on("one two "));
+        assert!(!may_go_on("one two\n"));
+        assert!(!may_go_on("the end."), "a full stop ends its word whole");
+        assert!(!may_go_on("one, two)"));
+        assert!(!may_go_on("a `b`"));
+        assert!(!may_go_on(""));
     }
 }

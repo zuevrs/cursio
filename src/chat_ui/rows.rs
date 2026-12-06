@@ -568,8 +568,11 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // frame in which it comes, which put the first row down by the height of the line and the rows under it after it (a jump of 25 to 38 points that the ease of the shut then took back). A line
     // that was there before, and a window that does not move, have it whole (`looked` says no move then).
     let line_arrives = match slot.shown {
+        // The line comes by growing where the row under it stands or goes by a move of its own (`run_is_open`, `moving`). A call that is the line's first and goes at once, as it does where the run is
+        // one shut line from its second row on (`Calls::Grouped`), leaves no row to grow with it, and the line that grew from nothing took the row's height from 38 points to 14 and back (a dip of 24
+        // that the rows over it went down by and up again): there the line takes the place of the row, whole, in the frame in which the second call comes.
         Shown::Run(count) if !turn::is_bare(count, run_is_open, slot.shut, slot.worked) => {
-            view.read_with(cx, |this, _| this.looked(&format!("line-{ix}"), true, widgets::Tempo::OPEN)).ok().flatten()
+            view.read_with(cx, |this, _| this.looked(&format!("line-{ix}"), true, widgets::Tempo::OPEN)).ok().flatten().filter(|_| run_is_open || moving.is_some())
         }
         Shown::Run(_) | Shown::Plain => {
             if matches!(item, Item::Said(_) | Item::Thought(_) | Item::Tool(_)) {
@@ -2721,7 +2724,9 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         })
         .unwrap_or(true);
     let more = !steps.is_empty();
-    let open = more && view.read_with(cx, |this, _| this.is_open(&key, latest && done < steps.len())).unwrap_or(true);
+    // The steps shut of themselves when the last of them is done, and a press opens and shuts them: either way it is a move of `Tempo::OPEN`, as the card of a call or a thought opens, and not
+    // the card going from its height to its line in one frame (92 points that every row under it, or over it where the list follows its end, went by at once).
+    let (open, moving) = if more { view.read_with(cx, |this, _| this.disclosure(&key, latest && done < steps.len(), widgets::Tempo::OPEN)).unwrap_or((true, None)) } else { (false, None) };
     let toggle = view.clone();
     let head = div()
         .id(("plan", ix))
@@ -2763,8 +2768,8 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .border_1()
         .border_color(theme.outline_of(crate::theme::over(theme.chip, super::code_blocks::pane(theme))))
         .child(named(head, move || format!("chat-plan-{ix}")))
-        .when(open, |this| {
-            this.child(named(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {
+        .when(open || moving.is_some(), |this| {
+            this.child(reveal_whole(named(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {
                 let at_work = step_is_at_work(step.status, latest);
                 let (mark, color): (AnyElement, _) = match step.status {
                     StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
@@ -2780,7 +2785,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                     .when(at_work, |this| this.font_weight(FontWeight::MEDIUM))
                     .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
                     .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
-            })), move || format!("chat-plan-steps-{ix}")))
+            })), move || format!("chat-plan-steps-{ix}")), ("chat-plan-body", ix), moving, widgets::Tempo::OPEN))
         })
         .into_any_element();
     // A plan that its turn left has the door to the work under its card (`plan_door`): `Copy plan` and `Implement in a new Thread`.

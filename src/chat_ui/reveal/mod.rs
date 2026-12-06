@@ -155,6 +155,11 @@ impl Reveal {
         }
         cache.set_cut(cut_now);
         outcome.changed = before != cut_now;
+        // A recording writes down how much of the answer is in view and how much has come (a run that is not recorded asks nothing of it).
+        super::flash_frames::note_cut(cut_now.and_then(|(ix, bytes)| match log.items.get(ix) {
+            Some(Item::Said(text)) => Some((ix, bytes, text.len())),
+            _ => None,
+        }));
         outcome
     }
 

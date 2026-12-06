@@ -21,7 +21,7 @@ use crate::chat_ui::flash_frames::{Found, Recorder, events, family, frames_jsonl
 use std::collections::{BTreeMap, VecDeque};
 
 /// The pane of every scene: wide enough for the Thread to be at its full measure, tall enough for several rows.
-const PANE: (f32, f32) = (860.0, 640.0);
+pub(super) const PANE: (f32, f32) = (860.0, 640.0);
 
 /// What a scene may still show: the scene, the kind (`flash`, `jump`, `blink`, `reflow`), the element (`row:answer` is a row of an answer, `row:tool` a row of a call, a probe name
 /// without its numbers for the rest), how many times in the scene and why it is not mended. It only shrinks.
@@ -107,11 +107,11 @@ fn cut(text: &str, at: usize) -> (&str, &str) {
 }
 
 /// A window of a Thread that is told by hand what an agent tells it, and that writes down what each frame drew.
-struct Stage {
+pub(super) struct Stage {
     handle: AnyWindowHandle,
     terminal: Entity<Terminal>,
     view: Entity<ChatView>,
-    rec: Recorder,
+    pub(super) rec: Recorder,
     _glide: Gliding,
     _wanting: Wanting,
     _clock: crate::widgets::TestStepClockGuard,
@@ -120,11 +120,25 @@ struct Stage {
 
 impl Stage {
     /// The Thread has what was said before, is `size` points big and is in front. Nothing is drawn.
-    fn open(cx: &mut TestAppContext, history: Vec<Event>, (width, height): (f32, f32)) -> Stage {
+    pub(super) fn open(cx: &mut TestAppContext, history: Vec<Event>, size: (f32, f32)) -> Stage {
+        Stage::open_in(cx, history, size, chat_window)
+    }
+
+    /// The same, in the look that a person has by default: a run of calls is one closed line (`Calls::Grouped`), where a window of a test has a row for each call.
+    pub(super) fn open_grouped(cx: &mut TestAppContext, history: Vec<Event>, size: (f32, f32)) -> Stage {
+        Stage::open_in(cx, history, size, grouped_window)
+    }
+
+    fn open_in(
+        cx: &mut TestAppContext,
+        history: Vec<Event>,
+        (width, height): (f32, f32),
+        make: fn(&mut TestAppContext, bool, Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>),
+    ) -> Stage {
         let glide = Gliding::on();
         let wanting = Wanting::on();
         let clock = crate::widgets::step_clock_in_test();
-        let (guard, handle, terminal, view) = chat_window(cx, true, history);
+        let (guard, handle, terminal, view) = make(cx, true, history);
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(height)));
             window.bounds_changed(cx);
@@ -135,7 +149,7 @@ impl Stage {
     }
 
     /// What the agent tells, heard by the window. No frame is drawn.
-    fn tell(&self, cx: &mut TestAppContext, events: &[Event]) {
+    pub(super) fn tell(&self, cx: &mut TestAppContext, events: &[Event]) {
         cx.update(|cx| {
             self.terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
             self.view.update(cx, |view, cx| view.sync(cx));
@@ -143,7 +157,7 @@ impl Stage {
     }
 
     /// One frame of a screen of 60 Hz: the clocks go on by a frame, what waited for it runs, the window draws, and what it drew is written down.
-    fn frame(&mut self, cx: &mut TestAppContext) {
+    pub(super) fn frame(&mut self, cx: &mut TestAppContext) {
         crate::widgets::advance_clock(FRAME);
         cx.executor().advance_clock(FRAME);
         cx.run_until_parked();
@@ -175,7 +189,7 @@ impl Stage {
         })
     }
 
-    fn frames(&mut self, cx: &mut TestAppContext, n: usize) {
+    pub(super) fn frames(&mut self, cx: &mut TestAppContext, n: usize) {
         for _ in 0..n {
             self.frame(cx);
         }
@@ -192,7 +206,7 @@ impl Stage {
     }
 
     /// The reader writes `words` in the field and sends them, as in a window; the agent takes the message in (or, with `queued`, keeps it for after the turn).
-    fn send(&mut self, cx: &mut TestAppContext, words: &str, queued: bool) {
+    pub(super) fn send(&mut self, cx: &mut TestAppContext, words: &str, queued: bool) {
         cx.update_window(self.handle, |_, window, cx| {
             self.view.update(cx, |view, cx| {
                 view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
@@ -219,7 +233,7 @@ impl Stage {
     }
 
     /// The hand turns the wheel once over the middle of the list.
-    fn wheel(&mut self, cx: &mut TestAppContext, by: f32) {
+    pub(super) fn wheel(&mut self, cx: &mut TestAppContext, by: f32) {
         let (x, y, w, h, ..) = crate::probe::drawn_of("chat-transcript").expect("the list was drawn");
         let at = (x + w / 2.0, y + h / 2.0);
         cx.update_window(self.handle, |_, window, cx| window.dispatch_event(Wheel::Pixels(by).event(at), cx)).expect("the window is open");
@@ -227,7 +241,7 @@ impl Stage {
     }
 
     /// The agent says `text` in pieces as a stream comes, with the line of the work beating each second; `fresh` for the first piece of a new message.
-    fn stream(&mut self, cx: &mut TestAppContext, text: &str, seed: u64, mut fresh: bool) {
+    pub(super) fn stream(&mut self, cx: &mut TestAppContext, text: &str, seed: u64, mut fresh: bool) {
         let mut rng = Rng(seed);
         let mut pieces = pieces_of(text, &mut rng);
         let mut frame = 0u64;
@@ -261,7 +275,7 @@ impl Stage {
     }
 
     /// The turn is over: the footer comes, and what eases in has the time to.
-    fn end(&mut self, cx: &mut TestAppContext) {
+    pub(super) fn end(&mut self, cx: &mut TestAppContext) {
         self.tell(cx, &[done()]);
         self.frames(cx, 50);
     }
@@ -330,7 +344,7 @@ fn judge(scene: &str, stage: &Stage) {
 
 /// An answer of the length and the parts that a model gives to a question about code: a heading, a sentence with bold words, code and a link, a numbered list, a block of code that
 /// opens and closes, a table, a bulleted list, and a last paragraph. More than 1,200 bytes, so it is the rows of its blocks.
-fn long_answer() -> String {
+pub(super) fn long_answer() -> String {
     let mut text = String::new();
     text.push_str("## What the list does\n\n");
     text.push_str("The list keeps **every row** where it was and only grows at the end of the row that is written. It builds a row when it comes near the box, with an overdraw of `400` points, ");
