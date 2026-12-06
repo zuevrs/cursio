@@ -1886,6 +1886,9 @@ mod custom_acp_line_tests;
 // The notices of these files that name the computer say it through the one word (the files that `os_words` reads for the same are in its own tests).
 #[cfg(test)]
 mod notice_files_tests;
+// The pages of the one search keep their place: Escape and Backspace go back one page, a pick that ends the search or a click outside it lets them all go.
+#[cfg(test)]
+mod palette_pages_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -46,6 +46,8 @@ use rows::Rows;
 // The list changing height as the results change: it glides, on the curve of Rex's panel, where it used to jump at every key.
 mod glide;
 use glide::Glide;
+// The rest of the word that is being typed, offered by the row that is lit.
+mod complete;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -2705,6 +2707,20 @@ pub enum Show {
     On,
     /// What a setting is now, muted.
     Value(String),
+    /// How the agent of a tab or a pane stands: the end of its row says it as the tab list at the side does.
+    Standing(Standing),
+}
+
+/// How the agent in a tab or a pane stands: what it is doing, and for how many seconds it has been so when that is known. The row says it with the sign of that state and the age (`rows::state_view`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub look: crate::rail::Look,
+    /// Seconds in this look (`rail::Agent::for_secs`).
+    pub held: Option<u64>,
+    /// It finished or asked while nobody looked: its sign says so (`Badge::unseen`).
+    pub unseen: bool,
+    /// It stopped at a limit that ends by itself: amber, not the red of a failure (`rail::stopped_at_limit`).
+    pub limit: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -3412,6 +3428,11 @@ impl Entry {
         self
     }
 
+    /// Its row tells how the agent in it stands: the sign of what it is doing and for how long.
+    pub fn standing(self, standing: Standing) -> Entry {
+        self.showing(Show::Standing(standing))
+    }
+
     /// Its row tells what its mode is now, or what it is set to.
     pub fn showing(mut self, show: Show) -> Entry {
         self.show = show;
@@ -3632,6 +3653,9 @@ pub enum PaletteEvent {
     Replied(crate::plugin_proto::prompt::PromptAnswer),
     /// A key was set on a command where it stands in the list (`Palette::record_key`): what the file is to keep, what it kept, and the words that the line at the foot of the window says with Undo.
     Remap { now: crate::keymap::remap::Lines, before: crate::keymap::remap::Lines, words: String },
+    /// The page was left by Esc, or by Backspace in an empty field, and the page it was opened from is to be in front again as it was left (`Workspace::palette_back`). A palette that was opened on its own is
+    /// put away by Esc and says `Dismiss`; this is said only by one that has a page under it (`Palette::set_returns`).
+    Back,
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -3772,6 +3796,8 @@ pub struct Palette {
     recent_path_list: bool,
     /// Set while a key is recorded for a command of the list, in place (`record_key`).
     key_recording: Option<key_recorder::Recording>,
+    /// Set when this page was opened from another one that stays under it (`Workspace::stack_page`): Esc, and Backspace in an empty field, go back to that one and leave this.
+    returns: bool,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -3820,11 +3846,13 @@ struct Row {
     matched_detail: Vec<usize>,
     /// Empty when the list is not in groups.
     group: &'static str,
+    /// It stands at the foot of the page, under the rows that scroll, whatever is typed (`pin_rows`).
+    pinned: bool,
 }
 
 impl Row {
     fn plain(entry: Entry) -> Row {
-        Row { entry, matched: Vec::new(), matched_detail: Vec::new(), group: "" }
+        Row { entry, matched: Vec::new(), matched_detail: Vec::new(), group: "", pinned: false }
     }
 
     fn grouped(entry: Entry, group: &'static str) -> Row {
@@ -4106,6 +4134,11 @@ impl Palette {
                     cx.stop_propagation();
                     return;
                 }
+                // On a page that was opened from another one, Backspace in an empty field goes back to that one, as Esc does.
+                if !held.modified() && this.update(cx, |palette, cx| palette.back_taken(window, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                    return;
+                }
             }
             if key.key == "backspace" && command_key::alone(held) {
                 if this.update(cx, |palette, cx| palette.look_taken(window, cx)).unwrap_or(false) {
@@ -4113,10 +4146,16 @@ impl Palette {
                 }
                 return;
             }
-            // Home and End light the first and the last row while nothing is typed (with words in the field they are the field's: its caret). The field binds both, so they are asked for
-            // before the bindings are, as Tab is.
+            // Home and End light the first and the last row of the list, with words typed or not (`edge_taken`). The field binds both, so they are asked for before the bindings are, as Tab is.
             if (key.key == "home" || key.key == "end") && !held.modified() {
                 if this.update(cx, |palette, cx| palette.edge_taken(key.key == "home", window, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            // Right takes the rest of the word that the lit row offers, dimmed after the caret (`complete`); with none offered, it is the field's own.
+            if key.key == "right" && !held.modified() {
+                if this.update(cx, |palette, cx| palette.ghost_taken(window, cx)).unwrap_or(false) {
                     cx.stop_propagation();
                 }
                 return;
@@ -4159,6 +4198,7 @@ impl Palette {
             switcher: false,
             recent_path_list: false,
             key_recording: None,
+            returns: false,
             _subscription: subscription,
             _tab: tab,
         };
@@ -4200,6 +4240,25 @@ impl Palette {
     /// Whether this is the one search.
     pub fn is_one(&self) -> bool {
         self.one.is_some()
+    }
+
+    /// Whether a page that is opened from this one may leave it standing under it, to be gone back to (`Workspace::stack_page`): a list of rows may, and a line that is asked for, a plugin's
+    /// question and the tabs held open by a key may not.
+    pub fn keeps_place(&self) -> bool {
+        self.ask.is_none() && self.picking.is_none() && !self.switcher
+    }
+
+    /// This page was opened from another one that stays under it (`returns`), or it has none under it any more.
+    pub fn set_returns(&mut self, returns: bool) {
+        self.returns = returns;
+    }
+
+    /// The page is in front again, after the one that stood over it was left: the keyboard is the field's, and the list is as it was left, with what was typed, the row that was lit and
+    /// the place it was scrolled to.
+    pub fn restored(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle(cx).focus(window, cx);
+        self.reveal = true;
+        cx.notify();
     }
 
     /// What is typed in it now: the window keeps it, when the palette is put away, for the next time that the one search opens (`palette_keeps_text`).
@@ -4347,7 +4406,15 @@ impl Palette {
                 (Choice::PromptItem(_), _) => self.pick_told(row).unwrap_or_default(),
                 _ => String::new(),
             };
-            out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
+            // How the agent of a tab or a pane stands, as the end of its row says it: the state, and for how long.
+            let state = match &entry.show {
+                Show::Standing(standing) => {
+                    let age = standing.held.map(|held| format!(" {}", crate::sidebar::age(held))).unwrap_or_default();
+                    format!("  <{}{age}>", standing.look.word())
+                }
+                _ => String::new(),
+            };
+            out.push_str(&format!("  {} {}{how}{state}\n", if ix == self.selected { ">" } else { " " }, entry.title));
             if let Some(tip) = self.tip_of(entry) {
                 out.push_str(&format!("      tip: {}: {}\n", tip.label, tip.body));
             }
@@ -4382,6 +4449,25 @@ impl Palette {
         }
         self.keep_selected_in_view();
         cx.notify();
+    }
+
+    /// How the agents of the tabs and the panes stand now, with the order of the rows and what was typed left as they are: the ages tick and the signs follow the agents while the search stays open,
+    /// and no row moves under the eyes of a person who is reading the list. A tab or a pane that is not in `now` stands no more.
+    pub fn set_standings(&mut self, now: &[(Choice, Standing)], cx: &mut Context<Self>) {
+        let mut changed = false;
+        for entry in self.entries.iter_mut().chain(self.rows.iter_mut().map(|row| &mut row.entry)) {
+            if !matches!(entry.choice, Choice::Tab(_) | Choice::Pane(_)) {
+                continue;
+            }
+            let wanted = now.iter().find(|(choice, _)| *choice == entry.choice).map_or(Show::Nothing, |(_, standing)| Show::Standing(*standing));
+            if entry.show != wanted {
+                entry.show = wanted;
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     /// Whether this is the picker of looks (`themes`).
@@ -4523,6 +4609,7 @@ impl Palette {
                 if self.narrow == Narrow::Text {
                     self.rows = text_look::rows(self.look.as_ref(), one.sources.text_in.as_ref(), goto::split(query).1);
                 }
+                self.pin_rows();
             }
             None => {
                 self.narrow = Narrow::All;
@@ -4540,6 +4627,26 @@ impl Palette {
             }
         }
         self.remake = true;
+    }
+
+    /// The plus of a heading was pressed: the command runs as if its row had been picked.
+    fn add_for(&mut self, command: Command, cx: &mut Context<Self>) {
+        cx.emit(PaletteEvent::Run { choice: Choice::Command(command), alternate: false, other: false });
+    }
+
+    /// The row that stands at the foot of a page, under the rows that scroll, whatever is typed (Rex's pinned rows): where a person who found nothing goes next. It is `New tab` under the tabs and `New Thread`
+    /// under the agents and the sessions; the other pages pin none. It is a row like the others to the keys and the pointer, and it stands once.
+    fn pin_rows(&mut self) {
+        let Some(command) = pinned_command(self.narrow) else {
+            return;
+        };
+        let choice = Choice::Command(command);
+        let Some(entry) = self.entries.iter().find(|entry| entry.choice == choice) else {
+            return;
+        };
+        let entry = entry.clone();
+        self.rows.retain(|row| row.entry.choice != choice);
+        self.rows.push(Row { pinned: true, ..Row::plain(entry) });
     }
 
     /// How wide the card is: for the longest title of any row, and so the same whatever is typed.
@@ -4589,7 +4696,7 @@ impl Palette {
                     Choice::PromptItem(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     _ => Trailing::None,
                 };
-                let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
+                let (detail, detail_ranges) = if row.pinned { (None, Vec::new()) } else { drawn_detail(entry, &row.matched_detail) };
                 let label = rows::is_label(&entry.choice, detail.as_ref());
                 Line {
                     group,
@@ -4610,6 +4717,11 @@ impl Palette {
                         _ => None,
                     },
                     trailing,
+                    state: match &entry.show {
+                        Show::Standing(standing) => Some(*standing),
+                        _ => None,
+                    },
+                    pinned: row.pinned,
                     probe: probe_name(&entry.choice, &mut counts),
                     tip: self.tip_of(entry).map(|tip| (SharedString::from(tip.label.clone()), SharedString::from(tip.body.clone()))),
                     command: match &entry.choice {
@@ -4734,14 +4846,59 @@ impl Palette {
         true
     }
 
-    /// Home and End with nothing typed (typed words keep the field's own, which are its caret's): the first and the last row are lit, as in every list of the window (`controls::walk`). In a line that is
-    /// asked for, with the palette out of focus and with no row to light it is left to the field. True when the key is used up.
+    /// Home and End light the first and the last row of the list, with words typed or not and wherever the caret is, as Rex's palette goes to the ends of its list; the caret keeps ⌘← and ⌘→ for the
+    /// ends of the line. The rows pinned at the foot stand under the list and are not its end: End lights the last row that scrolls, and the pinned row only where there is none. In a line that is asked
+    /// for, with the palette out of focus and with no row to light it is left to the field. True when the key is used up.
     fn edge_taken(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) || !self.query(cx).is_empty() {
+        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) {
             return false;
         }
-        let Some(at) = controls::walk(if first { "home" } else { "end" }, self.selected, self.rows.len(), false) else { return false };
+        let scrolled = self.rows.iter().take_while(|row| !row.pinned).count();
+        let count = if scrolled > 0 { scrolled } else { self.rows.len() };
+        let Some(at) = controls::walk(if first { "home" } else { "end" }, self.selected, count, false) else { return false };
         self.light(at, cx);
+        true
+    }
+
+    /// The rest of the word that is being typed, as the title of the row that is lit says it (`complete::tail`): the first row until the light moves, and what Return would run all the time, so that
+    /// the dimmed letters never describe a row other than the one that is lit. Only in the one search, never over the lines of a file's text or the words of the Threads, and not while a key is being
+    /// recorded. The field draws it dimmed after the caret.
+    fn ghost_tail(&self, cx: &gpui_kit::App) -> Option<String> {
+        if self.one.is_none() || self.ask.is_some() || self.key_recording.is_some() || matches!(self.narrow, Narrow::Text | Narrow::Words) {
+            return None;
+        }
+        let row = self.rows.get(self.selected).filter(|row| !row.pinned && !matches!(row.entry.choice, Choice::More { .. } | Choice::Prefix(_)))?;
+        complete::tail(self.field.read(cx).text(), &row.entry.title)
+    }
+
+    /// Right, with the rest of a word offered after the caret, types it (`Field::take_ghost`). With none offered, with the caret anywhere but at the end, in a line that is asked for and with the palette out
+    /// of focus the key is the field's. True when the key is used up.
+    fn ghost_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) {
+            return false;
+        }
+        self.field.update(cx, |field, cx| field.take_ghost(window, cx))
+    }
+
+    /// Backspace in an empty field, on a page that stands over another one: it goes back to it, as Esc does. True when the key is used up.
+    fn back_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.returns || self.ask.is_some() || self.prefix.is_some() || !self.field.read(cx).text().is_empty() || !self.focus_handle(cx).contains_focused(window, cx) {
+            return false;
+        }
+        cx.emit(PaletteEvent::Back);
+        true
+    }
+
+    /// Control and a number: the narrowing that has that number among the chips under the field (`Narrow::chips`, the first is 1) is put on, with the words that were typed kept; the number of the one that
+    /// is on already goes back to the whole list. Only the one search has chips: in another palette, and in a line that is asked for, the key is left to the field. True when the key is used up.
+    fn chip_by_number(&mut self, number: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.one.is_none() || self.ask.is_some() {
+            return false;
+        }
+        let Some(narrow) = number.checked_sub(1).and_then(|place| Narrow::chips().nth(place)) else { return false };
+        let words = words_of(self.narrow, &self.query(cx)).to_string();
+        let prefix = if self.narrow == narrow { String::new() } else { narrow.prefix().map(String::from).unwrap_or_else(|| "?".to_string()) };
+        self.set_query(&format!("{prefix}{words}"), window, cx);
         true
     }
 
@@ -4774,7 +4931,14 @@ impl Palette {
             return;
         }
         match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
-            ("escape", ..) => cx.emit(PaletteEvent::Dismiss),
+            // A page that was opened from another one goes back to it; the first page, and a search that was opened on its own, is put away.
+            ("escape", ..) => cx.emit(if self.returns { PaletteEvent::Back } else { PaletteEvent::Dismiss }),
+            // Control and a number is the chip that has it (`chip_by_number`); with Alt too it is a letter's, as AltGr's is, and on a PC it is Go to tab's, which the window binds.
+            (digit, true, false, false) if command_key::chips_by_number() && !m.alt && digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+                if !digit.parse::<usize>().is_ok_and(|number| self.chip_by_number(number, window, cx)) {
+                    return;
+                }
+            }
             ("enter", ..) => match command_key::enter(m) {
                 command_key::Enter::Copy => self.copy(self.selected, window, cx),
                 command_key::Enter::Run { alternate, other } => self.run(self.selected, alternate, other, window, cx),
@@ -4812,6 +4976,11 @@ const WORDS_TITLE: usize = 28;
 /// How much of a row of the words the quiet line may take (the sentence has the rest, and it is what the row is for: the others have 45 % of
 /// the card's nominal width, which does not shrink with a narrow pane, so there the sentence was left with fifty points).
 const WORDS_DETAIL_SHARE: f32 = 0.40;
+
+/// How much of a tab's row its name keeps before the quiet line gets any, now that the row ends in the sign of its agent and for how long: the name has what it needs up to this share of the row and
+/// the line has all the rest (a fixed cap on the line left a name a few letters of a narrow window, for the sign took its room from the name and not from the line; a share for the line left room
+/// unused beside a short name).
+const TAB_TITLE_SHARE: f32 = 0.45;
 
 /// How many rows `describe` tells of the one search: its list is in groups, and the first screenful of them is more than eight.
 const DESCRIBED: usize = 16;
@@ -4918,7 +5087,7 @@ fn entries_where(entries: &[Entry], wanted: impl Fn(Kind) -> bool) -> Vec<usize>
 
 fn row_for(entry: &Entry, found: &goto::Match, query: &str, group: &'static str) -> Row {
     let matched = if found.in_title { title_marks(query, &entry.title) } else { Vec::new() };
-    Row { entry: entry.clone(), matched, matched_detail: Vec::new(), group }
+    Row { entry: entry.clone(), matched, matched_detail: Vec::new(), group, pinned: false }
 }
 
 fn file_row(sources: &Sources, rel: &str, found: &goto::Match, query: &str, group: &'static str) -> Row {
@@ -4926,11 +5095,11 @@ fn file_row(sources: &Sources, rel: &str, found: &goto::Match, query: &str, grou
     let path = root.map_or_else(|| PathBuf::from(rel), |root| root.join(rel));
     let dir = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
     let (matched, matched_detail) = path_marks(query, rel, found.in_title);
-    Row { entry: Entry::file(&path, dir), matched, matched_detail, group }
+    Row { entry: Entry::file(&path, dir), matched, matched_detail, group, pinned: false }
 }
 
 fn history_row(command: &str, query: &str, group: &'static str) -> Row {
-    Row { entry: Entry::history(command), matched: title_marks(query, command), matched_detail: Vec::new(), group }
+    Row { entry: Entry::history(command), matched: title_marks(query, command), matched_detail: Vec::new(), group, pinned: false }
 }
 
 /// The folder a file is in, as a person would say it, for a file that is not one of the project's.
@@ -4964,6 +5133,23 @@ fn rows_for(entries: &[Entry], one: &One, query: &str) -> (Narrow, Vec<Row>) {
         }
     }
     (narrow, rows)
+}
+
+/// What the plus at the end of a heading makes: a tab where the tabs are listed, a Thread where the sessions are, another computer where the computers are.
+fn heading_adds(head: &str) -> Option<Command> {
+    [(Kind::Tab, Command::NewTab), (Kind::Session, Command::NewChat), (Kind::Computer, Command::AddComputer)]
+        .into_iter()
+        .find(|(kind, _)| kind.heading() == head)
+        .map(|(_, command)| command)
+}
+
+/// What a page pins at its foot (`Palette::pin_rows`): the way to make the thing that the page lists.
+fn pinned_command(narrow: Narrow) -> Option<Command> {
+    match narrow {
+        Narrow::Tabs => Some(Command::NewTab),
+        Narrow::Agents => Some(Command::NewChat),
+        _ => None,
+    }
 }
 
 /// The words that are looked for in what is typed: what `goto::split` leaves after a prefix, but all of it when `set ` was typed and the
@@ -5086,7 +5272,7 @@ fn words_found(one: &One, query: &str, most: usize, titled: &[(crate::sessions::
 }
 
 fn words_row(hit: &crate::session_index::Hit, now: SystemTime, group: &'static str, sources: &Sources) -> Row {
-    Row { entry: Entry::words(hit, now, &sources.project_name(Path::new(&hit.cwd))), matched: hit.marks.clone(), matched_detail: Vec::new(), group }
+    Row { entry: Entry::words(hit, now, &sources.project_name(Path::new(&hit.cwd))), matched: hit.marks.clone(), matched_detail: Vec::new(), group, pinned: false }
 }
 
 /// A prefix and nothing after it: all there is of that kind. The files are those that were picked before: the rest of them are looked
@@ -5333,9 +5519,9 @@ fn card_apart(prefixes: bool) -> f32 {
 }
 
 /// How tall the list is in a window `window_height` high: as `list_height` says, but never so tall that the card's foot stands under the window's edge, with a gap of one `LG`
-/// where the card ends. Where that is less, it is the rows that end inside the room, and a window too low for two of them still gives the list two.
-fn list_shown(stops: &[f32], window_height: f32, prefixes: bool) -> f32 {
-    let room = window_height - card_top(window_height) - controls::LG - card_apart(prefixes);
+/// where the card ends. `below` is the room of the rows pinned under the list, which the list leaves them. Where that is less, it is the rows that end inside the room, and a window too low for two of them still gives the list two.
+fn list_shown(stops: &[f32], window_height: f32, prefixes: bool, below: f32) -> f32 {
+    let room = window_height - card_top(window_height) - controls::LG - card_apart(prefixes) - below;
     let whole = list_height(stops);
     if whole <= room {
         return whole;
@@ -5449,6 +5635,10 @@ struct Line {
     /// What stands in place of the icon, for a scheme: how it looks.
     swatch: Option<Swatch>,
     trailing: Trailing,
+    /// How the agent in a tab or a pane stands: the sign of what it is doing and the age of that, before the keys that the row ends in.
+    state: Option<Standing>,
+    /// It stands at the foot of the page, under the rows that scroll, and has no second line (`pin_rows`).
+    pinned: bool,
     /// What a script calls it by.
     probe: String,
     /// What it says when the pointer rests on it: a title and a line more.
@@ -5684,8 +5874,11 @@ impl Render for Palette {
         // The list is given the rows when they are not the ones it has, and told which is chosen.
         let remade = std::mem::take(&mut self.remake);
         let lines = remade.then(|| self.lines());
+        // The rows that scroll, and under them the rows pinned at the foot (`pin_rows`), which have their own room.
+        let listed = self.rows.iter().take_while(|row| !row.pinned).count();
+        let pinned = rows::pinned_height(self.rows.len() - listed);
         if let Some(lines) = &lines {
-            self.stops = row_stops(lines);
+            self.stops = row_stops(&lines[..listed.min(lines.len())]);
         }
         let (selected, any) = (self.selected, !self.rows.is_empty());
         let recording = self.key_recording.as_ref().map(|now| (now.command, now.refused.clone()));
@@ -5703,7 +5896,9 @@ impl Render for Palette {
                 cx.notify();
             }
         });
-        let empty = self.rows.is_empty();
+        // Nothing is listed when no row scrolls; a row pinned at the foot is still there to move over and run.
+        let empty = listed == 0;
+        let shown = any;
         // Why there is nothing: no commands at all, or none like the query; and what to try.
         let (nothing, try_this) = self.empty_words(cx);
         // The button of a list that has nothing at all in it: the one thing to do from there.
@@ -5711,6 +5906,9 @@ impl Render for Palette {
         let past = self.past.is_some();
         let themes = self.themes.is_some();
         let typed = !self.query(cx).is_empty();
+        // The rest of the word that the lit row offers stands dimmed after the caret (`complete`).
+        let ghost = self.ghost_tail(cx);
+        self.field.update(cx, |field, cx| field.set_ghost(ghost, cx));
         // What the field says it is for besides what is typed: the scheme picker, or what a prefix narrowed the search to.
         let chip = if themes {
             // The picker of a side of the pair says which side, so that a look chosen in it is not taken for the window's own.
@@ -5736,7 +5934,7 @@ impl Render for Palette {
             vec![foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: tr_const!("leave it"), worth: 0 }]
         } else {
             let mut hints = Vec::new();
-            if !empty {
+            if shown {
                 hints.push(foot::Hint { keys: crate::design::keys_line::CHOOSE.keys, what: crate::design::keys_line::CHOOSE.word, worth: 2 });
                 // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
                 let row_keys = if themes {
@@ -5751,16 +5949,24 @@ impl Render for Palette {
                 };
                 hints.extend(row_keys.into_iter().enumerate().map(|(at, (keys, what))| foot::Hint { keys, what, worth: if at == 0 { 1 } else { 2 + at as foot::Worth } }));
             }
-            hints.push(foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: if themes { tr_const!("put it back") } else { crate::design::keys_line::CLOSE.word }, worth: 0 });
+            // Esc says what it does: puts the look back, goes back to the page that this one was opened from, or closes the search.
+            let esc = if themes {
+                tr_const!("put it back")
+            } else if self.returns {
+                crate::design::keys_line::BACK.word
+            } else {
+                crate::design::keys_line::CLOSE.word
+            };
+            hints.push(foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: esc, worth: 0 });
             hints
         };
-        let foot_count: Option<String> = (!empty).then(|| result_count(self.rows.len()));
+        let foot_count: Option<String> = (!empty).then(|| result_count(listed));
         let foot_kept = foot::kept(window, &foot_hints, foot_count.as_deref(), width.min(0.94 * f32::from(viewport.width)) - 2.0 * controls::LG);
         // Under the field, while nothing is typed in it and when what is typed matches nothing: what the prefixes are, to take one up with a
         // click. (`?` lists them.)
         let prefixes = ((!typed || empty) && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
             div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(
-                Narrow::PREFIXED.into_iter().filter(|narrow| narrow.has_chip()).chain([Narrow::Help]).map(|narrow| {
+                Narrow::chips().enumerate().map(|(place, narrow)| {
                     let mark = narrow.prefix().unwrap_or('?');
                     probe::named(
                         div()
@@ -5776,7 +5982,8 @@ impl Render for Palette {
                             .text_color(theme.text_faint)
                             .hover_tone(&theme, Tone::Floating)
                             .pressed_tone(&theme, Tone::Floating)
-                            .tooltip(crate::widgets::tip_of(prefix_about(narrow).to_string(), None, theme))
+                            // The tooltip says what the chip narrows to and the keys that pick it: Control and its number.
+                            .tooltip(crate::widgets::tip_for_icon(prefix_about(narrow), command_key::chip(place), theme))
                             .child(controls::key_cap(mark.to_string(), &theme))
                             .child(prefix_word(narrow))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_query(&mark.to_string(), window, cx))),
@@ -5786,8 +5993,8 @@ impl Render for Palette {
             )
         });
         // The list is as tall as its rows ask; when that is not what it was, it glides there (`glide`), and the foot with it.
-        let list_asked = list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some());
-        self.glide.ask(list_asked, !empty, (f32::from(viewport.width), f32::from(viewport.height)));
+        let list_asked = if empty { 0.0 } else { list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some(), pinned) } + pinned;
+        self.glide.ask(list_asked, shown, (f32::from(viewport.width), f32::from(viewport.height)));
         let list = self.glide.of(probe::named(
             div().id("palette-list").h(px(list_asked)).child(self.list.clone()),
             || "palette-list".to_string(),
@@ -5867,7 +6074,6 @@ impl Render for Palette {
                     )
                     .children(prefixes)
                     .child(design::divider(&theme, Tone::Floating))
-                    .when(!empty, |card| card.child(list))
                     .when(empty, |card| {
                         card.child(
                             controls::state_block(controls::Phase::Empty, controls::Room::Page, nothing, &theme)
@@ -5886,6 +6092,7 @@ impl Render for Palette {
                                 .named("state-palette-empty"),
                         )
                     })
+                    .when(shown, |card| card.child(list))
                     .child(design::divider(&theme, Tone::Floating))
                     .child(
                         div()
@@ -6428,6 +6635,8 @@ mod tests {
             text: false,
             swatch: None,
             trailing: Trailing::None,
+            state: None,
+            pinned: false,
             probe: String::new(),
             tip: None,
             command: None,
@@ -7416,3 +7625,9 @@ mod disconnect_tests;
 // The names that the page of the two interface styles lists them by: said in the words of the window, as the other places that name the styles say them.
 #[cfg(test)]
 mod style_names_tests;
+// The rest of the word that the lit row offers, shown after the caret: when there is one, how far it goes, and that nothing is offered where the typed words are not the beginning of any.
+#[cfg(test)]
+mod complete_tests;
+// The rules of the lists of the one search that keep its place and say what each row is doing, in logic.
+#[cfg(test)]
+mod list_place_tests;

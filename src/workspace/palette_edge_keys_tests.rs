@@ -1,6 +1,6 @@
-//! Home and End in the one search (b1850, D5): with nothing typed they light the first and the last row, as in every list of the window (`controls::walk`); with words in the field they are the field's
-//! own (its caret), and the light stays where it was. PageDown and PageUp go a page of the rows the card shows and stop at the ends (`controls::walk_page`). Real keys through GPUI's input path with the
-//! app's own keys, in a window of three tabs.
+//! Home and End in the one search (b1850, D5; b5083): they light the first and the last row of the list, as in every list of the window (`controls::walk`), with words typed in the field too
+//! (they were the field's caret while words stood there, and a person who typed and wanted the last row had no key for it: the caret of a one-line field is moved by the arrows). PageDown and PageUp
+//! go a page of the rows the card shows and stop at the ends (`controls::walk_page`). Real keys through GPUI's input path with the app's own keys, in a window of three tabs.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
@@ -49,8 +49,9 @@ fn home_and_end_light_the_first_and_the_last_row_while_nothing_is_typed(cx: &mut
     assert_eq!(lit(cx, &view).0, 0, "and a page before the first stays on it");
 }
 
+// Mended to the new fact (b5083): with words typed Home and End go to the ends of the list, where they once moved the caret of the field and left the light where it was.
 #[gpui_kit::test]
-fn with_words_in_the_field_home_and_end_are_the_fields_and_the_light_stays(cx: &mut TestAppContext) {
+fn with_words_in_the_field_home_and_end_go_to_the_ends_of_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx);
     press(cx, handle, "cmd-p");
     press(cx, handle, "e d g e");
@@ -59,7 +60,7 @@ fn with_words_in_the_field_home_and_end_are_the_fields_and_the_light_stays(cx: &
     press(cx, handle, "down down");
     assert_eq!(lit(cx, &view).0, 2, "the light is on the third row");
     press(cx, handle, "end");
-    assert_eq!(lit(cx, &view).0, 2, "End with words typed is the caret's: the light stays");
+    assert_eq!(lit(cx, &view), (count - 1, count), "End with words typed lights the last row");
     press(cx, handle, "home");
-    assert_eq!(lit(cx, &view).0, 2, "so is Home");
+    assert_eq!(lit(cx, &view), (0, count), "and Home the first");
 }

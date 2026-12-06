@@ -28,6 +28,8 @@ fn heading(group: Option<&'static str>) -> Line {
         text: false,
         swatch: None,
         trailing: Trailing::None,
+        state: None,
+        pinned: false,
         probe: String::new(),
         tip: None,
         command: None,
@@ -61,7 +63,7 @@ fn a_list_ends_on_a_whole_row_at_every_length_and_in_every_window() {
             let stops = stops_of(rows, heads_at);
             for height in [290.0_f32, 420.0, 500.0, 541.0, 700.0, 800.0, 1080.0] {
                 for prefixes in [false, true] {
-                    let list = list_shown(&stops, height, prefixes);
+                    let list = list_shown(&stops, height, prefixes, 0.0);
                     let rests_on_a_row = stops.iter().any(|stop| (controls::SM + stop - list).abs() < 0.01);
                     let holds_all = stops.last().is_none_or(|last| (last + 2.0 * controls::SM - list).abs() < 0.01);
                     assert!(
@@ -95,18 +97,18 @@ fn a_low_window_keeps_the_foot_of_the_card_inside_it_and_a_roomy_one_keeps_the_w
     // The heights where the foot of the card stood under the window's edge (700 x 500 by 20 points, 1200 x 420 by 89, 800 x 290 by 216), with the prefixes under the field and without.
     for height in [290.0_f32, 420.0, 500.0, 541.0, 560.0, 700.0, 800.0, 1080.0] {
         for prefixes in [false, true] {
-            let list = list_shown(&stops, height, prefixes);
+            let list = list_shown(&stops, height, prefixes, 0.0);
             let bottom = card_top(height) + card_apart(prefixes) + list;
             assert!(bottom + controls::LG <= height + 0.01, "at {height} high (prefixes {prefixes}) the card ends at {bottom}");
             assert!(list >= controls::SM + stops[1] && list <= list_height(&stops), "at {height} high the list is {list}");
         }
     }
     // With room it is the list that `list_height` says, so a window of the usual size does not change, and a short list is as short as it was.
-    assert_eq!(list_shown(&stops, 1080.0, true), list_height(&stops));
+    assert_eq!(list_shown(&stops, 1080.0, true, 0.0), list_height(&stops));
     let two = stops_of(2, &[]);
-    assert_eq!(list_shown(&two, 290.0, true), list_height(&two));
+    assert_eq!(list_shown(&two, 290.0, true, 0.0), list_height(&two));
     // A window too low for any of this still gives the list two whole rows, which say that it is a list.
-    assert_eq!(list_shown(&stops, 100.0, true), controls::SM + stops[1]);
+    assert_eq!(list_shown(&stops, 100.0, true, 0.0), controls::SM + stops[1]);
 }
 
 #[cfg(feature = "offscreen")]

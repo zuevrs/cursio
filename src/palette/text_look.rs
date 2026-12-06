@@ -200,7 +200,7 @@ pub(super) fn rows(look: Option<&Look>, place: Option<&TextIn>, words: &str) -> 
         let dir = file.path.rsplit_once('/').map_or("", |(dir, _)| dir);
         rows.push(Row::plain(Entry::text_file(&path, dir, first.number, file.lines.len() + file.more)));
         for line in &file.lines {
-            rows.push(Row { entry: Entry::text_line(&path, line.number, &line.text), matched: text_find::marks(words, &line.text), matched_detail: Vec::new(), group: "" });
+            rows.push(Row { entry: Entry::text_line(&path, line.number, &line.text), matched: text_find::marks(words, &line.text), matched_detail: Vec::new(), group: "", pinned: false });
         }
     }
     // With no file to list the list says how the look stands (`Look::said`: it took too long, and no file said the words yet), and has no row for it.

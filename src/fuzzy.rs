@@ -179,6 +179,11 @@ impl Narrow {
         !matches!(self, Narrow::Words | Narrow::Text)
     }
 
+    /// The chips under the field, in the order they are drawn: each prefix that has one, and the help last. Control and a number picks the chip that stands there (`Palette::chip_by_number`).
+    pub fn chips() -> impl Iterator<Item = Narrow> {
+        Narrow::PREFIXED.into_iter().filter(|narrow| narrow.has_chip()).chain([Narrow::Help])
+    }
+
     pub fn prefix(self) -> Option<char> {
         match self {
             Narrow::Commands => Some('>'),

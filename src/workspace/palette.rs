@@ -8,6 +8,12 @@ use crate::theme::SchemeOf;
 /// The most of a selection that the search of the files is opened with: a line of code or a sentence, never a page.
 const SEED_MOST: usize = 120;
 
+/// How often the open search is told how the agents of its tabs stand now: often enough that a Thread that asks shows it within moments, and the age of one that works says the minute it has reached.
+const STANDINGS_EVERY: Duration = Duration::from_secs(5);
+
+/// How many pages the search keeps behind the one in front: more than a person goes into one search, and few enough that a page that was forgotten costs nothing.
+const PAGES_KEPT: usize = 6;
+
 /// What the words that are selected put after the `%` when the search of the text of the files is opened: the first line that has something on it, with the space at both ends taken
 /// off and cut whole at `SEED_MOST` characters. Nothing where that is too thin to look for (the search wants two letters), so that a stray letter that a drag took never starts a look.
 pub(super) fn seed_of(selected: &str) -> String {
@@ -52,6 +58,7 @@ impl Workspace {
         let palette = cx.new(|cx| Palette::new(go, theme, window, cx));
         self.show_palette(palette, window, cx);
         self.look_for_agents(cx);
+        self.keep_standings_fresh(cx);
     }
 
     /// The one search, narrowed to what a prefix says: what the keys for the sessions do. The key that opened it narrowed closes
@@ -92,8 +99,26 @@ impl Workspace {
     pub(super) fn show_palette(&mut self, palette: Entity<Palette>, window: &mut Window, cx: &mut Context<Self>) {
         // A plugin's question that this card takes the place of has no card any more: the plugin is told that it was closed.
         self.plugin_prompt_card_displaced(&palette);
-        self.palette_events = Some(cx.subscribe_in(
-            &palette,
+        self.palette_events = Some(self.listen_to(&palette, window, cx));
+        self.palette = Some(palette);
+        // Two things asking for the keyboard at once is one too many. The menu of the marks goes, and so does any other menu that was open: one that stayed under the search would have no
+        // keyboard when the search went, and the Escape that follows would be heard by nobody (Escape puts one layer away at a time, b1850 D6). The keyboard is the search's, so none is given back.
+        self.mark_menu = None;
+        self.pane_menu = None;
+        self.sidebar.menu = None;
+        if self.files_menu.take().is_some() {
+            // The row the menu was of is outlined by the tree until its rows are made again.
+            self.files.list_made = 0;
+        }
+        self.files.card.drop_menu();
+        self.menu_return_focus = None;
+        cx.notify();
+    }
+
+    /// Hears what is picked or said in `palette`, the page in front.
+    fn listen_to(&self, palette: &Entity<Palette>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        cx.subscribe_in(
+            palette,
             window,
             |this, palette, event: &PaletteEvent, window, cx| match event {
                 PaletteEvent::Dismiss => this.close_palette(window, cx),
@@ -120,8 +145,11 @@ impl Workspace {
                     }
                     // A line of the files that the search found is picked: the lines that its list showed are kept, so that the keys of the next and the previous result go on from it.
                     this.keep_text_hits(palette, &choice, cx);
-                    this.close_palette(window, cx);
+                    // The page goes while the pages behind it stay; a pick that opens another page puts this one behind it, and any other pick ends the search (`stack_page`).
+                    let page = palette.clone();
+                    this.leave_palette(window, cx);
                     this.run_choice(choice, alternate, other, window, cx);
+                    this.stack_page(&page, cx);
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
@@ -145,21 +173,9 @@ impl Workspace {
                 PaletteEvent::Replied(answer) => this.plugin_prompt_replied(answer.clone(), window, cx),
                 // A key was set on a command where it stands in the list: it is kept, and the line at the foot says so with Undo.
                 PaletteEvent::Remap { now, before, words } => this.key_remapped(now.clone(), before.clone(), words.clone(), window, cx),
+                PaletteEvent::Back => this.palette_back(window, cx),
             },
-        ));
-        self.palette = Some(palette);
-        // Two things asking for the keyboard at once is one too many. The menu of the marks goes, and so does any other menu that was open: one that stayed under the search would have no
-        // keyboard when the search went, and the Escape that follows would be heard by nobody (Escape puts one layer away at a time, b1850 D6). The keyboard is the search's, so none is given back.
-        self.mark_menu = None;
-        self.pane_menu = None;
-        self.sidebar.menu = None;
-        if self.files_menu.take().is_some() {
-            // The row the menu was of is outlined by the tree until its rows are made again.
-            self.files.list_made = 0;
-        }
-        self.files.card.drop_menu();
-        self.menu_return_focus = None;
-        cx.notify();
+        )
     }
 
     // ---- the commands that were run before -------------------------------
@@ -279,7 +295,14 @@ impl Workspace {
         });
     }
 
+    /// The search is put away, every page of it: a click outside it, the key that opened it, or a pick that is done with it.
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.goto.pages.clear();
+        self.leave_palette(window, cx);
+    }
+
+    /// The page in front goes and the pages behind it stay, to be put in front of by `palette_back`, or let go of by `stack_page` when what was picked ends the search.
+    fn leave_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What was typed in the one search is kept for the next time, when the file asks for it (`palette_keeps_text`); in the window's memory only.
         if self.config.palette_keeps_text
             && let Some(palette) = &self.palette
@@ -294,6 +317,52 @@ impl Workspace {
         self.palette = None;
         self.palette_events = None;
         self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    /// What a pick did to the pages: if it put another page in front (a list of tabs, a scheme to choose, the commands of a shell) the page it was made on is kept behind it, to go back to; if it
+    /// put none, the search is over and the pages behind go. A page that is asking something, or waiting for a key, is not one to come back to.
+    fn stack_page(&mut self, page: &Entity<Palette>, cx: &mut Context<Self>) {
+        let opened = self.palette.as_ref().is_some_and(|front| front != page);
+        if !opened || !page.read(cx).keeps_place() {
+            self.goto.pages.clear();
+            if let Some(front) = &self.palette {
+                front.update(cx, |front, _| front.set_returns(false));
+            }
+            return;
+        }
+        self.goto.pages.push(page.clone());
+        if self.goto.pages.len() > PAGES_KEPT {
+            self.goto.pages.remove(0);
+        }
+        if let Some(front) = &self.palette {
+            front.update(cx, |front, _| front.set_returns(true));
+        }
+    }
+
+    /// Escape, or Backspace on an empty line, on a page that was opened from another: the page goes, and the one it was opened from is in front again as it was left, its words, its row and how far it
+    /// was scrolled. With no page behind it is the end of the search.
+    pub(super) fn palette_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.goto.pages.pop() else {
+            self.close_palette(window, cx);
+            return;
+        };
+        // A question that a plugin put in the card that goes is answered as closed, and a look that was only being tried on goes back to the one in use.
+        self.plugin_prompt_card_closing();
+        self.end_preview(window, cx);
+        let more = !self.goto.pages.is_empty();
+        self.palette_events = Some(self.listen_to(&page, window, cx));
+        self.palette = Some(page.clone());
+        page.update(cx, |page, cx| {
+            page.set_returns(more);
+            page.restored(window, cx);
+        });
+        // What the search lists may have moved on while it stood behind another page: the tabs are as they are now, and the ages go on.
+        if page.read(cx).is_one() {
+            self.refresh_palette(cx);
+            self.refresh_standings(cx);
+            self.keep_standings_fresh(cx);
+        }
         cx.notify();
     }
 
@@ -391,6 +460,10 @@ impl Workspace {
                 words.push(goto::last_lines(&terminal.screen_text(), 2));
             }
             entry = entry.knowing(&words.join(" "));
+            // How its agent stands, as the tab list at the side says it: the mark of what it does, and for how long. What asks speaks for the tab first, then what works, then what finished.
+            if let Some(badge) = wants.or(working).or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Done))) {
+                entry = entry.standing(self.standing_of(badge, &agents));
+            }
             if wants.is_some() {
                 entry = entry.asking();
             } else if let Some(tint) = tint {
@@ -435,6 +508,9 @@ impl Workspace {
                     None => heading.to_string(),
                 };
                 let mut entry = Entry::pane(id, &self.head_title(id, cx), Some(&detail));
+                if let Some(badge) = badge.as_ref().filter(|badge| !matches!(badge.look, rail::Look::Idle)) {
+                    entry = entry.standing(self.standing_of(badge, &agents));
+                }
                 if browser {
                     entry = entry.marked(crate::assets::GLOBE);
                 } else if let Some(log) = terminal.chat().filter(|_| pane.shows_chat() && !pane.page) {
@@ -1089,6 +1165,49 @@ impl Workspace {
             palette.set_entries(entries, cx);
             palette.set_sources(sources, cx);
         });
+    }
+
+    /// How the agent behind a badge stands, for the end of the row of its tab or its pane: what it does, for how long (the agent's own count, where the window has one) and whether it finished
+    /// while nobody looked.
+    fn standing_of(&self, badge: &Badge, agents: &[rail::Agent]) -> crate::palette::Standing {
+        let held = agents.iter().find(|agent| agent.key == (self.machine.clone(), badge.pane)).map(|agent| agent.for_secs);
+        crate::palette::Standing { look: badge.look, held, unseen: badge.unseen, limit: badge.limit }
+    }
+
+    /// The signs and ages of the rows of the open search, made again from the agents as they stand now. The order of the rows and what was typed stay (`Palette::set_standings`).
+    fn refresh_standings(&mut self, cx: &mut Context<Self>) {
+        let Some(palette) = self.palette.clone().filter(|palette| palette.read(cx).is_one()) else {
+            return;
+        };
+        // Only the rows that can stand (the tabs, and the panes where those are listed) are made again, not the whole list of the search.
+        let tabs = self.tab_entries(cx);
+        let panes = if self.config.palette_panes { self.palette_pane_entries(&tabs, cx) } else { Vec::new() };
+        let now: Vec<(Choice, crate::palette::Standing)> = tabs
+            .into_iter()
+            .chain(panes)
+            .filter_map(|entry| match entry.show {
+                Show::Standing(standing) => Some((entry.choice, standing)),
+                _ => None,
+            })
+            .collect();
+        palette.update(cx, |palette, cx| palette.set_standings(&now, cx));
+    }
+
+    /// While the search stays open the agents go on: what was working may have finished or asked, and an age that said `4m` says `5m` a minute on. The rows are told how the agents stand a few times a
+    /// minute until it is put away; a search that is opened again begins the count afresh.
+    fn keep_standings_fresh(&mut self, cx: &mut Context<Self>) {
+        self.goto.standings = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(STANDINGS_EVERY).await;
+                match this.update(cx, |this, cx| {
+                    this.refresh_standings(cx);
+                    this.palette.as_ref().is_some_and(|palette| palette.read(cx).is_one())
+                }) {
+                    Ok(true) => {}
+                    _ => break,
+                }
+            }
+        }));
     }
 
     pub(in crate::workspace) fn run_choice(&mut self, choice: Choice, alternate: bool, other: bool, window: &mut Window, cx: &mut Context<Self>) {

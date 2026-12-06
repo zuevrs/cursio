@@ -66,6 +66,11 @@ pub(super) struct Goto {
     pub(super) typed: String,
     /// The Threads that a link opened at a message of the person, and have not begun yet: the number of the message to show in each, by its pane (`message_waits`).
     waiting_messages: Vec<(PaneId, usize)>,
+    /// Asks the open search to say how the agents of the tabs stand now, a few times a minute, for as long as it stays open (`keep_standings_fresh`).
+    pub(super) standings: Option<Task<()>>,
+    /// The pages that the page in front was opened from, the one it came from last: they stand as they were left, with what was typed on each, the row it was on and how far it was
+    /// scrolled, and Escape or a Backspace on an empty line brings the last back (`palette_back`). A pick that ends the search, or a click outside it, lets them all go.
+    pub(super) pages: Vec<Entity<Palette>>,
 }
 
 #[cfg(test)]
@@ -96,6 +101,8 @@ impl Goto {
             text_hits: None,
             typed: String::new(),
             waiting_messages: Vec::new(),
+            standings: None,
+            pages: Vec::new(),
         }
     }
 

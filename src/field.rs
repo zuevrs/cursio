@@ -7,6 +7,7 @@
 
 use crate::theme::Theme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, InteractiveElement,
@@ -31,7 +32,11 @@ pub struct Field {
     text: String,
     theme: Theme,
     font_size: f32,
+    /// The rest of the word that is being typed, drawn dimmed after the caret while the caret stands at the end of the text (`set_ghost`); Right takes it (`take_ghost`).
+    ghost: Option<SharedString>,
     _changes: Subscription,
+    /// The line is drawn again when the caret moves, so that the dimmed rest goes where the caret is anywhere but at the end of the text.
+    _caret: Subscription,
 }
 
 impl Field {
@@ -65,13 +70,16 @@ impl Field {
                 this.changed(cx);
             }
         });
+        let caret = cx.observe(&input, |_, _, cx| cx.notify());
         Field {
             focus,
             input,
             text: String::new(),
             theme,
             font_size,
+            ghost: None,
             _changes: changes,
+            _caret: caret,
         }
     }
 
@@ -139,6 +147,32 @@ impl Field {
         cx.notify();
     }
 
+    /// Whether the caret stands at the end of the text with nothing selected: where what is typed goes on, and where the dimmed rest of a word is offered.
+    pub fn caret_at_end(&self, cx: &gpui_kit::App) -> bool {
+        let range = self.input.read(cx).selected_range();
+        range.start == range.end && range.end >= self.text.len()
+    }
+
+    /// The rest of the word that is being typed is offered, dimmed, after the caret; `None` takes it away. Nothing is drawn while the caret is not at the end of the text.
+    pub fn set_ghost(&mut self, tail: Option<String>, cx: &mut Context<Self>) {
+        let tail = tail.filter(|tail| !tail.is_empty()).map(SharedString::from);
+        if self.ghost != tail {
+            self.ghost = tail;
+            cx.notify();
+        }
+    }
+
+    /// The offered rest of the word is typed, as if it had been by hand: the change is told as any is. True when there was one to take (the caret at the end of the text, nothing selected).
+    pub fn take_ghost(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(tail) = self.ghost.clone().filter(|_| self.caret_at_end(cx)) else {
+            return false;
+        };
+        self.ghost = None;
+        self.input.update(cx, |input, cx| input.replace(tail, window, cx));
+        self.changed(cx);
+        true
+    }
+
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
         cx.notify();
@@ -160,9 +194,10 @@ fn clean(text: &str) -> String {
 }
 
 impl Render for Field {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let size = px(self.font_size);
+        let ghost = self.ghost.clone().filter(|_| self.caret_at_end(cx));
         div()
             .relative()
             .flex()
@@ -183,6 +218,20 @@ impl Render for Field {
                     .py_0()
                     .text_size(size),
             )
+            // The rest of a word that is offered: the typed text over again, unseen, so that the rest stands exactly where the caret is, and then the rest in the faint ink.
+            .when_some(ghost, |line, tail| {
+                line.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .child(div().text_color(gpui_kit::transparent_black()).child(SharedString::from(self.text.clone())))
+                        .child(div().text_color(theme.text_faint).child(tail)),
+                )
+            })
     }
 }
 

@@ -30,6 +30,10 @@ pub(super) struct Layout {
 /// A second line this short is a label (`Projects settings`, `@ for agents and sessions only`) and not a sentence.
 const LABEL_MOST: usize = 32;
 
+/// How far the strokes of a heading's plus stand inside the edge of the button that holds it (the 2 points that the button's face leaves round its 12-point picture, and the 2 that the picture leaves round
+/// its strokes): the heading takes them back, so that the plus ends where the keys of the rows below it end.
+const PLUS_OUTSET: f32 = 4.0;
+
 /// Whether the second line of a row of this kind is a label of where the row lives, which stands at the end of the title's line: the page that a setting is on, and the key that narrows
 /// the search to the rest of a group. A line that says what a command is for, whose folder a file is in, or why a switch does nothing is a sentence, and goes under the title.
 pub(super) fn is_label(choice: &Choice, detail: Option<&SharedString>) -> bool {
@@ -63,6 +67,11 @@ pub(super) fn layout(lines: &[Line]) -> Layout {
         made.heights.push(line.height());
     }
     made
+}
+
+/// How tall the foot of `count` pinned rows is: the hairline above them, the room round them, and the rows (a pinned row has no second line).
+pub(super) fn pinned_height(count: usize) -> f32 {
+    if count == 0 { 0.0 } else { 1.0 + controls::XS + count as f32 * measure::ROW + controls::SM }
 }
 
 /// The rows, for the virtual list to draw. Which row is chosen, and what the rows are, the palette says.
@@ -100,9 +109,10 @@ impl Rows {
         }
     }
 
-    /// The rows are these now.
+    /// The rows are these now: those that scroll are laid out in the list, and the lines pinned at the foot, which come last, stand under it (`pinned_view`).
     pub(super) fn set_lines(&mut self, lines: Vec<Line>) {
-        let Layout { places, heights, row_place } = layout(&lines);
+        let scrolled = lines.iter().take_while(|line| !line.pinned).count();
+        let Layout { places, heights, row_place } = layout(&lines[..scrolled]);
         (self.lines, self.places, self.heights, self.row_place) = (lines, places, heights, row_place);
     }
 
@@ -134,8 +144,9 @@ impl Rows {
         }
     }
 
-    /// The heading of a group: its name, small, at the foot of its cell.
+    /// The heading of a group: its name, small, at the foot of its cell; and, where the group is of things that can be made, the plus at its end that makes one (`heading_adds`).
     fn head_view(&self, head: &'static str) -> AnyElement {
+        let theme = self.theme;
         div()
             .w_full()
             .h(px(measure::HEAD))
@@ -143,11 +154,74 @@ impl Rows {
             .pb(px(controls::XS))
             .flex()
             .items_end()
+            .justify_between()
             .text_size(px(measure::VALUE))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_color(self.theme.text_faint)
+            .text_color(theme.text_faint)
             .child(head)
+            .when_some(heading_adds(head), |row, command| {
+                let palette = self.palette.clone();
+                let slug = probe::slug(head, || "group".to_string());
+                // The button is the window's small one, in a box as tall as what is left of the cell under the name's padding, so that it is level with the name.
+                row.child(div().flex_none().h(px(controls::HIT)).mr(px(-PLUS_OUTSET)).flex().items_center().child(probe::named(
+                    controls::small_button(SharedString::from(format!("palette-add-{slug}")), assets::PLUS, theme).tip(command.label(), None).on_click(move |_, _, cx| {
+                        palette.update(cx, |palette, cx| palette.add_for(command, cx)).ok();
+                    }),
+                    move || format!("palette-add-{slug}"),
+                )))
+            })
             .into_any_element()
+    }
+
+    /// The rows pinned at the foot of the page, under the list, with a hairline between: rows like the others to the keys and the pointer, numbered on from the rows of the list.
+    fn pinned_view(&self, from: usize) -> AnyElement {
+        div()
+            .w_full()
+            .flex_none()
+            .child(design::divider(&self.theme, Tone::Floating))
+            .child(div().w_full().pt(px(controls::XS)).pb(px(controls::SM)).children((from..self.lines.len()).map(|row| self.row_view(row))))
+            .into_any_element()
+    }
+
+    /// The end of the row of a tab or a pane whose agent stands in some way: the mark of its state, the one the tab list at the side wears (`mark::Status`), and how long it has stood so, a minute at
+    /// a time as that list says it (`sidebar::age`). What works is the sign of three dots, which turns where motion is wanted; every other mark is one dot, and a Thread that finished and was seen has
+    /// its age alone. On the lit row the mark is written in the pick's light ink, as its words are: a colour of its own would be a colour on the accent.
+    fn state_view(&self, standing: Standing, row: usize, quiet: Hsla) -> Option<AnyElement> {
+        let theme = self.theme;
+        let chosen = row == self.selected;
+        let status = crate::mark::Status::of_stop(standing.look, standing.unseen, standing.limit);
+        let age = standing.held.filter(|_| standing.look != crate::rail::Look::Idle).map(crate::sidebar::age);
+        if status.is_none() && age.is_none() {
+            return None;
+        }
+        let sign = status.map(|status| {
+            let colour = if chosen { theme.on_pick } else { status.colour(theme) };
+            let id = ("palette-work", row);
+            match (status, chosen) {
+                (crate::mark::Status::Working, false) => crate::work_motion::dots(crate::work_motion::Place::Tab, false, theme, id),
+                (crate::mark::Status::Working, true) if crate::widgets::moves() => crate::work_motion::sign(colour, id.into()),
+                _ => div()
+                    .flex_none()
+                    .size(px(crate::work_motion::MARK))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::widgets::dot(colour, crate::widgets::STATUS_DOT))
+                    .into_any_element(),
+            }
+        });
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                // Set off from the line before it by a gap of its own: an age with no sign in front of it ran on from a folder (`~/projects/alpha <1m`) and was read as the last word of it.
+                .ml(px(controls::SM))
+                .children(sign)
+                // The age counts on in place, a minute at a time: its digits are one width (`controls::card_kit::tabular`), so that 2m turning to 3m moves nothing beside it.
+                .children(age.map(|age| div().flex_none().font_features(controls::card_kit::tabular()).text_size(px(measure::VALUE)).text_color(quiet).child(age)))
+                .into_any_element(),
+        )
     }
 
     /// One row: its icon, bare; its title, and under it the subtitle when it has one; and at the end what stands there (the keys of a command, a tick, a chevron).
@@ -205,7 +279,8 @@ impl Rows {
             Trailing::Tab(index) => {
                 // The key of Go to tab N: Command and the number on a Mac, and what the window binds there on a PC (which may be none).
                 let keys = crate::keymap::live::tab_keys(index + 1);
-                keys.map(|keys| controls::aside_over(controls::menu_keys(&keys), quiet).into_any_element())
+                // The digits are one width, so that the sign and the age before the key stand in a column whatever the number is (a 1 is narrower than a 2 in the face, and the row of tab 1 stood two points off).
+                keys.map(|keys| controls::aside_over(controls::menu_keys(&keys), quiet).font_features(controls::card_kit::tabular()).into_any_element())
             }
             Trailing::Scheme { family, current, custom } => Some(
                 div()
@@ -278,6 +353,12 @@ impl Rows {
             }
             _ => trailing,
         };
+        // How the agent of a tab or a pane stands: the sign of its state and how long it has been so, before whatever else the row ends in.
+        let trailing = match (line.state.and_then(|standing| self.state_view(standing, row, quiet)), trailing) {
+            (Some(state), Some(shown)) => Some(div().flex().items_center().gap(px(controls::MD)).child(state).child(shown).into_any_element()),
+            (Some(state), None) => Some(state),
+            (None, shown) => shown,
+        };
         // What it asks of the user, or the colour of its project, tints its icon; on the picked row it does not, as a tint would be a colour on the pick.
         let hue: Option<Hsla> = if chosen {
             None
@@ -288,6 +369,8 @@ impl Rows {
         };
         // A title keeps its room before the second line gets any.
         let title_most = (self.width * 0.62).max(160.0);
+        // A tab's row that has a line after its name: the name keeps what it needs up to a share of the row, and the line has all the rest.
+        let tab_row = line.state.is_some() && line.detail.is_some();
         // The icon is bare: no tile under it. A scheme wears its swatch where an icon would be.
         let icon = match line.swatch {
             Some(swatch) => swatch.sized(measure::SWATCH).into_any_element(),
@@ -334,11 +417,18 @@ impl Rows {
                 .items_center()
                 .gap(px(controls::SM))
                 .overflow_hidden()
-                .child(title.when(standing, |title| title.flex_1().min_w_0()).when(!standing, |title| title.flex_none().max_w(px(title_most))))
+                .child(
+                    title
+                        .when(standing && !tab_row, |title| title.flex_1().min_w_0())
+                        .when(standing && tab_row, |title| title.flex_none().max_w(gpui_kit::relative(TAB_TITLE_SHARE)))
+                        .when(!standing, |title| title.flex_none().max_w(px(title_most))),
+                )
                 .when_some(line.detail.clone(), |words, detail| {
                     words.child(
                         div()
-                            .when(!line.words, |detail| detail.flex_none().max_w(px((self.width * 0.45).max(120.0))))
+                            .when(!line.words && !tab_row, |detail| detail.flex_none().max_w(px((self.width * 0.45).max(120.0))))
+                            // The line of a tab gives way when the row is tight, and stands at the right of the row when it is not.
+                            .when(!line.words && tab_row, |detail| detail.flex_initial().min_w_0().ml_auto().max_w(px((self.width * 0.45).max(120.0))))
                             // A message's line is a share of the ROW, as the pane is narrow and `self.width` is the card's nominal width.
                             .when(line.words, |detail| detail.flex_none().max_w(gpui_kit::relative(WORDS_DETAIL_SHARE)))
                             .whitespace_nowrap()
@@ -396,7 +486,8 @@ impl Rows {
 impl Render for Rows {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sizes: Rc<Vec<Size<Pixels>>> = Rc::new(self.heights.iter().map(|height| size(px(self.width), px(*height))).collect());
-        div()
+        let scrolled = self.row_place.len();
+        let list = div()
             .size_full()
             .relative()
             .overflow_hidden()
@@ -405,6 +496,17 @@ impl Render for Rows {
                     .py(px(controls::SM))
                     .track_scroll(&self.scroll),
             )
-            .child(Scrollbar::vertical(&self.scroll).viewport_from_layout())
+            .child(Scrollbar::vertical(&self.scroll).viewport_from_layout());
+        if scrolled == self.lines.len() {
+            return list.into_any_element();
+        }
+        // Rows pinned at the foot stand under the list, which has the room that they leave; with no row that scrolls they are all there is.
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .when(scrolled > 0, |column| column.child(div().flex_1().min_h_0().child(list)))
+            .child(self.pinned_view(scrolled))
+            .into_any_element()
     }
 }

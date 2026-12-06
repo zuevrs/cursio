@@ -64,6 +64,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/files_list.rs", "spinner 1", "-", "the ring in a folder's own place while what is in the folder is being read: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/machines.rs", "breathing 2", "-", "a computer that connects or reconnects: a link, not an agent's work"),
     ("src/mark.rs", "-", "elsewhere 1, tab 1", "the tile of a mark asks for a helper, a card or a chip, and the lone mark of a line asks for a tab"),
+    // A new row (the table is mended to the new fact): the row of a tab at work in the one search says so with the same sign as the tab list at the side, before how long it has worked.
+    ("src/palette/rows.rs", "-", "tab 1", "the row of a tab at work in the one search asks the rule for the sign of its work, as the tab bar does, and the lit row's sign turns only where motion is wanted"),
     // MENDED to the new fact (design58_rail_modern_look): the corner mark of the strip's tile (`corner::view`) is asked for the same dots, a call more.
     ("src/rail_ui.rs", "-", "rail 3", "the rail's tile, its open tile and the corner mark of its tile turn the same dots as the tab's mark; the sliver it rests as has no mark of an agent and draws nothing that moves"),
     // b4156, a new row (the table is mended to the new fact): the strip of three sample tabs over the tab switches of Settings has one tab at work, and draws its sign as the bar does.

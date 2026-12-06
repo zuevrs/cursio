@@ -2,7 +2,7 @@
 //! where the Windows key belongs to the system and is not a key a person holds to ask for a split. The words that the foot says for these keys come from the key map
 //! (`keymap::live::chord_or`), so a PC's words are written there and not a second time here.
 
-use crate::keymap::live::chord_or;
+use crate::keymap::live::{chord_or, mac_only};
 use crate::keymap::windows::{secondary_alone, secondary_as, windows_keys};
 use gpui_kit::Modifiers;
 
@@ -48,6 +48,28 @@ pub(super) fn copy() -> &'static str {
 /// The keys that delete the look that is lit: `⌘⌫`, and on a PC `Ctrl+Backspace`.
 pub(super) fn delete() -> &'static str {
     chord_or("\u{2318}\u{232b}", "ctrl-backspace")
+}
+
+/// The keys that pick the chip at `place` under the field (the first is 0): Control and the number, `⌃1`. A PC has none: there Control and a number is Go to tab, which the window binds
+/// (`keymap::live::tab_keys`), so its chips are picked with the pointer or by typing their prefix, and no tooltip promises a key that another job holds.
+pub(super) fn chip(place: usize) -> Option<&'static str> {
+    match place {
+        0 => mac_only("\u{2303}1"),
+        1 => mac_only("\u{2303}2"),
+        2 => mac_only("\u{2303}3"),
+        3 => mac_only("\u{2303}4"),
+        4 => mac_only("\u{2303}5"),
+        5 => mac_only("\u{2303}6"),
+        6 => mac_only("\u{2303}7"),
+        7 => mac_only("\u{2303}8"),
+        8 => mac_only("\u{2303}9"),
+        _ => None,
+    }
+}
+
+/// Whether Control and a number picks a chip in this window: where a chip has the keys that say so (`chip`), the tooltip and the key are one rule.
+pub(super) fn chips_by_number() -> bool {
+    chip(0).is_some()
 }
 
 #[cfg(test)]
