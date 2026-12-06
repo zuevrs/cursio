@@ -1572,6 +1572,21 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn is_wakeup_label(&self, _title: &str) -> bool {
         false
     }
+
+    /// Whether this agent takes a tool server at an address in `session/new` although its answer to `initialize` does not say so: Hermes Agent's has no `mcpCapabilities` at all, and a real `session/new`
+    /// that named a server at an address was accepted and called, because its adapter reads every entry that is not a program as an address with its headers. Read only where the handshake says nothing of
+    /// `http` (what it says, a no too, is believed over the card), and only for a card whose `tools_door` is `Http`. `false` for every agent whose handshake says what it takes.
+    fn takes_an_address_unsaid(&self) -> bool {
+        false
+    }
+
+    /// Whether `call`, the `toolCallId` of a `session/request_permission`, is this agent's ask to be let call Cursio's OWN question tool: an agent that puts every call of a tool of a server to the person before
+    /// it runs puts that one too, in a card whose title is the whole call and not the question, and the question card follows when the call runs. The Thread then answers the ask itself with the offer that
+    /// lets the call go once and draws nothing (the person's step is the question card). Said of the call by its id alone: only that tool of the Cursio server, never another tool of it, and never a tool of
+    /// another server that has the same words in its name. `false` for every agent, and for every call of an agent that does not ask so.
+    fn is_own_question_call(&self, _call: &str) -> bool {
+        false
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it

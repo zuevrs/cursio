@@ -416,6 +416,19 @@ impl VendorAcpQuirks for GeminiQuirks {
         }
         Some(HelperFrame::Said { update: Value::Object(frame), fact: None })
     }
+
+    /// Gemini CLI puts every call of a tool of an MCP server to the person before it runs (`session/request_permission`, kind `other`, four offers: `proceed_always_server` and `proceed_always_tool`, which allow always,
+    /// `proceed_once`, which allows once, and `cancel`, which rejects once), and its card for Cursio's own question tool has the whole call for its title, the questions and all, so a person was asked to allow a
+    /// call that is a question and then asked the question. The call is Cursio's own question tool when the name that its id says (`name_in_id`) is `mcp_`, the server Cursio gives a Thread, `_` and the tool
+    /// that asks (`mcp_cursio_ask_user_question`); another tool of that server, and the same tool name on another server, are no such call. Gemini CLI joins the names of a server and of a tool with an
+    /// underscore, so the name alone cannot tell the tool `ask_user_question` of the server `cursio` from the tool `user_question` of a server `cursio_ask`: the Thread asks it of a call only while the address
+    /// of its own tools is open.
+    fn is_own_question_call(&self, call: &str) -> bool {
+        let Some(name) = name_in_id(call) else {
+            return false;
+        };
+        name.strip_prefix("mcp_").and_then(|rest| rest.strip_prefix(crate::mcp_setup::NAME)).and_then(|rest| rest.strip_prefix('_')) == Some(crate::mcp::ask::NAME)
+    }
 }
 
 /// The tool of Gemini CLI that hands work to a helper: its docs call the tool `invoke_agent` and the helper the `Generalist Agent`. SEEN (a real turn whose policy refused it): the call is told by ONE update and no

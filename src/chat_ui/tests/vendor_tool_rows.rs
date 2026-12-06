@@ -1,6 +1,7 @@
 //! The row of ONE call of Cursio's `pane_list`, as five real agents worded it and as each card says it (b5380): the words that the agent sent make no row of a tool of a server in the window
 //! (`Calling` and the agent's own words, a hash and an underscore name), and the title that the card makes of them is the row that every agent's tool of a server has, `Ran pane_list in cursio`.
-//! Pure words, no window: `vendors::reword_tests` pins what each card says, `acp::trace_tests` the replay of each whole wire.
+//! Pure words, no window: `vendors::reword_tests` pins what each card says, `acp::trace_tests` the replay of each whole wire. The last test is of Cursio's own question tool, which Hermes Agent is given
+//! at the address of its Thread: the row of that call is the row of a question, as for every agent that is given the tool.
 
 use crate::chat::ToolState;
 use crate::chat_ui::rich::{ServerRow, server_row};
@@ -34,4 +35,31 @@ fn what_each_agent_sent_is_no_row_of_a_tool_of_a_server_but_what_its_card_says_i
             }
         }
     }
+}
+
+#[test]
+fn hermes_agents_call_of_cursios_question_tool_is_the_row_of_a_question_and_no_other_call_of_its_is() {
+    // Hermes Agent calls a server that a client sent `editor_NAME_` and eight hexadecimal digits (SEEN on 0.23.2 for `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`), and the question tool
+    // is called so too: `mcp__editor_cursio_<hash>__ask_user_question`.
+    let title = "mcp__editor_cursio_86ff2559__ask_user_question";
+    let reworded = |title: &str| {
+        let call = CallWords { title, kind: "other", meta: None, input: None, places: None };
+        VendorId::Hermes.spec().acp_quirks.reword_call(&call).map(|said| said.title)
+    };
+    // As it comes it is a tool of a server whose name is the agent's bookkeeping, and no question: the row would have said `Ran ask_user_question in editor_cursio_86ff2559`.
+    assert!(matches!(server_row(title, None, ToolState::Done), ServerRow::Tool { ref server, .. } if server == "editor_cursio_86ff2559"), "{title}");
+    // As its card says it, the row is the one that every agent's question has: `Asking you` while the card of the question stands, `Asked you` after it, whatever ended the call.
+    let said = reworded(title).expect("the card says the call of the tool of Cursio's server that a client sent");
+    assert_eq!(said, "mcp__cursio__ask_user_question");
+    assert_eq!(server_row(&said, Some("questions: [1]"), ToolState::Running), ServerRow::Question { verb: "Asking", names: "cursio ask_user_question questions: [1]".to_string() });
+    for state in [ToolState::Done, ToolState::Failed, ToolState::Stopped] {
+        assert_eq!(server_row(&said, None, state), ServerRow::Question { verb: "Asked", names: "cursio ask_user_question".to_string() }, "{state:?}");
+    }
+    // The same name on another server of the person's, and another tool of Cursio's, are not the question: they are said with the names that were sent.
+    assert_eq!(reworded("mcp__editor_github_86ff2559__ask_user_question").as_deref(), Some("mcp__github__ask_user_question"));
+    assert!(matches!(server_row("mcp__github__ask_user_question", None, ToolState::Done), ServerRow::Tool { .. }));
+    assert_eq!(reworded("mcp__editor_cursio_86ff2559__pane_list").as_deref(), Some("mcp__cursio__pane_list"));
+    // A server of Hermes' own list with the name of Cursio's has no `editor_` and no hash: it is left as it came, and so is a hash that is not eight hexadecimal digits.
+    assert_eq!(reworded("mcp__cursio__ask_user_question"), None);
+    assert_eq!(reworded("mcp__editor_cursio_86ff255__ask_user_question"), None);
 }

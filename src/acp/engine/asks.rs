@@ -129,6 +129,12 @@ impl Engine {
             self.line(out, Block::Tool, &shown);
             return;
         }
+        // An agent that puts every call of a tool of a server to the person asks to be let call Cursio's own question tool too, and the card that the question is follows when the call runs: the call
+        // is let go once, with no card of its own and no place in the queue (`own_question_leave`).
+        if let Some(at) = self.own_question_leave(&ask, params) {
+            out.push(Out::Agent(reply(&id, selected(&ask, at))));
+            return;
+        }
         if self.too_many_waiting(&id, &ask.title, cancelled(), out) {
             return;
         }
@@ -152,6 +158,18 @@ impl Engine {
         let chat_id = self.next_ask();
         self.asks.push_back(Pending { id, ask, choice: Choice::new(question, offer_names), what: What::Permission, chat_id, window: None });
         self.queued(out);
+    }
+
+    /// The offer of `ask` that lets the call go once, when the ask is the agent's leave to call Cursio's own question tool: the card of the agent says so of the id of the call
+    /// (`is_own_question_call`), the Thread gave the agent that tool (its card has no question tool of its own and the address of the Thread's tools is open) and the agent offers to allow
+    /// the call ONCE. None for any other ask, which goes on to the person: another tool, a call that only offers to allow it always (more than was asked for), an agent whose card says no, and
+    /// a Thread that was not given the tool. The person is asked the question, by the card of the tool, and not whether the call that puts it may be made.
+    fn own_question_leave(&self, ask: &Ask, params: &Value) -> Option<usize> {
+        let card = self.vendor().filter(|card| card.lacks_question_tool && !self.asks_itself)?;
+        if !self.doorway_is_open() || !card.acp_quirks.is_own_question_call(text(params.get("toolCall")?, "toolCallId")?) {
+            return None;
+        }
+        ask.offers.iter().position(|offer| offer.way == Way::AllowOnce)
     }
 
     /// The ask of question `at` of a set, with what was given to the questions of it so far (`kept`, one place for each).

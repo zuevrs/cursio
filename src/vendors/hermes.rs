@@ -217,6 +217,12 @@ impl VendorAcpQuirks for HermesQuirks {
     fn is_wakeup_label(&self, title: &str) -> bool {
         title.trim_start().starts_with("[/loop wakeup")
     }
+
+    /// Its `initialize` answer has no `mcpCapabilities` (SEEN on 0.23.2, `traces/hermes/hermes_read.jsonl`), and a `session/new` that names a server at an address is taken all the same: the server is
+    /// started as a client of that address and its tools are called (SEEN with a stand-in server). So the address is given where the handshake says nothing, and not where it says `http: false`.
+    fn takes_an_address_unsaid(&self) -> bool {
+        true
+    }
 }
 
 /// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any
@@ -506,14 +512,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Not with certainty. SEEN on 2026-11-21: `session/load` and `session/resume` of a session that its screen began went through ACP and replayed the turn, so a way back exists; NOT seen: a Thread that
     // was let go of while it was quiet and came back with the agent going on from what was said in it. A start of it is 3 s on a warm home and 10 to 25 s on the first runs, which a person would wait for again.
     wake: super::wake::Wake::Never("`session/load` replays a session of it (seen), but no Thread of it was seen to come back with the agent going on from it, and its start takes seconds"),
-    // The baseline of the protocol: a program on stdio. It says no `mcpCapabilities`.
-    tools_door: super::ToolsDoor::Stdio,
+    // Its tools are Cursio's at an address, with the person's own servers beside it as programs. Its real answer to `initialize` has no `mcpCapabilities` at all (`traces/hermes/hermes_read.jsonl`), which for every other
+    // agent means "a program". SEEN on 0.23.2, a real `session/new` that named ONE server at an address (type `http`, a name, a url, no headers) was accepted all the same, and a stand-in server saw `initialize`, `tools/list`
+    // and `tools/call` from it: its adapter reads every entry that is not a program as an address with its headers and tests no capability (`_mcp_server_config`). So the card says the address
+    // (`HermesQuirks::takes_an_address_unsaid`) where its handshake does not, and a handshake that says `http: false` is believed over the card (`Doorway::learn`).
+    tools_door: super::ToolsDoor::Http,
     // It has NO question tool of its own (SEEN in a real run of 2026-12-06, the cell X3 C08: it searched its tools twice, `ask user multiple choice question` and `ask_user`, found none among 24 and asked in
-    // plain text), so `true` is the fact about the agent. It stays `false` because `true` is a promise that Cursio gives it its own `ask_user_question`, which is listed only by the address of the Thread
-    // (`mcp/ask.rs`: the program of the door `Stdio` has no one to ask), and this card cannot say `Http`: its real answer to `initialize` has no `mcpCapabilities` (`traces/hermes/hermes_read.jsonl`), and
-    // an agent that says no address is given the program (`door.rs`). A card with `true` and `Stdio` would claim a tool that is never in the list (`tools_door_tests`). What it needs: that its `initialize`
-    // says `mcpCapabilities.http`, or that a real Hermes is seen to take an `http` entry of `session/new` all the same (not seen yet); then the two fields change together.
-    lacks_question_tool: false,
+    // plain text), and Cursio's own `ask_user_question` is listed only at the address of the Thread (`mcp/ask.rs`: the program of the door `Stdio` has no one to ask). With the address the card says both: the two
+    // fields change together (`tools_door_tests`).
+    lacks_question_tool: true,
     // The installer at its own address, SEEN 2026-11-21: `https://hermes-agent.nousresearch.com/install.sh` answered 200 with a script of 68 KB, which refuses Windows ("On Windows use
     // install.ps1"). Shown, copied or typed into a tab, never run by Cursio. It is a line for a Unix shell, so a PC is told where its installer is, in words (`windows` below), and is shown
     // no line. The homepage is in the catalogue's `Meta`.

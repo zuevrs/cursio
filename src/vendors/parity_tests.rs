@@ -203,6 +203,8 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::OpenCode, "question_tool", Kind::ByDesign, "its own question tool is switched off for `opencode acp` (ACP cannot answer it, and the agent would wait for ever), so Cursio gives it its own `ask_user_question` at the address of the Thread"),
     // Mended to the new fact (2026-12-06): Gemini CLI's card says `lacks_question_tool` now, so its cell is `Cursio's own` and says why, as the four above do.
     (VendorId::Gemini, "question_tool", Kind::ByDesign, "a real run said that it has no question tool of its own in any mode and asked in plain text, so Cursio gives it its own `ask_user_question` at the address of the Thread, which its `initialize` allows"),
+    // Mended to the new fact (its question tool): Hermes Agent's card says `lacks_question_tool` now, so its cell is `Cursio's own` and says why, as the five above do.
+    (VendorId::Hermes, "question_tool", Kind::ByDesign, "a real run searched its tools twice and found no question tool among its 24, so Cursio gives it its own `ask_user_question` at the address of the Thread, which its `session/new` takes though its `initialize` does not say so"),
 ];
 
 /// How many cells are owed (`Kind::Owed`) at the time of this sweep. It only goes DOWN: a line that is mended takes this number down with it, and a line that is added is a card that was

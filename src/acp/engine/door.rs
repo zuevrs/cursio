@@ -11,6 +11,8 @@
 //! - the card says `Http` and the agent says it takes an address: the door. Cursio's own tools are the address; the person's other tool
 //!   servers are programs, which the agent starts: left out where the card says it refuses them (dsh), kept beside the address where it
 //!   does not (`VendorSpec::refuses_programs`, fix188 t2).
+//! - the card says `Http` and the agent says nothing of an address, and the card says that it takes one all the same (`takes_an_address_unsaid`,
+//!   Hermes Agent: its `initialize` has no `mcpCapabilities`): the door, as if it had said it. An agent that says it takes none is believed.
 //! - no card, a program that was refused by an agent that said it takes an address: the door, asked for once.
 //!
 //! `door` and `HTTP` are the code's own words for this. What a person reads of it says `address` (an address of the tools, private to the
@@ -25,7 +27,7 @@ use crate::vendors::{ToolsDoor, VendorSpec};
 pub(super) struct Doorway {
     /// The door of this Thread, while the agent's process lives.
     door: Option<crate::mcp_http::Door>,
-    /// The agent said in `initialize` that it takes a tool server at an address.
+    /// The agent said in `initialize` that it takes a tool server at an address, or said nothing of one and its card says that it takes one all the same.
     takes_an_address: bool,
     /// The tools are given as an address: the card says so, or a program was refused by an agent that takes an address.
     by_door: bool,
@@ -47,7 +49,9 @@ pub(super) struct Doorway {
 impl Doorway {
     /// What `initialize` said of the agent (`agentCapabilities`) and what its card says: the way the first request is made.
     pub(super) fn learn(&mut self, capabilities: &Value, card: Option<&VendorSpec>) {
-        self.takes_an_address = capabilities.get("mcpCapabilities").and_then(|said| said.get("http")).and_then(Value::as_bool).unwrap_or(false);
+        // What the agent says wins, a no too; where it says nothing of `http`, its card may say that it takes an address all the same (never a name of an agent here).
+        let said = capabilities.get("mcpCapabilities").and_then(|how| how.get("http")).and_then(Value::as_bool);
+        self.takes_an_address = said.unwrap_or_else(|| card.is_some_and(|card| card.acp_quirks.takes_an_address_unsaid()));
         self.by_door = self.takes_an_address && card.is_some_and(|card| card.tools_door == ToolsDoor::Http);
         self.programs_too = self.by_door && card.is_some_and(|card| !card.refuses_programs);
     }
@@ -542,5 +546,38 @@ mod tests {
         // moved the pin to Claude Code's, which gives its tools as a program still.)
         assert_eq!(said(Some(crate::vendors::VendorId::Claude.spec()), none.clone(), vec![cursio_server()]), 0);
         assert_eq!(said(None, none, vec![cursio_server()]), 0);
+    }
+
+    /// What `learn` makes of a handshake and a card: whether the agent takes an address, whether the tools go by the address, and whether the person's own programs go beside it.
+    fn learned(capabilities: &Value, card: Option<&VendorSpec>) -> (bool, bool, bool) {
+        let mut way = Doorway::default();
+        way.learn(capabilities, card);
+        (way.takes_an_address, way.by_door, way.programs_too)
+    }
+
+    #[test]
+    fn a_card_that_says_an_address_is_taken_gives_it_where_the_handshake_says_nothing_of_one_and_a_no_of_the_agent_is_believed() {
+        use crate::vendors::VendorId;
+        let hermes = VendorId::Hermes.spec();
+        // Nothing of `http`: no `mcpCapabilities` at all (what Hermes Agent's real `initialize` has), an empty one, one that names only the other kind, and `http` that is no yes or no.
+        for said in [json!({}), json!({"loadSession": true}), json!({"mcpCapabilities": {}}), json!({"mcpCapabilities": {"sse": true}}), json!({"mcpCapabilities": {"http": "yes"}})] {
+            assert_eq!(learned(&said, Some(hermes)), (true, true, true), "{said}: the card's word, with the person's own programs beside the address (Hermes does not refuse them)");
+        }
+        assert_eq!(learned(&json!({"mcpCapabilities": {"http": true}}), Some(hermes)), (true, true, true), "what it says, a yes too");
+        // What the agent says wins, a no too: it is given the program, and told once that it cannot ask with a card (`say_no_address`).
+        assert_eq!(learned(&json!({"mcpCapabilities": {"http": false}}), Some(hermes)), (false, false, false));
+        assert_eq!(learned(&json!({"mcpCapabilities": {"http": false, "sse": true}}), Some(hermes)), (false, false, false));
+    }
+
+    #[test]
+    fn a_handshake_that_says_nothing_of_an_address_gives_none_to_any_other_card_and_to_no_card() {
+        use crate::vendors::VendorId;
+        for vendor in VendorId::ALL.into_iter().filter(|vendor| *vendor != VendorId::Hermes) {
+            for said in [json!({}), json!({"mcpCapabilities": {}}), json!({"mcpCapabilities": {"http": false}})] {
+                assert_eq!(learned(&said, Some(vendor.spec())), (false, false, false), "{}: {said}", vendor.spec().key);
+            }
+        }
+        assert_eq!(learned(&json!({}), None), (false, false, false), "an agent with no card says what it says");
+        assert_eq!(learned(&json!({"mcpCapabilities": {"http": true}}), None), (true, false, false), "and an address that it takes is not asked of it before it refused the program");
     }
 }

@@ -1,7 +1,7 @@
-//! What each agent's card is given of Cursio's tools, card by card (build88 h7): every agent but dsh, Codex, Cursor Agent, OpenCode and Gemini CLI is given what it always was, byte
+//! What each agent's card is given of Cursio's tools, card by card (build88 h7): every agent but dsh, Codex, Cursor Agent, OpenCode, Gemini CLI and Hermes Agent is given what it always was, byte
 //! for byte (the program, its name and its words), and the tools it lists are the ones that `cursio mcp` lists at the level the person set. Cursio's own
 //! question tool is in the list of dsh, of Codex (fix188 t2: Codex's card was flipped), of Cursor Agent (2026-11-19: its card was flipped), of OpenCode (b4733: its card was
-//! flipped) and of Gemini CLI (2026-12-06: its card was flipped) and in no other's.
+//! flipped), of Gemini CLI (2026-12-06: its card was flipped) and of Hermes Agent (its card was flipped, and says the address that its `initialize` does not) and in no other's.
 
 use super::tools_door::{dsh, key_of, knock, servers_of, takes_an_address, url_of};
 use super::*;
@@ -33,7 +33,7 @@ pub(super) fn listed_for(key: &str) -> (Vec<String>, Value) {
 }
 
 #[test]
-fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_and_gemini_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
+fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_opencode_gemini_and_hermes_and_in_no_other_and_the_rest_of_each_list_is_the_same() {
     let mut base: Option<Vec<String>> = None;
     for vendor in VendorId::ALL {
         let card = vendor.spec();
@@ -46,9 +46,10 @@ fn the_question_tool_and_the_secret_tool_are_in_the_list_of_dsh_codex_cursor_ope
         assert!(names.iter().any(|name| name == "pane_list"), "{}: the tools of the level `panes`: {names:?}", card.key);
         // Mended to the new fact (2026-11-19): Cursor Agent is given the question tool too, since its real turns found none of its own in any mode.
         // Mended to the new fact again (b4733): so is OpenCode, whose own question tool is switched off for `opencode acp`.
-        // Mended to the new fact (2026-12-06): so is Gemini CLI, which said in a real run that it has none (the cell X3 C08) and says in its `initialize` that it takes an address. Hermes Agent has none either and
-        // is NOT in the list: its `initialize` has no `mcpCapabilities`, so its card says `Stdio`, and the program that it is given has no one to ask.
-        let is_given = matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini);
+        // Mended to the new fact (2026-12-06): so is Gemini CLI, which said in a real run that it has none (the cell X3 C08) and says in its `initialize` that it takes an address.
+        // Mended to the new fact (its question tool): so is Hermes Agent, which has none either (the same cell). Its `initialize` has no `mcpCapabilities`, but its card says the address (`takes_an_address_unsaid`),
+        // and `hermes_question_tool` has the tests with its recorded handshake; this one gives every card the handshake that says `http`, so what it holds is the card's door.
+        let is_given = matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Hermes);
         assert_eq!(names.iter().any(|name| name == "ask_user_question"), is_given, "{}: {names:?}", card.key);
         // The tool that asks for a secret (b2752) comes by the same door and is listed where the question tool is, and nowhere else.
         assert_eq!(names.iter().any(|name| name == "request_secret"), is_given, "{}: {names:?}", card.key);
@@ -72,7 +73,7 @@ fn cursor_reaches_every_tool_of_its_level_through_the_address_and_the_two_that_a
 }
 
 #[test]
-fn every_card_but_dsh_codex_cursor_opencode_and_gemini_is_given_the_program_byte_for_byte_as_it_always_was() {
+fn every_card_but_dsh_codex_cursor_opencode_gemini_and_hermes_is_given_the_program_byte_for_byte_as_it_always_was() {
     let always = cursio_server(&["mcp"]).to_json();
     for vendor in VendorId::ALL {
         let card = vendor.spec();
@@ -81,8 +82,8 @@ fn every_card_but_dsh_codex_cursor_opencode_and_gemini_is_given_the_program_byte
         // entry at all (`devin_tools_door.rs`); the pin held for it, to the byte, while the card said `Stdio`.
         if card.tools_door == crate::vendors::ToolsDoor::File {
             assert!(server.is_null(), "{}: it starts only the tools of its own list, so the Thread sends it no entry: {server}", card.key);
-        // And (2026-12-06) Gemini CLI, whose real `initialize` says that it takes an address.
-        } else if matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini) {
+        // And (2026-12-06) Gemini CLI, whose real `initialize` says that it takes an address. And Hermes Agent, whose card says the address that its `initialize` does not.
+        } else if matches!(vendor, VendorId::Dsh | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode | VendorId::Gemini | VendorId::Hermes) {
             assert_eq!(server["type"], "http", "{} takes an address", card.key);
         } else {
             assert_eq!(server.to_string(), always.to_string(), "{}: the entry is the program's, to the byte", card.key);

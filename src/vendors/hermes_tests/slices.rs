@@ -65,11 +65,15 @@ fn its_sessions_are_not_read_and_its_wake_is_never_because_no_recorded_handshake
 }
 
 #[test]
-fn it_runs_nothing_through_the_clients_terminal_and_takes_tool_servers_on_stdio() {
+fn it_runs_nothing_through_the_clients_terminal_and_takes_tool_servers_at_an_address_that_its_handshake_does_not_name() {
     let spec = hermes();
     assert!(!spec.client_terminal, "unknown: whether it runs its commands through the client's terminal has not been looked at");
-    assert_eq!(spec.tools_door, ToolsDoor::Stdio, "its `initialize` says no `mcpCapabilities`");
-    assert!(!spec.lacks_question_tool);
+    // Mended to the new fact (its question tool): the pin said `Stdio` and `!lacks_question_tool`. Its `initialize` still says no `mcpCapabilities`, but a real `session/new` that named a server at an address was
+    // taken all the same, so the card says `Http` and that it takes an address unsaid (`takes_an_address_unsaid`); it has no question tool of its own (a real run found none among its 24), so Cursio's is given.
+    assert_eq!(spec.tools_door, ToolsDoor::Http, "a real `session/new` with a server at an address was taken, though its `initialize` says no `mcpCapabilities`");
+    assert!(spec.lacks_question_tool, "it searched its tools twice for a question tool and found none");
+    assert!(spec.acp_quirks.takes_an_address_unsaid(), "the address is what its card says where its handshake does not");
+    assert!(!spec.refuses_programs, "the person's own servers go beside the address as programs, as they went before");
 }
 
 #[test]
