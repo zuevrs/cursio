@@ -317,6 +317,14 @@ impl EventListener for Events {
             | PtyEvent::ColorRequest(..)
             | PtyEvent::TextAreaSizeRequest(_)
             | PtyEvent::ClipboardLoad(..) => lock(&self.0).push(event),
+            // The bell is the server's to hear for the scripts that listen (`server_events`); the window rings it itself, from the same bytes. A bell right after a bell, with nothing
+            // between them, says no more than the first, so a program that prints a file of them leaves one.
+            PtyEvent::Bell => {
+                let mut collected = lock(&self.0);
+                if !matches!(collected.last(), Some(PtyEvent::Bell)) {
+                    collected.push(event);
+                }
+            }
             // What the window does with these, it does itself, from the same
             // bytes.
             _ => {}
@@ -1905,6 +1913,8 @@ pub struct Server {
     presence: presence::Presence,
     /// The ground that each window said it is drawn on, and the ground that the programs chose their colours for (`server_appearance`).
     appearances: appearance::Appearances,
+    /// The connections that said `Request::Events`, which are told what happens in the panes (`server_events`).
+    listeners: pane_events::Listeners,
 }
 
 #[derive(Default)]
@@ -2207,6 +2217,7 @@ impl Server {
             banners: Mutex::new(crate::notify_verb::Pace::default()),
             presence: presence::Presence::default(),
             appearances: appearance::Appearances::default(),
+            listeners: pane_events::Listeners::default(),
         })
     }
 
@@ -3208,6 +3219,8 @@ impl Server {
         // The window that asked for the pane is told what the server knows of it before the program in it can print a word: the reader
         // thread, which sends what it prints, starts below.
         Self::tell_the_maker(client, &pane);
+        // A script that listens is told that the pane is there before the program in it can print a word, as the window is (`server_events`).
+        self.pane_appeared(&pane);
         // A pane that takes the place of one that ended starts with the lines that one had, and a word that they are
         // over: they come before the shell's own output, which is read only from here on.
         let revived = carried.or_else(|| {
@@ -3588,6 +3601,8 @@ impl Server {
         if inner.exited.is_some() {
             return;
         }
+        // What a script that listens is told if this changes the state, or the words with it (`server_events`).
+        let stated = self.listening().then(|| pane_events::state_of(inner));
         if !repeat {
             if said.state == Some(AgentState::Working)
                 && (said.task.is_some()
@@ -3630,6 +3645,9 @@ impl Server {
                     task: status.task.clone(),
                     activity: status.activity.clone(),
                 });
+            }
+            if !upgraded_end && let Some(before) = stated {
+                self.state_changed(pane, inner, before);
             }
             self.propagate_to_parent_with(pane, inner, prev_own_state, upgraded_end, said.background.unwrap_or(0));
             if pane.chat.is_none() {
@@ -4329,6 +4347,8 @@ impl Server {
         let Some(pane) = lock(&self.panes).remove(&id) else {
             return false;
         };
+        // A script that listens is told that it is gone, whichever way it was taken out (`server_events`).
+        self.pane_gone(&pane);
         // What it was when it was at work, taken before anything of it is let go; the Manager is told when the rest is done.
         let was = if tell { lock(&pane.inner).at_work() } else { None };
         self.prune_tabs();
@@ -5867,6 +5887,8 @@ impl Server {
                 self.shutdown();
                 return false;
             }
+            // A script listens: it is told what happens in the panes it asked for from now on (`server_events`).
+            Request::Events { panes, kinds } => self.listen_for_events(client, panes, kinds),
         }
         true
     }
@@ -6205,6 +6227,7 @@ impl Server {
         lock(&self.clients).retain(|other| other.id != client.id);
         self.forget_presence(&client);
         self.forget_appearance(&client);
+        self.forget_events_of(client.id);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
             self.leave_pane(&pane, client.id);
@@ -6490,8 +6513,20 @@ fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
     let events = std::mem::take(&mut *lock(&inner.events.0));
     for event in events {
         match event {
-            PtyEvent::Title(title) => inner.title = wire::tidy(&title, MAX_PANE_TITLE),
-            PtyEvent::ResetTitle => inner.title = None,
+            PtyEvent::Title(title) => {
+                let title = wire::tidy(&title, MAX_PANE_TITLE);
+                let changed = inner.title != title;
+                inner.title = title;
+                if changed {
+                    server.tell_event(wire::EventKind::Title, pane, inner);
+                }
+            }
+            PtyEvent::ResetTitle => {
+                if inner.title.take().is_some() {
+                    server.tell_event(wire::EventKind::Title, pane, inner);
+                }
+            }
+            PtyEvent::Bell => server.bell_rang(pane, inner),
             PtyEvent::PtyWrite(text) => pane.reply(text.into_bytes()),
             PtyEvent::ColorRequest(index, format) => {
                 let color = inner
@@ -6583,7 +6618,7 @@ impl Server {
     /// The program of `pane` ended with `code`: the windows are told after the last of its output, and the feed of the pane that started it, the
     /// memory of who started whom and the plugins that listen. The part of `wait_pane` that a test can reach, for it needs no program.
     fn pane_exited(&self, pane: &Pane, code: i32) {
-        let (called, was) = {
+        let (called, was, told) = {
             let mut inner = lock(&pane.inner);
             // What it was doing when its program ended, taken before the status goes with the program (`server_ends`).
             let was = inner.at_work();
@@ -6595,8 +6630,14 @@ impl Server {
             inner.trail.clear();
             inner.tracker = Tracker::default();
             inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
-            (inner.name.clone().unwrap_or_default(), was)
+            // What a script that listens is told, made while the pane is locked and sent once the table has been looked at (see below).
+            let told = self.listening().then(|| pane_events::event_of(wire::EventKind::Exited, pane, &inner));
+            (inner.name.clone().unwrap_or_default(), was, told)
         };
+        // A pane that was closed was told as gone (`close_pane` took it out of the table first, and its program ends because it was hung up): a script is not told that it ended too.
+        if let Some(event) = told.filter(|_| self.pane(pane.id).is_some()) {
+            self.tell_listeners(event);
+        }
         if let Some(parent) = pane.parent() {
             self.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
         }
@@ -6908,6 +6949,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 if inner.taps.cwd.is_none() { plugins_told_of_cwd(&mut inner.plugin_cwd, cwd.as_deref()) } else { None };
             let cwd = inner.folder_to_tell(cwd);
             if inner.process != process || inner.cwd != cwd || forgotten || ports_changed || inner.password != password {
+                let folder_moved = inner.cwd != cwd;
                 inner.process = process;
                 inner.cwd = cwd;
                 inner.password = password;
@@ -6923,6 +6965,13 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 }
                 let reply = pane.info_reply(&inner);
                 inner.broadcast_reply(&reply);
+                // A script that listens is told that the folder moved, and that the agent's word went with the agent (`server_events`).
+                if folder_moved {
+                    server.tell_event(wire::EventKind::Cwd, pane, &inner);
+                }
+                if forgotten {
+                    server.tell_event(wire::EventKind::State, pane, &inner);
+                }
             }
             drop(inner);
             if let Some(was) = back {
@@ -8039,6 +8088,18 @@ mod server_workflow_tests;
 #[path = "server_size_one_bound_tests.rs"]
 mod size_one_bound_tests;
 
+/// What a script that listens (`cursio events`) is told: a pane that appeared or is gone, an agent whose state changed, a bell, a title, a folder, a program that ended.
+#[path = "server_events.rs"]
+mod pane_events;
+/// What a script that listens is told, as the server tells it: the panes are the server's test panes, and what a program prints is given to the pane's terminal.
+#[cfg(test)]
+#[path = "server_events_tests.rs"]
+mod pane_events_tests;
+/// The same over a real start: a program in a real shell that sets a title, rings the bell and ends (it needs a pseudo-terminal, so a Mac that cannot open one skips it).
+#[cfg(test)]
+#[path = "server_events_real_tests.rs"]
+mod pane_events_real_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -8251,7 +8312,8 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Float { .. }
                     | Request::Adopt { .. }
                     | Request::ReadRuns { .. }
-                    | Request::TurnRelease { .. },
+                    | Request::TurnRelease { .. }
+                    | Request::Events { .. },
                 Reply::Ok,
             )
             | (Request::Adopt { .. }, Reply::Refused { .. })
@@ -8326,6 +8388,38 @@ impl Line {
                 && answers(request, &reply) {
                     return Ok(reply);
                 }
+        }
+    }
+
+    /// Says `Request::Events` for the `panes` and `kinds` given (none named is all) and hands each event that the server tells to `each`, as it comes, for as long as the server keeps the connection: `each`
+    /// says whether to go on. The panes are as quiet as they are, so no time is put on the wait for the next one (the line's 15 seconds are for an answer). It ends with `Ok` when the server hangs up,
+    /// and with the server's own words when it refuses. The news that every connection is told, and the server's `Ok`, are not events and are let by.
+    pub fn listen(&mut self, panes: &[u32], kinds: &[wire::EventKind], mut each: impl FnMut(wire::PaneEvent) -> bool) -> std::io::Result<()> {
+        self.stream.write_all(&wire::control(&Request::Events { panes: panes.to_vec(), kinds: kinds.to_vec() }))?;
+        self.stream.set_read_timeout(None)?;
+        loop {
+            let raw = match wire::read_raw(&mut self.reader) {
+                Ok(raw) => raw,
+                // The server went away, or took the connection back: the end of the stream, which is no fault of the line.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::BrokenPipe
+                    ) =>
+                {
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            };
+            match raw.into_outgoing()? {
+                wire::Outgoing::Reply(Reply::Event(event)) => {
+                    if !each(event) {
+                        return Ok(());
+                    }
+                }
+                wire::Outgoing::Reply(Reply::Error { message, .. }) => return Err(std::io::Error::other(message)),
+                _ => {}
+            }
         }
     }
 }

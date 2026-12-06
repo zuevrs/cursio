@@ -49,6 +49,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Workflow { verb: WorkflowVerb::Watch, pane: None }, "workflow"),
         // b1703: the bar under an agent's pane that goes back asks the same server for the reach of the tape and for a time as a picture.
         (Request::TapeAt { pane: 1, ago_ms: Some(60_000) }, "tape_at"),
+        // `cursio events` listens only to a server that said `events`, which an older one would hang up on.
+        (Request::Events { panes: Vec::new(), kinds: Vec::new() }, "events"),
     ]);
     later
 }

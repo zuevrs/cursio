@@ -137,6 +137,9 @@ fn the_server_answers_through_its_door_with_the_tape_and_the_greeting_has_the_wo
     }
     assert_eq!(Request::TapeAt { pane: 2, ago_ms: None }.needs_read(), Some(wire::READS_TAPE_AT));
     assert_eq!(wire::READS_TAPE_AT, "tape_at");
-    assert_eq!(wire::reads().last().map(String::as_str), Some("tape_at"), "a new word is put at the end of the list");
+    // Mended to the new fact: the word is no longer the last, `events` came after it. A new word goes at the end of the list, so this one stays where it was put: after `workflow`, before `events`.
+    let reads = wire::reads();
+    let place = |word: &str| reads.iter().position(|said| said == word).unwrap_or_else(|| panic!("the greeting has no `{word}`"));
+    assert!(place("workflow") < place("tape_at") && place("tape_at") < place("events"), "a new word is put at the end of the list: {reads:?}");
     let _ = std::fs::remove_dir_all(dir);
 }

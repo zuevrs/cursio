@@ -179,9 +179,12 @@ fn a_verb_whose_usage_says_it_takes_a_computer_is_handed_over_or_works_panes_and
 ///
 /// Mended in b2778 to the new fact: `workflow` was added to the commands that work panes. It takes `--machine` as every one of them does (`control::run` reads it first, so a
 /// computer that is not one of the config ends 2 before the verb is looked at), and on another computer it asks that computer's server, whose runs and panes they are.
-const PANE_VERBS_LOOKED_AT: [&str; 22] = [
+///
+/// Mended to the new fact: `events` was added to the commands that work panes. It takes `--machine` as every one of them does (`control::run` reads it first, so a computer that is not one of
+/// the config ends 2 before the verb is looked at), and on another computer it listens to that computer's server, whose panes they are; the end of its stream says whose server ended.
+const PANE_VERBS_LOOKED_AT: [&str; 23] = [
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e", "notify", "run", "workflow",
+    "restart", "open", "-e", "notify", "run", "workflow", "events",
 ];
 
 /// The one of them that connects nowhere: it prints the Skill and has no computer to be about.

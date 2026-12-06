@@ -4,7 +4,7 @@ Pick what you want to do.
 
 - **I want to start.** The [guide](GUIDE.md) goes task by task, from your first Thread to a pull request. [INSTALL.md](INSTALL.md) has the download, the first screen and what leaves your Mac.
 - **I want my agents to tell me, and to use Cursio.** [agents.md](agents.md) says how each agent is connected and what Cursio changes for it.
-- **I want to script it.** [scripts.md](scripts.md) has `cursio run`, a recipe for the Shortcuts app, and driving the window from a file.
+- **I want to script it.** [scripts.md](scripts.md) has `cursio run`, a recipe for the Shortcuts app, `cursio events` to listen to the panes, and driving the window from a file.
 - **I use tmux.** [tmux.md](tmux.md) says what a tmux in a pane does, and how to give Cursio tmux's prefix and keys.
 - **I want it on another computer.** [remote.md](remote.md) puts a Mac mini or a Linux server in the same window. On a PC, [What does not work yet](WINDOWS.md#what-does-not-work-yet) has the first build.
 - **I want to write a plugin that draws in the window.** [plugins.md](plugins.md) lists what Luau code can use, and how to check a plugin before you install it.

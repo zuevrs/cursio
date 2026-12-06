@@ -807,6 +807,16 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ago_ms: Option<u64>,
     },
+    /// A script listens (`cursio events`): from now on, and until the connection ends, the server tells this connection what happens in the panes, each thing as a `Reply::Event` (a pane that appeared or is
+    /// gone, an agent whose state changed, a bell, a new title or folder, a program that ended). Answered with `Ok` once the connection is among the listeners; nothing is told of what happened before. Only a
+    /// server that said `events` in `Welcome::reads` can read it. `panes` and `kinds` keep the news to those panes (by number) and those kinds; none named is all of them, and saying it again changes what
+    /// the connection is told from then on.
+    Events {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        panes: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kinds: Vec<EventKind>,
+    },
 }
 
 /// What a `Request::Workflow` asks.
@@ -990,6 +1000,7 @@ impl Request {
             Request::ReadAt { .. } => Some(READS_READ_AT),
             Request::Workflow { .. } => Some(READS_WORKFLOW),
             Request::TapeAt { .. } => Some(READS_TAPE_AT),
+            Request::Events { .. } => Some(READS_EVENTS),
             _ => None,
         }
     }
@@ -1015,6 +1026,8 @@ pub const READS_READ_AT: &str = "read_at";
 pub const READS_WORKFLOW: &str = "workflow";
 /// A server that says this reads `Request::TapeAt` (the bar under an agent's pane that goes back through its tape: how far the tape reaches, and the screen of a time as a picture).
 pub const READS_TAPE_AT: &str = "tape_at";
+/// A server that says this reads `Request::Events` (`cursio events`) and tells the connection that asked it `Reply::Event`.
+pub const READS_EVENTS: &str = "events";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1029,6 +1042,7 @@ pub fn reads() -> Vec<String> {
         READS_READ_AT.to_string(),
         READS_WORKFLOW.to_string(),
         READS_TAPE_AT.to_string(),
+        READS_EVENTS.to_string(),
     ]
 }
 
@@ -1725,6 +1739,85 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         said: Option<String>,
     },
+    /// One thing that happened in a pane, told to a connection that said `Events` and to no other (`server_events`). It is news and the answer to nothing.
+    Event(PaneEvent),
+}
+
+/// What happened to a pane that a script may listen for (`Request::Events`, `cursio events`): the words are the ones that the command says and takes.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    /// A pane was made, by a window, a command or an agent.
+    Appeared,
+    /// A pane was closed and is no longer in the server.
+    Gone,
+    /// What the agent in the pane says of its state changed (`AgentState`), or went away with the agent: the shell is in front again.
+    State,
+    /// The program rang the terminal bell.
+    Bell,
+    /// The program set the title of the pane, or took it back.
+    Title,
+    /// The folder that the pane is in changed.
+    Cwd,
+    /// The program of the pane ended. The pane stays, with the code, until it is closed.
+    Exited,
+}
+
+impl EventKind {
+    /// Every kind, in the order that a person is told them.
+    pub const ALL: [EventKind; 7] =
+        [EventKind::Appeared, EventKind::Gone, EventKind::State, EventKind::Bell, EventKind::Title, EventKind::Cwd, EventKind::Exited];
+
+    /// The word that names it.
+    pub fn word(self) -> &'static str {
+        match self {
+            EventKind::Appeared => "appeared",
+            EventKind::Gone => "gone",
+            EventKind::State => "state",
+            EventKind::Bell => "bell",
+            EventKind::Title => "title",
+            EventKind::Cwd => "cwd",
+            EventKind::Exited => "exited",
+        }
+    }
+
+    /// The kind that a word names, as typed: whole words only, in any case.
+    pub fn parse(word: &str) -> Option<EventKind> {
+        let word = word.trim().to_ascii_lowercase();
+        EventKind::ALL.into_iter().find(|kind| kind.word() == word)
+    }
+}
+
+/// One thing that happened in a pane, as a connection that said `Events` is told it (`Reply::Event`): what it was, and the pane as it stands just after it. The keys are the ones that `cursio ps --json` has
+/// for the same things, so that one line says what a script needs to know without asking again.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PaneEvent {
+    pub kind: EventKind,
+    pub pane: u32,
+    /// The name that the pane was given, if it was.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The program in front of the pane, as `ps` says it.
+    #[serde(default)]
+    pub program: String,
+    /// Where the pane is.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// The title that the program set, one line.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// What the agent in the pane says of its state, if it says any.
+    #[serde(default)]
+    pub state: Option<AgentState>,
+    /// What the agent said with it.
+    #[serde(default)]
+    pub message: Option<String>,
+    /// The code that the program ended with, once it has.
+    #[serde(default)]
+    pub exited: Option<i32>,
+    /// The pane that started this one.
+    #[serde(default)]
+    pub parent: Option<u32>,
 }
 
 /// The screen of a pane at a time on its tape (`Reply::Tape`): how long before now that was (the time asked for, or the oldest that the tape holds where that was older), the size the screen had, and the escape
@@ -3034,3 +3127,7 @@ mod workflow_tests;
 /// The word that says a pane was made to run a Thread (`PaneInfo::thread`; b5050): told only where it is true, read back as said, and read as false from a server before it.
 #[cfg(test)]
 mod pane_thread_tests;
+
+/// What a script that listens is sent and told (`Request::Events`, `Reply::Event`): read back as said, the word `events` of the welcome, the words of the kinds, and what a peer leaves out.
+#[cfg(test)]
+mod events_tests;

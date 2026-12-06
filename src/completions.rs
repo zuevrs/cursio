@@ -241,6 +241,7 @@ pub const VERBS: &[Verb] = &[
         &["--phase", "--pane", "--id", "--json"],
         More::Nothing,
     ),
+    verb("events", "print what happens in the panes, a line each, until stopped", &[], &["--json", "--pane", "--kind"], More::Nothing),
     verb(
         "tab",
         "open one tab with a pane for each command, list tab groups, bring one forward, or end one",

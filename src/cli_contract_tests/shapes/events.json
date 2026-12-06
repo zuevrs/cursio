@@ -1,0 +1,12 @@
+{
+  "exited": "null|number",
+  "folder": "null|string",
+  "kind": "string",
+  "message": "null|string",
+  "name": "null|string",
+  "pane": "number",
+  "parent": "null|number",
+  "program": "string",
+  "state": "null|string",
+  "title": "null|string"
+}

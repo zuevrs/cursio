@@ -57,6 +57,15 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               wait until the agent is done, waiting for you or has
                               failed (or --for working, exit, quiet; --state idle,
                               blocked, exited, stalled)
+       cursio events [--json] [--pane N]... [--kind NAME]...
+                              print what happens in the panes, a line each, as it happens, until Ctrl-C or the session server ends (one
+                              plain line on standard error, exit 1). Nothing of what happened before: `ps` says what is there. The kinds:
+                              appeared (a pane is made), gone (it is closed), state (an agent's state or its words changed), bell, title
+                              (set or taken back), cwd (its folder changed) and exited (its program ended; the pane stays until it is
+                              closed). --pane and --kind keep only those panes and kinds, each as often as you like or with commas; a word
+                              that is no kind is refused (exit 2) with the kinds there are. --json prints one line of JSON for each, with
+                              the same keys every time: `kind`, `pane`, `name`, `program`, `folder`, `title`, `state`, `message`, `exited`
+                              and `parent`
        cursio name PANE [NAME]
                               name a pane, or take its name away
        cursio close [--subtree] PANE
@@ -183,6 +192,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
     - `4` = `stalled` (agent working with no output for `--stalled-after` seconds)
     - `5` = `refused` (the cap on agents each, idempotence conflict, or a worker that asks for more power than its Manager has, refused by the server)
     - `124` = `timeout` (deadline elapsed before target state was reached)
+- `cursio events [--json] [--pane <n>]... [--kind <kind>]...`: Listen to the panes: one line for each thing that happens (`appeared`, `gone`, `state`, `bell`, `title`, `cwd`, `exited`), as it happens, until the session server ends (exit `1`) or you stop it. With `--json` every line is an object with the same keys (`kind`, `pane`, `name`, `program`, `folder`, `title`, `state`, `message`, `exited`, `parent`). It tells nothing of what happened before it began (`cursio ps` says what is there now) and does not end by itself, so start it in the background of a script and read its lines; never run it as a call that you wait for.
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
 - `cursio agent list [--json]`: List the coding agents Cursio knows and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). The person's profiles (`[[profile]]` in the config) come after the agents: with `--json` an entry with `profile` true, a `name`, an `agent`, a `model`, an `effort` and a `mode` (`null` for the agent's own) and `when_to_use`; none, nothing is added. Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
@@ -1829,7 +1839,7 @@ pub fn whoami_text(value: &Value) -> String {
 /// fails for a command that is added here and has not been looked at there.
 pub(crate) const PANE_VERBS: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e", "notify", "run", "workflow",
+    "restart", "open", "-e", "notify", "run", "workflow", "events",
 ];
 
 /// Whether `command` is one of those that work panes.
@@ -1877,6 +1887,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "-e" => open::run_in_tab(rest),
         "run" => run_verb::run_command(rest),
         "workflow" => workflow_verb::workflow(rest),
+        "events" => events_verb::events(rest),
         _ => return None,
     };
     Some(exit_of(result))
@@ -4320,6 +4331,9 @@ mod run_verb;
 
 /// `cursio workflow`: where a run of several steps stands, kept by the session server across a restart (b2778).
 mod workflow_verb;
+
+/// `cursio events`: what happens in the panes, a line each, for a script that listens.
+mod events_verb;
 
 /// How often `cursio wait` looks at its panes: a quarter of a second while what they say changes, a second once it has stood still for ten (b4278).
 mod wait_pace;

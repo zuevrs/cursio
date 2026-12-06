@@ -1125,7 +1125,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "notify", "tab", "agent", "status",
-    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run", "workflow",
+    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run", "workflow", "events",
 ];
 
 fn verb_help(verb: &str) -> Option<String> {

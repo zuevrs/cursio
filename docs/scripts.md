@@ -1,6 +1,6 @@
 # Scripts
 
-You can run one command through Cursio and read what came of it with `cursio run -- COMMAND`, run a command in a pane from the Shortcuts app, or drive the whole window from a file of steps, with no person at the keyboard.
+You can run one command through Cursio and read what came of it with `cursio run -- COMMAND`, run a command in a pane from the Shortcuts app, listen to what happens in the panes with `cursio events`, or drive the whole window from a file of steps, with no person at the keyboard.
 
 ## Run a command and read what it wrote
 
@@ -44,6 +44,20 @@ $CURSIO run --machine work -- uptime
 ```
 
 A command that fails ends with a code other than 0, and the shortcut stops there and shows what `cursio` wrote on its error line: that no pane is called build, that there is no pane 7, or that no Computer is called work. Where Cursio is not running, `ps` answers `[]` and ends with 0, and `send` says that no session server is running. `cursio actions --json` lists every command and the flags of each.
+
+## Listen to the panes
+
+A script that has to react when something happens in a pane (an agent that waits for you, a bell, a program that ended) can listen instead of asking again and again. `cursio events` connects to the session server and prints one line for each thing that happens, as it happens, until you stop it with Ctrl+C or the session server ends. It tells nothing of what happened before it began: `cursio ps` says what is there now.
+
+```sh
+cursio events                                      # pane 3 (build) is waiting: needs a file
+cursio events --json --pane 3 --kind state,bell    # one line of JSON for each, only for pane 3
+cursio events --json | jq 'select(.kind == "gone") | .pane'     # the number of each pane that is closed
+```
+
+The kinds are `appeared` (a pane is made), `gone` (it is closed), `state` (what an agent says it is doing changed), `bell`, `title` (set, or taken back), `cwd` (the folder of the pane changed) and `exited` (its program ended; the pane stays until it is closed, and `gone` follows then). `--pane` takes the number that `cursio ps` says and `--kind` one of those words; each can be given again or with commas, and a word that is no kind is refused with the list of them.
+
+Every line of `--json` has the same keys, `kind`, `pane`, `name`, `program`, `folder`, `title`, `state`, `message`, `exited` and `parent`, and says the pane as it stands just after what happened: what it has not is `null`. A pane that rings in a loop is one `bell` in each quarter of a second. When the session server ends, the command says so on one line of standard error and ends with 1, so a loop that runs it can start it again.
 
 ## Drive the window from a file
 
