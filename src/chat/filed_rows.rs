@@ -55,11 +55,15 @@ pub const FORGIVEN_AFTER: u32 = 20 * QUIET_LOOKS;
 /// What stands in the place of a row that its file could not give back.
 pub const UNREADABLE: &str = tr_const!("This part of the Thread could not be read back.");
 
-/// The names under which the window's saves of its state ask the rows (`Rows::memo`): the note of a switch of agent (`workspace::carry_on`) and the last turn that was kept
-/// (`workspace::card::turn_group`). The window asks both while the rows are still in memory, just before it files them (`Rows::look_asking`), so that a Thread that lies in its file is saved
-/// from what it kept and is not read back for them: measured, twelve Threads that went to their files were all read back at the Asleep step, thirteen minutes later, for these two questions.
+/// The names under which the window's saves and looks ask the rows (`Rows::memo`): the note of a switch of agent (`workspace::carry_on`), the last turn that was kept
+/// (`workspace::card::turn_group`), what the rows say of the agent's sign-in (`workspace::sign_in_memory`, at every event of every pane) and where they end and whether the agent's words
+/// are the last of them (`ChatLog::writing_item`, asked when a Thread's view is made). The window asks all of them while the rows are
+/// still in memory, just before it files them (`Rows::look_asking`), so that a Thread that lies in its file is not read back for them: measured, twelve Threads that went to their files were
+/// all read back at the Asleep step, thirteen minutes later, for the first two, and six of them once more for the third.
 pub const SEAM: &str = "seam";
 pub const LAST_KEPT: &str = "last_kept";
+pub const SIGN_IN: &str = "sign_in";
+pub const TAIL: &str = "tail";
 
 /// What the looks that the window makes at its Threads over and over (every second, at every drawing of the rail) ask of their rows. A Thread that is filed answers them from what was
 /// known when it went to the file, and is not read back for them: a look that read every row of every Thread once a second would keep every Thread's rows in memory.

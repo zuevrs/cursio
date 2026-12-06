@@ -128,14 +128,18 @@ fn a_scroll_up_reaches_a_row_that_was_in_the_file_and_the_find_counts_and_steps_
 #[gpui_kit::test]
 fn a_thread_that_went_to_its_file_has_already_answered_what_the_saves_of_the_window_ask(cx: &mut TestAppContext) {
     let (_guard, _handle, terminal, _view) = chat_window(cx, true, a_long_thread());
+    let signs_before = cx.update(|cx| crate::chat::sign_in_signs::of_rows(&terminal.read(cx).chat().expect("a Thread").items));
     assert!(left_alone(cx, &terminal), "the rows went to their file");
     cx.update(|cx| {
         let log = terminal.read(cx).chat().expect("a Thread");
         assert!(log.items.is_filed());
-        // The saves ask with these names (`workspace::carry_on`, `card::turn_group`). A question that would read the rows if it were asked finds the answer kept: nothing is read back.
+        // The saves and looks ask with these names (`workspace::carry_on`, `card::turn_group`, `sign_in_memory`). A question that would read the rows if it were asked finds the answer kept: nothing is read back.
         let seam: Option<String> = log.items.memo(crate::chat::filed_rows::SEAM, |_| panic!("the rows were read back for the note of a switch of agent"));
         let kept = log.items.memo(crate::chat::filed_rows::LAST_KEPT, |_| -> Option<(usize, crate::chat_checkpoint::Turn)> { panic!("the rows were read back for the last kept turn") });
         assert!(seam.is_none() && kept.is_none(), "this Thread was never switched and kept no turn");
+        let signs = log.items.memo(crate::chat::filed_rows::SIGN_IN, |_| -> (usize, bool) { panic!("the rows were read back for the sign-in of the agent") });
+        assert_eq!(signs, signs_before, "the answer that was kept is the answer of the rows as they were");
+        assert!(signs.0 > 0 && !signs.1, "this agent spoke and never asked to sign in: {signs:?}");
         assert!(log.items.is_filed(), "and the rows are still in their file");
     });
 }

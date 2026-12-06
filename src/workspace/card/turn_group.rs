@@ -225,7 +225,8 @@ impl Workspace {
         }
         let kept = |pane: PaneId| {
             let log = self.panes.get(&pane)?.terminal.read(cx).chat()?;
-            let (_, turn) = chat_checkpoint::last_kept(&log.items)?;
+            // Asked at every frame of the panel, and of a Thread that may lie in its file: the answer kept with the rows is the one (`turn_noted`).
+            let (_, turn) = log.items.memo(crate::chat::filed_rows::LAST_KEPT, chat_checkpoint::last_kept)?;
             in_project(&turn, root).then_some(turn)
         };
         let front = self.tabs.get(self.active).map(|tab| tab.focused);

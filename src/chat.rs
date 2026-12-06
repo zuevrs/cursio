@@ -3309,19 +3309,17 @@ impl ChatLog {
     /// Where what is new goes: at the end, but before what waits its turn, which stays the last until it is taken
     /// up.
     fn tail(&self) -> usize {
-        let mut at = self.items.len();
-        while at > 0 && matches!(self.items[at - 1], Item::User { queued: true, .. }) {
-            at -= 1;
-        }
-        at
+        rows_end(&self.items).0
     }
 
     /// The item whose words are being said now: the last of the items that do not wait for their turn (`tail`) when it is the agent's words and a turn is at work. A message that
     /// waits stands after it and is no end of what is being said: the words were taken for a finished answer while it did (nothing of the mending of an answer that is being written
     /// reached them, and they were not paced), which is the case of the person who writes the next message while the agent answers.
     pub fn writing_item(&self) -> Option<usize> {
-        let at = self.tail().checked_sub(1)?;
-        (matches!(self.items[at], Item::Said(_)) && self.working.is_some() && !self.over).then_some(at)
+        // Asked of the rows as one answer (`rows_end`): the view of a Thread that lies in its file asks this when it is made, and it is not read back for it.
+        let (tail, said) = self.items.memo(filed_rows::TAIL, rows_end);
+        let at = tail.checked_sub(1)?;
+        (said && self.working.is_some() && !self.over).then_some(at)
     }
 
     fn add(&mut self, item: Item) {
@@ -4338,6 +4336,23 @@ mod filed_rows_tests;
 // What the window's saves ask of the rows is asked before they are filed.
 #[cfg(test)]
 mod filed_rows_asked_tests;
+/// What the rows say of their agent's sign-in, asked of the rows alone so that a filed Thread answers without being read back.
+pub(crate) mod sign_in_signs;
+#[cfg(test)]
+mod sign_in_signs_tests;
+
+#[cfg(test)]
+mod rows_end_tests;
+
+/// Where what is new goes in `rows` (at the end, before the messages of the person that wait for their turn) and whether the item just before that place is the agent's words. One answer
+/// for `ChatLog::tail` and `ChatLog::writing_item`, so that a Thread whose rows lie in a file says what is being written without reading them back (`filed_rows::TAIL`).
+pub(crate) fn rows_end(rows: &[Item]) -> (usize, bool) {
+    let mut at = rows.len();
+    while at > 0 && matches!(rows[at - 1], Item::User { queued: true, .. }) {
+        at -= 1;
+    }
+    (at, at > 0 && matches!(rows[at - 1], Item::Said(_)))
+}
 
 /// The window's own quiet notes across a replay from the beginning: kept with the messages before them and put back where the replay has said as many (`b968`).
 mod carried_notes;

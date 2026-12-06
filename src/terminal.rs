@@ -114,11 +114,14 @@ fn is_news(took: Duration, told_after: Option<Duration>, asked: bool) -> bool {
     asked && told_after.is_some_and(|after| took >= after)
 }
 
-/// What the window's saves of its state ask of the rows of every Thread (`chat::filed_rows::SEAM`: `workspace::carry_on`, and `LAST_KEPT`: `workspace::card::turn_group`), asked once more while
-/// the rows are still in memory, just before they go to their file (`chat::Rows::look_asking`): a Thread that lies in its file then answers the save from what it kept and is not read back.
+/// What the window's saves and looks ask of the rows of every Thread (`chat::filed_rows::SEAM`: `workspace::carry_on`, `LAST_KEPT`: `workspace::card::turn_group`, and `SIGN_IN`:
+/// `workspace::sign_in_memory`), asked once more while the rows are still in memory, just before they go to their file (`chat::Rows::look_asking`): a Thread that lies in its file then
+/// answers from what it kept and is not read back.
 fn ask_what_the_saves_ask(rows: &chat::Rows) {
     rows.memo(chat::filed_rows::SEAM, crate::chat_ui::carried::seam_of);
     rows.memo(chat::filed_rows::LAST_KEPT, crate::chat_checkpoint::last_kept);
+    rows.memo(chat::filed_rows::SIGN_IN, chat::sign_in_signs::of_rows);
+    rows.memo(chat::filed_rows::TAIL, chat::rows_end);
 }
 
 impl EventEmitter<TerminalEvent> for Terminal {}

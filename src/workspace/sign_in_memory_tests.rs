@@ -89,6 +89,22 @@ fn a_thread_is_read_for_what_its_log_says_of_its_agents_sign_in() {
 }
 
 #[test]
+fn a_thread_that_went_to_its_file_is_read_for_its_sign_in_without_its_rows_being_read_back() {
+    let mut log = thread(GEMINI, Vec::new());
+    log.items.extend((0..chat::filed_rows::MIN_ROWS).map(|at| chat::Item::Said(format!("Answer {at}\n"))));
+    log.apply(card(1));
+    let before = sight_of(&log).expect("a Thread with a name");
+    assert!((before.signs, before.asking) == (chat::filed_rows::MIN_ROWS, true), "the agent spoke, and the card is the newest sign: {before:?}");
+    // The window asks what its looks ask while the rows are in memory, just before it files them (`Terminal::let_go_of_rows`).
+    assert!(log.items.look_asking(true, true, |rows| {
+        rows.memo(chat::filed_rows::SIGN_IN, chat::sign_in_signs::of_rows);
+    }));
+    assert!(log.items.is_filed());
+    assert_eq!(sight_of(&log), Some(before), "the same sight as before the rows went to their file");
+    assert!(log.items.is_filed(), "its rows were not read back for it: the window looks at every Thread at every event of its pane");
+}
+
+#[test]
 fn an_agent_that_asked_is_remembered_through_a_way_chosen_a_pane_turned_into_the_agents_screen_and_a_tab_closed() {
     let now = Instant::now();
     let mut memory = Memory::default();

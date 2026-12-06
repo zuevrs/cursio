@@ -32,17 +32,8 @@ pub(super) fn sight_of(log: &chat::ChatLog) -> Option<Sight> {
     if who.is_empty() {
         return None;
     }
-    let (mut signs, mut card_is_last) = (0, false);
-    for item in &log.items {
-        match item {
-            chat::Item::Ask(ask) if ask.shape.sign_in => card_is_last = true,
-            chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) => {
-                signs += 1;
-                card_is_last = false;
-            }
-            _ => {}
-        }
-    }
+    // Asked of the rows once for as long as they stand as they are: a Thread that went to its file answers without being read back (`Rows::memo`, `chat::sign_in_signs`).
+    let (signs, card_is_last) = log.items.memo(chat::filed_rows::SIGN_IN, chat::sign_in_signs::of_rows);
     Some(Sight { who: who.to_string(), signs, asking: card_is_last || log.login })
 }
 
