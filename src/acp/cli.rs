@@ -1769,7 +1769,8 @@ fn run(mut options: Options) -> i32 {
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
-    // pi has two roads to a Thread (`vendors::pi::Route`): the adapter, as it is started by default, and pi's own protocol, `pi --mode rpc`, which the bridge of `pi_rpc` speaks for.
+    // pi has two roads to a Thread (`vendors::pi::Route`): pi's own protocol, `pi --mode rpc`, which the bridge of `pi_rpc` speaks for and which a Thread takes where nothing says another, and the
+    // adapter, which `route = "acp"` of `[agent_start.pi]` or `CURSIO_PI_ROUTE=acp` picks (its line is then left as it is).
     // The route is read only for the line of pi's adapter, and the choice is made before omp's resolve below, which takes any line that says `--mode rpc` for omp's own.
     if crate::vendors::pi::is_adapter_line(&options.command)
         && let Some(line) = crate::vendors::pi::rpc_start(&options.command, crate::vendors::pi::route_here())

@@ -302,12 +302,13 @@ fn the_quirks_that_the_document_names_are_the_methods_that_each_card_overrides()
     }
 }
 
+// Mended to the new fact: the default road is pi's own protocol now (it was the adapter), and the test is renamed with it.
 #[test]
-fn pi_has_two_roads_to_a_thread_and_the_one_that_runs_today_is_the_default_and_no_other_agent_has_two() {
+fn pi_has_two_roads_to_a_thread_and_the_one_that_cursio_drives_itself_is_the_default_and_no_other_agent_has_two() {
     let found = agents();
     let roads = |key: &str| found.iter().find(|agent| agent["key"] == key).map(|agent| agent["roads"].clone()).unwrap();
     let pi = roads("pi");
-    assert_eq!(pi["default"], "acp", "a person who says nothing is on the road that was there before the other");
+    assert_eq!(pi["default"], "rpc", "a person who says nothing is on pi's own protocol, and the adapter is a word away");
     assert_eq!(pi["setting"], "route in [agent_start.pi]");
     assert_eq!(pi["env"], crate::vendors::pi::ROUTE_ENV);
     let ways = pi["ways"].as_array().expect("the roads are listed");
@@ -321,7 +322,7 @@ fn pi_has_two_roads_to_a_thread_and_the_one_that_runs_today_is_the_default_and_n
     assert_eq!(ways[0]["send_now"]["way"], "stops_and_sends");
     assert_eq!(ways[1]["send_now"]["way"], "into_turn_when_agent_says");
     assert!(ways[1]["stop"].as_str().unwrap_or_default().contains("abort"), "{}", ways[1]);
-    // The card's own line of the document is the adapter's, as it was.
+    // The card's own line of the document is the adapter's card, as it was (the start line it carries is the adapter's, and the road is chosen when the Thread starts): what each road does is in `roads`.
     let card = found.iter().find(|agent| agent["key"] == "pi").unwrap();
     assert_eq!(card["send_now"]["way"], "stops_and_sends");
     for agent in &found {

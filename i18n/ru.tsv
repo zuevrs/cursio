@@ -76,7 +76,7 @@ Show more	Показать больше
 Show less	Показать меньше
 
 # The Tools page: the one line behind the row of pi, where pi is here (b2086)
-pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.	pi-acp хранит инструменты, которые Тред даёт pi, но не передаёт их pi, поэтому pi говорит, что у него их нет.
+Cursio's tools stay with the Thread and are not handed to pi, so pi says it has none.	Инструменты Cursio остаются у Треда и не передаются pi, поэтому pi говорит, что у него их нет.
 Gemini CLI uses these tools only in a folder you have told it to trust. It asks once for a new folder.	Gemini CLI использует эти инструменты только в папках, которым вы разрешили доверять. Для новой папки он спросит один раз.
 # The Tools page: a row for every agent. The word on the row of an agent that is here and whose own list Cursio does not change, and the one line under its name that says why (src/settings_ui/tools_page.rs, apart_words)
 Add by hand	Добавьте вручную

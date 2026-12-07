@@ -34,8 +34,8 @@ pub struct AgentStart {
     pub mode: Option<String>,
     /// What the agent is given of Cursio's tools. Left out: the level of the Tools page.
     pub tools: Option<ChatTools>,
-    /// The road that a Thread of this agent takes, for the one agent that has two (`[agent_start.pi] route = "rpc"`: `acp` is the adapter, `rpc` is pi's own protocol driven by Cursio,
-    /// `vendors::pi::Route`). Left out: the card's own (`pi::DEFAULT_ROUTE`). It is no word of the start line, so the table's other words never carry it.
+    /// The road that a Thread of this agent takes, for the one agent that has two (`[agent_start.pi] route = "acp"`: `acp` is the adapter, `rpc` is pi's own protocol driven by Cursio,
+    /// `vendors::pi::Route`). Left out: the card's own (`pi::DEFAULT_ROUTE`, which is `rpc`). It is no word of the start line, so the table's other words never carry it.
     pub route: Option<String>,
 }
 

@@ -104,18 +104,30 @@ fn the_agent_with_two_roads_says_which_is_on_and_where_that_was_said_and_no_othe
     use crate::vendors::VendorSpec;
     use crate::vendors::pi::Route;
     let pi = VendorId::Pi.spec();
-    assert_eq!(road_of(pi, None, None), Some((Route::Acp, "default")), "nothing said: the road that was there before");
+    // Mended to the new fact: nothing said is pi's own protocol now (it was the adapter), and the adapter is the road that the word `acp` picks.
+    assert_eq!(road_of(pi, None, None), Some((Route::Rpc, "default")), "nothing said: the road that Cursio drives itself");
     assert_eq!(road_of(pi, None, Some("rpc")), Some((Route::Rpc, "config")));
+    assert_eq!(road_of(pi, None, Some("acp")), Some((Route::Acp, "config")), "route = \"acp\" in the config is the adapter");
+    assert_eq!(road_of(pi, Some("acp"), None), Some((Route::Acp, "environment")), "CURSIO_PI_ROUTE=acp is the adapter");
     assert_eq!(road_of(pi, Some(" RPC "), Some("acp")), Some((Route::Rpc, "environment")), "the environment's word wins, in any case and with spaces round it");
+    assert_eq!(road_of(pi, Some("acp"), Some("rpc")), Some((Route::Acp, "environment")), "the environment's word wins over a file that says the other road");
     assert_eq!(road_of(pi, Some("fast"), Some("rpc")), Some((Route::Rpc, "config")), "a word that names no road is not heard");
-    assert_eq!(road_of(pi, Some("fast"), Some("slow")), Some((Route::Acp, "default")));
+    assert_eq!(road_of(pi, Some("fast"), Some("acp")), Some((Route::Acp, "config")));
+    assert_eq!(road_of(pi, Some("fast"), Some("slow")), Some((Route::Rpc, "default")));
     for id in VendorId::ALL.iter().filter(|id| **id != VendorId::Pi) {
         assert_eq!(road_of(id.spec(), Some("rpc"), Some("rpc")), None, "{}", id.spec().key);
     }
 
     let scratch = Scratch::new("doctor-health-roads");
     let health = read_in(&Where::under(&empty_home(&scratch)), false);
-    for (env, setting, on, by) in [(None, None, "acp", "default"), (None, Some("rpc"), "rpc", "config"), (Some("rpc"), None, "rpc", "environment")] {
+    for (env, setting, on, by) in [
+        (None, None, "rpc", "default"),
+        (None, Some("rpc"), "rpc", "config"),
+        (Some("rpc"), None, "rpc", "environment"),
+        (None, Some("acp"), "acp", "config"),
+        (Some("acp"), None, "acp", "environment"),
+        (Some("acp"), Some("rpc"), "acp", "environment"),
+    ] {
         let roads = |card: &VendorSpec| road_of(card, env, setting);
         let json = json_with_roads(&health, &roads);
         let each = json.as_array().expect("an array");

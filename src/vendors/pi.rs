@@ -487,17 +487,18 @@ impl VendorAcpQuirks for PiQuirks {
     }
 }
 
-/// How a Thread of pi reaches it. `Acp` is the adapter `pi-acp`, the road that runs today. `Rpc` is `pi --mode rpc`, which Cursio drives itself (`acp::pi_rpc`): the person's `route` in
-/// `[agent_start.pi]` or the word of `ROUTE_ENV` picks it, once, when the Thread starts, and `cursio doctor --agents` says which is on. The default stays the adapter until the other
-/// has been seen with a real pi (`DEFAULT_ROUTE`); a person who says nothing is on the road they were on.
+/// How a Thread of pi reaches it. `Rpc` is `pi --mode rpc`, which Cursio drives itself (`acp::pi_rpc`): it is the road of a person who says nothing (`DEFAULT_ROUTE`). `Acp` is the adapter
+/// `pi-acp`: the person's `route = "acp"` in `[agent_start.pi]` or the word `acp` of `ROUTE_ENV` picks it, once, when the Thread starts, and `cursio doctor --agents` says which is on and where
+/// the word that picked it was said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     Acp,
     Rpc,
 }
 
-/// The road a Thread of pi takes when nothing says another.
-pub const DEFAULT_ROUTE: Route = Route::Acp;
+/// The road a Thread of pi takes when nothing says another: pi's own protocol, driven by Cursio itself. It was the adapter until a real pi had been driven through the bridge for a turn,
+/// `/compact`, Send now, a Stop and a Thread opened again; the adapter stays a word away.
+pub const DEFAULT_ROUTE: Route = Route::Rpc;
 
 /// The environment word that picks the road, for a test and for a person who tries it for one start: it wins over the config.
 pub const ROUTE_ENV: &str = "CURSIO_PI_ROUTE";
@@ -694,16 +695,21 @@ mod tests {
         words.iter().map(|word| word.to_string()).collect()
     }
 
+    // Mended to the new fact: the default road is pi's own protocol now (it was the adapter), so a word that says nothing, or says what no road is called, is the bridge, and the adapter is picked by the word `acp`.
     #[test]
-    fn the_default_road_is_the_adapter_and_a_word_picks_another_only_when_it_names_one() {
-        assert_eq!(DEFAULT_ROUTE, Route::Acp, "pi stays on the adapter until the other road has been seen with a real pi");
-        assert_eq!(route_chosen(None, None), Route::Acp);
+    fn the_default_road_is_pis_own_protocol_and_a_word_picks_the_adapter_only_when_it_names_it() {
+        assert_eq!(DEFAULT_ROUTE, Route::Rpc, "pi begins on the protocol that Cursio drives itself, and the adapter is a word away");
+        assert_eq!(route_chosen(None, None), Route::Rpc);
+        assert_eq!(route_chosen(Some("acp"), None), Route::Acp, "the environment word picks the adapter");
+        assert_eq!(route_chosen(None, Some("acp")), Route::Acp, "the config's word picks the adapter");
         assert_eq!(route_chosen(Some("rpc"), None), Route::Rpc);
         assert_eq!(route_chosen(None, Some("rpc")), Route::Rpc);
         assert_eq!(route_chosen(Some("acp"), Some("rpc")), Route::Acp, "the environment wins over the config");
         assert_eq!(route_chosen(Some("rpc"), Some("acp")), Route::Rpc);
         assert_eq!(route_chosen(Some("nonsense"), Some("rpc")), Route::Rpc, "a word that names no road is not heard, and the next one is");
-        assert_eq!(route_chosen(Some(""), Some("")), Route::Acp);
+        assert_eq!(route_chosen(Some("nonsense"), Some("acp")), Route::Acp);
+        assert_eq!(route_chosen(Some("nonsense"), Some("other")), Route::Rpc, "no word that names a road: the card's own road");
+        assert_eq!(route_chosen(Some(""), Some("")), Route::Rpc);
         for (word, route) in [("rpc", Some(Route::Rpc)), (" RPC\n", Some(Route::Rpc)), ("Acp", Some(Route::Acp)), ("pi-acp", None), ("rpc2", None), ("", None)] {
             assert_eq!(Route::of_word(word), route, "{word:?}");
         }
@@ -713,6 +719,22 @@ mod tests {
         );
         assert_eq!([Route::Acp.key(), Route::Rpc.key()], ["acp", "rpc"]);
         assert_ne!(Route::Acp.words(), Route::Rpc.words(), "each road says what Send now, Stop and a queued line do on it");
+    }
+
+    #[test]
+    fn the_adapters_line_becomes_the_bridges_where_nothing_is_said_and_stays_the_adapters_where_a_word_asks_for_the_adapter() {
+        let adapter = line(&["npx", "-y", "pi-acp@0.0.34"]);
+        let started = |env: Option<&str>, setting: Option<&str>| rpc_start(&adapter, route_chosen(env, setting));
+        assert_eq!(started(None, None), Some(line(&RPC_COMMAND)), "no word: the Thread starts pi's own protocol");
+        assert_eq!(started(Some("acp"), None), None, "CURSIO_PI_ROUTE=acp: the adapter's line is left as it is");
+        assert_eq!(started(None, Some("acp")), None, "route = \"acp\" in [agent_start.pi]: the adapter's line is left as it is");
+        assert_eq!(started(Some("rpc"), Some("acp")), Some(line(&RPC_COMMAND)), "the environment's word is the one that is heard");
+        assert_eq!(started(Some("acp"), Some("rpc")), None);
+        assert_eq!(started(Some(" ACP\n"), None), None, "case and the spaces round the word do not matter");
+        // A line that the person wrote is theirs on every road, the default included.
+        for own in [&["pi"][..], &["npx", "-y", "pi-acp@0.0.34", "--verbose"], &["node", "pi-acp"], &["sh", "-c", "pi-acp"]] {
+            assert_eq!(rpc_start(&line(own), route_chosen(None, None)), None, "{own:?}");
+        }
     }
 
     #[test]

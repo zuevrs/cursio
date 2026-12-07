@@ -47,6 +47,11 @@ pub(super) struct StandIn {
     pub history: Vec<Value>,
     /// The messages that were steered and that pi has not taken in: `clear_queue` gives them back.
     pub held: Vec<String>,
+    /// What `get_state` says of how many messages the session holds, and of whether it compacts by itself.
+    pub message_count: u64,
+    pub auto_compaction: bool,
+    /// What `get_session_stats` gives where a test sets it; else a full answer.
+    pub stats: Option<Value>,
 }
 
 impl StandIn {
@@ -68,6 +73,9 @@ impl StandIn {
             name: None,
             history: Vec::new(),
             held: Vec::new(),
+            message_count: 0,
+            auto_compaction: true,
+            stats: None,
         }
     }
 
@@ -81,8 +89,8 @@ impl StandIn {
             "followUpMode": "one-at-a-time",
             "sessionFile": format!("/pi/sessions/--work--/2026-12-06T10-00-00_{}.jsonl", self.session),
             "sessionId": self.session,
-            "autoCompactionEnabled": true,
-            "messageCount": 0,
+            "autoCompactionEnabled": self.auto_compaction,
+            "messageCount": self.message_count,
             "pendingMessageCount": self.pending,
         });
         if let Some(name) = &self.name {
@@ -115,15 +123,18 @@ impl StandIn {
             // The levels that the model on takes, in pi's own words: fewer than the six that `--thinking` names, so that a test sees the bridge take pi's list and not its own.
             "get_available_thinking_levels" => Some(json!({"levels": if self.model["reasoning"] == true { json!(["off", "low", "medium", "high"]) } else { json!(["off"]) }})),
             "get_messages" => Some(json!({"messages": self.history})),
-            "get_session_stats" => Some(json!({
-                "sessionFile": "/pi/sessions/s.jsonl",
-                "sessionId": self.session,
-                "userMessages": 1,
-                "assistantMessages": 1,
-                "toolCalls": 0,
-                "tokens": {"input": 1200, "output": 300, "cacheRead": 0, "cacheWrite": 0, "total": 1500},
-                "cost": 0.0123,
-                "contextUsage": {"tokens": 1500, "contextWindow": 200000, "percent": 0.75},
+            "get_session_stats" => Some(self.stats.clone().unwrap_or_else(|| {
+                json!({
+                    "sessionFile": "/pi/sessions/s.jsonl",
+                    "sessionId": self.session,
+                    "userMessages": 1,
+                    "assistantMessages": 1,
+                    "toolCalls": 0,
+                    "totalMessages": 2,
+                    "tokens": {"input": 1200, "output": 300, "cacheRead": 0, "cacheWrite": 0, "total": 1500},
+                    "cost": 0.0123,
+                    "contextUsage": {"tokens": 1500, "contextWindow": 200000, "percent": 0.75},
+                })
             })),
             "prompt" => self.disposition.map(|disposition| json!({"disposition": disposition})),
             "set_model" => {
@@ -162,6 +173,16 @@ impl StandIn {
             }
             "steer" => {
                 self.held.push(command["message"].as_str().unwrap_or_default().to_string());
+                None
+            }
+            "set_session_name" => {
+                self.name = command["name"].as_str().map(str::to_string);
+                None
+            }
+            // pi writes the file where it was told to, and says where; with no place given it chooses its own.
+            "export_html" => Some(json!({"path": command["outputPath"].as_str().unwrap_or("/pi/exports/pi-session-default.html")})),
+            "set_auto_compaction" => {
+                self.auto_compaction = command["enabled"].as_bool().unwrap_or(true);
                 None
             }
             "follow_up" | "abort" | "abort_compaction" | "abort_retry" => None,

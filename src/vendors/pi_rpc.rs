@@ -1,4 +1,4 @@
-//! The second road of a Thread of pi: `pi --mode rpc`, which Cursio drives itself (`acp::pi_rpc`) in place of the adapter `pi-acp`. The road has a card of its own, which is the card of
+//! The road of a Thread of pi that Cursio drives itself, and the one a Thread takes unless a word picks the adapter: `pi --mode rpc` (`acp::pi_rpc`) in place of the adapter `pi-acp`. The road has a card of its own, which is the card of
 //! pi with the words that the engine asks of a card to take a message into a turn that runs. Nothing else of pi's card changes: its sign-in, its sign-out, its files, its hooks and its
 //! settings are the same on both roads, which is why this is a copy of `pi::SPEC` and not another card (`VendorId::Pi` still names it).
 //!

@@ -318,16 +318,16 @@ pub(super) fn apart_words(why: mcp_setup::Apart, name: &str) -> String {
     }
 }
 
-/// The one line that pi has behind its row where pi is here (b2086), and Gemini CLI's own rule about trusted folders where it is here (below). A Thread starts pi with Cursio's tools (`--tools panes`), and `pi-acp`, which runs pi there, keeps the list and does
-/// not hand it to pi (its own README says so), so pi, asked, tells the person that it has no Cursio tool, and the page, which lists pi with the agents that can have them, said nothing of
-/// it. The line is what is so and no more: that the tools are kept and not handed on. Handing them to pi is another work (the adapter of pi), and nothing here is a step for it. Through
-/// `tr!`, as every word of a row that is new is (the table has its Russian).
+/// The one line that pi has behind its row where pi is here (b2086), and Gemini CLI's own rule about trusted folders where it is here (below). A Thread starts pi with Cursio's tools (`--tools panes`), and neither road of pi hands the list to pi (the adapter `pi-acp` keeps it and says in its
+/// own README that it does not, and the bridge that is the default road has no place to give it), so pi, asked, tells the person that it has no Cursio tool, and the page, which lists pi with
+/// the agents that can have them, said nothing of it. The line is what is so and no more: that the tools are kept and not handed on, and it names no program, because the road is the person's to
+/// pick. Handing them to pi is another work, and nothing here is a step for it. Through `tr!`, as every word of a row that is new is (the table has its Russian).
 pub(super) fn tools_note(agent: welcome::Agent, here: bool) -> Option<&'static str> {
     if !here {
         return None;
     }
     match agent {
-        welcome::Agent::Pi => Some(tr!("pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.")),
+        welcome::Agent::Pi => Some(tr!("Cursio's tools stay with the Thread and are not handed to pi, so pi says it has none.")),
         // Seen on Gemini CLI 0.68.0 (A1061b item 2): a server on the user's own list is turned off in a folder that is not trusted, and a new folder is asked about once. It is the program's own rule and
         // no fault of the entry, so the row says it in a line of its own and is not painted as one.
         welcome::Agent::Gemini => Some(tr!("Gemini CLI uses these tools only in a folder you have told it to trust. It asks once for a new folder.")),

@@ -46,7 +46,11 @@ fn a_session_opens_from_the_state_the_models_and_the_commands_of_pi_and_its_id_i
     assert_eq!(effort.category, "thought_level");
     assert_eq!(effort.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["off", "low", "medium", "high"], "the levels are the ones that pi says the model takes");
     let names: Vec<String> = commands_told(&told).expect("the commands").into_iter().map(|command| command.name).collect();
-    assert_eq!(names, ["review", "skill:deploy", "stats", "compact"], "every kind of command that pi lists is in the slash list, and /compact is the bridge's own");
+    assert_eq!(
+        names,
+        ["review", "skill:deploy", "stats", "compact", "autocompact", "export", "session", "name"],
+        "every kind of command that pi lists is in the slash list, and /compact, /autocompact, /export, /session and /name are the bridge's own (mended to the new fact: the adapter's commands are listed on this road too)"
+    );
     let usage = told.iter().find_map(|event| match event {
         chat::Event::Usage { used, size, .. } => Some((*used, *size)),
         _ => None,

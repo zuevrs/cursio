@@ -46,10 +46,35 @@ fn the_road_is_pis_alone_and_the_words_next_to_it_are_kept_as_they_were() {
     assert_eq!(pi.word(StartWord::Model).as_deref(), Some("glm-5.3-flash"), "the four words of the table are still the four");
 }
 
+// Mended to the new fact: the card's own road is pi's own protocol now (it was the adapter), so a file that says nothing leaves pi on it.
 #[test]
 fn a_file_that_says_nothing_of_a_road_leaves_pi_on_the_card_s_own() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse("[agent_start.pi]\nmodel = \"glm-5.3-flash\"\n").unwrap()] {
         assert_eq!(config.pi_route_setting(), None);
-        assert_eq!(pi::route_chosen(None, config.pi_route_setting()), pi::Route::Acp);
+        assert_eq!(pi::route_chosen(None, config.pi_route_setting()), pi::Route::Rpc);
+        assert_eq!(pi::route_source(None, config.pi_route_setting()), "default");
     }
+}
+
+#[test]
+fn a_file_that_says_acp_keeps_pi_on_the_adapter_and_a_file_that_says_rpc_or_nonsense_leaves_it_on_the_bridge() {
+    let acp = Config::parse(&pi_table("\"acp\"")).unwrap();
+    assert_eq!(pi::route_chosen(None, acp.pi_route_setting()), pi::Route::Acp, "route = \"acp\" is the adapter, although the card's own road is the bridge");
+    assert_eq!(pi::route_source(None, acp.pi_route_setting()), "config");
+    let rpc = Config::parse(&pi_table("\"rpc\"")).unwrap();
+    assert_eq!(pi::route_chosen(None, rpc.pi_route_setting()), pi::Route::Rpc);
+    assert_eq!(pi::route_source(None, rpc.pi_route_setting()), "config");
+    for bad in ["\"fast\"", "\"\"", "\"pi-acp\"", "\"ACP2\""] {
+        let config = Config::parse(&pi_table(bad)).unwrap();
+        assert_eq!(pi::route_chosen(None, config.pi_route_setting()), pi::Route::Rpc, "{bad}: no road is named, so the card's own");
+    }
+    // The environment's word is heard over the file's, and a word of it that names no road is not heard at all.
+    assert_eq!(pi::route_chosen(Some("acp"), rpc.pi_route_setting()), pi::Route::Acp, "CURSIO_PI_ROUTE=acp over a file that says rpc");
+    assert_eq!(pi::route_chosen(Some("rpc"), acp.pi_route_setting()), pi::Route::Rpc, "CURSIO_PI_ROUTE=rpc over a file that says acp");
+    assert_eq!(pi::route_chosen(Some("acp"), None), pi::Route::Acp, "CURSIO_PI_ROUTE=acp where the file says nothing");
+    assert_eq!(pi::route_chosen(Some("nonsense"), acp.pi_route_setting()), pi::Route::Acp, "a word that names no road leaves the file's");
+    // A person who wrote the road next to words of the start line keeps all of them.
+    let both = Config::parse("[agent_start.pi]\nmodel = \"glm-5.3-flash\"\nroute = \"acp\"\n").unwrap();
+    assert_eq!(pi::route_chosen(None, both.pi_route_setting()), pi::Route::Acp);
+    assert_eq!(both.agent_start_of(VendorId::Pi).and_then(|table| table.model.as_deref()), Some("glm-5.3-flash"));
 }

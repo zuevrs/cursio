@@ -118,7 +118,8 @@ fn a_command_that_pi_does_not_know_is_a_fact_about_that_pi_and_not_a_fault_of_th
     let updates = wire.updates();
     let commands = updates.iter().find(|update| update["sessionUpdate"] == "available_commands_update").expect("the list is told");
     let names: Vec<&str> = commands["availableCommands"].as_array().unwrap().iter().filter_map(|command| command["name"].as_str()).collect();
-    assert_eq!(names, ["compact"]);
+    // Mended to the new fact: the adapter's own commands are listed on this road too, so a pi that lists none still gives the Thread these five.
+    assert_eq!(names, ["compact", "autocompact", "export", "session", "name"]);
     assert!(updates.iter().all(|update| update["sessionUpdate"] != "usage_update"));
     // A level that pi does not know how to set is refused with pi's own words, and the chip is left as it was.
     wire.pi.refuses.insert("set_thinking_level".into(), "Unknown command: set_thinking_level".into());

@@ -1,6 +1,7 @@
-//! pi's own protocol, `pi --mode rpc`, as a second road to a Thread beside the adapter `pi-acp`: the commands that Cursio writes on pi's input, the records that pi writes on its output,
+//! pi's own protocol, `pi --mode rpc`, as the road of a Thread of pi in place of the adapter `pi-acp`: the commands that Cursio writes on pi's input, the records that pi writes on its output,
 //! pure translators between them and the engine's messages, and a stateful stdio bridge (`PiRpcBridge`) that `cursio acp` puts between the engine and the program when the start
-//! line is `pi --mode rpc` (`vendors::pi::is_rpc_line`). It is chosen by `vendors::pi::Route`, ships off, and changes nothing for a Thread that does not choose it.
+//! line is `pi --mode rpc` (`vendors::pi::is_rpc_line`). It is chosen by `vendors::pi::Route`: it is the default, and `route = "acp"` of `[agent_start.pi]` or `CURSIO_PI_ROUTE=acp` puts a Thread
+//! on the adapter instead, which then runs as it always did.
 //!
 //! What a record is, in one table. The facts are those of pi's RPC mode as its own adapter `pi-acp`, a client of `pi --mode rpc`, uses it; no test runs a real pi, so a field that only a
 //! real run can confirm is read loosely (a field that is missing is taken for the plain case):
@@ -21,7 +22,8 @@
 //! | any other kind, and any line that is no record | nothing (a line that is no record is noise, which the caller shows as a diagnostic)         |
 //!
 //! And the other way, what the engine says and the command that goes to pi: `session/prompt` is `prompt` (always with `streamingBehavior: "followUp"`, so that a prompt that finds pi at work
-//! is queued and never refused), `/compact words` is `compact`, `_session/steering` (Send now) is `steer`, a Stop is `abort` once (after a `clear_queue` where pi holds a queue, and with
+//! is queued and never refused), `/compact words` is `compact`, `/name`, `/export`, `/session` and `/autocompact` (the adapter's own commands, `own.rs`) are `set_session_name`,
+//! `export_html`, `get_session_stats` and `set_auto_compaction`, `_session/steering` (Send now) is `steer`, a Stop is `abort` once (after a `clear_queue` where pi holds a queue, and with
 //! `abort_retry` in a wait for a retry), `session/new` is `get_state`, `get_available_models`, `get_available_thinking_levels` and `get_commands` (and `new_session` where a session was open
 //! already), `session/load` is `switch_session` where the session is another and `get_messages` for what was said in it, `session/set_config_option` is `set_model` or `set_thinking_level`,
 //! and the answer to a dialog is `extension_ui_response`.
@@ -32,12 +34,19 @@ use crate::vendors::pi_rpc::STEER_METHOD;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod own;
+use self::own::OwnStep;
+
 #[cfg(test)]
 mod stand_in;
+#[cfg(test)]
+mod compaction_tests;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod own_tests;
 #[cfg(test)]
 mod records_tests;
 #[cfg(test)]
@@ -97,6 +106,8 @@ enum Asked {
     Switch,
     /// `get_session_stats`: the figures for the ring of the context and the cost.
     Stats,
+    /// A command of one of the adapter's own slash commands, for the turn (the engine's request) that typed it: what it was for, and what is done with the answer (`own.rs`).
+    Own { turn: Value, step: OwnStep },
     /// A command whose answer nobody waits for (`clear_queue`, `abort_compaction`, a reply to a dialog): its failure is no fault of the Thread's.
     Quiet,
 }
@@ -133,6 +144,8 @@ struct Turn {
     id: Value,
     /// It is `/compact`: pi's `compact` answers it, and no run follows.
     compact: bool,
+    /// It is one of the adapter's own commands (`/name`, `/export`, `/session`, `/autocompact`): pi's answers to what they ask end it, and no run follows (`own.rs`).
+    own: bool,
     /// It was stopped (by a Stop, or pi ended its run as aborted).
     aborted: bool,
     /// What the model's last call said went wrong, in its words; none where the last call went well.
@@ -239,6 +252,21 @@ fn compact_words(text: &str) -> Option<&str> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
 
+/// What a compaction that failed is told as: pi's own words, with `Compaction failed` in front once. pi writes the prefix itself in most of its errors, so it is put in front only where the words
+/// do not open with it, in any letter case, and where they do it is written the way the Thread knows it by (the Thread tells a failure once when the note opens with exactly these words, and again
+/// when it does not).
+fn compaction_failure_words(why: &str) -> String {
+    let prefix = omp_rpc::COMPACTION_FAILED;
+    let opens_with_it = why.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    // The prefix ends at the end of a word: `Compaction failedover` is not it.
+    let rest = why.get(prefix.len()..).filter(|rest| opens_with_it && !rest.starts_with(char::is_alphanumeric));
+    match rest {
+        Some(rest) if rest.trim_matches([':', ' ']).is_empty() => prefix.to_string(),
+        Some(rest) => format!("{prefix}{rest}"),
+        None => format!("{prefix}: {why}"),
+    }
+}
+
 /// The words of a message and the pictures that go with it, from the blocks of a prompt: text goes as it is, a picture as pi's `images`, a file that is a link as a line that names its
 /// path (pi reads the file itself, as it reads any file that a message names: the line is the one that the engine writes for an agent whose links lose their address), and a file that
 /// was read for the message as the text of it under its path.
@@ -338,6 +366,16 @@ fn available_commands(commands: &[Value]) -> Vec<Value> {
         .collect();
     if !list.iter().any(|command| command["name"] == "compact") {
         list.push(json!({"name": "compact", "description": "Compact the conversation to free context", "input": {"hint": "[instructions]"}}));
+    }
+    // The adapter's own commands (`own.rs`), each unless pi lists one of the same name: pi's keeps its words, and a line typed with it goes to pi.
+    for (name, about, hint) in own::LISTED {
+        if !list.iter().any(|command| command["name"] == name) {
+            let mut entry = json!({"name": name, "description": about});
+            if let Some(hint) = hint {
+                entry["input"] = json!({"hint": hint});
+            }
+            list.push(entry);
+        }
     }
     list
 }
@@ -439,6 +477,8 @@ pub struct PiRpcBridge {
     /// The id that pi gives the session, and the one the program was started in (`--session`), none where it was not.
     session: String,
     started_in: Option<String>,
+    /// The folder that the engine said the session works in: where `/export` puts its file. Empty where it said none.
+    cwd: String,
     /// A session was opened in this program already: the next one is pi's `new_session`.
     opened: bool,
     opening: Option<Opening>,
@@ -492,6 +532,7 @@ impl PiRpcBridge {
             asked: BTreeMap::new(),
             session: String::new(),
             started_in: None,
+            cwd: String::new(),
             opened: false,
             opening: None,
             state: None,
@@ -541,6 +582,13 @@ impl PiRpcBridge {
         if self.session.is_empty() { self.started_in.clone().unwrap_or_default() } else { self.session.clone() }
     }
 
+    /// The folder that a request to begin or go back to a session names, kept for the file that `/export` writes.
+    fn keep_cwd(&mut self, params: &Value) {
+        if let Some(cwd) = word(params, "cwd") {
+            self.cwd = cwd.to_string();
+        }
+    }
+
     /// Sends a command to pi under an id of its own, remembering what the answer is for.
     fn ask(&mut self, what: Asked, mut command: Value, to: &mut Outs) {
         self.seq += 1;
@@ -583,8 +631,12 @@ impl PiRpcBridge {
                     "_meta": {"steering": {"supported": true}},
                 }),
             ),
-            "session/new" => self.open(id, None, false, to),
+            "session/new" => {
+                self.keep_cwd(params);
+                self.open(id, None, false, to)
+            }
             "session/load" | "session/resume" => {
+                self.keep_cwd(params);
                 let target = word(params, "sessionId").unwrap_or_default().to_string();
                 // A load tells what was said in the session; a resume only goes on from it.
                 self.open(id, Some(target), method == "session/load", to);
@@ -689,7 +741,7 @@ impl PiRpcBridge {
         }
         self.aborting = false;
         if let Some(instructions) = compact_words(&text) {
-            self.turn = Some(Turn { id, compact: true, aborted: false, error: None, stop: None });
+            self.turn = Some(Turn { id, compact: true, own: false, aborted: false, error: None, stop: None });
             self.compaction_told = false;
             let mut command = json!({"type": "compact"});
             if !instructions.is_empty() {
@@ -698,7 +750,14 @@ impl PiRpcBridge {
             self.ask(Asked::Compact, command, to);
             return;
         }
-        self.turn = Some(Turn { id, compact: false, aborted: false, error: None, stop: None });
+        // The adapter's own commands: answered with commands of pi's and the adapter's words (`own.rs`). A line with a picture is a prompt, as it is for the adapter.
+        if images.is_empty()
+            && let Some(own) = own::own_command(&text, &self.commands)
+        {
+            self.own_begin(id, own, to);
+            return;
+        }
+        self.turn = Some(Turn { id, compact: false, own: false, aborted: false, error: None, stop: None });
         // A prompt that finds pi at work (a run that the Thread did not begin) is queued behind it and not refused: pi says `queued`, and the turn is answered when pi settles.
         let mut command = json!({"type": "prompt", "message": text, "streamingBehavior": "followUp"});
         if !images.is_empty() {
@@ -725,6 +784,10 @@ impl PiRpcBridge {
     /// A Stop. Once: what pi holds in its own queue is emptied first (`abort` leaves it, and a message that was steered would begin the next run the moment this one ends), then pi is asked
     /// to abort, and to stop a wait for a retry or a compaction where one is on. A second Stop while the first is not seen to have worked sends nothing; nothing at work, nothing to stop.
     fn stop(&mut self, to: &mut Outs) {
+        // One of the adapter's own commands is waiting for pi's answer: there is no run to abort, and the turn is stopped at once.
+        if self.own_stopped(to) {
+            return;
+        }
         if self.aborting || (!self.streaming && self.turn.is_none() && !self.compacting) {
             return;
         }
@@ -993,6 +1056,7 @@ impl PiRpcBridge {
                     to.update(&session, update);
                 }
             }
+            Asked::Own { turn, step } => self.own_answered(&turn, step, ok, &data, &why, to),
             Asked::Quiet => {}
         }
     }
@@ -1297,7 +1361,11 @@ impl PiRpcBridge {
     }
 
     /// pi finished compacting: what it did, as the Thread's compaction says it. A compaction that pi goes on from (`willRetry`: the run that overflowed is tried again) is not the end of the run.
+    /// A compaction that the person asked for with `/compact` is a turn of its own, and the end of that turn says what became of it, so two things are left to it: a pi that has nothing to
+    /// compact is no failure and the refusal of `compact` is the one calm note (a red one before it was a second word for the same thing), and a stop is not told as the end of the compaction
+    /// (the live line would go back to "Compacting context..." for the moment before the turn is over).
     fn compaction_ended(&mut self, record: &Value, session: &str, to: &mut Outs) {
+        let manual = self.turn.as_ref().is_some_and(|turn| turn.compact);
         self.compacting = false;
         self.compaction_told = true;
         if record.get("willRetry").and_then(Value::as_bool).unwrap_or(false) {
@@ -1305,11 +1373,26 @@ impl PiRpcBridge {
         }
         let result = record.get("result").cloned().unwrap_or(Value::Null);
         if let Some(why) = word(record, "errorMessage") {
-            to.notice(session, "error", &format!("{}: {why}", omp_rpc::COMPACTION_FAILED));
-            to.update(session, json!({"sessionUpdate": "compaction_update", "status": "failed"}));
+            // One line, as the Thread's notes are.
+            let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+            // The Thread reads the words of a refused `/compact` by `compaction_note`, so the same function says here whether they are the quiet kind: a pi with nothing to compact is not failing.
+            match super::dialect::compaction_note(&why) {
+                Some((calm, false)) => {
+                    if !manual {
+                        to.notice(session, "info", &calm);
+                        to.update(session, json!({"sessionUpdate": "compaction_update", "status": "skipped"}));
+                    }
+                }
+                _ => {
+                    to.notice(session, "error", &compaction_failure_words(&why));
+                    to.update(session, json!({"sessionUpdate": "compaction_update", "status": "failed"}));
+                }
+            }
         } else if record.get("aborted").and_then(Value::as_bool).unwrap_or(false) {
             to.notice(session, "info", "Compaction aborted");
-            to.update(session, json!({"sessionUpdate": "compaction_update", "status": "cancelled"}));
+            if !manual {
+                to.update(session, json!({"sessionUpdate": "compaction_update", "status": "cancelled"}));
+            }
         } else {
             let mut update = json!({"sessionUpdate": "compaction_update", "status": "completed"});
             if let Some(before) = result.get("tokensBefore").and_then(Value::as_u64) {
@@ -1329,6 +1412,16 @@ impl PiRpcBridge {
         let id = word(record, "id").unwrap_or_default().to_string();
         // What pi waits for must be answered, or its run holds: a dialog that cannot be read, or shown (too many, or one with nothing to choose), is answered as given up.
         let waits = matches!(word(record, "method"), Some("select" | "confirm" | "input" | "editor"));
+        // A Stop is on. pi's `abort` does not end an extension's command that asks one question after another: it goes on to the next question the moment the one that was open is
+        // answered as given up. A card for that question would open on a turn that was stopped and its answer would only bring the next one, so it is given up the same way, with no card
+        // and nothing told to the engine, and the command runs out of questions. What is only told (a notice, a title) is told as before, and a question that comes after the run has
+        // settled (`aborting` is off again) is a card as it always was. A question with no id cannot be answered and is not shown either.
+        if waits && self.aborting {
+            if !id.is_empty() {
+                to.pi.push(omp_rpc::ExtensionUiResponse::cancelled(id).to_json_line());
+            }
+            return;
+        }
         let Ok(request) = serde_json::from_value::<ExtensionUiRequest>(record.clone()) else {
             if waits && !id.is_empty() {
                 to.pi.push(omp_rpc::ExtensionUiResponse::cancelled(id).to_json_line());

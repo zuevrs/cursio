@@ -1,6 +1,6 @@
-//! What the Tools page says of pi, in one line (b2086). A Thread starts pi through `pi-acp`, which keeps the tools that the Thread's line gives it and does not hand them to pi (its own
-//! README says so), so pi, asked, tells the person that it has no Cursio tool; and the page, which lists pi with the agents that can have them, said nothing of it. The line is what is true
-//! and no more: that the tools are kept and not handed on. Handing them to pi is another work (pi's own adapter), and nothing here starts or writes anything.
+//! What the Tools page says of pi, in one line (b2086). A Thread starts pi with the tools that the Thread's line gives it, and neither road of pi hands them to pi, so pi, asked, tells the
+//! person that it has no Cursio tool; and the page, which lists pi with the agents that can have them, said nothing of it. The line is what is true and no more: that the tools are kept and
+//! not handed on. Handing them to pi is another work, and nothing here starts or writes anything.
 
 use super::tools_calm::{press_on, tools_window};
 use super::*;
@@ -35,9 +35,9 @@ fn pi_says_in_one_line_under_its_row_that_its_tools_are_kept_and_not_handed_to_i
     assert!(note.h > 0.0 && note.h <= 2.0 * 17.0 + 1.0, "ONE line of the page's small text, wrapped at most once: {note:?}");
     let told = said(cx, &view);
     let line = told.lines().find(|line| line.trim_start().starts_with("tools note:")).unwrap_or_else(|| panic!("the readout has no line of it: {told}"));
-    // The words say what is so (kept, not handed on) and do not name the work that is not done here.
-    assert!(line.contains("pi-acp") && line.contains("keeps") && line.contains("does not hand"), "{line}");
-    assert!(!line.to_lowercase().contains("wire") && !line.to_lowercase().contains("adapter"), "the words of the code are not for a person: {line}");
+    // The pin of the words themselves (that the line named `pi-acp` and said keeps and does not hand) is deleted with the road's change: a Thread of pi is no longer on that adapter by default, so the
+    // line names no program, and a pin of a word is not kept. What stays is that no word of the code is in the line.
+    assert!(!line.to_lowercase().contains("wire") && !line.to_lowercase().contains("adapter") && !line.contains("pi-acp"), "the words of the code are not for a person: {line}");
 
     // Another agent's panel has no such line: only the one that is open is drawn, and it is not pi.
     let other = press_on(cx, handle, &view, "tools-row-codex");

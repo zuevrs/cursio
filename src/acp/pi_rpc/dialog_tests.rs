@@ -155,3 +155,154 @@ fn a_question_through_the_engine_is_a_card_and_the_choice_is_the_answer() {
     assert_eq!(answers.len(), 1, "{:?}", rig.wrote);
     assert_eq!((answers[0]["id"].as_str(), answers[0]["value"].as_str()), (Some("u9"), Some("production")));
 }
+
+// ---- a Stop while an extension's command asks one question after another
+
+/// What the engine says to the bridge when the person presses Stop with a card open, in its own order: the cancel first, and then the card's answer as given up.
+fn stopped_with_a_card_open(wire: &mut Wire, stop_id: u64, card: &Value) {
+    wire.asks(stop_id, "session/cancel", json!({"sessionId": "s"}));
+    wire.engine_line(&json!({"jsonrpc": "2.0", "id": card, "result": {"action": "cancel"}}).to_string());
+}
+
+/// A pi that is at work on an extension's command (`/dialogs`): it answers the prompt when the command ends, and the first of its questions is a card, which is returned.
+fn at_a_command_that_asks() -> (Wire, Value) {
+    let mut wire = Wire::open();
+    wire.pi.disposition = Some("handled");
+    wire.pi.ignores.insert("prompt".into());
+    wire.prompts(3, "/dialogs");
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "d1", "method": "select", "title": "Pick a colour", "options": ["red", "green"]}));
+    let said = wire.take();
+    let (card, _) = question(&said);
+    (wire, card)
+}
+
+fn cards_in(said: &[Message]) -> usize {
+    said.iter().filter(|message| matches!(message, Message::Request { method, .. } if method == "elicitation/create")).count()
+}
+
+#[test]
+fn a_question_that_comes_after_a_stop_is_given_up_at_once_and_no_card_opens_for_it() {
+    for method in ["select", "confirm", "input", "editor"] {
+        let (mut wire, card) = at_a_command_that_asks();
+        stopped_with_a_card_open(&mut wire, 4, &card);
+        assert_eq!(replies(&wire), [json!({"type": "extension_ui_response", "id": "d1", "cancelled": true})], "the card that was open is given up as it always was");
+        // The command, which `abort` does not end, asks its next question the moment the first is given up.
+        wire.pi_says(json!({"type": "extension_ui_request", "id": "d2", "method": method, "title": "Sure?", "message": "again", "options": ["Yes", "No"]}));
+        assert_eq!(cards_in(&wire.take()), 0, "{method}: no card opens after the Stop");
+        let all = replies(&wire);
+        assert_eq!(all.last(), Some(&json!({"type": "extension_ui_response", "id": "d2", "cancelled": true})), "{method}: it is answered as given up, so that the command goes on to its end");
+        assert_eq!(wire.commands_of("abort").len(), 1, "{method}");
+    }
+}
+
+#[test]
+fn the_turn_ends_stopped_when_the_command_runs_out_of_questions_and_a_question_after_that_is_a_card() {
+    let (mut wire, card) = at_a_command_that_asks();
+    stopped_with_a_card_open(&mut wire, 4, &card);
+    for (id, method) in [("d2", "confirm"), ("d3", "input"), ("d4", "editor")] {
+        wire.pi_says(json!({"type": "extension_ui_request", "id": id, "method": method, "title": "next", "message": "m"}));
+    }
+    assert_eq!(cards_in(&wire.take()), 0);
+    assert_eq!(replies(&wire).len(), 4, "the open card and the three that came after were each answered once");
+    assert_eq!(wire.answers(3), 0, "the turn is the command's and it is not over yet");
+    // The command ends, and pi answers the prompt that began it.
+    wire.answer_late("prompt");
+    assert_eq!(wire.answer(3).and_then(Result::ok), Some(json!({"stopReason": "cancelled"})));
+    assert_eq!(wire.answers(3), 1);
+    // The next command's first question is a card again: the Stop was of the turn that is over.
+    wire.pi.ignores.insert("prompt".into());
+    wire.prompts(5, "/dialogs");
+    wire.take();
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "d5", "method": "select", "title": "Pick again", "options": ["a", "b"]}));
+    assert_eq!(cards_in(&wire.take()), 1);
+}
+
+#[test]
+fn what_an_extension_only_tells_is_told_while_a_stop_is_on() {
+    let (mut wire, card) = at_a_command_that_asks();
+    stopped_with_a_card_open(&mut wire, 4, &card);
+    wire.take();
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "n1", "method": "notify", "message": "stopping now", "notifyType": "warning"}));
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "t1", "method": "setTitle", "title": "pi - the project"}));
+    let updates = wire.updates();
+    assert_eq!(kinds_of(&updates), ["notice", "session_info_update"]);
+    assert_eq!((updates[0]["level"].as_str(), updates[0]["message"].as_str()), (Some("warning"), Some("stopping now")));
+}
+
+#[test]
+fn a_question_with_no_id_or_of_a_kind_that_does_not_wait_is_left_as_it_was_while_a_stop_is_on() {
+    let (mut wire, card) = at_a_command_that_asks();
+    stopped_with_a_card_open(&mut wire, 4, &card);
+    wire.take();
+    let before = replies(&wire).len();
+    // A question that has no id cannot be answered, so none is sent, and it is no card either.
+    wire.pi_says(json!({"type": "extension_ui_request", "method": "select", "title": "Pick", "options": ["a"]}));
+    // What is not one that waits: a status, a widget, and a kind that nobody knows.
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "s1", "method": "setStatus", "statusKey": "k", "statusText": "busy"}));
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "w1", "method": "setWidget", "widgetKey": "k", "widgetLines": ["a"]}));
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "x1", "method": "somethingNew", "title": "?"}));
+    assert!(wire.take().is_empty());
+    assert_eq!(replies(&wire).len(), before, "nothing was sent for any of them");
+}
+
+#[test]
+fn a_stop_before_the_run_begins_gives_the_questions_up_from_the_moment_the_abort_is_sent() {
+    let mut wire = Wire::open();
+    wire.prompts(3, "go");
+    // pi is still taking the prompt in: the Stop is carried out again when the run begins, and a question that the extension asks on the way is given up in both places.
+    wire.asks(4, "session/cancel", json!({"sessionId": "s"}));
+    wire.take();
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "e1", "method": "confirm", "title": "Run it?", "message": "m"}));
+    assert_eq!((cards_in(&wire.take()), replies(&wire)), (0, vec![json!({"type": "extension_ui_response", "id": "e1", "cancelled": true})]));
+    wire.pi_says(agent_start());
+    assert_eq!(wire.commands_of("abort").len(), 2);
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "e2", "method": "input", "title": "Name?"}));
+    assert_eq!(cards_in(&wire.take()), 0);
+    assert_eq!(replies(&wire).len(), 2);
+    wire.play(&[agent_end("aborted", None), agent_settled()]);
+    assert_eq!(wire.answer(3).and_then(Result::ok), Some(json!({"stopReason": "cancelled"})));
+    // The run is settled: the next question is shown.
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "e3", "method": "confirm", "title": "Again?", "message": "m"}));
+    assert_eq!(cards_in(&wire.take()), 1);
+}
+
+#[test]
+fn a_stop_that_pi_did_not_take_leaves_the_questions_as_cards() {
+    let mut wire = Wire::open();
+    wire.pi.refuses.insert("abort".into(), "nothing to abort".into());
+    wire.prompts(3, "go");
+    wire.pi_says(agent_start());
+    wire.asks(4, "session/cancel", json!({"sessionId": "s"}));
+    wire.take();
+    // pi said that it did not stop: the Stop is not on, and a question is put to the person as before.
+    wire.pi_says(json!({"type": "extension_ui_request", "id": "k1", "method": "confirm", "title": "Run it?", "message": "m"}));
+    assert_eq!(cards_in(&wire.take()), 1);
+    assert!(replies(&wire).is_empty());
+}
+
+#[test]
+fn a_stop_through_the_engine_with_a_card_open_ends_the_turn_stopped_and_opens_no_second_card() {
+    let mut rig = Rig::new(Some("/dialogs"));
+    rig.pi.disposition = Some("handled");
+    rig.pi.ignores.insert("prompt".into());
+    rig.up();
+    rig.talk.heard();
+    rig.record(json!({"type": "extension_ui_request", "id": "d1", "method": "select", "title": "Pick a colour", "options": ["red", "green"]}));
+    let told = rig.talk.heard();
+    assert!(ask_of(&told).2.contains("Pick a colour"));
+    rig.talk.says(chat::Input::Cancel);
+    rig.serve();
+    // The command, which `abort` does not end, asks its next question.
+    rig.record(json!({"type": "extension_ui_request", "id": "d2", "method": "confirm", "title": "Sure?", "message": "m"}));
+    rig.record(json!({"type": "extension_ui_request", "id": "d3", "method": "input", "title": "Your name?"}));
+    let told = rig.talk.heard();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "no card opens after the Stop: {told:?}");
+    let answered: Vec<String> = rig.commands_of("extension_ui_response").iter().map(|reply| reply["id"].as_str().unwrap_or_default().to_string()).collect();
+    assert_eq!(answered, ["d1", "d2", "d3"], "each question was answered once, as given up");
+    assert!(rig.commands_of("extension_ui_response").iter().all(|reply| reply["cancelled"] == true));
+    // The command ends and pi answers the prompt that began it: the turn is a stop.
+    let prompt = rig.commands_of("prompt")[0]["id"].clone();
+    rig.record(json!({"type": "response", "command": "prompt", "success": true, "id": prompt, "data": {"disposition": "handled"}}));
+    let told = rig.talk.heard();
+    assert_eq!(crate::acp::tests::dones(&told).iter().map(|(how, _)| *how).collect::<Vec<_>>(), [chat::How::Stopped], "{told:?}");
+}

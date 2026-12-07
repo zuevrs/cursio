@@ -25,7 +25,7 @@ pub mod devin;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
-// The second road of a Thread of pi, `pi --mode rpc` driven by Cursio itself: the card of pi with the words of that road (`pi::Route`).
+// The default road of a Thread of pi, `pi --mode rpc` driven by Cursio itself (the adapter is the other, `pi::Route`): the card of pi with the words of that road.
 pub mod pi_rpc;
 pub mod power;
 pub mod settings_sheet;
