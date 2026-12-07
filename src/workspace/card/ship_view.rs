@@ -2050,8 +2050,11 @@ impl Workspace {
     /// The handle is taken at once, also where the list is not drawn yet or at all: what holds it then is the panel's body (see
     /// `changes_list_is_drawn`), so the keyboard is always somewhere the keys of the window can go from (the window monkey, seed 1010, found
     /// a handle that nothing held), and where the list comes a moment later the handle is its (`keys_panels_gui.sh`, `files_keys_gui.sh`).
+    /// A diff that has the tab to itself (a panel too low for it to stand beside or under the list) hides the list that these keys are about, so it is put away first and the list is what is there
+    /// (the row of that diff is the pick); a diff beside the list or under it stays.
     pub(in crate::workspace) fn focus_changes_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::View::Changes, window, cx);
+        let alone = self.files.change_seen.get().is_some_and(|seen| seen.how == super::diff_columns::Changes::Diff);
         let rows = self.ship_visual_rows();
         if !rows.is_empty() {
             let review_scope = self.files.card.changes_scope;
@@ -2071,6 +2074,9 @@ impl Workspace {
             }
         } else {
             self.files.card.change_pick = 0;
+        }
+        if alone {
+            self.close_peek(window, cx);
         }
         let handle = self.card_stop_handle("changes-list", cx);
         window.focus(&handle, cx);

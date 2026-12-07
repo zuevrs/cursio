@@ -9075,10 +9075,6 @@ pub struct State {
     /// How wide the tree of the Files tab was made in points, once its own edge was taken; none is the width it begins with.
     #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
     pub files_tree_width: Option<f32>,
-    /// How wide a file that was read beside its Thread was made, once the divider between them was taken (a build from before a file was read in the panel): the file's width, in points.
-    /// Nothing reads it now: it is loaded and written back as it was, so a layout that has it is read whole and a later build can take it up again.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub viewer_width: Option<f32>,
     /// What that panel showed when it was not the files: "changes". An older layout may say "sessions" (see `files`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files_view: Option<String>,
@@ -11123,7 +11119,6 @@ mod tests {
             files_width: Some(310.0),
             files_ratio: Some(0.4),
             files_tree_width: Some(260.0),
-            viewer_width: Some(512.0),
             files_view: Some("changes".into()),
             projects: vec!["/Users/me/code/app".into(), "/Users/me/code/other".into()],
             project_agents: vec![("/Users/me/code/app".into(), "codex".into())],
@@ -11319,7 +11314,6 @@ mod tests {
         // MENDED to the new fact (his A1089a, rule 8): the work panel's width is kept as a share of the room and the tree's column in its Files tab as points, beside the older key.
         assert!(text.contains(r#""files_ratio":0.4"#));
         assert!(text.contains(r#""files_tree_width":260.0"#));
-        assert!(text.contains(r#""viewer_width":512.0"#));
         assert!(text.contains(r#""files_view":"changes""#));
         assert!(text.contains(r#""projects":["/Users/me/code/app","/Users/me/code/other"]"#));
         // Not shown is not written, and a layout without the field is read as that.
@@ -11330,8 +11324,6 @@ mod tests {
         assert!(!serde_json::to_string(&State { files_ratio: None, ..state.clone() }).unwrap().contains("files_ratio"));
         assert!(!serde_json::to_string(&State { files_tree_width: None, ..state.clone() }).unwrap().contains("files_tree_width"));
         assert!(!serde_json::to_string(&State { files_view: None, ..state.clone() }).unwrap().contains("files_view"));
-        // The width of a file read beside its Thread is written when it was made, and not when it was not.
-        assert!(!serde_json::to_string(&State { viewer_width: None, ..state.clone() }).unwrap().contains("viewer_width"));
         // No projects, none written.
         assert!(!serde_json::to_string(&State { projects: Vec::new(), ..state.clone() }).unwrap().contains("projects"));
         // The names given to sessions are written as they are, and when there are none, not at all.
@@ -11607,8 +11599,6 @@ mod tests {
         assert_eq!(state.rail_sort, None);
         assert!(!state.files);
         assert_eq!(state.files_width, None);
-        // A layout from before a file could be read beside its Thread has no width for it: the file has its share.
-        assert_eq!(state.viewer_width, None);
         assert_eq!(state.files_view, None);
         assert!(!state.sessions);
         assert_eq!(state.sessions_width, None);

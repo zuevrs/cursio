@@ -1,6 +1,6 @@
 //! The three dots in the head of a change (`menu_button`): the menu of the file, the one a row of the Changes list has on its right button, for an overlay
 //! that has the room. The room is pinned on numbers (the head must never hold more than the overlay is wide, so that the way to close is not pushed out of
-//! it), and the dots in a window of GPUI's test platform: a folder of the test's own with real git, the change over the panes, the dots pressed as the
+//! it), and the dots in a window of GPUI's test platform: a folder of the test's own with real git, the change in the panel, the dots pressed as the
 //! mouse presses them.
 
 use super::more_tests::{open, press_on, project, scene};
@@ -44,9 +44,9 @@ fn the_head_with_the_dots_still_holds_the_way_to_close_at_every_width_around_whe
 fn the_dots_are_in_the_head_of_a_change_that_has_the_room_and_open_the_menu_of_the_file(cx: &mut TestAppContext) {
     let project = project("menu", 200, &[50]);
     let scene = scene(cx, project.path(), false);
-    // A window wide enough for any layout of the panes: the overlay is over 700 points.
+    // A window wide enough for the change to have 700 points: the panel is half of the room (992 of 2000 points) and the list takes 260 of it, so the change beside it is 731 wide.
     cx.update_window(scene.handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(1800.0), gpui_kit::px(836.0)));
+        window.resize(gpui_kit::size(gpui_kit::px(2000.0), gpui_kit::px(836.0)));
         window.render_frame(cx);
     })
     .expect("the window is open");

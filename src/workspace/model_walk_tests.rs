@@ -2668,7 +2668,6 @@ fn a_layout_that_a_hand_or_a_bug_wrote_restores_into_a_sound_window(cx: &mut Tes
                 files_tree_width: Some(width),
                 sessions_width: Some(width),
                 sidebar_width: Some(width),
-                viewer_width: Some(width),
                 tabs: vec![saved_tab(split(0.5, leaf(1), leaf(2)), 1)],
                 ..base.clone()
             },

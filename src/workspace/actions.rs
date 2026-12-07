@@ -963,7 +963,7 @@ impl Workspace {
         if self.page_find_open(window, cx) {
             return;
         }
-        // A change that is looked at over the panes covers them and has a bar of its own (b3573); one that cannot be searched leaves the key to the pane.
+        // A change that is looked at in the panel has a bar of its own (b3573); one that cannot be searched, or is not in front, leaves the key to the pane.
         if self.peek_find_open(window, cx) {
             return;
         }
@@ -981,7 +981,7 @@ impl Workspace {
     /// The next match in the focused pane, toward older text or newer; with
     /// no find bar open, it opens.
     fn find_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // The next match of a Markdown page, or of a change that is looked at over the panes, goes down it (the key that says `older` goes forward in it).
+        // The next match of a Markdown page, or of a change that is looked at in the panel, goes down it (the key that says `older` goes forward in it).
         if self.page_find_step(older, window, cx) || self.peek_find_step(older, window, cx) {
             return;
         }

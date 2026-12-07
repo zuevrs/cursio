@@ -448,12 +448,15 @@ fn a_file_asked_for_from_a_terminal_and_one_asked_for_from_a_thread_are_read_in_
     }
 }
 
+// MENDED to the new fact (the diff pack, his A1089a): the width that a file once had beside its Thread is no field of the layout any more, so the state is read from the text of a layout that has the key, and
+// the window neither keeps it nor writes it back.
 #[gpui_kit::test]
-fn a_state_that_kept_a_width_for_the_viewer_still_loads_and_is_written_back_and_the_width_changes_nothing_in_the_window(cx: &mut TestAppContext) {
+fn a_state_that_kept_a_width_for_the_viewer_still_loads_and_the_window_lets_the_width_go_and_lies_as_it_does_without_one(cx: &mut TestAppContext) {
     let project = project("in-panel-state");
     let a = project.root.join("a.rs");
     {
-        let state = crate::config::State { viewer_width: Some(512.0), ..crate::config::State::default() };
+        let state: crate::config::State = serde_json::from_str(r#"{"files":true,"files_width":380.0,"viewer_width":512.0}"#).expect("a layout with the old key is read");
+        assert!(state.files && state.files_width == Some(380.0), "the rest of the layout is read: {state:?}");
         let (_guard, _handle, view) = window(cx, move |window, cx| {
             let session = Session::connect(false).expect("test session");
             session.close();
@@ -462,13 +465,12 @@ fn a_state_that_kept_a_width_for_the_viewer_still_loads_and_is_written_back_and_
             Workspace::new(scheme, crate::config::Config::default(), session, state, None, machines, window, cx)
         });
         view.read_with(cx, |ws, cx| {
-            assert_eq!(ws.files.viewer_width, Some(512.0), "the width is read into the window");
-            assert_eq!(ws.state(cx).viewer_width, Some(512.0), "and written back with the layout, so that a build that asks for it again has it");
+            let written = serde_json::to_string(&ws.state(cx)).expect("a layout is written");
+            assert!(!written.contains("viewer_width"), "the width is let go and not written back: {written}");
         });
     }
-    // The window has no part for it: with a width kept, the panel and the file lie as they lay without one.
+    // The window has no part for it: a file lies in the panel as it does with any other layout.
     let opened = open(cx, &project.root, 1280.0, &[1], &[1]);
-    let without = ask(cx, &opened, 1, &a);
-    let kept = step(cx, &opened, |ws, _, _| ws.files.viewer_width = Some(512.0));
-    assert_eq!((kept.panes, kept.read, kept.panel), (without.panes, without.read, without.panel));
+    let shown = ask(cx, &opened, 1, &a);
+    assert!(shown.read.is_some_and(|read| read.panel == shown.panel), "the file is in the panel: {shown:?}");
 }

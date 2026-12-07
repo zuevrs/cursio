@@ -114,7 +114,7 @@ impl Workspace {
 
     // ---- opening ----------------------------------------------------------------------------------------------------
 
-    /// Opens a file of the working tree over the panes: the review of the project, with the card of this file at the top.
+    /// Opens a file of the working tree in the panel, on its Changes tab: the review of the project, with the card of this file at the top.
     /// `scope`: the part of it that is looked at, staged or unstaged alone (see `ship_hunk`); none for the whole change.
     pub(in crate::workspace) fn card_peek(&mut self, change: crate::disk::Change, scope: Option<gitops::Scope>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
@@ -141,7 +141,7 @@ impl Workspace {
         self.pile_open(root, Of::Alone, vec![Entry::new(Src::Change(change, scope), None)], None, window, cx);
     }
 
-    /// Opens one file of an older turn over the panes, from the rows of the picker: the review of THAT turn, with the card of this file at the top. What that turn did to each file is read from
+    /// Opens one file of an older turn in the panel, from the rows of the picker: the review of THAT turn, with the card of this file at the top. What that turn did to each file is read from
     /// the turn's two trees out of the way of the window. It is only looked at (see `Peek::turn`).
     pub(in crate::workspace) fn card_peek_past(&mut self, number: u32, file: super::super::card::turn_pick::TurnFile, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
@@ -154,7 +154,7 @@ impl Workspace {
         self.pile_open(root, Of::Turn(number), entries, Some(key), window, cx);
     }
 
-    /// Opens one file of a commit over the panes, from the page of that commit in the Branch view: the review of THAT commit, with the card of this file at the top. What the commit did to each
+    /// Opens one file of a commit in the panel, from the page of that commit in the Branch view: the review of THAT commit, with the card of this file at the top. What the commit did to each
     /// file is read from git out of the way of the window. It is only looked at (see `Peek::commit`).
     pub(in crate::workspace) fn card_peek_commit(&mut self, root: &Path, oid: &str, path: &str, kind: crate::gitops::Kind, window: &mut Window, cx: &mut Context<Self>) {
         let key = Key { path: path.to_string(), part: 0 };
@@ -169,11 +169,13 @@ impl Workspace {
     }
 
     /// Opens the list `of` the project `root` with these cards, at the card with the key `target` or, with none, where the person was in it last. A list that is open already for the same
-    /// project and kind is not made again: the card is only gone to.
+    /// project and kind is not made again: the card is only gone to. Every way into a change ends here, and the panel is where a change is looked at, so the panel is shown on its Changes tab first
+    /// (`files_for_change`): a panel that is shut opens, one that shows the files turns to the changes, and the Thread beside it is covered by nothing.
     pub(in crate::workspace) fn pile_open(&mut self, root: PathBuf, of: Of, entries: Vec<Entry>, target: Option<Key>, window: &mut Window, cx: &mut Context<Self>) {
         if entries.is_empty() {
             return;
         }
+        self.files_for_change(window, cx);
         let open = self.files.card.pile.as_ref().is_some_and(|pile| pile.root == root && pile.of == of && of != Of::Alone);
         if open && let Some(ix) = target.as_ref().and_then(|key| self.files.card.pile.as_ref().and_then(|pile| pile.position(key))) {
             self.pile_go(ix, window, cx);

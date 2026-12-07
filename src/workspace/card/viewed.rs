@@ -738,7 +738,7 @@ impl Workspace {
         self.files.card.peek.as_ref().and_then(|peek| rows.iter().position(|(row, scope)| row.file.path == peek.path && *scope == peek.scope))
     }
 
-    /// The change of the row at `at` is opened over the panes, in the panel of the Changes (which opens where it is shut), with the row picked in its list.
+    /// The change of the row at `at` is opened in the panel, on its Changes tab (which opens where it is shut), with the row picked in its list.
     fn viewed_go_to(&mut self, rows: &[(Row, Option<gitops::Scope>)], at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (row, scope) = &rows[at];
         let change = crate::disk::Change { path: row.file.path.clone(), mark: self.viewed_mark_of(row), from: row.file.from.clone() };

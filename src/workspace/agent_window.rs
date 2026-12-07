@@ -285,7 +285,6 @@ impl Workspace {
             files_width: files_panel::Made::saved(self.files.width).1,
             files_ratio: files_panel::Made::saved(self.files.width).0,
             files_tree_width: self.files.tree_width.filter(|width| (width - TREE_WIDTH).abs() > 0.5),
-            viewer_width: self.files.viewer_width,
             files_view: self.files.card.right_saved(),
             projects: self.projects.recents.list().to_vec(),
             project_agents: self.projects.agents.saved(),

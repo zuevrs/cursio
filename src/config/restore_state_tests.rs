@@ -151,13 +151,31 @@ fn expected(commit: &str, state: &State) {
             assert_eq!((at(0).managers.as_slice(), state.tabs.len()), (&[31][..], 2));
         }
         "ae3cb676" => {
-            assert_eq!((state.viewer_width, state.files_width, state.sessions_width), (Some(520.0), Some(380.0), Some(300.0)));
+            // The fixture still carries the width that a file once had beside its Thread: it is read and let go (`a_layout_that_kept_a_width_for_the_viewer_still_loads_and_the_key_is_let_go`).
+            assert_eq!((state.files_width, state.sessions_width), (Some(380.0), Some(300.0)));
             assert_eq!(state.window, Some(WindowState { x: 40.0, y: 60.0, width: 1500.0, height: 900.0, maximized: false }));
             assert_eq!(at(0).name.as_deref(), Some("thread"));
         }
         // The wake map is the one thing in the file that is not in `State`: it is kept by the path (`State::wake_from`).
         "183b4d4f" => {}
         other => panic!("the fixture of {other} has no word of what it must give back: add it"),
+    }
+}
+
+// His A1089a (way B, the diff pack): a file or a change is looked at in the work panel and never beside its Thread, so the layout keeps no width for the viewer. The fixtures that carry the key stay as
+// they are, and what a build of that day wrote is read whole: the key is one that this build does not know (`State::unknown` keeps it for a build that does), and the window does not write it back
+// (`a_state_that_kept_a_width_for_the_viewer_still_loads_and_the_window_lets_the_width_go_and_lies_as_it_does_without_one`).
+#[test]
+fn a_layout_that_kept_a_width_for_the_viewer_still_loads_whole() {
+    let with_key: Vec<&(&str, &str)> = HISTORY.iter().filter(|(_, text)| text.contains("\"viewer_width\"")).collect();
+    assert!(!with_key.is_empty(), "the fixtures still carry the key that a file read beside its Thread once kept");
+    for (commit, text) in with_key {
+        let (state, path) = load(&format!("viewer-width-{commit}"), text);
+        let dir = path.parent().unwrap().to_path_buf();
+        assert!(!state.tabs.is_empty(), "the layout of {commit} gives its tabs back whatever key it has");
+        assert!(!dir.join("state.json.bad").exists(), "{commit}: the file was kept as one that cannot be read");
+        expected(commit, &state);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

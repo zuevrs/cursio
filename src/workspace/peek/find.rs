@@ -1,4 +1,4 @@
-//! Finding words in the change that is looked at over the panes (Command-F with a change open, as the diff of Cursor has it): which places of the
+//! Finding words in the change that is looked at in the panel (Command-F with a change open, as the diff of Cursor has it): which places of the
 //! change say the words, which one of them is looked at as Enter goes through them, the bar that holds the field, and what a row does with the
 //! words that stand in its line. The words are read as the bar of a Thread and the bar of a Terminal read them (`find_kit`: `Aa`, `ab` and `.*`), so
 //! a switch means the same in all three.
@@ -387,10 +387,15 @@ impl Workspace {
         Lit { marks, go_to }
     }
 
-    /// Command-F with a change over the panes: the bar of the find opens under its head, with the keyboard in the field and what was looked for last
+    /// Command-F with a change in the panel: the bar of the find opens under its head, with the keyboard in the field and what was looked for last
     /// selected, so that typing replaces it; where it is open already, the keyboard comes back to it. Whether the change was the one to ask: one that is being read,
     /// one with no text to look in and one that stands as the line that says it was viewed leave the key to what is behind.
     pub(crate) fn peek_find_open(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A change that waits (the panel is shut, shows the files, or has no room in a window this narrow) is not in front of the person, and a bar that opened on it would take the keyboard to
+        // a field that is not in the frame: the key is left to what is in front.
+        if !self.change_is_in_panel(window) {
+            return false;
+        }
         let Some(peek) = self.files.card.peek.as_ref() else { return false };
         let drawn = match &peek.state {
             Looked::Shown(shown) => self.viewed_fold(peek, shown).is_none(),
@@ -425,7 +430,7 @@ impl Workspace {
         self.files.card.peek.as_ref().is_some_and(|peek| peek.find.is_open())
     }
 
-    /// Whether the keys of the find belong to the change that is looked at over the panes: its bar is open, or it is drawn so that the key would open one (`peek_find_open` asks the same of it). What is
+    /// Whether the keys of the find belong to the change that is looked at in the panel: its bar is open, or it is drawn so that the key would open one (`peek_find_open` asks the same of it). What is
     /// behind the change is not in front of the person, so a key that has another meaning for a shell leaves it to the bar.
     pub(crate) fn peek_takes_find(&self) -> bool {
         let Some(peek) = self.files.card.peek.as_ref() else { return false };

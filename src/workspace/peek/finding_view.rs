@@ -1,4 +1,4 @@
-//! The findings of a Thread's reviews, as they stand in the review over the panes. A finding is a card between the lines of the file it names, under the line it is about, whatever kind of line
+//! The findings of a Thread's reviews, as they stand in the review in the panel. A finding is a card between the lines of the file it names, under the line it is about, whatever kind of line
 //! that is (put in, taken out or the same); one about a file that only moved, or about a line that no line of the change is near, stands at the head of the file's card. What a finding is, and how one is
 //! read out of a reviewer's answer, is `chat_ui::reviewer`; here are which Threads' findings stand in the list, on which card each stands, when a card has to be measured again, and the card itself
 //! with its three buttons.

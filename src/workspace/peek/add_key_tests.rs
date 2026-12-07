@@ -91,6 +91,8 @@ pub(super) fn scene(cx: &mut TestAppContext, folder: &Path) -> Scene {
         let terminal = workspace.read(cx).panes[&1].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(&conversation(), cx));
     });
+    // The Thread said where it works, and the panel follows the folder of the pane in front: what it follows is that one, so the tree that the window was handed by hand stays (the panel opens with the change).
+    workspace.update(cx, |ws, cx| ws.files.following = ws.current_directory(cx));
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         window.resize(gpui_kit::size(gpui_kit::px(1320.0), gpui_kit::px(836.0)));

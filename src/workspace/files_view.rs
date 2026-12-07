@@ -489,7 +489,7 @@ impl Workspace {
         self.files.read_seen.set(None);
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
-            _ if view == card::View::Changes => self.card_changes(rect.w, rect.h, window, cx),
+            _ if view == card::View::Changes => self.changes_body(rect, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => files_reading(&theme, tr_f!("Reading {machine}\u{2026}", machine = machine)),
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),

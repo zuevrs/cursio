@@ -8,6 +8,7 @@ use crate::chat::{Event, How};
 use crate::testkit::scratch::Scratch;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, spots, window};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
 
 const SCOPE: &str = "chat-window-picker";
@@ -315,6 +316,14 @@ fn the_arrows_and_the_keys_of_an_older_turns_diff_walk_that_turns_files_and_stop
     let dir = three_files_in_an_older_turn(&scratch);
     let root = dir.join("app");
     let (_guard, handle, view) = opened(cx, dir, &[("a line in each", 3), ("and again", 1)]);
+    // The head of a change holds the arrows to the other files from 520 points of its own width (`peek::TOOLS_FROM`), and a panel is half of the room: a window this wide has the change under the list in 632.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1280.0), gpui_kit::px(1000.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx, handle, &view, &root);
     click(cx, handle, "turn-", "turn-picker-older");
     settle(cx, handle, &view, &root);
     assert_eq!(picked(&view, cx), Some(1));

@@ -136,7 +136,6 @@ mod tab_hook;
 mod proc_rows;
 mod proc_card;
 mod kids_beside;
-mod file_beside;
 mod update_notice;
 // The update that a window on Windows makes of itself: the new build comes in beside the one that runs, and `Restart to update` starts it (build238, item 4).
 mod update_window;
@@ -2658,12 +2657,12 @@ struct FilesPanel {
     tree_width: Option<f32>,
     /// The edge of the tree is being dragged.
     tree_resizing: bool,
-    /// How wide a file was made beside its Thread by a layout from before the file was read in the panel. Nothing reads it now: it is kept as it was loaded and written back, so that a layout that has it
-    /// is not changed by this window and the change that is still looked at over the panes can take it up (`file_beside`).
-    viewer_width: Option<f32>,
     /// What the file that is read in the panel was drawn as in the last frame (the panel's width, the tree's and the file's), none while no file is drawn: a scripted run reads it, and
     /// the keyboard that a file holds is let go of when none was drawn (`files_panel::ReadSeen`).
     read_seen: std::cell::Cell<Option<files_panel::ReadSeen>>,
+    /// What the change that is looked at in the panel was drawn as in the last frame (the panel's width, the height of its body and how the list and the diff share them), none while no change is
+    /// drawn: a scripted run reads it (`card::diff_columns::ChangeSeen`).
+    change_seen: std::cell::Cell<Option<card::diff_columns::ChangeSeen>>,
     /// A file that was asked for and is to be shown in the tree: its folders are opened down to it and its row is picked and brought into view as soon as the tree of its project is there
     /// (`follow_reveal`).
     revealing: Option<PathBuf>,
@@ -3661,7 +3660,7 @@ impl Render for Workspace {
         if self.recent.is_none() && self.recent_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
-        if !self.card_peeking() && !self.file_is_in_panel(window) && self.peek_focus.contains_focused(window, cx) {
+        if !self.change_is_in_panel(window) && !self.file_is_in_panel(window) && self.peek_focus.contains_focused(window, cx) {
             self.focus_current(window, cx);
         }
         self.card_keep_keyboard(window, cx);
@@ -3682,6 +3681,7 @@ impl Render for Workspace {
         probe::forget_named("sessions-");
         probe::forget_named("change-");
         probe::forget_named("peek-");
+        probe::forget_named("changes-diff");
         probe::forget_named("preview-");
         probe::forget_named("review-");
         probe::forget_named("ship-");
@@ -3741,8 +3741,9 @@ impl Render for Workspace {
         self.settle_made_width(f32::from(viewport.width));
         let files_width = self.files_dock(f32::from(viewport.width));
         self.files.drawn.set(files_width);
-        // What a file in the panel was drawn as is told again by the panel's own render, when it is drawn.
+        // What a file or a change in the panel was drawn as is told again by the panel's own render, when it is drawn.
         self.files.read_seen.set(None);
+        self.files.change_seen.set(None);
         self.files.pop.door.set(self.sessions_door(f32::from(viewport.width)));
         // With the list at the right the files and the changes stand at the LEFT of the panes, so that each edge of the window has one sidebar (`tabs_side::FilesAt`).
         let files_at = self.files_edge(f32::from(viewport.width));
@@ -4152,10 +4153,6 @@ impl Render for Workspace {
         // The top buttons that came under the pointer while the list is away: over the panes and the panels, under every menu and sheet.
         if let Some(pill) = chrome.and_then(|frame| self.render_chrome_pill(frame, cx)) {
             root = root.child(pill);
-        }
-        // A change that is looked at is over the panes; a panel that fills the window is looked at in all of it. A file is not over anything: it is read in the panel (`render_preview`).
-        if self.card_peeking() {
-            root = root.child(self.render_peek(fill.unwrap_or(area), window, cx));
         }
         if self.overview.is_some() {
             root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), window, cx));

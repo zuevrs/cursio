@@ -72,10 +72,10 @@ pub(super) struct Crossing {
 }
 
 /// Whether a stop of the Tab key made by `card_stop_handle` stands in the panel of files and changes, by its name: every stop is, but the ones that are no panel's: the tabs, the
-/// sidebar's tabs, the heads of the panes, the change that is looked at over the panes (`peek-`), and the rows and the head of the sessions, which are rows of the list (or the card of
-/// the strip's) and not a panel beside the panes. The file is read in the panel, so the stops of its head (`preview-`) are the panel's.
+/// sidebar's tabs, the heads of the panes, and the rows and the head of the sessions, which are rows of the list (or the card of the strip's) and not a panel beside the panes. The file
+/// and the change are read in the panel, so the stops of their heads (`preview-`, `peek-`) are the panel's.
 pub(super) fn is_files_stop(name: &str) -> bool {
-    const CHROME: [&str; 4] = ["tab-", "side-tab-", "pane-head-", "peek-"];
+    const CHROME: [&str; 3] = ["tab-", "side-tab-", "pane-head-"];
     !CHROME.iter().any(|prefix| name.starts_with(prefix)) && !name.starts_with("session")
 }
 
@@ -114,8 +114,8 @@ pub(super) struct ReadSeen {
 /// How wide the switch of the Changes is (Uncommitted, Branch and Staged, each with the room round its word), and what the list that
 /// holds it (`card-changes-list`) keeps at each side. The switch does not shrink: a panel narrower than it and its room draws the last
 /// word outside the window. Measured in a scripted run (`changes-scope`), as `HEAD_SWITCH` is.
-const CHANGES_SWITCH: f32 = 226.0;
-const CHANGES_LIST_PAD: f32 = 6.0;
+pub(super) const CHANGES_SWITCH: f32 = 226.0;
+pub(super) const CHANGES_LIST_PAD: f32 = 6.0;
 const _: () = assert!(PANEL_LEAST >= CHANGES_SWITCH + 2.0 * CHANGES_LIST_PAD + 2.0, "the panel's least holds the switch of the Changes and its room");
 
 /// How wide the work panel was asked to be, once anyone asked. It is a share of the room beside the list, as Cursor makes its editor panel (`glass/editorPanelRatio`), so that a window that
@@ -354,14 +354,20 @@ impl Workspace {
     /// is a handle that lives only while its element is drawn, and a key pressed while the keyboard is on a handle
     /// that is not in the frame is heard by nothing at all, shortcuts included. `Cmd-B` on the tree, the button, the palette, and a window
     /// made too narrow for the panel (`fit_docks`) all take the panel out of the frame under the keyboard: the pane in front has it back.
-    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the change that is looked at, the rows and the head of the sessions) are not asked. The file that is read
-    /// in the panel is the panel's: its stops and the handle that holds its keys (`peek_focus`) go with it. Called with every frame.
+    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the rows and the head of the sessions) are not asked. The file that is read and the change that is looked
+    /// at in the panel are the panel's: their stops and the handle that holds their keys (`peek_focus`) go with it. Called with every frame.
     pub(super) fn panels_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dock_drawn(window) {
+            // A change that has the whole tab has no list drawn: the keyboard that was on the list's handle (a window made lower while it was there) goes to the change, which is what is there. The picture
+            // is the last frame's, so a change that was put away since (the key that shows what changed does it and takes the keyboard to the list) is not what is there any more.
+            let alone = self.card_peeking() && self.files.change_seen.get().is_some_and(|seen| seen.how == card::diff_columns::Changes::Diff);
+            if alone && self.files.card.stops.borrow().get("changes-list").is_some_and(|stop| stop.contains_focused(window, cx)) {
+                window.focus(&self.peek_focus, cx);
+            }
             return;
         }
-        let in_file = self.previewing() && self.peek_focus.contains_focused(window, cx);
-        let lost = in_file || self.files.card.stops.borrow().iter().any(|(name, stop)| is_files_stop(name) && stop.contains_focused(window, cx));
+        let in_read = (self.previewing() || self.card_peeking()) && self.peek_focus.contains_focused(window, cx);
+        let lost = in_read || self.files.card.stops.borrow().iter().any(|(name, stop)| is_files_stop(name) && stop.contains_focused(window, cx));
         if lost {
             self.focus_current(window, cx);
         }

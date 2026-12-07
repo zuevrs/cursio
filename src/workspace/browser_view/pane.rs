@@ -30,6 +30,19 @@ pub(in crate::workspace) struct BrowserSeat {
     pub(in crate::workspace) address: FocusHandle,
 }
 
+/// The least width the Thread keeps beside a page of the Browser (its words wrap in a column that reads, and the foot of its field keeps the model, the thinking level and Send in one row), and
+/// the least width the page keeps (a head and a line worth reading).
+const BESIDE_THREAD_LEAST: f32 = 400.0;
+const BESIDE_PAGE_LEAST: f32 = 440.0;
+/// And the height: the Thread's field and a few of its rows, the page's head and a few of its lines.
+const BESIDE_LEAST_HEIGHT: f32 = 360.0;
+
+/// Whether a pane of this size has the room for a page of the Browser to be split in beside its Thread: the two least widths and the gap between them, and the least height. A file or a change
+/// that is looked at asks nothing of the pane: it is read in the work panel, so this is the Browser's own rule and no file's.
+pub(in crate::workspace) fn page_fits_beside(pane: Rect) -> bool {
+    pane.w >= BESIDE_THREAD_LEAST + GAP + BESIDE_PAGE_LEAST && pane.h >= BESIDE_LEAST_HEIGHT
+}
+
 /// What the tab of a Browser pane is called, in the lists and in the tab's own place: the page's title; where it is when it has none; and `Browser` before any page.
 pub(in crate::workspace) fn tab_name(title: &str, url: &str) -> String {
     let title = title.trim();
@@ -425,15 +438,15 @@ impl Workspace {
         Some(self.tabs.len() - 1)
     }
 
-    /// Whether the pane `from` has the room for the page beside it: it is a tile of the tab in front, and it is as wide and as high as a pane must be for a file to be read
-    /// beside its Thread (`file_beside::has_room`).
+    /// Whether the pane `from` has the room for the page beside it: it is a tile of the tab in front, and it is as wide and as high as a pane must be for a page to stand beside its
+    /// Thread (`page_fits_beside`).
     fn browser_fits_beside(&self, from: PaneId, window: &Window) -> bool {
         let Some(tab) = self.tabs.get(self.active) else { return false };
         if self.float.get(tab.id, from).is_some() || !tab.root.leaves().contains(&from) {
             return false;
         }
         let layout = tab.root.layout_zoomed(self.panes_area(window), pane_gap(), tab.zoomed);
-        layout.rect_of(from).is_some_and(super::super::file_beside::has_room)
+        layout.rect_of(from).is_some_and(page_fits_beside)
     }
 
     /// The pane `from` is split in two and the right half is the Browser, which has the keyboard. None when the split made no pane.
@@ -761,6 +774,17 @@ mod tests {
         assert_eq!(tab_name("  Example Domain  ", "https://example.com/"), "Example Domain", "the title is trimmed");
         assert_eq!(tab_name("", "https://example.com/docs/"), "example.com/docs", "a page with no title is where it is, as a chip of the strip says it");
         assert_eq!(tab_name("   ", "http://localhost:3000"), "localhost:3000");
+    }
+
+    #[test]
+    fn a_pane_has_the_room_for_a_page_beside_its_thread_from_the_two_least_widths_and_the_gap_and_not_a_point_less() {
+        let pane = |w: f32, h: f32| Rect::new(12.0, 60.0, w, h);
+        let least = BESIDE_THREAD_LEAST + GAP + BESIDE_PAGE_LEAST;
+        assert!(page_fits_beside(pane(least, 700.0)));
+        assert!(!page_fits_beside(pane(least - 1.0, 700.0)));
+        // A pane that is wide and low has no room either: the Thread's field and the page's head would take it all.
+        assert!(!page_fits_beside(pane(1200.0, BESIDE_LEAST_HEIGHT - 1.0)));
+        assert!(page_fits_beside(pane(1200.0, BESIDE_LEAST_HEIGHT)));
     }
 
     /// The head as the first frame of the Comfortable look has it: 14 of padding before the tile, 8 after the last button, 8 between parts.

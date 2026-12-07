@@ -3,7 +3,7 @@
 //! panel with a switch between the two (`render_sessions`, `render_files`).
 //!
 //! The files are drawn in `files_view`. Here are the other two views, and what goes with them: going back to a session that
-//! an agent had before, and reading a change over the panes: it is read again while it is looked
+//! an agent had before, and reading a change in the panel: it is read again while it is looked
 //! at, a piece of it can be handed to the agent in front, and a line of it can
 //! have a comment, which goes to the agent with the others as a review.
 
@@ -95,6 +95,8 @@ pub(in crate::workspace) mod commit_page;
 mod commit_block;
 // What a Sessions row asks of the agent that keeps the session (`Delete…`, the title), and the words that say where the agent has no method for it.
 mod session_agent;
+// The Changes tab with a diff in it: how the list and the diff share the tab, and the drawing of the two.
+pub(in crate::workspace) mod diff_columns;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
@@ -210,9 +212,9 @@ pub(super) struct Card {
     /// the one that is going on is over: what it counts may be from before.
     woken: bool,
     recount: bool,
-    /// The change that is looked at over the panes: the one of the current card of the review (`pile`), whose other cards keep theirs in their entries.
+    /// The change that is looked at in the panel, on the Changes tab: the one of the current card of the review (`pile`), whose other cards keep theirs in their entries.
     pub(super) peek: Option<Peek>,
-    /// The review over the panes as one list of cards, one for each changed file (`peek::pile`); none while nothing is looked at.
+    /// The review in the panel as one list of cards, one for each changed file (`peek::pile`); none while nothing is looked at.
     pub(super) pile: Option<super::peek::pile::Pile>,
     /// Where the person was in the reviews that were put away, and which cards they folded, for as long as the window runs.
     pub(super) peek_places: super::peek::pile::Places,
@@ -373,7 +375,7 @@ struct Naming {
 }
 
 impl Card {
-    /// The file that was read in the panel is closed: a change is looked at over the panes in its place.
+    /// The file that was read in the panel is closed: a change is looked at in its place.
     pub(super) fn close_preview(&mut self) {
         self.preview = None;
     }
@@ -1296,7 +1298,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
 }
 
 /// Whether a stop of the Tab key (by its name) has an Esc of its own above it: the file that is open in the panel (`preview-`, `file-preview-`) or the
-/// change that is looked at over the panes (`peek-`). The names are the ones the scripts click.
+/// change that is looked at in the panel (`peek-`). The names are the ones the scripts click.
 fn of_overlay(name: &str) -> bool {
     ["peek-", "preview-", "file-preview-"].iter().any(|prefix| name.starts_with(prefix))
 }
@@ -3043,7 +3045,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/panel_foot_tests.rs"]
 mod panel_foot_tests;
-// The window that the keyboard tests of the panels and of the cards over the panes stand in (they stood in the Usage foot's tests until `build280_subscriptions_place`).
+// The window that the keyboard tests of the panels and of the cards stand in (they stood in the Usage foot's tests until `build280_subscriptions_place`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/scene_tests.rs"]
 mod scene_tests;
@@ -3082,6 +3084,10 @@ mod hover_fade_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/git_init_window_tests.rs"]
 mod git_init_window_tests;
+// A change looked at in the panel (his A1089a, way B): the sums of the Changes tab, every way in at three widths, and what Esc, the panel's shutting and a window with no room do to it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/diff_in_panel_tests.rs"]
+mod diff_in_panel_tests;
 
 #[cfg(test)]
 #[path = "card/dsh_workers_tests.rs"]

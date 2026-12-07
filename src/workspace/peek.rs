@@ -1,4 +1,4 @@
-//! The change that is looked at over the panes: it opens when a file of the Changes list is clicked, is read again while it is
+//! The change that is looked at in the panel, on its Changes tab: it opens when a file of the Changes list is clicked, is read again while it is
 //! looked at, and has a button on each piece of it that hands the piece to the agent in front. A line of it can have a comment,
 //! and the comments go to the agent together, as one review.
 //!
@@ -1388,6 +1388,12 @@ impl Workspace {
                     told.to.as_deref().map_or("none".to_string(), submodule::short),
                     if told.dirty { "dirty" } else { "clean" },
                 ));
+            }
+            // Where the change was drawn in the last frame: in the panel, beside the list, under it or alone in the tab, and how large each part was; or that no frame drew it (the panel is
+            // shut, shows the files, or has no room in a window this narrow).
+            match self.files.change_seen.get() {
+                Some(seen) => out.push_str(&seen.said()),
+                None => out.push_str("change: not drawn\n"),
             }
             out.push_str(&match &peek.state {
                 Looked::Reading => format!("peek: {} reading\n", peek.path),

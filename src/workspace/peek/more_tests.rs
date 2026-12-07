@@ -83,6 +83,8 @@ pub(super) fn scene(cx: &mut TestAppContext, folder: &Path, split: bool) -> Scen
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "main", window, cx);
         ws.files.tree = Some(files::Tree::far(folder));
+        // The panel follows the folder of the pane in front and puts its own tree in place of one that it did not make, as it does at the first frame after it opens: what the window is handed by hand stays.
+        ws.files.following = ws.current_directory(cx);
         ws.config.diff_view = if split { crate::config::DiffView::Split } else { crate::config::DiffView::Unified };
         ws.active = 0;
         ws.focus_current(window, cx);
@@ -278,8 +280,9 @@ fn the_link_opens_the_whole_stretch_where_it_is_two_hundred_lines_or_fewer_and_t
     press_on(cx, &scene, "peek-more-", "peek-more-1");
     press_on(cx, &scene, "peek-more-", "peek-more-1");
     assert_eq!(opened(cx, &scene), both(54..=73, 127..=146));
-    // 53 are left: the link says so, and opens them all.
-    press_on(cx, &scene, "peek-all-", "peek-all-1");
+    // 53 are left: the link says so, and opens them all. In the panel the link is further down the change than the part that is drawn shows, where the middle of its box is not on the screen and
+    // a press would land on what is there: it is asked as the link asks it, without the mouse (as the last row is in the test of the rows).
+    ask(cx, &scene, more::Ask::All(1));
     assert_eq!(more_of(cx, &scene), "peek more: file 200 lines, 93 opened [0: 0+0, row of 46] [1: 73+20, no row] [2: 0+0, row of 47]");
     assert_eq!(opened(cx, &scene), (54..=146).collect::<Vec<_>>(), "the stretch is whole, one line after the other");
     assert_eq!(rows(cx, &scene), ["peek-more-0", "peek-more-2"], "a stretch that is all open has no row");

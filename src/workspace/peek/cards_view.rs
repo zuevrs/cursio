@@ -15,8 +15,10 @@ const BETWEEN: f32 = 10.0;
 const FOLD: f32 = 22.0;
 
 impl Workspace {
-    /// The review over the panes: its bar (how many files, what they put in and took out, the buttons that go from card to card), and the list of the cards under it.
-    pub(in crate::workspace) fn render_peek(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The review in the room that the Changes tab gives it, `room` as (width, tall) (`card::diff_columns`: at the right of the list, under it, or in all of the tab): its bar (how many files, what
+    /// they put in and took out, the buttons that go from card to card), and the list of the cards under it. It has no card of its own: the panel is the card, and the review stands on its fill.
+    pub(in crate::workspace) fn render_peek(&self, room: (f32, f32), window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let (width, tall) = room;
         let theme = self.theme;
         let (Some(peek), Some(pile)) = (self.files.card.peek.as_ref(), self.files.card.pile.as_ref()) else {
             return div().into_any_element();
@@ -30,16 +32,16 @@ impl Workspace {
             Some(review) => diff::tally(&review.comments),
             None => diff::Tally::default(),
         };
-        let room = head_room(area.w);
-        let words = send_words(target, label, room);
+        let fits = head_room(width);
+        let words = send_words(target, label, fits);
         let mut near: Vec<usize> = pile.visible().collect();
         near.push(pile.at);
         let updated = near.iter().any(|ix| self.card_peek_ref(*ix).and_then(|peek| peek.updated).is_some_and(|at| at.elapsed() < UPDATED_FOR));
-        let hint = matches!(peek.state, Looked::Shown(_)) && review_tally.total == 0 && room.hint && !peek.past();
-        let parts = Parts::of(area.w, true, updated, hint);
-        let header = self.review_head(pile, peek, (area.w, parts), window, cx);
+        let hint = matches!(peek.state, Looked::Shown(_)) && review_tally.total == 0 && fits.hint && !peek.past();
+        let parts = Parts::of(width, true, updated, hint);
+        let header = self.review_head(pile, peek, (width, parts), window, cx);
         // The find's bar, when it is open (b3573): a row of its own under the head, over the review's.
-        let find_bar = self.peek_find_bar(peek, area.w, cx);
+        let find_bar = self.peek_find_bar(peek, width, cx);
         let bar = (review_tally.total > 0).then(|| self.review_bar(review_tally, target, &words, cx));
         let picked = if peek.all || peek.draw.pick.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
@@ -51,7 +53,7 @@ impl Workspace {
         let view = View {
             top: top.item_ix.min(pile.entries.len().saturating_sub(1)),
             offset: crate::scale::design(f32::from(top.offset_in_item)).max(0.0),
-            height: if seen > 0.0 { seen } else { (area.h - HEAD).max(0.0) },
+            height: if seen > 0.0 { seen } else { (tall - HEAD).max(0.0) },
             next: pile.list.bounds_for_item(top.item_ix + 1).map(|bounds| crate::scale::design(f32::from(bounds.top() - viewport.top()))),
         };
         pile.view.set(view);
@@ -73,7 +75,7 @@ impl Workspace {
                 .w_full()
                 .flex()
                 .flex_col()
-                .child(self.card_head(view.top, entry, self.card_peek_ref(view.top), area.w, &mono, true, cx))
+                .child(self.card_head(view.top, entry, self.card_peek_ref(view.top), width, &mono, true, cx))
                 // The row that says where a renamed file came from is a faint tint in the list; over the lines that scroll under it, it stands on a fill of the card, or they show through.
                 .children(
                     self.peek_renamed_strip(&entry.path, entry.from.as_deref(), &mono)
@@ -82,7 +84,6 @@ impl Workspace {
         });
 
         let weak = cx.weak_entity();
-        let width = area.w;
         let cards = list(pile.list.clone(), move |ix, window, cx| {
             weak.update(cx, |this, cx| this.peek_card(ix, width, window, cx)).unwrap_or_else(|_| div().into_any_element())
         })
@@ -91,12 +92,9 @@ impl Workspace {
 
         div()
             .id("peek")
-            .absolute()
-            .left(px(area.x))
-            .top(px(area.y))
-            .w(px(area.w))
-            .h(px(area.h))
-            .occlude()
+            .size_full()
+            .flex()
+            .flex_col()
             .track_focus(&self.peek_focus)
             .key_context(crate::keymap::table::PEEK_CONTEXT)
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.peek_add_key(window, cx)))
@@ -109,19 +107,14 @@ impl Workspace {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, _| this.peek_pick_up()))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.peek_key(event, window, cx)))
-            .child(widgets::arrive(
-                widgets::card_of(theme, crate::design::CARD)
-                    .size_full()
-                    .child(header)
-                    .children(find_bar)
-                    .children(bar)
-                    .children(picking)
-                    .child(
-                        // The scrollbar lies over the list, and the head that stays at the top over both of them but the bar; what is pushed above the room (the head, as the next one arrives) goes under the bar.
-                        div().relative().flex_1().min_h_0().overflow_hidden().flex().flex_col().child(lines).children(sticky).vertical_scrollbar(&pile.list),
-                    ),
-                "peek-card",
-            ))
+            .child(header)
+            .children(find_bar)
+            .children(bar)
+            .children(picking)
+            .child(
+                // The scrollbar lies over the list, and the head that stays at the top over both of them but the bar; what is pushed above the room (the head, as the next one arrives) goes under the bar.
+                div().relative().flex_1().min_h_0().overflow_hidden().flex().flex_col().child(lines).children(sticky).vertical_scrollbar(&pile.list),
+            )
             .into_any_element()
     }
 

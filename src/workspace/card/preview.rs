@@ -250,7 +250,7 @@ pub(super) struct Preview {
     /// What the document that a plugin drew of the file says back to the peek (a click that no field took).
     hears: Option<Subscription>,
     /// The Thread that asked for the file (the pane that had the keys when a chip, a row of the tree or a card opened it): the file is
-    /// read beside it when its pane has the room (`file_beside`), and `Add to prompt` puts the words on its line. None when the pane
+    /// read in the panel at the right of it, and `Add to prompt` puts the words on its line. None when the pane
     /// that had the keys was no Thread.
     asker: Option<PaneId>,
     /// What tells that the file was written to since it was read. None for a file of another computer and for a picture, which are not read
