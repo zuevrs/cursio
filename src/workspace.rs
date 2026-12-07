@@ -1354,6 +1354,9 @@ mod palette_keeps_text_window_tests;
 // The panes of a tab that has several, as rows of the one search (`palette_panes`): which have one, and what picking one does.
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_panes_window_tests;
+// The navigator of the panes (`Go to a pane`): the tabs and their panes as a tree, the pane in front lit, the computers that need a new try, and the same command closing it.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_navigator_tests;
 // The View menu's submenus of choices in a window: the ticks follow the file, a line asks the door that Customize View asks (b3181).
 #[cfg(all(test, feature = "offscreen"))]
 mod view_menu_tests;

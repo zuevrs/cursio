@@ -46,6 +46,17 @@ use rows::Rows;
 // The list changing height as the results change: it glides, on the curve of Rex's panel, where it used to jump at every key.
 mod glide;
 use glide::Glide;
+// The pages that are a tree (the list that a `#` opens, and the navigator of the panes): the planner of the rows with its folds and lines, and the rows made of it.
+mod tree;
+mod tree_rows;
+pub use tree_rows::Shape;
+#[cfg(test)]
+mod tree_tests;
+#[cfg(test)]
+mod tree_window_tests;
+// The navigator of the panes: the same tree, listed whole, with the computers that need a new try and `New tab` under it.
+#[cfg(test)]
+mod navigator_tests;
 // The rest of the word that is being typed, offered by the row that is lit.
 mod complete;
 // `Insert recent path...` as a place to browse: a path typed in the field is looked into, and the paths that were put into a pane before have a clock and ⌘⌫ takes one out of them.
@@ -933,6 +944,8 @@ pub enum Command {
     /// Asks for the name of the project of the tab in front in the palette's own line (Rex Beta's `Rename Session...`), with the name it has now in the line. An empty line takes the given name away and
     /// the project is called by its folder again; what is typed is written as the Projects page of Settings writes it. It has no key of its own.
     RenameProject,
+    /// The navigator of the panes: every project of the window with its tabs and the panes of each tab, all in sight, to go to a pane by where it stands (`Palette::navigator`). It has no key of its own.
+    GoToPane,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -969,6 +982,7 @@ impl Command {
         Command::NextTab,
         Command::PreviousTab,
         Command::GoToTab,
+        Command::GoToPane,
         Command::GoToRecentTab,
         Command::ShowAllTabs,
         Command::AskAgent,
@@ -1292,6 +1306,7 @@ impl Command {
             Command::NextTab => tr_const!("Next tab"),
             Command::PreviousTab => tr_const!("Previous tab"),
             Command::GoToTab => tr_const!("Go to a tab"),
+            Command::GoToPane => tr_const!("Go to a pane"),
             Command::GoToRecentTab => tr_const!("Go to recent tab"),
             Command::AskAgent => tr_const!("Ask agent"),
             Command::NextPane => tr_const!("Next pane"),
@@ -1750,6 +1765,7 @@ impl Command {
             Command::ShowAllTabs => "show-all-tabs",
             Command::ToggleActivity => "toggle-activity",
             Command::GoToTab => "go-to-tab",
+            Command::GoToPane => "go-to-pane",
             Command::GoToSession => "go-to-session",
             Command::PreviousPrompt => "previous-prompt",
             Command::NextPrompt => "next-prompt",
@@ -2088,6 +2104,7 @@ impl Command {
                 | Command::ChangeDarkTheme
                 | Command::ChangeInterfaceStyle
                 | Command::GoToTab
+                | Command::GoToPane
                 | Command::RecentTabs
                 | Command::RecentTabsOldest
                 | Command::GoToSession
@@ -2192,6 +2209,7 @@ impl Command {
             Command::NextTab => tr_const!("switch forward"),
             Command::PreviousTab => tr_const!("switch back"),
             Command::GoToTab => tr_const!("list tabs switch find open jump inbox needs you asks waiting projects quickly"),
+            Command::GoToPane => tr_const!("navigator tree list panes tabs projects sessions switch find jump split terminal thread reconnect"),
             Command::GoToRecentTab => tr_const!("last previous toggle alternate swap"),
             Command::AskAgent => tr_const!("selected selection text paste send explain error output question ask agent claude codex line prompt highlight"),
             Command::NextPane => tr_const!("focus switch forward"),
@@ -2692,6 +2710,9 @@ pub enum Choice {
     /// what runs there carries on, as the button of the page and the `Remove` of the computer's menu do it (`Workspace::forget_computer`). Found by the word and by the name as `Disconnect NAME` is, never listed at
     /// rest and never kept among what was picked lately (`key` is none): a computer that was removed is not there to be removed again.
     ForgetComputer(String),
+    /// Try the computer of this name again now, in the navigator of the panes (`Machines::reconnect`, what the chip's `Reconnect now` does): the row stands among the panes for a computer whose link is
+    /// down or silent, so that what needs a person is in the list that is read. Never found by the one search and never kept among what was picked lately (`key` is none): how a link stands is the window's state.
+    Reconnect(String),
 }
 
 impl Choice {
@@ -2739,6 +2760,7 @@ impl Choice {
             | Choice::Pick { .. }
             | Choice::ThreadOn(_)
             | Choice::MoveTabTo { .. }
+            | Choice::Reconnect(_)
             | Choice::KeyHelp(_) => return None,
         })
     }
@@ -2947,6 +2969,26 @@ impl Entry {
             title,
             detail: Some(tr_const!("Its entry stays; what runs there carries on").to_string()),
             urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// `Reconnect NAME`, in the navigator of the panes: a computer over ssh that does not answer, with how it stands under its name, and a press that tries it again now (`Machines::reconnect`). It is found by
+    /// the word and by its name, and it is only in the navigator, never in what the one search lists.
+    pub fn reconnect(name: &str, standing: &str) -> Entry {
+        let title = tr_f!("Reconnect {name}", name = name);
+        let mut keywords = found_by(tr_const!("reconnect retry again connection lost dropped computer machine remote ssh server host"));
+        keywords.push(' ');
+        keywords.push_str(name);
+        Entry {
+            choice: Choice::Reconnect(name.to_string()),
+            keywords: found_by_title(keywords, &title, tr_const!("Reconnect {name}"), &[("name", &name)]),
+            title,
+            detail: Some(standing.to_string()),
+            urgent: true,
             tint: None,
             show: Show::Nothing,
             copy: None,
@@ -3525,6 +3567,12 @@ impl Entry {
         self
     }
 
+    /// `knowing`, for a list of English words that a table gives in the language of the window too (`tr_const!` where the list is written, `search_words::found_by`).
+    pub fn knowing_by(self, english: &'static str) -> Entry {
+        let words = found_by(english);
+        self.knowing(&words)
+    }
+
     /// What ⇧↵ copies.
     pub fn copying(mut self, text: &str) -> Entry {
         self.copy = Some(text.to_string());
@@ -3925,6 +3973,16 @@ pub struct Palette {
     key_recording: Option<key_recorder::Recording>,
     /// Set when this page was opened from another one that stays under it (`Workspace::stack_page`): Esc, and Backspace in an empty field, go back to that one and leave this.
     returns: bool,
+    /// How the tabs of the window hang together, for a page that lists them as a tree (`Shape`).
+    shape: Shape,
+    /// What is folded in that tree; it is kept by the key of a thing, so that it stands while the rows are made again (`tree::Folds`).
+    folds: tree::Folds,
+    /// Set when this page is the navigator of the panes (`Palette::navigator`): it lists the tree whatever is typed, and opens down to the panes.
+    navigator: bool,
+    /// For each row of `rows` that a tree made: what it hangs from and how its lines run (`tree::Treed`). Empty where the page is a plain list.
+    treed: Vec<tree::Treed>,
+    /// The row of the best match of the words typed in a tree: the rows come in the order of the tree and not of the match, so the light goes there.
+    best: Option<usize>,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -4280,9 +4338,11 @@ impl Palette {
                 }
                 return;
             }
-            // Right takes the rest of the word that the lit row offers, dimmed after the caret (`complete`); with none offered, it is the field's own.
-            if key.key == "right" && !held.modified() {
-                if this.update(cx, |palette, cx| palette.ghost_taken(window, cx)).unwrap_or(false) {
+            // With nothing typed, Left and Right fold and unfold the rows of a page that is a tree and go up and down it (`tree_taken`). Otherwise Right takes the rest of the word that the lit row offers, dimmed after the
+            // caret (`complete`); with none offered, both keys are the field's own.
+            if (key.key == "right" || key.key == "left") && !held.modified() {
+                let right = key.key == "right";
+                if this.update(cx, |palette, cx| palette.tree_taken(right, window, cx) || (right && palette.ghost_taken(window, cx))).unwrap_or(false) {
                     cx.stop_propagation();
                 }
                 return;
@@ -4327,6 +4387,11 @@ impl Palette {
             paths: None,
             key_recording: None,
             returns: false,
+            shape: Shape::new(),
+            folds: tree::Folds::new(tree_rows::SEARCH_OPEN_TO),
+            navigator: false,
+            treed: Vec::new(),
+            best: None,
             _subscription: subscription,
             _tab: tab,
         };
@@ -4463,6 +4528,8 @@ impl Palette {
                 "projects"
             } else if self.tabs {
                 "tabs"
+            } else if self.navigator {
+                "panes"
             } else if self.themes.is_some() {
                 "themes"
             } else if self.styles {
@@ -4498,12 +4565,12 @@ impl Palette {
                 out.push_str(&format!("  hint: {}\n  button: {}\n", way.hint, way.label));
             }
         }
-        let shown = if self.one.is_some() { DESCRIBED } else { ROWS };
+        let shown = if self.one.is_some() || self.navigator { DESCRIBED } else { ROWS };
         let mut last = "";
         // A row that is a name (a style of the text, a value that a setting is given) is told by it, and whether it is the one in use.
         let named = |name: &str, on: bool| format!("  [{name}{}]", if on { ", in use" } else { "" });
         // The row the keys are on is told even when it is further down than the first screenful of the one search.
-        let told = self.rows.iter().enumerate().filter(|(ix, _)| *ix < shown || (self.one.is_some() && *ix == self.selected));
+        let told = self.rows.iter().enumerate().filter(|(ix, _)| *ix < shown || ((self.one.is_some() || self.navigator) && *ix == self.selected));
         for (ix, row) in told {
             if !row.group.is_empty() && row.group != last {
                 out.push_str(&format!("  == {}\n", row.group));
@@ -4521,6 +4588,7 @@ impl Palette {
                     | Choice::Prefix(_)
                     | Choice::Words(_)
                     | Choice::Join(_)
+                    | Choice::Reconnect(_)
                     | Choice::Setting { .. }
                     | Choice::SettingRow { .. },
                     Some(detail),
@@ -4546,7 +4614,16 @@ impl Palette {
                 }
                 _ => String::new(),
             };
-            out.push_str(&format!("  {} {}{how}{state}\n", if ix == self.selected { ">" } else { " " }, entry.title));
+            // A row of a tree stands in by the levels it is under, and says whether it is open (`-`) or folded (`+`) when it has rows under it.
+            let nest = self.treed.get(ix).map_or(String::new(), |tree| {
+                let sign = match tree.place.fold {
+                    tree::Fold::Leaf => "",
+                    tree::Fold::Open => "- ",
+                    tree::Fold::Folded => "+ ",
+                };
+                format!("{}{sign}", "  ".repeat(tree.place.depth))
+            });
+            out.push_str(&format!("  {} {nest}{}{how}{state}\n", if ix == self.selected { ">" } else { " " }, entry.title));
             if let Some(tip) = self.tip_of(entry) {
                 out.push_str(&format!("      tip: {}: {}\n", tip.label, tip.body));
             }
@@ -4710,7 +4787,8 @@ impl Palette {
         // A path typed in the list of recent paths is looked into on the disk, and the rows are the names of the folder it says.
         self.look_in_paths(cx);
         self.rank_with(&self.query(cx));
-        self.selected = 0;
+        // The rows of a tree come in the order of the tree, not of the match: the light is on the best match, wherever it stands.
+        self.selected = self.best.unwrap_or(0);
         self.reveal = true;
         self.moved(cx);
         cx.notify();
@@ -4736,6 +4814,8 @@ impl Palette {
     /// The rows for what is typed: the one search cuts the query into a prefix and words, and looks where they say; any other
     /// palette lists its entries, the best match first.
     fn rank_with(&mut self, query: &str) {
+        self.treed.clear();
+        self.best = None;
         match &self.one {
             Some(one) => {
                 (self.narrow, self.rows) = rows_for(&self.entries, one, query);
@@ -4743,6 +4823,16 @@ impl Palette {
                 if self.narrow == Narrow::Text {
                     self.rows = text_look::rows(self.look.as_ref(), one.sources.text_in.as_ref(), goto::split(query).1);
                 }
+                // The list that a `#` narrows to is a tree: the projects, the tabs in each and the panes of a tab, folded, found and lit as a tree is (`tree_rows`).
+                if self.narrow == Narrow::Tabs {
+                    self.grow_tree(goto::split(query).1);
+                }
+                self.pin_rows();
+            }
+            // The navigator of the panes is a tree whatever is typed: the words find in it as they find in the list that `#` opens.
+            None if self.navigator => {
+                self.narrow = Narrow::All;
+                self.grow_tree(query);
                 self.pin_rows();
             }
             None => {
@@ -4777,7 +4867,8 @@ impl Palette {
     /// The row that stands at the foot of a page, under the rows that scroll, whatever is typed (Rex's pinned rows): where a person who found nothing goes next. It is `New tab` under the tabs and `New Thread`
     /// under the agents and the sessions; the other pages pin none. It is a row like the others to the keys and the pointer, and it stands once.
     fn pin_rows(&mut self) {
-        let Some(command) = pinned_command(self.narrow) else {
+        // The navigator of the panes pins `New tab` as the list of tabs does: a person who found no pane goes on from it.
+        let Some(command) = pinned_command(self.narrow).or_else(|| self.navigator.then_some(Command::NewTab)) else {
             return;
         };
         let choice = Choice::Command(command);
@@ -4787,6 +4878,10 @@ impl Palette {
         let entry = entry.clone();
         self.rows.retain(|row| row.entry.choice != choice);
         self.rows.push(Row { pinned: true, ..Row::plain(entry) });
+        // On a page that is a tree the pinned row stands at the top level, in line with the first column of rows.
+        if !self.treed.is_empty() {
+            self.treed.push(tree::Treed::pinned());
+        }
     }
 
     /// How wide the card is: for the longest title of any row, and so the same whatever is typed.
@@ -5537,6 +5632,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Disconnect(name) => return format!("palette-disconnect-{}", crate::probe::slug(name, || "computer".to_string())),
         // `ctl palette-remove-computer-studio`: by the computer's name (b5107).
         Choice::ForgetComputer(name) => return format!("palette-remove-computer-{}", crate::probe::slug(name, || "computer".to_string())),
+        // `ctl palette-reconnect-studio`: by the computer's name, in the navigator of the panes.
+        Choice::Reconnect(name) => return format!("palette-reconnect-{}", crate::probe::slug(name, || "computer".to_string())),
         // `ctl palette-set-told-bell`: by the name the page gives the switch; not counted among the commands either.
         Choice::Setting { id, .. } => return format!("palette-set-{id}"),
         // `ctl palette-setting-row-terminal-ligatures`: by the page and the title of the row; not counted among the commands either.
@@ -5689,7 +5786,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
         Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
-        Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) => assets::SERVER,
+        Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) | Choice::Reconnect(_) => assets::SERVER,
         Choice::Disconnect(_) => assets::PLUG,
         Choice::ForgetComputer(_) => assets::TRASH,
         Choice::Schedule(_) => assets::PLAY,
@@ -5962,6 +6059,7 @@ impl Palette {
         let mut keys = match &row.entry.choice {
             Choice::Tab(_) | Choice::Pane(_) | Choice::Family { .. } => vec![(ENTER, tr_const!("go to"))],
             Choice::Closed(_) => vec![(ENTER, tr_const!("reopen"))],
+            Choice::Reconnect(_) => vec![(ENTER, tr_const!("reconnect"))],
             Choice::Revision { .. } => vec![(ENTER, tr_const!("show the file"))],
             Choice::Session(_) => vec![(ENTER, tr_const!("resume")), (with_command, tr_const!("split"))],
             Choice::Words(_) => vec![(ENTER, tr_const!("open the Thread")), (with_command, tr_const!("split"))],
@@ -5986,6 +6084,8 @@ impl Palette {
             Choice::Command(command) if command.has_rebindable_key() => vec![(ENTER, tr_const!("run")), (with_command, tr_const!("change key"))],
             _ => vec![(ENTER, tr_const!("run"))],
         };
+        // A row of a tree that has rows under it says what Left or Right does to it, with nothing typed.
+        keys.extend(self.fold_hint());
         if row.entry.copy.is_some() {
             keys.push((command_key::copy(), tr_const!("copy")));
         }
@@ -6028,6 +6128,7 @@ impl Render for Palette {
         // The list is given the rows when they are not the ones it has, and told which is chosen.
         let remade = std::mem::take(&mut self.remake);
         let lines = remade.then(|| self.lines());
+        let treed = remade.then(|| self.treed.clone());
         // The rows that scroll, and under them the rows pinned at the foot (`pin_rows`), which have their own room.
         let listed = self.rows.iter().take_while(|row| !row.pinned).count();
         let pinned = rows::pinned_height(self.rows.len() - listed);
@@ -6038,6 +6139,9 @@ impl Render for Palette {
         let recording = self.key_recording.as_ref().map(|now| (now.command, now.refused.clone()));
         let reveal = std::mem::take(&mut self.reveal) && any;
         self.list.update(cx, |rows, cx| {
+            if let Some(treed) = treed {
+                rows.set_tree(treed);
+            }
             if let Some(lines) = lines {
                 rows.set_lines(lines);
                 cx.notify();
@@ -6855,8 +6959,10 @@ mod tests {
         // MENDED to the new fact (b5130, b5138): thirty-seven with `Change active pane highlight strength...` and `Change active pane highlight opacity...` (the three words and the ten tenths of the line round
         // the pane in front) and `Change Terminal font family...` (the monospaced fonts of this computer), each a list to pick one from.
         // MENDED to the new fact (b5144): thirty-eight with `Change padding fill...`, which shows the three fills of the band round the cells of a pane, to pick one.
-        assert_eq!(lists.len(), 38);
+        // MENDED to the new fact: thirty-nine with `Go to a pane`, which shows the projects, tabs and panes of the window as a tree, to pick one.
+        assert_eq!(lists.len(), 39);
         for command in [
+            Command::GoToPane,
             Command::ChangePaddingFill,
             Command::ChangeCursorStyle,
             Command::ChangeActivePaneHighlightStrength,

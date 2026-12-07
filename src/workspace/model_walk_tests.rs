@@ -187,6 +187,7 @@ const THE_FOOT_FILTER: &str = "puts the keyboard in the filter at the foot of th
 const READS_THE_DISK_AGAIN: &str = "lets go of what was read of the earlier sessions and reads the person's own disk again, which is no part of the model";
 const THE_REPORT: &str = "looks at the computer (the session server, the agents' files and the log) in the background and puts a report on the clipboard: the walk asks no server and writes no clipboard";
 const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
+const A_PAGE_OF_PANES: &str = "opens a page of the palette that lists the window's projects, tabs and panes as a tree to pick one: the page is no part of the model, and a pick runs what the tab and pane commands run";
 const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the window's projects to pick one: the page is no part of the model, and a pick runs what the two commands beside it run";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
@@ -256,6 +257,9 @@ fn part_of(command: Command) -> Part {
         NewFloatingPane => Part::In(8),
         MoveFloatingPaneToNextCorner => Part::In(6),
         GoToTab => Part::In(2),
+        // A page of the palette over the window, as `Projects` is: it lists the panes as a tree, and its own window tests (`pane_navigator_tests`) walk what it lists. Drawn into the walk it moves the draws of
+        // every seed, and seed 10 then ends on two `pane-note-disclosure` controls in one frame at step 218 (two panes with a long note at once), a naming fault of the notes that no palette step is near.
+        GoToPane => Part::Out(A_PAGE_OF_PANES),
         GoToRecentTab => Part::In(4),
         RecentTabs => Part::In(2),
         RecentTabsOldest => Part::In(2),

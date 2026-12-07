@@ -9549,3 +9549,11 @@ english en	английский en
 russian russkiy ru	русский russkiy ru
 automatic auto system follow computer	автоматически авто система следовать компьютер
 {n} place back	{n} место назад	{n} места назад	{n} мест назад
+fold	свернуть
+unfold	развернуть
+Go to a pane	Перейти к панели
+navigator tree list panes tabs projects sessions switch find jump split terminal thread reconnect	навигатор дерево список панели вкладки проекты сессии переключить найти перейти разделить терминал тред переподключить
+Reconnect {name}	Переподключить {name}
+reconnect retry again connection lost dropped computer machine remote ssh server host	переподключить повторить снова связь потеряна оборвалась компьютер машина удалённый ssh сервер хост
+new session create add	новая сессия создать добавить
+reconnect	переподключить

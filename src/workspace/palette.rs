@@ -1,8 +1,8 @@
 use super::*;
 use crate::catalogue;
 use crate::controls::{AgentKind, Host, no_agent_found_line};
-use crate::palette::RowTip;
 use crate::palette::goto::Narrow;
+use crate::palette::{RowTip, Shape};
 use crate::theme::SchemeOf;
 
 /// The most of a selection that the search of the files is opened with: a line of code or a sentence, never a page.
@@ -56,6 +56,9 @@ impl Workspace {
         };
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::new(go, theme, window, cx));
+        // The list that a `#` opens is a tree of the projects, the tabs in each and the panes of a tab: how they hang together is the window's to say.
+        let shape = self.tab_tree_shape(false);
+        palette.update(cx, |palette, cx| palette.set_tree(shape, true, cx));
         self.show_palette(palette, window, cx);
         self.look_for_agents(cx);
         self.keep_standings_fresh(cx);
@@ -549,6 +552,56 @@ impl Workspace {
         rows
     }
 
+    /// How the rows of the tabs hang together, for the pages of the search that list them as a tree (`Palette::set_tree`, and the navigator of the panes where `navigator` is set, which also says which row is in front): a tab hangs from the project it is grouped under (`tab_group`), which
+    /// is a row of its own wherever the window has a tab in it, and a pane of a tab that has several hangs from its tab. A tab that is in no project, and the one pane of a tab of one, hang from nothing and stand at the top.
+    pub(super) fn tab_tree_shape(&self, navigator: bool) -> Shape {
+        let mut shape = Shape::new();
+        // A window of one tab lists no tab in the search (`palette_entries`), and so has nothing to hang from a project; the navigator lists the tabs and the panes of a window of one tab too.
+        if !navigator && self.tabs.len() <= 1 && !self.config.palette_panes {
+            return shape;
+        }
+        let tints = self.tab_tints();
+        let mut grouped: Vec<&Path> = Vec::new();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if let Some(root) = self.tab_group(tab) {
+                if !grouped.contains(&root) {
+                    grouped.push(root);
+                    shape.group(self.group_entry(root, tints.get(index).copied().flatten()));
+                }
+                shape.hang(&Choice::Tab(index), &Choice::Project(root.to_path_buf()));
+            }
+            let leaves = self.float.panes(tab);
+            // The navigator opens with the light on the pane in front, or on its tab where the tab has one pane.
+            if navigator && index == self.active {
+                shape.in_front(&if leaves.len() > 1 { Choice::Pane(tab.focused) } else { Choice::Tab(index) });
+            }
+            if leaves.len() > 1 {
+                for id in leaves {
+                    shape.hang(&Choice::Pane(id), &Choice::Tab(index));
+                }
+            }
+        }
+        shape
+    }
+
+    /// The row of a project that the window has tabs in, as the tree lists it: what the list of projects says of it (its name, where it is, the branch it is on), but not that a tab is open in it, as the rows under
+    /// it are the tabs. It wears the colour that its tabs wear.
+    fn group_entry(&self, root: &Path, tint: Option<usize>) -> Entry {
+        // The branch and the kind are known of a project that a pane is in.
+        let found = self.panes.values().find_map(|pane| pane.project.as_ref().filter(|found| found.root == root));
+        let branch = found.and_then(|found| found.branch.clone());
+        let kind = found.map_or(projects::Kind::Git, |found| found.kind);
+        let entry = if self.machine.is_some() {
+            Entry::project(root, &projects::name_of(root), branch.as_deref(), kind, self.projects.far_home.as_deref(), false)
+        } else {
+            Entry::project(root, &self.config.project_label(root), branch.as_deref(), kind, crate::procinfo::home().as_deref(), false)
+        };
+        match tint {
+            Some(tint) => entry.tinted(mark::TINTS[tint].1),
+            None => entry,
+        }
+    }
+
     /// The two ways along a family from the pane in front: to the pane that began it, and to the panes it began (one row, which goes to the
     /// one that wants the person most and names them all). A pane that began none and was begun by none has no such row.
     fn family_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
@@ -696,6 +749,52 @@ impl Workspace {
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::tabs(entries, theme, window, cx));
         self.show_palette(palette, window, cx);
+    }
+
+    /// The navigator of the panes: the projects of the window with their tabs and the panes of each tab, all in sight and the light on the pane in front, to go to one by where it stands (Rex's page of the panes). It is
+    /// the tree that the list of a `#` shows, opened to its leaves, with the computers that need a new try under it and `New tab` at its foot. The same command closes it again.
+    pub(super) fn open_pane_navigator(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_navigator = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_navigator());
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        if was_navigator {
+            return;
+        }
+        let (entries, shape) = self.navigator_rows(cx);
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::navigator(entries, shape, theme, window, cx));
+        self.show_palette(palette, window, cx);
+        self.keep_standings_fresh(cx);
+    }
+
+    /// What the navigator of the panes lists and how it hangs together: the rows of the tabs and of their panes (every tab with several panes, whatever `palette_panes` says), a `Reconnect` for each computer
+    /// that needs a new try, and `New tab`, which the page pins under the rows and which is found by `new session` as well.
+    pub(super) fn navigator_rows(&self, cx: &gpui_kit::App) -> (Vec<Entry>, Shape) {
+        let tabs = self.tab_entries(cx);
+        let panes = self.palette_pane_entries(&tabs, cx);
+        let mut entries = tabs;
+        entries.extend(panes);
+        entries.extend(self.reconnect_entries(cx));
+        entries.push(self.command_entry(Command::NewTab, &[]).knowing_by(tr_const!("new session create add")));
+        (entries, self.tab_tree_shape(true))
+    }
+
+    /// `Reconnect NAME` for each computer over ssh whose link is down, being picked up again or silent: the words under its name are the ones its heading says (`sidebar::says`), and the press is the
+    /// menu's `Try again` for it. A computer that is well, one that is only being reached and This Mac have none.
+    fn reconnect_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        let machines = self.machines.read(cx);
+        let mut stuck: Vec<Entry> = Vec::new();
+        for (ix, chip) in machines.chips.iter().enumerate() {
+            if self.computer_menu_rows(ix, cx).contains(&super::computer_menu::ComputerRow::Again) {
+                let standing = self.computer_why(ix, cx).map(|why| why.title).unwrap_or_default();
+                stuck.push(Entry::reconnect(&chip.name, &standing));
+            }
+        }
+        crate::machine_order::sorted(stuck, &self.config.machine_order, |entry| match &entry.choice {
+            Choice::Reconnect(name) => name.as_str(),
+            _ => "",
+        })
     }
 
     /// The tabs that were closed lately, to bring one back: a list of its own, the latest first.
@@ -1182,9 +1281,11 @@ impl Workspace {
         };
         let entries = self.palette_entries(cx);
         let sources = self.goto_sources(cx);
+        let shape = self.tab_tree_shape(false);
         palette.update(cx, |palette, cx| {
             palette.set_entries(entries, cx);
             palette.set_sources(sources, cx);
+            palette.set_tree(shape, false, cx);
         });
     }
 
@@ -1197,12 +1298,12 @@ impl Workspace {
 
     /// The signs and ages of the rows of the open search, made again from the agents as they stand now. The order of the rows and what was typed stay (`Palette::set_standings`).
     fn refresh_standings(&mut self, cx: &mut Context<Self>) {
-        let Some(palette) = self.palette.clone().filter(|palette| palette.read(cx).is_one()) else {
+        let Some(palette) = self.palette.clone().filter(|palette| palette.read(cx).is_one() || palette.read(cx).is_navigator()) else {
             return;
         };
-        // Only the rows that can stand (the tabs, and the panes where those are listed) are made again, not the whole list of the search.
+        // Only the rows that can stand (the tabs, and the panes where those are listed) are made again, not the whole list of the search; the navigator lists the panes always.
         let tabs = self.tab_entries(cx);
-        let panes = if self.config.palette_panes { self.palette_pane_entries(&tabs, cx) } else { Vec::new() };
+        let panes = if self.config.palette_panes || palette.read(cx).is_navigator() { self.palette_pane_entries(&tabs, cx) } else { Vec::new() };
         let now: Vec<(Choice, crate::palette::Standing)> = tabs
             .into_iter()
             .chain(panes)
@@ -1222,7 +1323,7 @@ impl Workspace {
                 cx.background_executor().timer(STANDINGS_EVERY).await;
                 match this.update(cx, |this, cx| {
                     this.refresh_standings(cx);
-                    this.palette.as_ref().is_some_and(|palette| palette.read(cx).is_one())
+                    this.palette.as_ref().is_some_and(|palette| palette.read(cx).is_one() || palette.read(cx).is_navigator())
                 }) {
                     Ok(true) => {}
                     _ => break,
@@ -1246,6 +1347,13 @@ impl Workspace {
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             // `Disconnect NAME` (b4147): the list of the disconnected with the name on it, as the menu of the computer's heading asks for it.
             Choice::Disconnect(name) => self.disconnect_computer(&name, cx),
+            // `Reconnect NAME`, in the navigator of the panes: the `Try again` of the computer's menu, as its heading offers it.
+            Choice::Reconnect(name) => {
+                let at = self.machines.read(cx).chips.iter().position(|chip| chip.is_remote() && chip.name.as_ref() == name.as_str());
+                if let Some(ix) = at {
+                    self.computer_menu_do(ix, super::computer_menu::ComputerRow::Again, window, cx);
+                }
+            }
             // `Remove NAME` (b5107): asked once in the line that other questions are asked in, and then taken off the list as the button of the Computers page does it.
             Choice::ForgetComputer(name) => self.ask_forget_computer(&name, window, cx),
             // `New Thread on computer...` (b3539): that computer comes to the front and the Thread is started in its window, as `New tab on <Computer>` at its heading starts a tab (`Shell::start_on`).
