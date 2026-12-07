@@ -43,6 +43,11 @@ impl SettingsView {
         parse(text).is_some()
     }
 
+    /// Whether `text` is the link to the settings as a whole, `cursio://settings`, which names no page: the shell opens the settings where they stand, as the menu's Settings does.
+    pub fn is_bare_link(text: &str) -> bool {
+        text.trim().trim_end_matches('/').eq_ignore_ascii_case(SCHEME.trim_end_matches('/'))
+    }
+
     /// Goes where a link points: the page opens, and the row it names is lit for a moment where it stands, as a row that a search found is. The group of advanced settings that holds the row is
     /// open. Whether `text` was a link.
     pub fn show_link(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {

@@ -59,6 +59,10 @@ mod moved_keys;
 use crate::keymap::keys_apply::Moved;
 use crate::design::Shaped;
 
+// Three keys worth knowing, quiet, at the end of a calm card (b5212).
+mod finish_keys;
+use crate::welcome::finish_keys::Key as FinishKey;
+
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
 /// answer therefore takes no click for a moment after it is shown, and none that is a repeat of a click within one gesture (a double
@@ -491,6 +495,8 @@ pub struct WelcomeView {
     /// The keys of the person's other terminals that are Cursio's now, up to five (`moved_keys`): none until the look is over, and none for a person who moved none.
     moved: Vec<Moved>,
     _moving: Option<Task<()>>,
+    /// The keys that the line at the end of the body named in the last frame, none where it was not drawn (`finish_keys`): the text model has them.
+    finish_keys_said: Vec<FinishKey>,
 }
 
 // A test of the window that opens the card gives it the agents it is to show: what is looked at is not this Mac, and no program is asked.
@@ -594,6 +600,7 @@ impl WelcomeView {
             folders: Folders::new(),
             moved: Vec::new(),
             _moving: None,
+            finish_keys_said: Vec::new(),
         };
         window.focus(&view.focus, cx);
         view
@@ -724,6 +731,7 @@ impl WelcomeView {
         if let Some(said) = &self.permissions_said {
             out.push_str(&format!("  permissions: {said}\n"));
         }
+        out.push_str(&self.describe_finish_keys());
         // What the fades at the edges of the body say, as the last frame drew them.
         match self.edges_seen.get() {
             Some((true, true)) => out.push_str("  scroll: more above and below\n"),
@@ -1606,6 +1614,17 @@ impl Render for WelcomeView {
         if settled {
             parts.extend(self.moved_block());
         }
+        // Three keys worth knowing, for a card that serves an agent and has nothing gone wrong on it: no failure, no list of keys that came along (one list of keys is enough), and a list of agents short enough to
+        // leave the room (`LONG_LIST`), for the line is the end of a body that the rows of the agents fill first (`finish_keys`).
+        let room = settled
+            && !on_folders
+            && readiness.serves()
+            && steps < LONG_LIST
+            && install_failed.is_none()
+            && self.failed.is_empty()
+            && self.trouble.is_none()
+            && self.moved.is_empty();
+        parts.extend(self.finish_keys_block(room, window));
         // What macOS may ask for later, said last of the body and only where the window has the room for one more line (`PERMISSIONS_FROM`).
         let permissions = if settled && !on_folders { self.permissions_words(window) } else { None };
         self.permissions_said = permissions.clone();

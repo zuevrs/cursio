@@ -191,6 +191,8 @@ mod accounts_page;
 mod pc_setup_page;
 // The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
 mod permissions_capture;
+// The icon of Cursio that a person drags into the list of System Settings, where Screen Recording and Accessibility do not have Cursio yet (b5210).
+mod permissions_drag;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
 mod scene_rows;
 mod row_reset;

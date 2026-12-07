@@ -2,6 +2,7 @@
 
 use super::blame::Blame;
 use super::changed::Changed;
+use super::crumbs::Crumbs;
 use super::go_to::GoTo;
 use super::page_find::PageFind;
 
@@ -16,4 +17,6 @@ pub(super) struct Aids {
     pub(super) blame: Option<Blame>,
     /// The bar along the lines that changed since the last commit, once git has been asked (`changed.rs`): it is drawn with no switch, for any file that has changes.
     pub(super) changed: Option<Changed>,
+    /// The list of the files beside a crumb of the head, while one is open.
+    pub(super) crumbs: Option<Crumbs>,
 }

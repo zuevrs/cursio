@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 pub mod folders;
 pub mod plan;
 pub mod stand;
+pub mod finish_keys;
 
 crate::vendors::views::card_view! {
     /// The agents that Cursio follows through something it is given in their folders (or, for omp, that follows Cursio by itself): every card

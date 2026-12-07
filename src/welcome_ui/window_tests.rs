@@ -168,6 +168,7 @@ mod found_short;
 mod long_list;
 mod rooms;
 mod permissions_line;
+mod finish_keys;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]

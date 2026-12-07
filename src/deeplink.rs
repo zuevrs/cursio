@@ -1,10 +1,11 @@
 //! The `cursio://` links (`b3637`): an address that a page, a message or a README holds, handed to the app by the system (`open_paths`) and read here into
-//! what the window may do for it. Six acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread (with `&agent=KEY`, b2578, a Thread of that agent), `cursio://review?url=ADDRESS`
+//! what the window may do for it. Seven acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread (with `&agent=KEY`, b2578, a Thread of that agent), `cursio://review?url=ADDRESS`
 //! puts there the words that ask for the review of a pull request on GitHub (the address is the page of the pull request), and
 //! `cursio://mcp?name=NAME&command=PROGRAM+WORDS` (or `url=ADDRESS` for a server that is reached) fills the form that adds an MCP server to the library of Customize.
 //! `cursio://thread?agent=KEY&session=ID` (b3588, with `&message=N` for the N-th message of the person, b3634) goes back to a Thread that the person already has: it is the link
 //! that `Copy link to this Thread` makes, and it sends nothing. `cursio://settings/PAGE/ROW` (b3477) opens the settings at a row: it is the link that `Copy link` on a
-//! found row of the settings makes, and it shows a row and changes nothing. `cursio://open?folder=PATH` (b2578) opens a folder of this computer as a tab, as `cursio PATH` does, and never one that is
+//! found row of the settings makes, and it shows a row and changes nothing; with no page (`cursio://settings`) it opens the settings where they stand, as the menu's Settings does, and
+//! `cursio://diagnostics` (b5156) opens them at the page that says what Cursio finds on this computer. `cursio://open?folder=PATH` (b2578) opens a folder of this computer as a tab, as `cursio PATH` does, and never one that is
 //! not there. A command line and the launcher of a PC hand a link to the window too (`open_door::Asked::Link`), so a link pressed in a browser or a tracker works where the system does not hand it over.
 //!
 //! A link is written by a stranger and pressed by a person who may not have read it, so a link never does what the person has not seen: nothing is sent to an
@@ -181,6 +182,7 @@ fn read(rest: &str) -> Handed {
         "thread" => thread(&fields),
         "open" => open(&fields),
         lower if lower == "settings" || lower.starts_with("settings/") => settings(act),
+        "diagnostics" => Ok(diagnostics()),
         _ => Err(Refusal::Unknown),
     }
 }
@@ -196,6 +198,13 @@ fn settings(act: &str) -> Handed {
     }
     // The word that names the act is written in lower case, as the settings read it; the page and the row after it are theirs to read.
     Ok(Link::Settings(format!("{SCHEME}://settings{}", &act["settings".len()..])))
+}
+
+/// `cursio://diagnostics` (b5156, after Rex Beta's URL for Open Diagnostics): the link of the settings' own Diagnostics page, so that it is read, carried and opened as every link of the settings is and
+/// shows what the page shows (agents, session server, logs, plugins) and changes nothing. It takes no words: what follows the act is none of its business. A link that would start or stop the session server is
+/// not one of ours, for a link is pressed by a person who has not read it and that server holds the person's panes.
+fn diagnostics() -> Link {
+    Link::Settings(format!("{SCHEME}://settings/diagnostics"))
 }
 
 /// `cursio://prompt?text=WORDS`, and `&agent=KEY` for a Thread of that agent (b2578): the key is read as `thread` reads it, and one that no agent has is refused for that. No key, or an empty one, is

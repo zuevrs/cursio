@@ -119,36 +119,6 @@ fn the_head_of_a_change_says_its_file_and_its_folders_on_one_top(cx: &mut TestAp
     on_one_line("peek-title-name-0", "peek-title-rest-0");
 }
 
-#[gpui_kit::test]
-fn the_head_of_a_file_says_its_name_and_its_folders_on_one_top(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = window(cx, |window, cx| {
-        let mut ws = quiet_workspace(window, cx);
-        tab_of(&mut ws, &[1], "one", window, cx);
-        ws.active = 0;
-        ws.files.tree = Some(crate::files::Tree::far(PathBuf::from("/tmp/name-line-files")));
-        ws
-    });
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(1200.0), gpui_kit::px(800.0)));
-        window.bounds_changed(cx);
-        view.update(cx, |ws, cx| {
-            let root = ws.files.tree.as_ref().map(|tree| tree.root().to_path_buf()).expect("the stand-in tree");
-            ws.preview_open(&root.join("deep/a.rs"), window, cx);
-        });
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    // The file is read in the panel, which grows to its width over a moment of the motion clock: the clock goes past the end of it and the head is read where it stands.
-    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    on_one_line("preview-title-name-0", "preview-title-rest-0");
-}
-
 /// The fault itself, measured once where it was: a name of 13 points and a folder of 11.5 on `items_baseline()` have baselines that stand off
 /// each other by more than a fifth of a point (this is why the call is gone from the rows), and the same two in one size have one. Only
 /// where the text system is the Mac's: that is where the fault was seen and pictured.

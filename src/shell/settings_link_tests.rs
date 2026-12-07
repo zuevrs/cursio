@@ -57,3 +57,30 @@ fn an_address_that_is_no_link_of_the_settings_opens_nothing(cx: &mut TestAppCont
         assert_eq!(page_line(cx, &o), None, "{link}");
     }
 }
+
+/// What the shell does with a link that the system handed over, read as the system's hand-over is read: the same road as a link of the page and the row.
+fn hand_over_read(cx: &mut TestAppContext, o: &Opened, link: &str) {
+    let handed = crate::deeplink::parse(link).expect("a link of ours");
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.link_handed_over(handed, window, cx))).expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_link_of_the_settings_with_no_page_opens_them_and_leaves_an_open_one_where_it_was(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    assert_eq!(page_line(cx, &o), None, "the settings are shut");
+    hand_over_read(cx, &o, "cursio://settings");
+    assert!(page_line(cx, &o).is_some(), "the settings are open");
+    hand_over(cx, &o, "cursio://settings/about");
+    hand_over_read(cx, &o, "cursio://settings");
+    assert_eq!(page_line(cx, &o).as_deref(), Some("page: about"), "no page was asked for, so the one they were at stays");
+}
+
+#[gpui_kit::test]
+fn the_diagnostics_link_opens_the_settings_at_the_diagnostics_page_whichever_page_they_were_on(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    hand_over_read(cx, &o, "cursio://diagnostics");
+    assert_eq!(page_line(cx, &o).as_deref(), Some("page: diagnostics"));
+    hand_over(cx, &o, "cursio://settings/about");
+    hand_over_read(cx, &o, "cursio://diagnostics");
+    assert_eq!(page_line(cx, &o).as_deref(), Some("page: diagnostics"), "open at another page, they are taken to this one");
+}

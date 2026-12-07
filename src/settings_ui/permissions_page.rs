@@ -14,6 +14,7 @@ use super::permissions_capture::capture_searchable;
 use super::*;
 use crate::screen::{MICROPHONE_PANE, NOTIFICATIONS_PANE, Need, SPEECH_PANE};
 use crate::speech;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What Cursio asks macOS for, in the order the page lists it.
@@ -65,6 +66,16 @@ impl Permission {
             Permission::Accessibility => "permission permissions macos privacy security accessibility mouse keyboard click type control screen tools read text window capture allow",
             Permission::Microphone => "permission permissions macos privacy security microphone mic speech recognition dictation voice listen allow",
             Permission::Notifications => "permission permissions macos privacy security notifications banners alerts sounds allow",
+        }
+    }
+
+    /// The probe name of the icon to drag, for the two whose lists take an app that is dragged into them (`permissions_drag`).
+    pub(super) const fn drag_id(self) -> &'static str {
+        match self {
+            Permission::ScreenRecording => "permission-screen-recording-drag",
+            Permission::Accessibility => "permission-accessibility-drag",
+            Permission::Microphone => "permission-microphone-drag",
+            Permission::Notifications => "permission-notifications-drag",
         }
     }
 
@@ -162,6 +173,14 @@ pub(super) trait System {
     fn answers_later(&self) -> bool {
         false
     }
+    /// The app that this program is part of, as the folder that the list of an app in System Settings takes: none for a program that does not run from an app (`permissions_drag::bundle_of`).
+    fn bundle(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Starts the system's drag of that app out of the window, from the press that is being handled; whether it began.
+    fn drag_out(&mut self, _bundle: &Path, _window: &Window) -> bool {
+        false
+    }
 }
 
 /// The Mac itself.
@@ -197,6 +216,15 @@ impl System for Mac {
     }
     fn answers_later(&self) -> bool {
         cfg!(all(target_os = "macos", not(feature = "offscreen")))
+    }
+    fn bundle(&self) -> Option<PathBuf> {
+        // Asked once: the app a program runs from does not change while it runs.
+        static BUNDLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        BUNDLE.get_or_init(|| std::env::current_exe().ok().and_then(|exe| super::permissions_drag::bundle_of(&exe))).clone()
+    }
+    fn drag_out(&mut self, bundle: &Path, window: &Window) -> bool {
+        // As `open` does, a test and a run that a script drives never start the system's drag.
+        !cfg!(test) && !cfg!(feature = "offscreen") && super::permissions_drag::start(bundle, window)
     }
 }
 
@@ -269,10 +297,20 @@ impl SettingsView {
     fn permission_row(&self, which: Permission, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let control = self.standing_and_button(which, which.button_id(), cx);
+        // The icon of Cursio to drag into the list of System Settings stands left of the word that says how macOS stands, for the two whose lists take an app (`permissions_drag`), and the sentence says what it is for.
+        let drag = self.drag_icon(which, cx);
+        let works = match &drag {
+            Some(_) => SharedString::from(format!("{}. {}", which.works(), super::permissions_drag::drag_hint())),
+            None => SharedString::from(which.works()),
+        };
+        let control = match drag {
+            Some(icon) => div().flex_none().flex().items_center().gap(px(controls::MD)).child(icon).child(control),
+            None => control,
+        };
         // A microphone that macOS refused says why, as the Dictation page does.
         let detail = match (&self.permissions.microphone, which) {
             (speech::Access::Refused(why), Permission::Microphone) => Some((SharedString::from(why.clone()), theme.danger)),
-            _ => Some((SharedString::from(which.works()), theme.text_dim)),
+            _ => Some((works, theme.text_dim)),
         };
         self.row_told(which.title(), detail, which.search_words(), control)
     }
@@ -377,12 +415,24 @@ pub(super) struct Fake {
     pub(super) opened: Vec<String>,
     /// How many times the page looked: a page that is not open looks at nothing.
     pub(super) looked: std::cell::Cell<usize>,
+    /// The app that the program says it is part of (none, as a test binary is), and the apps whose drag was asked for.
+    pub(super) bundle: Option<PathBuf>,
+    pub(super) dragged: Vec<PathBuf>,
 }
 
 #[cfg(test)]
 impl Fake {
     pub(super) fn saying(screen: crate::screen::Access, microphone: speech::Access, banners: Option<isize>) -> Rc<RefCell<Fake>> {
-        Rc::new(RefCell::new(Fake { screen, microphone, banners, asked: Vec::new(), opened: Vec::new(), looked: std::cell::Cell::new(0) }))
+        Rc::new(RefCell::new(Fake {
+            screen,
+            microphone,
+            banners,
+            asked: Vec::new(),
+            opened: Vec::new(),
+            looked: std::cell::Cell::new(0),
+            bundle: None,
+            dragged: Vec::new(),
+        }))
     }
 }
 
@@ -404,5 +454,12 @@ impl System for Rc<RefCell<Fake>> {
     }
     fn open(&mut self, address: &str, _: &gpui_kit::App) {
         self.borrow_mut().opened.push(address.to_string());
+    }
+    fn bundle(&self) -> Option<PathBuf> {
+        self.borrow().bundle.clone()
+    }
+    fn drag_out(&mut self, bundle: &Path, _: &Window) -> bool {
+        self.borrow_mut().dragged.push(bundle.to_path_buf());
+        true
     }
 }

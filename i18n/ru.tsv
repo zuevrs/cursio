@@ -9619,3 +9619,16 @@ Reconnect {name}	Переподключить {name}
 reconnect retry again connection lost dropped computer machine remote ssh server host	переподключить повторить снова связь потеряна оборвалась компьютер машина удалённый ssh сервер хост
 new session create add	новая сессия создать добавить
 reconnect	переподключить
+
+# The keys worth knowing at the end of the Welcome card
+Keys worth knowing	Клавиши, которые стоит знать
+
+# The icon of Cursio to drag into the list of System Settings, on the page of permissions
+Drag into the list in System Settings	Перетащите в список в Системных настройках
+Use it if Cursio is not there.	Пригодится, если Cursio там нет.
+Not in the list? Drag the icon into it.	Нет в списке? Перетащите в него значок.
+
+# The crumbs in the head of a file, and the list of the files beside one
+Files beside {name}	Файлы рядом с {name}
+No files here	Здесь нет файлов
+Showing the first {count} files.	Показаны первые {count} файлов.

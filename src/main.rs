@@ -1438,6 +1438,9 @@ mod deeplink_open_tests;
 // What the Services menu hands over, read as strictly as a link is: the words that were selected and the files that were picked (b2582).
 #[cfg(all(test, feature = "gui"))]
 mod deeplink_services_tests;
+// `cursio://settings` and `cursio://diagnostics` (b5156): the links that open the settings without a row.
+#[cfg(all(test, feature = "gui"))]
+mod deeplink_verbs_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
 // The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.

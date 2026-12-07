@@ -72,6 +72,12 @@ impl Shell {
     /// A link to a setting (`cursio://settings/terminal/line-height`, pressed in another program and handed over, `deeplink`): the window comes to the user with the settings open at the page and
     /// the row that the link names. What is not a link of the settings is let be.
     pub fn open_settings_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // `cursio://settings` with no page opens the settings where they stand (b5156), as the menu's Settings does.
+        if SettingsView::is_bare_link(link) {
+            self.show_this_mac(window, cx);
+            self.open_settings(window, cx);
+            return;
+        }
         if !SettingsView::is_link(link) {
             return;
         }

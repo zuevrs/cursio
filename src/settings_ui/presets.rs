@@ -227,6 +227,12 @@ fn art_tile(bytes: &'static [u8], side: f32) -> Div {
     )
 }
 
+/// The icon of the app as one small tile, for a place that shows the icon by itself (the icon that is dragged into System Settings from the page of permissions, b5210): the first picture of the artwork
+/// that the Dock wears (`tile_pictures`), `side` across. None where the Dock has no artwork to show.
+pub(super) fn icon_tile(art: config::AppIconArt, side: f32) -> Option<Div> {
+    tile_pictures(art).first().map(|bytes| art_tile(bytes, side))
+}
+
 /// The tile or the tiles of an artwork in the middle of the room of a card's picture (`dock_icon::tile_pictures`): one tile, and for Automatic the light one and the dark one side by side, each smaller.
 fn art_tiles(art: config::AppIconArt) -> Div {
     let pictures = tile_pictures(art);

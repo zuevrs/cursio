@@ -49,6 +49,7 @@ mod outline;
 mod pages;
 mod find;
 mod moved;
+mod crumbs;
 #[cfg(all(test, feature = "offscreen"))]
 mod moved_tests;
 #[cfg(test)]
@@ -103,6 +104,9 @@ mod blame_tests;
 mod remote_link_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod find_window_tests;
+// The folders and the file of the head are crumbs, and a press on one lists the files beside it.
+#[cfg(all(test, feature = "offscreen"))]
+mod crumbs_window_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -898,6 +902,10 @@ impl Workspace {
 
     /// The keys of the place: Esc puts the file away, the arrows and the page keys scroll it, Home and End go to its ends.
     pub(super) fn preview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The list that a crumb opens has the keys while it is open: the arrows move in it, Enter reads the file it stands on and Esc puts it away before anything else is.
+        if self.crumbs_key(event, window, cx) {
+            return;
+        }
         let Some(preview) = self.files.card.preview.as_ref() else { return };
         // A bar over the file has the keyboard, the one that asks for a line or the find of a page or of the lines: what is typed in its field is not a key of the file (a space is a space there, and an arrow moves the caret).
         if self.preview_go_to_has_keyboard(window, cx) || self.page_find_has_keyboard(window, cx) || self.preview_find_in_field(window, cx) {
@@ -1018,6 +1026,7 @@ impl Workspace {
             None => out.push_str("viewer: not drawn\n"),
         }
         self.preview_describe_at(out);
+        self.crumbs_describe(out);
         if let Shown::Table { table, read } = preview.file() {
             table::describe(table, *read, out);
         }
@@ -1494,6 +1503,7 @@ impl Workspace {
             }
             _ => None,
         });
+        let crumbs = (local && preview.at.is_none()).then(|| self.preview_crumbs(preview, compact, window, cx));
         let base = div()
             .flex_none()
             .h(px(40.0))
@@ -1502,15 +1512,20 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(glyph(crate::files_list::icon_of(&name, false, false), controls::ICON, theme.text_dim))
+            .child(glyph(crate::files_list::icon_of(&name, false, false), controls::ICON, theme.text_dim));
+        let base = match crumbs {
+            // A file of this computer is its folders and its file as crumbs (`crumbs.rs`): each one lists the files that stand beside it.
+            Some(crumbs) => base.child(crumbs),
             // The file and the folders before it are one line in one size (`name_and_rest`): the folders were 12 points beside a name of 13.5.
-            .child(crate::workspace::name_and_rest::name_and_rest(
+            None => base.child(crate::workspace::name_and_rest::name_and_rest(
                 13.5,
                 6.0,
                 (SharedString::from(preview.at_name(&name)), theme.text, gpui_kit::FontWeight::SEMIBOLD),
                 Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
                 ("preview-title", 0),
-            ))
+            )),
+        };
+        let base = base
             .child(div().flex_1())
             .children(details.filter(|_| !compact).map(|details| {
                 div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(details))
@@ -1743,6 +1758,7 @@ impl Workspace {
             .children(not_pdf)
             .children(at_line)
             .child(body)
+            .children(self.crumbs_scrim(preview, cx))
             .into_any_element()
     }
 }
