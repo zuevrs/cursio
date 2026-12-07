@@ -37,7 +37,7 @@ fn a_folder_row_is_its_name_with_a_slash_and_a_file_row_its_name_and_both_carry_
     assert_eq!(folder.logo, Some(assets::FOLDER));
     let file = Entry::recent_path(Path::new("/Users/me/work/src/main.rs"), "~/work/src", false);
     assert_eq!((file.title.as_str(), file.detail.as_deref()), ("main.rs", Some("~/work/src")));
-    assert_eq!(file.logo, Some(assets::FILE));
+    assert_eq!(file.logo, Some(crate::files_list::icon_of("main.rs", false, false)), "a file wears the picture that the Files tree gives its name");
     let root = Entry::recent_path(Path::new("/"), "/", true);
     assert_eq!(root.title, "/", "the root has no name of its own");
 }

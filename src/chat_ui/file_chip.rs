@@ -193,7 +193,7 @@ fn drawn(chip: &Chip, theme: Theme, root: &Path, door: &WeakEntity<ChatView>) ->
                 let (path, said, at) = (menu_path.clone(), menu_said.clone(), event.position);
                 menu_door.update(cx, |this, cx| this.open_file_menu(path, said, at, window, cx)).ok();
             })
-            .child(div().flex_none().child(glyph(crate::files_list::icon_of(&chip.name, false, false), crate::controls::ICON_SMALL, dim(theme))))
+            .child(div().flex_none().child(glyph(crate::files_list::icon_small_of(&chip.name, false), crate::controls::ICON_SMALL, dim(theme))))
             .child(SharedString::from(chip.name.clone()))
             .children(chip.lines.clone().map(|lines| div().flex_none().text_color(dim(theme)).child(SharedString::from(lines)))),
         move || format!("chat-file-chip-{name}"),

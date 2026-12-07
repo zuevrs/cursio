@@ -896,7 +896,7 @@ impl Workspace {
             .child(if chosen {
                 glyph(assets::CHECK, controls::ICON, theme.text)
             } else {
-                glyph(assets::FILE, controls::ICON, theme.text_faint)
+                glyph(files_list::icon_of(name, false, false), controls::ICON, files_list::icon_ink(self.config.file_icons, name, false, &theme))
             })
             .child(
                 div()

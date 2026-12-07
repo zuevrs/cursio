@@ -97,7 +97,7 @@ fn tags(svg: &str) -> Vec<Tag> {
 }
 
 /// What is wrong with the text of a file of the set (named `name`, without `.svg`): sentences, none when it is as it should be.
-fn faults_of_file(name: &str, svg: &str) -> Vec<String> {
+pub(super) fn faults_of_file(name: &str, svg: &str) -> Vec<String> {
     let mut faults = Vec::new();
     for (n, tag) in tags(svg).iter().enumerate() {
         if n == 0 {
@@ -144,7 +144,7 @@ fn faults_of_file(name: &str, svg: &str) -> Vec<String> {
 }
 
 /// What is wrong with a name (of a file, or of the file of the set that it came from): a word of a paid set's.
-fn faults_of_name(name: &str) -> Vec<String> {
+pub(super) fn faults_of_name(name: &str) -> Vec<String> {
     let stem = name.trim_end_matches(".svg");
     let mut faults = Vec::new();
     for word in stem.split(|c: char| !c.is_ascii_alphanumeric() && c != '+') {

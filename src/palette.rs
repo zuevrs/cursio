@@ -3430,6 +3430,7 @@ impl Entry {
     /// A file of the project: its name, and the folders it is in, quietly. `dir` is empty for a file in the root.
     pub fn file(path: &Path, dir: &str) -> Entry {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+        let logo = crate::files_list::icon_of(&name, false, false);
         Entry {
             choice: Choice::File(path.to_path_buf()),
             title: name,
@@ -3439,7 +3440,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(path.display().to_string()),
-            logo: None,
+            logo: Some(logo),
         }
     }
 
@@ -3653,6 +3654,7 @@ impl Entry {
             Some(name) => name,
             None => whole.clone(),
         };
+        let logo = if is_folder { assets::FOLDER } else { crate::files_list::icon_of(&title, false, false) };
         Entry {
             choice: Choice::RecentPath(path.to_path_buf()),
             title,
@@ -3662,7 +3664,7 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(whole),
-            logo: Some(if is_folder { assets::FOLDER } else { assets::FILE }),
+            logo: Some(logo),
         }
     }
 
@@ -3692,7 +3694,7 @@ impl Entry {
     /// copy the address, or the whole path of a file. The words are in what finds the row, with the address.
     pub fn screen_link(found: &crate::links::screen::Found, home: Option<&Path>) -> Entry {
         let (detail, logo, copy) = match &found.file {
-            Some(file) => (Some(crate::recent_paths::shown_folder(&file.path, home)), assets::FILE, file.path.display().to_string()),
+            Some(file) => (Some(crate::recent_paths::shown_folder(&file.path, home)), crate::files_list::icon_of(&file.path.to_string_lossy(), false, false), file.path.display().to_string()),
             None => {
                 let logo = if crate::links::apps::is_web(&found.uri) { assets::GLOBE } else { assets::LINK };
                 ((found.shown != found.uri).then(|| found.uri.clone()), logo, found.uri.clone())

@@ -60,7 +60,7 @@ fn the_row_of_a_file_is_the_path_as_written_with_the_folder_that_holds_it_and_co
     let entry = Entry::screen_link(&found, Some(Path::new("/Users/me")));
     assert_eq!((entry.title.as_str(), entry.detail.as_deref()), ("src/main.rs:12", Some("~/work/src")));
     assert_eq!(entry.copy.as_deref(), Some("/Users/me/work/src/main.rs"), "the whole path, with no line, is what is copied");
-    assert_eq!(entry.logo, Some(assets::FILE));
+    assert_eq!(entry.logo, Some(crate::files_list::icon_of("main.rs", false, false)), "a file wears the picture that the Files tree gives its name");
     assert_eq!(Entry::screen_link(&found, None).detail.as_deref(), Some("/Users/me/work/src"), "with no home folder known the folder is said whole");
 }
 

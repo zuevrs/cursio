@@ -204,13 +204,14 @@ const TIME_UNITS: &[&str] = &[
 
 /// What a literal is the argument of, when that is a name, a key, a path, a command or a log line and so never read by a person.
 /// A name is what `callee` returns: `KeyBinding::new`, `println!`. (The names of controls, `probe::named(element, || "bar-board")`,
-/// are left out by what they look like, `is_not_prose`: `named` wraps a whole element, whose words are read.)
+/// are left out by what they look like, `is_not_prose`: `named` wraps a whole element, whose words are read.) `file_type` is a row of the table of
+/// file types (`files_list::types`), whose name only the gallery's sheet and the message of a test say.
 const NOT_READ: &[&str] = &[
     "id", "ElementId::from", "ElementId::new", "KeyBinding::new", "key_context", "expect", "arg", "args", "env", "contains", "starts_with", "ends_with", "strip_prefix",
     "strip_suffix", "split", "split_once", "rsplit_once", "find", "rfind", "replace", "eq_ignore_ascii_case", "get", "insert",
     "remove", "entry", "extension", "file_name", "var", "Command::new", "Path::new", "PathBuf::from", "join", "matches!", "include_str!",
     "env!", "cfg!", "println!", "eprintln!", "print!", "eprint!", "panic!", "assert!", "assert_eq!", "assert_ne!", "debug_assert!",
-    "unreachable!", "todo!", "unimplemented!", "debug!", "info!", "warn!", "error!", "trace!", "log", "unwrap_or_default", "has",
+    "unreachable!", "todo!", "unimplemented!", "debug!", "info!", "warn!", "error!", "trace!", "log", "unwrap_or_default", "has", "file_type",
 ];
 
 pub(crate) use crate::testkit::words::{Literal, Token, Walk, blank_items_marked, callee, literals, without_test_items};

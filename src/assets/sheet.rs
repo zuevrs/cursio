@@ -6,6 +6,9 @@
 //! `icons-plain` (every icon but the five that read as small animals or machines, which a person who does not want to look at those leaves
 //! out); a scene says so in its header line `# env:`, and nothing else does. The weight is `ICON_STROKE`, or what an offscreen run says in
 //! `CURSIO_ICON_STROKE` (`assets::weight`), so that one sheet can be drawn at three weights and the pictures set side by side.
+//!
+//! `icons-files` is the other sheet: the types of file of `files_list::types`, a row for each with its name, drawn at the three sizes a list uses in the quiet ink of `Calm` and
+//! in the hue of `Colour`, which is how the pictures of the Files tree are judged against one another.
 
 use super::{ICONS, weight};
 use crate::design::{self, LG, Surface as _, Tone, XL};
@@ -41,6 +44,7 @@ pub(crate) fn asked_for(theme: &Theme) -> Option<AnyElement> {
     match asked.as_str() {
         "icons" => Some(sheet(theme, true)),
         "icons-plain" => Some(sheet(theme, false)),
+        "icons-files" => Some(types_sheet(theme)),
         _ => None,
     }
 }
@@ -87,6 +91,63 @@ fn sheet(theme: &Theme, with_apart: bool) -> AnyElement {
                 .gap(px(LG))
                 .p(px(XL))
                 .child(div().text_size(px(20.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).child(tr!("Icons")))
+                .child(div().text_size(px(11.0)).line_height(px(14.0)).text_color(theme.text_faint).child(SharedString::from(said)))
+                .child(panel),
+        )
+        .into_any_element()
+}
+
+/// The sizes of the file types' sheet: the 24 where a shape can be judged, the 16 of a row of the Files tree and the 12 of a chip in a Thread.
+const TYPE_SIZES: [f32; 3] = [24.0, 16.0, 12.0];
+
+/// How many columns of rows the sheet of the file types has.
+const TYPE_COLUMNS: usize = 5;
+
+/// The sheet of the file types: for each row of the table its name, then its picture at each size in `Calm`'s ink and again in the hue of its family (the picture of the small size at 12).
+fn types_sheet(theme: &Theme) -> AnyElement {
+    use crate::files_list::types::{ROWS, Type, small_picture};
+    let theme = *theme;
+    let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) };
+    let said = tr_f!("{} types of file, each at {} points in the quiet ink and in the hue of its family", ROWS.len(), TYPE_SIZES.iter().map(|size| format!("{size}")).collect::<Vec<_>>().join(", "));
+    // The 12 is the picture that the places at 12 points draw (`files_list::icon_small_of`), the others the one of the tree.
+    let cell_of = |row: &Type, size: f32, ink: Hsla| {
+        let picture = if size <= 12.0 { small_picture(row) } else { row.picture };
+        div().w(px(CELL)).flex_none().flex().justify_center().child(gpui_kit::svg().path(picture).size(px(size)).flex_none().text_color(ink))
+    };
+    let line = |row: &Type| {
+        let hue = crate::file_icon_colour::tint(row.hue, &theme);
+        div()
+            .flex()
+            .items_center()
+            .h(px(ROW))
+            .child(div().w(px(LABEL)).flex_none().text_size(px(10.0)).text_color(theme.text_faint).child(SharedString::from(row.name)))
+            .children(TYPE_SIZES.iter().map(|size| cell_of(row, *size, theme.text_faint)).collect::<Vec<_>>())
+            .child(div().w(px(CELL / 2.0)).flex_none())
+            .children(TYPE_SIZES.iter().map(|size| cell_of(row, *size, hue)).collect::<Vec<_>>())
+    };
+    let per_column = ROWS.len().div_ceil(TYPE_COLUMNS);
+    let panel = div().flex().flex_col().gap(px(XL)).p(px(XL)).shaped(Form::Panel).tone(&theme, Tone::Card).child(
+        div().flex().items_start().gap(px(XL)).children(
+            ROWS.chunks(per_column).map(|rows| div().flex().flex_col().flex_none().children(rows.iter().map(&line).collect::<Vec<_>>())).collect::<Vec<_>>(),
+        ),
+    );
+    div()
+        .id("design-gallery")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .bg(ground)
+        .text_color(theme.text)
+        .text_size(px(13.0))
+        .overflow_y_scroll()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(LG))
+                .p(px(XL))
+                .child(div().text_size(px(20.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).child(tr!("File types")))
                 .child(div().text_size(px(11.0)).line_height(px(14.0)).text_color(theme.text_faint).child(SharedString::from(said)))
                 .child(panel),
         )

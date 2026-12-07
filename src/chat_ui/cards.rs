@@ -2863,8 +2863,8 @@ const HIDE_EVERY_FILE: &str = tr_const!("Hide the changes of every file");
 /// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 files changed` (nothing counted beside it: the fold line above the answer says how many lines
 /// were added and taken away), with `Undo all`, `Keep all` and `Review` at its right in the quiet ink; a row for each file (`turn::card_rows`: up to five files are all listed, and more than
 /// that the first four and a row, `Show 8 more`, that lists the rest where they are, the card growing from it (`motion::reveal` over `thread_card::EASE`, and where motion is not wanted the
-/// card is as it ends up); a card opened up to `MOST_EDITED` ends with words that say where the others are). A row is the file's own picture (`files_list::icon_of`, the one family of the
-/// Files tree and of the offers of the field), its name and the figures of what was added and taken away; a press on it shows what was changed in it, the whole path is said in a card at its
+/// card is as it ends up); a card opened up to `MOST_EDITED` ends with words that say where the others are). A row is the file's own picture (`files_list::icon_small_of`, the small size of the one family of
+/// the Files tree and of the offers of the field), its name and the figures of what was added and taken away; a press on it shows what was changed in it, the whole path is said in a card at its
 /// side when it is rested on, and what `FileWays` has (`Open file`, `Copy path`) shows over the end of its name. `Undo all` takes the turn's changes back (what `Revert Turn` was and what the
 /// checkpoint line's `Undo` was, `turn::checkpoint_yields`: one way back, not two) and `Keep all` keeps them. It is the Thread's card of the answer's end (`thread_card::ThreadCard` on its
 /// `Seat::Turn`, whose measures are Cursor's own): the frame, the pitch of the rows, the sizes of the words and the quiet words are the card's, and this function says only what is in them. The
@@ -2941,7 +2941,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
         let name_of_file = crate::os_paths::last_part(&file.path).to_string();
         // The picture that the Files tree gives the same name, in the quiet ink of the row.
-        let sign = glyph(crate::files_list::icon_of(&name_of_file, false, false), crate::controls::ICON_SMALL, dim);
+        let sign = glyph(crate::files_list::icon_small_of(&name_of_file, false), crate::controls::ICON_SMALL, dim);
         let toggle = view.clone();
         let name = format!("chat-edit-{ix}-{at}");
         // The two buttons at the row's right (his A959): they come with the pointer on the row and the keyboard on it or on them. The group is the one the row names itself by.
@@ -3148,7 +3148,7 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
     }
     let name = media_row::name_on_chip(path, None);
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let media = AttachmentMedia::new().child(glyph(assets::FILE, crate::controls::ICON, theme.text_dim));
+    let media = AttachmentMedia::new().child(glyph(crate::files_list::icon_of(path, false, false), crate::controls::ICON, theme.text_dim));
     let kind = if extension.is_empty() { tr!("File").to_string() } else { extension.to_ascii_uppercase() };
     attachment_card(name, path.to_string(), media, kind, size, lines, id, theme)
 }

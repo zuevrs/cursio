@@ -121,6 +121,6 @@ fn ink_is_the_tint_of_a_kind_that_has_one_and_nothing_for_one_that_has_none() {
     let theme = Theme::new(Appearance::Dark);
     assert_eq!(ink("main.rs", false, &theme), Some(tint(Kind::Rust, &theme)));
     assert_eq!(ink("src", true, &theme), Some(tint(Kind::Src, &theme)));
-    assert_eq!(ink("data.bin", false, &theme), None);
+    assert_eq!(ink("data.xyz", false, &theme), None);
     assert_eq!(ink("target", true, &theme), None);
 }

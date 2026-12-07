@@ -164,7 +164,7 @@ fn word(words: String, name: String, theme: Theme) -> AnyElement {
 /// One place, as a line of the card: the picture, the name, and where it is in the quiet ink.
 fn line(at: usize, row: &Row, theme: Theme) -> AnyElement {
     let icon = match row.lead {
-        Lead::File => crate::files_list::icon_of(&row.name, false, false),
+        Lead::File => crate::files_list::icon_small_of(&row.name, false),
         Lead::Link => assets::GLOBE,
     };
     named(

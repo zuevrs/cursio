@@ -86,8 +86,8 @@ pub fn id_of(path: &Path) -> SharedString {
     SharedString::from(text_of(path))
 }
 
-/// What a file is, as far as its picture says: told by its name (a lock file is one by what it is called, and a dotfile has no
-/// extension to speak of), and then by its extension.
+/// The family of a file, as far as a picture says it when no type of `types::ROWS` has the file: told by its name (a lock file is one by what it is
+/// called, and a dotfile has no extension to speak of), and then by its extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Code,
@@ -98,8 +98,6 @@ pub enum Kind {
     Plain,
     /// A file of rows and columns (`.csv`, `.tsv`): the viewer shows it as a table.
     Table,
-    /// A PDF: the viewer shows its pages.
-    Pdf,
 }
 
 impl Kind {
@@ -134,7 +132,6 @@ impl Kind {
             | "jl" | "tf" | "proto" | "graphql" | "gql" | "wgsl" | "glsl" | "metal" | "asm" | "bat" | "ps1" | "gradle" | "vim" | "el" => Kind::Code,
             "md" | "markdown" | "mdx" | "txt" | "rst" | "adoc" | "org" | "tex" | "log" | "rtf" => Kind::Text,
             "csv" | "tsv" => Kind::Table,
-            "pdf" => Kind::Pdf,
             "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "ico" | "icns" | "bmp" | "tif" | "tiff" | "avif" | "heic" => Kind::Image,
             "json" | "jsonc" | "json5" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "plist" | "xml" | "properties" | "env" | "mod" | "xcconfig"
             | "entitlements" | "code-workspace" => Kind::Config,
@@ -152,19 +149,29 @@ impl Kind {
             Kind::Lock => assets::FILE_LOCK,
             Kind::Plain => assets::FILE,
             Kind::Table => assets::FILE_TABLE,
-            Kind::Pdf => assets::FILE_PDF,
         }
     }
 }
 
 /// The picture before the name of a file or a folder, said once for every list of them: the rows of the tree here, and the rows that the
-/// `@` of a Thread's field offers (`chat_ui::offer_icon`), so the same file wears the same picture in both. A file is told by its name
-/// (`Kind`), a type that is not known has the plain page and nothing drawn for it alone, and a folder has its own, open when `open`.
+/// `@` of a Thread's field offers (`chat_ui::offer_icon`), so the same file wears the same picture in both. A file has the picture of its type
+/// where `types::ROWS` has one for its name, and else that of its family (`Kind`: a type that is not known has the plain page), and a folder has
+/// its own, open when `open`.
 pub fn icon_of(name: &str, dir: bool, open: bool) -> &'static str {
     match (dir, open) {
-        (false, _) => Kind::of(name).icon(),
+        (false, _) => types::find(name).map_or_else(|| Kind::of(name).icon(), |row| row.picture),
         (true, true) => assets::FOLDER_OPEN,
         (true, false) => assets::FOLDER,
+    }
+}
+
+/// The same picture for the small size, 12 points beside a name in a Thread (the `@` offers, the chips, the cards of the files that an agent read or changed): a type that
+/// has letters in its picture has one letter or none there, because more are not read at that size (`types::small_picture`). A folder, and a file that no row has, are as in
+/// `icon_of`.
+pub fn icon_small_of(name: &str, dir: bool) -> &'static str {
+    match (dir, types::find(name)) {
+        (false, Some(row)) => types::small_picture(row),
+        _ => icon_of(name, dir, false),
     }
 }
 
@@ -273,6 +280,7 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
 }
 
 mod sticky;
+pub(crate) mod types;
 
 /// What a click on a file means, by the keys held with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1039,9 +1047,8 @@ mod tests {
         let kinds = |names: &[&str]| names.iter().map(|name| Kind::of(name)).collect::<Vec<_>>();
         assert_eq!(kinds(&["main.rs", "view.TSX", "build.sh", "style.css", "src/ui/view.py"]), vec![Kind::Code; 5]);
         assert_eq!(kinds(&["README.md", "notes.txt", "LICENSE", "CHANGELOG", "paper.rtf"]), vec![Kind::Text; 5]);
-        // A file of rows and columns and a PDF are told by their extension in any capitals, and by a folder's name before it, as the others are.
+        // A file of rows and columns is told by its extension in any capitals, and by a folder's name before it, as the others are; a name that only looks like one is not.
         assert_eq!(kinds(&["data.csv", "SALES.TSV", "export/q3.CSV", "a.b.tsv"]), vec![Kind::Table; 4]);
-        assert_eq!(kinds(&["report.pdf", "SCAN.PDF", "docs/Paper.Pdf", "a.b.pdf"]), vec![Kind::Pdf; 4]);
         assert_eq!(kinds(&["csv", "pdf", ".pdf", "a.pdf.txt", "notes.pdfx"]), vec![Kind::Plain, Kind::Plain, Kind::Config, Kind::Text, Kind::Plain]);
         assert_eq!(kinds(&["logo.png", "photo.JPG", "icon.svg", "shot.webp"]), vec![Kind::Image; 4]);
         assert_eq!(
@@ -1058,9 +1065,8 @@ mod tests {
 
     #[test]
     fn every_kind_has_a_picture_of_its_own() {
-        let icons: std::collections::HashSet<_> =
-            [Kind::Code, Kind::Text, Kind::Image, Kind::Config, Kind::Lock, Kind::Plain, Kind::Table, Kind::Pdf].into_iter().map(Kind::icon).collect();
-        assert_eq!(icons.len(), 8);
+        let icons: std::collections::HashSet<_> = [Kind::Code, Kind::Text, Kind::Image, Kind::Config, Kind::Lock, Kind::Plain, Kind::Table].into_iter().map(Kind::icon).collect();
+        assert_eq!(icons.len(), 7);
     }
 
     #[test]
@@ -1069,13 +1075,13 @@ mod tests {
         for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
             let theme = Theme::new(appearance);
             // Calm: a file's glyph is the faint ink and a folder's the dim one, whatever the name says, as it was before the setting.
-            for (name, dir) in [("main.rs", false), ("Cargo.lock", false), ("data.bin", false), ("src", true), ("target", true)] {
+            for (name, dir) in [("main.rs", false), ("Cargo.lock", false), ("data.xyz", false), ("src", true), ("target", true)] {
                 assert_eq!(icon_ink(Calm, name, dir, &theme), if dir { theme.text_dim } else { theme.text_faint }, "{name}");
             }
             // Colour: the tint of the type, and the row's own ink for a type that has none.
             assert_eq!(icon_ink(Colour, "main.rs", false, &theme), crate::file_icon_colour::tint(crate::file_icon_colour::Kind::Rust, &theme));
             assert_eq!(icon_ink(Colour, "docs", true, &theme), crate::file_icon_colour::tint(crate::file_icon_colour::Kind::Docs, &theme));
-            assert_eq!(icon_ink(Colour, "data.bin", false, &theme), theme.text_faint);
+            assert_eq!(icon_ink(Colour, "data.xyz", false, &theme), theme.text_faint);
             assert_eq!(icon_ink(Colour, "target", true, &theme), theme.text_dim);
             assert_ne!(icon_ink(Colour, "main.rs", false, &theme), icon_ink(Calm, "main.rs", false, &theme));
         }

@@ -1,7 +1,8 @@
 //! The colour of the icon of a file by what the file is (`file_icons = "colour"`, `build148`, his answer `file_icons`: one setting, `Calm` by
-//! default). The glyph is the one the Files tree has always drawn (`files_list::icon_of`); only its ink changes, and only in `Colour`. A file
-//! this table has no hue for (a type nobody asked for) keeps the quiet ink of its row, so the setting never paints a glyph for no reason a
-//! person can see.
+//! default). The glyph is the picture of the file's type that the Files tree draws (`files_list::icon_of`); only its ink changes, and only in `Colour`.
+//! A type has the hue of its family, which is the row's (`files_list::types`: the picture says which type, the hue only what it is for, so that
+//! twenty hues serve a hundred and twenty pictures); a name that no row has is told by this table, which the editor reads too. A file that has no hue
+//! (a type nobody asked for) keeps the quiet ink of its row, so the setting never paints a glyph for no reason a person can see.
 //!
 //! A hue is a fact about the type of the file and is the same on every scheme. ONE function, `tint`, takes it to the scheme: the hue is given the
 //! lightness that its family reads at, and that lightness is moved in small steps, no more than `MOST_STEPS`, until the glyph is `LEAST` to 1
@@ -222,9 +223,21 @@ pub fn tint(kind: Kind, theme: &Theme) -> Hsla {
     ink
 }
 
+/// The family of hue of the icon of the file or the folder called `name`: for a file the one that its type has in `files_list::types` (its picture is
+/// the type, the hue only the family it belongs to), and `Kind::of` for a file that no row has and for a folder.
+pub fn kind_of(name: &str, dir: bool) -> Option<Kind> {
+    if dir {
+        return Kind::of(name, true);
+    }
+    match crate::files_list::types::find(name) {
+        Some(row) => Some(row.hue),
+        None => Kind::of(name, false),
+    }
+}
+
 /// The colour of the icon of the file or the folder called `name`, or `None` where the glyph keeps the ink of its row.
 pub fn ink(name: &str, dir: bool, theme: &Theme) -> Option<Hsla> {
-    Kind::of(name, dir).map(|kind| tint(kind, theme))
+    kind_of(name, dir).map(|kind| tint(kind, theme))
 }
 
 #[cfg(test)]

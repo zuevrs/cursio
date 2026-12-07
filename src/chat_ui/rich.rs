@@ -1301,7 +1301,7 @@ fn hunk_cards(
                 .relative()
                 .text_size(px(THREAD_META))
                 .text_color(dim)
-                .child(glyph(assets::FILE_CODE, 12.0, dim))
+                .child(glyph(hunk.path.as_deref().map_or(assets::FILE_CODE, |path| crate::files_list::icon_small_of(path, false)), 12.0, dim))
                 // The folders of the file give way first, cut at their end; the name of the file and the words after it stay whole while the head has room for them (b899).
                 .child(named(
                     div()

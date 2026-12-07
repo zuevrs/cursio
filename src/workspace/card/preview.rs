@@ -1502,7 +1502,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(glyph(assets::FILE_TEXT, controls::ICON, theme.text_dim))
+            .child(glyph(crate::files_list::icon_of(&name, false, false), controls::ICON, theme.text_dim))
             // The file and the folders before it are one line in one size (`name_and_rest`): the folders were 12 points beside a name of 13.5.
             .child(crate::workspace::name_and_rest::name_and_rest(
                 13.5,
@@ -1548,10 +1548,10 @@ impl Workspace {
             Shown::Reading | Shown::Plugin(_) => div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element(),
             Shown::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             Shown::Binary if preview.at.is_some() => {
-                card(assets::FILE, name.clone(), tr_f!("Not text \u{b7} {size}. It is shown here as a file of the project at that revision.", size = size_said(preview.size)))
+                card(crate::files_list::icon_of(&name, false, false), name.clone(), tr_f!("Not text \u{b7} {size}. It is shown here as a file of the project at that revision.", size = size_said(preview.size)))
             }
             Shown::Binary => card(
-                assets::FILE,
+                crate::files_list::icon_of(&name, false, false),
                 name.clone(),
                 tr_f!("Not text \u{b7} {size}. {hint}", size = size_said(preview.size), hint = tr!(crate::os_words::file_words(tr_const!("Open it in an editor, or show it in Finder.")))),
             ),

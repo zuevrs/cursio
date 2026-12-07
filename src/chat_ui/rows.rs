@@ -2515,7 +2515,7 @@ pub(super) fn details_placed(
                     .px(px(S3))
                     .pb(px(S2))
                     .text_color(dim)
-                    .child(glyph(assets::FILE, 12.0, dim))
+                    .child(glyph(crate::files_list::icon_small_of(path, false), 12.0, dim))
                     .child(div().flex_1().min_w_0().truncate().child(SharedString::from(path.clone())));
             }
             let (mark, text, mut color, fill, sign) = match line {

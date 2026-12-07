@@ -914,9 +914,9 @@ fn offer_icon(offer: &Offer) -> &'static str {
         Offer::Command(_) => assets::COMMAND,
         Offer::Skill(_) => assets::ZAP,
         Offer::Settings(_) => assets::SETTINGS,
-        // The picture that the Files tree gives the same name (`files_list::icon_of`, one function for both).
-        Offer::File(path) => crate::files_list::icon_of(path, false, false),
-        Offer::Folder(path) => crate::files_list::icon_of(path, true, false),
+        // The picture that the Files tree gives the same name, in its small size (`files_list::icon_small_of`, the one function of the places that draw it at 12 points).
+        Offer::File(path) => crate::files_list::icon_small_of(path, false),
+        Offer::Folder(path) => crate::files_list::icon_small_of(path, true),
         Offer::Context(chat_offer::Context::Terminal) => assets::PROMPT,
         Offer::Context(_) => assets::GIT_BRANCH,
         Offer::Url(_) => assets::GLOBE,

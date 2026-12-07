@@ -18,6 +18,7 @@
 use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
+pub(crate) mod file_icons;
 pub(crate) mod sheet;
 #[cfg(test)]
 mod lint_tests;
@@ -128,8 +129,6 @@ pub const SPARKLES: &str = "cursio/mark-sparkles.svg";
 pub const DICE: &str = "cursio/dice.svg";
 /// A page with a grid on it: a file of rows and columns, in the Files tree and on the pill that shows a text as a table.
 pub const FILE_TABLE: &str = "cursio/file-table.svg";
-/// Pages one over the other: a PDF, in the Files tree.
-pub const FILE_PDF: &str = "cursio/file-pdf.svg";
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 /// Two chevrons that point at each other, drawn by hand on the grid of the set (it has no file for it): shut everything that is open, as the tool of the Files tree's head does (b5191).
 pub const CHEVRONS_DOWN_UP: &str = "cursio/chevrons-down-up.svg";
@@ -297,7 +296,6 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("file-config"),
     icon_file!("file-lock"),
     icon_file!("file-table"),
-    icon_file!("file-pdf"),
     icon_file!("chevrons-up"),
     icon_file!("chevrons-down-up"),
     icon_file!("chevrons-down"),
@@ -486,7 +484,7 @@ impl AssetSource for Assets {
         if path == ARC {
             return Ok(Some(Cow::Borrowed(ARC_SVG.as_bytes())));
         }
-        if let Some((_, svg)) = ICONS.iter().chain(crate::mark::programs::ICONS).find(|(name, _)| *name == path) {
+        if let Some((_, svg)) = ICONS.iter().chain(crate::mark::programs::ICONS).chain(file_icons::ICONS).find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Owned(framed(svg).into_bytes())));
         }
         if let Some((_, svg)) = LOGOS.iter().find(|(name, _)| *name == path) {
@@ -503,6 +501,7 @@ impl AssetSource for Assets {
             .iter()
             .chain(LOGOS)
             .chain(crate::mark::programs::ICONS)
+            .chain(file_icons::ICONS)
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| SharedString::from(*name))
             .collect();
@@ -545,7 +544,7 @@ mod tests {
     /// not icons of the window. Since build136 the outlines are Hugeicons' at `ICON_STROKE`; they were Lucide's at a stroke of 2.
     #[test]
     fn the_icons_are_one_family_of_outlines_on_the_24_grid_in_one_stroke() {
-        for (name, _) in ICONS.iter().chain(crate::mark::programs::ICONS) {
+        for (name, _) in ICONS.iter().chain(crate::mark::programs::ICONS).chain(file_icons::ICONS) {
             let svg = drawn(name);
             assert!(svg.contains(r#"viewBox="0 0 24 24""#), "{name} is not on the 24 grid");
             assert!(svg.contains(r#"fill="none""#), "{name} is not an outline");
@@ -564,7 +563,7 @@ mod tests {
     #[test]
     fn the_weight_is_said_once_by_the_frame_and_only_the_control_sign_names_a_width_of_its_own() {
         assert_eq!(ICON_STROKE, 1.75, "the weight that the pictures of build136 were looked at in");
-        for (name, svg) in ICONS.iter().chain(crate::mark::programs::ICONS) {
+        for (name, svg) in ICONS.iter().chain(crate::mark::programs::ICONS).chain(file_icons::ICONS) {
             assert_eq!(svg.contains("stroke-width"), *name == CONTROL, "{name}: a file names a width of its own only for the Control sign");
         }
         let plus = drawn(PLUS);

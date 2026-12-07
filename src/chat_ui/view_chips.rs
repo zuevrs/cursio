@@ -71,8 +71,8 @@ impl ChatView {
 /// The picture of what a chip stands for: the one that the row of its list wore.
 fn chip_icon(chip: &Chip) -> &'static str {
     match chip.kind {
-        Kind::File => crate::files_list::icon_of(chip.key(), false, false),
-        Kind::Folder => crate::files_list::icon_of(chip.key(), true, false),
+        Kind::File => crate::files_list::icon_small_of(chip.key(), false),
+        Kind::Folder => crate::files_list::icon_small_of(chip.key(), true),
         Kind::Diff | Kind::Commit | Kind::Branch => assets::GIT_BRANCH,
         Kind::Terminal => assets::PROMPT,
         Kind::Url => assets::GLOBE,

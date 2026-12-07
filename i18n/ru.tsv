@@ -3136,6 +3136,8 @@ A value you pick is given to {agent} when a Thread starts; its files are not tou
 It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began	Он не ведёт список своих сессий, который может прочитать Cursio: Cursio показывает Треды, которые сам начал
 # src/assets/sheet.rs
 {} pictures, stroke {} on the grid of 24, drawn at {} points	Картинок: {}, штрих {} на сетке 24, размер {} пт
+{} types of file, each at {} points in the quiet ink and in the hue of its family	Типов файлов: {}, каждый размером {} пт, спокойной краской и цветом своего семейства
+File types	Типы файлов
 # src/browser/native/dialogs.rs
 This page says	Эта страница сообщает
 {host} says	{host} сообщает
