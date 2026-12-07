@@ -412,8 +412,11 @@ impl Section {
 /// (`cpt` in `compact`; the name alone, never what is said of it), none when it does not go with it at all. The fifth comes after the four, so that no row that was offered
 /// before moves: the rows that went with nothing are the ones that it adds, at the end.
 fn rank_of(typed: &str, name: &str, about: &str) -> Option<u8> {
-    four_ranks(typed, name, about).or_else(|| scattered(typed, &crate::fold::lower(name)).then_some(4))
+    four_ranks(typed, name, about).or_else(|| scattered(typed, &crate::fold::lower(name)).then_some(APART))
 }
+
+/// The fifth rank of `rank_of`: the letters that were typed stand in the name apart. The `/` menu keeps these rows behind every other row, whichever tier it is in (`offers`).
+const APART: u8 = 4;
 
 /// Whether the letters of `typed` stand in `name` in the order they were typed, each after the one before it. Both are small letters already (`fold::lower`).
 fn scattered(typed: &str, name: &str) -> bool {
@@ -441,8 +444,14 @@ fn four_ranks(typed: &str, name: &str, about: &str) -> Option<u8> {
 /// The commands and skills that go with what was typed after the `/`: the one that has just that name first, then those whose
 /// names begin with it, then those that have it in the name, then those that have it in what they say; each group in the order
 /// the agent gave them, with the skills and commands that the agents keep in their folders after those of the agent itself. Where
-/// one of those has the name of a command the agent has, the agent's own is the one that is offered.
+/// one of those has the name of a command the agent has, the agent's own is the one that is offered. The menu asks `ranked_slash` (`offers`); this is the tests' way to read one tier's order.
+#[cfg(test)]
 pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
+    ranked_slash(list, skills, typed).into_iter().take(most).map(|(_, offer)| offer).collect()
+}
+
+/// `slash` with the rank that each row went with, for the `/` menu to tell the rows whose letters only stand apart (`APART`) from the others.
+fn ranked_slash(list: &[Command], skills: &[Skill], typed: &str) -> Vec<(u8, Offer)> {
     let typed = crate::fold::lower(typed);
     let mut found: Vec<(u8, usize, Offer)> = Vec::new();
     for (at, command) in list.iter().enumerate() {
@@ -459,7 +468,7 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
         }
     }
     found.sort_by_key(|(rank, at, _)| (*rank, *at));
-    found.into_iter().take(most).map(|(_, _, offer)| offer).collect()
+    found.into_iter().map(|(rank, _, offer)| (rank, offer)).collect()
 }
 
 /// What the row of an agent's settings says of itself.
@@ -1035,18 +1044,27 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     // The names that the agent's own screen hides are advertised all the same: they are not rows of the menu, and are still the agent's when typed (`said`).
     let theirs: Vec<Command> = talk.commands.iter().filter(|command| !taken(&command.name) && !talk.hides(&command.name)).cloned().collect();
     let kept: Vec<Skill> = skills.iter().filter(|skill| !taken(&skill.name)).cloned().collect();
+    let together = first.partition_point(|(rank, _, _)| *rank < APART);
     let mut rows: Vec<Offer> = first.into_iter().map(|(_, _, offer)| offer).collect();
     say_once(&mut rows);
+    // The rows whose name has the letters that were typed only apart (the fifth rank) stand after every other row of every tier, as that rank was meant to: `/res` is for `/resume`,
+    // and Enter on the first row must not run `/fireworks` because the window's own commands come first.
+    let mut apart: Vec<Offer> = rows.split_off(together);
     // The windows that this Thread draws for the agent's screen come with the window's own commands, once something is typed that they begin with.
     if !typed.is_empty() {
-        rows.extend(
-            Sheet::ALL
-                .into_iter()
-                .filter(|sheet| Sheet::named(talk, sheet.name()) == Some(*sheet) && !talk.has(skills, sheet.name()) && rank_of(&typed, sheet.name(), "").is_some())
-                .map(Offer::Window),
-        );
+        for sheet in Sheet::ALL {
+            if Sheet::named(talk, sheet.name()) != Some(sheet) || talk.has(skills, sheet.name()) {
+                continue;
+            }
+            match rank_of(&typed, sheet.name(), "") {
+                Some(APART) => apart.push(Offer::Window(sheet)),
+                Some(_) => rows.push(Offer::Window(sheet)),
+                None => {}
+            }
+        }
     }
-    rows.extend(slash(&theirs, &kept, &typed, usize::MAX));
+    let (near, far): (Vec<(u8, Offer)>, Vec<(u8, Offer)>) = ranked_slash(&theirs, &kept, &typed).into_iter().partition(|(rank, _)| *rank < APART);
+    rows.extend(near.into_iter().map(|(_, offer)| offer));
     if !typed.is_empty() {
         let (terminal, door) = (talk.screen, door_of(talk));
         rows.extend(
@@ -1055,6 +1073,8 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
                 .map(|name| Offer::TerminalOnly(Away { name, terminal, door })),
         );
     }
+    rows.extend(apart);
+    rows.extend(far.into_iter().map(|(_, offer)| offer));
     rows.truncate(most);
     rows
 }

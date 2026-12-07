@@ -6879,7 +6879,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 let inner = lock(&pane.inner);
                 let over = inner.exited.is_some();
                 let at_work = inner.status.as_ref().is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting));
-                let sign = pace::Sign { silence: inner.silence(), is_thread: pane.chat.is_some(), at_work };
+                let sign = pace::Sign::of(inner.silence(), pane.chat.is_some(), inner.chat_over, at_work);
                 every_pane_is_quiet &= over || sign.is_quiet();
                 (over, !inner.subscribers.is_empty(), inner.taps.cwd.is_some())
             })

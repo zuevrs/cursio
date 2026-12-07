@@ -34,6 +34,14 @@ pub(super) struct Sign {
 }
 
 impl Sign {
+    /// What the watch reads of a pane. `chat` is whether the pane was started to run a Thread and `chat_over` whether that Thread has said it is over: a Thread that is over
+    /// beats no more and its program is on its way out, so it is a pane like any other, and the prompt of the shell that comes back after the program is a print that
+    /// ends the quiet (otherwise the program that ended is still named in front for up to twenty-one seconds, and the band's `Resume Thread` is refused as "something else
+    /// is running in this pane").
+    pub(super) fn of(silence: Duration, chat: bool, chat_over: bool, at_work: bool) -> Sign {
+        Sign { silence, is_thread: chat && !chat_over, at_work }
+    }
+
     /// Whether the pane is quiet: it prints nothing (a Thread says only that it beats) and its agent is not at work.
     pub(super) fn is_quiet(self) -> bool {
         !self.at_work && (self.is_thread || self.silence >= QUIET_FOR)

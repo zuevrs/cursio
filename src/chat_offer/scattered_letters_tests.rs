@@ -48,3 +48,34 @@ fn cpt_finds_compact_and_nothing_that_has_not_those_letters_in_that_order() {
     assert_eq!(names(&slash(&list, &[], "cpy", 10)), ["copy"]);
     assert!(slash(&list, &[], "zzz", 10).is_empty());
 }
+
+/// A Thread that is up, with a turn behind it, in which the agent advertises these commands.
+fn thread_with(commands: &[&str]) -> Talk {
+    let mut log = ChatLog { who: "Claude Code".into(), ready: true, ..ChatLog::default() };
+    log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
+    log.commands = commands.iter().map(|name| Command { name: (*name).into(), about: String::new(), hint: None }).collect();
+    Talk::of(&log, true)
+}
+
+#[test]
+fn a_window_command_whose_letters_stand_apart_comes_after_every_row_that_has_what_was_typed_together() {
+    // `res` stands apart in `fireworks` (r, e, s: the window's own command, which is always there) and together in the agent's `resolve` and `review-restore`.
+    let talk = thread_with(&["resolve", "review-restore"]);
+    let titles: Vec<String> = offers(&talk, &[], "res", usize::MAX).iter().map(Offer::title).collect();
+    let ranks: Vec<Option<u8>> = titles.iter().map(|title| rank_of("res", title.trim_start_matches('/'), "")).collect();
+    assert!(titles.contains(&"/fireworks".to_string()), "the window's own command is still offered, at the end: {titles:?}");
+    assert!(ranks.iter().all(Option::is_some), "every row goes with what was typed: {titles:?}");
+    assert!(
+        ranks.windows(2).all(|pair| !(pair[0] == Some(APART) && pair[1] != Some(APART))),
+        "a row whose letters stand apart came before a row that has them together: {titles:?}"
+    );
+    assert_eq!(titles.first().map(String::as_str), Some("/resolve"), "Enter runs the first row, and it is the one that begins as typed: {titles:?}");
+}
+
+#[test]
+fn the_window_commands_keep_their_order_among_themselves_and_stay_before_the_agents_when_they_go_alike() {
+    // `dif` begins the window's `/diff` and the agent's `diffstat`: the tiers are as they were, the window's own first.
+    let talk = thread_with(&["diffstat"]);
+    let titles: Vec<String> = offers(&talk, &[], "dif", usize::MAX).iter().map(Offer::title).collect();
+    assert_eq!(&titles[..2], ["/diff", "/diffstat"], "{titles:?}");
+}

@@ -96,6 +96,13 @@ fn the_row_of_the_menu_is_the_window_and_stands_with_the_commands_of_the_thread(
 }
 
 #[test]
+fn the_first_row_of_res_is_the_window_of_resume_and_never_a_command_whose_letters_only_stand_apart() {
+    // Enter runs the first row: `/res` ran `/fireworks` (r, e and s stand apart in it) because the window's own commands were listed before the windows of the agent's screen.
+    let rows = offers(&thread_of("omp", &["compact"]), &[], "res", 80);
+    assert_eq!(rows.first().map(Offer::title).as_deref(), Some("/resume"), "{rows:?}");
+}
+
+#[test]
 fn choosing_the_row_runs_the_window_and_what_is_typed_is_never_all_there_is_to_complete() {
     let window = Offer::Window(Sheet::Resume);
     assert!(!is_all_typed(std::slice::from_ref(&window), "/resume"), "Enter on it chooses it: it is not sent");

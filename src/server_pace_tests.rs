@@ -121,3 +121,14 @@ fn a_pane_is_quiet_when_it_prints_nothing_and_its_agent_is_not_at_work_and_a_thr
     assert!(quiet(0, true, false), "the beat of a Thread that waits or sleeps is no sign of a program that starts");
     assert!(!quiet(0, true, true), "a Thread at work is not quiet");
 }
+
+#[test]
+fn a_thread_that_said_it_is_over_is_a_pane_like_any_other_so_the_prompt_after_its_program_ends_the_quiet() {
+    let sign = |secs: u64, chat: bool, over: bool| Sign::of(Duration::from_secs(secs), chat, over, false);
+    assert!(sign(0, true, false).is_quiet(), "a live Thread's beat is no print");
+    // The agent failed to start and its program ended: the shell prints its prompt, and the next tick looks at the program in front, so the window learns that the shell is back
+    // at once and the band's Resume Thread is not refused for a program that is gone.
+    assert!(!sign(0, true, true).is_quiet(), "the prompt of the shell after a Thread's program is a print");
+    assert!(sign(QUIET_FOR.as_secs(), true, true).is_quiet(), "and the pane is quiet again once it prints nothing for the limit, as any pane is");
+    assert!(!sign(0, false, false).is_quiet(), "a pane that is no Thread is as it was");
+}
