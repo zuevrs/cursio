@@ -166,6 +166,8 @@ mod devin_tools_door;
 mod droid_tools_round_trip;
 // How long an agent is given to answer `initialize` on a computer that is busy: the usual 30 s times the factor that the options carry.
 mod start_load;
+// A command that Droid, Hermes Agent, Grok, Gemini CLI or Devin put in the background goes on after its call, its turn and a Stop: the Thread keeps it as a row of the session until its end is said, or the program's.
+mod background_commands;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -837,6 +837,10 @@ impl Engine {
             self.show(draw, out);
         }
         self.plan_hold.mark_plan_update(false);
+        // A command that the card reads as one that went to the background is a row of the roster, which stays after its call and its turn (`background.rs`). A helper's own commands are the helper's.
+        if child_session.is_none() {
+            self.learn_background(update, out);
+        }
     }
 
     /// The mode that an agent said in words (`VendorAcpQuirks::mode_said_in_words`) is its mode now, as what `current_mode_update` says is: the mode chip and the setting take it, and the hold of a mode that the

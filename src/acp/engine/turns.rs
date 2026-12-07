@@ -999,7 +999,7 @@ impl Engine {
     /// they wake the agent by themselves, so a turn that ends with some left is done for now and not finished (`hooks::Told::background`). The roster is
     /// the engine's own account of them (`async_task_spawned` and the updates after it), and what `at_work` says of the agent does not look at it.
     pub(super) fn background_tasks(&self) -> u32 {
-        let live = self.chat.roster.agents().iter().filter(|agent| agent.detached && !agent.status.is_over()).count();
+        let live = self.chat.roster.agents().iter().filter(|agent| agent.detached && !agent.wakes_nobody && !agent.status.is_over()).count();
         // omp keeps no row for what keeps its session awake: it says that something could wake it (`omp_settle`), and that is one thing at least.
         u32::try_from(live).unwrap_or(u32::MAX).max(u32::from(self.omp_unsettled))
     }

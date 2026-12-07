@@ -2010,6 +2010,13 @@ impl Transcript {
         draws
     }
 
+    /// The call `id` as a card may read it after a telling of it (`StoppedCall`), with its kind: everything the agent has said of it so far, put together. For the card that is asked whether the telling says that a
+    /// command went to the background (`VendorAcpQuirks::background_command`).
+    pub(super) fn call_words(&self, id: &str) -> Option<(&str, crate::vendors::StoppedCall<'_>)> {
+        let tool = self.tools.get(&self.live_id(id))?;
+        Some((tool.kind.as_str(), crate::vendors::StoppedCall { title: &tool.title, input: tool.input.as_ref(), results: tool.result_texts() }))
+    }
+
     /// The id under which the call that the agent means by `id` is kept: `id` itself, or `id#2`, `id#3` where the agent began another call under it. A call that is
     /// told of with the id that the agent gave it, after another began under the same one, is the one that is at work now.
     pub(super) fn live_id(&self, id: &str) -> String {

@@ -523,6 +523,7 @@ pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<
         can_stop: false,
         task_type: None,
         stopping: false,
+        wakes_nobody: false,
     }])
 }
 

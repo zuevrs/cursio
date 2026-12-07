@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::DEFAULT_EFFORT_LOOK;
 use super::settings_sheet::{Counted, FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
-use super::{CallWords, Reworded, SettingsSheet, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, SettingsSheet, StoppedCall, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
 use crate::install::{Done, Hooked, change_keeping_first, hooks_add, hooks_remove, parse_json, pretty, read_for_status, shown, words_of};
 use crate::wire::AgentState;
@@ -177,6 +177,12 @@ impl VendorAcpQuirks for DroidQuirks {
     /// the turn, so a Thread sends such a message at once as the prompt that it is.
     fn prompt_in_turn_flag(&self) -> Option<&'static str> {
         Some("/agentCapabilities/_meta/factory/promptWhileRunning")
+    }
+
+    /// A command that Droid ran with `fireAndForget` ends its call at once with `Background process started (PID: N)` and a line `Command: ...` (SEEN on 1.25.0, the real run of a command in the background); it
+    /// goes on after a Stop, and Droid says it is stopped when the Droid process exits (`background::droid`).
+    fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
+        super::background::droid(call, update)
     }
 }
 

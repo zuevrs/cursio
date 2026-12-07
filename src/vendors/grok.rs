@@ -23,7 +23,7 @@
 use super::draft_frame::{DraftFrame, Edge};
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{Counted, FileFormat, Rule, SettingsFile, project_file};
-use super::{CallWords, Reworded, SettingsSheet, VendorAcpQuirks, VendorHooks, VendorId, VendorRpcAction, VendorSpec};
+use super::{CallWords, Reworded, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorRpcAction, VendorSpec};
 use crate::elicit::Outcome;
 use crate::hooks::{Told, Verdict, first_text, other_step, pretty_json, run_for, text};
 use crate::install::{
@@ -45,6 +45,12 @@ pub struct GrokQuirks;
 pub static ACP_QUIRKS: GrokQuirks = GrokQuirks;
 
 impl VendorAcpQuirks for GrokQuirks {
+    /// A command that Grok ran in the background ends its call `completed` with a `rawOutput` of the type `BackgroundTaskStarted` and the task's id (SEEN on 1.0.89, the real run of a command in the background); the
+    /// task goes on after a Stop, and Grok says its end in a notice (`handle_custom_rpc`, `_x.ai/task_completed`).
+    fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
+        super::background::grok(call, update)
+    }
+
     /// A call of a tool of a server through `use_tool`, said as every agent's tool of a server is (`Ran pane_list in cursio`), with the words of `tool_input` for what it was given and not the wrapper
     /// around them. Grok refuses a name that is not `server__tool` (SEEN: `'pane_list' is not a valid MCP tool name`), and such a call is no call of a tool of a server: it keeps the words it had.
     /// A read that Grok titles with the file in code marks is said without them (`read_without_marks`).
@@ -70,6 +76,10 @@ impl VendorAcpQuirks for GrokQuirks {
     fn handle_custom_rpc(&self, method: &str, id: Option<&Value>, params: &Value) -> Option<VendorRpcAction> {
         if id.is_none() && method == FIRE_METHOD {
             return task_fired(params);
+        }
+        // A command that Grok put in the background, and its end, are notices (`background_task`).
+        if id.is_none() && let Some(&(_, over)) = TASK_METHODS.iter().find(|(name, _)| *name == method) {
+            return background_task(params, over);
         }
         if id.is_none() || !QUESTION_METHODS.contains(&method) {
             return None;
@@ -207,6 +217,26 @@ const QUESTION_METHODS: [&str; 2] = ["_x.ai/ask_user_question", "x.ai/ask_user_q
 
 /// The name under which Grok tells that a task of its own schedule fired: a NOTICE, as the real wire of `/loop 1m say ok` (1.0.89) showed it, right before the helper that the fire runs is spawned.
 const FIRE_METHOD: &str = "_x.ai/scheduled_task_fired";
+
+/// The names under which Grok tells that a command it put in the background began (`false`) or ended (`true`): NOTICES, in its own namespace and in the same words without the underscore, which the programs that
+/// already read them take both ways. `_x.ai/task_backgrounded` was SEEN on 1.0.89 (the real run of a command in the background, `background_reason: requested`); `task_completed` was not on that wire (the command
+/// ran on past its end) and is read as the programs that already read it do.
+const TASK_METHODS: [(&str, bool); 4] = [("_x.ai/task_backgrounded", false), ("x.ai/task_backgrounded", false), ("_x.ai/task_completed", true), ("x.ai/task_completed", true)];
+
+/// A command in the background as a notice of Grok's says it: the id of the task, the command where the notice has it (`command`, or in the snapshot of the task), and whether it is the end. `None` where the notice carries no
+/// update or names no task by any of the three places that a task is named in (`background::grok_task_of`): a notice of any other shape is not guessed at.
+fn background_task(params: &Value, over: bool) -> Option<VendorRpcAction> {
+    let update = params.get("update")?;
+    let id = super::background::grok_task_of(update)?;
+    let command = update
+        .get("command")
+        .or_else(|| update.pointer("/task_snapshot/command"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|command| !command.is_empty())
+        .map(str::to_string);
+    Some(VendorRpcAction::BackgroundTask { id, command, over })
+}
 
 /// How the `description` of the helper that a fire of the schedule runs begins: `loop: `, then the first words of the task and how often it runs (as the same wire showed it).
 const LOOP_WORDS: &str = "loop: ";

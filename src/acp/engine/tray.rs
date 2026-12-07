@@ -40,6 +40,11 @@ impl Tray {
     pub(super) fn any(&self) -> bool {
         self.watch.any()
     }
+
+    /// The programs that a command left, as the window was last told them, with how far a Stop of each has got at engine time `now`.
+    pub(super) fn listed(&self, now: Duration) -> Vec<Left> {
+        self.watch.rows(now)
+    }
 }
 
 /// The rows without their lines of output: what a person is told is new when one of these changes.
@@ -73,6 +78,8 @@ impl Engine {
         // No pane's program is among the processes under an agent (a pane is begun by the server and not by the agent), so none is named.
         self.tray.watch.look(&Look { at: self.now, unix, seen: &seen, panes: &[] });
         self.tell_tray(out);
+        // A command that the agent said went to the background and that this look found left running is listed as the program it is, with its own Stop (`background.rs`).
+        self.background_covered(out);
     }
 
     /// Tells the window the list, when it is a different one, or the same one after a while.

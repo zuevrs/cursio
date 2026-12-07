@@ -110,6 +110,8 @@ impl Engine {
         };
         if found > 0 {
             self.command_goes_on_note(Some(chat::COMMAND_ENDED), out);
+            // A command that the agent said went to the background is among the commands that were ended: its row is over (`background.rs`).
+            self.background_stopped(out);
         } else {
             self.command_goes_on_note(held, out);
         }

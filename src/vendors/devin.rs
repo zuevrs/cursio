@@ -19,7 +19,7 @@ use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, SettingKey, SettingsFile, folder_file, project_file};
-use super::{CallWords, Reworded, SettingsSheet, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, normal, other_step, run_for, text, wants};
 use crate::install::{Hooked, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json};
 use crate::wire::AgentState;
@@ -306,6 +306,12 @@ fn helper_id(said: &Value) -> Option<String> {
 }
 
 impl VendorAcpQuirks for DevinQuirks {
+    /// A command that Devin ran in the background says it in the `_meta` of a telling of its call, which stays `in_progress`: `cognition.ai/background` is true, with the shell's id and the command (SEEN on the real run of
+    /// a command in the background); it goes on after a Stop (`background::devin`).
+    fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
+        super::background::devin(call, update)
+    }
+
     /// A read whose title names no file (`Read file`, `file`, none at all) is said from the file that the call named, as `Read` and its path, so that the row names the file and says its folder quietly and a press
     /// opens it. A title that names one, a call of another kind and a read that named no file are left as they were said. A call that hands work to a helper is said by the `title` of its input, in every frame of it: the
     /// title that Devin gives the call says the kind of helper and then the same words, and the chip of the card has the kind already.

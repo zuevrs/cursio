@@ -1454,6 +1454,7 @@ fn subagent_from_entry(entry: &Value, index: usize) -> Option<plan::Subagent> {
         can_stop: false,
         task_type: None,
         stopping: false,
+        wakes_nobody: false,
     })
 }
 

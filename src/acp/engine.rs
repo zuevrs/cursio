@@ -62,6 +62,8 @@ mod wakeups;
 mod mcp_sign_in;
 // The plan that an agent saves as a file and asks nothing about (Antigravity's `plan` mode): the end of the turn asks the person to go on with it.
 mod plan_file;
+// A command that the agent put in the background, kept in the roster after its call, its turn and a Stop: what the tray lists with no program of ours to name.
+mod background;
 // How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
 pub(super) mod ticks;
 #[cfg(unix)]

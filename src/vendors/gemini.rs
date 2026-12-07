@@ -11,7 +11,7 @@
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::reword::{Earlier, HelperFrame};
-use super::{CallWords, McpConfigShape, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, McpConfigShape, Reworded, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, pretty_json, run_for, text};
@@ -342,6 +342,12 @@ pub struct GeminiQuirks;
 pub static ACP_QUIRKS: GeminiQuirks = GeminiQuirks;
 
 impl VendorAcpQuirks for GeminiQuirks {
+    /// A command that Gemini CLI moved to the background ends its call with `Command moved to background (PID: N). Output hidden. Press Ctrl+B to view.` (SEEN on 0.68.0, the real run of a command in the
+    /// background); it goes on after a Stop, and nothing says when it ends (`background::gemini`).
+    fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
+        super::background::gemini(call, update)
+    }
+
     /// The context that Gemini CLI writes as the first record of every session of its own (`<session_context>` ... `</session_context>`: its date, its system, a tree of the folder). It tells the record again
     /// with the rest when a session is loaded, as a message of the user with no id, so nobody typed it and the words of the first real message were glued to it. Both ends and the whole text: words that only
     /// mention the tag, and a cut one, are the person's.

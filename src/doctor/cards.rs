@@ -103,7 +103,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `helper_frame` names a call by the tool that its id says where the frame has no title, and the call that hands work to a helper (`invoke_agent`) as that tool.
     // Mended to the new fact: `is_own_question_call` says of the id of a call that it is Gemini CLI's ask to be let call Cursio's own question tool, which the Thread lets go once with no card of its own.
     // Mended to the new fact: `result_without_marks` is the wrapper (`MCP tool 'NAME' reported tool error ... with response: [...]`) that Gemini CLI puts round the error of a tool of a server, of which the row says the one line that the error holds.
-    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks"]),
+    // Mended to the new fact: `background_command` says that a result that begins `Command moved to background (PID: N)` is a command that goes on after its call, and the Thread keeps it as a task of the session.
+    (VendorId::Gemini, &["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks", "background_command"]),
     // Grok calls a tool of a server through its own `use_tool` and the card says it the way the window reads it (b5380); a read gives back the number of its first line, which the card leaves out (b5361).
     // Mended to the new fact: Grok asks its questions with a request of its own (`_x.ai/ask_user_question`), which the card reads as a form (`handle_custom_rpc`) and whose answer it words the way Grok reads it (`form_reply`).
     // Grok tells its own prompts as the person's message (the plan writer of `/goal`, the fires of `/loop`, a helper's prompt): the card says that only what this window sent is the person's in a live session, and words the fire of a scheduled task as one note.
@@ -112,12 +113,15 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `result_without_marks` says the result of a call of a tool of a server where Grok keeps it (`rawOutput.output.OkayOutput`), as the content that every agent's result is, so the row says it and not nothing,
     // and the message of a call of `use_tool` that failed without the line `Tool `NAME` failed via `use_tool`:` that Grok puts before it.
     // Mended to the new fact (1.0.89): `handle_custom_rpc` also reads the notice of a fire of its schedule, and `is_scheduled_turn` says that the helper whose description begins `loop: ` is that fire's own turn, so the Thread draws no helper row for it.
-    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame", "starts_own_turns", "result_without_marks", "is_scheduled_turn"]),
+    // Mended to the new fact: `background_command` says that a result of the type `BackgroundTaskStarted` is a command that goes on after its call, and `handle_custom_rpc` also reads the notices that begin and end such a task
+    // (`_x.ai/task_backgrounded`, `_x.ai/task_completed`), so the Thread keeps the command as a task of the session until Grok says its end.
+    (VendorId::Grok, &["read_result_without_numbers", "reword_call", "handle_custom_rpc", "form_reply", "live_user_words_are_ours_only", "scheduled_task_note", "helper_frame", "starts_own_turns", "result_without_marks", "is_scheduled_turn", "background_command"]),
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
     // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Droid's `initialize` says that it takes a second prompt into the turn that runs, so a message that is sent into a turn goes at once as a prompt.
     // Mended to the new fact (the real wire of 2026-12-06): `starts_own_turns` says that the part of a turn that follows a helper comes with no prompt of ours open (it answers `end_turn` while the helper goes on), and the Thread follows it as a turn of its own.
-    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag", "starts_own_turns"]),
+    // Mended to the new fact: `background_command` says that a result that begins `Background process started (PID: N)` is a command that goes on after its call, and the Thread keeps it as a task of the session.
+    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag", "starts_own_turns", "background_command"]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).
@@ -151,6 +155,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "is_wakeup_label",
             "takes_an_address_unsaid",
             "result_without_marks",
+            // Mended to the new fact: `background_command` says that the bullet `- **output:** Background process started` is a command that goes on after its call, and the Thread keeps it as a task of the session.
+            "background_command",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
@@ -161,7 +167,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.
-    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag", "helper_frame"]),
+    // Mended to the new fact: `background_command` reads `cognition.ai/background` in the `_meta` of a call that is still open as a command that goes on after the call, and the Thread keeps it as a task of the session.
+    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag", "helper_frame", "background_command"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

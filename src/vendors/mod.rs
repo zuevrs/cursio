@@ -3,6 +3,7 @@
 //! provides `VendorId`, `VendorSpec`, and the lookups by key and by binary.
 
 pub mod antigravity;
+pub mod background;
 pub mod claude;
 pub mod codex;
 pub mod cursor;
@@ -978,6 +979,9 @@ pub enum VendorRpcAction {
     /// A fire of the schedule that the agent keeps itself (Grok's `_x.ai/scheduled_task_fired`, a notice): the session it was told on. Nothing is drawn; the engine keeps it until the helper that the
     /// fire spawns begins (`VendorAcpQuirks::is_scheduled_turn`), so that the helper is told from one that the person's own work started.
     TaskFired { session: String },
+    /// A command that the agent put in the background, or its end, said in a notice of the agent's own and not in the call that began it (Grok's `_x.ai/task_backgrounded` and `_x.ai/task_completed`): the
+    /// id that the agent names the task by, the command where the notice says it, and whether it is the end. The roster holds it as a task of the agent's, with no card of its own in the Thread.
+    BackgroundTask { id: String, command: Option<String>, over: bool },
 }
 
 /// Outcome of a vendor-specific slash command or local setting change (`omp`'s `/modelpreset`, `/smol`, `/slow`, `/role`, `omp_preset`).
@@ -1688,6 +1692,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// and the turn is followed as the agent's own turn as it was. `false` for every agent but one, and for any words that its recording did not show.
     fn is_scheduled_turn(&self, _description: &str) -> bool {
         false
+    }
+
+    /// The command that this telling of a call says went to the background: the agent put it there, and it goes on after its call, after the turn and after a Stop, with no call open that stands for it. `call` is the
+    /// call as the engine holds it after the telling (a command's call: its kind is `execute`), `update` the telling itself, whose `_meta` the call does not keep. A card says it only for the words that its agent was seen
+    /// to use (`background.rs`: each reader is the recorded wording of one agent), so a result that merely prints some of those words is no command in the background. `None` for every agent whose commands end with
+    /// their call, and for one whose way of putting a command in the background has not been seen.
+    fn background_command(&self, _call: &StoppedCall<'_>, _update: &serde_json::Value) -> Option<background::BackgroundCommand> {
+        None
     }
 }
 

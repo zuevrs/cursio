@@ -48,7 +48,7 @@ use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{folder_file, project_file};
-use super::{CallWords, Reworded, SettingsSheet, VendorAcpQuirks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorId, VendorSpec};
 use crate::hooks::text;
 use serde_json::{Value, json};
 
@@ -159,6 +159,12 @@ pub struct HermesQuirks;
 pub static ACP_QUIRKS: HermesQuirks = HermesQuirks;
 
 impl VendorAcpQuirks for HermesQuirks {
+    /// A command that Hermes Agent ran with `background` has a result that says `- **output:** Background process started` and the id of the process in `- **session_id:**` (SEEN on 0.23.2, the real run of a command
+    /// in the background); it goes on after a Stop, and its end is told to nobody unless the model asks for it (`background::hermes`).
+    fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
+        super::background::hermes(call, update)
+    }
+
     /// The answer of a read without its numbered fence, or `None` where it has none (see `without_numbered_fences`).
     fn read_result_without_numbers(&self, text: &str) -> Option<String> {
         without_numbered_fences(text)

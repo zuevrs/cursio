@@ -428,6 +428,10 @@ pub struct Subagent {
     /// A Stop was asked of the agent for this task and it has not said the end yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopping: bool,
+    /// This task is a command that the agent put in the background and that a card read from the agent's own words (`VendorAcpQuirks::background_command`): it is kept to be shown, and it is not counted among the
+    /// tasks that will wake the agent. A turn that leaves it running is finished, as it was before the row existed, and not done for now as a turn is that leaves a task that will wake the agent (`Engine::background_tasks`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wakes_nobody: bool,
 }
 
 impl Subagent {
@@ -439,6 +443,7 @@ impl Subagent {
         self.detached |= told.detached;
         // What a task's frame said it can do, and what kind it is, stand for the words of progress and of state that come after it and say neither.
         self.can_stop |= told.can_stop;
+        self.wakes_nobody |= told.wakes_nobody;
         self.task_type = told.task_type.or(self.task_type.take());
         for (mine, theirs) in [
             (&mut self.agent, told.agent),
@@ -479,6 +484,7 @@ fn snapshot_of(value: &Value) -> Option<Subagent> {
         can_stop: false,
         task_type: None,
         stopping: false,
+        wakes_nobody: false,
     })
 }
 

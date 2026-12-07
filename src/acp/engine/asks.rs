@@ -430,6 +430,8 @@ impl Engine {
             }
             // A fire of the agent's own schedule is a notice that nothing is drawn for: it is held until the helper that it runs begins (`HelperNotice`, above).
             crate::vendors::VendorRpcAction::TaskFired { session } => self.wakeups.note_fire(&session),
+            // A command in the background, or its end, told in a notice of the agent's own: a row of the roster that the tray lists (`background.rs`).
+            crate::vendors::VendorRpcAction::BackgroundTask { id, command, over } => self.background_told(&id, command.as_deref(), over, out),
         }
     }
 

@@ -388,6 +388,7 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // leaves a command (`stop_leaves_commands_note`, `stop_leaves_commands`, `stop_ends_commands`); the pin said `quirks: 0`. And a fourth (b5380): `reword_call`, the call of a tool of a server named in its `_meta`.
     // Mended to the new fact again (a message into the turn that runs): a fifth, `prompt_in_turn_flag`, where its handshake says that it takes a second prompt in the turn; the pin said `quirks: 4`.
     // Mended to the new fact once more (the real Droid 1.25.0 of 2026-12-06): a sixth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 5`.
+    // Mended to the new fact once more (a command that it put in the background): a sixth, `background_command`, which reads `Background process started (PID: N)` as a command that goes on after its call; the pin said `quirks: 5`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
@@ -409,8 +410,9 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.
     // Mended to the new fact again (a message into the turn that runs): a second, `prompt_in_turn_flag`, where its handshake says that it takes mid-turn prompts; the pin said `quirks: 1`.
     // Mended to the new fact once more (a helper's life): a third, `helper_frame`, which words that a helper began and that it is over; the pin said `quirks: 2`.
+    // Mended to the new fact once more (a command that it put in the background): a fourth, `background_command`, which reads `cognition.ai/background` in the `_meta` of an open call; the pin said `quirks: 3`.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
-    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 3"), "{devin}");
+    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 4"), "{devin}");
 }
 
 #[test]
