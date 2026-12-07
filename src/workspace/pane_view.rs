@@ -2591,6 +2591,8 @@ impl Workspace {
         let layer = self.switch_layer(id, cx);
         let stands_back = self.replay_stands_back(id, cx);
         let banner = self.link_banner(id, cx);
+        // A computer's link that dropped has its own card over the pane; a pane that ended or lost its server has the one under it (`pane_ended_card`).
+        let linked = banner.is_some();
         let dead = {
             let terminal = pane.terminal.read(cx);
             terminal.exited.is_some() || terminal.lost
@@ -2634,6 +2636,7 @@ impl Workspace {
             .children(layer.card)
             .into_any_element();
         let mut parts = vec![body];
+        parts.extend(self.ended_card(id, cx).filter(|_| !shows_chat && !linked));
         parts.extend(pane.view.read(cx).prompt_bar.clone().filter(|_| !shows_chat).map(|bar| bar.into_any_element()));
         parts.extend(self.replay_bar(id, rect, cx).filter(|_| !shows_chat));
         parts

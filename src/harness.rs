@@ -170,6 +170,8 @@
 //!                     it again: three pages one over the other, a half and two quarters of the height; the key Equalize panes, `ctrl-cmd-=`, makes them
 //!                     thirds, as a config with `autobalance_panes = true` does when a pane opens, and it used to give every split a half)
 //! sever               cut the connection to the session server
+//! lose                the pane in front is told that the session server is gone for good, as it is when the server does not come back (an offscreen
+//!                     build: `sever` mends itself in a moment, so only this holds the lost state still for a picture)
 //! procs COMMAND | MEMORY [| FOLDER] ; ...   what the pane in front runs, GIVEN (an offscreen build; `procs none` is nothing): under the golden
 //!                     check the window never looks at the machine for a pane's programs, and a look at a real one gives a memory word that moves
 //!                     between two draws of one scene (`4 MB`, then `13 MB`). Each program is a command as it is typed, its memory (`528K`, `13M`,
@@ -2463,6 +2465,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = shell.read_with(cx, |shell, cx| {
                         if let Some(workspace) = shell.workspace() {
                             workspace.read(cx).sever();
+                        }
+                    });
+                }
+                #[cfg(feature = "offscreen")]
+                "lose" => {
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.seed_lost(cx));
                         }
                     });
                 }

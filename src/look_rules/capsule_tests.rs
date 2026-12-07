@@ -53,6 +53,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/strip_capsules.rs", "plate 1", "the plate of a group of round things in the strip"),
     ("src/workspace/strip_landing.rs", "tab 1", "the shade that shows where a carried tab will land has the capsule of the chip it becomes"),
     ("src/workspace/tab_words.rs", "state 1", "the word that a tab says of its agent's state, in a capsule of its own colour"),
+    // A new row (the status bead): the nine point disc that says how a tab stands, and the short lit line at its lower rim.
+    ("src/widgets/gloss.rs", "disc 1, bar 1", "the status bead, a disc nine points wide lit from above, and the line a point thick where its lower rim catches the light"),
     ("src/chat_ui/btw_panel/card.rs", "icon 1", "the round Send and Stop button at the end of the side question panel's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/cards.rs", "switch 1, icon 6", "a switch's track and round icon-only buttons (the Stop of a message's corner is the fifth, and the sixth is the ring that the keyboard's stop draws round the field's round control, b4719: mended to the new fact, the ring is a capsule because its button is one); Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/computer_card.rs", "icon 1", "the round close button at the corner of the card of the windows the agent looks at, icon only, as the other round close buttons of a card"),

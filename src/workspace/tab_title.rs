@@ -168,16 +168,17 @@ struct Said {
     since: Instant,
 }
 
-/// Looks at `name`, which a place says now, against what that place said before (`said`), and tells, for the time of a crossfade after a change, the words that were said before and which
-/// change this is. The first time a name is seen is no change (a tab that has just come, a window that has just opened), and the same words again are none.
-fn remember(said: &mut Option<Said>, name: &SharedString, now: Instant) -> Option<(SharedString, u32)> {
+/// Looks at `name`, which a place says now, against what that place said before (`said`), and tells, for `time` after a change (a title crossfades for `CROSSFADE`, the words under a name
+/// are exchanged for `EXCHANGE`), the words that were said before and which change this is. The first time a name is seen is no change (a tab that has just come, a window that has just
+/// opened), and the same words again are none.
+fn remember_for(said: &mut Option<Said>, name: &SharedString, now: Instant, time: Duration) -> Option<(SharedString, u32)> {
     let said = said.get_or_insert_with(|| Said { shown: name.clone(), was: None, changes: 0, since: now });
     if said.shown != *name {
         said.was = Some(std::mem::replace(&mut said.shown, name.clone()));
         said.changes += 1;
         said.since = now;
     }
-    said.was.clone().filter(|_| now.saturating_duration_since(said.since) < CROSSFADE).map(|was| (was, said.changes))
+    said.was.clone().filter(|_| now.saturating_duration_since(said.since) < time).map(|was| (was, said.changes))
 }
 
 std::thread_local! {
@@ -188,12 +189,17 @@ std::thread_local! {
 /// The words that the place `place` said for the tab `tab` before `name`, and which change this is, for as long as one crosses into the other; none where motion is not wanted. The memory is
 /// kept for every call, so that the words are known when motion comes back.
 fn crossfade(place: &'static str, tab: u64, name: &SharedString) -> Option<(SharedString, u32)> {
+    crossfade_for(place, tab, name, CROSSFADE)
+}
+
+/// `crossfade` for a change that takes `time`.
+fn crossfade_for(place: &'static str, tab: u64, name: &SharedString, time: Duration) -> Option<(SharedString, u32)> {
     let before = SAID.with(|all| {
         let mut all = all.borrow_mut();
         if all.len() > MOST_KEPT {
             all.clear();
         }
-        remember(all.entry((place, tab)).or_default(), name, widgets::now())
+        remember_for(all.entry((place, tab)).or_default(), name, widgets::now(), time)
     });
     before.filter(|_| widgets::moves())
 }
@@ -219,6 +225,32 @@ pub(super) fn crossing(
     let going = probe::named(div().absolute().top_0().left_0().size_full().overflow_hidden().child(line(was, false)), move || format!("{place}-old-{ix}"))
         .with_animation(("title-out", key), Animation::new(CROSSFADE), |line, done| line.opacity(1.0 - Curve::EASE_IN_OUT.at(done)));
     div().relative().min_w_0().flex_shrink(1.0).child(coming).child(going).into_any_element()
+}
+
+/// How long the words under a tab's name take to give way to the next ones: 350 ms, ease in and out (Rex Beta's `TabActivityMessageCapsuleView`, the duration at 0x1006bc48c).
+pub(super) const EXCHANGE: Duration = crate::design::motion::ms(350);
+
+/// The words under a tab's name, as `line(words)` draws them for any words, in the frame of a line `height` points high. `tab` is the tab's id. When the words have just changed the old ones go
+/// up by the height of the line and fade out while the new ones come up from under it and fade in, over `EXCHANGE`, the line cutting both where it ends (Rex Beta's `0x1006bb8ec`: the old
+/// ticker slides by the height of its body, and a window that asks for less motion has none of it). The old words are named `PLACE-old-IX`. The words that were there when the window
+/// began, and the same words again, are no change.
+pub(super) fn exchanging(place: &'static str, tab: u64, words: &SharedString, ix: usize, height: f32, line: impl Fn(SharedString) -> gpui_kit::Div) -> gpui_kit::AnyElement {
+    let Some((was, changes)) = crossfade_for(place, tab, words, EXCHANGE) else {
+        probe::forget_exact(&format!("{place}-old-{ix}"));
+        return line(words.clone()).into_any_element();
+    };
+    // A change in the middle of an exchange is another one: the animations start again from their ends.
+    let key = tab.wrapping_add(u64::from(changes) << 40);
+    let coming = line(words.clone()).relative().with_animation(("said-in", key), Animation::new(EXCHANGE), move |line, done| {
+        let way = Curve::EASE_IN_OUT.at(done);
+        line.opacity(way).top(px(height * (1.0 - way)))
+    });
+    let going = probe::named(div().absolute().top_0().left_0().size_full().child(line(was)), move || format!("{place}-old-{ix}"))
+        .with_animation(("said-out", key), Animation::new(EXCHANGE), move |layer, done| {
+            let way = Curve::EASE_IN_OUT.at(done);
+            layer.opacity(1.0 - way).top(px(-height * way))
+        });
+    div().relative().min_w_0().flex_shrink(1.0).h(px(height)).overflow_hidden().child(coming).child(going).into_any_element()
 }
 
 /// The line of a name and what is quietly said after it, `size` points high, `gap` points apart, as `name_and_rest::name_and_rest` draws it, and the same pieces by the same names
@@ -254,6 +286,11 @@ pub(super) fn title(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `remember_for` for the time of a title's crossfade, which is what the tests below are about.
+    fn remember(said: &mut Option<Said>, name: &SharedString, now: Instant) -> Option<(SharedString, u32)> {
+        remember_for(said, name, now, CROSSFADE)
+    }
 
     /// Where letters that are `seven` points wide each END, in a line of `count` of them.
     fn ends(count: usize) -> Vec<f32> {
@@ -326,6 +363,21 @@ mod tests {
         assert_eq!(remember(&mut said, &again, later), Some((named.clone(), 2)), "another change is the second, from what was shown last");
         let third: SharedString = "Fix the login loop".into();
         assert_eq!(remember(&mut said, &third, later + CROSSFADE / 3), Some((again, 3)), "a change in the middle of a crossing crosses from the words that were on the way in");
+    }
+
+    #[test]
+    fn the_words_under_a_name_that_change_are_given_with_the_words_before_them_for_the_time_of_an_exchange() {
+        let start = Instant::now();
+        let mut said = None;
+        let first: SharedString = "Reading the tests".into();
+        assert_eq!(remember_for(&mut said, &first, start, EXCHANGE), None, "the first sight of the words is no change");
+        let next: SharedString = "Editing lib.rs".into();
+        let at = start + Duration::from_secs(4);
+        assert_eq!(remember_for(&mut said, &next, at, EXCHANGE), Some((first.clone(), 1)), "new words: the old ones go out as they come in");
+        assert_eq!(remember_for(&mut said, &next, at + EXCHANGE - Duration::from_millis(1), EXCHANGE), Some((first.clone(), 1)), "and are there until the time is out");
+        assert_eq!(remember_for(&mut said, &next, at + EXCHANGE, EXCHANGE), None, "after it the words stand alone");
+        let third: SharedString = "Running cargo test".into();
+        assert_eq!(remember_for(&mut said, &third, at + EXCHANGE * 3, EXCHANGE), Some((next, 2)), "the next change goes out from what was shown last");
     }
 
     #[test]

@@ -694,17 +694,18 @@ impl Workspace {
             .justify_center()
             .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(more))
             .when(far.activity, |this| {
+                // The other panes of the tab that are going on end the line as `+2`, as the rows of this computer say it (`side_row`).
+                let others = model::others_words(row).map(|more| {
+                    probe::named(
+                        div().flex_none().text_size(px(line_size)).line_height(px(15.0)).text_color(tone.opacity(0.85)).child(SharedString::from(more)),
+                        move || format!("side-far-others-{ix}-{place}"),
+                    )
+                });
                 this.child(
-                    div().flex().items_center().child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(line_size))
-                            .line_height(px(15.0))
-                            .text_color(tone)
-                            .child(SharedString::from(row.second.clone())),
-                    ),
+                    div().flex().items_center().gap(px(controls::XS)).child(
+                        div().min_w_0().truncate().text_size(px(line_size)).line_height(px(15.0)).text_color(tone).child(SharedString::from(row.second.clone())),
+                    )
+                    .children(others),
                 )
             })
             .when_some(model_line.clone(), |this, line| {

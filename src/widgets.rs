@@ -1967,6 +1967,11 @@ pub use shimmer::{Shimmer, pace as shimmer_pace};
 // What pulses slowly where it stands in a window that was asked for less motion, in its opacity alone (`src/widgets/quiet.rs`, b3406).
 mod quiet;
 pub use quiet::quiet;
+// The bead that says how a tab stands: a nine point disc lit from above with a ring and a short shadow (`src/widgets/gloss.rs`, b5276).
+mod gloss;
+pub use gloss::glossy_dot;
+#[cfg(test)]
+mod gloss_tests;
 // How often what never ends asks for a frame, by the machine's power and heat (F09).
 mod pace;
 // Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).

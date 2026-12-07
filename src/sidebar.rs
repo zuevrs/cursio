@@ -174,6 +174,8 @@ pub struct Row {
     /// this field counted only the programs among them). A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with
     /// the branch, `started_by`); the card of the tab does list it, under its parent.
     pub panes: usize,
+    /// How many panes of the tab besides the one that speaks for it are at work or ask for the person (`is_going`): the `+2` that the second line ends with (`others_words`).
+    pub others: usize,
     /// What a tab with no agent in it has going on, as far as the list of what goes on is told (`activity_idle`, `build117` t1). The window
     /// fills it only while that switch is on and the eye is; with either off every row says `Nothing` and the list is what it always was.
     pub idle: Idle,
@@ -227,6 +229,18 @@ pub const EACH_LEAST: usize = 2;
 /// The lines that a row has under its name: the busy panes when there are `EACH_LEAST` of them, and none otherwise.
 pub fn each_of(row: &Row) -> &[Each] {
     if row.each.len() >= EACH_LEAST { &row.each } else { &[] }
+}
+
+/// Whether a pane that looks like `look` is one of the other panes going on in its tab: it is at work, or it asks for the person. A pane that finished, one that failed and one
+/// that has said nothing are not going on, and the pane that speaks for the tab is never counted among the others (`Row::others`).
+pub fn is_going(look: Look) -> bool {
+    matches!(look, Look::Working | Look::Waiting)
+}
+
+/// What a row's second line ends with for the other panes going on in its tab: `+2`, and nothing for none. Where the list gives each busy pane a line of its own (`each_of`) the
+/// panes are said there, one by one, and the second line does not say them again.
+pub fn others_words(row: &Row) -> Option<String> {
+    (row.others > 0 && each_of(row).is_empty()).then(|| format!("+{}", row.others))
 }
 
 /// What goes on in a tab that has no agent in it, for the list of what goes on (`activity_idle`). The name is the program's, as a person
@@ -763,6 +777,9 @@ mod idle_tests;
 // The lines of what each busy pane of a tab is doing (`activity_each_process`, `build117` t2).
 #[cfg(test)]
 mod each_tests;
+// The `+2` that the second line ends with for the other panes going on in the tab.
+#[cfg(test)]
+mod others_tests;
 #[cfg(test)]
 mod hide_tests;
 // The reach of a drawer: the strip of the horizontal tabs has its own band, margin and no wait (`strip_hide.rs`), the list keeps its edge, none and 400 ms.
@@ -849,6 +866,7 @@ mod tests {
             started_by: None,
             parent: None,
             panes: 0,
+            others: 0,
             idle: Idle::Nothing,
             each: Vec::new(),
             colour: true,

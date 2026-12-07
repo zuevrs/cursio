@@ -4234,6 +4234,10 @@ impl Render for Workspace {
         if let Some(hint) = self.render_chain_hint(area, window) {
             root = root.child(hint);
         }
+        // After a step of Back that the capsule does not count (it is off at rest), how many places back the person is.
+        if let Some(badge) = self.render_place_back(area) {
+            root = root.child(badge);
+        }
         // What the window says stands in ONE column over the panes, at the place that the person chose (`notifications.position`), over everything but the palette: what the window just did,
         // the error that stays, the messages of plugins and the note that a program opened a tab.
         if let Some(notice) = self.render_notice(area, cx) {

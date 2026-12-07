@@ -184,11 +184,9 @@ impl Workspace {
         true
     }
 
-    /// Asks for a frame when the badge is due to go: a press that begins or goes on a run lets the badge stay `WALK` more.
+    /// Asks for a frame when the badge is due to go: a press that begins or goes on a run lets the badge stay `WALK` more. The capsule's badge and the one that stands over the panes
+    /// where the capsule is not drawn (`place_back.rs`) go at the same time, so it asks either way.
     pub(super) fn keep_walk_badge(&mut self, cx: &mut Context<Self>) {
-        if !self.nav_buttons_shown() {
-            return;
-        }
         let Some(left) = self.nav.buttons.walk.gone_in(widgets::now()) else { return };
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(left + Duration::from_millis(20)).await;

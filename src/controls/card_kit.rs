@@ -37,6 +37,14 @@ pub const GAP: f32 = design::SM;
 pub const TILE: f32 = ICON_BUTTON;
 /// The dot of a row whose kind nothing says.
 pub const DOT: f32 = 6.0;
+/// The room inside a well (`Row::note_well`): 8 points at the sides and 5 above and below, the insets of Rex Beta's `TabActivityReasonWellView` (0x1006bd0f0: the reason is laid in the well's
+/// rectangle inset by 8 and 5).
+pub const WELL_X: f32 = design::SM;
+pub const WELL_Y: f32 = design::XS + 1.0;
+/// The size of the reason in a well: 11 points, medium (`0x1006bd0f0`); what stands under it is the quiet line's size.
+const WELL_REASON: f32 = 11.0;
+/// How clear the tint of a well is on what it stands on: the step of a row that is picked (`SELECTED_STEP`), so that the well reads as a fill of its colour and the words in it keep their contrast.
+const WELL_STEP: f32 = crate::theme::SELECTED_STEP;
 
 /// What stands in the first column of a row. Every row of one list has the same kind of lead, so that the words of the list stand in one line.
 pub enum Lead {
@@ -93,6 +101,7 @@ pub struct Row {
     note_tabular: bool,
     note_beside: bool,
     title_tail: Option<AnyElement>,
+    well: Option<(Hsla, SharedString)>,
 }
 
 impl Row {
@@ -114,6 +123,7 @@ impl Row {
             note_tabular: false,
             note_beside: false,
             title_tail: None,
+            well: None,
         }
     }
 
@@ -194,6 +204,14 @@ impl Row {
         self
     }
 
+    /// The quiet line is a WELL: the reason a thing needs the person, or has failed, on a wash of its tint, in this tint at 11 points medium, with the quiet line (`note`) under it in the quiet ink, cut after
+    /// `note_lines`. A well is Rex Beta's `TabActivityReasonWellView` (0x1006bcbf0, 0x1006bd0f0): its corner is the chip's, its insets are `WELL_X` and `WELL_Y`. It takes the place of the dot or the sign
+    /// that stands before the line, which a well does not have.
+    pub fn note_well(mut self, tint: Hsla, reason: impl Into<SharedString>) -> Self {
+        self.well = Some((tint, reason.into()));
+        self
+    }
+
     /// The whole name of the quiet line's part, where a script already knows it by another than `{stem}-note` (the hover card of a tab says how the tab stands as `tab-card-state-N`).
     pub fn note_name(mut self, name: impl Into<String>) -> Self {
         self.note_name = Some(name.into());
@@ -202,8 +220,8 @@ impl Row {
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_sign, note_lines, note_name, note_tabular, note_beside, title_tail } = self;
-        let two = note.is_some();
+        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_sign, note_lines, note_name, note_tabular, note_beside, title_tail, well } = self;
+        let two = note.is_some() || well.is_some();
         // The line of the title is as high as the button that stands on it, and the lead is centred on that line.
         let head_height = if title_tail.is_some() { TITLE_LINE.max(ROW_BUTTON) } else { TITLE_LINE };
         // The quiet line stands under the title, in the one column of the words that begins after the picture, whatever the picture is. Or, where the row asks for it, on the title's
@@ -228,7 +246,30 @@ impl Row {
                 .text_color(theme.text)
                 .child(title),
         );
-        let note = note.map(|note| {
+        // A well holds the reason and, under it, what the quiet line says; it is the part that a script knows as the quiet line (`note_name`).
+        let note = match well {
+            Some((tint, reason)) => {
+            let reason = div().min_w_0().truncate().text_size(px(WELL_REASON)).font_weight(FontWeight::MEDIUM).text_color(tint).child(reason);
+            let message = note.map(|note| div().min_w_0().when_some(note_lines, |this, lines| this.line_clamp(lines).text_ellipsis()).text_color(theme.text_dim).child(note));
+            let well = div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .px(px(WELL_X))
+                .py(px(WELL_Y))
+                .shaped(Form::Chip)
+                .bg(crate::theme::wash_of(tint, WELL_STEP))
+                .text_size(px(NOTE))
+                .line_height(px(NOTE_LINE))
+                .child(reason)
+                .children(message);
+            Some(match note_name {
+                Some(name) => crate::probe::named(well, move || name),
+                None => named("note", well),
+            })
+            }
+            None => note.map(|note| {
             let text = div()
                 .min_w_0()
                 .when(note_tabular, |this| this.font_features(tabular()))
@@ -259,7 +300,8 @@ impl Row {
                 Some(name) => crate::probe::named(note, move || name),
                 None => named("note", note),
             }
-        });
+            }),
+        };
         let plate = lead.is_plate();
         let first = lead.width().map(|width| {
             // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it. A row whose quiet line goes beside the title is one line

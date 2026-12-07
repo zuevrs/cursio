@@ -111,6 +111,11 @@ impl History {
         (self.at + 1..self.places.len()).any(|ix| !self.places[ix].same_as(now) && usable(&self.places[ix]))
     }
 
+    /// How many places lie forward that `forward` would pass over in turn: the places the person is that many places back from.
+    pub(super) fn places_forward(&self, now: &Place, mut usable: impl FnMut(&Place) -> bool) -> usize {
+        (self.at + 1..self.places.len()).filter(|ix| !self.places[*ix].same_as(now) && usable(&self.places[*ix])).count()
+    }
+
     /// The places that Back (`forward` false) or Forward would pass over in turn, the nearest first: the number of each in the list, and the place. The place the person is in (`now`) and the ones that
     /// `usable` says cannot be gone to are passed over by `back` and `forward`, and so they are not here.
     pub(super) fn ahead(&self, forward: bool, now: &Place, mut usable: impl FnMut(&Place) -> bool) -> Vec<(usize, Place)> {
@@ -186,6 +191,13 @@ impl Workspace {
         let of_the_project = self.tabs_of_the_project_of(now.tab);
         let (tabs, remote) = (&self.tabs, self.machine.is_some() || self.far.is_some());
         self.nav.history.can_back(&now, |place: &Place| usable(tabs, remote, place) && of_the_project.contains(&place.tab))
+    }
+
+    /// How many places back the person is: the places that Forward would pass over, which is none at the newest place (b5274, `place_back.rs`).
+    pub(super) fn places_back(&self) -> usize {
+        let Some(now) = self.place_now() else { return 0 };
+        let (tabs, remote) = (&self.tabs, self.machine.is_some() || self.far.is_some());
+        self.nav.history.places_forward(&now, |place| usable(tabs, remote, place))
     }
 
     /// Back to the place before this one, or Forward to the place after (`⌥⌘[`, `⌥⌘]`). With nowhere to go the window says so.

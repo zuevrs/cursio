@@ -1590,6 +1590,8 @@ impl Workspace {
                     _ => second,
                 };
                 let held = agent.map(|agent| agent.for_secs).or(idle_held);
+                // The other panes that are going on, besides the one that speaks for the tab: the `+2` at the end of the second line.
+                let others = lead.map_or(0, |lead| badges.iter().filter(|badge| badge.pane != lead.pane && model::is_going(badge.look)).count());
                 Row {
                     tab: tab.id,
                     place: ix,
@@ -1610,6 +1612,7 @@ impl Workspace {
                     started_by: self.tab_started_by(ix, cx),
                     parent: self.tab_parent_of(ix),
                     panes,
+                    others,
                     idle,
                     each,
                     // The icon is the pane's that speaks for the tab (that the title names, for a pile): it shows its colour as the rule of `tab_icon_colour` says for that pane.
@@ -1869,22 +1872,30 @@ impl Workspace {
                     .children(close),
             )
             .when(state_line, |this| {
+                // The words give way to the next ones by a slide and a fade (`tab_title::exchanging`), and end with `+2` for the other panes of the tab that are going on (`model::others_words`),
+                // which keeps its room when the words are cut.
+                let words = super::tab_title::exchanging(
+                    "side-second",
+                    id,
+                    &SharedString::from(row.second.clone()),
+                    ix,
+                    model::morph::LINE,
+                    move |words| div().min_w_0().truncate().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(tone).child(words),
+                );
+                let others = model::others_words(row).map(|more| {
+                    probe::named(
+                        // In the ink of the words it ends, a little softer, so it reads as the end of that line and not as a second count beside the panes' `+1`.
+                        div().flex_none().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(tone.opacity(0.85)).child(SharedString::from(more)),
+                        move || format!("side-others-{ix}"),
+                    )
+                });
                 this.child(probe::named(
                     opening(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(controls::SM))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(line_size))
-                                    .line_height(px(model::morph::LINE))
-                                    .text_color(tone)
-                                    .child(SharedString::from(row.second.clone())),
-                            )
+                            .child(div().flex_1().min_w_0().flex().items_center().gap(px(controls::XS)).child(words).children(others))
                             .children(age.map(|age| {
                                 probe::named(
                                     div().flex_none().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(theme.text_faint).child(SharedString::from(age)),

@@ -333,6 +333,19 @@ impl Workspace {
         Ok(count)
     }
 
+    /// The pane in front is told that its session server is gone for good (`Incoming::Lost`), so a script can draw the card of a lost pane: the real server's absence mends itself in a moment.
+    #[cfg(feature = "offscreen")]
+    pub fn seed_lost(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        if let Some(pane) = self.panes.get(&id) {
+            pane.terminal.update(cx, |terminal, cx| {
+                terminal.lost = true;
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
     pub fn screen_text(&self, cx: &gpui_kit::App) -> String {
         self.focused_pane()
             .map(|pane| pane.terminal.read(cx).screen_text())

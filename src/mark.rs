@@ -452,12 +452,12 @@ pub fn alone(status: Status, theme: crate::theme::Theme, id: impl Into<gpui_kit:
 }
 
 /// `alone`, for a line that knows whether its Thread is the one in front with its live line up: then the loader of the work stands still
-/// (`work_motion::moves_for`), because the line says it.
+/// (`work_motion::moves_for`), because the line says it. Every other state is the bead of `widgets::glossy_dot` (the flat seven point disc that stood here is gone).
 pub fn alone_in(status: Status, in_front: bool, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
     use gpui_kit::IntoElement;
     match status {
         Status::Working => crate::work_motion::dots(crate::work_motion::Place::Tab, in_front, theme, id),
-        other => crate::widgets::dot(other.colour(theme), 7.0).into_any_element(),
+        other => crate::widgets::glossy_dot(other.colour(theme), theme.appearance == crate::theme::Appearance::Dark).into_any_element(),
     }
 }
 

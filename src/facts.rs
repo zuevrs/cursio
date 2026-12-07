@@ -452,6 +452,15 @@ pub fn state_line(state: Option<AgentState>, said: &str, step: Option<&str>, hel
     Some((text, tone))
 }
 
+/// The line that says how a tab stands, cut for the well that the card sets a loud one in (`card_kit::Row::note_well`): the reason, which is what stands before the first colon (`Needs you`,
+/// `Needs approval`, `Failed`), and what is said after it, the question or what failed. A line with no colon, or none after it, is the reason alone.
+pub fn reason_and_message(line: &str) -> (&str, Option<&str>) {
+    match line.split_once(": ") {
+        Some((reason, message)) if !reason.trim().is_empty() && !message.trim().is_empty() => (reason, Some(message)),
+        _ => (line, None),
+    }
+}
+
 /// The label of the row that says how the tab stands: the card sets it as a line under the name, with no label beside it.
 pub const STATE: &str = "State";
 
@@ -1585,6 +1594,8 @@ mod status_tests;
 mod home_tests;
 #[cfg(test)]
 mod family_tests;
+#[cfg(test)]
+mod well_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

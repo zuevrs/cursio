@@ -1040,15 +1040,21 @@ impl Render for FactsCard {
         };
         let mut head = card_kit::Row::new(lead, self.label.clone()).lead_part("mark").parts(format!("tab-card-head-{tab}")).note_name(format!("tab-card-state-{tab}"));
         if let Some(row) = state {
-            let quiet = widgets::tip_hint(theme);
-            let loud = row.tone != facts::Tone::Calm;
-            head = head.note(SharedString::from(row.value)).note_ink(tone_ink(row.tone, quiet, &theme)).note_lines(if loud { 4 } else { 2 });
-            if let Some(status) = self.head_status {
-                head = match status {
-                    // A tab at work: the pie of the number a program of it says with the number beside it, or the sign of the work where none says one (b3330).
-                    mark::Status::Working => head.note_sign(self.work_sign(cx)),
-                    other => head.note_dot(other.colour(theme)),
-                };
+            let ink = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
+            if row.tone != facts::Tone::Calm {
+                // What asks for the person or has failed sits in a well of its colour: the reason on top, and the question or what failed under it, read whole (up to four lines, where Rex Beta's well
+                // gives it two: a question is answered from this card). The well says how the tab stands, so no dot stands before it.
+                let (reason, message) = facts::reason_and_message(&row.value);
+                head = head.note_well(ink, SharedString::from(reason.to_string())).note(SharedString::from(message.unwrap_or_default().to_string())).note_lines(4);
+            } else {
+                head = head.note(SharedString::from(row.value)).note_ink(ink).note_lines(2);
+                if let Some(status) = self.head_status {
+                    head = match status {
+                        // A tab at work: the pie of the number a program of it says with the number beside it, or the sign of the work where none says one (b3330).
+                        mark::Status::Working => head.note_sign(self.work_sign(cx)),
+                        other => head.note_dot(other.colour(theme)),
+                    };
+                }
             }
         } else if let Some(hint) = self.hint.clone() {
             head = head.note(hint).note_ink(widgets::tip_hint(theme)).note_lines(2);
