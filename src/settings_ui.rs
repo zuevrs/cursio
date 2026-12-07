@@ -78,6 +78,8 @@ mod about_page;
 mod leave;
 // The card `Help and feedback` that ends About: the guide, the list of settings, a way to tell what is wrong, and the licenses.
 mod about_links;
+// The card `Server log` of About: the end of what the session server wrote, read when it is opened and when a person asks again.
+mod about_server_log;
 // The page of what the agents' plans say, and what they used (`build280_subscriptions_place`).
 mod subscriptions_page;
 pub(crate) mod teach_page;

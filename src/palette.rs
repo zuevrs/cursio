@@ -578,6 +578,10 @@ pub enum Command {
     /// pane has a float too (`workspace/float/fresh.rs`, b2273; Rex's `pane.new_floating`). A shell only. Listed while the tab has room for one more float
     /// (three at most). It has no key of its own.
     NewFloatingPane,
+    /// The floating pane that has the keyboard goes to the next corner of its tab, clockwise, and a float that stood there takes the corner it leaves
+    /// (`workspace/float/mod.rs`): the keyboard's way to do what a drag over a corner does. Listed while a floating pane that is drawn has the keyboard.
+    /// It has no key of its own.
+    MoveFloatingPaneToNextCorner,
     /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
     /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys, with Control-Command-I until a person changes it.
     InsertRecentPath,
@@ -1253,6 +1257,7 @@ impl Command {
         Command::GoToRecentTabInProject,
         Command::FocusBackInProject,
         Command::RenameProject,
+        Command::MoveFloatingPaneToNextCorner,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1480,6 +1485,7 @@ impl Command {
             Command::MinimizeFloatingPane => tr_const!("Minimize floating pane"),
             Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
             Command::NewFloatingPane => tr_const!("New floating pane"),
+            Command::MoveFloatingPaneToNextCorner => tr_const!("Move floating pane to the next corner"),
             Command::TabsSide => tr_const!("Put the tab list on the right"),
             Command::TabsStripAt => tr_const!("Put the tabs at the bottom"),
             Command::About => tr_const!("About Cursio"),
@@ -1940,6 +1946,7 @@ impl Command {
             | Command::MinimizeFloatingPane
             | Command::MinimizeAllFloatingPanes
             | Command::NewFloatingPane
+            | Command::MoveFloatingPaneToNextCorner
             | Command::TabsSide
             | Command::TabsStripAt
             | Command::About
@@ -2399,6 +2406,7 @@ impl Command {
             Command::MinimizeFloatingPane => tr_const!("minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small"),
             Command::MinimizeAllFloatingPanes => tr_const!("minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen show all bring back restore"),
             Command::NewFloatingPane => tr_const!("new floating pane float popup scratchpad shell terminal picture in picture pip corner over small window quick"),
+            Command::MoveFloatingPaneToNextCorner => tr_const!("move floating pane float next corner picture in picture pip keyboard cycle rotate clockwise swap shift slide place position top bottom left right other around"),
             Command::TabsSide => tr_const!("put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where"),
             Command::TabsStripAt => tr_const!("put move tab tabs strip bar row horizontal top bottom foot below under along window edge other position place where"),
             Command::About => tr_const!("about cursio version build licence license credits info which version what version app"),

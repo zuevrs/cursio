@@ -463,6 +463,19 @@ impl Workspace {
         }
     }
 
+    /// `Move floating pane to the next corner`: the float that has the keyboard goes to the next corner of its tab, clockwise, and the float that stood there takes the corner it
+    /// leaves, as when a float is let go over a corner (`snap_float`). It keeps the keyboard and the drawing glides. A pane that is not a float, and a float that is put away
+    /// (it is not drawn, so there is nothing to move), is told so and stays as it is. Whether a float moved.
+    pub(super) fn move_focused_float(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((tab, id)) = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused)) else { return false };
+        let Some(corner) = self.float.get(tab, id).filter(|float| !float.minimized).map(|float| float.corner.next_clockwise()) else {
+            self.say_here(tr!("Only a floating pane can be moved to another corner").to_string(), true, cx);
+            return false;
+        };
+        self.snap_float(tab, id, corner, cx);
+        true
+    }
+
     fn after_float(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_current(window, cx);
         self.touch(cx);

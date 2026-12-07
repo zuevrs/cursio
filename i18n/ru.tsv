@@ -9469,3 +9469,13 @@ Nothing named {name}	Ничего с именем {name}
 You don't have permission to view this folder	У вас нет прав на просмотр этой папки
 complete	дополнить
 remove from recents	убрать из недавних
+# src/palette.rs and src/workspace/float/mod.rs: the palette's row that moves the floating pane that has the keyboard to the next corner
+Move floating pane to the next corner	Переместить плавающую панель в следующий угол
+Only a floating pane can be moved to another corner	Переместить в другой угол можно только плавающую панель
+move floating pane float next corner picture in picture pip keyboard cycle rotate clockwise swap shift slide place position top bottom left right other around	переместить сдвинуть плавающую панель следующий угол картинка в картинке клавиатура по кругу по часовой стрелке поменять сменить место положение верх низ лево право другой вокруг
+# src/settings_ui/about_server_log.rs: the card of the About page that shows the end of the session server's log
+Server log	Журнал сервера
+The last lines that the session server wrote	Последние строки, которые написал сервер сессий
+No server output yet	Сервер пока ничего не написал
+Newest at the bottom	Новые строки внизу
+Cannot read the server log: {why}	Не удаётся прочитать журнал сервера: {why}

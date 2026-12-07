@@ -103,3 +103,5 @@ mod within_items;
 mod tools_door_note;
 // When the Agents page looks again at what is installed: the end of a command, the shell that is asked again.
 mod agents_look_again;
+// The card `Server log` of About: what it keeps of the server's log, what it takes out of it and where it cuts a line.
+mod server_log_card;

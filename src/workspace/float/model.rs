@@ -79,6 +79,17 @@ impl Corner {
             (false, false) => Corner::BottomRight,
         }
     }
+
+    /// The corner after this one, clockwise: top left, top right, bottom right, bottom left, and round again. `Move floating pane to the next corner` steps by it, so that four
+    /// presses visit every corner and end where they began.
+    pub(in crate::workspace) fn next_clockwise(self) -> Corner {
+        match self {
+            Corner::TopLeft => Corner::TopRight,
+            Corner::TopRight => Corner::BottomRight,
+            Corner::BottomRight => Corner::BottomLeft,
+            Corner::BottomLeft => Corner::TopLeft,
+        }
+    }
 }
 
 /// How much of the tab's room a float takes, as shares of its width and height (what was chosen by resizing it).
@@ -510,5 +521,17 @@ mod tests {
         assert_eq!(clearness(true, Some(SEE_THROUGH_MS)), 1.0);
         assert_eq!(clearness(true, None), 1.0);
         assert_eq!(clearness(false, Some(100)), 1.0);
+    }
+
+    #[test]
+    fn the_next_corner_goes_clockwise_through_all_four_and_comes_back_to_where_it_began() {
+        let round: Vec<Corner> = std::iter::successors(Some(Corner::TopLeft), |corner| Some(corner.next_clockwise())).take(5).collect();
+        assert_eq!(round, [Corner::TopLeft, Corner::TopRight, Corner::BottomRight, Corner::BottomLeft, Corner::TopLeft]);
+        // Each corner follows exactly one other, so a float that is moved on and on never skips a corner and never stands in two.
+        let mut follows: Vec<&str> = Corner::ALL.into_iter().map(|corner| corner.next_clockwise().word()).collect();
+        follows.sort_unstable();
+        let mut all: Vec<&str> = Corner::ALL.into_iter().map(Corner::word).collect();
+        all.sort_unstable();
+        assert_eq!(follows, all);
     }
 }

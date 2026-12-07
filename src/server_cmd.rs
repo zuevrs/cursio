@@ -319,8 +319,8 @@ fn put(bytes: &[u8]) {
     }
 }
 
-/// The last `lines` lines of the file at `path`, and where the reading of the rest of it goes on from.
-fn read_end(path: &Path, lines: usize) -> std::io::Result<(Vec<u8>, Follow)> {
+/// The last `lines` lines of the file at `path`, and where the reading of the rest of it goes on from. The card `Server log` of the About page reads the log the same way.
+pub(crate) fn read_end(path: &Path, lines: usize) -> std::io::Result<(Vec<u8>, Follow)> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
     let from = len.saturating_sub(WINDOW);

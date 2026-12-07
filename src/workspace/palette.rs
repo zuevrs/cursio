@@ -864,6 +864,8 @@ impl Workspace {
                     // A new float needs a tab with room for one more of the three (the split's size does not matter: it is not touched).
                     Command::NewFloatingPane => front.is_some_and(|tab| float::refusal(2, self.float.of(tab.id).len()).is_none()),
                     Command::MinimizeFloatingPane => front.is_some_and(|tab| self.float.get(tab.id, tab.focused).is_some_and(|float| !float.minimized)),
+                    // The same float that can be put away can go on to the next corner; a tiled pane has no corner to move to.
+                    Command::MoveFloatingPaneToNextCorner => front.is_some_and(|tab| self.float.get(tab.id, tab.focused).is_some_and(|float| !float.minimized)),
                     // The same row is the way back while no float is drawn and its last press put some away (b2272).
                     Command::MinimizeAllFloatingPanes => front.is_some_and(|tab| self.float.drawn(tab.id).next().is_some() || self.float.all_can_come_back(tab.id)),
                     // A shell is restarted in a Terminal: a Thread has none, and a window with no tab has no pane.

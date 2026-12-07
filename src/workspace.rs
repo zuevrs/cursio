@@ -1912,6 +1912,9 @@ mod notice_files_tests;
 mod palette_pages_tests;
 // Whether a tab is asleep, asked once for every list that shows tabs (b5420).
 mod tab_rest;
+// `Move floating pane to the next corner`: one corner clockwise for the float that has the keyboard, a swap with the float that stood there.
+#[cfg(all(test, feature = "offscreen"))]
+mod float_next_corner_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

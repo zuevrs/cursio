@@ -564,6 +564,10 @@ impl Workspace {
             Command::NewFloatingPane => {
                 self.new_floating_pane(window, cx);
             }
+            // The float with the keyboard goes one corner clockwise, and the float that stood there takes the corner it leaves (`float/mod.rs`).
+            Command::MoveFloatingPaneToNextCorner => {
+                self.move_focused_float(cx);
+            }
             // A toggle (b2272): every float that is drawn is put away, and while none is drawn the press brings back the floats it put away.
             Command::MinimizeAllFloatingPanes => {
                 self.toggle_all_floats(window, cx);

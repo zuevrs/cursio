@@ -4,6 +4,7 @@
 //! is told what that file says of the agents the same way (`About::agents`).
 
 use super::*;
+use super::about_server_log::ServerLog;
 use crate::catalogue::Entry;
 use crate::remote::Build;
 use crate::session::Holder;
@@ -297,6 +298,9 @@ pub(super) struct About {
     pub(super) panes: usize,
     /// Whether the row `Server` has asked "End all panes and quit Cursio?" and waits for the yes or the no. `read` starts it again, so a page that is opened again does not ask.
     pub(super) ending: bool,
+    /// The card `Server log` under the row `Server` (`about_server_log.rs`): closed whenever the page is read, and it reads nothing until `Show` is pressed. The page keeps what it holds
+    /// when it is read again.
+    pub(super) log: ServerLog,
 }
 
 impl About {
@@ -321,6 +325,7 @@ impl About {
             server: None,
             panes: 0,
             ending: false,
+            log: ServerLog::default(),
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
             return none(installed);
@@ -332,7 +337,7 @@ impl About {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
         };
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, answered: record.answered, standing, told: None, said: Vec::new(), server: None, panes: 0, ending: false }
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, answered: record.answered, standing, told: None, said: Vec::new(), server: None, panes: 0, ending: false, log: ServerLog::default() }
     }
 
     /// `Last checked 5m ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -356,6 +361,7 @@ impl About {
             said: self.said.clone(),
             server: self.server.clone(),
             panes: self.panes,
+            log: self.log.clone(),
             ..About::read(config)
         }
     }
@@ -396,6 +402,7 @@ impl SettingsView {
     }
 
     /// The rows of the page, in one card: the version that runs, what holds the panes, the line that points to the updates on General, the agents' own Update and the settings file.
+    /// The card `Server log` and the card of links follow it.
     pub(super) fn about_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let version = named(
@@ -421,6 +428,8 @@ impl SettingsView {
         items.push(self.row(tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
         // The way out of the app is the last row of the card that says what the app is: Version, Server and the settings file are the facts of this install, and this is what is done with all of it.
         items.push(self.leave_mac_row(cx));
+        // The end of the server's log, in a card of its own under those rows; closed until it is asked for (`about_server_log.rs`).
+        items.push(self.server_log_item(cx));
         // The card of the guide, the list of the settings, the way to tell what is wrong and the licenses (`about_links.rs`).
         items.extend(self.about_links_items(cx));
         items
@@ -728,6 +737,8 @@ impl SettingsView {
         entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
         entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, None));
+        // A card is listed by its title alone, as the page's items list it (`searchable`).
+        entries.push((tr!(about_server_log::SERVER_LOG_TITLE), String::new(), about_server_log::SERVER_LOG_WORDS, None));
         entries.extend(SettingsView::about_links_searchable());
         entries
     }

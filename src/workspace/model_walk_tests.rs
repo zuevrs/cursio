@@ -254,6 +254,7 @@ fn part_of(command: Command) -> Part {
         MinimizeFloatingPane => Part::In(6),
         MinimizeAllFloatingPanes => Part::In(3),
         NewFloatingPane => Part::In(8),
+        MoveFloatingPaneToNextCorner => Part::In(6),
         GoToTab => Part::In(2),
         GoToRecentTab => Part::In(4),
         RecentTabs => Part::In(2),
