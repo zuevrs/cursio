@@ -87,3 +87,37 @@ fn a_card_that_does_not_seed_is_refused_for_the_fork_where_the_agent_cannot_fork
         }
     }
 }
+
+/// A Thread of Devin with a turn behind it: Devin says no `fork` among its `sessionCapabilities`.
+fn devin_log() -> ChatLog {
+    let mut log = ChatLog::default();
+    log.apply(Event::Hello { who: "Devin".into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) });
+    log.apply(Event::Forkable { can: false });
+    log.apply(Event::User { text: "what does main do?".into(), queued: false, files: vec![] });
+    log
+}
+
+#[test]
+fn a_thread_of_devin_is_offered_a_side_in_its_mode_ask_and_a_session_of_its_own() {
+    let card = VendorId::Devin.spec();
+    let way = card.side.expect("its card has a side");
+    assert!(way.seeded && (way.setting, way.value) == ("mode", "ask"), "{way:?}");
+    let plan = ask(&devin_log(), Some(&command_of(card)), Some("s1")).unwrap_or_else(|why| panic!("no side: {}", why.words("Devin")));
+    assert!(plan.seeded && plan.session.is_empty(), "{plan:?}");
+    assert!(!tokens(&plan.line).iter().any(|word| word == "--fork"), "nothing is forked: {}", plan.line);
+    assert!(plan.line.contains(" --approve ask --tools none --side mode=ask -- devin acp"), "{}", plan.line);
+}
+
+#[test]
+fn the_side_of_a_thread_of_devin_that_was_started_above_reading_is_not_started_so() {
+    // A Thread of Devin that runs without asking: its side keeps the words that only limit it (`--sandbox`, a mode that asks) and drops the ones its card says raise it.
+    let card = VendorId::Devin.spec();
+    let way = card.side.expect("its card has a side");
+    for raised in ["--permission-mode bypass", "--permission-mode dangerous", "--permission-mode accept-edits", "--permission-mode smart", "--permission-mode autonomous"] {
+        let thread = format!("\"$CURSIO_BIN\" acp --name \"Devin\" -- devin {raised} --sandbox acp");
+        let line = super::line::fresh_line(&thread, &way, card).expect("a line");
+        assert!(!line.contains("--permission-mode"), "{raised}: the side keeps nothing of it: {line}");
+        assert!(line.contains(" --sandbox"), "{raised}: what only limits it stays: {line}");
+        assert!(matches!(asked_by(&line), Level::Safe | Level::Unknown), "{raised}: {line}");
+    }
+}

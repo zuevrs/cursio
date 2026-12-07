@@ -1446,6 +1446,41 @@ pub(crate) mod fixtures {
             }
         })
     }
+
+    /// `devin acp` 3000.14.30821, the answer of the real program to `session/new` (`vendors/traces/devin/devin_read.jsonl`, line 3): the older `modes` and the same five as the option `mode`, each
+    /// with the words of the program's own screen, and the model as a second option that lists nothing. The scratch path of its `_meta` is left out.
+    pub(crate) fn devin() -> Value {
+        json!({
+            "sessionId": "devin-s1",
+            "modes": {
+                "currentModeId": "accept-edits",
+                "availableModes": [
+                    {"id": "accept-edits", "name": "Code"},
+                    {"id": "smart", "name": "Smart"},
+                    {"id": "ask", "name": "Ask"},
+                    {"id": "plan", "name": "Plan"},
+                    {"id": "bypass", "name": "Bypass Permissions"}
+                ]
+            },
+            "configOptions": [
+                {
+                    "id": "mode",
+                    "name": "Session Mode",
+                    "category": "mode",
+                    "type": "select",
+                    "currentValue": "accept-edits",
+                    "options": [
+                        {"value": "accept-edits", "name": "Code", "description": "Write and edit code"},
+                        {"value": "smart", "name": "Smart", "description": "Auto-approve actions the model judges safe"},
+                        {"value": "ask", "name": "Ask", "description": "Answer questions without code changes"},
+                        {"value": "plan", "name": "Plan", "description": "Plan changes before implementing"},
+                        {"value": "bypass", "name": "Bypass Permissions", "description": "Auto-approve all tool calls unless your organization's policy requires approval"}
+                    ]
+                },
+                {"id": "model", "name": "Model", "description": "AI model to use", "category": "model", "type": "select", "currentValue": "swe-1-6-fast", "options": []}
+            ]
+        })
+    }
 }
 
 #[cfg(test)]

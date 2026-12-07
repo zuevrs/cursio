@@ -85,7 +85,8 @@ one_test_for_each_agent! {
     // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as pi and Grok are.
     hermes_agent_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Hermes has a side false,
     antigravity_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Antigravity has a side false,
-    devin_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Devin has a side false,
+    // Mended to the new fact: Devin's card has a side now (its mode `ask`, with a brief since its `initialize` says no `fork`), so it is offered one as Cursor Agent is.
+    devin_that_cannot_fork_is_offered_a_side_with_a_brief_and_not_refused: Devin has a side true,
 }
 
 #[test]

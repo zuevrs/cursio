@@ -77,6 +77,8 @@ mod bidi_words;
 mod side;
 // A side with no fork: the session of a review by another agent.
 mod side_fresh;
+// A side of Devin: its recorded session start, the option `mode` and the older `modes` together.
+mod side_devin;
 mod side_answer_contradicts;
 mod retry_turns;
 mod asleep;

@@ -15,9 +15,11 @@ fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
         VendorId::Omp => vec![fixtures::omp_non_reasoning(), fixtures::omp_reasoning()],
         VendorId::Gemini => vec![fixtures::gemini()],
         VendorId::Dsh => vec![fixtures::dsh()],
+        // Mended to the new fact: Devin's recorded session start is a fixture now (`fixtures::devin`), and its mode `ask` is the way of its card.
+        VendorId::Devin => vec![fixtures::devin()],
         // Droid: its handshake was read and no session start of it is among the fixtures (no mode of it is recorded).
         // Hermes Agent has none either: the session start that was looked at (its `modes` are `default`, `accept_edits`, `dont_ask`) names no mode that only reads.
-        VendorId::Pi | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Antigravity | VendorId::Devin => Vec::new(),
+        VendorId::Pi | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
         VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
     }
 }
@@ -30,11 +32,13 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
         if card.side.is_some() { with.push(card.key) } else { without.push(card.key) }
     }
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
-    // Pi has no approval step and its `modes` are thinking levels; Grok, Antigravity and Devin have no session start among the fixtures; nor has Droid (mended to the new fact: its card, a tenth row) (Antigravity's
+    // Pi has no approval step and its `modes` are thinking levels; Grok and Antigravity have no session start among the fixtures; nor has Droid (mended to the new fact: its card, a tenth row) (Antigravity's
     // `initialize` was seen, but no `session/new` of it, so the words of its modes over ACP are not known).
     // Mended to the new fact: Hermes Agent is the eleventh card and names no mode that only reads, so it is among the cards with no way.
-    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh"]);
-    assert_eq!(without, ["pi", "grok", "droid", "hermes", "antigravity", "devin"]);
+    // Mended to the new fact, over the line: Devin's recorded session start (`fixtures::devin`) names the mode `ask` ("Answer questions without code changes") and its docs say the profile has read-only tools, so
+    // its card has a way, the last one in the order of the cards.
+    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh", "devin"]);
+    assert_eq!(without, ["pi", "grok", "droid", "hermes", "antigravity"]);
     for vendor in VendorId::ALL {
         if vendor.spec().side.is_none() {
             assert_eq!(vendor.spec().side, NO_SIDE, "{}: an agent with no way has the card that says so", vendor.spec().key);
@@ -78,8 +82,9 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
         assert!(way.source.starts_with("chat_options.rs, fixtures::"), "{}: the place the words were read is named: {}", card.key, way.source);
         let words = way.words.to_lowercase();
         match way.held {
+            // Mended to the new fact, over the line: Devin words its `ask` as "Answer questions without code changes", another way than the four of the others.
             Held::Refuses => assert!(
-                ["no actual", "no edits", "disabled", "read-only"].iter().any(|word| words.contains(word)),
+                ["no actual", "no edits", "disabled", "read-only", "without code changes"].iter().any(|word| words.contains(word)),
                 "{}: a mode that is said to refuse is worded as one that does: {}",
                 card.key,
                 way.words
@@ -102,6 +107,7 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
             ("opencode", Held::Refuses),
             ("gemini", Held::Refuses),
             ("dsh", Held::Refuses),
+            ("devin", Held::Refuses),
         ]
     );
 }

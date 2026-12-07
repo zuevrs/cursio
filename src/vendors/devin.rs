@@ -618,8 +618,22 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` names `update` ("Check for updates and optionally install them", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's.
     update_line: Some("devin update"),
     update_major: None,
-    // The ids of its modes are known now (`power.mode_power`), but none of them is a mode for a question asked on the side, and no turn of one was run, so no mode is named.
-    side: super::side::NO_SIDE,
+    // Its mode `ask`, in the words of its own `session/new` ("Answer questions without code changes", `chat_options.rs`, `fixtures::devin`): its CLI commands page (read on 2026-11-21, the copy that
+    // the program carries) says the `ask` profile answers questions with read-only tools (grep, glob, read, todo, ask_user_question), the same page that `power.mode_power` reads it by, so the mode
+    // is the guard. Its `initialize` says no `fork` (`sessionCapabilities` are `list`, `delete`, `additionalDirectories` and `close`: `traces/devin`), so a side is a new session with a brief, as
+    // the unified Cursor Agent's is. No turn of a side was run against a real Devin: a Devin that does not take `ask` for its `mode` ends the side with the reason before anything is sent to it.
+    side: Some(super::side::SideWay {
+        setting: "mode",
+        value: "ask",
+        held: super::side::Held::Refuses,
+        words: "Answer questions without code changes",
+        source: "chat_options.rs, fixtures::devin (the mode `ask`)",
+        at_work: super::side::AT_WORK_NOT_SEEN,
+        flags: super::side::NO_FLAGS,
+        answers_itself: false,
+        seeded: true,
+        caveat: None,
+    }),
     // Not with certainty: its answer to `initialize` says `loadSession`, and no session of it has been gone back to and read.
     wake: super::wake::Wake::Never("its start says it loads a session and nobody has gone back to one of its sessions"),
     // SEEN twice (2026-12-04, a real 3000.14.30821 through a private home, the saved exchange `devin_tools`): `session/new` with one `cursio` entry as a program was answered with a session and no error,
