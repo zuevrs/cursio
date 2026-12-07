@@ -33,10 +33,15 @@ impl OwnUsage {
     }
 }
 
-/// The agents of the table whose program is on this computer, in the table's order: an agent that is not here has no screen to name a word of.
+/// The agents of the table whose program is on this computer, in the table's order: an agent that is not here has no screen to name a word of. An agent that can be asked here has a card of its own with the
+/// sign (`limits::can_ask_here`: the unified Cursor Agent, whose program prints its plan's usage limit), and naming its screen's word beside it would be a second card of one agent, so it is left out.
 pub fn installed() -> Vec<OwnUsage> {
     let is_here = here();
-    WORDS.iter().filter(|(id, _)| is_here(*id)).map(|(id, words)| OwnUsage { name: id.spec().display_name, words }).collect()
+    WORDS
+        .iter()
+        .filter(|(id, _)| is_here(*id) && !crate::limits::can_ask_here(id.spec().display_name))
+        .map(|(id, words)| OwnUsage { name: id.spec().display_name, words })
+        .collect()
 }
 
 /// Whether the program of an agent is on this computer: one look at the folders for all of them.
@@ -98,8 +103,18 @@ mod tests {
         for (at, (id, _)) in WORDS.iter().enumerate() {
             assert!(WORDS[..at].iter().all(|(earlier, _)| earlier != id), "{id:?} is in the table twice");
             assert!(!matches!(id, VendorId::Claude | VendorId::Codex | VendorId::Antigravity), "{id:?} has its own card of plan windows");
-            assert!(!crate::limits::can_ask(id.spec().display_name), "{id:?} can be asked for its limits, so it has a sign and a card of its own");
+            // Cursor Agent is both: its older program has only the screen's `/usage` (named here), and the unified one is asked (`installed` leaves it out where `can_ask_here`, the next test).
+            assert!(!crate::limits::can_ask(id.spec().display_name) || *id == VendorId::Cursor, "{id:?} can be asked for its limits, so it has a sign and a card of its own");
         }
+    }
+
+    #[test]
+    fn cursor_agent_is_named_by_its_screen_only_where_its_program_cannot_be_asked() {
+        let _here = present_in_test(&[VendorId::Cursor, VendorId::Devin]);
+        let names = || installed().iter().map(|own| own.name).collect::<Vec<_>>();
+        assert_eq!(names(), ["Cursor Agent", "Devin"], "the older program has only its screen's word");
+        let _unified = crate::limits::cursor_ask::present_in_test();
+        assert_eq!(names(), ["Devin"], "the unified program is asked and has a card of its own with the sign: it is not named a second time");
     }
 
     #[test]

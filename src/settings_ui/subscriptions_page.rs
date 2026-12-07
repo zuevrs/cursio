@@ -17,7 +17,7 @@ mod models;
 mod used;
 
 /// The page's one sentence: what the page is, in the words of a person who has never met a limit.
-pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex and Antigravity are asked when you press their refresh signs.");
+pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked when you press their refresh signs.");
 /// What the page says while no agent has told: how an agent comes to tell.
 pub(super) const NOTHING_TOLD: &str = tr_const!("No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).");
 /// What a search lists the Used card as, and the words that find it.
@@ -46,9 +46,9 @@ pub(super) const AWAY: &str = tr_const!("That computer is not reached just now, 
 /// The agents whose plans Cursio reads, in the order of their cards (`limits::Shown` holds these two, which a test pins).
 pub(super) const PLAN_AGENTS: [&str; 2] = ["Claude Code", "Codex"];
 
-/// The agents that tell nothing of themselves and are asked when a person presses the sign of their card (`limits::can_ask`, `antigravity_ask`). Their card stands after the others': with what they said
+/// The agents that tell nothing of themselves and are asked when a person presses the sign of their card (`limits::can_ask`, `antigravity_ask`, `cursor_ask`). Their card stands after the others': with what they said
 /// once they were asked, and before that as a card of its own that says it has not been asked (`unasked_card`).
-pub(super) const ASKED_AGENTS: [&str; 1] = [tr_const!("Antigravity")];
+pub(super) const ASKED_AGENTS: [&str; 2] = [tr_const!("Antigravity"), tr_const!("Cursor Agent")];
 
 /// What the agents used lately, and when that was read.
 pub(super) struct Spent {

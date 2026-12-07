@@ -5,7 +5,7 @@
 use super::*;
 
 fn empty_feed() -> Mutex<Feed> {
-    Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None }, last: None, reading: false })
+    Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None, cursor: None }, last: None, reading: false })
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn a_read_that_panics_leaves_the_feed_free_and_asked_again_after_the_usual_time(
 #[test]
 fn a_read_that_ends_well_is_kept_and_leaves_the_feed_free() {
     let feed = empty_feed();
-    let found = poll_in(&feed, true, || Shown { claude: None, codex: None, antigravity: None });
+    let found = poll_in(&feed, true, || Shown { claude: None, codex: None, antigravity: None, cursor: None });
     assert!(found.is_some(), "the feed was due: it was read");
     let after = lock(&feed);
     assert!(!after.reading);

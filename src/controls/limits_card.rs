@@ -4,8 +4,8 @@
 //! of the Usage panel and the list beside the plan's row of the Thread's menu draw the same card, and a number is said in one place.
 //!
 //! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. The card reaches no
-//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The agents that can be asked again, Codex and Antigravity (`limits::can_ask`), have a refresh
-//! sign at the head's right end (`sign`): a press asks Codex's own server, or Antigravity's own CLI, once, and the head says that it is asking, or why it could not (`head_note`). Claude Code tells its limits
+//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The agents that can be asked again, Codex, Antigravity and Cursor Agent (`limits::can_ask`), have a refresh
+//! sign at the head's right end (`sign`): a press asks Codex's own server, or the own CLI of Antigravity or of Cursor Agent, once, and the head says that it is asking, or why it could not (`head_note`). Claude Code tells its limits
 //! in its status line and has nothing to ask, so its card has no sign. An agent that is asked and has said nothing yet has the head and the sign alone (`unasked`).
 
 use super::card_kit::{self, Lead, Row};

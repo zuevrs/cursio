@@ -80,6 +80,8 @@ mod subscriptions;
 mod subscriptions_used;
 // The card of Antigravity, which tells nothing of itself and is asked by the sign on its card.
 mod subscriptions_antigravity;
+// The card of the unified Cursor Agent, whose program prints its plan's usage limit and is asked by the sign on its card.
+mod subscriptions_cursor;
 mod project_choice;
 mod rex_rail;
 mod mac_only_rows;

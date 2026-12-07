@@ -1458,6 +1458,7 @@ Every bar says how much of a plan is left, not how much is used	Каждая п�
 Show limits in the tab list	Показывать лимиты в списке вкладок
 One quiet line at the foot of the list for each agent that has told its plan. Off, or with the list away, each Thread shows it under its field	Одна тихая строка внизу списка для каждого агента, который сообщил свой тариф. Если выключено или списка нет, каждый Тред показывает её под своим полем
 Antigravity	Antigravity
+Cursor Agent	Cursor Agent
 Help and feedback	Справка и отзывы
 Guide	Руководство
 List of settings	Список настроек
@@ -3345,6 +3346,14 @@ Antigravity would not say	Antigravity не стал говорить
 Antigravity said: {said}	Antigravity сообщил: {said}
 Unreadable answer: {said}	Нечитаемый ответ: {said}
 No quota used yet in Antigravity	В Antigravity квоты ещё не расходовались
+# src/limits/cursor_ask.rs
+Cursor Agent is not installed	Cursor Agent не установлен
+Sign in to Cursor Agent to refresh	Войдите в Cursor Agent, чтобы обновить
+Cursor Agent did not answer	Cursor Agent не ответил
+Cursor Agent told no limits	Cursor Agent не назвал лимиты
+Cursor Agent would not say	Cursor Agent не стал говорить
+Cursor Agent said: {said}	Cursor Agent сообщил: {said}
+No usage counted yet in Cursor Agent	В Cursor Agent расход ещё не засчитан
 # src/macos.rs
 the Trash is not used in a test	Корзина в тесте не используется
 its name is not text	его имя не текст
@@ -4607,7 +4616,7 @@ Windows is set to show no transparency (Transparency effects, Battery saver or h
 This version of Windows cannot show the desktop through a window: Classic is used	Эта версия Windows не может показывать рабочий стол сквозь окно: используется «Классический»
 
 # Settings: src/settings_ui/subscriptions_page.rs
-What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents’ own files on this computer; nothing is asked over the network, except that Codex and Antigravity are asked when you press their refresh signs.	Что каждый агент сообщает о своём тарифе: сколько израсходовано в каждом периоде и когда он сбрасывается. Это читается из собственных файлов агентов на этом компьютере; по сети ничего не запрашивается, кроме Codex и Antigravity — их спрашивают, когда вы нажимаете их значки обновления.
+What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents’ own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked when you press their refresh signs.	Что каждый агент сообщает о своём тарифе: сколько израсходовано в каждом периоде и когда он сбрасывается. Это читается из собственных файлов агентов на этом компьютере; по сети ничего не запрашивается, кроме Codex, Antigravity и Cursor Agent — их спрашивают, когда вы нажимаете их значки обновления.
 No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once “Show Claude Code’s limits” is on (Tools, under More).	Ни один агент пока не сообщил свой тариф. Codex сообщает его в своих сессиях, а Claude Code — когда включено «Показывать лимиты Claude Code» (Инструменты, в разделе «Ещё»).
 Plan limits are only read on this computer.	Лимиты тарифа читаются только на этом компьютере.
 That computer is not reached just now, so what its agents used is not told.	Тот компьютер сейчас недоступен, поэтому расход его агентов не показан.

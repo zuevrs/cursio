@@ -79,6 +79,8 @@ mod side;
 mod side_fresh;
 // A side of Devin: its recorded session start, the option `mode` and the older `modes` together.
 mod side_devin;
+// A side of the unified Cursor Agent: its recorded session start, which has the older `modes` and no option `mode`.
+mod side_cursor_unified;
 mod side_answer_contradicts;
 mod retry_turns;
 mod asleep;

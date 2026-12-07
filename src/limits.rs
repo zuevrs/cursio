@@ -8,7 +8,8 @@
 //! turn (`parse_claude_rate_limit`), which the engine keeps in the same file, so that a Thread shows it where the hook is
 //! not installed. Nothing is asked of a network, and no credential is read: when an agent has not told, there is no
 //! data, and that is what is shown (nothing). Antigravity tells nothing by itself: its quotas are asked of its own CLI,
-//! once, when a person presses the sign on its card (`antigravity_ask`, as `codex_ask` does for Codex).
+//! once, when a person presses the sign on its card (`antigravity_ask`, as `codex_ask` does for Codex); so does the
+//! unified Cursor Agent, whose own program has a command that prints the usage limit of the plan (`cursor_ask`).
 //!
 //! Everything here works without a window, so that the parsers are plain functions of text, and the parts that touch
 //! the disk take the place they work in. Times are Unix seconds throughout.
@@ -802,6 +803,8 @@ pub struct Shown {
     pub codex: Option<Limits>,
     /// What Antigravity said when it was asked (`antigravity_ask`): it tells nothing of itself.
     pub antigravity: Option<Limits>,
+    /// What the unified Cursor Agent said when it was asked (`cursor_ask`): it tells nothing of itself either.
+    pub cursor: Option<Limits>,
 }
 
 impl Shown {
@@ -811,6 +814,7 @@ impl Shown {
             Product::Claude => self.claude.as_ref(),
             Product::Codex => self.codex.as_ref(),
             Product::Antigravity => self.antigravity.as_ref(),
+            Product::Cursor => self.cursor.as_ref(),
             _ => None,
         }
     }
@@ -830,7 +834,7 @@ pub fn read(now: i64) -> Shown {
     let claude = read_claude(&usage_dir(), now);
     let from_files = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
     let codex = newer(from_files, codex_ask::asked(now));
-    Shown { claude, codex, antigravity: antigravity_ask::asked(now) }
+    Shown { claude, codex, antigravity: antigravity_ask::asked(now), cursor: cursor_ask::asked(now) }
 }
 
 /// Of two readings of one agent's limits, the one that was told later (the second, where they were told at the same time: it is the one that was asked for).
@@ -855,7 +859,7 @@ struct Feed {
 
 /// What was read last, for whoever shows it, and when: the sessions' panel and the rail read it from here, and whichever of them
 /// asks first in a minute has it read.
-static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None }, last: None, reading: false });
+static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None, cursor: None }, last: None, reading: false });
 /// Whether Cursio is the app in front: the rail, which has to know, says it (see `rail_ui`).
 static FRONT: AtomicBool = AtomicBool::new(false);
 
@@ -876,11 +880,11 @@ pub fn in_front() -> bool {
     FRONT.load(Ordering::Relaxed)
 }
 
-/// What was read last (and, in a build for a test, what a test asked Codex or Antigravity for beside it: `codex_ask::beside`).
+/// What was read last (and, in a build for a test, what a test asked Codex, Antigravity or Cursor Agent for beside it: `codex_ask::beside`).
 pub fn shown() -> Shown {
     let shown = feed().shown.clone();
     #[cfg(test)]
-    let shown = antigravity_ask::beside(codex_ask::beside(shown));
+    let shown = cursor_ask::beside(antigravity_ask::beside(codex_ask::beside(shown)));
     shown
 }
 
@@ -1961,11 +1965,14 @@ mod tests {
 
     #[test]
     fn the_limits_of_an_agent_are_found_by_the_name_the_card_and_the_rail_call_it() {
-        let shown = Shown { claude: Some(told(1.0, 2.0, NOW)), codex: Some(told(3.0, 4.0, NOW)), antigravity: None };
+        // Mended to the new fact: Cursor Agent has a field of its own (`cursor`), asked of its program as Antigravity's is.
+        let shown = Shown { claude: Some(told(1.0, 2.0, NOW)), codex: Some(told(3.0, 4.0, NOW)), antigravity: None, cursor: Some(told(5.0, 6.0, NOW)) };
         assert_eq!(shown.of("Claude Code").unwrap().five_hour.unwrap().used, 1.0);
         assert_eq!(shown.of("claude").unwrap().week.unwrap().used, 2.0);
         assert_eq!(shown.of("Codex").unwrap().five_hour.unwrap().used, 3.0);
-        assert!(shown.of("omp").is_none() && shown.of("Gemini CLI").is_none());
+        assert_eq!(shown.of("Cursor Agent").unwrap().five_hour.unwrap().used, 5.0);
+        assert_eq!(shown.of("cursor-agent").unwrap().week.unwrap().used, 6.0);
+        assert!(shown.of("omp").is_none() && shown.of("Gemini CLI").is_none() && shown.of("Grok Build").is_none());
     }
 
     #[test]
@@ -2147,6 +2154,8 @@ pub mod near;
 // Antigravity's quotas, which a person asks its CLI for (`antigravity_ask.rs`).
 mod antigravity_ask;
 mod codex_ask;
+// The usage limit of the unified Cursor Agent's plan, which a person asks its program for (`cursor_ask.rs`).
+mod cursor_ask;
 // The agents whose own screen says what they used, and the commands that say it (b4767): the Subscriptions page names them; the window alone draws that card.
 pub mod own_usage;
 // The window's cards ask and say; the headless server has no card.
@@ -2160,27 +2169,39 @@ pub(crate) use codex_ask::{Failure, answer_in_test};
 // The same for the card of Antigravity's quotas, and for a page that has Antigravity on the computer.
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use antigravity_ask::{Failure as AntigravityFailure, answer_in_test as answer_antigravity_in_test, present_in_test as antigravity_present_in_test};
+// And for the card of the unified Cursor Agent's usage limit: its reading and its failures are Antigravity's, its words and its program are its own.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) use antigravity_ask::Failure as CursorFailure;
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) use cursor_ask::{answer_in_test as answer_cursor_in_test, present_in_test as cursor_present_in_test};
 
-/// Whether the agent of this name can be asked for its limits again: Codex (its server answers) and Antigravity (its CLI answers a slash command). Claude Code has nothing to ask: its status line tells it, and a
-/// sign there would only make a person wait for what he already has. OpenCode tells none, and omp's way is later.
+/// Whether the agent of this name can be asked for its limits again: Codex (its server answers), Antigravity (its CLI answers a slash command) and Cursor Agent (its program has a command that prints the usage limit
+/// of the plan: where the program here is the unified one, `can_ask_here`). Claude Code has nothing to ask: its status line tells it, and a sign there would only make a person wait for what he already has.
+/// OpenCode tells none (its own screen has the figure; its CLI help of 2.4.4 lists `stats` for what was used and no command for the limit of the plan, and its ACP carries none), and omp's way is later.
 pub fn can_ask(name: &str) -> bool {
-    codex_ask::can_ask(name) || antigravity_ask::can_ask(name)
+    codex_ask::can_ask(name) || antigravity_ask::can_ask(name) || cursor_ask::can_ask(name)
 }
 
 /// Whether the agent of this name can be asked and the program that asks it is on this computer: only then has its card on the Subscriptions page anything to press (Codex needs no program of its own
-/// here: its card is there when its session files have told).
+/// here: its card is there when its session files have told). Cursor Agent's is the unified program only: the older one has no command to ask.
 pub fn can_ask_here(name: &str) -> bool {
-    antigravity_ask::can_ask(name) && antigravity_ask::installed()
+    (antigravity_ask::can_ask(name) && antigravity_ask::installed()) || (cursor_ask::can_ask(name) && cursor_ask::installed())
 }
 
 /// Starts asking the agent of this name, in a thread of its own so that the window goes on. False when it cannot be asked or a question of its own is already out.
 pub fn ask_now(name: &str) -> bool {
-    codex_ask::ask_now(name) || antigravity_ask::ask_now(name)
+    codex_ask::ask_now(name) || antigravity_ask::ask_now(name) || cursor_ask::ask_now(name)
 }
 
-/// Where asking the agent of this name stands: each of the two that can be asked has its own question, and the card of one says nothing of the other's.
+/// Where asking the agent of this name stands: each of the three that can be asked has its own question, and the card of one says nothing of the other's.
 pub fn ask_state_for(name: &str) -> Ask {
-    if antigravity_ask::can_ask(name) { antigravity_ask::ask_state() } else { codex_ask::ask_state() }
+    if antigravity_ask::can_ask(name) {
+        antigravity_ask::ask_state()
+    } else if cursor_ask::can_ask(name) {
+        cursor_ask::ask_state()
+    } else {
+        codex_ask::ask_state()
+    }
 }
 
 #[cfg(test)]

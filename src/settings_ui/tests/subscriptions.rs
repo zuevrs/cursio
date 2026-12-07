@@ -25,7 +25,7 @@ fn an_agent_that_has_a_plan_is_given_its_own_use_and_none_of_another_agents() {
 fn the_cards_of_the_plans_are_claude_codes_and_codexs_in_that_order_and_the_feed_knows_both_by_those_names() {
     assert_eq!(subscriptions_page::PLAN_AGENTS, ["Claude Code", "Codex"]);
     // `limits::Shown` is where the plans of these two are kept, by the names that the rail and the sessions' panel call the agents by: a third agent that learns to tell is a change here too.
-    let shown = limits::Shown { claude: None, codex: None, antigravity: None };
+    let shown = limits::Shown { claude: None, codex: None, antigravity: None, cursor: None };
     for name in subscriptions_page::PLAN_AGENTS {
         assert!(shown.of(name).is_none(), "{name}");
         assert!(sessions::Product::named(name).is_some(), "{name} is a name that the sessions know an agent by");
@@ -35,8 +35,9 @@ fn the_cards_of_the_plans_are_claude_codes_and_codexs_in_that_order_and_the_feed
 }
 
 #[test]
-fn the_agent_that_is_asked_and_not_read_is_antigravity_alone_and_it_is_known_by_the_name_the_sessions_use() {
-    assert_eq!(subscriptions_page::ASKED_AGENTS, ["Antigravity"]);
+fn the_agents_that_are_asked_and_not_read_are_antigravity_and_cursor_agent_and_they_are_known_by_the_name_the_sessions_use() {
+    // Mended to the new fact: the unified Cursor Agent has a command that prints its plan's usage limit, so it is asked as Antigravity is (`limits::cursor_ask`).
+    assert_eq!(subscriptions_page::ASKED_AGENTS, ["Antigravity", "Cursor Agent"]);
     let shown = limits::Shown::default();
     for name in subscriptions_page::ASKED_AGENTS {
         assert!(shown.of(name).is_none(), "{name}: nothing is known of its quotas until it is asked");
