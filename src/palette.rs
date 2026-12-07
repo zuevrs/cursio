@@ -204,8 +204,8 @@ pub enum Command {
     ShowAllTabs,
     /// The schemes of colour the window can wear, to try on and choose from.
     ChangeTheme,
-    /// The dialog that brings the settings and the colours of another terminal along (the one the Terminal page's Import button opens): Rex Beta's `Import Theme File…`. It reads each
-    /// terminal's own file where that terminal keeps it, so it has no file to pick by hand.
+    /// ONE theme file, picked by hand (b5145, Rex Beta's `Import Theme File…`): the system's file panel opens, the file is read for its colours as the Appearance page's `Import…` reads it (a Ghostty theme
+    /// or an iTerm one), kept in the folder of looks and worn at once. A file that is no theme is said in a line of the window and changes nothing. It has no key of its own.
     ImportThemeFile,
     /// The desktop shows through the window, or stops.
     ToggleGlass,
@@ -892,6 +892,17 @@ pub enum Command {
     /// How far apart the characters of the terminal are drawn, typed as a percentage of the width the font gives (`10%`) or as points (`1pt`), and 0 for the font's own (`font.cell_width`, b5141: the stepper
     /// `Character spacing` of Settings). It has no key of its own.
     ChangeCharacterSpacing,
+    /// The room at the two sides of the terminal's text in points, typed (`terminal.padding_x`, b5143: the stepper `Horizontal padding` of Settings, whose range it keeps); the panes follow at once, as they
+    /// do for a press there. It has no key of its own.
+    ChangeHorizontalPadding,
+    /// The room under the last row of the terminal's text in points, typed (`terminal.padding_y`, b5143: the stepper `Vertical padding` of Settings, whose range it keeps). It has no key of its own.
+    ChangeVerticalPadding,
+    /// What the band round the cells of a pane is painted with (`terminal.padding_colour`, b5144: Rex Beta's `Padding fill`, off, automatic and always): a list of the three words that the row `Padding color` of
+    /// Settings has, the one in use ticked. It has no key of its own.
+    ChangePaddingFill,
+    /// The dialog that brings the settings and the colours of a whole other terminal along (the one the Terminal page's `Import from another terminal` opens: what `ImportThemeFile` opened until b5145).
+    /// It reads each terminal's own file where that terminal keeps it, so it has no file to pick by hand. It has no key of its own.
+    ImportFromTerminal,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1204,6 +1215,10 @@ impl Command {
         Command::ChangeTerminalFont,
         Command::ChangeFontSize,
         Command::ChangeCharacterSpacing,
+        Command::ChangeHorizontalPadding,
+        Command::ChangeVerticalPadding,
+        Command::ChangePaddingFill,
+        Command::ImportFromTerminal,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1516,6 +1531,10 @@ impl Command {
             Command::ChangeTerminalFont => tr_const!("Change Terminal font family\u{2026}"),
             Command::ChangeFontSize => tr_const!("Change Terminal font size\u{2026}"),
             Command::ChangeCharacterSpacing => tr_const!("Change character spacing\u{2026}"),
+            Command::ChangeHorizontalPadding => tr_const!("Change horizontal padding\u{2026}"),
+            Command::ChangeVerticalPadding => tr_const!("Change vertical padding\u{2026}"),
+            Command::ChangePaddingFill => tr_const!("Change padding fill\u{2026}"),
+            Command::ImportFromTerminal => tr_const!("Import from another terminal\u{2026}"),
         }
     }
 
@@ -1752,6 +1771,10 @@ impl Command {
             | Command::ChangeTerminalFont
             | Command::ChangeFontSize
             | Command::ChangeCharacterSpacing
+            | Command::ChangeHorizontalPadding
+            | Command::ChangeVerticalPadding
+            | Command::ChangePaddingFill
+            | Command::ImportFromTerminal
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -2039,6 +2062,7 @@ impl Command {
                 | Command::ChangeActivePaneHighlightStrength
                 | Command::ChangeActivePaneHighlightOpacity
                 | Command::ChangeTerminalFont
+                | Command::ChangePaddingFill
         )
     }
 
@@ -2075,6 +2099,8 @@ impl Command {
                 chip: tr_const!("Opacity"),
                 setting: tr_const!("Active pane highlight opacity"),
             }),
+            // The row of Settings is `Padding color`; the list is Rex Beta's `Padding fill`, and a pick says it by the page's own name for it.
+            Command::ChangePaddingFill => Some(ValuesPage { placeholder: tr_const!("Select padding fill\u{2026}"), chip: tr_const!("Fill"), setting: tr_const!("Padding color") }),
             _ => None,
         }
     }
@@ -2122,7 +2148,7 @@ impl Command {
             // the look it goes to (`Switch to light`) while a person may still type the pair.
             Command::ToggleAppearance => tr_const!("lightordark switch theme dark mode light mode appearance"),
             Command::ChangeTheme => tr_const!("theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus"),
-            Command::ImportThemeFile => tr_const!("import theme file colours colors palette settings ghostty iterm iterm2 wezterm alacritty terminal windows bring another terminal"),
+            Command::ImportThemeFile => tr_const!("import theme file colours colors palette scheme look ghostty iterm itermcolors custom add load bring choose pick one file"),
             Command::ChangeLightTheme => tr_const!("theme colour color scheme light day pair side system appearance automatic follow"),
             Command::ChangeDarkTheme => tr_const!("theme colour color scheme dark night pair side system appearance automatic follow"),
             Command::ToggleGlass => tr_const!("toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background"),
@@ -2408,6 +2434,10 @@ impl Command {
             Command::ChangeTerminalFont => tr_const!("font family typeface face monospaced monospace mono terminal text typography menlo monaco courier jetbrains fira"),
             Command::ChangeFontSize => tr_const!("font size text size points pt number type typed zoom bigger smaller terminal typography exact"),
             Command::ChangeCharacterSpacing => tr_const!("character spacing letter spacing tracking width cell cells kerning horizontal percent points pixels terminal typography wider narrower"),
+            Command::ChangeHorizontalPadding => tr_const!("horizontal padding margin room space gutter edge inset sides left right x points pt number type typed pane panes terminal"),
+            Command::ChangeVerticalPadding => tr_const!("vertical padding margin room space gutter edge inset bottom under last row y points pt number type typed pane panes terminal"),
+            Command::ChangePaddingFill => tr_const!("padding fill color colour background extend band edge program colors window-padding-color off automatic always cells pane panes terminal"),
+            Command::ImportFromTerminal => tr_const!("import another other terminal settings fonts keys colours colors ghostty iterm iterm2 wezterm alacritty windows move migrate bring from whole config"),
             Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs koi duck pond sand beetles ripple sparkle sea colony star chart field lines plain parallax plugin theme dark light choose pick preview"),
         }
     }
@@ -6718,8 +6748,10 @@ mod tests {
         // MENDED to the new fact (b5133): thirty-four with `Change cursor style`, which shows the five shapes of the cursor to pick one, where it opened Settings before.
         // MENDED to the new fact (b5130, b5138): thirty-seven with `Change active pane highlight strength...` and `Change active pane highlight opacity...` (the three words and the ten tenths of the line round
         // the pane in front) and `Change Terminal font family...` (the monospaced fonts of this computer), each a list to pick one from.
-        assert_eq!(lists.len(), 37);
+        // MENDED to the new fact (b5144): thirty-eight with `Change padding fill...`, which shows the three fills of the band round the cells of a pane, to pick one.
+        assert_eq!(lists.len(), 38);
         for command in [
+            Command::ChangePaddingFill,
             Command::ChangeCursorStyle,
             Command::ChangeActivePaneHighlightStrength,
             Command::ChangeActivePaneHighlightOpacity,
@@ -7603,7 +7635,11 @@ mod cursor_style_tests;
 // The commands for the look of the terminal that Rex Beta's palette sets by words (b5130 to b5141), and the line `Remove NAME` (b5107): found by the words for them, with no key, the chevron only where a list comes next.
 #[cfg(test)]
 mod terminal_look_commands_tests;
-// `Import theme file...`, the row that opens the import dialog: its words, and that it has no key and opens no list.
+// The room round the text of a pane and what fills it, as the palette sets them (`Change horizontal padding...`, `Change vertical padding...`, `Change padding fill...`, b5143, b5144), and the row for the import of a whole
+// other terminal (`Import from another terminal...`, b5145): found by the words for them, with no key, the chevron only where a list comes next.
+#[cfg(test)]
+mod padding_commands_tests;
+// `Import theme file...`, the row that takes ONE theme file (b5145): its words, and that it has no key and opens no list.
 #[cfg(test)]
 mod import_theme_file_tests;
 // `Open diagnostics`, the row of the key Shift-Command-comma: its words, its key and that it opens no list.

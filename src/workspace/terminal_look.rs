@@ -1,10 +1,12 @@
-//! The palette's commands for the look of the terminal that are not a short list of words (b5132, b5138, b5139, b5141; Rex Beta's palette sets them by words where ours opens Settings): the colours of a
+//! The palette's commands for the look of the terminal that are not a short list of words (b5132, b5138, b5139, b5141, b5143; Rex Beta's palette sets them by words where ours opens Settings): the colours of a
 //! selection (`Change selection background colour...`, `Change selection foreground colour...`), the size of the text typed (`Change Terminal font size...`), how far apart the characters are
-//! (`Change character spacing...`) and the family the text is drawn in (`Change Terminal font family...`, a list of the monospaced fonts of this computer that is looked for out of the way of the window).
+//! (`Change character spacing...`), the room round the text of a pane typed in points (`Change horizontal padding...`, `Change vertical padding...`) and the family the text is drawn in
+//! (`Change Terminal font family...`, a list of the monospaced fonts of this computer that is looked for out of the way of the window).
 //!
-//! Each answer is the pick that the control of that setting on the Terminal page makes (`Pick::SelectionBg`, `Pick::SelectionFg`, `Pick::FontSize`, `Pick::FontCellWidth`, `Pick::FontFamily`, handed on as
-//! `WorkspaceEvent::Setting`), so the file, a Settings page that is open and the panes follow as they do for a press there; no second place keeps what is typed. A text that cannot be read is asked again with
-//! what is wrong with it said where the question was, and a number out of the range is never written: the range is the page's own (`TEXT_SIZES`, `CELL_WIDTH_PERCENT`).
+//! Each answer is the pick that the control of that setting on the Terminal page makes (`Pick::SelectionBg`, `Pick::SelectionFg`, `Pick::FontSize`, `Pick::FontCellWidth`, `Pick::TerminalPaddingX`,
+//! `Pick::TerminalPaddingY`, `Pick::FontFamily`, handed on as `WorkspaceEvent::Setting`), so the file, a Settings page that is open and the panes follow as they do for a press there; no second place keeps
+//! what is typed. A text that cannot be read is asked again with what is wrong with it said where the question was, and a number out of the range is never written: the range is the page's own
+//! (`TEXT_SIZES`, `CELL_WIDTH_PERCENT`, `PADDING_RANGE`).
 
 use super::setting_lists::Value;
 use super::*;
@@ -19,6 +21,25 @@ pub(super) const SELECTION_BACKGROUND: &str = "selection-background-colour";
 pub(super) const SELECTION_FOREGROUND: &str = "selection-foreground-colour";
 pub(super) const FONT_SIZE: &str = "terminal-font-size";
 pub(super) const CHARACTER_SPACING: &str = "character-spacing";
+pub(super) const HORIZONTAL_PADDING: &str = "padding-horizontal";
+pub(super) const VERTICAL_PADDING: &str = "padding-vertical";
+
+/// The two rooms round the text of a pane, each a number of points of its own: at the two sides (`terminal.padding_x`) and under the last row (`terminal.padding_y`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PaddingSide {
+    Horizontal,
+    Vertical,
+}
+
+impl PaddingSide {
+    /// The question that an answer of the palette is for.
+    fn question(self) -> &'static str {
+        match self {
+            PaddingSide::Horizontal => HORIZONTAL_PADDING,
+            PaddingSide::Vertical => VERTICAL_PADDING,
+        }
+    }
+}
 
 /// The page of the families of the fonts: the words that stand over it and on its chip, and what a pick is told as.
 const FONT_PAGE: ValuesPage = ValuesPage { placeholder: tr_const!("Select Terminal font\u{2026}"), chip: tr_const!("Font"), setting: tr_const!("Terminal font") };
@@ -73,6 +94,34 @@ pub(super) fn font_size_for(text: &str) -> Result<f32, String> {
 /// The size as the question has it in its line and as the notice says it: `13`, `13.5`.
 pub(super) fn size_words(size: f32) -> String {
     plain(size)
+}
+
+/// What a person typed as a room round the text of a pane, in points: a number with one place of the decimals at most, with `pt` after it or not, between the least and the most of the steppers on the
+/// Terminal page (`PADDING_RANGE`). What is none is told in the words that stand over the question when it is asked again.
+pub(super) fn padding_for(text: &str) -> Result<f32, String> {
+    let typed = text.trim().to_lowercase();
+    let number = without_unit(&typed);
+    if number.is_empty() {
+        return Err(tr!("Type a number of points").to_string());
+    }
+    match number.parse::<f64>() {
+        Ok(room) if room.is_finite() => {
+            // The file keeps a tenth of a point at the finest, as the size of the text does; `-0.04` is nothing, and the file keeps no `-0`.
+            let room = ((room * 10.0).round() / 10.0) as f32 + 0.0;
+            let (least, most) = crate::config::PADDING_RANGE;
+            if (least..=most).contains(&room) {
+                Ok(room)
+            } else {
+                Err(tr_f!("A padding goes from {least} to {most} points", least = least, most = most))
+            }
+        }
+        _ => Err(tr_f!("{typed} is not a number of points", typed = told_back(number))),
+    }
+}
+
+/// The room as the question has it in its line and as the notice says it: `10`, `10.5`.
+pub(super) fn padding_words(room: f32) -> String {
+    plain(room)
 }
 
 /// The least and the most that points of spacing may be: the file's own bound (`CellWidth::within`, a dozen).
@@ -194,6 +243,32 @@ impl Workspace {
         self.ask_terminal_look(CHARACTER_SPACING, spacing_words(self.config.font.cell_width), hint, window, cx);
     }
 
+    /// `Change horizontal padding...` and `Change vertical padding...` (b5143): the room now is in the line, with the least, the most and the usual one under it.
+    pub(super) fn ask_padding(&mut self, side: PaddingSide, window: &mut Window, cx: &mut Context<Self>) {
+        let (least, most) = crate::config::PADDING_RANGE;
+        let (now, hint) = match side {
+            PaddingSide::Horizontal => (
+                self.config.terminal.room_x(),
+                tr_f!(
+                    "Type the room at the two sides of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.",
+                    least = least,
+                    most = most,
+                    usual = crate::config::PADDING_USUAL
+                ),
+            ),
+            PaddingSide::Vertical => (
+                self.config.terminal.room_y(),
+                tr_f!(
+                    "Type the room under the last row of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.",
+                    least = least,
+                    most = most,
+                    usual = crate::config::PADDING_Y_USUAL
+                ),
+            ),
+        };
+        self.ask_terminal_look(side.question(), padding_words(now), hint, window, cx);
+    }
+
     /// `Change selection background colour...` and `Change selection foreground colour...`: the colour now is in the line, nothing where the look's own is used.
     pub(super) fn ask_selection_colour(&mut self, part: SelectionPart, window: &mut Window, cx: &mut Context<Self>) {
         let (what, now) = match part {
@@ -224,11 +299,28 @@ impl Workspace {
                 }
                 Err(why) => self.ask_again(CHARACTER_SPACING, text, why, window, cx),
             },
+            HORIZONTAL_PADDING => self.padding_answered(PaddingSide::Horizontal, text, window, cx),
+            VERTICAL_PADDING => self.padding_answered(PaddingSide::Vertical, text, window, cx),
             SELECTION_BACKGROUND => self.selection_answered(SelectionPart::Background, text, window, cx),
             SELECTION_FOREGROUND => self.selection_answered(SelectionPart::Foreground, text, window, cx),
             _ => return false,
         }
         true
+    }
+
+    /// The room that was typed is the one that is used: the pick that the stepper of the same room on the Terminal page makes, so that the file, a page of Settings that is open and the panes follow.
+    fn padding_answered(&mut self, side: PaddingSide, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match padding_for(text) {
+            Ok(room) => {
+                let (pick, said) = match side {
+                    PaddingSide::Horizontal => (Pick::TerminalPaddingX(room), tr_f!("Horizontal padding is now {room}pt", room = padding_words(room))),
+                    PaddingSide::Vertical => (Pick::TerminalPaddingY(room), tr_f!("Vertical padding is now {room}pt", room = padding_words(room))),
+                };
+                cx.emit(WorkspaceEvent::Setting(pick));
+                self.notice(said, false, cx);
+            }
+            Err(why) => self.ask_again(side.question(), text, why, window, cx),
+        }
     }
 
     /// The colour that was typed is the one that is used. The notice asks the look what it makes of the colour with the other one as it is now (the window's config is still the old one until the pick

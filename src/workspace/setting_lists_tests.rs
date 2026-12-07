@@ -14,7 +14,8 @@ use gpui_kit::TestAppContext;
 // Mended to the new fact (the Quick Terminal): eight, the edge it is pinned to (`Pin Quick Terminal to...`) after them.
 // Mended to the new fact (b5133): nine, the shape of the cursor (`Change cursor style`) after them.
 // Mended to the new fact (b5130): eleven, the strength and the opacity of the line round the pane in front after them (`Change Terminal font family...` is a list of the fonts found at the moment it is asked, which `values_of` does not have).
-const LISTS: [Command; 11] = [
+// Mended to the new fact (b5144): twelve, the three fills of the band round the cells of a pane (`Change padding fill...`) after them.
+const LISTS: [Command; 12] = [
     Command::ChangeFontWeight,
     Command::ChangeSoundVolume,
     Command::ChangeNoticePosition,
@@ -26,6 +27,7 @@ const LISTS: [Command; 11] = [
     Command::ChangeCursorStyle,
     Command::ChangeActivePaneHighlightStrength,
     Command::ChangeActivePaneHighlightOpacity,
+    Command::ChangePaddingFill,
 ];
 
 #[test]

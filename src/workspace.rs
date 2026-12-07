@@ -1687,6 +1687,13 @@ mod setting_lists_tests;
 mod terminal_look;
 #[cfg(all(test, feature = "offscreen"))]
 mod terminal_look_tests;
+// The room round the text of a pane typed in points and the fill of it as a list (`Change horizontal padding...`, `Change vertical padding...`, `Change padding fill...`, b5143, b5144), through the real keys of the palette.
+#[cfg(all(test, feature = "offscreen"))]
+mod padding_commands_tests;
+// `Import theme file...`: ONE theme file, picked in the system's panel, read for its colours and worn (b5145); the dialog of a whole other terminal is `Import from another terminal...`.
+mod theme_file_import;
+#[cfg(all(test, feature = "offscreen"))]
+mod theme_file_import_tests;
 // `Remove NAME`: a computer taken off the list by the palette (b5107), after one question.
 mod computer_forget;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2508,8 +2515,8 @@ pub enum WorkspaceEvent {
     AgentSettings(crate::vendors::VendorId),
     /// The settings are to be opened at the Diagnostics page, with the keyboard in them (the palette's row; its key is `OpenDiagnostics`, which the shell hears itself).
     OpenDiagnostics,
-    /// The dialog that brings another terminal's settings and colours along is to be opened (the palette's `Import theme file...`).
-    ImportThemeFile,
+    /// The dialog that brings another terminal's settings and colours along is to be opened (the palette's `Import from another terminal...`).
+    ImportFromTerminal,
     /// The settings are to be opened at a row of a page, which is lit, with the group of advanced settings that holds it open (the palette's line for each row, `settings_ui::rows`, b3180).
     SettingRow { page: crate::settings_ui::Page, title: &'static str, group: Option<&'static str> },
     /// The card that chooses what stands behind the Threads is to be opened over the window (the palette's `Scene...`, `shell/scene.rs`): every background as a live thumbnail, tried behind the card.

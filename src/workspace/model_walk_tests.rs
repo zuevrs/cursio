@@ -296,7 +296,7 @@ fn part_of(command: Command) -> Part {
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | OpenSubscriptions | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
-        | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportThemeFile | NavButtons | ChooseScene
+        | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportFromTerminal | NavButtons | ChooseScene
         // The panel of the Quick Terminal is the shell's: the window says the word, and the setting that a press changes is written by the shell.
         | ShowQuickTerminal | ChangeQuickTerminalDisplay | KeepQuickTerminalOnTop => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
@@ -304,7 +304,7 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo | ChangeCursorStyle | ChangeActivePaneHighlightStrength | ChangeActivePaneHighlightOpacity | ChangeSelectionBackground | ChangeSelectionForeground | ChangeTerminalFont | ChangeFontSize | ChangeCharacterSpacing => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo | ChangeCursorStyle | ChangeActivePaneHighlightStrength | ChangeActivePaneHighlightOpacity | ChangeSelectionBackground | ChangeSelectionForeground | ChangeTerminalFont | ChangeFontSize | ChangeCharacterSpacing | ChangeHorizontalPadding | ChangeVerticalPadding | ChangePaddingFill => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.
@@ -368,7 +368,7 @@ fn part_of(command: Command) -> Part {
         // The line of an agent's row and of the palette that take the agent in front out into a window of its own.
         MoveToWindow => Part::Out(A_WINDOW_OF_ITS_OWN),
         OpenFolder => Part::Out(A_DIALOG),
-        ImportThread | ExportThread | ExportThreadMarkdown => Part::Out(A_FILE_DIALOG),
+        ImportThread | ExportThread | ExportThreadMarkdown | ImportThemeFile => Part::Out(A_FILE_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),
         ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
         ContinueAllCut => Part::Out(NEEDS_TWO_CUT),

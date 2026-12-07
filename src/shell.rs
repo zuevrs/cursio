@@ -1240,8 +1240,8 @@ impl Shell {
             // The palette's `Scene...`: the card that chooses what stands behind the Threads, tried behind it (`shell/scene.rs`).
             WorkspaceEvent::Scene => self.open_scene_card(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
-            // The palette's `Import theme file...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
-            WorkspaceEvent::ImportThemeFile => self.open_import(None, window, cx),
+            // The palette's `Import from another terminal...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
+            WorkspaceEvent::ImportFromTerminal => self.open_import(None, window, cx),
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
             WorkspaceEvent::AddComputer => self.show_in_settings(window, cx, |settings, window, cx| settings.show_machines(window, cx)),
             WorkspaceEvent::Tools => self.show_in_settings(window, cx, |settings, window, cx| settings.show_tools(window, cx)),

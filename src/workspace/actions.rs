@@ -148,7 +148,9 @@ impl Workspace {
                 self.apply_theme(appearance, window, cx);
             }
             Command::ChangeTheme => self.open_themes(window, cx),
-            Command::ImportThemeFile => cx.emit(WorkspaceEvent::ImportThemeFile),
+            // One theme file: the system's file panel, and what it answers is read for its colours and worn (`theme_file_import.rs`, b5145). The whole other terminal's dialog is its own row.
+            Command::ImportThemeFile => self.import_theme_file(cx),
+            Command::ImportFromTerminal => cx.emit(WorkspaceEvent::ImportFromTerminal),
             Command::ChangeLightTheme => self.open_themes_for(crate::theme::Appearance::Light, window, cx),
             Command::ChangeDarkTheme => self.open_themes_for(crate::theme::Appearance::Dark, window, cx),
             Command::ToggleGlass => self.toggle_glass(window, cx),
@@ -286,13 +288,16 @@ impl Workspace {
             | Command::PinQuickTerminalTo
             | Command::ChangeCursorStyle
             | Command::ChangeActivePaneHighlightStrength
-            | Command::ChangeActivePaneHighlightOpacity => self.open_values(command, window, cx),
+            | Command::ChangeActivePaneHighlightOpacity
+            | Command::ChangePaddingFill => self.open_values(command, window, cx),
             // The look of the terminal that is typed or found out of the way of the window (`terminal_look.rs`, b5132 to b5141).
             Command::ChangeSelectionBackground => self.ask_selection_colour(terminal_look::SelectionPart::Background, window, cx),
             Command::ChangeSelectionForeground => self.ask_selection_colour(terminal_look::SelectionPart::Foreground, window, cx),
             Command::ChangeTerminalFont => self.open_font_families(window, cx),
             Command::ChangeFontSize => self.ask_font_size(window, cx),
             Command::ChangeCharacterSpacing => self.ask_character_spacing(window, cx),
+            Command::ChangeHorizontalPadding => self.ask_padding(terminal_look::PaddingSide::Horizontal, window, cx),
+            Command::ChangeVerticalPadding => self.ask_padding(terminal_look::PaddingSide::Vertical, window, cx),
             Command::FocusFilter => self.focus_filter(window, cx),
             Command::RefreshSessions => self.refresh_sessions(cx),
             Command::CopyDebugInfo => self.copy_debug_info(cx),

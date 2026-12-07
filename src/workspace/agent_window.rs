@@ -913,7 +913,7 @@ fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::Subscriptions
             | WorkspaceEvent::AgentSettings(_)
             | WorkspaceEvent::OpenDiagnostics
-            | WorkspaceEvent::ImportThemeFile
+            | WorkspaceEvent::ImportFromTerminal
             | WorkspaceEvent::SettingRow { .. }
             | WorkspaceEvent::Scene
     )

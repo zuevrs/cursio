@@ -486,6 +486,28 @@ quiet softer low	тихо тише ниже
 normal default	нормально обычная стандартная умолчанию
 loud louder high	громко громче выше
 
+# The padding questions, the padding fill list and the row for a whole other terminal (src/palette.rs, src/workspace/terminal_look.rs, src/workspace/setting_lists.rs, src/workspace/theme_file_import.rs)
+Change horizontal padding…	Изменить горизонтальные отступы…
+Change vertical padding…	Изменить вертикальные отступы…
+Change padding fill…	Изменить заливку отступов…
+Import from another terminal…	Импортировать из другого терминала…
+Select padding fill…	Выберите заливку отступов…
+Type the room at the two sides of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.	Введите отступ по бокам текста в пунктах, от {least} до {most}; обычный — {usual}. Enter применяет, Esc отменяет.
+Type the room under the last row of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.	Введите отступ под последней строкой текста в пунктах, от {least} до {most}; обычный — {usual}. Enter применяет, Esc отменяет.
+Type a number of points	Введите число пунктов
+{typed} is not a number of points	{typed} — не число пунктов
+A padding goes from {least} to {most} points	Отступ меняется от {least} до {most} пунктов
+Horizontal padding is now {room}pt	Горизонтальные отступы теперь {room} пт
+Vertical padding is now {room}pt	Вертикальные отступы теперь {room} пт
+Imported the theme {name}	Тема {name} импортирована
+horizontal padding margin room space gutter edge inset sides left right x points pt number type typed pane panes terminal	горизонтальные отступы поля место пространство край бока слева справа x пункты пт число ввести набрать панель панели терминал
+vertical padding margin room space gutter edge inset bottom under last row y points pt number type typed pane panes terminal	вертикальные отступы поля место пространство край низ под последней строкой y пункты пт число ввести набрать панель панели терминал
+padding fill color colour background extend band edge program colors window-padding-color off automatic always cells pane panes terminal	заливка отступов цвет фон продлевать полоса край программа цвета window-padding-color выкл автоматически всегда ячейки панель панели терминал
+import another other terminal settings fonts keys colours colors ghostty iterm iterm2 wezterm alacritty windows move migrate bring from whole config	импорт другой терминал настройки шрифты клавиши цвета ghostty iterm iterm2 wezterm alacritty windows перенести мигрировать принести из весь конфиг
+background off none plain pane own usual default	фон выкл нет обычный панель свой по умолчанию
+extend automatic auto edge program colors cells carry	продлевать автоматически авто край программа цвета ячейки перенести
+extend always every all cells carry full screen	продлевать всегда каждая все ячейки перенести весь экран
+
 # Settings: the groups and the pages of the list at the left, and the General page (src/settings_ui.rs, src/settings_ui/general_page.rs, page_words.rs, ask_first.rs)
 Settings	Настройки
 Personal	Личное
@@ -8408,7 +8430,7 @@ screenshot picture image region frame area show agent look this capture select d
 balance resize same size layout	выровнять размер одинаковый раскладка
 lightordark switch theme dark mode light mode appearance	светлая или тёмная переключить тема тёмный режим светлый режим внешний вид
 theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus	тема цвет цветовая схема тёмная светлая палитра оформление
-import theme file colours colors palette settings ghostty iterm iterm2 wezterm alacritty terminal windows bring another terminal	импорт тема файл цвета палитра настройки терминал принести другой
+import theme file colours colors palette scheme look ghostty iterm itermcolors custom add load bring choose pick one file	импорт тема файл цвета палитра схема оформление ghostty iterm itermcolors свой добавить загрузить принести выбрать один файл
 theme colour color scheme light day pair side system appearance automatic follow	тема цвет цветовая схема светлая день пара система внешний вид автоматически следовать
 theme colour color scheme dark night pair side system appearance automatic follow	тема цвет цветовая схема тёмная ночь пара система внешний вид автоматически следовать
 toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background	переключить включить выключить полупрозрачное прозрачное стекло размытие матовое сквозь рабочий стол окно фон
