@@ -2011,12 +2011,6 @@ impl QuickDisplay {
             QuickDisplay::MenuBar => "menubar",
         }
     }
-
-    /// The one after this in the list, and the first after the last: what the palette's line that changes the display does.
-    pub fn next(self) -> QuickDisplay {
-        let at = Self::ALL.iter().position(|one| *one == self).unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
-    }
 }
 
 /// Where the quick terminal sits on its display (`[quick_terminal] edge`): in the middle, or against one of the four edges.

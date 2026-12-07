@@ -514,8 +514,8 @@ pub enum Command {
     CopyVersionInfo,
     /// The head of a pane one step lower with narrower padding, or as it was: half of the switch `Compact layout` on the Appearance page (`pane_style`; the switch writes it together with `density`).
     TogglePaneStyle,
-    /// The settings, at the row that says which Option key sends Alt and which types the layout's characters (`terminal.option_as_meta`), the
-    /// page taken to the row and the row lit: Alt, Special, Left, Right or Auto (`build116`, t1).
+    /// Which Option key sends Alt and which types the layout's characters (`terminal.option_as_meta`: the row `Option as Meta` of Settings): a list of the five, Alt, Special, Left, Right and Auto, the one in use
+    /// ticked, where it took the settings to the row before (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeOptionKeyBehavior,
     /// The settings, at the row of the time between the cursor's blinks (`terminal.cursor_blink_interval`), the page taken to the row and the row
     /// lit (`build116`, t5).
@@ -885,7 +885,8 @@ pub enum Command {
     /// Cursio has the keyboard when this runs, so it never puts the panel away (the key of the whole system does). It works with no key, and asked for by name while the panel is off it turns
     /// the panel on. This Mac's: it is a window of the system's own kind.
     ShowQuickTerminal,
-    /// The screen the Quick Terminal comes up on, the next of the three ways there are (where the mouse is, where the window in front is, the one with the menu bar). This Mac's.
+    /// The screen the Quick Terminal comes up on (`[quick_terminal] display`): a list of the three ways there are (where the mouse is, where the window in front is, the one with the menu bar), the one in use
+    /// ticked, where a press went round them without saying which one it had come to. It has no key of its own. This Mac's.
     ChangeQuickTerminalDisplay,
     /// The five places the Quick Terminal may be pinned to (not at all, the top, the left, the right, the bottom), to pick one of: the row of Settings that writes the same. This Mac's.
     PinQuickTerminalTo,
@@ -946,6 +947,15 @@ pub enum Command {
     RenameProject,
     /// The navigator of the panes: every project of the window with its tabs and the panes of each tab, all in sight, to go to a pane by where it stands (`Palette::navigator`). It has no key of its own.
     GoToPane,
+    /// How the trail of the cursor is drawn when it jumps (`terminal.cursor_trail_style`: the row `Trail style` of Settings): a list of the ten looks, the one in use ticked. It has no key of its own.
+    ChangeCursorTrailStyle,
+    /// How the panes, the line round the pane in front and the list of tabs move (`animation_style`: the row `Animation style` of Settings): a list of the three, the one in use ticked. It has no key of its own.
+    ChangeAnimationStyle,
+    /// When a Terminal draws its scrollbar (`terminal.scrollbar`: the row `Scrollbar` of Settings): a list of the three, the one in use ticked. It has no key of its own.
+    ChangeScrollbar,
+    /// The language of the window's words (`language`: the row `Display language` of Settings): a list of the three, the one in use ticked; Cursio reads the file when it opens, as it does for the row. It has no
+    /// key of its own.
+    ChangeLanguage,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1180,6 +1190,10 @@ impl Command {
         Command::ToggleOnlyOnline,
         Command::ToggleTabStatus,
         Command::ChangeCursorStyle,
+        Command::ChangeCursorTrailStyle,
+        Command::ChangeAnimationStyle,
+        Command::ChangeScrollbar,
+        Command::ChangeLanguage,
         Command::QuickLook,
         Command::OpenScreenLink,
         Command::OpenSshConfig,
@@ -1514,6 +1528,10 @@ impl Command {
             Command::JoinSession => tr_const!("Join a session\u{2026}"),
             Command::OpenSubscriptions => tr_const!("Open usage and limits"),
             Command::ChangeCursorStyle => tr_const!("Change cursor style"),
+            Command::ChangeCursorTrailStyle => tr_const!("Change cursor trail style\u{2026}"),
+            Command::ChangeAnimationStyle => tr_const!("Change animation style\u{2026}"),
+            Command::ChangeScrollbar => tr_const!("Change scrollbar\u{2026}"),
+            Command::ChangeLanguage => tr_const!("Change display language\u{2026}"),
             Command::ImportThread => tr_const!("Import Thread\u{2026}"),
             Command::ExportThread => tr_const!("Export Thread\u{2026}"),
             Command::SearchInFiles => tr_const!("Search in files"),
@@ -1979,6 +1997,10 @@ impl Command {
             | Command::ToggleOnlyOnline
             | Command::ToggleTabStatus
             | Command::ChangeCursorStyle
+            | Command::ChangeCursorTrailStyle
+            | Command::ChangeAnimationStyle
+            | Command::ChangeScrollbar
+            | Command::ChangeLanguage
             | Command::OpenSshConfig
             | Command::ImportThread
             | Command::ExportThread
@@ -2134,6 +2156,12 @@ impl Command {
                 | Command::MovePutAwayWindows
                 | Command::PinQuickTerminalTo
                 | Command::ChangeCursorStyle
+                | Command::ChangeCursorTrailStyle
+                | Command::ChangeAnimationStyle
+                | Command::ChangeScrollbar
+                | Command::ChangeLanguage
+                | Command::ChangeOptionKeyBehavior
+                | Command::ChangeQuickTerminalDisplay
                 | Command::ChangeActivePaneHighlightStrength
                 | Command::ChangeActivePaneHighlightOpacity
                 | Command::ChangeTerminalFont
@@ -2164,6 +2192,19 @@ impl Command {
                 Some(ValuesPage { placeholder: tr_const!("Select quick terminal edge\u{2026}"), chip: tr_const!("Edge"), setting: tr_const!("Quick terminal edge") })
             }
             Command::ChangeCursorStyle => Some(ValuesPage { placeholder: tr_const!("Select cursor style\u{2026}"), chip: tr_const!("Cursor"), setting: tr_const!("Cursor style") }),
+            // The row of Settings is `Option as Meta` on a Mac and `Alt as Meta` on a PC, and a pick says it by the page's own name for it; the chip names the key without saying which system's.
+            Command::ChangeOptionKeyBehavior => Some(ValuesPage {
+                placeholder: tr_const!("Select option key behavior\u{2026}"),
+                chip: tr_const!("Key"),
+                setting: crate::os_words::system_words(tr_const!("Option as Meta")),
+            }),
+            Command::ChangeQuickTerminalDisplay => {
+                Some(ValuesPage { placeholder: tr_const!("Select quick terminal display\u{2026}"), chip: tr_const!("Display"), setting: tr_const!("Quick terminal display") })
+            }
+            Command::ChangeCursorTrailStyle => Some(ValuesPage { placeholder: tr_const!("Select cursor trail style\u{2026}"), chip: tr_const!("Trail"), setting: tr_const!("Trail style") }),
+            Command::ChangeAnimationStyle => Some(ValuesPage { placeholder: tr_const!("Select animation style\u{2026}"), chip: tr_const!("Animation"), setting: tr_const!("Animation style") }),
+            Command::ChangeScrollbar => Some(ValuesPage { placeholder: tr_const!("Select scrollbar\u{2026}"), chip: tr_const!("Scrollbar"), setting: tr_const!("Scrollbar") }),
+            Command::ChangeLanguage => Some(ValuesPage { placeholder: tr_const!("Select display language\u{2026}"), chip: tr_const!("Language"), setting: tr_const!("Display language") }),
             Command::ChangeActivePaneHighlightStrength => Some(ValuesPage {
                 placeholder: tr_const!("Select active pane highlight strength\u{2026}"),
                 chip: tr_const!("Strength"),
@@ -2439,6 +2480,10 @@ impl Command {
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
             Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page"),
             Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
+            Command::ChangeCursorTrailStyle => tr_const!("cursor trail style glide jump comet warp sweep blaze rainbow gradient frozen cells animation smear terminal caret"),
+            Command::ChangeAnimationStyle => tr_const!("animation style motion move snappy natural off reduce speed swing bounce panes tabs interface"),
+            Command::ChangeScrollbar => tr_const!("scrollbar scroll bar automatic always never overlay show hide terminal thumb track"),
+            Command::ChangeLanguage => tr_const!("display language english russian russkiy locale translation words window interface automatic system"),
             Command::ImportThread => tr_const!("import open load restore bring in file json saved chat conversation session thread from disk"),
             Command::ExportThread => tr_const!("export save keep write download backup transcript file json chat conversation session thread to disk share send"),
             Command::SearchInFiles => tr_const!("search text in files find grep ripgrep project contents words lines code string look through every file across"),
@@ -2501,7 +2546,7 @@ impl Command {
             | Command::CopyModeCount
             | Command::CopyModeCopy => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
             Command::ShowQuickTerminal => tr_const!("quick terminal quake dropdown drop-down panel floating pop-up popup over every app hotkey shell show hide toggle terminal window"),
-            Command::ChangeQuickTerminalDisplay => tr_const!("quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle"),
+            Command::ChangeQuickTerminalDisplay => tr_const!("quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change"),
             Command::PinQuickTerminalTo => tr_const!("quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center"),
             Command::KeepQuickTerminalOnTop => tr_const!("quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned"),
             Command::ChangeActivePaneHighlightStrength => tr_const!("active pane highlight line border outline edge focus strength thin normal strong thick thickness width ring frame percent terminal"),
@@ -6960,9 +7005,17 @@ mod tests {
         // the pane in front) and `Change Terminal font family...` (the monospaced fonts of this computer), each a list to pick one from.
         // MENDED to the new fact (b5144): thirty-eight with `Change padding fill...`, which shows the three fills of the band round the cells of a pane, to pick one.
         // MENDED to the new fact: thirty-nine with `Go to a pane`, which shows the projects, tabs and panes of the window as a tree, to pick one.
-        assert_eq!(lists.len(), 39);
+        // MENDED to the new fact: forty-five with `Change option key behavior` and `Change quick terminal display`, which were a door to a row of Settings and a press that went round the screens, and with the four that
+        // had no command: `Change cursor trail style...`, `Change animation style...`, `Change scrollbar...` and `Change display language...`. Each shows the values of its row, the one in use ticked, to pick one.
+        assert_eq!(lists.len(), 45);
         for command in [
             Command::GoToPane,
+            Command::ChangeOptionKeyBehavior,
+            Command::ChangeQuickTerminalDisplay,
+            Command::ChangeCursorTrailStyle,
+            Command::ChangeAnimationStyle,
+            Command::ChangeScrollbar,
+            Command::ChangeLanguage,
             Command::ChangePaddingFill,
             Command::ChangeCursorStyle,
             Command::ChangeActivePaneHighlightStrength,

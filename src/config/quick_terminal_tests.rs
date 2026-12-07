@@ -49,16 +49,11 @@ fn the_table_reads_every_key_and_a_word_is_the_one_the_settings_write() {
     }
 }
 
+// Mended to the new fact (the palette's `Change quick terminal display` is a list of the three now, not a press that cycles them): the cycle's test is gone with `QuickDisplay::next`; what stays
+// is the order of the two lists, which the page of choices and the row of Settings both read.
 #[test]
-fn the_display_cycles_through_every_choice_and_comes_back_and_the_edges_start_with_off() {
-    let mut display = QuickDisplay::default();
-    let mut seen = Vec::new();
-    for _ in 0..QuickDisplay::ALL.len() {
-        seen.push(display);
-        display = display.next();
-    }
-    assert_eq!(display, QuickDisplay::default(), "the last one is followed by the first");
-    assert_eq!(seen, QuickDisplay::ALL, "each is met once, in the order that Settings lists them");
+fn the_lists_of_displays_and_edges_start_with_the_one_the_file_has_when_it_says_nothing() {
+    assert_eq!(QuickDisplay::ALL[0], QuickDisplay::default(), "the list of displays starts with the one the file has when it says nothing");
     assert_eq!(QuickEdge::ALL[0], QuickEdge::default(), "the list of edges starts with the one the file has when it says nothing");
 }
 

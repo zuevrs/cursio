@@ -8896,9 +8896,54 @@ Quick terminal: {} is not available: {error}	Быстрый терминал: {}
 Quick terminal: the shortcut in the settings is not valid: {why}	Быстрый терминал: сочетание клавиш в настройках недопустимо: {why}
 The quick terminal is running a program that quitting ends. Quit again to confirm	В быстром терминале работает программа, которую завершит выход. Выйдите ещё раз, чтобы подтвердить
 quick terminal quake dropdown drop-down panel floating pop-up popup over every app hotkey shell show hide toggle terminal window	быстрый терминал quake dropdown выпадающий панель плавающая поверх всех приложений горячая клавиша оболочка показать скрыть переключить терминал окно
-quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change cycle	быстрый терминал quake dropdown экран монитор дисплей мышь указатель активное окно строка меню основной сменить переключить
+quick terminal quake dropdown display screen monitor mouse pointer active window menu bar primary change	быстрый терминал quake dropdown экран монитор дисплей мышь указатель активное окно строка меню основной сменить переключить
 quick terminal quake dropdown pin edge top bottom left right side attach dock position floating centre center	быстрый терминал quake dropdown прикрепить закрепить край верх низ лево право сторона позиция положение плавающая по центру
 quick terminal quake dropdown keep top stay focus blur hide lost leave click away on top pinned	быстрый терминал quake dropdown держать поверх оставаться фокус потеря скрыть щелчок в сторону закреплена
+# The palette's pages for six more rows of Settings (src/workspace/setting_lists.rs, src/palette.rs): the Option key, the Quick Terminal's display, the cursor's trail, the animation, the scrollbar and the display language
+Change cursor trail style…	Изменить стиль шлейфа курсора…
+Change animation style…	Изменить стиль анимации…
+Change scrollbar…	Изменить полосу прокрутки…
+Change display language…	Изменить язык интерфейса…
+Select option key behavior…	Выберите поведение клавиши Option…
+Select quick terminal display…	Выберите экран быстрого терминала…
+Select cursor trail style…	Выберите стиль шлейфа курсора…
+Select animation style…	Выберите стиль анимации…
+Select scrollbar…	Выберите полосу прокрутки…
+Select display language…	Выберите язык интерфейса…
+Trail	Шлейф
+Animation	Анимация
+Quick terminal display	Экран быстрого терминала
+cursor trail style glide jump comet warp sweep blaze rainbow gradient frozen cells animation smear terminal caret	шлейф курсора стиль скольжение прыжок комета варп взмах пламя радуга градиент заморозка ячейки анимация размытие терминал каретка
+animation style motion move snappy natural off reduce speed swing bounce panes tabs interface	стиль анимации движение двигать быстрая естественная выкл уменьшить скорость качание отскок панели вкладки интерфейс
+scrollbar scroll bar automatic always never overlay show hide terminal thumb track	полоса прокрутки прокрутка скроллбар автоматически всегда никогда поверх показать скрыть терминал ползунок дорожка
+display language english russian russkiy locale translation words window interface automatic system	язык интерфейса английский русский локаль перевод слова окно интерфейс автоматически система
+alt both escape meta sends shortcuts	alt оба escape meta отправляет сочетания
+special layout characters accents types plain signs	специальные раскладка символы акценты печатает обычные знаки
+left only side	левая только сторона слева
+right only side	правая только сторона справа
+auto automatic layout decides usual default	авто автоматически раскладка решает обычный по умолчанию
+mouse pointer cursor under	мышь указатель курсор под
+active window app front focused	активное окно приложение переднее в фокусе
+menu bar primary main	строка меню основной главный
+cells cell block plain default step	ячейки ячейка блок обычный по умолчанию шаг
+warp stretch pull tunnel	варп растяжение тянуть туннель
+sweep brush wipe swipe	взмах кисть стереть мазок
+comet tail head streak	комета хвост голова полоса
+blaze fire flame	пламя огонь
+blaze tapered thin end fire flame	пламя сужающееся тонкий конец огонь
+blaze no trail head only fire flame	пламя без шлейфа только голова огонь
+rainbow bands colours colors	радуга полосы цвета
+gradient ramp fade colours colors	градиент переход затухание цвета
+frozen still freeze old cell stays	заморозка неподвижный застывает старая ячейка остаётся
+snappy quick fast short	быстрая резкая короткая
+natural swing soft slower bounce	естественная качание мягкая медленнее отскок
+off none still no motion reduce	выкл нет без движения неподвижно уменьшить
+automatic auto while scrolling overlay	автоматически авто при прокрутке поверх
+always shown visible show	всегда показана видна показывать
+never hidden hide off	никогда скрыта скрывать выкл
+english en	английский en
+russian russkiy ru	русский russkiy ru
+automatic auto system follow computer	автоматически авто система следует компьютер
 # Moving a tab to another project (b4266): src/workspace/tab_to_project.rs, src/workspace/tab_ops.rs, src/workspace/sidebar.rs, src/workspace/tab_group.rs, src/palette.rs
 Move tab to project…	Переместить вкладку в проект…
 Move tab to previous project	Переместить вкладку в предыдущий проект

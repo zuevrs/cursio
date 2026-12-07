@@ -1706,12 +1706,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The Terminal page, taken to the row of the Option key and lit for a moment as a search lights the row it found (the palette's `Change
-    /// option key behavior`).
-    pub fn show_option_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_row(Page::Terminal, tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), window, cx);
-    }
-
     /// The Terminal page, taken to the row of the cursor's blink interval and lit (the palette's `Change cursor blink interval`).
     pub fn show_cursor_blink_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_row(Page::Terminal, tr!("Blink interval"), window, cx);

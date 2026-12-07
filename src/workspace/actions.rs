@@ -244,11 +244,9 @@ impl Workspace {
             Command::ChooseScene => cx.emit(WorkspaceEvent::Scene),
             // The Quick Terminal's panel is the shell's, as the settings window is: the window passes the word on, and what it changes in the file goes the way a press in Settings does.
             Command::ShowQuickTerminal => cx.emit(WorkspaceEvent::QuickTerminal),
-            Command::ChangeQuickTerminalDisplay => cx.emit(WorkspaceEvent::Setting(Pick::QuickDisplay(self.config.quick_terminal.display.next()))),
             Command::KeepQuickTerminalOnTop => cx.emit(WorkspaceEvent::Setting(Pick::QuickHideOnBlur(!self.config.quick_terminal.hide_on_blur))),
             Command::CopySettingsPath => self.copy_settings_path(cx),
             Command::CheckForUpdates => self.check_for_updates_now(cx),
-            Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
             Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
             Command::ImportThread => self.import_thread(window, cx),
             Command::ExportThread => {
@@ -288,6 +286,12 @@ impl Workspace {
             | Command::MovePutAwayWindows
             | Command::PinQuickTerminalTo
             | Command::ChangeCursorStyle
+            | Command::ChangeCursorTrailStyle
+            | Command::ChangeAnimationStyle
+            | Command::ChangeScrollbar
+            | Command::ChangeLanguage
+            | Command::ChangeOptionKeyBehavior
+            | Command::ChangeQuickTerminalDisplay
             | Command::ChangeActivePaneHighlightStrength
             | Command::ChangeActivePaneHighlightOpacity
             | Command::ChangePaddingFill => self.open_values(command, window, cx),

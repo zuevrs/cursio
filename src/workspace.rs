@@ -2507,8 +2507,6 @@ pub enum WorkspaceEvent {
     /// The palette's `Change keybinding...` picked a command: Settings opens at the Keyboard page with that command's row recording
     /// (`SettingsView::show_key_recording`). The id is the row's (`keymap::table`).
     ChangeKeybinding(&'static str),
-    /// The settings are to be opened at the row of the Option key (the palette's `Change option key behavior`).
-    OptionKey,
     /// The settings are to be opened at the row of the cursor's blink interval (the palette's `Change cursor blink interval`).
     CursorBlinkInterval,
     /// Something happened to a pane that has a tone in the notification grid (`config::grid`), and the window is away: the shell plays it

@@ -907,7 +907,6 @@ fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::OpenPlugins
             | WorkspaceEvent::Customize(..)
             | WorkspaceEvent::ChangeKeybinding(_)
-            | WorkspaceEvent::OptionKey
             | WorkspaceEvent::CursorBlinkInterval
             | WorkspaceEvent::AgentCatalogue
             | WorkspaceEvent::Subscriptions

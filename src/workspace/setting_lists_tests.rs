@@ -15,7 +15,9 @@ use gpui_kit::TestAppContext;
 // Mended to the new fact (b5133): nine, the shape of the cursor (`Change cursor style`) after them.
 // Mended to the new fact (b5130): eleven, the strength and the opacity of the line round the pane in front after them (`Change Terminal font family...` is a list of the fonts found at the moment it is asked, which `values_of` does not have).
 // Mended to the new fact (b5144): twelve, the three fills of the band round the cells of a pane (`Change padding fill...`) after them.
-const LISTS: [Command; 12] = [
+// Mended to the new fact: eighteen, the six rows of Settings that were a door, a press that went round the choices, or had no command at all (`Change option key behavior`, `Change quick terminal display`,
+// `Change cursor trail style...`, `Change animation style...`, `Change scrollbar...`, `Change display language...`) after them.
+const LISTS: [Command; 18] = [
     Command::ChangeFontWeight,
     Command::ChangeSoundVolume,
     Command::ChangeNoticePosition,
@@ -28,6 +30,12 @@ const LISTS: [Command; 12] = [
     Command::ChangeActivePaneHighlightStrength,
     Command::ChangeActivePaneHighlightOpacity,
     Command::ChangePaddingFill,
+    Command::ChangeOptionKeyBehavior,
+    Command::ChangeQuickTerminalDisplay,
+    Command::ChangeCursorTrailStyle,
+    Command::ChangeAnimationStyle,
+    Command::ChangeScrollbar,
+    Command::ChangeLanguage,
 ];
 
 #[test]

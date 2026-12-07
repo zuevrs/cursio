@@ -4,7 +4,10 @@
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{BoldItalic, CursorShapeSetting, FocusBorderStrength, NoticePosition, PaddingColour, PutAwayAt, QuickEdge, SoundVolume, StrokeWeight, UpdateChannel, line_opacity_of};
+use crate::config::{
+    AnimationStyle, BoldItalic, CursorShapeSetting, FocusBorderStrength, Language, NoticePosition, OptionKey, PaddingColour, PutAwayAt, QuickDisplay, QuickEdge, ScrollbarSetting, SoundVolume, StrokeWeight,
+    TrailStyle, UpdateChannel, line_opacity_of,
+};
 use crate::palette::{Command, Entry, Palette, ValuesPage};
 
 /// One value of a list.
@@ -144,6 +147,123 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
                     .map(|value| {
                         let (label, words) = words(value);
                         Value { label: label.to_string(), pick: Pick::QuickEdge(value), on: edge == value, words }
+                    })
+                    .collect(),
+            )
+        }
+        // What the Option key does in a Terminal (`terminal.option_as_meta`): the five of the row `Option as Meta` of Settings, in its order. The door to that row that this command used to be is gone; the page is the row.
+        Command::ChangeOptionKeyBehavior => {
+            let key = config.terminal.option();
+            let words = |value: OptionKey| match value {
+                OptionKey::Alt => (tr!("Alt"), tr_const!("alt both escape meta sends shortcuts")),
+                OptionKey::Special => (tr!("Special"), tr_const!("special layout characters accents types plain signs")),
+                OptionKey::Left => (tr!("Left"), tr_const!("left only side")),
+                OptionKey::Right => (tr!("Right"), tr_const!("right only side")),
+                OptionKey::Auto => (tr!("Auto"), tr_const!("auto automatic layout decides usual default")),
+            };
+            Some(
+                [OptionKey::Alt, OptionKey::Special, OptionKey::Left, OptionKey::Right, OptionKey::Auto]
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::OptionKey(value), on: key == value, words }
+                    })
+                    .collect(),
+            )
+        }
+        // The screen the Quick Terminal opens on (`[quick_terminal] display`): the three of the row `Opens on` of Settings. A press of the command used to go round them without saying which one it had come to.
+        Command::ChangeQuickTerminalDisplay => {
+            let display = config.quick_terminal.display;
+            let words = |value: QuickDisplay| match value {
+                QuickDisplay::Mouse => (tr!("Mouse"), tr_const!("mouse pointer cursor under")),
+                QuickDisplay::Window => (tr!("Active window"), tr_const!("active window app front focused")),
+                QuickDisplay::MenuBar => (tr!("Menu bar"), tr_const!("menu bar primary main")),
+            };
+            Some(
+                QuickDisplay::ALL
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::QuickDisplay(value), on: display == value, words }
+                    })
+                    .collect(),
+            )
+        }
+        // How the cursor's trail is drawn when it jumps (`terminal.cursor_trail_style`): the ten looks of the row `Trail style` of Settings, in its order.
+        Command::ChangeCursorTrailStyle => {
+            let style = config.terminal.cursor_trail_style;
+            let words = |value: TrailStyle| match value {
+                TrailStyle::Cells => (tr!("Cells"), tr_const!("cells cell block plain default step")),
+                TrailStyle::Warp => (tr!("Warp"), tr_const!("warp stretch pull tunnel")),
+                TrailStyle::Sweep => (tr!("Sweep"), tr_const!("sweep brush wipe swipe")),
+                TrailStyle::Comet => (tr!("Comet"), tr_const!("comet tail head streak")),
+                TrailStyle::Blaze => (tr!("Blaze"), tr_const!("blaze fire flame")),
+                TrailStyle::BlazeTapered => (tr!("Blaze tapered"), tr_const!("blaze tapered thin end fire flame")),
+                TrailStyle::BlazeNoTrail => (tr!("Blaze no trail"), tr_const!("blaze no trail head only fire flame")),
+                TrailStyle::Rainbow => (tr!("Rainbow"), tr_const!("rainbow bands colours colors")),
+                TrailStyle::Gradient => (tr!("Gradient"), tr_const!("gradient ramp fade colours colors")),
+                TrailStyle::Frozen => (tr!("Frozen"), tr_const!("frozen still freeze old cell stays")),
+            };
+            Some(
+                TrailStyle::ALL
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::CursorTrailStyle(value), on: style == value, words }
+                    })
+                    .collect(),
+            )
+        }
+        // How the panes, the line round the pane in front and the list of tabs move (`animation_style`): the three of the row `Animation style` of Settings, in its order.
+        Command::ChangeAnimationStyle => {
+            let style = config.animation_style;
+            let words = |value: AnimationStyle| match value {
+                AnimationStyle::Snappy => (tr!("Snappy"), tr_const!("snappy quick fast short")),
+                AnimationStyle::Natural => (tr!("Natural"), tr_const!("natural swing soft slower bounce")),
+                AnimationStyle::Off => (tr!("Off"), tr_const!("off none still no motion reduce")),
+            };
+            Some(
+                [AnimationStyle::Snappy, AnimationStyle::Natural, AnimationStyle::Off]
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::AnimationStyle(value), on: style == value, words }
+                    })
+                    .collect(),
+            )
+        }
+        // When a Terminal draws its scrollbar (`terminal.scrollbar`): the three of the row `Scrollbar` of Settings, in its order.
+        Command::ChangeScrollbar => {
+            let bar = config.terminal.scrollbar;
+            let words = |value: ScrollbarSetting| match value {
+                ScrollbarSetting::Automatic => (tr!("Automatic"), tr_const!("automatic auto while scrolling overlay")),
+                ScrollbarSetting::Always => (tr!("Always"), tr_const!("always shown visible show")),
+                ScrollbarSetting::Never => (tr!("Never"), tr_const!("never hidden hide off")),
+            };
+            Some(
+                [ScrollbarSetting::Automatic, ScrollbarSetting::Always, ScrollbarSetting::Never]
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::TerminalScrollbar(value), on: bar == value, words }
+                    })
+                    .collect(),
+            )
+        }
+        // The language of the window's words (`language`): the three of the row `Display language` of Settings, in its order. The file is read when Cursio opens, as it is for the row.
+        Command::ChangeLanguage => {
+            let language = config.language;
+            let words = |value: Language| match value {
+                Language::En => (tr!("English"), tr_const!("english en")),
+                Language::Ru => (tr!("Русский"), tr_const!("russian russkiy ru")),
+                Language::Auto => (tr!("Automatic"), tr_const!("automatic auto system follow computer")),
+            };
+            Some(
+                [Language::En, Language::Ru, Language::Auto]
+                    .into_iter()
+                    .map(|value| {
+                        let (label, words) = words(value);
+                        Value { label: label.to_string(), pick: Pick::Language(value), on: language == value, words }
                     })
                     .collect(),
             )
