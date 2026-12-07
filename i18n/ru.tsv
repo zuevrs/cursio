@@ -9433,3 +9433,30 @@ No route	Нет маршрута
 The link is up and the computer has not answered for a few seconds	Связь есть, но компьютер несколько секунд не отвечает
 # src/workspace/sidebar.rs (`why_button`): what the sign and the words of a computer in trouble say when rested on
 Show why	Показать причину
+# The palette's line for the page of what macOS may ask for: src/palette.rs, src/workspace/actions.rs, src/shell.rs
+Open macOS permissions	Открыть разрешения macOS
+permissions grant system privacy allow access screen recording accessibility microphone speech notifications security settings page	разрешения выдать системные приватность разрешить доступ запись экрана универсальный доступ микрофон речь уведомления безопасность настройки страница
+# The walk from one project to the next and the one before: src/palette.rs, src/workspace/actions.rs, src/workspace/project_walk.rs
+Next project	Следующий проект
+Previous project	Предыдущий проект
+next project walk cycle go switch another other group folder session below down forward round	следующий проект перейти переключить другой другая группа папка сессия ниже вниз вперёд по кругу
+previous project walk cycle go switch another other group folder session above up back round	предыдущий проект перейти переключить другой другая группа папка сессия выше вверх назад по кругу
+No other project to go to	Нет другого проекта, куда можно перейти
+Go to recent project	Перейти к недавнему проекту
+recent project go back previous last toggle return switch another other folder group session earlier before	недавний проект перейти вернуться назад предыдущий последний переключить другой другая папка группа сессия раньше перед
+No other project to go back to	Нет другого проекта, к которому можно вернуться
+# Back, Go to recent tab and Focus back held to one project, and the question that renames the project in front: src/palette.rs, src/workspace/actions.rs, src/workspace/project_walk.rs, src/workspace/pane_trail.rs, src/workspace/nav_history.rs, src/workspace/project_rename.rs
+Back in project	Назад в проекте
+back previous place history return undo navigate tab file earlier last visited came from this project folder group session only inside within	назад предыдущее место история вернуться отменить перейти вкладка файл раньше последняя посещённая пришли оттуда этот проект папка группа сессия только внутри в пределах
+Nothing to go back to in this project	В этом проекте назад идти некуда
+Go to recent tab in project	Перейти к недавней вкладке в проекте
+recent last previous toggle alternate swap switch tab this project folder group session only inside within	недавняя последняя предыдущая переключить чередовать поменять вкладка этот проект папка группа сессия только внутри в пределах
+No other tab in this project to go back to	В этом проекте нет другой вкладки, к которой можно вернуться
+Focus back in project	Вернуть фокус в проекте
+focus back history walk step undo previous earlier older pane this project folder group session only inside within	фокус назад история шаг отменить предыдущая раньше старше панель этот проект папка группа сессия только внутри в пределах
+Rename project…	Переименовать проект…
+rename project name call called title label folder group session logo change give	переименовать проект имя название назвать называется заголовок метка папка группа сессия логотип изменить дать
+This tab is not in a project: there is nothing to rename	Эта вкладка не в проекте: переименовывать нечего
+Type a name for this project, or nothing to use the folder's name. Enter sets it, Esc leaves.	Введите название проекта или ничего, чтобы использовать название папки. Enter применяет, Esc отменяет.
+Project is called by its folder's name	Проект называется по названию папки
+Project is now called {name}	Проект теперь называется {name}

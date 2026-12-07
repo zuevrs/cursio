@@ -163,6 +163,7 @@ impl Workspace {
                         && !this.open_repo_answered(what, state, text, window, cx)
                         && !this.setting_asks_answered(what, text, window, cx)
                         && !this.terminal_look_answered(what, text, window, cx)
+                        && !this.project_rename_answered(what, state, text, window, cx)
                         && !this.computer_asks_answered(what, state, cx)
                     {
                         this.answered(what, state.clone(), text.clone(), window, cx);
@@ -963,6 +964,16 @@ impl Workspace {
                     Command::CloseOtherPanes => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     // The tab that was in front before this one, when it is still there (`tab_history.rs`): the same question as closing the tab in front asks.
                     Command::GoToRecentTab => self.tab_to_return_to(self.active).is_some(),
+                    // Another project of the list that is not folded away to walk to (`project_walk.rs`): a window with one project, or with the others folded, has none.
+                    Command::NextProject | Command::PreviousProject => self.can_walk_to_another_project(),
+                    // The tab that was in front last of another project than the one in front, when it is still there: the same question as `Go to recent tab` asks of tabs.
+                    Command::GoToRecentProject => front.is_some_and(|tab| self.tab_in_another_project(tab.id).is_some()),
+                    // The same two questions as `Back` and `Go to recent tab` ask, of the tabs of the project the tab in front is in; the pane walk asks the trail (`pane_trail.rs`).
+                    Command::BackInProject => self.nav_can_in_project(),
+                    Command::GoToRecentTabInProject => self.tab_to_return_to_in_project(self.active).is_some(),
+                    Command::FocusBackInProject => self.trail_has_a_place_in_project(),
+                    // The project of the tab in front is what is renamed: a tab of no project has none.
+                    Command::RenameProject => front.is_some_and(|tab| self.tab_group(tab).is_some()),
                     // Two agents are what there is to go between (`agent_walk.rs`): a window with one has no other to go to.
                     Command::NextAgent | Command::PreviousAgent => self.tabs_with_agents(cx).len() > 1,
                     // The list of the tabs by when they were in front has a row to go to with two tabs or more (`recent_tabs.rs`).

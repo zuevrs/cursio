@@ -903,6 +903,29 @@ pub enum Command {
     /// The dialog that brings the settings and the colours of a whole other terminal along (the one the Terminal page's `Import from another terminal` opens: what `ImportThemeFile` opened until b5145).
     /// It reads each terminal's own file where that terminal keeps it, so it has no file to pick by hand. It has no key of its own.
     ImportFromTerminal,
+    /// The settings are opened on the page `macOS permissions`, with the keyboard in them (Rex Beta's `Grant System Permissions...`): what Cursio asks macOS for, whether it has each, and the
+    /// button of each that opens its pane of System Settings. This Mac's: a Windows build has no such page. It has no key of its own.
+    OpenPermissions,
+    /// The project that stands after the one in front among the headings of the list comes to the front, on the tab of it that was in front last (Rex Beta's `Next Session`): past the last heading it goes round
+    /// to the first, and a project that is folded is passed over, as `Next tab` passes over a tab that is. It has no key of its own.
+    NextProject,
+    /// The same to the project that stands before the one in front, going round from the first to the last (Rex Beta's `Previous Session`). It has no key of its own.
+    PreviousProject,
+    /// The tab that was in front last of another project than the one in front comes to the front (Rex Beta's `Go to Recent Session`): two presses toggle between the last two projects, as
+    /// `Go to recent tab` does for tabs. It has no key of its own.
+    GoToRecentProject,
+    /// `Back` that stays in the project: the place before this one among those in the tabs of the project the tab in front is in (Rex Beta's `Go Back One Tab in Session`). It is the same history as
+    /// `Back` walks, so `Forward` comes back over the places that were passed. It has no key of its own.
+    BackInProject,
+    /// `Go to recent tab` that stays in the project: the tab of the project that was in front before this one (Rex Beta's `Go to Recent Tab in Session`), so two presses toggle between the last two tabs of
+    /// the project. It has no key of its own.
+    GoToRecentTabInProject,
+    /// `Focus back in window` that stays in the project: the keyboard goes one pane further back through the panes of the tabs of the project the tab in front is in (Rex Beta's `Go Back One Pane in
+    /// Session`). It has no key of its own.
+    FocusBackInProject,
+    /// Asks for the name of the project of the tab in front in the palette's own line (Rex Beta's `Rename Session...`), with the name it has now in the line. An empty line takes the given name away and
+    /// the project is called by its folder again; what is typed is written as the Projects page of Settings writes it. It has no key of its own.
+    RenameProject,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1219,6 +1242,14 @@ impl Command {
         Command::ChangeVerticalPadding,
         Command::ChangePaddingFill,
         Command::ImportFromTerminal,
+        Command::OpenPermissions,
+        Command::NextProject,
+        Command::PreviousProject,
+        Command::GoToRecentProject,
+        Command::BackInProject,
+        Command::GoToRecentTabInProject,
+        Command::FocusBackInProject,
+        Command::RenameProject,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1535,6 +1566,14 @@ impl Command {
             Command::ChangeVerticalPadding => tr_const!("Change vertical padding\u{2026}"),
             Command::ChangePaddingFill => tr_const!("Change padding fill\u{2026}"),
             Command::ImportFromTerminal => tr_const!("Import from another terminal\u{2026}"),
+            Command::OpenPermissions => tr_const!("Open macOS permissions"),
+            Command::NextProject => tr_const!("Next project"),
+            Command::PreviousProject => tr_const!("Previous project"),
+            Command::GoToRecentProject => tr_const!("Go to recent project"),
+            Command::BackInProject => tr_const!("Back in project"),
+            Command::GoToRecentTabInProject => tr_const!("Go to recent tab in project"),
+            Command::FocusBackInProject => tr_const!("Focus back in project"),
+            Command::RenameProject => tr_const!("Rename project\u{2026}"),
         }
     }
 
@@ -1775,6 +1814,14 @@ impl Command {
             | Command::ChangeVerticalPadding
             | Command::ChangePaddingFill
             | Command::ImportFromTerminal
+            | Command::OpenPermissions
+            | Command::NextProject
+            | Command::PreviousProject
+            | Command::GoToRecentProject
+            | Command::BackInProject
+            | Command::GoToRecentTabInProject
+            | Command::FocusBackInProject
+            | Command::RenameProject
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
             | Command::HideTabListUntilNeeded
@@ -1983,7 +2030,7 @@ impl Command {
 
     /// Whether what the command does is only a Mac's: the quick-entry bar that opens over every app, the frame that is drawn round the screen (the
     /// picture is taken by the Mac's own tool), the rail over full-screen apps (it takes away the Dock icon), the lock that the Mac's keyboard layer
-    /// keeps, and the Quick Look panel (the system's own, `quicklook.rs`). On Windows each would do nothing, so the palette does not list it there (`listed_when`). It is the one flag of the table for this: the rows of
+    /// keeps, the Quick Look panel (the system's own, `quicklook.rs`) and the page of what macOS may ask for (a Windows build has no such page). On Windows each would do nothing, so the palette does not list it there (`listed_when`). It is the one flag of the table for this: the rows of
     /// Settings that only a Mac has are held to it (`settings_ui::mac_only`, `build208_win_words_and_dead_rows`, w3). The two rows of the glass were of
     /// it until Windows could wear the glass too (`build213`); they have a flag of their own (`needs_the_glass`).
     pub fn only_on_a_mac(self) -> bool {
@@ -1998,6 +2045,7 @@ impl Command {
                 | Command::ChangeQuickTerminalDisplay
                 | Command::PinQuickTerminalTo
                 | Command::KeepQuickTerminalOnTop
+                | Command::OpenPermissions
         )
     }
 
@@ -2439,6 +2487,14 @@ impl Command {
             Command::ChangePaddingFill => tr_const!("padding fill color colour background extend band edge program colors window-padding-color off automatic always cells pane panes terminal"),
             Command::ImportFromTerminal => tr_const!("import another other terminal settings fonts keys colours colors ghostty iterm iterm2 wezterm alacritty windows move migrate bring from whole config"),
             Command::ChooseScene => tr_const!("scene scenes background backdrop wallpaper picture image thread behind glyphs koi duck pond sand beetles ripple sparkle sea colony star chart field lines plain parallax plugin theme dark light choose pick preview"),
+            Command::OpenPermissions => tr_const!("permissions grant system privacy allow access screen recording accessibility microphone speech notifications security settings page"),
+            Command::NextProject => tr_const!("next project walk cycle go switch another other group folder session below down forward round"),
+            Command::PreviousProject => tr_const!("previous project walk cycle go switch another other group folder session above up back round"),
+            Command::GoToRecentProject => tr_const!("recent project go back previous last toggle return switch another other folder group session earlier before"),
+            Command::BackInProject => tr_const!("back previous place history return undo navigate tab file earlier last visited came from this project folder group session only inside within"),
+            Command::GoToRecentTabInProject => tr_const!("recent last previous toggle alternate swap switch tab this project folder group session only inside within"),
+            Command::FocusBackInProject => tr_const!("focus back history walk step undo previous earlier older pane this project folder group session only inside within"),
+            Command::RenameProject => tr_const!("rename project name call called title label folder group session logo change give"),
         }
     }
 }
@@ -7645,6 +7701,15 @@ mod import_theme_file_tests;
 // `Open diagnostics`, the row of the key Shift-Command-comma: its words, its key and that it opens no list.
 #[cfg(test)]
 mod open_diagnostics_tests;
+// `Open macOS permissions`, the row for the page of what macOS may ask for: its words, that it can be given a key and that only a Mac lists it.
+#[cfg(test)]
+mod open_permissions_tests;
+// The three rows that walk from one project to another (`Next project`, `Previous project`, `Go to recent project`): their words, that they have no key and open no list.
+#[cfg(test)]
+mod project_walk_commands_tests;
+// The three rows that hold Back, Go to recent tab and Focus back to one project, and `Rename project...`: their words, that they have no key and open no list.
+#[cfg(test)]
+mod project_history_commands_tests;
 // The palette's lines for a Thread as a file (`Import Thread...`): their words, and that they have no key and open no list.
 #[cfg(test)]
 mod thread_file_commands_tests;

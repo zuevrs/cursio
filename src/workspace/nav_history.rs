@@ -174,21 +174,54 @@ impl Workspace {
         if forward { self.nav.history.can_forward(&now, usable) } else { self.nav.history.can_back(&now, usable) }
     }
 
+    /// The ids of the tabs that are in the project that the tab `id` is in; none when that tab is in no project, so that `Back in project` has no place to go to from a tab of none.
+    fn tabs_of_the_project_of(&self, id: u64) -> Vec<u64> {
+        let Some(root) = self.tabs.iter().find(|tab| tab.id == id).and_then(|tab| self.tab_group(tab)) else { return Vec::new() };
+        self.tabs.iter().filter(|tab| self.tab_group(tab) == Some(root)).map(|tab| tab.id).collect()
+    }
+
+    /// Whether `Back in project` has a place to go to, for the palette: the same question `Back` asks of the places, and only of the places in the tabs of the project that the tab in front is in.
+    pub(super) fn nav_can_in_project(&self) -> bool {
+        let Some(now) = self.place_now() else { return false };
+        let of_the_project = self.tabs_of_the_project_of(now.tab);
+        let (tabs, remote) = (&self.tabs, self.machine.is_some() || self.far.is_some());
+        self.nav.history.can_back(&now, |place: &Place| usable(tabs, remote, place) && of_the_project.contains(&place.tab))
+    }
+
     /// Back to the place before this one, or Forward to the place after (`⌥⌘[`, `⌥⌘]`). With nowhere to go the window says so.
     pub(super) fn nav_go(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.nav_walk(forward, false, window, cx);
+    }
+
+    /// `Back in project` (Rex Beta's `Go Back One Tab in Session`): Back, passing over the places that are in the tabs of another project than the one the tab in front is in. It is one history and not a second:
+    /// the cursor is put on the place that is found, so Forward comes back over the places that were passed.
+    pub(super) fn nav_go_in_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.nav_walk(false, true, window, cx);
+    }
+
+    /// `nav_go`, and `Back in project` (`in_project`): the places that count are those whose tab is in the project of the tab in front.
+    fn nav_walk(&mut self, forward: bool, in_project: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(now) = self.place_now() else { return };
         // What the person did since the last note (a pane clicked, a file shut) is part of where he is.
         self.note_place(false);
+        let of_the_project = in_project.then(|| self.tabs_of_the_project_of(now.tab));
         let found = {
             let (tabs, remote) = (&self.tabs, self.machine.is_some() || self.far.is_some());
-            let usable = |place: &Place| usable(tabs, remote, place);
+            let usable = |place: &Place| usable(tabs, remote, place) && of_the_project.as_ref().is_none_or(|ids| ids.contains(&place.tab));
             if forward { self.nav.history.forward(&now, usable) } else { self.nav.history.back(&now, usable) }
         };
         // A press that goes nowhere is a press of the run all the same: it holds the badge, and adds no step to it.
         self.nav.buttons.walk.press(widgets::now(), found.is_some());
         self.keep_walk_badge(cx);
         let Some(place) = found else {
-            self.say_here(if forward { tr!("Nothing to go forward to") } else { tr!("Nothing to go back to") }.to_string(), false, cx);
+            let said = if in_project {
+                tr!("Nothing to go back to in this project")
+            } else if forward {
+                tr!("Nothing to go forward to")
+            } else {
+                tr!("Nothing to go back to")
+            };
+            self.say_here(said.to_string(), false, cx);
             return;
         };
         self.go_to_place(place, window, cx);

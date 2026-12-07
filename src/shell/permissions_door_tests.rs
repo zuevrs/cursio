@@ -4,6 +4,7 @@
 
 use super::settings_window_tests::{Opened, ask, in_front, open_view, opened, settle, the_window};
 use crate::welcome_ui::WelcomeEvent;
+use crate::workspace::WorkspaceEvent;
 use gpui_kit::TestAppContext;
 
 fn card_is_open(cx: &mut TestAppContext, o: &Opened) -> bool {
@@ -42,4 +43,35 @@ fn with_the_settings_open_already_the_line_takes_them_to_the_page_and_makes_no_s
     let view = open_view(cx, &o).expect("the settings are open");
     assert!(cx.update(|cx| view.read(cx).shows_permissions()), "taken to the page");
     assert!(card_is_open(cx, &o), "and the card stays");
+}
+
+/// What the palette's row asks of the shell: the window of the shell says `OpenPermissions`, which is all that running the row does (`workspace/actions.rs`).
+fn run_the_row(cx: &mut TestAppContext, o: &Opened) {
+    let local = o.shell.read_with(cx, |shell, _| shell.local());
+    o.handle.update(cx, |_, _, cx| local.update(cx, |_, cx| cx.emit(WorkspaceEvent::OpenPermissions))).expect("the window is open");
+    settle(cx, o);
+}
+
+#[gpui_kit::test]
+fn the_palette_row_opens_the_settings_on_the_same_page_and_leaves_the_first_card_alone(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    ask(cx, &o, |shell, window, cx| shell.open_welcome(window, cx));
+    assert!(card_is_open(cx, &o), "the card is open to start with");
+    run_the_row(cx, &o);
+    let window = the_window(cx).expect("the row opens the settings in a window of their own");
+    let view = open_view(cx, &o).expect("the settings are open");
+    assert!(cx.update(|cx| view.read(cx).shows_permissions()), "on the page of what macOS may ask for");
+    assert_eq!(in_front(cx), Some(window), "in front, with the keyboard");
+    assert!(card_is_open(cx, &o), "the card is still there: nothing was continued, skipped or marked as read");
+}
+
+#[gpui_kit::test]
+fn the_palette_row_takes_settings_that_are_open_to_the_page_and_makes_no_second_window(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    ask(cx, &o, |shell, window, cx| shell.open_settings(window, cx));
+    let first = open_view(cx, &o).expect("the settings are open").entity_id();
+    run_the_row(cx, &o);
+    assert_eq!(open_view(cx, &o).map(|view| view.entity_id()), Some(first), "the same settings: they were not made again");
+    let view = open_view(cx, &o).expect("the settings are open");
+    assert!(cx.update(|cx| view.read(cx).shows_permissions()), "taken to the page");
 }

@@ -1304,6 +1304,7 @@ impl Shell {
                 self.in_settings_window(cx, |settings, window, cx| settings.show_plugins(window, cx));
             }
             WorkspaceEvent::OpenDiagnostics => self.open_diagnostics(window, cx),
+            WorkspaceEvent::OpenPermissions => self.open_permissions(window, cx),
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
             WorkspaceEvent::LimitReset { note, thread, all } => {
                 self.notifier.set_buttons(self.config.notifications.banner_buttons);

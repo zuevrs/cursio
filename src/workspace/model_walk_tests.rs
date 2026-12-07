@@ -204,7 +204,7 @@ fn part_of(command: Command) -> Part {
         SplitBestFit => Part::Out(BY_THE_SHAPE),
         SplitLeft | SplitUp => Part::Out(TO_THE_OTHER_SIDE),
         RevealPaneHead => Part::Out(A_HEAD),
-        GoToRecentPane | GoToRecentPaneInTab | FocusBackInWindow | FocusBackInTab => Part::Out(THE_TRAIL),
+        GoToRecentPane | GoToRecentPaneInTab | FocusBackInWindow | FocusBackInTab | FocusBackInProject => Part::Out(THE_TRAIL),
         RenamePane => Part::Out(A_PANE_NAME),
         ResetTerminal => Part::Out(A_SCREEN_RESET),
         HardReload => Part::Out(A_PAGE_AGAIN),
@@ -228,6 +228,8 @@ fn part_of(command: Command) -> Part {
         LetGoOfProject => Part::In(3),
         MoveTabToProject => Part::Out(A_PAGE_OF_PROJECTS),
         MoveTabToPreviousProject | MoveTabToNextProject => Part::In(2),
+        // The walk from one project to the next or the one before (`project_walk.rs`): it comes to a tab as `Next tab` does, and a project folded away is passed over.
+        NextProject | PreviousProject | GoToRecentProject | GoToRecentTabInProject => Part::In(2),
         LockProjectTabs => Part::In(2),
         UnlockProjectTabs => Part::In(2),
         NextTab => Part::In(15),
@@ -284,7 +286,7 @@ fn part_of(command: Command) -> Part {
         ListingLens => Part::In(1),
         JsonLens => Part::In(1),
         StacktraceLens => Part::In(1),
-        GoBack | GoForward | NextArea | PreviousArea => Part::In(1),
+        GoBack | GoForward | BackInProject | NextArea | PreviousArea => Part::In(1),
         CopySessionId => Part::In(1),
         // Copy link to this Thread (b3588) puts the session's link on the clipboard, as Copy session ID puts its number.
         CopyThreadLink => Part::In(1),
@@ -298,13 +300,13 @@ fn part_of(command: Command) -> Part {
         | TeachAgents | OpenPlugins | OpenSubscriptions | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
         | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportFromTerminal | NavButtons | ChooseScene
         // The panel of the Quick Terminal is the shell's: the window says the word, and the setting that a press changes is written by the shell.
-        | ShowQuickTerminal | ChangeQuickTerminalDisplay | KeepQuickTerminalOnTop => Part::Out(SHELL_ONLY),
+        | ShowQuickTerminal | ChangeQuickTerminalDisplay | KeepQuickTerminalOnTop | OpenPermissions => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
         HideTabList | ShowTabList => Part::In(2),
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo | ChangeCursorStyle | ChangeActivePaneHighlightStrength | ChangeActivePaneHighlightOpacity | ChangeSelectionBackground | ChangeSelectionForeground | ChangeTerminalFont | ChangeFontSize | ChangeCharacterSpacing | ChangeHorizontalPadding | ChangeVerticalPadding | ChangePaddingFill => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo | ChangeCursorStyle | ChangeActivePaneHighlightStrength | ChangeActivePaneHighlightOpacity | ChangeSelectionBackground | ChangeSelectionForeground | ChangeTerminalFont | ChangeFontSize | ChangeCharacterSpacing | ChangeHorizontalPadding | ChangeVerticalPadding | ChangePaddingFill | RenameProject => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.

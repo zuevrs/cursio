@@ -9,7 +9,8 @@
 //! `Go to recent pane` takes the keyboard to the pane that had it before this one. That pane is in front after it, so a second press is back where the first began:
 //! two presses toggle between the last two panes. `Focus back` walks the same list one pane further for each press and goes on from there for as long as the keyboard is
 //! moved by it only; a move by hand or by any other command ends the walk, and the pane that the walk had come to is then the second of the list, as the pane of a toggle
-//! is. `in tab` leaves out the panes of the other tabs. All four pass over a pane that is closed, a float that is put away as a chip and a pane that is parked, and
+//! is. `in tab` leaves out the panes of the other tabs; `Focus back in project` (Rex Beta's `pane.focus_back.in_session`, a project here as `Next project` has it) leaves out the panes of the tabs of other
+//! projects, as that walk reads the window's one list and holds it to the project of the tab in front. All of them pass over a pane that is closed, a float that is put away as a chip and a pane that is parked, and
 //! they say so, in the corner of the pane in front, when there is no pane to go to. A pane of another tab is gone to by bringing its tab forward, and a zoom on another pane
 //! of its tab is let go of, as it is when a pane is asked for from the rail (`focus_pane`).
 
@@ -25,6 +26,9 @@ pub(super) enum Reach {
     Window,
     /// The panes of the tab with this id.
     Tab(u64),
+    /// The panes of the tabs that are in the project the tab in front is in (`Focus back in project`). The project is the one of the tab in front each time it is asked, which a run of presses never
+    /// changes: it only moves the keyboard inside the project.
+    Project,
 }
 
 /// A run of `Focus back` presses: the list as it stood at the first press, so that each press goes one pane further through the same list, the place the run has
@@ -139,6 +143,7 @@ impl Workspace {
             && match reach {
                 Reach::Window => true,
                 Reach::Tab(only) => tab.id == only,
+                Reach::Project => self.tab_group(tab).is_some_and(|root| self.tabs.get(self.active).and_then(|front| self.tab_group(front)) == Some(root)),
             }
     }
 
@@ -182,6 +187,24 @@ impl Workspace {
         let Some((here, reach)) = self.trail_reach(in_tab) else { return };
         let usable = self.trail_usable(reach);
         match self.nav.trail.back(here, reach, &usable) {
+            Some(pane) => self.go_to_trail_pane(pane, window, cx),
+            None => self.say_here(tr!("There is no earlier pane to go back to").to_string(), false, cx),
+        }
+    }
+
+    /// Whether `Focus back in project` has a pane to go to, for the palette: a pane that is not the one that has the keyboard, in a tab of the project the tab in front is in. A tab in no project has none.
+    pub(super) fn trail_has_a_place_in_project(&self) -> bool {
+        let Some(here) = self.tabs.get(self.active).map(|tab| tab.focused) else { return false };
+        self.nav.trail.order().iter().any(|pane| *pane != here && self.trail_can_hold(*pane, Reach::Project))
+    }
+
+    /// `Focus back in project` (Rex Beta's `Go Back One Pane in Session`): `Focus back in window` with the panes of the other projects left out of the walk. The same list is walked, so the pane a press comes to is the
+    /// one that `Focus back in window` would come to when no pane of another project is between.
+    pub(super) fn focus_back_in_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_trail();
+        let Some(here) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let usable = self.trail_usable(Reach::Project);
+        match self.nav.trail.back(here, Reach::Project, &usable) {
             Some(pane) => self.go_to_trail_pane(pane, window, cx),
             None => self.say_here(tr!("There is no earlier pane to go back to").to_string(), false, cx),
         }

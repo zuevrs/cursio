@@ -10,6 +10,10 @@ use crate::settings_ui::switches;
 // Command are the words of the key map, which says them for the system (`keymap`), and are not read here.
 use crate::win_rules::mac_words_tests::names_the_mac as names_a_mac;
 
+/// The rows whose line says `Dock` in the plain sense of putting a floating pane back into its split (`Dock pane`), which is no Dock of a Mac: the word of a pane's own menu, which a Windows
+/// window has too. Only the word `dock` of these rows is let by; any other word of a Mac in them is still found.
+const DOCKS_A_PANE: [Command; 1] = [Command::ReturnPaneToSplit];
+
 #[test]
 fn no_row_of_the_palette_that_windows_lists_names_a_dock_a_menu_bar_or_the_mac() {
     let mut named = Vec::new();
@@ -18,6 +22,10 @@ fn no_row_of_the_palette_that_windows_lists_names_a_dock_a_menu_bar_or_the_mac()
     for command in Command::ALL.iter().filter(|command| command.listed_with(true, true)) {
         for line in [Some(command.title()), command.title_while_on(), command.detail()].into_iter().flatten() {
             if let Some(word) = names_a_mac(line) {
+                // Mended to the NEW fact (`Dock pane`, the verb of the float menus and the way back of `Float pane`): its `Dock` is a pane's, not the Mac's.
+                if word == "dock" && DOCKS_A_PANE.contains(command) {
+                    continue;
+                }
                 named.push(format!("{command:?}: `{line}` says {word}"));
             }
         }
@@ -32,6 +40,7 @@ fn the_commands_that_only_a_mac_can_do_are_these_and_windows_lists_every_other_r
     // the list once Windows could wear the glass (`build213`); they are held back on a Windows that cannot (`needs_the_glass`, counted by the test below).
     // Mended to the NEW fact (b3544): five. Quick Look is the Mac's own panel, so its row is not offered on Windows.
     // Mended to the NEW fact (the Quick Terminal): nine. The panel is a window of the system's own kind that floats over every app, so its four lines are not offered on Windows.
+    // Mended to the NEW fact (`Open macOS permissions`): ten. The page of what macOS may ask for is not in the settings of a Windows build, so its line is not offered there.
     let expected = [
         Command::PointAtScreen,
         Command::RailOverFullScreen,
@@ -42,6 +51,7 @@ fn the_commands_that_only_a_mac_can_do_are_these_and_windows_lists_every_other_r
         Command::ChangeQuickTerminalDisplay,
         Command::PinQuickTerminalTo,
         Command::KeepQuickTerminalOnTop,
+        Command::OpenPermissions,
     ];
     for command in expected {
         assert!(only.contains(&command), "{command:?} does nothing on Windows, and the table says so");
@@ -100,8 +110,9 @@ fn the_palette_of_windows_counts_the_two_rows_of_the_glass_only_where_the_window
     let (with_glass, without_glass) = (rows(true), rows(false));
     // Mended to the NEW fact (b3544): a Mac's own rows are five now (Quick Look is the fifth), so the two counts are one lower.
     // Mended to the NEW fact (the Quick Terminal): a Mac's own rows are nine now, so the two counts are four lower again.
-    assert_eq!(with_glass.len(), Command::ALL.len() - 9, "a Windows that can wear the glass lists every row but the nine that only a Mac can do");
-    assert_eq!(without_glass.len(), Command::ALL.len() - 11, "one that cannot leaves out the two rows of the glass as well");
+    // Mended to the NEW fact (`Open macOS permissions`): a Mac's own rows are ten now, so the two counts are one lower again.
+    assert_eq!(with_glass.len(), Command::ALL.len() - 10, "a Windows that can wear the glass lists every row but the ten that only a Mac can do");
+    assert_eq!(without_glass.len(), Command::ALL.len() - 12, "one that cannot leaves out the two rows of the glass as well");
     for row in [Command::ToggleGlass, Command::ChangeInterfaceStyle] {
         assert!(with_glass.contains(&row), "{row:?} is offered where the glass can be worn");
         assert!(!without_glass.contains(&row), "{row:?} is not offered where it cannot");

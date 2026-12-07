@@ -49,6 +49,11 @@ fn fault_of(name: &str, logo: &str) -> Option<String> {
     None
 }
 
+/// Why what is typed cannot be a project's name, or nothing when it can: the palette's `Rename project...` asks the question the field of this fold asks, so a name is refused for the same reasons in both.
+pub(crate) fn name_fault(name: &str) -> Option<String> {
+    fault_of(name, "")
+}
+
 impl SettingsView {
     /// The projects the window lists, from the window: the fold is made of them, and the form shows the one in front.
     pub fn set_known_projects(&mut self, known: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {

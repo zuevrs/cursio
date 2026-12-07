@@ -92,7 +92,8 @@ mod editor_row;
 // The fold `Editor for a kind of file` after the rows of the Files panel on the Projects page (`[editor_kinds]`).
 mod editor_kinds_row;
 // The fold `Your projects` at the end of the Projects page: a name and a logo for a project, and the projects that were taken out of the list (`[projects."/folder"]`).
-mod your_projects;
+// The palette's `Rename project...` asks it which names it refuses (`name_fault`).
+pub(crate) mod your_projects;
 // Its end: where the project is set up, `Remove` with the question it asks first, and the projects that were taken out with `Put back`.
 mod your_projects_remove;
 pub(crate) mod login_item;

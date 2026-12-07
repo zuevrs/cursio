@@ -914,6 +914,7 @@ fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::AgentSettings(_)
             | WorkspaceEvent::OpenDiagnostics
             | WorkspaceEvent::ImportFromTerminal
+            | WorkspaceEvent::OpenPermissions
             | WorkspaceEvent::SettingRow { .. }
             | WorkspaceEvent::Scene
     )

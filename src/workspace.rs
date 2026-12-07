@@ -644,6 +644,17 @@ mod tab_to_project;
 mod tab_to_project_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_to_project_window_tests;
+// `Next project`, `Previous project` and `Go to recent project`: a walk from one project to another by words (b5103, b5104, b5105).
+mod project_walk;
+#[cfg(all(test, feature = "offscreen"))]
+mod project_walk_window_tests;
+// `Back in project`, `Go to recent tab in project` and `Focus back in project`: Back, Go to recent tab and Focus back held to one project (b5108, b5109, b5114).
+#[cfg(all(test, feature = "offscreen"))]
+mod project_history_window_tests;
+// `Rename project...`: a typed question that names the project of the tab in front (b5106).
+mod project_rename;
+#[cfg(all(test, feature = "offscreen"))]
+mod project_rename_window_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;
@@ -2531,6 +2542,9 @@ pub enum WorkspaceEvent {
     CommandEnded,
     /// `Tell` for what failed and why: the banner says it, and the window's line says it and stays until the person puts it away.
     TellError(String),
+    /// The settings are to be opened at the page `macOS permissions`, with the keyboard in them (the palette's row). The first card, if it is open, stays: the line of the card that says what macOS may
+    /// ask for opens the same page the same way.
+    OpenPermissions,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
