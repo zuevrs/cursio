@@ -17,6 +17,7 @@
 
 use super::update_notice::Notice;
 use super::*;
+use crate::update_check::signed::Trust;
 use crate::update_check::{self, Step, download};
 use download::{Outcome, Standing};
 
@@ -85,6 +86,8 @@ impl Workspace {
     /// Starts the download that is wanted, when one is, and none is under way: the one place that asks `download::due`.
     pub(super) fn update_download_start(&mut self, cx: &mut Context<Self>) {
         self.update_download_begin(false, cx);
+        // The check of the program that runs asks after the same looks (`update_official.rs`).
+        self.update_official_begin(cx);
         // A file that is whole already (an earlier look fetched it) is where the update that goes by itself begins (`install_updates`, `update_window.rs`).
         self.update_auto(cx);
     }
@@ -165,7 +168,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let tools = download::Tools::new(&program);
-                    download::fetch(&tools, &repo, &wanted, &root)
+                    download::fetch_trust(&tools, &repo, &wanted, &root)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| this.update_download_over(Some(outcome), cx));
@@ -173,14 +176,14 @@ impl Workspace {
         true
     }
 
-    /// A download is over: it ended (`outcome`) or never began (none: the switch went off, or an agent kept the window busy for good). What it came to is
-    /// kept in the record (`download::learn`), which the window learns as it learns every answer, and the settings are told. The update from the window, when a
+    /// A download is over: it ended (`outcome`, with what the release's signature said of the file) or never began (none: the switch went off, or an agent kept the window busy for good).
+    /// What it came to is kept in the record (`download::learn_trust`), which the window learns as it learns every answer, and the settings are told. The update from the window, when a
     /// press of `Update` is waiting for the file, goes on from here.
-    fn update_download_over(&mut self, outcome: Option<Outcome>, cx: &mut Context<Self>) {
+    fn update_download_over(&mut self, outcome: Option<(Outcome, Trust)>, cx: &mut Context<Self>) {
         let Some(fetching) = self.update.fetching.take() else { return };
         self.update.fetch = None;
-        if let (Some(outcome), Some(tag)) = (outcome, download::tag_for(&fetching.version)) {
-            let record = download::learn(self.update.record.clone(), &tag, &outcome, update_check::now());
+        if let (Some((outcome, trust)), Some(tag)) = (outcome, download::tag_for(&fetching.version)) {
+            let record = download::learn_trust(self.update.record.clone(), &tag, &outcome, trust, update_check::now());
             self.update_learn(record, true, cx);
         }
         self.update.see_download();
@@ -219,6 +222,7 @@ impl Workspace {
         record.download_failed.clear();
         record.download_failed_at = 0;
         record.download_words.clear();
+        record.download_trust.clear();
         self.update_learn(record, true, cx);
         self.update_changed(cx);
     }

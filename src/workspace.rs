@@ -994,10 +994,14 @@ mod switch_key_tests;
 // `Check for Updates`: the look that a person asks for, with its sentence (`build135_updates_download`, t1).
 mod update_now;
 mod update_download;
+mod update_official;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_now_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_download_window_tests;
+// The check of the program that runs, as the window starts it: once for its file, never for an older version.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_official_window_tests;
 // ⌘V with a picture and no words in an agent's Terminal pane types Ctrl+V for the agent to read it (`build141`, t2).
 mod paste_picture;
 #[cfg(all(test, feature = "offscreen"))]

@@ -36,6 +36,8 @@ pub mod download;
 pub mod feed;
 pub mod follow;
 pub mod now;
+pub mod official;
+pub mod signed;
 
 use crate::{atomic_file, update_version};
 use serde::{Deserialize, Serialize};
@@ -257,6 +259,15 @@ pub struct Record {
     pub download_failed: String,
     pub download_failed_at: u64,
     pub download_words: String,
+    /// What the release's signed list said of the file that `downloaded` names (`signed::Trust::word`): `signed`, `unsigned` (a release that was made before releases were signed), or empty
+    /// where nothing was asked (a build with no key, or a file that an older Cursio fetched).
+    pub download_trust: String,
+    /// What the release's signed list said of the program that runs (`official::Verdict::word`): empty where nothing was said (not asked yet, or the try ended with no answer).
+    pub official: String,
+    /// What that was made for: the version and the size and time of the program file (`official::stamp`), so that a build that took its place asks again.
+    pub official_for: String,
+    /// When the last try ended, in seconds since 1970, with or without a verdict: a try with none is made again after a day.
+    pub official_at: u64,
 }
 
 impl Record {
@@ -281,6 +292,15 @@ impl Record {
         // The words of a failed download are drawn on the About page: one line, cut by whole letters, with no control character in it.
         record.download_words.retain(|letter| !letter.is_control());
         record.download_words = crate::graphemes::head(&record.download_words, 200).to_string();
+        // The word of the trust is one of the two that are written, or nothing: a file that someone filled cannot make the page say that a download is signed in other words.
+        if signed::Trust::from_word(&record.download_trust) == signed::Trust::Unchecked {
+            record.download_trust.clear();
+        }
+        if official::Verdict::from_word(&record.official).is_none() {
+            record.official.clear();
+        }
+        record.official_for.retain(|letter| !letter.is_control());
+        record.official_for = crate::graphemes::head(&record.official_for, 200).to_string();
         record
     }
 
@@ -440,3 +460,8 @@ mod loopback_tests;
 // The bodies that were seen (and `tag_head`) are also what the windows' tests of the notices answer the check with.
 #[cfg(test)]
 pub(crate) mod real_feeds_tests;
+#[cfg(test)]
+mod download_signed_tests;
+// Whether the build that runs is the one that was published (`official.rs`); it uses the stand-in for GitHub of the tests above.
+#[cfg(test)]
+mod official_tests;

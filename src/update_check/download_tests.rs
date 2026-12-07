@@ -339,6 +339,10 @@ fn each_failure_is_one_sentence_with_no_full_stop_and_the_checksum_one_says_it_w
         Failure::Net("it took too long".into()),
         Failure::Disk("permission was denied".into()),
         Failure::Unchecked("the file could not be read".into()),
+        Failure::Signature,
+        Failure::NotListed,
+        Failure::NotTheSigned,
+        Failure::NoSignature,
     ] {
         let words = failure.words();
         assert!(words.chars().next().is_some_and(char::is_uppercase), "{words:?} begins a sentence");

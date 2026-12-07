@@ -22,13 +22,17 @@
 //! Two windows at once make ONE download: `updates/.lock` is made with `create_new`, holds the number of the process that made it, and is let go when that
 //! process is gone or after `STALE`; the second window is told `Busy` and asks nothing. A file that a killed download left (`NAME.part`) is resumed ONCE
 //! with `-C -` and checked as a whole file is; when the check fails it is removed, never trusted and never resumed again, and so is the `.part` of every
-//! other failure. The sum is read from the `.sha256` of the same release (it guards against a file that is damaged or cut short; Cursio's first alphas
-//! are unsigned, so it cannot tell a release that was replaced).
+//! other failure. The sum is read from the `.sha256` of the same release: it guards against a file that is damaged or cut short and nothing more, as whoever can replace a
+//! file of a release can replace the `.sha256` beside it. So where the build holds the release key (`signed.rs`) the release's list of checksums, `SHA256SUMS`, and its
+//! signature, `SHA256SUMS.sig`, are fetched first, and the file is taken only when the list is signed by that key and gives the file the checksum that the `.sha256` gives
+//! (`vouch`). A release with no signature (every one that was made before signing began) is taken as it always was and told to the person as not signed, unless it is a
+//! release that must be signed (`signed::required_from`): the lack of a signature is what a replaced release would show.
 //!
 //! What is decided is pure (`tag_for`, `allowed`, `read_sum`, `due`, `Failure::words`) and has literal tests; what is run is `fetch`, tested on a stand-in
 //! `curl` that is a script of the test's own. No test reaches a network.
 
 use super::now::curl_words;
+use super::signed::{self, ReleaseKey, Sums, Trust};
 use super::{DAY, Record, USER_AGENT};
 use crate::{io_words, os_process, update_version};
 use std::ffi::{OsStr, OsString};
@@ -42,6 +46,14 @@ pub const MOST_BYTES: u64 = 400_000_000;
 
 /// The most a `.sha256` may be: it is a line.
 const MOST_SUM_BYTES: u64 = 4096;
+
+/// The most a signature of OpenSSH may be (it is about 330 bytes) and the most a release's list of checksums may be (a line for each file of the release).
+const MOST_SIGNATURE_BYTES: u64 = 4096;
+const MOST_LIST_BYTES: u64 = 64 * 1024;
+
+/// The names of the list and of its signature on a release's page, and as they are kept beside the file that they vouched for.
+pub const LIST_NAME: &str = "SHA256SUMS";
+pub const SIGNATURE_NAME: &str = "SHA256SUMS.sig";
 
 /// How long the dmg may take at the most, and a head or the `.sha256`: curl's own `--max-time`, in seconds.
 const FILE_SECONDS: &str = "1800";
@@ -103,18 +115,23 @@ pub struct Tools<'a> {
     pub most_bytes: u64,
     /// Where the files are asked for: `ORIGIN`, GitHub's, in every run of the program.
     pub origin: &'a str,
+    /// The key that a release's list is checked against: the one this build holds, and none where it holds none (a build of the source before a key was put in the repository, and every
+    /// test that does not give one): no signature is asked for then, and a file is taken on its `.sha256` alone.
+    pub key: Option<&'a ReleaseKey>,
+    /// The first version that must come with a signature (`signed::required_from`); none where the repository names none.
+    pub required_from: Option<&'a str>,
 }
 
 impl<'a> Tools<'a> {
     pub fn new(curl: &'a OsStr) -> Tools<'a> {
-        Tools { curl, most_bytes: MOST_BYTES, origin: ORIGIN }
+        Tools { curl, most_bytes: MOST_BYTES, origin: ORIGIN, key: signed::this_build_key(), required_from: if cfg!(test) { None } else { signed::required_from() } }
     }
 
     /// The tools of a test that has a server of its own: plain http to an address of this computer (`http://127.0.0.1:PORT`) and to no other.
     #[cfg(test)]
     pub fn stand_in(curl: &'a OsStr, origin: &'a str) -> Tools<'a> {
         assert!(origin.starts_with("http://127.0.0.1:"), "{origin} is not an address of this computer");
-        Tools { curl, most_bytes: MOST_BYTES, origin }
+        Tools { curl, most_bytes: MOST_BYTES, origin, key: None, required_from: None }
     }
 }
 
@@ -155,6 +172,14 @@ pub enum Failure {
     Disk(String),
     /// The sum could not be made: the system's own words.
     Unchecked(String),
+    /// The signature of the release's list does not hold: it is not the release key's, it was made for something else, or the list is not what was signed.
+    Signature,
+    /// The list is signed and does not name this file.
+    NotListed,
+    /// The list is signed and gives this file another checksum than the `.sha256` that came with it.
+    NotTheSigned,
+    /// The release is one that must be signed (`signed::required_from`) and has no signature.
+    NoSignature,
 }
 
 impl Failure {
@@ -162,6 +187,7 @@ impl Failure {
     /// The ones that Cursio words itself are at most 38 letters (`b904`): the row of the newer version has about 40 letters of room beside its
     /// buttons at 700 points, and a sentence that took two lines made that row, and the page under it, a line taller than in every other state
     /// (`golden_update_failed_700`). The three that carry the system's own words (`Net`, `Disk`, `Unchecked`) are as long as those are, and are said whole.
+    /// The four of the signature are in the same lengths.
     pub fn words(&self) -> String {
         match self {
             Failure::Refused => "This version cannot be downloaded".to_string(),
@@ -174,6 +200,10 @@ impl Failure {
             Failure::Net(why) => format!("The download did not finish: {why}"),
             Failure::Disk(why) => format!("The download could not be saved: {why}"),
             Failure::Unchecked(why) => format!("The download could not be checked, so it was removed: {why}"),
+            Failure::Signature => "The release signature is not valid".to_string(),
+            Failure::NotListed => "The file is not in the signed list".to_string(),
+            Failure::NotTheSigned => "The checksum is not the signed one".to_string(),
+            Failure::NoSignature => "The release is missing its signature".to_string(),
         }
     }
 }
@@ -448,7 +478,7 @@ pub fn tidy(updates: &Path, keep: Option<&str>) {
 
 /// The SHA-256 of the file at `path`, in lower case, as `shasum -a 256` writes it: made here, in the program (no `shasum` is started: a PC has none, and a Mac's is one
 /// more program to find). The file is read in pieces, so that a file of any size takes the same room; in words when it cannot be read.
-fn sum_of(path: &Path) -> Result<String, String> {
+pub(super) fn sum_of(path: &Path) -> Result<String, String> {
     use sha2::{Digest as _, Sha256};
     let mut file = std::fs::File::open(path).map_err(|error| io_words::why(&error))?;
     let mut hash = Sha256::new();
@@ -464,25 +494,136 @@ fn sum_of(path: &Path) -> Result<String, String> {
     Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// What the `.sha256` at `path` says of the file called `name`, when it is a file of the size of a line.
-fn sum_in(path: &Path, name: &str) -> Option<String> {
+/// What the file at `path` holds, when it is no bigger than `cap`.
+fn small(path: &Path, cap: u64) -> Option<Vec<u8>> {
     let mut text = Vec::new();
-    std::fs::File::open(path).ok()?.take(MOST_SUM_BYTES + 1).read_to_end(&mut text).ok()?;
-    if text.len() as u64 > MOST_SUM_BYTES {
-        return None;
-    }
-    read_sum(&String::from_utf8_lossy(&text), name)
+    std::fs::File::open(path).ok()?.take(cap + 1).read_to_end(&mut text).ok()?;
+    (text.len() as u64 <= cap).then_some(text)
 }
 
-/// Fetches the file of `version` of `repo` (the dmg of this Mac's processor, or on a PC the zip) into `updates/TAG/` of the folder `root`, checked against its `.sha256`, and tells how it ended. It asks the network
-/// only when the file is not there whole already, and not at all when another window is fetching it. Nothing is opened, mounted or installed.
+/// What the `.sha256` at `path` says of the file called `name`, when it is a file of the size of a line.
+fn sum_in(path: &Path, name: &str) -> Option<String> {
+    read_sum(&String::from_utf8_lossy(&small(path, MOST_SUM_BYTES)?), name)
+}
+
+/// Whether a release of `version` must carry a signature when this build holds a key: it is the version that `release/signing/signed-from` names (`required_from`), or a newer one.
+/// Without it a replaced release could be given with no signature at all, and an updater that took that as an old release would take it. A floor that is no version
+/// requires nothing.
+pub(super) fn must_be_signed(required_from: Option<&str>, version: &str) -> bool {
+    required_from.is_some_and(|from| update_version::is_version(from) && update_version::is_version(version) && !update_version::is_newer(version, from))
+}
+
+/// What the signed list says of the file called `name`, whose sum the `.sha256` gave as `want`: signed when the list holds that sum for that name, and in words when it holds none
+/// or holds another. The list is already known to be the key's.
+fn judge(list: &[u8], name: &str, want: &str) -> Result<Trust, Failure> {
+    let sums = Sums::parse(&String::from_utf8_lossy(list));
+    if !sums.names(name) {
+        return Err(Failure::NotListed);
+    }
+    if sums.vouches(name, want) { Ok(Trust::Signed) } else { Err(Failure::NotTheSigned) }
+}
+
+/// The list in `list`, when `signature` is a signature of it by `key`.
+fn holds(key: &ReleaseKey, list: &Path, signature: &Path) -> Option<Vec<u8>> {
+    let (list, signature) = (small(list, MOST_LIST_BYTES)?, small(signature, MOST_SIGNATURE_BYTES)?);
+    signed::verify(key, &list, &String::from_utf8_lossy(&signature)).is_ok().then_some(list)
+}
+
+/// The signed list of the release `tag`, asked for into `list_part` and `signature_part` and left there when it holds: `Some(list)` for a list whose signature is the key's, `None` for a release
+/// that has no signature at all (an alpha of before signing), `Failure::Signature` for a release that has one that does not hold or has no list under it, and the road's own failure when
+/// GitHub was not reached or answered something that is neither. The signature is asked for first, so that a release that has none costs one request. A failure takes both files away.
+pub(super) fn signed_list(tools: &Tools, key: &ReleaseKey, repo: &str, tag: &str, list_part: &Path, signature_part: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    let away = || {
+        let _ = std::fs::remove_file(list_part);
+        let _ = std::fs::remove_file(signature_part);
+    };
+    away();
+    match get(tools, &file_url(tools.origin, repo, tag, SIGNATURE_NAME), signature_part, QUICK_SECONDS, MOST_SIGNATURE_BYTES, false) {
+        Ok(()) => {}
+        Err(Failure::Gone) => return Ok(None),
+        Err(other) => {
+            away();
+            return Err(other);
+        }
+    }
+    // A signature with no list to hold it to is not one that holds.
+    let list = match get(tools, &file_url(tools.origin, repo, tag, LIST_NAME), list_part, QUICK_SECONDS, MOST_LIST_BYTES, false) {
+        Ok(()) => holds(key, list_part, signature_part),
+        Err(Failure::Gone) => None,
+        Err(other) => {
+            away();
+            return Err(other);
+        }
+    };
+    if list.is_none() {
+        away();
+    }
+    list.map(Some).ok_or(Failure::Signature)
+}
+
+/// How far the file called `name` of the release `tag` (the version `version`) can be trusted, from the signed list of that release, or why not. `want` is its sum from the `.sha256`;
+/// `dir` is where the file and its sums are kept. Where the build holds no key nothing is asked and the answer is `Unchecked`.
+///
+/// The pair of the list and its signature takes its name in `dir` only when it is known to be the key's and to name the file: a pair that stands there was therefore checked, and is checked again
+/// from the disk (offline) before it is believed, since the disk may have changed it. A release with no signature is `Unsigned` (an alpha of before signing), and a failure when it is one
+/// that must be signed (`must_be_signed`). A signature that does not hold, a list that does not name the file and a list that gives it another sum are each a failure in words, and none of them
+/// is a release that is merely old.
+fn vouch(tools: &Tools, repo: &str, version: &str, tag: &str, name: &str, want: &str, dir: &Path) -> Result<Trust, Failure> {
+    let Some(key) = tools.key else { return Ok(Trust::Unchecked) };
+    let (list_file, signature_file) = (dir.join(LIST_NAME), dir.join(SIGNATURE_NAME));
+    let (list_part, signature_part) = (dir.join(format!("{LIST_NAME}.part")), dir.join(format!("{SIGNATURE_NAME}.part")));
+    // A pair that is there and holds, and vouches for this very sum, settles it with no network. One that no longer vouches (the release was published again with other files) is not held against the release: it is asked for again.
+    if let Some(list) = holds(key, &list_file, &signature_file)
+        && let Ok(trust) = judge(&list, name, want)
+    {
+        return Ok(trust);
+    }
+    let _ = std::fs::remove_file(&list_file);
+    let _ = std::fs::remove_file(&signature_file);
+    let Some(list) = signed_list(tools, key, repo, tag, &list_part, &signature_part)? else {
+        return if must_be_signed(tools.required_from, version) { Err(Failure::NoSignature) } else { Ok(Trust::Unsigned) };
+    };
+    let trust = judge(&list, name, want);
+    if trust.is_ok() {
+        let kept = crate::os_fs::rename_over(&list_part, &list_file).and_then(|()| crate::os_fs::rename_over(&signature_part, &signature_file));
+        if let Err(error) = kept {
+            return Err(Failure::Disk(io_words::why(&error)));
+        }
+    }
+    let _ = std::fs::remove_file(&list_part);
+    let _ = std::fs::remove_file(&signature_part);
+    trust
+}
+
+/// Fetches the file of `version` of `repo` (the dmg of this Mac's processor, or on a PC the zip) into `updates/TAG/` of the folder `root`, checked against its `.sha256` and, where the build holds the release key, against the
+/// release's signed list (`vouch`), and tells how it ended. It asks the network only when the file is not there whole already (and its signed list with it), and not at all when another window is fetching it. Nothing is opened,
+/// mounted or installed. The window asks `fetch_trust`, which also says what the signature said; this is the same with the word of it left out, and only tests ask for it.
+#[cfg(test)]
 pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     fetch_for(System::this().unwrap_or(System::Mac), tools, repo, version, root)
 }
 
-/// `fetch` for the file of `system`. The program asks for its own system's file (`fetch`), and only a test asks for another's, to see that a Mac with an Intel processor and
+/// `fetch` for the file of `system`. The program asks for its own system's file, and only a test asks for another's, to see that a Mac with an Intel processor and
 /// a Mac with Apple silicon are told apart in what they ask GitHub for, and in what they keep.
+#[cfg(test)]
 pub fn fetch_for(system: System, tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
+    fetch_into(system, tools, repo, version, root, &mut Trust::Unchecked)
+}
+
+/// `fetch`, and what the release's signature said of the file (`Trust`): the window keeps that beside the file in the record (`learn_trust`). `Unchecked` is what a build with no key says, and
+/// what a failure says.
+pub fn fetch_trust(tools: &Tools, repo: &str, version: &str, root: &Path) -> (Outcome, Trust) {
+    fetch_trust_for(System::this().unwrap_or(System::Mac), tools, repo, version, root)
+}
+
+/// `fetch_trust` for the file of `system` (`fetch_for` is the same without the word of the signature).
+pub fn fetch_trust_for(system: System, tools: &Tools, repo: &str, version: &str, root: &Path) -> (Outcome, Trust) {
+    let mut trust = Trust::Unchecked;
+    let outcome = fetch_into(system, tools, repo, version, root, &mut trust);
+    (outcome, trust)
+}
+
+fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &Path, trust: &mut Trust) -> Outcome {
     let Some(tag) = tag_for(version) else { return Outcome::Failed(Failure::Refused) };
     let name = system.file_name(version);
     let updates = updates_dir(root);
@@ -494,13 +635,28 @@ pub fn fetch_for(system: System, tools: &Tools, repo: &str, version: &str, root:
     let dir = updates.join(&tag);
     let (dmg, sum_file) = (dir.join(&name), dir.join(format!("{name}.sha256")));
     let (part, sum_part) = (dir.join(format!("{name}.part")), dir.join(format!("{name}.sha256.part")));
-    // Whole already, by an earlier try: its sum is looked at again (the disk may have changed it), and nothing is asked of the network.
+    // Whole already, by an earlier try: its sum is looked at again (the disk may have changed it), and nothing is asked of the network (but for the signed list of the release, when this build holds a key and the
+    // folder does not hold the pair that vouched for the file).
     if dmg.is_file() {
-        let right = sum_in(&sum_file, &name).zip(sum_of(&dmg).ok()).is_some_and(|(want, have)| want == have);
-        if right {
-            tidy(&updates, Some(&tag));
-            drop(lock);
-            return Outcome::Had(dmg);
+        let right = sum_in(&sum_file, &name).zip(sum_of(&dmg).ok());
+        if let Some((want, have)) = right
+            && want == have
+        {
+            match vouch(tools, repo, version, &tag, &name, &want, &dir) {
+                Ok(vouched) => {
+                    *trust = vouched;
+                    tidy(&updates, Some(&tag));
+                    drop(lock);
+                    return Outcome::Had(dmg);
+                }
+                // A file that the signed list does not stand behind is not kept, whatever its sum says. A failure of the road is: the file is as good as it was, and the next day asks again.
+                Err(failure @ (Failure::Signature | Failure::NotListed | Failure::NotTheSigned | Failure::NoSignature)) => {
+                    let _ = std::fs::remove_file(&dmg);
+                    let _ = std::fs::remove_file(&sum_file);
+                    return Outcome::Failed(failure);
+                }
+                Err(failure) => return Outcome::Failed(failure),
+            }
         }
         let _ = std::fs::remove_file(&dmg);
         let _ = std::fs::remove_file(&sum_file);
@@ -520,6 +676,11 @@ pub fn fetch_for(system: System, tools: &Tools, repo: &str, version: &str, root:
         return fail(failure);
     }
     let Some(want) = sum_in(&sum_part, &name) else { return fail(Failure::BadSum) };
+    // The signed list second, for the same reason: a release whose list does not stand behind the sum is not worth the dmg either.
+    let vouched = match vouch(tools, repo, version, &tag, &name, &want, &dir) {
+        Ok(vouched) => vouched,
+        Err(failure) => return fail(failure),
+    };
     // The file, from where a killed download stopped when it left a `.part` (once: this is the one try).
     let resume = std::fs::metadata(&part).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
     if !resume {
@@ -547,6 +708,7 @@ pub fn fetch_for(system: System, tools: &Tools, repo: &str, version: &str, root:
     if let Err(error) = crate::os_fs::rename_over(&sum_part, &sum_file).and_then(|()| crate::os_fs::rename_over(&part, &dmg)) {
         return fail(Failure::Disk(io_words::why(&error)));
     }
+    *trust = vouched;
     tidy(&updates, Some(&tag));
     drop(lock);
     Outcome::Whole(dmg)
@@ -554,10 +716,17 @@ pub fn fetch_for(system: System, tools: &Tools, repo: &str, version: &str, root:
 
 /// What a download that ended does to the record: a file that is whole is kept as the tag it is, and forgets an earlier failure; one that ended badly is kept
 /// as the tag, the time and the words (no path: the person's folder is not in a file that is read back); a window that was told `Busy` changes nothing.
-pub fn learn(mut record: Record, tag: &str, outcome: &Outcome, now: u64) -> Record {
+#[cfg(test)]
+pub fn learn(record: Record, tag: &str, outcome: &Outcome, now: u64) -> Record {
+    learn_trust(record, tag, outcome, Trust::Unchecked, now)
+}
+
+/// `learn`, with what the signature said of a file that is whole (`fetch_trust`): kept as a word beside its tag, so that the page says it without asking the network again. A file that is not whole has none.
+pub fn learn_trust(mut record: Record, tag: &str, outcome: &Outcome, trust: Trust, now: u64) -> Record {
     match outcome {
         Outcome::Whole(_) | Outcome::Had(_) => {
             record.downloaded = tag.to_string();
+            record.download_trust = trust.word().to_string();
             record.download_failed.clear();
             record.download_failed_at = 0;
             record.download_words.clear();
@@ -566,6 +735,7 @@ pub fn learn(mut record: Record, tag: &str, outcome: &Outcome, now: u64) -> Reco
             record.download_failed = tag.to_string();
             record.download_failed_at = now;
             record.download_words = failure.words();
+            record.download_trust.clear();
         }
         Outcome::Busy => {}
     }
@@ -623,6 +793,15 @@ impl Standing {
             Standing::Going => Some("Downloading".to_string()),
             Standing::Whole(_) => Some("Downloaded and checked".to_string()),
             Standing::Failed(words) => Some(words.clone()),
+        }
+    }
+
+    /// `sentence`, with what the signature said of a file that is whole (`Record::download_trust`): the checks that held are all said, and a release with no signature says so in so many words.
+    pub fn sentence_with(&self, trust: Trust) -> Option<String> {
+        match (self, trust) {
+            (Standing::Whole(_), Trust::Signed) => Some("Downloaded, checked and signed".to_string()),
+            (Standing::Whole(_), Trust::Unsigned) => Some("Downloaded and checked, not signed".to_string()),
+            _ => self.sentence(),
         }
     }
 

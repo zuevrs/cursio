@@ -8075,7 +8075,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # while the look is on and never while an agent of the window is at work. The dmg is checked against the
 # checksum before it takes its name, kept in Cursio's own data folder (updates/), and shown to you in
 # Finder when you ask: Cursio never opens, installs or replaces anything by itself. false downloads
-# nothing and leaves the look as it is; the look turned off turns this off too.
+# nothing and leaves the look as it is; the look turned off turns this off too. A build that holds the
+# release's public key first asks for two small files more, in the same way: the release's signed list
+# of checksums (SHA256SUMS and SHA256SUMS.sig), and keeps a file only when that list vouches for it.
+# When the version that runs is the newest one, it asks for those two files once more, to say in About
+# whether this build is the one that was published; that follows the look above, not this key.
 # download_updates = true
 
 # Only a build that runs from the folders of its setup (Windows), or from an app that it may replace

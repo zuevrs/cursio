@@ -4078,6 +4078,20 @@ unsupported setting value for `{key}`	неподдерживаемое знач�
 Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now	Спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые: раз в день при запуске Cursio и когда вы нажимаете «Проверить сейчас»
 To update by hand, open the new dmg and drag Cursio onto the old one in Applications.	Чтобы обновить вручную, откройте новый dmg и перетащите Cursio на старый в папке «Программы».
 To update by hand, unpack the new zip into the folder of the old one.	Чтобы обновить вручную, распакуйте новый zip в папку старой версии.
+Official build	Официальная сборка
+Verified	Подтверждена
+Not verified	Не подтверждена
+Not checked	Не проверена
+This build is the one the release published: its checksum is in the release's signed list	Это та самая сборка, которую выпустил релиз: её контрольная сумма есть в подписанном списке релиза
+This is not the build the release published: its checksum is not the one in the release's signed list	Это не та сборка, которую выпустил релиз: её контрольная сумма не совпадает с подписанным списком релиза
+The release's signature did not check, so this build was not verified	Подпись релиза не прошла проверку, поэтому сборка не подтверждена
+This release has no signature, so there is nothing to check this build against	У этого релиза нет подписи, поэтому сверять сборку не с чем
+The release's signed list has no line for the program, so this build was not checked	В подписанном списке релиза нет строки для программы, поэтому сборка не проверена
+This build holds no release key, so it cannot be checked against a release	В этой сборке нет ключа релиза, поэтому её нельзя сверить с релизом
+Off while Look for updates is off: nothing is asked of GitHub	Выключено, пока выключено «Проверять обновления»: у GitHub ничего не спрашивается
+Only the newest release is checked, so that GitHub is told nothing of the version you run	Проверяется только самый новый релиз, чтобы GitHub не узнавал, какую версию вы запускаете
+Checked once after Cursio has looked for updates, when this is the newest version	Проверяется один раз после поиска обновлений, когда это самая новая версия
+The release's list could not be fetched, so this build was not checked; Cursio asks again tomorrow	Список релиза не удалось получить, поэтому сборка не проверена; Cursio спросит снова завтра
 When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; сам себя Cursio никогда не устанавливает и не заменяет
 When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; «Обновить» на её карточке открывает её рядом с этой версией, а сам Cursio не перезапускается, если не включено «Устанавливать обновления автоматически»
 When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio never restarts by itself unless Install updates automatically is on	Когда выходит новая версия Cursio, скачивает её с GitHub, проверяет и хранит в собственной папке Cursio; «Обновить» на её карточке ставит её на место этой версии и перезапускается в неё, а сам Cursio не перезапускается, если не включено «Устанавливать обновления автоматически»

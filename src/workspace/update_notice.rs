@@ -473,6 +473,8 @@ pub(super) struct Notice {
     /// The download this window has under way or waiting (`update_download.rs`), and the task that waits for the agents to rest and runs it.
     pub(super) fetching: Option<super::update_download::Fetching>,
     pub(super) fetch: Option<Task<()>>,
+    /// The check of the program that runs against the release's signed list, while it is under way (`update_official.rs`).
+    pub(super) official: Option<Task<()>>,
     /// The updates of agents that the window follows in a Terminal tab (`Open in Terminal`): for each, the tab that the line was typed into and how far it has got
     /// (`agent_update.rs`). The row of such an agent says so instead of its versions.
     pub(super) follows: Vec<super::agent_update::Follow>,
@@ -532,6 +534,7 @@ impl Default for Notice {
             standing: update_check::download::Standing::Nothing,
             fetching: None,
             fetch: None,
+            official: None,
             follows: Vec::new(),
             runs: Vec::new(),
             way: crate::agent_update_run::Way::system(),
@@ -569,6 +572,13 @@ impl Notice {
         // back from an ask must not take it back, or the card would come again at the next start.
         if !self.record.last_run_version.is_empty() {
             record.last_run_version = self.record.last_run_version.clone();
+        }
+        // What the check of the program that runs came to is this window's too, and the later of the two is the one that stands: a look that cloned the record before the verdict
+        // was made comes back without it.
+        if self.record.official_at > record.official_at {
+            record.official = self.record.official.clone();
+            record.official_for = self.record.official_for.clone();
+            record.official_at = self.record.official_at;
         }
         // The last look of either part: a window whose repository is not open has only the agents'.
         self.looked = [record.answered, record.agents_answered].into_iter().filter(|at| *at != 0).max();
@@ -629,6 +639,7 @@ impl Notice {
         self.record = Record::default();
         self.fetching = None;
         self.fetch = None;
+        self.official = None;
         self.inside = None;
         self.when_idle = None;
         self.follows.clear();

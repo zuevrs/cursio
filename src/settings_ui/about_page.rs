@@ -9,6 +9,8 @@ use crate::catalogue::Entry;
 use crate::remote::Build;
 use crate::session::Holder;
 use crate::update_check::download::{self, Standing};
+use crate::update_check::official::{self, Verdict};
+use crate::update_check::signed::{self, Trust};
 use crate::update_check::{self, Record};
 use std::path::Path;
 use crate::welcome::stand::Stand;
@@ -28,6 +30,45 @@ pub(super) const LOOK_DETAIL: &str =
 pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, open the new dmg and drag Cursio onto the old one in Applications.");
 #[cfg(windows)]
 pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, unpack the new zip into the folder of the old one.");
+
+/// The row `Official build`: whether the program that runs is the one that the release published, by its checksum against the release's signed list (`update_check/official.rs`). The words under the
+/// title say what was found and why, and the word at the end of the row (`Verified`, `Not verified`, `Not checked`) says it at a glance.
+const OFFICIAL_VERIFIED: &str = tr_const!("This build is the one the release published: its checksum is in the release's signed list");
+const OFFICIAL_DIFFERENT: &str = tr_const!("This is not the build the release published: its checksum is not the one in the release's signed list");
+const OFFICIAL_REFUSED: &str = tr_const!("The release's signature did not check, so this build was not verified");
+const OFFICIAL_UNSIGNED: &str = tr_const!("This release has no signature, so there is nothing to check this build against");
+const OFFICIAL_NOT_COVERED: &str = tr_const!("The release's signed list has no line for the program, so this build was not checked");
+const OFFICIAL_NO_KEY: &str = tr_const!("This build holds no release key, so it cannot be checked against a release");
+const OFFICIAL_OFF: &str = tr_const!("Off while Look for updates is off: nothing is asked of GitHub");
+const OFFICIAL_NOT_NEWEST: &str = tr_const!("Only the newest release is checked, so that GitHub is told nothing of the version you run");
+const OFFICIAL_WAITING: &str = tr_const!("Checked once after Cursio has looked for updates, when this is the newest version");
+const OFFICIAL_TROUBLE: &str = tr_const!("The release's list could not be fetched, so this build was not checked; Cursio asks again tomorrow");
+const OFFICIAL_WORDS: &str = "official build verified signed checksum release published sha256 signature key";
+
+/// What the row `Official build` says for a standing: the words under its title, the word at its end, and whether that word is a good state, a bad one or neither.
+pub(super) fn official_says(standing: official::Standing) -> (&'static str, &'static str, Tone) {
+    use official::Standing as S;
+    match standing {
+        S::Is(Verdict::Verified) => (tr!(OFFICIAL_VERIFIED), tr!("Verified"), Tone::Good),
+        S::Is(Verdict::Different) => (tr!(OFFICIAL_DIFFERENT), tr!("Not verified"), Tone::Bad),
+        S::Is(Verdict::Refused) => (tr!(OFFICIAL_REFUSED), tr!("Not verified"), Tone::Bad),
+        S::Is(Verdict::Unsigned) => (tr!(OFFICIAL_UNSIGNED), tr!("Not checked"), Tone::Plain),
+        S::Is(Verdict::NotCovered) => (tr!(OFFICIAL_NOT_COVERED), tr!("Not checked"), Tone::Plain),
+        S::NoKey => (tr!(OFFICIAL_NO_KEY), tr!("Not checked"), Tone::Plain),
+        S::Off => (tr!(OFFICIAL_OFF), tr!("Not checked"), Tone::Plain),
+        S::NotNewest => (tr!(OFFICIAL_NOT_NEWEST), tr!("Not checked"), Tone::Plain),
+        S::Waiting => (tr!(OFFICIAL_WAITING), tr!("Not checked"), Tone::Plain),
+        S::Trouble => (tr!(OFFICIAL_TROUBLE), tr!("Not checked"), Tone::Plain),
+    }
+}
+
+/// How the word at the end of the row `Official build` is coloured: the state that is good, the one that is bad, and the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tone {
+    Good,
+    Bad,
+    Plain,
+}
 
 /// The room that the buttons of the row of a newer version ask for in a narrow window, enough that they go under the words and not beside them
 /// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
@@ -284,6 +325,10 @@ pub(super) struct About {
     pub(super) answered: u64,
     /// What the record and the folder say of the download of the newer version (`download::standing`), read with the page.
     pub(super) standing: Standing,
+    /// What the release's signed list said of the file that stands whole (`Record::download_trust`): the line of a whole download says it. Read with the page, and again when the window tells that a download came.
+    pub(super) trust: Trust,
+    /// What the release's signed list says of the program that runs, as the record holds it (`update_check::official`): the row `Official build` says it. Read with the page.
+    pub(super) official: official::Standing,
     /// What the window last told the page of the download (`SettingsView::update_standing`): a download that waits or goes is the window's own to say.
     /// It stands in place of `standing` while it is there, and the page keeps it when it is read again.
     pub(super) told: Option<Standing>,
@@ -320,6 +365,8 @@ impl About {
             checking: false,
             answered: 0,
             standing: Standing::Nothing,
+            trust: Trust::Unchecked,
+            official: if on { official::Standing::Waiting } else { official::Standing::Off },
             told: None,
             said: Vec::new(),
             server: None,
@@ -337,7 +384,11 @@ impl About {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
         };
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, answered: record.answered, standing, told: None, said: Vec::new(), server: None, panes: 0, ending: false, log: ServerLog::default() }
+        let trust = Trust::from_word(&record.download_trust);
+        let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
+        // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
+        let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, panes: 0, ending: false, log: ServerLog::default() }
     }
 
     /// `Last checked 5m ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -418,6 +469,15 @@ impl SettingsView {
         // The look for a newer Cursio, the download, the install and the channel are in the card that opens General now: one door, not two. This line says so and takes you there; a search
         // does not list it, the rows are found where they are.
         items.push(self.pointer(tr!(UPDATE_CARD), tr!(UPDATES_ON_GENERAL), "link-updates-on-general", tr!(OPEN_GENERAL), Page::General, cx));
+        // Whether the program that runs is the one that the release published, in one line (`update_check/official.rs`).
+        let (detail, word, tone) = official_says(self.about.official);
+        let colour = match tone {
+            Tone::Good => theme.ok,
+            Tone::Bad => theme.danger,
+            Tone::Plain => theme.text_dim,
+        };
+        let official = named(div().text_size(px(13.0)).text_color(colour).child(SharedString::from(word)), || "about-official".to_string());
+        items.push(self.row(tr!("Official build"), detail, OFFICIAL_WORDS, official));
         // The path is not written on the page: it is the person's own folder (and a throwaway one in a script), so a picture of the page would
         // change with the machine. The button puts it on the clipboard.
         let copy = named(
@@ -678,6 +738,10 @@ impl SettingsView {
 
     /// The window tells what the download stands at (waiting for an agent to rest, going, whole, failed): the row of a newer version says it.
     pub fn update_standing(&mut self, standing: Standing, cx: &mut Context<Self>) {
+        // A file that came whole has the word of its signature in the file of the check, which the window wrote just before it told this.
+        if matches!(standing, Standing::Whole(_)) {
+            self.about.trust = About::read(&self.config).trust;
+        }
         self.about.told = Some(standing);
         cx.notify();
     }
@@ -702,7 +766,7 @@ impl SettingsView {
     /// What the row of a newer version says under its title: the versions, and under them what the download stands at, when it stands at anything.
     pub(super) fn newer_detail(&self, newest: &str, standing: &Standing) -> String {
         let versions = format!("{} \u{2192} {newest}", self.about.installed);
-        match standing.sentence() {
+        match standing.sentence_with(self.about.trust) {
             Some(line) => format!("{versions}\n{line}"),
             None => versions,
         }
@@ -735,6 +799,7 @@ impl SettingsView {
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut entries = vec![(tr!("Version"), tr!(UPDATE_BY_HAND).to_string(), "about version build number cursio release which", None)];
         entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
+        entries.push((tr!("Official build"), official_says(self.about.official).0.to_string(), OFFICIAL_WORDS, None));
         entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, None));
         // A card is listed by its title alone, as the page's items list it (`searchable`).

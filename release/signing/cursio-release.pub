@@ -1,0 +1,3 @@
+# The public key that signs the checksums of every release (SHA256SUMS.sig). A build of Cursio holds this line and checks the list against it.
+# While no key line stands below, a build asks for no signature and checks a download against its checksum alone, as it always did.
+# To put the key here: paste the one line of the .pub file that `ssh-keygen -t ed25519` wrote, and nothing of the private key. See README.md.

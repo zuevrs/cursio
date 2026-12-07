@@ -837,3 +837,5 @@ mod held_key;
 mod agents_look_again;
 // The rules and the keys of an agent's own file that a press on its page changes (b5527): Cursor Agent's rules with `Remove` and `Undo`, its Vim keys and thinking, pi's theme and hiding of thinking.
 mod agent_page_file_writes;
+// The row `Official build` of the About page: whether the program that runs is the one that the release published, in one line.
+mod about_official_row;
