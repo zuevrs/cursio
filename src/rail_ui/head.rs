@@ -17,10 +17,14 @@ const HEAD_RING: f32 = 10.0;
 pub(super) fn state(agent: &Agent, theme: Theme) -> gpui_kit::Div {
     let loud = matches!(agent.look, Look::Waiting | Look::Error);
     // An agent at work is told by the ring that its tile wears at the corner (`mark::rings`, the one function that says it) and every other state by a dot; the word follows either at the same distance.
-    let sign = if crate::mark::rings(agent.look) {
-        crate::mark::work_ring(HEAD_RING, tone(agent.look, &theme))
+    // An agent that sleeps is told by the crescent that its tile wears at the corner, and by no dot: a dot is the colour of how a thing stands, and it stands at nothing (`Agent::sleeping`).
+    let sleep = agent.sleeping();
+    let sign = if let Some(sleep) = sleep {
+        glyph(assets::MOON, crate::controls::ICON_SMALL, sleep.ink(theme)).into_any_element()
+    } else if crate::mark::rings(agent.look) {
+        crate::mark::work_ring(HEAD_RING, tone(agent.look, &theme)).into_any_element()
     } else {
-        div().size(px(agent_row::STATE_DOT)).flex_none().shaped(Form::Round).bg(tone(agent.look, &theme))
+        div().size(px(agent_row::STATE_DOT)).flex_none().shaped(Form::Round).bg(tone(agent.look, &theme)).into_any_element()
     };
     div()
         .flex_none()
@@ -31,7 +35,7 @@ pub(super) fn state(agent: &Agent, theme: Theme) -> gpui_kit::Div {
         .text_size(px(agent_row::END_SIZE))
         .line_height(px(design::card::SUB_LINE))
         .when(loud, |this| this.font_weight(FontWeight::MEDIUM))
-        .text_color(word_tone(agent.look, &theme))
+        .text_color(if sleep.is_some() { theme.text_dim } else { word_tone(agent.look, &theme) })
         .child(sign)
         .child(worded_in_head(agent, theme))
 }

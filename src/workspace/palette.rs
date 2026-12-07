@@ -414,6 +414,9 @@ impl Workspace {
                 _ => terminal.short_dir(),
             };
             let badges = self.badges(&self.float.panes(tab), &agents);
+            // A tab that sleeps says so in its row, as in every list of tabs: by the crescent at the end, with its standing (`Standing::with_sleep`, `tab_rest.rs`). Its word is not written in the row as well: a row
+            // that says it twice is louder than a quiet mark should be, and a word before the folder is one that only some rows would carry.
+            let sleep = self.tab_sleep(tab, cx);
             // What is asked of the user, then what failed, then what is at work.
             let wants = badges
                 .iter()
@@ -441,6 +444,8 @@ impl Workspace {
             let mut words: Vec<String> = badges.iter().flat_map(|badge| [badge.said.clone(), badge.look.word().to_string()]).collect();
             // The names that a person gave the tab's panes find it too (`pane_names.rs`).
             words.extend(self.float.panes(tab).into_iter().filter_map(|pane| self.given_name(pane)).map(str::to_string));
+            // A tab that sleeps is found by the word that the other lists say of it, though its row has only the crescent.
+            words.extend(sleep.map(|sleep| sleep.word().to_string()));
             if browser {
                 // The Browser is found by the page that is open, and what ⇧↵ copies is its address.
                 words.push(self.browser_page_url().to_string());
@@ -461,8 +466,9 @@ impl Workspace {
             }
             entry = entry.knowing(&words.join(" "));
             // How its agent stands, as the tab list at the side says it: the mark of what it does, and for how long. What asks speaks for the tab first, then what works, then what finished.
-            if let Some(badge) = wants.or(working).or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Done))) {
-                entry = entry.standing(self.standing_of(badge, &agents));
+            let standing = wants.or(working).or_else(|| badges.iter().find(|badge| matches!(badge.look, rail::Look::Done))).map(|badge| self.standing_of(badge, &agents));
+            if let Some(standing) = crate::palette::Standing::with_sleep(standing, sleep) {
+                entry = entry.standing(standing);
             }
             if wants.is_some() {
                 entry = entry.asking();
@@ -1171,7 +1177,7 @@ impl Workspace {
     /// while nobody looked.
     fn standing_of(&self, badge: &Badge, agents: &[rail::Agent]) -> crate::palette::Standing {
         let held = agents.iter().find(|agent| agent.key == (self.machine.clone(), badge.pane)).map(|agent| agent.for_secs);
-        crate::palette::Standing { look: badge.look, held, unseen: badge.unseen, limit: badge.limit }
+        crate::palette::Standing { look: badge.look, held, unseen: badge.unseen, limit: badge.limit, sleep: None }
     }
 
     /// The signs and ages of the rows of the open search, made again from the agents as they stand now. The order of the rows and what was typed stay (`Palette::set_standings`).

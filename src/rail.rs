@@ -276,9 +276,21 @@ impl Agent {
         self.gone.is_some()
     }
 
-    /// What the tile's state says in words: an entry for a computer that is away is not "Idle".
+    /// Whether the agent's pane sleeps or is being brought back (`tab_rest.rs`), where how it stands says nothing that asks for the person: an agent that finished and was let go of stands at `Done` or
+    /// `Idle`, and that is not what it is now.
+    pub fn sleeping(&self) -> Option<crate::mark::Sleep> {
+        sleep_of(&self.key).filter(|_| self.gone.is_none() && matches!(self.look, Look::Done | Look::Idle))
+    }
+
+    /// What the tile's state says in words: an entry for a computer that is away is not "Idle", and an agent that sleeps is not "Done".
     pub fn word(&self) -> &'static str {
-        if self.gone.is_some() { tr!("Unreachable") } else { self.look.word() }
+        if self.gone.is_some() {
+            tr!("Unreachable")
+        } else if let Some(sleep) = self.sleeping() {
+            sleep.word()
+        } else {
+            self.look.word()
+        }
     }
 
     /// `word()`, and when it is the bare `Needs you` and the window knows why the pane waits for the person (`reason.rs`), the why after it, within
@@ -424,6 +436,8 @@ struct SlotControls {
     kids: std::collections::HashMap<Key, Vec<Agent>>,
     /// Why each pane waits for the person, where the window knows (`reason.rs`, `set_reason`): a reason that is another counts in `doings` as well.
     reason: std::collections::HashMap<Key, crate::reason::Reason>,
+    /// Which panes sleep or are being brought back (`tab_rest.rs`, `set_sleep`): the tile wears a crescent and the head of the card says it. A change counts in `doings` as well.
+    sleep: std::collections::HashMap<Key, crate::mark::Sleep>,
 }
 
 thread_local! {
@@ -601,6 +615,23 @@ pub fn set_reason(key: &Key, reason: Option<crate::reason::Reason>) {
     });
 }
 
+/// Whether the pane at `key` sleeps or is being brought back (`tab_rest.rs`): none for one that is up and for one the window knows nothing of.
+pub fn sleep_of(key: &Key) -> Option<crate::mark::Sleep> {
+    SLOTS.with(|slots| slots.borrow().sleep.get(key).copied())
+}
+
+/// Sets whether the pane at `key` sleeps; none forgets it. A change is news: the rail is drawn again for it, since it is in no `Agent`.
+pub fn set_sleep(key: &Key, sleep: Option<crate::mark::Sleep>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let before = match sleep {
+            Some(sleep) => slots.sleep.insert(key.clone(), sleep),
+            None => slots.sleep.remove(key),
+        };
+        slots.doings += u64::from(before != sleep);
+    });
+}
+
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
 pub fn last_reply_snippet(text: &str) -> Vec<String> {
     let mut tail: Vec<String> = text
@@ -636,6 +667,7 @@ pub fn reset_slot(key: &Key) {
         slots.last_reply.remove(key);
         slots.doing.remove(key);
         slots.progress.remove(key);
+        slots.sleep.remove(key);
         slots.parents.remove(key);
         slots.open.remove(key);
     });
@@ -653,6 +685,7 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.doing.retain(|key, _| keep(key));
         slots.progress.retain(|key, _| keep(key));
         slots.reason.retain(|key, _| keep(key));
+        slots.sleep.retain(|key, _| keep(key));
         // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
         slots.parents.retain(|child, parent| keep(child) && keep(parent));
         slots.open.retain(keep);

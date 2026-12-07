@@ -228,8 +228,8 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn a_tab_that_works_says_so_and_for_how_long_and_the_ages_that_tick_move_no_row(cx: &mut TestAppContext) {
-        let working = Standing { look: crate::rail::Look::Working, held: Some(125), unseen: false, limit: false };
-        let done = Standing { look: crate::rail::Look::Done, held: None, unseen: true, limit: false };
+        let working = Standing { look: crate::rail::Look::Working, held: Some(125), unseen: false, limit: false, sleep: None };
+        let done = Standing { look: crate::rail::Look::Done, held: None, unseen: true, limit: false, sleep: None };
         let tabs = vec![Entry::tab(0, "alpha build", None).standing(working), Entry::tab(1, "alpha test", None).standing(done), Entry::tab(2, "beta", None)];
         let (_guard, handle, palette) = open_over(cx, tabs, "alpha");
         let said_now = cx.update(|cx| palette.read(cx).describe(cx));

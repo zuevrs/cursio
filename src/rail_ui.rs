@@ -428,9 +428,23 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         } else {
             crate::mark::tile_with(size, agent.tint(), face_of(agent), shown, theme, || crate::work_motion::rail_dots(theme, clock))
         };
-        return match status.filter(|_| own) {
-            Some(status) => tile.child(corner::view(status, theme, design::fill(&theme, Tone::Floating), || crate::work_motion::rail_dots(theme, clock))),
-            None => tile,
+        // An agent that sleeps is a quieter tile with a crescent at its corner, in the place of the disc of the others: it asks for no one. What it finished and nobody has seen is news and keeps its
+        // disc (a result that waited for the person's return would turn into a crescent after half an hour, and the rail would no longer tell which of them to read), over the quiet tile.
+        let sleeps = agent.sleeping().filter(|_| own);
+        let disc = |status| corner::view(status, theme, design::fill(&theme, Tone::Floating), || crate::work_motion::rail_dots(theme, clock));
+        return match (sleeps, status.filter(|_| own)) {
+            // Neither the crescent nor the disc is a child of the quiet tile: it would be as quiet as the tile.
+            (Some(sleep), status) => div()
+                .relative()
+                .size(px(size))
+                .flex_none()
+                .child(tile.when(!bare, |tile| tile.opacity(crate::mark::SLEEP_TILE)))
+                .child(match status {
+                    Some(status) => disc(status).into_any_element(),
+                    None => corner::moon(sleep, theme, design::fill(&theme, Tone::Floating), format!("rail-moon-{}", agent.key.1)).into_any_element(),
+                }),
+            (None, Some(status)) => tile.child(disc(status)),
+            (None, None) => tile,
         };
     }
     let well = widgets::quiet_tile(theme);
@@ -2002,7 +2016,8 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
             rail::Kin::Pane(pane) => (pane.key.clone(), Some(pane.key.clone())),
             rail::Kin::Helper(_) => (head.clone(), None),
         };
-        let look = one.look();
+        // A pane that sleeps stands at the quiet dot and says `Asleep` in the quiet ink, and not at the green of what is done.
+        let look = if matches!(one, rail::Kin::Pane(pane) if pane.sleeping().is_some()) { Look::Idle } else { one.look() };
         let word = match one {
             rail::Kin::Pane(pane) => worded(pane),
             rail::Kin::Helper(_) => SharedString::from(one.word()),

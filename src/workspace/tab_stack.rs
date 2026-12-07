@@ -76,7 +76,8 @@ impl Workspace {
 
     /// The stack of cards for the tab at `ix` (`badges`, the pane in front first; at least one). `status` is the one mark of how the tab stands, `lift` how far
     /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held. `ground` is what the cards stand on
-    /// where the row is in a capsule (`strip_capsules::disc_ground`): the tiles are mixed from it and not from the card, so each has the same step over its own ground.
+    /// where the row is in a capsule (`strip_capsules::disc_ground`): the tiles are mixed from it and not from the card, so each has the same step over its own ground. `asleep` is what a
+    /// chip that is only a tile (a pinned tab) says of sleep, since it has no name to quiet and no room after one: the crescent at the corner of the tile, and the tile quiet unless the tab is in front.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn strip_stack(
         &self,
@@ -89,12 +90,15 @@ impl Workspace {
         press: u64,
         menu_open: bool,
         ground: Option<Hsla>,
+        asleep: Option<mark::Sleep>,
         cx: &Context<Self>,
     ) -> gpui_kit::Div {
         let theme = self.theme;
         // The look the tiles are drawn in: the same, with the card they are mixed from being what they stand on.
         let tiles = ground.map_or(theme, |ground| Theme { card: ground, ..theme });
         let shape = stack::STRIP;
+        // The tile of a chip that sleeps is the quiet one of the strip, unless its tab is the one in front (as the name of an open pill keeps its own ink).
+        let quiet_tile = asleep.is_some_and(mark::Sleep::quiets_the_name) && ix != self.active;
         // Each card says whether its colour shows by the rule for its own pane: the one that has the keyboard, which is the card in front unless a page or a float has it (`stack_colours`).
         let colours = self.stack_colours(ix, badges);
         // What the program of each pane says of how far it has got (`progress.rs`): a ring on the card of a pane that says a number, and the working dots on the tab's mark for a program that works
@@ -121,7 +125,7 @@ impl Workspace {
         };
         let panes = badges.len();
         // The door of the card in front: the card itself.
-        let front_door = |place: widgets::Place, badge: &Badge, tile: gpui_kit::AnyElement| {
+        let front_door = |place: widgets::Place, badge: &Badge, tile: gpui_kit::AnyElement, moon: Option<gpui_kit::Div>| {
             let (said, bring, mark_at) = focus_on(badge.pane, badge.said.clone());
             probe::named(
                 div()
@@ -136,7 +140,9 @@ impl Workspace {
                     // A click on the card in front is a click on the pane that it stands for.
                     .on_click(bring)
                     .on_mouse_down(MouseButton::Right, mark_at)
-                    .child(tile),
+                    // The tile that is quiet is dimmed from outside it: the swap that wraps it (`swap_in`) sets the opacity of its own.
+                    .child(div().flex_none().when(quiet_tile, |wrap| wrap.opacity(mark::SLEEP_TILE)).child(tile))
+                    .children(moon),
                 move || format!("tab-disc-{ix}-0"),
             )
             .into_any_element()
@@ -150,7 +156,9 @@ impl Workspace {
                 let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, tiles, ("tab-mark", tab_id), colours[0], in_front, None)
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
-                front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile))
+                // The corner is where the dot of what nobody has seen stands: that news keeps it, and the quiet tile is what says the rest.
+                let moon = asleep.filter(|_| status.is_none()).map(|sleep| super::tab_rest::corner_moon(sleep, format!("tab-moon-{ix}"), theme));
+                front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile), moon)
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
             Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], tiles)

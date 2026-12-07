@@ -910,8 +910,8 @@ pub(super) const NAME_LETTER: f32 = 7.4;
 pub(super) const NAME_LETTERS_LEAST: usize = 3;
 /// The word that says how many processes run in the pane (`12 processes`: a pill of 20, 8 of room each side of the words; it was 72 for `12 running`).
 const RUNNING_WORD: f32 = 84.0;
-/// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word).
-const ASLEEP_WORD: f32 = 62.0;
+/// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word, and the crescent that leads the word with the gap after it).
+const ASLEEP_WORD: f32 = 62.0 + controls::ICON_SMALL + controls::XS;
 /// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`). Where the window knows what put the Thread to sleep, the
 /// second line says it with what wakes it (`asleep::Cause::words`), and this one is what it says where the window does not (a Thread that went to sleep before this window began).
 const ASLEEP_TIP: &str = tr_const!("Its agent was let go to save memory.");
@@ -1406,6 +1406,9 @@ impl Workspace {
                         cx.stop_propagation();
                         this.wake_thread(id, cx);
                     }))
+                    // The crescent that every list of tabs has for a sleeping tab leads the word, so that the head says it in the one mark too (`tab_rest.rs`).
+                    .gap(px(controls::XS))
+                    .child(glyph(assets::MOON, controls::ICON_SMALL, theme.text_dim))
                     .child(tr!("Asleep")),
                 move || format!("pane-asleep-{id}"),
             ),

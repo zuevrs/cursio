@@ -185,15 +185,20 @@ impl Rows {
 
     /// The end of the row of a tab or a pane whose agent stands in some way: the mark of its state, the one the tab list at the side wears (`mark::Status`), and how long it has stood so, a minute at
     /// a time as that list says it (`sidebar::age`). What works is the sign of three dots, which turns where motion is wanted; every other mark is one dot, and a Thread that finished and was seen has
-    /// its age alone. On the lit row the mark is written in the pick's light ink, as its words are: a colour of its own would be a colour on the accent.
+    /// its age alone. A tab that sleeps has the crescent that every list of tabs has for it before them, quiet (`mark::Sleep::ink`), so that a Thread that finished and was let go of is not read as one that
+    /// is done. On the lit row the mark is written in the pick's light ink, as its words are: a colour of its own would be a colour on the accent.
     fn state_view(&self, standing: Standing, row: usize, quiet: Hsla) -> Option<AnyElement> {
         let theme = self.theme;
         let chosen = row == self.selected;
         let status = crate::mark::Status::of_stop(standing.look, standing.unseen, standing.limit);
         let age = standing.held.filter(|_| standing.look != crate::rail::Look::Idle).map(crate::sidebar::age);
-        if status.is_none() && age.is_none() {
+        if status.is_none() && age.is_none() && standing.sleep.is_none() {
             return None;
         }
+        let moon = standing.sleep.map(|sleep| {
+            let colour = if chosen { quiet } else { sleep.ink(theme) };
+            svg().path(assets::MOON).size(px(controls::ICON_SMALL)).flex_none().text_color(colour)
+        });
         let sign = status.map(|status| {
             let colour = if chosen { theme.on_pick } else { status.colour(theme) };
             let id = ("palette-work", row);
@@ -217,6 +222,7 @@ impl Rows {
                 .gap(px(controls::SM))
                 // Set off from the line before it by a gap of its own: an age with no sign in front of it ran on from a folder (`~/projects/alpha <1m`) and was read as the last word of it.
                 .ml(px(controls::SM))
+                .children(moon)
                 .children(sign)
                 // The age counts on in place, a minute at a time: its digits are one width (`controls::card_kit::tabular`), so that 2m turning to 3m moves nothing beside it.
                 .children(age.map(|age| div().flex_none().font_features(controls::card_kit::tabular()).text_size(px(measure::VALUE)).text_color(quiet).child(age)))

@@ -192,6 +192,9 @@ pub struct Row {
     pub model: Option<String>,
     /// What the sorts of the list read of the tab (`Kept`).
     pub kept: Kept,
+    /// Whether the tab sleeps (`workspace/tab_rest.rs`): the crescent after the name, the name set quieter and the word on the second line. None for an awake tab and for the rows of
+    /// another window's list, which cannot be asked.
+    pub sleep: Option<crate::mark::Sleep>,
 }
 
 /// The pane that began a pane of a tab, and the tab that holds it: what the list nests the tab's row by (`Row.parent`, `sidebar_nest`).
@@ -855,6 +858,7 @@ mod tests {
             wash: None,
             model: None,
             kept: Default::default(),
+            sleep: None,
         }
     }
 

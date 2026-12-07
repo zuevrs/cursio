@@ -82,15 +82,19 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
         .justify_center()
         .shaped(Form::Round)
         .when(corner.ring, |ring| ring.shadow(vec![design::edge_ring(crate::theme::mix(plate, colour, RING_SHARE))]))
-        .child(
-            div()
-                .size(px(DISC + 2.0 * HALO))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .shaped(Form::Round)
-                .bg(plate)
-                .child(inner),
-        )
+        .child(halo(plate, inner))
+}
+
+/// The halo of a mark: the round box in the strip's tone that cuts what stands in it (the disc, the loader, the crescent) out of the tile.
+fn halo(plate: Hsla, inner: impl IntoElement) -> gpui_kit::Div {
+    div().size(px(DISC + 2.0 * HALO)).flex_none().flex().items_center().justify_center().shaped(Form::Round).bg(plate).child(inner)
+}
+
+/// The mark of a tile whose agent sleeps, in the place where the disc of the other states stands (`view`): the same halo cut out of the tile in the strip's tone, with a crescent in it and no disc and no
+/// ring, since a pane that sleeps asks for nothing and a colour would say it does. The crescent is a picture of the smallest size (`ICON_SMALL`), a point more than the disc. `name` is its name for a script.
+pub(super) fn moon(sleep: crate::mark::Sleep, theme: Theme, plate: Hsla, name: String) -> gpui_kit::Div {
+    let size = DISC + 2.0 * HALO;
+    let reach = size / 2.0 - IN;
+    let mark = div().absolute().top(px(-reach)).right(px(-reach)).size(px(size)).flex_none().child(halo(plate, glyph(assets::MOON, crate::controls::ICON_SMALL, sleep.ink(theme))));
+    crate::probe::named(mark, move || name.clone())
 }

@@ -55,6 +55,7 @@ pub(in crate::workspace) fn told(machine: &str, tab: u64, title: &str, look: Loo
         wash: None,
         model: None,
         kept: Default::default(),
+        sleep: None,
     })
 }
 

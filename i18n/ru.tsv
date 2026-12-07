@@ -2181,6 +2181,8 @@ Export Thread as markdown…	Экспортировать Тред как markdo
 Window menu	Меню окна
 Rename pane	Переименовать панель
 Asleep	Спит
+Waking	Просыпается
+Let go to save memory	Отпущена, чтобы сэкономить память
 # src/workspace/peek/find.rs
 Find in this change	Найти в этом изменении
 # src/workspace/peek/kit.rs

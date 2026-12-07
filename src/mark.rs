@@ -275,6 +275,79 @@ pub fn rings(look: crate::rail::Look) -> bool {
     Status::of(look, false).is_some_and(Status::is_ring)
 }
 
+/// How one pane stands as to sleep, which is all that the lists of tabs ask of it (`Sleep::of_panes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rest {
+    /// Nothing in the pane can sleep, and nothing in it is up to speak for the tab: a shell at its prompt, a Thread whose program has ended. It neither lets a tab sleep nor keeps it awake.
+    Plain,
+    /// An agent or a page that is up. One such pane keeps its tab awake whatever the others do.
+    Up,
+    /// The agent was let go of while it was quiet, or the system's web view of the page was, to save memory: the next message, key or look brings it back.
+    Asleep,
+    /// It is being brought back and is not up yet.
+    Waking,
+}
+
+/// Whether a tab sleeps, as every list that shows tabs says it: ONE quiet mark after the name (the crescent, `assets::MOON`), the name itself quieter, and where the list has a second line the
+/// word of it instead of the word of the stand the agent had when it was let go of (a Thread that finished and then slept said `Done` in every list, so that twenty tabs with five asleep
+/// read as twenty that are done).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sleep {
+    /// Every pane that could sleep does, and at least one: nothing in the tab is up.
+    Asleep,
+    /// Nothing in the tab is up, and one pane is being brought back.
+    Waking,
+}
+
+/// How much of its own a tile keeps while its agent sleeps: the tile is the quietest of its row, as the name of a row that sleeps is the quietest of its list, so that a tile that sleeps is read from the others
+/// at the first look. It is not hidden: it is still the agent's mark, and the person may want it next. The rail's tiles and the strip's pinned chips, which have no name to quiet, wear it.
+pub const SLEEP_TILE: f32 = 0.5;
+
+impl Sleep {
+    /// What a tab says, from what its panes say. A pane that is up keeps the tab awake (a tab with a Thread that sleeps and a Thread at work is a tab at work), a pane that is plain has no say
+    /// (a shell beside a Thread that sleeps), and a tab with no pane that can sleep is awake: `None`.
+    pub fn of_panes(panes: impl IntoIterator<Item = Rest>) -> Option<Sleep> {
+        let (mut asleep, mut waking) = (false, false);
+        for rest in panes {
+            match rest {
+                Rest::Up => return None,
+                Rest::Asleep => asleep = true,
+                Rest::Waking => waking = true,
+                Rest::Plain => {}
+            }
+        }
+        if waking {
+            Some(Sleep::Waking)
+        } else if asleep {
+            Some(Sleep::Asleep)
+        } else {
+            None
+        }
+    }
+
+    /// The word a list with a second line says, and the head of a card: one word, no stop.
+    pub fn word(self) -> &'static str {
+        match self {
+            Sleep::Asleep => tr!("Asleep"),
+            Sleep::Waking => tr!("Waking"),
+        }
+    }
+
+    /// Whether the name of a row or a pill that says this is set quieter than the others: only a tab that sleeps. A tab that is being brought back is on its way to being read again and keeps the name it has.
+    pub fn quiets_the_name(self) -> bool {
+        matches!(self, Sleep::Asleep)
+    }
+
+    /// The ink of the crescent, and of the words that say it: a tab that sleeps has the quietest ink the window has for a mark, as the pin and the crossed bell have; one that is being brought back has the
+    /// next, since it is on its way to being read. Both are the text's own tokens and no state's colour: nothing about a tab that sleeps asks for the person.
+    pub fn ink(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
+        match self {
+            Sleep::Asleep => theme.text_faint,
+            Sleep::Waking => theme.text_dim,
+        }
+    }
+}
+
 /// How thick the ring of work is, as a share of its width: the ring at the corner of a rail tile is 1.5 points in 11, and a ring of another size keeps that look at its own size.
 const WORK_RING_LINE: f32 = 1.5 / 11.0;
 
@@ -993,6 +1066,9 @@ mod limit_tests;
 // The tab pictures of `gh`, `man` and `curl`, each a mark that the table already has (b4166).
 #[cfg(test)]
 mod gh_man_curl_tests;
+// What a tab says of sleep from what its panes say (b5420).
+#[cfg(test)]
+mod sleep_tests;
 pub(crate) mod programs;
 // The stack of cards for the panes of a tab, one geometry for the strip, the pinned chip, the list and the overview's corner (`build147`).
 pub(crate) mod stack;

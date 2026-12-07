@@ -201,6 +201,8 @@ pub const BLANK: &str = "cursio/blank.svg";
 pub const TRASH: &str = "cursio/trash.svg";
 /// A bell with a stroke through it: a tab that is muted, in its menu and on its chip or row (`workspace/tab_mute.rs`).
 pub const BELL_OFF: &str = "cursio/bell-off.svg";
+/// A crescent: the one mark of a tab that is asleep, after its name in every list that shows tabs (`workspace/tab_rest.rs`, `mark::Sleep`).
+pub const MOON: &str = "cursio/moon.svg";
 /// A short arrow down: the button that takes a Thread back to its end (`jump_button.rs`).
 pub const ARROW_DOWN: &str = "cursio/arrow-down.svg";
 /// A bell: the rail's button for what has been said to the person (`rail_ui.rs`).
@@ -331,6 +333,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("blank"),
     icon_file!("trash"),
     icon_file!("bell-off"),
+    icon_file!("moon"),
     icon_file!("arrow-down"),
     icon_file!("bell"),
     icon_file!("bell-dot"),

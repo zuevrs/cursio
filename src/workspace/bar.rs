@@ -730,6 +730,7 @@ impl Workspace {
                 let renaming = field.is_some();
                 // A pinned tab is small: its tile and a pin, with its name in the tooltip. Renamed, it is as wide as a name needs.
                 let compact = tab.pinned && !renaming;
+                let sleep = self.tab_sleep(tab, cx).filter(|_| !renaming);
                 let carried = DraggedTab {
                     id: tab.id,
                     from: ix,
@@ -791,7 +792,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(controls::XS))
-                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, ground, cx))
+                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, ground, sleep.filter(|_| compact), cx))
                         .when_some(more, |this, more| this.child(more_label(more)))
                 });
                 // The line in the gap before the chip, where `divider_at` says there is one.
@@ -801,6 +802,9 @@ impl Workspace {
                 let divider = divider.filter(|_| place != Some(false));
                 // A tab that is muted wears a crossed bell after its tile (`tab_mute.rs`).
                 let muted = self.muted.is(tab.id);
+                // A tab that sleeps wears a crescent after its title, in the group at the end of the row, and its title is the quietest of the strip (`tab_rest.rs`); a compact chip has no room for
+                // it and wears the crescent at the corner of its tile instead (`strip_stack`).
+                let moon = sleep.filter(|_| !compact).map(|sleep| super::tab_rest::moon_mark(sleep, ("tab-moon", tab.id), format!("tab-moon-{ix}"), !menu_open, theme));
                 // The close shows on the tab that is pointed at, in the room that it keeps after the title; a pinned tab has none.
                 let close = (!renaming && !tab.pinned).then(|| {
                     // The picked pill is lit one step above the capsule or the bar and the one under the pointer is lit already: the close's own states are the wash and the press laid over whichever is under
@@ -1023,7 +1027,15 @@ impl Workspace {
                                 None => {
                                     // A Thread's name changes in front of the eye when its agent names the session: the new words come in and the old go out together (`tab_title::crossing`).
                                     let thread = self.panes.get(&naming).is_some_and(|pane| pane.chat.is_some()).then_some(tab.id);
-                                    let ink = (if active { theme.text } else { theme.text_dim }).opacity(title_clear);
+                                    // The tab in front reads whatever it does; one behind that sleeps is quieter than the others behind it.
+                                    let ink = (if active {
+                                        theme.text
+                                    } else if sleep.is_some_and(mark::Sleep::quiets_the_name) {
+                                        theme.text_faint
+                                    } else {
+                                        theme.text_dim
+                                    })
+                                    .opacity(title_clear);
                                     super::tab_title::crossing("tabs-title", thread, &SharedString::from(name.clone()), ix, |words, with_rest| {
                                         super::tab_title::title(
                                             super::tab_title::SIZE,
@@ -1039,19 +1051,21 @@ impl Workspace {
                             // The x is in a box of its own: the button has a negative margin all round (its hit box is wider than its face), and a
                             // negative margin straight in the row makes the row measure the x as nothing, so the tab was as narrow as its least
                             // width and the title was cut for the x.
-                            .children(match capsule {
-                                // The word and the x are one group at the end of the row, one `CLOSE_GAP` apart.
-                                Some(capsule) => Some(
+                            .children(if moon.is_none() && capsule.is_none() {
+                                close.map(|close| div().flex_none().child(close).into_any_element())
+                            } else {
+                                // The crescent, the word and the x are one group at the end of the row, one `CLOSE_GAP` apart.
+                                Some(
                                     div()
                                         .flex_none()
                                         .flex()
                                         .items_center()
                                         .gap(px(CLOSE_GAP))
-                                        .child(capsule)
+                                        .children(moon)
+                                        .children(capsule)
                                         .children(close.map(|close| div().flex_none().child(close)))
                                         .into_any_element(),
-                                ),
-                                None => close.map(|close| div().flex_none().child(close).into_any_element()),
+                                )
                             })
                             .into_any_element(),
                     }));

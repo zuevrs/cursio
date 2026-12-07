@@ -1221,9 +1221,27 @@ impl Workspace {
         // A password is given in the pane, to the program that reads it, and never to a button of a card: no Answer for it.
         let asks = look == rail::Look::Waiting && reason != Some(crate::reason::Reason::Password);
         let entries = if only.is_some() { Vec::new() } else { self.pane_entries(ix, &lines, &badges, cx) };
+        // The row of a pane that sleeps says so in place of its `Done`, with no colour of a state.
+        let entries = entries
+            .into_iter()
+            .map(|mut entry| {
+                if let Some(sleep) = agent_of(entry.row.pane).and_then(rail::Agent::sleeping) {
+                    entry.row.word = Some(sleep.word().to_string());
+                    entry.status = None;
+                }
+                entry
+            })
+            .collect::<Vec<_>>();
         // The head wears the mark of the agent that speaks for the tab (the tab's own pane, not the helper that asks), where there is one.
         let mark = agent_of(lead.pane).and_then(|_| lines.iter().find(|line| line.pane == lead.pane)).map(|line| line.mark.clone());
-        let status = mark::Status::of(look, false);
+        // A pane that sleeps does not say `Done`, which is what an agent that is up and finished says (`Agent::sleeping`): the line says `Asleep`, in the quiet tone, and the dot of the line is none.
+        let sleeps = |pane: PaneId| agent_of(pane).and_then(rail::Agent::sleeping);
+        let sleeping = sleeps(speaker).filter(|_| asking.is_none());
+        let line = match sleeping {
+            Some(sleep) => Some((sleep.word().to_string(), facts::Tone::Calm)),
+            None => line,
+        };
+        let status = mark::Status::of(look, false).filter(|_| sleeping.is_none());
         let head_pane = mark.as_ref().map(|_| lead.pane);
         // What asks is not the tab's own pane: the line says whose it is, after the question, unless the card lists that helper under it, where its row says it with the word of its state.
         let listed_below = |asker: PaneId| {

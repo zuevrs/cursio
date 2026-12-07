@@ -108,6 +108,10 @@ mod lens_commands_tests;
 #[cfg(test)]
 mod title_words_tests;
 
+// A tab that sleeps is said as asleep, with the crescent, in the end of its row in the one search, and keeps it while the search stays open (`Standing::sleep`).
+#[cfg(test)]
+mod standing_sleep_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows that a page of the list moves over (`walk_page`) and that `describe` tells of a list that is not the one search.
@@ -2721,6 +2725,25 @@ pub struct Standing {
     pub unseen: bool,
     /// It stopped at a limit that ends by itself: amber, not the red of a failure (`rail::stopped_at_limit`).
     pub limit: bool,
+    /// The tab sleeps, or is being brought back: its row wears the crescent that every list of tabs wears for it (`mark::Sleep`), before the sign and the age, and says `Asleep` where it says what the tab does.
+    pub sleep: Option<crate::mark::Sleep>,
+}
+
+impl Standing {
+    /// What a row says of the tab: the word of its sleep where it sleeps, since a Thread that finished and was let go of says `Asleep` in every list of tabs and not `Done`; otherwise the word of what the agent does.
+    pub fn word(&self) -> &'static str {
+        self.sleep.map_or_else(|| self.look.word(), |sleep| sleep.word())
+    }
+
+    /// The standing of a tab that may sleep: how its agent stands (`standing`), with the sleep on it where there is one. A tab that sleeps stands even where its agent has none to tell, a Thread that was let go of
+    /// before it said anything, so that its row has the crescent that every list of tabs has for it; the sign and the age of that standing are empty. A tab that is up, with no agent to tell, has none.
+    pub fn with_sleep(standing: Option<Standing>, sleep: Option<crate::mark::Sleep>) -> Option<Standing> {
+        match (standing, sleep) {
+            (Some(standing), sleep) => Some(Standing { sleep, ..standing }),
+            (None, Some(sleep)) => Some(Standing { look: crate::rail::Look::Idle, held: None, unseen: false, limit: false, sleep: Some(sleep) }),
+            (None, None) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -4410,7 +4433,7 @@ impl Palette {
             let state = match &entry.show {
                 Show::Standing(standing) => {
                     let age = standing.held.map(|held| format!(" {}", crate::sidebar::age(held))).unwrap_or_default();
-                    format!("  <{}{age}>", standing.look.word())
+                    format!("  <{}{age}>", standing.word())
                 }
                 _ => String::new(),
             };

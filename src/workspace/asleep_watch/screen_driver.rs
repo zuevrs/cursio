@@ -296,4 +296,14 @@ impl Workspace {
     pub(in crate::workspace) fn is_going_to_sleep(&self, id: PaneId) -> bool {
         self.idle.screens.get(&id).is_some_and(|screen| matches!(screen.stage, Stage::Exiting { .. }))
     }
+
+    /// How the agent on the screen of `id` stands for the lists of tabs: let go of, or being brought back (`tab_rest.rs`). None while it is up, and while it is being asked to go (nothing has
+    /// ended yet: the lists say nothing either), and for a pane that has no agent on its screen.
+    pub(in crate::workspace) fn screen_sleep(&self, id: PaneId) -> Option<mark::Sleep> {
+        match self.idle.screens.get(&id)?.stage {
+            Stage::Asleep { .. } => Some(mark::Sleep::Asleep),
+            Stage::Waking { .. } => Some(mark::Sleep::Waking),
+            Stage::Awake | Stage::Exiting { .. } => None,
+        }
+    }
 }

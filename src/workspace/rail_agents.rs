@@ -156,6 +156,8 @@ impl Workspace {
                 rail::set_doing(&key, doing.map(|doing| (doing, quiet)));
                 // How far the program in the pane says it has got, where it says a number: the row says it after how the agent stands.
                 rail::set_progress(&key, terminal.progress().and_then(|(shown, _)| shown.number()));
+                // Whether the pane sleeps (`tab_rest.rs`): the tile wears a crescent and the head of the card says it. Asked at every look, so a pane that is up has none the next time.
+                rail::set_sleep(&key, self.pane_sleep(id, cx));
                 agents.push(rail::Agent {
                     key,
                     name,
@@ -420,7 +422,11 @@ impl Workspace {
                             said: {
                                 // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
                                 let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
-                                let sentence = agent.say_with(queued, told, |view| view.sentence());
+                                // A pane that sleeps says so, and not what an agent that is up and finished says (`Agent::sleeping`).
+                                let sentence = match agent.sleeping() {
+                                    Some(sleep) => sleep.word().to_string(),
+                                    None => agent.say_with(queued, told, |view| view.sentence()),
+                                };
                                 let why = rail::reason_of(&agent.key).filter(|_| queued == rail::Look::Waiting);
                                 format!("{} \u{b7} {}", agent.title(), crate::reason::told_waiting(&sentence, why, 80))
                             },

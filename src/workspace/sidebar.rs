@@ -106,6 +106,15 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
     }
 }
 
+/// `second_line_ink` for a row: the line of a tab that sleeps is as quiet as its name, unless the tab is asked for or failed (nothing that sleeps is, but a pane of it may be).
+pub(super) fn row_line_ink(row: &Row, status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla {
+    match status {
+        Some(mark::Status::Needs | mark::Status::Failed | mark::Status::Limit) => second_line_ink(status, theme),
+        _ if row.sleep.is_some_and(mark::Sleep::quiets_the_name) => theme.text_faint,
+        _ => second_line_ink(status, theme),
+    }
+}
+
 /// The mark of a row: the card of the pane that speaks for its tab, and with more than one pane in the tab a card or two behind it, which show over it as
 /// the edges of a pile do (`model::cards_behind`), in every look (m2 of A681 took the look out of the rule; the one stack of the strip in the list's shape,
 /// 20 x 20 with a peek of 3). Nothing else of the row changes: the pile is drawn in the room the card has. `in_front` is whether the work of the row's tab is told
@@ -918,6 +927,9 @@ const STATE_SIZE: f32 = 11.0;
 pub(super) fn title_ink(row: &Row, lit: bool, theme: Theme) -> gpui_kit::Hsla {
     if lit {
         theme.text
+    } else if row.sleep.is_some_and(mark::Sleep::quiets_the_name) {
+        // A tab that sleeps is the quietest name of the list, an agent's included, so that what is up is what the eye lands on first (`mark::Sleep`).
+        theme.text_faint
     } else if row.agents > 0 {
         theme.text_dim
     } else {
@@ -1509,6 +1521,13 @@ impl Workspace {
                     Some(percent) => format!("{percent}% \u{b7} {second}"),
                     None => second,
                 };
+                // A tab that sleeps says so where it said how its agent stood when it was let go of: a Thread that finished and then slept read `Done`, so that twenty tabs with five asleep read as twenty
+                // that are done. What asks for the person or failed keeps its words.
+                let sleep = self.tab_sleep(tab, cx);
+                let second = match sleep {
+                    Some(sleep) if matches!(look, rail::Look::Done | rail::Look::Idle) => sleep.word().to_string(),
+                    _ => second,
+                };
                 let held = agent.map(|agent| agent.for_secs).or(idle_held);
                 Row {
                     tab: tab.id,
@@ -1538,6 +1557,7 @@ impl Workspace {
                     // Told only for the rows of another window's list (`far_tabs`): this window's own are asked at the draw (`side_model_line`).
                     model: None,
                     kept: self.row_kept(tab.id, &leaves, look == rail::Look::Working, held, cx),
+                    sleep,
                     title,
                 }
             })
@@ -1660,7 +1680,7 @@ impl Workspace {
         let says = self.sidebar.says.clone();
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
         let status = model::status_of(row).or_else(|| row.idle.status());
-        let tone = second_line_ink(status, theme);
+        let tone = row_line_ink(row, status, theme);
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -1715,6 +1735,8 @@ impl Workspace {
                 move || format!("side-mute-{ix}"),
             )
         });
+        // A tab that sleeps says so with a crescent after its title, the one mark every list that shows tabs has for it (`tab_rest.rs`).
+        let moon = row.sleep.filter(|_| !renaming).map(|sleep| super::tab_rest::moon_mark(sleep, ("side-moon", id), format!("side-moon-{ix}"), !menu_open, theme));
         // The eye's second line is the one that `parts` says stands under the name: in the frames after the eye is turned off, or after the lines of the busy panes have taken the
         // tab's room, it is still drawn, going.
         let state_line = parts.detail == Detail::State && !renaming;
@@ -1778,6 +1800,7 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().child(title))
                     .children(pin)
                     .children(mute)
+                    .children(moon)
                     .children(more)
                     .children(pr)
                     .children(unfurl)

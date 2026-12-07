@@ -399,6 +399,7 @@ fn foot_glyph_name(foot: Foot) -> &'static str {
         Foot::Glyph(assets::CHECK) => "check",
         Foot::Glyph(assets::EYE) => "eye",
         Foot::Glyph(assets::MINUS) => "dash",
+        Foot::Glyph(assets::MOON) => "moon",
         Foot::Glyph(_) => "other",
     }
 }
@@ -541,6 +542,8 @@ struct Face {
     /// The Computer that the tab runs on, when it is not this Mac: its name, quiet, at the foot of a card (`t4`,
     /// `build97_p3_threads_browser_computers`; `card_host`). None for a tab of this Mac.
     host: Option<String>,
+    /// The tab sleeps and nothing in it asks, failed or works (`card_sleep`): the foot has the crescent where a card that is done has its check, and says `Asleep`.
+    sleep: Option<crate::mark::Sleep>,
 }
 
 impl Face {
@@ -616,6 +619,10 @@ impl Workspace {
         with_family.then(|| match self.card_remark(ix, stand, agents) {
             Some(remark) => remark.words(),
             None if self.card_limit(ix, stand, agents).is_some() => tr!("Limit").to_string(),
+            // A card whose agent sleeps does not say `Done`, which is what an agent that is up and finished says (`Agent::sleeping`).
+            None if stand.look.is_none() && self.card_agent(self.card_pane(ix, stand), agents).is_some_and(|agent| agent.sleeping().is_some()) => {
+                self.card_agent(self.card_pane(ix, stand), agents).and_then(rail::Agent::sleeping).map(|sleep| sleep.word().to_string()).unwrap_or_default()
+            }
             None => steps::state_word(stand.look, self.card_rest(ix, stand, agents)).to_string(),
         })
     }
@@ -676,7 +683,11 @@ impl Workspace {
         let failed = stand.look == Some(rail::Look::Error);
         let limit = self.card_limit(ix, &stand, agents).is_some();
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
-        let foot = self.card_foot(ix, column, &kin, laid, &stand, agents);
+        let sleep = self.card_sleep(ix, &stand, &kin, laid, agents, cx);
+        let foot = match sleep {
+            Some(sleep) => sleep.word().to_string(),
+            None => self.card_foot(ix, column, &kin, laid, &stand, agents),
+        };
         let word = self.card_word(ix, &kin, laid, &stand, agents);
         let quiet = self.card_remark(ix, &stand, agents).is_some();
         let family = counted_in_foot(&kin, laid.kids[ix].len());
@@ -713,7 +724,18 @@ impl Workspace {
             counts,
             closed: self.closed_block(ix, laid),
             host: self.card_host(),
+            sleep,
         }
+    }
+
+    /// Whether the card of the tab at `ix` is told by the crescent and the word `Asleep` at its foot: the tab sleeps (`tab_sleep`, the one answer of every list of tabs) and nothing in it asks, failed or
+    /// works, and its foot is not the count of a family nor a remark, which say more than that (`card_foot`).
+    fn card_sleep(&self, ix: usize, stand: &Stand, kin: &Kin, laid: &Laid, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<crate::mark::Sleep> {
+        let counted = matches!(kin, Kin::Head(count) if counts_in_foot(*count, laid.kids[ix].len()));
+        if stand.asks || stand.look.is_some() || counted || self.card_remark(ix, stand, agents).is_some() {
+            return None;
+        }
+        self.tab_sleep(self.tabs.get(ix)?, cx)
     }
 
     /// The pane of the tab at `ix` whose agent's last run failed, whether or not the person has seen it (the pane in front first): the
@@ -774,6 +796,9 @@ impl Workspace {
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let glyph = foot_picture(column, stand.asks, stand.look == Some(rail::Look::Error), state, family);
         let cost = self.card_cost(ix, &kin, agents, cx).words().map(|words| format!(" | cost {words}")).unwrap_or_default();
+        if let Some(sleep) = self.card_sleep(ix, &stand, &kin, laid, agents, cx) {
+            return format!("{} | {}{cost}", foot_glyph_name(Foot::Glyph(assets::MOON)), sleep.word());
+        }
         format!("{} | {}{cost}", foot_glyph_name(glyph), self.card_foot(ix, column, &kin, laid, &stand, agents))
     }
 
@@ -897,6 +922,8 @@ impl Workspace {
         let buttons = self.card_buttons(&face, pointed, decides, keyed, cx);
         let (title_buttons, foot_buttons) = if kid { (buttons, None) } else { (None, buttons) };
         let counts = card_counts(face.counts, column, face.glance.delta);
+        // A card whose tab sleeps recedes: its title and its sentence are a step quieter than the cards of what is up, as the name of a sleeping tab is in every list (`mark::Sleep`).
+        let asleep = face.sleep.is_some_and(crate::mark::Sleep::quiets_the_name);
         let title = div()
             .h(px(TITLE_H))
             .flex_none()
@@ -912,7 +939,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(if kid { 12.0 } else { 14.0 }))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
+                    .text_color(if asleep { theme.text_dim } else { theme.text })
                     .child(SharedString::from(face.title)),
             )
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
@@ -927,14 +954,22 @@ impl Workspace {
             .flex_none()
             .text_size(px(if kid { 11.5 } else { 13.0 }))
             .line_height(px(if kid { 16.0 } else { 18.0 }))
-            .text_color(if noted { theme.warn } else { theme.text_dim })
+            .text_color(if noted {
+                theme.warn
+            } else if asleep {
+                theme.text_faint
+            } else {
+                theme.text_dim
+            })
             .line_clamp(1)
             .text_ellipsis()
             .child(SharedString::from(row.says.clone().unwrap_or_default()));
         // What stands before the words: the ring of work for an agent at work, in the box of a picture and in the ink of the other pictures of the foot (it is beside quiet words, and a ring in the text's own
         // colour drew the eye before them), else the picture of the state.
-        let sign = match foot_picture(column, face.asks, face.failed, face.state, face.family) {
-            Foot::Ring => div()
+        let sign = match (face.sleep, foot_picture(column, face.asks, face.failed, face.state, face.family)) {
+            // A card that sleeps has the crescent where a card that is done has its check, in the ink of the other pictures of the foot.
+            (Some(_), _) => glyph(assets::MOON, controls::ICON_SMALL, picture_ink).into_any_element(),
+            (None, Foot::Ring) => div()
                 .size(px(controls::ICON_SMALL))
                 .flex_none()
                 .flex()
@@ -942,7 +977,7 @@ impl Workspace {
                 .justify_center()
                 .child(crate::mark::work_ring(FOOT_RING, picture_ink))
                 .into_any_element(),
-            Foot::Glyph(path) => glyph(path, controls::ICON_SMALL, picture_ink).into_any_element(),
+            (None, Foot::Glyph(path)) => glyph(path, controls::ICON_SMALL, picture_ink).into_any_element(),
         };
         // A card at the least width, or one with two buttons under the pointer, has no room for what is quiet beside its state: the project and the Computer give way there, and the words take the room that is
         // left, so that it is the state that is read and not a name cut to `…` (`FOOT_PROJECT_FROM`, `FOOT_SECOND_BUTTON`).
