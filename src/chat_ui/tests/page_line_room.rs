@@ -3,7 +3,6 @@
 //! run, the owner's A1254c, «дергается, скачет, текст поверх текста»), with its last lines over the strip of the field until it was. The page lets go where the follow would put the end.
 //! No window here: the frames are told by hand, as in `page_hand_over_stood`; what the window does with the place is `window_tests/send_top/hand_over.rs`.
 
-use super::live_line;
 use super::page::{Frame, Page, Why};
 use super::*;
 
@@ -12,7 +11,7 @@ const TOP: f32 = 100.0;
 const BOTTOM: f32 = 900.0;
 
 /// The room that the line keeps under the last row, from the code that draws it.
-const LINE: f32 = live_line::ROOM;
+const LINE: f32 = crate::chat_ui::live_line::ROOM;
 
 /// A frame in which the message (the item 5) is at its line and 40 points tall, the last row ends at `end` when it was drawn, and the line keeps `keeps` points under the row.
 fn frame(end: Option<f32>, working: bool, keeps: f32) -> Frame {
