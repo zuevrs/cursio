@@ -911,7 +911,7 @@ fn middle(path: &str, most: usize) -> String {
 //                   Collapse as 16-pt icons on hover                                                             new file, new folder); no rim round the pair
 //   search          a find widget over the tree, on    none           a well always drawn, a rim at rest        an icon in the head; the field is a row only
 //                   typing                                                                                      while it has the keyboard or holds words
-//   row             28 (Glass) / 22 (explorer)         ~24            32 (28 compact)                           26 (24 compact), the corner of its height (a chip's)
+//   row             28 (Glass) / 22 (explorer)         ~24            32 (28 compact)                           28 (24 compact), the corner of its height (a control's, a chip's compact)
 //   indent          14 per level (Glass keylines)      20             8 + 14 per level                          8 + 14 per level, the root is level 0
 //   guides          keylines / on hover, 7.5% ink      always, 1 px   none                                      1 pt at 6% of the ink (`design::LINE_STEP`), always
 //   fills           hover and inactive pick 6.7%,      n/a            hover 6%, pick 10% on `Raised`            the same two steps (the library's `list_hover` and
@@ -920,7 +920,7 @@ fn middle(path: &str, most: usize) -> String {
 //                   heads 36%                                                                                   and the words beside a name; chevron faint
 //   git marks       a letter at the right edge in the  name tinted    a letter at the right edge, a dot on a    kept as it is: one letter in `warn`/`ok`/`danger`,
 //                   status colour, a dot on a folder                  folder                                    the name is never tinted
-//   root and foot   a root row / no foot               root row       no root row; a foot of 34 with a hint     a root row of 26 (chevron, name, the branch faint,
+//   root and foot   a root row / no foot               root row       no root row; a foot of 34 with a hint     a root row of 28 (chevron, name, the branch faint,
 //                                                                     and two 24-pt buttons                     folds the tree); no foot
 //
 // The head of the panel at the right (`files_view`): the switch between Files and Changes, the chip of the pull request when the
@@ -1017,11 +1017,11 @@ pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<Sha
 }
 
 /// How high the words over a group of rows are, with the space over them that sets the group apart (no line does).
-const GROUP: f32 = 34.0;
+const GROUP: f32 = 36.0;
 
 /// How tall the head of a group of the Changes list is (a row of the list is as tall, `scale::ROWS`) and the space over it that sets the group apart: the two make `GROUP`, so that the
 /// reckoning of where a row stands (`ship_list`) is the one it was.
-pub(super) const GROUP_HEAD: f32 = 26.0;
+pub(super) const GROUP_HEAD: f32 = 28.0;
 pub(super) const GROUP_GAP: f32 = GROUP - GROUP_HEAD;
 
 /// The words over a group of rows: a quiet caption, level with the tiles of the rows under it.

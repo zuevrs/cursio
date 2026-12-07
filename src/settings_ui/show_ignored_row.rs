@@ -1,5 +1,5 @@
 //! The switch "Show ignored files" of the Projects page (`show_ignored_files`, pack_wv_set_links item 8): whether the Files panel lists what git leaves out
-//! (`node_modules`, `target`, build output, anything a `.gitignore` names). It is off until the file says it is on, which is what the panel always did. The row stands right after the
+//! (`node_modules`, `target`, build output, anything a `.gitignore` names), in a quieter ink. It is on until the file says it is off. The row stands right after the
 //! Editor row, which is the other row of the Files panel. What the key does to the tree is `files::Tree::set_show_ignored` and `disk::list_with`; the window applies it at once
 //! (`workspace/settings.rs`, `files_panel.rs`).
 

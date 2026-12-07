@@ -193,7 +193,7 @@ impl Workspace {
         self.card_stop("files-search", button, Form::Chip.corner(), window, cx, |this, window, cx| this.find_file(window, cx)).into_any_element()
     }
 
-    /// The row over the tree: the folder and, faint after it, its branch. It is the first level of the tree (a folder, as its folders are), 26 points tall as every row is, and it folds the
+    /// The row over the tree: the folder and, faint after it, its branch. It is the first level of the tree (a folder, as its folders are), as tall as every row is, and it folds the
     /// whole tree into itself and opens it again (a click, the arrow, Enter and Space on it). The name of the folder is the tree's own here: the bar, the head of the pane and the panel at the
     /// left say it for the project.
     fn root_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
@@ -212,7 +212,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::XS))
-            .shaped(Form::Chip)
+            .shaped(Form::of_height(files_list::row_height()))
             .cursor_pointer()
             .group("files-root-row")
             .eased_hover_press_tone(&theme, Tone::Panel)
@@ -232,7 +232,7 @@ impl Workspace {
                 div().min_w_0().flex_shrink(1.0).truncate().ml(px(design::XS)).text_size(px(11.5)).text_color(theme.text_faint).child(branch)
             }));
         let row = probe::named(row, || "files-root".to_string());
-        Some(self.card_stop("files-root", row, Form::Chip.corner(), window, cx, |this, _, cx| this.fold_tree(cx)).flex_none().into_any_element())
+        Some(self.card_stop("files-root", row, Form::of_height(files_list::row_height()).corner(), window, cx, |this, _, cx| this.fold_tree(cx)).flex_none().into_any_element())
     }
 
     /// The tool that shuts every folder of the tree and leaves the rows of its first level (b5191, Cursor's "Collapse all folders"): quiet like the others, two chevrons that point at each other (the

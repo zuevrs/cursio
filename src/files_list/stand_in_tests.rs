@@ -6,7 +6,7 @@ use crate::files::Entry;
 
 fn item(path: &str, depth: usize, dir: bool, open: bool) -> Row {
     let name = path.rsplit('/').next().unwrap().to_string();
-    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth, open }
+    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth, open }
 }
 
 #[test]

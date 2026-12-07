@@ -1,6 +1,6 @@
-//! The key `show_ignored_files`: the Files panel lists what git leaves out (`node_modules`, `target`, build output) only after the person turned it on. What an empty file says, what the
-//! file's words give, that a word that is not a switch costs the key and not the file, the line of the template where a person finds it, the row of `docs/REFERENCE.md` that tells it, and
-//! what the settings write for it. What the key does to the tree is in `disk_ignored_tests`.
+//! The key `show_ignored_files`: the Files panel lists what git leaves out (`node_modules`, `target`, build output) unless the person turned it off (it is on by default now, and it was off
+//! before, so the pins below are of the new default). What an empty file says, what the file's words give, that a word that is not a switch costs the key and not the file, the line of the
+//! template where a person finds it, the row of `docs/REFERENCE.md` that tells it, and what the settings write for it. What the key does to the tree is in `disk_ignored_tests`.
 use super::*;
 use crate::config_edit::{Change, Pick, Setting, apply};
 use crate::testkit::small::{load_config as load, template_line};
@@ -8,13 +8,13 @@ use crate::testkit::small::{load_config as load, template_line};
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
 #[test]
-fn ignored_files_are_left_out_of_the_files_panel_until_the_person_turns_them_on() {
-    assert!(!Config::default().show_ignored_files, "off by default");
-    assert!(!Config::parse("").unwrap().show_ignored_files, "an old file that says nothing has the key off, as every new key does");
+fn ignored_files_are_listed_in_the_files_panel_until_the_person_turns_them_off() {
+    assert!(Config::default().show_ignored_files, "on by default (mended: it was off)");
+    assert!(Config::parse("").unwrap().show_ignored_files, "a file that says nothing has the key on, the default");
     assert!(Config::parse("show_ignored_files = true").unwrap().show_ignored_files);
-    assert!(!Config::parse("show_ignored_files = false").unwrap().show_ignored_files);
+    assert!(!Config::parse("show_ignored_files = false").unwrap().show_ignored_files, "a person who turned it off keeps it off");
     assert!(Config::parse("show_ignored_files = \"yes\"").is_err(), "a word that is not a switch is refused by the strict reader, not read as on");
-    assert!(!Config::parse(&template_line("show_ignored_files")).unwrap().show_ignored_files, "the template's line is the default");
+    assert!(Config::parse(&template_line("show_ignored_files")).unwrap().show_ignored_files, "the template's line is the default");
 }
 
 #[test]
@@ -22,7 +22,7 @@ fn a_wrong_word_for_show_ignored_files_costs_that_key_and_not_the_file() {
     let (config, problem) = load("show-ignored-bad-word", "tabs = \"vertical\"\nshow_ignored_files = \"always\"\nglass = true\n");
     let problem = problem.expect("the mistake is told");
     assert!(problem.contains("show_ignored_files") && problem.contains("line 2"), "the line says which key and where: {problem}");
-    assert!(!config.show_ignored_files, "the key that is wrong has its default, which is off");
+    assert!(config.show_ignored_files, "the key that is wrong has its default, which is on (mended: it was off)");
     assert_eq!((config.tabs, config.glass), (TabsLayout::Vertical, true), "the rest of the file is used: {problem}");
 }
 

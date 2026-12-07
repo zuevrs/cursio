@@ -78,7 +78,7 @@ pub(super) fn list_row_with_cover(id: impl Into<ElementId>, height: f32, theme: 
 
 /// What a row of a list is before it is lit by the pointer: its height, its room, its corners and the hand over it.
 fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
-    // A session's row (taller than a changed file's, which is a row of 26 points or 24 compact) is the list's one row: its inset and the gap after its mark are the tab's (`row_boxes`).
+    // A session's row (taller than a changed file's, which is as tall as a file of the tree) is the list's one row: its inset and the gap after its mark are the tab's (`row_boxes`).
     let session = height > change_row_height();
     let (space, gap, inset) = if session { (ROW_SPACE, ROW_GAP, ROW_INSET) } else { (0.0, design::SM, design::SM) };
     div()
@@ -91,7 +91,7 @@ fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
         .flex()
         .items_center()
         .gap(px(gap))
-        .shaped(if session { Form::Control } else { Form::Chip })
+        .shaped(if session { Form::Control } else { Form::of_height(height) })
         .cursor_pointer()
 }
 

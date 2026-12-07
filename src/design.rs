@@ -1239,6 +1239,9 @@ pub mod motion {
     pub const TOAST: Move = Move { time: SLOWER, curve: Curve::EASE_OUT };
     pub const SCROLLBAR_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
     pub const SCROLLBAR_OUT: Move = Move { time: ms(800), curve: Curve::LINEAR };
+    /// The bar along the changed lines of a file in the viewer coming in where it was not before: clear to whole over half a second, as the editor of Cursor fades the bar of its gutter in. Where
+    /// motion is not wanted (`widgets::moves()`) it is whole at once.
+    pub const BAR_IN: Move = Move { time: ms(500), curve: Curve::EASE_OUT };
 
     /// How a floating thing arrives: the move, and how many points below its place it starts (it comes from clear to whole on the way as well). Where motion is not wanted
     /// (`widgets::moves()`) it is there at once; a frame says its arrival and the arrival is the same for everything of its kind.

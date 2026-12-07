@@ -453,6 +453,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "a state kept for the page says that the frame was asked and is let go once the page has a height, so the frame after finds the height and asks nothing; a page that is never given one asks once, and a page of fewer than three headings, or in a card too narrow for a list, asks nothing",
     },
+    // Added with the bar along the changed lines of a file in the viewer: one call, while the bars that are new come in.
+    Row {
+        file: "src/workspace/card/preview/changed.rs",
+        calls: 1,
+        what: "the bars along the lines of a file in the viewer that changed since the last commit come in over half a second, from the moment that git has said they are there",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Bars::keep_coming` asks only while the shade of the new bars is under 1, which is for half a second after an answer that has bars that were not there before; a file at rest asks nothing, where motion is not wanted the shade is 1 in the first frame, and a stepped clock asks nothing",
+    },
     Row {
         file: "src/workspace/browser_view/loading_bar.rs",
         calls: 2,

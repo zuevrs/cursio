@@ -38,6 +38,7 @@ mod at_revision;
 use at_revision::At;
 mod aids;
 mod blame;
+mod changed;
 mod go_to;
 mod page_find;
 mod remote_link;
@@ -410,6 +411,8 @@ fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Opt
     if preview.aids.blame.is_some() {
         blame::ask(preview, cx);
     }
+    // The bar along the lines that changed since the last commit is of the text that was read before too, whether the file is read for the first time or again.
+    changed::ask(preview, cx);
     preview.find_again(cx);
 }
 
@@ -1601,6 +1604,12 @@ impl Workspace {
                     // Who wrote each line goes between its number and its text, while the column is on and git has said.
                     let blamed = preview.blame_lines(shown.len());
                     let since = blame::now();
+                    // The bar along the lines that changed since the last commit, as far as git has said; it asks for frames while its new bars come in.
+                    let bars = preview.bars(shown.len());
+                    if let Some(bars) = &bars {
+                        bars.keep_coming(window);
+                    }
+                    let last = shown.len();
                     // The colours are fitted to what the panel is filled with, as the chat's are to its blocks.
                     let palette = highlight::palette_on(&theme, design::fill(&theme, Tone::Panel));
                     // The places of the find that are lit in the lines that are drawn, and the one that is looked at.
@@ -1639,7 +1648,9 @@ impl Workspace {
                                     move || format!("file-preview-line-{line}"),
                                 );
                                 let who = blamed.as_ref().map(|lines| blame::cell(lines, ix, since, size, theme));
+                                let edge = bars.as_ref().map(|bars| bars.of(line, last, theme)).unwrap_or_default();
                                 div()
+                                    .relative()
                                     .h(px(height))
                                     .w_full()
                                     .px(px(14.0))
@@ -1650,6 +1661,8 @@ impl Workspace {
                                     .text_size(px(size))
                                     // The lines that are picked take the tone of a choice that is made.
                                     .when(on, |row| row.bg(design::selected(&theme, Tone::Panel)))
+                                    // The bar of a line that changed since the last commit stands at the left edge of its row and takes no room.
+                                    .children(edge)
                                     .child(number)
                                     .children(who)
                                     .child(

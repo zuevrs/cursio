@@ -268,7 +268,8 @@ impl Told {
                 .items
                 .iter()
                 .filter(|item| is_plain_name(&item.name) && style.keeps(&item.name))
-                .map(|item| disk::Entry { path: crate::far_path::join(dir, &item.name), name: item.name.clone(), dir: item.dir, link: item.link })
+                // The far end lists a folder without what the ignore files leave out (`disk::list`), so none of what it says is told apart as ignored.
+                .map(|item| disk::Entry { path: crate::far_path::join(dir, &item.name), name: item.name.clone(), dir: item.dir, link: item.link, ignored: false })
                 .collect(),
             more: self.more,
         }

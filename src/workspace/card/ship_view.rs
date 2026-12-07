@@ -641,7 +641,7 @@ impl Workspace {
         } else {
             None
         };
-        // The head is a row as every row is, 26 points tall: a faint arrow that says whether the files of the group are listed, the small grey label with its count, and the group's one button at the
+        // The head is a row as every row is, as tall as one (`GROUP_HEAD`): a faint arrow that says whether the files of the group are listed, the small grey label with its count, and the group's one button at the
         // end; a step of space over it sets the group apart (no line does, `GROUP_GAP`). A press on it folds the group into it, and the others are as they were.
         let name = format!("ship-group-{}", crate::probe::slug(label, || "group".to_string()));
         let head = div()
@@ -652,7 +652,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::XS))
-            .shaped(Form::Chip)
+            .shaped(Form::of_height(GROUP_HEAD))
             .cursor_pointer()
             .eased_hover_press_tone(&theme, Tone::Panel)
             .text_size(px(11.0))

@@ -5,7 +5,7 @@ use crate::files::Entry;
 
 fn row(path: &str, dir: bool, depth: usize, open: bool) -> Row {
     let name = path.rsplit('/').next().unwrap().to_string();
-    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth, open }
+    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth, open }
 }
 
 fn waiting(looks: &HashMap<SharedString, Look>, path: &str) -> bool {

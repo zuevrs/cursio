@@ -33,6 +33,9 @@ pub struct Entry {
     pub dir: bool,
     /// A link: a symbolic link, or on Windows a junction. It is not followed, so a link to a folder is no `dir` here and the row has to say that it is a link.
     pub link: bool,
+    /// What the ignore files of the project leave out (`target`, `node_modules`, a log): it is listed only where the listing was asked to show such things, and then it is told apart so
+    /// that a row can be drawn quieter. A folder is listed itself and read only when it is opened.
+    pub ignored: bool,
 }
 
 /// What was found in a folder.
@@ -56,7 +59,7 @@ pub fn list(dir: &Path) -> Listing {
 }
 
 /// What is in a folder, with what the ignore files leave out listed too when `show_ignored` says so (the key `show_ignored_files`): the
-/// same order, the same most, and still not `.git` or `.DS_Store`. With it off this is [`list`].
+/// same order, the same most, and still not `.git` or `.DS_Store`. What they leave out is marked (`Entry::ignored`). With it off this is [`list`].
 pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
     list_within(dir, show_ignored, MOST_LOOKED_AT)
 }
@@ -66,8 +69,8 @@ fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
     let Ok(found) = std::fs::read_dir(dir) else {
         return Listing { entries: Vec::new(), more: 0 };
     };
-    // The ignore files are not read when what they leave out is asked for.
-    let rules = (!show_ignored).then(|| Rules::of(dir));
+    // The ignore files are read in either case: what they leave out is not listed, or it is listed and marked.
+    let rules = Rules::of(dir);
     let mut entries: Vec<Entry> = Vec::new();
     let (mut seen, mut past) = (0usize, 0usize);
     for found in found.flatten() {
@@ -85,10 +88,14 @@ fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
         // A link is not followed: one to a folder is listed as a file, and as a link (a junction is one too: the system tells it by what it is, and not by what it leads to).
         let kind = found.file_type().ok();
         let is_dir = kind.is_some_and(|kind| kind.is_dir());
-        if rules.as_ref().is_some_and(|rules| rules.leaves_out(&on_disk, is_dir)) {
+        // What the lines name is not listed unless asked for. What is in a folder that is left out is listed as it always was, and is marked as what it is.
+        // (Inside a folder that is left out, with such things listed, the lines are not asked: a folder of a million files is not matched name by name to be told what it is already.)
+        let named = (show_ignored && rules.inherited) || rules.leaves_out(&on_disk, is_dir);
+        if named && !show_ignored {
             continue;
         }
-        entries.push(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()) });
+        let ignored = named || rules.inherited;
+        entries.push(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()), ignored });
     }
     // By name as a dictionary has the names, `ё` beside `е` (`fold::order_key`); what stands alike keeps the order the folder gave.
     entries.sort_by_cached_key(|a| (!a.dir, crate::fold::order_key(&a.name)));
@@ -106,6 +113,9 @@ struct Rules {
     base: PathBuf,
     /// The files of the folder first, then those of the one above it, up to the root of the disk.
     levels: Vec<Level>,
+    /// The folder is itself left out, or is in a folder that is, inside its repository: what it holds is left out with it, whatever the lines say of its names (git does not look into a
+    /// folder it leaves out, and a later line cannot take a file of it back).
+    inherited: bool,
 }
 
 /// The ignore files of one folder.
@@ -119,18 +129,41 @@ impl Rules {
     fn of(dir: &Path) -> Rules {
         let base = crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
         let levels = base.ancestors().map(Level::at).collect();
-        Rules { base, levels }
+        let mut rules = Rules { base, levels, inherited: false };
+        rules.inherited = rules.inside_a_left_out_folder();
+        rules
     }
 
     /// Whether the ignore files leave out what has this name in the folder.
     fn leaves_out(&self, name: &OsStr, is_dir: bool) -> bool {
-        let path = self.base.join(name);
+        self.says_left_out(0, &self.base.join(name), is_dir)
+    }
+
+    /// Whether the folder, or a folder on the way up to the root of its repository, is left out by the ignore files that stand over it (the repository's root is never left out by its own
+    /// lines). A folder that no repository holds has none that git would leave out, and this is false for it.
+    fn inside_a_left_out_folder(&self) -> bool {
+        let Some(top) = self.base.ancestors().find(|folder| folder.join(".git").exists()) else { return false };
+        for (up, folder) in self.base.ancestors().enumerate() {
+            if folder == top || folder.parent().is_none() {
+                return false;
+            }
+            // The folder is a name in the one above it: the files of that folder, and of those above it, have the say.
+            if self.says_left_out(up + 1, folder, true) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// What the ignore files say of `path`, which is a folder when `is_dir`: only the files of the levels from the `from`-th on (0 is the base's own folder) are asked.
+    fn says_left_out(&self, from: usize, path: &Path, is_dir: bool) -> bool {
         // What an `.ignore` file says is before what a `.gitignore` says, and that is before
         // `.git/info/exclude`; in each, the nearest folder that has a say has it.
         let kinds: [fn(&Level) -> &Gitignore; 3] = [|level| &level.ignore, |level| &level.git, |level| &level.exclude];
+        let levels = self.levels.get(from..).unwrap_or_default();
         for kind in kinds {
-            for level in &self.levels {
-                match kind(level).matched(&path, is_dir) {
+            for level in levels {
+                match kind(level).matched(path, is_dir) {
                     Match::Ignore(_) => return true,
                     Match::Whitelist(_) => return false,
                     Match::None => {}

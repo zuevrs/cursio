@@ -59,10 +59,25 @@ pub(super) struct Face<'a> {
     pub(super) columns: usize,
 }
 
+/// How tall a line of a change is, by the size of its text, and how large its numbers are: 20 points and 11 at the 12 of the usual size, the line and the numbers of the diff of the
+/// editor that Cursor carries.
+const ROW_OF_SIZE: f32 = 20.0 / 12.0;
+const NUMBERS_OF_SIZE: f32 = 11.0 / 12.0;
+
+/// A length kept to the half point, as every edge of the window is, so that the rows of a long change stand on whole pixels one after the other.
+fn on_half_points(points: f32) -> f32 {
+    (points * 2.0).round() / 2.0
+}
+
 impl Face<'_> {
     /// How tall one line of text is, with its air.
     pub(super) fn row(&self) -> f32 {
-        self.size * 1.5
+        on_half_points(self.size * ROW_OF_SIZE)
+    }
+
+    /// How large the numbers of a line are: a point under its text at the usual size.
+    pub(super) fn numbers(&self) -> f32 {
+        on_half_points(self.size * NUMBERS_OF_SIZE)
     }
 }
 
@@ -171,6 +186,7 @@ impl Workspace {
                 .pr(px(8.0))
                 .flex()
                 .justify_end()
+                .text_size(px(face.numbers()))
                 .text_color(theme.text_faint)
                 .child(at.map(|at| at.to_string()).unwrap_or_default())
         };
@@ -264,6 +280,7 @@ impl Workspace {
                             .pr(px(6.0))
                             .flex()
                             .justify_end()
+                            .text_size(px(face.numbers()))
                             .text_color(theme.text_faint)
                             .child(num.map(|n| n.to_string()).unwrap_or_default()),
                     )

@@ -125,13 +125,14 @@ impl Tree {
     }
 
     /// The files in the folders that have been read so far, by their paths from the root, in order: what there is to look
-    /// through for a file before the whole of the project has been read (or, on another computer, has come).
+    /// through for a file before the whole of the project has been read (or, on another computer, has come). What the ignore files
+    /// leave out is not among them, listed in the tree or not: a search for a file is not to find build output.
     pub fn known_files(&self) -> Vec<String> {
         let mut known: Vec<String> = self
             .listings
             .values()
             .flat_map(|listing| listing.entries.iter())
-            .filter(|entry| !entry.dir)
+            .filter(|entry| !entry.dir && !entry.ignored)
             .filter_map(|entry| entry.path.strip_prefix(&self.root).ok())
             .map(crate::os_fs::git_name)
             .collect();
@@ -176,7 +177,7 @@ impl Tree {
         }
         for _ in 0..CHAIN_MOST {
             let Some(next) = self.sole_folder(&shown.path) else { break };
-            shown = Entry { path: next.path.clone(), name: format!("{}/{}", shown.name, next.name), dir: true, link: next.link };
+            shown = Entry { path: next.path.clone(), name: format!("{}/{}", shown.name, next.name), dir: true, link: next.link, ignored: next.ignored };
         }
         shown
     }
@@ -462,6 +463,8 @@ impl Tree {
                     dir: false,
                     // Git's list says nothing of what a path is on the disk: only the tree of the files marks a link.
                     link: false,
+                    // A file that git says has changed is not one that the ignore files leave out.
+                    ignored: false,
                 },
                 depth: 0,
                 open: false,
@@ -985,8 +988,8 @@ mod tests {
             entries: names
                 .iter()
                 .map(|name| match name.strip_suffix('/') {
-                    Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false },
-                    None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false },
+                    Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false, ignored: false },
+                    None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, ignored: false },
                 })
                 .collect(),
             more: 0,

@@ -272,7 +272,7 @@ mod tests {
 
     fn item(path: &str, depth: usize, dir: bool, open: bool) -> Row {
         let name = path.rsplit('/').next().unwrap().to_string();
-        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth, open }
+        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth, open }
     }
 
     /// A tree of `/p`: `a` (a folder with three files), `b` (a folder, a file after it) and `c.txt`.

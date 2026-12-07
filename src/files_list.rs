@@ -46,7 +46,12 @@ pub struct Look {
     pub link: bool,
     /// The row is a folder that is open and has not been read yet (the note that it is being read stands under it): its picture is a ring until what is in it has come.
     pub waiting: bool,
+    /// The row is something that the ignore files of the project leave out (`disk::Entry::ignored`): it is drawn at `IGNORED_OPACITY` of its ink.
+    pub ignored: bool,
 }
+
+/// How much of its ink a row that the ignore files leave out is drawn in: it is in the folder and it is not the project's, so it is a little quieter than the rows around it.
+pub const IGNORED_OPACITY: f32 = 0.8;
 
 /// What each row of the tree is marked with, by the id of the row.
 pub type Looks = Rc<RefCell<HashMap<SharedString, Look>>>;
@@ -185,7 +190,7 @@ pub fn signature(tree: &Files, rows: &[Row], here: Option<&Path>, listed: bool) 
     (listed, here).hash(&mut hasher);
     for row in rows {
         match row {
-            Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, entry.link, depth, open).hash(&mut hasher),
+            Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, entry.link, entry.ignored, depth, open).hash(&mut hasher),
             Row::More { count, depth } => (1u8, count, depth).hash(&mut hasher),
             Row::Waiting { depth } => (2u8, depth).hash(&mut hasher),
         }
@@ -257,6 +262,7 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
                 below: if entry.dir { tree.changed_under(&entry.path) } else { 0 },
                 link: entry.link,
                 waiting,
+                ignored: entry.ignored,
             };
             if look != Look::default() {
                 looks.insert(id_of(&entry.path), look);
@@ -709,14 +715,14 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     // The root row (`files_view::root_row`) is the level 0 and the first row of the tree the level 1: every row stands one level in under it.
     let level = entry.depth() + 1;
     let indent = design::SM + level as f32 * INDENT;
-    // A row of 26 points has the corner of a small thing (design60: 6 up to 26 points tall, 10 from 28), and the room before its words is the content's own, so that the guides, which are
-    // drawn in the content from its left edge, stand where the row's edge is.
+    // A row has the corner of its height (design60: 6 up to 26 points tall, 10 from 28: a row of the comfortable density is a control's, a compact one a chip's), and the room before its words
+    // is the content's own, so that the guides, which are drawn in the content from its left edge, stand where the row's edge is.
     let line = ListItem::new((if stuck { "file-stuck-row" } else { "file" }, ix))
         .h(px(row_height()))
         .py(px(0.0))
         .pl(px(0.0))
         .pr(px(design::SM))
-        .shaped(Form::Chip)
+        .shaped(Form::of_height(row_height()))
         .when(pressed && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)))
         .when(picked && shown.focused, |line| line.shadow(crate::controls::focus_ring(&theme)));
     // The hairlines of the levels, one point wide at 6 per cent of the ink (`design::line`), over the whole height of the row.
@@ -812,6 +818,8 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         .flex()
         .items_center()
         .gap(px(design::XS))
+        // What the ignore files leave out is listed in the ink of the other rows at a part of it, and moves nothing.
+        .when(look.ignored, |this| this.opacity(IGNORED_OPACITY))
         .children(guides(&theme))
         .child(slot)
         .child(
@@ -933,7 +941,7 @@ mod tests {
 
     fn item(path: &str, depth: usize, dir: bool, open: bool) -> Row {
         let name = path.rsplit('/').next().unwrap().to_string();
-        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth, open }
+        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth, open }
     }
 
     fn ids(items: &[TreeItem]) -> Vec<String> {

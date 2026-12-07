@@ -36,7 +36,7 @@ impl gpui_kit::Render for Host {
 
 fn item(path: &str, depth: usize, dir: bool, open: bool) -> Row {
     let name = path.rsplit('/').next().unwrap().to_string();
-    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth, open }
+    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth, open }
 }
 
 /// `src` with sixty files in it, then `tail.rs`, then `zeta` with forty: long enough to scroll far down inside `src`, and to leave it behind.

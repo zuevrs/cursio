@@ -49,3 +49,33 @@ fn the_tree_of_the_files_panel_lists_the_ignored_files_when_made_so_or_told_so_a
     assert_eq!(lines(&tree), ["src", ".gitignore", "a.rs"], "and back");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What the lines of the project leave out is listed as itself, marked, and its folders are not read until they are opened: a search for a file is not offered what is in them.
+#[test]
+fn a_folder_that_is_left_out_is_listed_but_read_only_when_it_is_opened_and_no_search_is_offered_what_is_in_it() {
+    let dir = a_folder_with_ignored_files("files-ignored-lazy");
+    std::fs::write(dir.join("target").join("out.o"), "x").unwrap();
+    let mut tree = Tree::new_with(dir.clone(), true);
+    let marks = |tree: &Tree| -> Vec<(String, bool)> {
+        tree.rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Item { entry, .. } => Some((entry.name, entry.ignored)),
+                _ => None,
+            })
+            .collect()
+    };
+    let at_first = marks(&tree);
+    assert!(at_first.contains(&("target".to_string(), true)) && at_first.contains(&("a.rs".to_string(), false)), "{at_first:?}");
+    assert!(!tree.listings.contains_key(&dir.join("target")), "the folder is a line of the tree and is not read until it is opened");
+
+    let known = tree.known_files();
+    assert!(known.contains(&"a.rs".to_string()), "{known:?}");
+    assert!(!known.contains(&"secret.txt".to_string()) && !known.contains(&"build.log".to_string()), "what the lines leave out is not offered to a search: {known:?}");
+
+    tree.toggle(&dir.join("target"));
+    assert!(tree.listings.contains_key(&dir.join("target")), "opened, it is read");
+    assert!(marks(&tree).contains(&("out.o".to_string(), true)), "and what it holds is marked with it: {:?}", marks(&tree));
+    assert!(!tree.known_files().contains(&"target/out.o".to_string()), "and not offered to a search either");
+    let _ = std::fs::remove_dir_all(&dir);
+}

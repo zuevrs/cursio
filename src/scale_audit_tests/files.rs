@@ -49,7 +49,7 @@ fn tree_work(folders: usize) -> impl FnOnce() -> (usize, usize, Tree) {
     let root = PathBuf::from("/work/project");
     let mut tree = Tree::far(root.clone());
     let mut rng = Rng::new(62);
-    let top: Vec<Entry> = (0..folders).map(|at| Entry { path: root.join(format!("dir{at:05}")), name: format!("dir{at:05}"), dir: true, link: false }).collect();
+    let top: Vec<Entry> = (0..folders).map(|at| Entry { path: root.join(format!("dir{at:05}")), name: format!("dir{at:05}"), dir: true, link: false, ignored: false }).collect();
     // The root is open already (a tree begins with its first level open); the folders under it are opened here.
     tree.fill(&root, Listing { entries: top.clone(), more: 0 });
     let mut changes = Vec::new();
@@ -58,7 +58,7 @@ fn tree_work(folders: usize) -> impl FnOnce() -> (usize, usize, Tree) {
         let entries: Vec<Entry> = (0..20)
             .map(|at| {
                 let name = format!("{}_{at}.rs", input::words(&mut rng, 1));
-                Entry { path: folder.path.join(&name), name, dir: false, link: false }
+                Entry { path: folder.path.join(&name), name, dir: false, link: false, ignored: false }
             })
             .collect();
         if changes.len() < 3000 {

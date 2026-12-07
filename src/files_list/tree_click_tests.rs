@@ -49,7 +49,7 @@ impl gpui_kit::Render for Host {
 
 fn row_of(path: &str, dir: bool) -> Row {
     let name = path.rsplit('/').next().unwrap().to_string();
-    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false }, depth: 0, open: false }
+    Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth: 0, open: false }
 }
 
 /// A press of the left button over a point of the window, as the mouse makes it. Each is its own turn of the app, so that what the tree says of its

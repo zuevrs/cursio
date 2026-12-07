@@ -121,8 +121,8 @@ fn told(names: &[&str], at: &Path) -> Listing {
     let entries = names
         .iter()
         .map(|name| match name.strip_suffix('/') {
-            Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false },
-            None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false },
+            Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false, ignored: false },
+            None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, ignored: false },
         })
         .collect();
     Listing { entries, more: 0 }

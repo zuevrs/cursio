@@ -1,6 +1,6 @@
-//! The switch `Show ignored files` of the Projects page (`show_ignored_files`): one row after the Editor row, which is the other row of the Files panel, and not at the head of the page; off
-//! until the file says it is on, and a press picks the other end. The words under the title say what the Files panel lists then, a search finds the row by the words a person looks for it
-//! by, and the line that a script reads says the state. What the key does to the tree is in `disk_ignored_tests`. Nothing here pins a size, a colour or a word.
+//! The switch `Show ignored files` of the Projects page (`show_ignored_files`): one row after the Editor row, which is the other row of the Files panel, and not at the head of the page; on
+//! until the file says it is off (mended: it was off until the file said on), and a press picks the other end. The words under the title say what the Files panel lists then, a search finds
+//! the row by the words a person looks for it by, and the line that a script reads says the state. What the key does to the tree is in `disk_ignored_tests`. Nothing here pins a size, a colour or a word.
 
 use super::*;
 
@@ -29,21 +29,21 @@ fn the_row_stands_right_after_the_editor_row_and_not_at_the_head_of_the_page(cx:
 }
 
 #[gpui_kit::test]
-fn the_switch_is_off_until_the_file_says_it_is_on_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
+fn the_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-show-ignored-files"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.has("settings-row-show-ignored-files"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(said(cx, &view).contains("  files: show ignored off\n"), "{}", said(cx, &view));
-    // The file says nothing: the switch is off, so a press turns it on.
-    click(cx, handle, "settings-show-ignored-files");
-    assert_eq!(*picked.borrow(), [Pick::ShowIgnoredFiles(true)]);
-    // The file says it is on: a press turns it off.
-    show(cx, handle, &view, &Config { show_ignored_files: true, ..Config::default() });
     assert!(said(cx, &view).contains("  files: show ignored on\n"), "{}", said(cx, &view));
+    // The file says nothing: the switch is on, so a press turns it off.
     click(cx, handle, "settings-show-ignored-files");
-    assert_eq!(*picked.borrow(), [Pick::ShowIgnoredFiles(true), Pick::ShowIgnoredFiles(false)]);
+    assert_eq!(*picked.borrow(), [Pick::ShowIgnoredFiles(false)]);
+    // The file says it is off: a press turns it on.
+    show(cx, handle, &view, &Config { show_ignored_files: false, ..Config::default() });
+    assert!(said(cx, &view).contains("  files: show ignored off\n"), "{}", said(cx, &view));
+    click(cx, handle, "settings-show-ignored-files");
+    assert_eq!(*picked.borrow(), [Pick::ShowIgnoredFiles(false), Pick::ShowIgnoredFiles(true)]);
 }
 
 #[gpui_kit::test]

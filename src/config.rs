@@ -5598,8 +5598,9 @@ pub struct Config {
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
     /// `colour`. Nothing about either list moves in `calm`.
     pub file_icons: FileIcons,
-    /// Whether the Files panel lists what git leaves out (`show_ignored_files`: `node_modules`, `target`, build output, anything a `.gitignore` names), among the other files. Off unless the file
-    /// says on, as it always was; `.git` and `.DS_Store` are never listed. Settings, Projects has the switch `Show ignored files`, under the row of the editor.
+    /// Whether the Files panel lists what git leaves out (`show_ignored_files`: `node_modules`, `target`, build output, anything a `.gitignore` names), among the other files, a little quieter
+    /// than they. On unless the file says off; a folder of them is read only when it is opened. `.git` and `.DS_Store` are never listed. Settings, Projects has the switch `Show ignored files`,
+    /// under the row of the editor.
     pub show_ignored_files: bool,
     /// Whether holding Cmd for a moment shows the numbers of the first nine tabs, in the strip and in the list (`build117`, t6; `workspace/tab_numbers.rs`):
     /// the number is the key that goes to the tab (`tabs::key_numbers`). On unless the file says off (b3335: Rex Beta shows them with no switch, so a new window does; it was off
@@ -5989,7 +5990,7 @@ impl Default for Config {
             shell_icons: ShellIcons::default(),
             thread_background: ThreadBackground::default(),
             file_icons: FileIcons::default(),
-            show_ignored_files: false,
+            show_ignored_files: true,
             tab_numbers: true,
             tab_bounce: false,
             tab_status: true,
@@ -6933,9 +6934,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # or assets). In "colour" the Changes list also shows the icon before each name; in "calm" it has none.
 # file_icons = "calm"
 # Whether the Files panel lists what git leaves out: node_modules, target, build output, anything a .gitignore names.
-# false (the default) leaves them out, as it always did; true lists them among the other files. The folder .git and the
-# file .DS_Store are never listed. Settings, Projects has the switch Show ignored files.
-# show_ignored_files = false
+# true (the default) lists them among the other files, a little quieter, and reads a folder of them only when it is opened;
+# false leaves them out. The folder .git and the file .DS_Store are never listed. Settings, Projects has the switch Show ignored files.
+# show_ignored_files = true
 
 # Whether holding Cmd for a moment (0.7 s, as in Rex Beta) shows a number on the first nine tabs, in the strip and in the list at the side:
 # the number is the key that goes to the tab, Cmd 1 to Cmd 9 (the ninth is the last tab where there are more than nine). The

@@ -1257,6 +1257,8 @@ impl Workspace {
             self.files.changed_only = false;
         }
         if news {
+            // What changed in the project moved (a commit, a file staged): the file in the viewer is not read again for that, and the bar along its changed lines is asked for again.
+            self.preview_changed_ask(cx);
             cx.notify();
         }
         // What was woken for is looked at again now that the list is as git says: a change that is looked at, and the

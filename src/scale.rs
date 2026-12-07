@@ -164,14 +164,14 @@ const AGENT_CUT: f32 = 6.0;
 
 /// How tall a line of the panel at the right is, a file of the tree and a changed file, and what the compact density takes off it. The study
 /// of that panel (design65, his A949j: «весь правый сайдбар … ужасный по дизайну»; the table is over `HEAD_EDGE` in `workspace/card.rs`) read
-/// 22 in the explorer that Cursor carries and 28 in the tree of its Glass: a line of a tree is a name read at a glance and no control (what can
-/// be pressed is in the head, 24 points each), so it takes the middle, 26, and 24 compact, which is the least a row may be (a hit area).
-const PANEL_ROW: f32 = 26.0;
-const PANEL_CUT: f32 = 2.0;
+/// 22 in the explorer that Cursor carries and 28 in the tree of its Glass; the middle, 26, was taken first, and the line is now the 28 of the Glass tree, which is the pitch that the
+/// tree is set against, while 24 compact is still the least a row may be (a hit area). A row of 28 has the corner of a control, which is what `Form::of_height` says of its height.
+const PANEL_ROW: f32 = 28.0;
+const PANEL_CUT: f32 = 4.0;
 
 /// The comfortable height of each row and its compact one, in design points. A row of one line of a list or a menu is `controls::ROW` (32, compact 28) and a row of two lines
 /// `controls::ROW_TWO` (36, compact 32); the exceptions are the tab of the sidebar's list and the session in the same list, which are ONE row (`TAB_ROW`, 30, compact 26), the row of the list of what goes on, which has room for a
-/// name and a state at 11 points and an age (`AGENT_ROW`, 44, compact 38), and the two rows of the panel at the right (`PANEL_ROW`, 26, compact 24). A page's own rows (`Setting`,
+/// name and a state at 11 points and an age (`AGENT_ROW`, 44, compact 38), and the two rows of the panel at the right (`PANEL_ROW`, 28, compact 24). A page's own rows (`Setting`,
 /// `Listed`) are as tall as their words and the room round them make them, and these are the least they are.
 const ROWS: [(Row, f32, f32); 9] = [
     (Row::Session, TAB_ROW, TAB_ROW - COMPACT_CUT),
@@ -268,10 +268,8 @@ mod tests {
             assert_eq!(Density::Comfortable.row_height(row), comfortable);
             assert_eq!(Density::Compact.row_height(row), compact);
             let cut = 1.0 - compact / comfortable;
-            // The two rows of the panel at the right are 26 and take 2 off (design65): 8 per cent, which is as much as a row of 26 can lose
-            // and stay a hit area of 24. Every other row keeps the 10 to 18 per cent it always had.
-            let least = if matches!(row, Row::Change | Row::File) { 0.07 } else { 0.10 };
-            assert!((least..=0.18).contains(&cut), "{row:?} loses {:.0}%", cut * 100.0);
+            // Every row keeps the 10 to 18 per cent it always had, the two rows of the panel at the right too since they are 28 and take 4 off.
+            assert!((0.10..=0.18).contains(&cut), "{row:?} loses {:.0}%", cut * 100.0);
             assert!(compact >= 24.0, "{row:?} is {compact}: a row is a hit area of 24 points at the least");
         }
         // A row is told once: the table has no row twice.
@@ -287,11 +285,9 @@ mod tests {
         // A session's row and a tab's are one row of the list, one height (the old 32 of the session's pin is gone with the second recipe of the list).
         assert_eq!(Density::Comfortable.row_height(Row::Session), Density::Comfortable.row_height(Row::Tab));
         assert_eq!(Density::Compact.row_height(Row::Session), Density::Compact.row_height(Row::Tab));
-        // design65 (his A949j, the table over `HEAD_EDGE` in `workspace/card.rs`): the panel at the right has its own height, 26 and 24 compact, for
-        // its two lists, the files and the changed files; between the explorer of Cursor (22) and the tree of its Glass (28), and the two are one height.
-        for row in [Row::Change, Row::File] {
-            assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (26.0, 24.0), "{row:?} is a line of the panel at the right");
-            assert!((22.0..=28.0).contains(&Density::Comfortable.row_height(row)), "{row:?} stays between the two references");
+        // The panel at the right has one height for its two lists, the files and the changed files, in both densities.
+        for density in [Density::Comfortable, Density::Compact] {
+            assert_eq!(density.row_height(Row::Change), density.row_height(Row::File), "the files and the changed files are one height");
         }
         assert_eq!((Density::Comfortable.row_height(Row::Two), Density::Compact.row_height(Row::Two)), (36.0, 32.0), "two lines");
         // The one height is the library's pitch of a menu as well, so that no list or menu is paced by itself.
