@@ -129,7 +129,7 @@ fn tabs_and_front(cx: &mut TestAppContext, o: &Opened) -> (usize, Option<u32>) {
 }
 
 #[gpui_kit::test]
-fn the_menu_starts_with_the_two_tasks_and_lists_an_agent_that_waits_until_it_is_answered(cx: &mut TestAppContext) {
+fn the_menu_starts_with_the_two_tasks_and_lists_an_agent_that_waits_until_it_is_answered_and_then_one_at_work_until_it_ends(cx: &mut TestAppContext) {
     let o = opened(cx);
     let first = lines(cx, &o);
     assert!(matches!(&first[0], Line::Entry { act: Act::NewThread, .. }) && matches!(&first[1], Line::Entry { act: Act::NewTerminal, .. }), "{first:?}");
@@ -139,8 +139,14 @@ fn the_menu_starts_with_the_two_tasks_and_lists_an_agent_that_waits_until_it_is_
     assert_eq!(agents_in(&asked), vec![Act::Agent { machine: None, pane: PANE }], "{asked:?}");
     let words = asked.iter().find_map(|line| match line { Line::Entry { words, act: Act::Agent { .. } } => Some(words.clone()), _ => None }).expect("the agent is listed");
     assert!(words.starts_with("Claude Code"), "it is told by what it is: {words:?}");
-    // The agent goes on: it is no longer one that waits, and the menu is what it was.
+    // The agent goes on: it is no longer one that waits, and the menu lists it among those at work (mended to the NEW fact, b5153: it listed nothing for an agent at work).
     says(cx, &o, AgentState::Working);
+    let working = lines(cx, &o);
+    assert_eq!(agents_in(&working), vec![Act::Agent { machine: None, pane: PANE }], "{working:?}");
+    assert!(working.contains(&Line::Heading(rail::Look::Working.word().to_string())), "{working:?}");
+    assert!(!working.contains(&Line::Heading(rail::Look::Waiting.word().to_string())), "it waits no more: {working:?}");
+    // It finishes: it is in neither group, and the menu is what it was.
+    says(cx, &o, AgentState::Done);
     assert_eq!(lines(cx, &o), first);
 }
 

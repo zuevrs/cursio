@@ -15,6 +15,11 @@ use crate::typeahead::Run;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
+/// What a path typed in the list's field names: the folder's names to choose from.
+pub mod browse;
+/// The paths that were put into a pane through the list, which it shows first with a clock.
+pub mod chosen;
+
 /// The most paths the list has.
 pub const MOST: usize = 30;
 
@@ -277,3 +282,7 @@ mod text_folding_tests;
 mod go_to_directory_tests;
 #[cfg(test)]
 mod cd_spelling_tests;
+#[cfg(test)]
+mod browse_tests;
+#[cfg(test)]
+mod chosen_tests;

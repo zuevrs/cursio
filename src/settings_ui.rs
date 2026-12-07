@@ -179,6 +179,8 @@ mod diagnostics_live;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
 pub(crate) use permissions_page::asked_words as permission_words;
+// The sentence that the row `Update channel` says under its title for a channel, which the palette's page of the channels says under each of its rows too.
+pub(crate) use about_page::channel_detail as update_channel_sentence;
 // The page `Places`: the places of the window that a plugin may fill, written from the table that the host checks a plugin against (b2703).
 mod places_page;
 // The page `Accounts`: every account of each agent in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).

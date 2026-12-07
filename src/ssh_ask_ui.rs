@@ -1,5 +1,6 @@
 //! The card that puts a question of ssh to the person (`ssh_ask`): what ssh asked, as it asked it, and the way to answer. A secret is typed in a
-//! field that shows no letters, a yes or a no is two buttons, and a note is only read. The card is a sheet over the whole window, as the import
+//! field that shows no letters, a yes or a no is two buttons, and a note is only read. A yes or a no that is ssh's first meeting with a host (`HostKey`) is a card of its own: the
+//! fingerprint is what the person looks at, and Trust and Connect, Copy Fingerprint and Cancel are the ways on. The card is a sheet over the whole window, as the import
 //! is: ssh waits for the answer whichever Computer is in front, and the Computer that ssh is reaching may not be the one that is.
 //!
 //! The answer leaves the card in an event and nowhere else; the card keeps no copy of it, and the view of a question that has been answered is
@@ -34,6 +35,39 @@ impl EventEmitter<AskEvent> for AskView {}
 
 const WIDTH: f32 = 440.0;
 
+/// What ssh says of a host whose key it has not met: the name it knows the host by, the kind of the key and its fingerprint, each as ssh wrote it. The card puts the fingerprint
+/// where the person looks for it and offers to copy it, to be compared with the one that the owner of the Computer gives.
+#[cfg(unix)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostKey {
+    /// The host as ssh names it, with its address when it has one: `devbox (10.0.0.4)`.
+    pub host: String,
+    /// The kind of the key: `ED25519`, `ECDSA`, `RSA`.
+    pub kind: String,
+    /// The fingerprint: `SHA256:` and its letters, or the hex pairs that an older ssh writes.
+    pub fingerprint: String,
+}
+
+#[cfg(unix)]
+impl HostKey {
+    /// The key that the words of a question are about: none when they are not ssh's first meeting with a host (a passphrase, the use of a key, a prompt that is cut short), and then the card
+    /// shows what ssh said as it said it, like any other yes or no. A name with a control character in it, or a fingerprint with a blank in it, is not taken for one: nothing that is put
+    /// where a person decides to trust is more than what ssh wrote on one line.
+    pub fn of(text: &str) -> Option<HostKey> {
+        let host = text.lines().find_map(|line| {
+            let (_, rest) = line.split_once("The authenticity of host '")?;
+            let (host, _) = rest.rsplit_once("' can't be established")?;
+            Some(host.trim().to_string())
+        })?;
+        let (kind, fingerprint) = text.lines().find_map(|line| {
+            let (kind, rest) = line.trim().split_once(" key fingerprint is ")?;
+            Some((kind.trim().to_string(), rest.split_whitespace().next()?.trim_end_matches('.').to_string()))
+        })?;
+        let plain = |word: &str| !word.is_empty() && word.chars().all(|letter| letter.is_ascii_graphic());
+        (!host.is_empty() && !host.chars().any(char::is_control) && plain(&kind) && plain(&fingerprint)).then_some(HostKey { host, kind, fingerprint })
+    }
+}
+
 pub struct AskView {
     focus: FocusHandle,
     theme: Theme,
@@ -42,13 +76,32 @@ pub struct AskView {
     /// What a secret is typed in; it is drawn for a question of that kind only.
     typed: Entity<Field>,
     _typing: Subscription,
+    /// The key that the question asks to trust, when it is ssh's first meeting with a host: the card is the one of a key then.
+    #[cfg(unix)]
+    key: Option<HostKey>,
+    /// The fingerprint was copied: its button says so.
+    #[cfg(unix)]
+    copied: bool,
 }
 
 impl AskView {
     pub fn new(question: Question, theme: Theme, mono: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let typed = cx.new(|cx| Field::secret(tr!("Your answer"), theme, 13.0, window, cx));
         let typing = cx.subscribe(&typed, |_, _, _: &FieldEvent, cx| cx.notify());
-        let view = AskView { focus: cx.focus_handle(), theme, mono, question, typed, _typing: typing };
+        #[cfg(unix)]
+        let key = if question.kind == Kind::Confirm { HostKey::of(&question.text) } else { None };
+        let view = AskView {
+            focus: cx.focus_handle(),
+            theme,
+            mono,
+            question,
+            typed,
+            _typing: typing,
+            #[cfg(unix)]
+            key,
+            #[cfg(unix)]
+            copied: false,
+        };
         view.take_keyboard(window, cx);
         view
     }
@@ -107,6 +160,22 @@ impl AskView {
         cx.emit(AskEvent::Answered { id: self.question.id, text: text.to_string() });
     }
 
+    /// The fingerprint of the key that ssh asks to trust goes to the clipboard, to be compared with the one that the owner of the Computer gives. False for a question that is of no key.
+    #[cfg(unix)]
+    pub fn copy_fingerprint(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(key) = &self.key else { return false };
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(key.fingerprint.clone()));
+        self.copied = true;
+        cx.notify();
+        true
+    }
+
+    /// The key that the card asks to trust, none for any other question: for a test.
+    #[cfg(all(test, unix))]
+    pub fn host_key(&self) -> Option<&HostKey> {
+        self.key.as_ref()
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "escape" => {
@@ -128,15 +197,11 @@ impl Focusable for AskView {
     }
 }
 
-impl Render for AskView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let (id, kind) = (self.question.id, self.question.kind);
-        let lead = match kind {
-            Kind::Note => tr!("ssh shows this while it goes on"),
-            _ => tr!("ssh needs an answer to go on"),
-        };
-        let heading = div()
+impl AskView {
+    /// The line at the top of a card: what is being reached, and the way to put the card away.
+    fn heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (theme, id, kind) = (self.theme, self.question.id, self.question.kind);
+        div()
             .flex()
             .items_center()
             .gap(px(10.0))
@@ -155,7 +220,106 @@ impl Render for AskView {
                 widgets::round_button("ssh-ask-x", assets::CLOSE, theme, 28.0)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(AskEvent::PutAway(id)))),
                 || "ssh-ask-x".to_string(),
+            ))
+    }
+
+    /// The sheet over the whole window that a card stands in the middle of: it takes the keyboard and the clicks, so that nothing under it hears them.
+    fn sheet(&self, card: impl IntoElement, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("ssh-ask")
+            .focus_trap("ssh-ask-trap", &self.focus)
+            .key_context("SshAsk")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(24.0))
+            .bg(self.theme.scrim)
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            .child(card)
+    }
+
+    /// The card of ssh's first meeting with a host (`HostKey`): what the person is asked to trust, the fingerprint where it is read and compared, and the three ways on. The two buttons
+    /// that answer are the plain yes and no with other words, so what ssh is given and what a script clicks (`ssh-ask-yes`, `ssh-ask-no`) are what they are for any yes or no.
+    #[cfg(unix)]
+    fn host_key_card(&self, key: &HostKey, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let fingerprint = named(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .p(px(10.0))
+                .shaped(Form::Chip)
+                .bg(theme.chip)
+                .font_family(self.mono.clone())
+                .text_size(px(12.0))
+                .text_color(theme.text_dim)
+                .child(SharedString::from(key.host.clone()))
+                .child(SharedString::from(key.kind.clone()))
+                .child(div().text_color(theme.text).child(SharedString::from(key.fingerprint.clone()))),
+            || "ssh-ask-fingerprint".to_string(),
+        );
+        let buttons = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.0))
+            .child(named(
+                widgets::button("ssh-ask-copy", if self.copied { tr!("Copied") } else { tr!("Copy Fingerprint") }, Weight::Secondary, theme).on_click(
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.copy_fingerprint(cx);
+                    }),
+                ),
+                || "ssh-ask-copy".to_string(),
+            ))
+            .child(named(
+                widgets::button("ssh-ask-no", tr!("Cancel"), Weight::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.say(false, cx))),
+                || "ssh-ask-no".to_string(),
+            ))
+            .child(named(
+                widgets::button("ssh-ask-yes", tr!("Trust and Connect"), Weight::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.say(true, cx))),
+                || "ssh-ask-yes".to_string(),
             ));
+        let card = widgets::card_of(theme, design::CARD)
+            .w(px(WIDTH))
+            .max_w(gpui_kit::relative(0.94))
+            .p(px(design::LG))
+            .gap(px(12.0))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                this.take_keyboard(window, cx);
+                cx.stop_propagation();
+            }))
+            .child(self.heading(cx))
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(theme.text_dim)
+                    .child(tr!("ssh has not met this computer before. Trust it only if this is the fingerprint you expect.")),
+            )
+            .child(fingerprint)
+            .child(buttons);
+        self.sheet(card, cx)
+    }
+}
+
+impl Render for AskView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(unix)]
+        if let Some(key) = self.key.clone() {
+            return self.host_key_card(&key, cx).into_any_element();
+        }
+        let theme = self.theme;
+        let kind = self.question.kind;
+        let lead = match kind {
+            Kind::Note => tr!("ssh shows this while it goes on"),
+            _ => tr!("ssh needs an answer to go on"),
+        };
+        let id = self.question.id;
         let asked = named(
             div()
                 .max_h(px(240.0))
@@ -222,27 +386,14 @@ impl Render for AskView {
                 this.take_keyboard(window, cx);
                 cx.stop_propagation();
             }))
-            .child(heading)
+            .child(self.heading(cx))
             .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(lead))
             .child(asked)
             .when(kind == Kind::Secret, |card| card.child(well))
             .child(buttons);
-        div()
-            .id("ssh-ask")
-            .focus_trap("ssh-ask-trap", &self.focus)
-            .key_context("SshAsk")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .px(px(24.0))
-            .bg(theme.scrim)
-            .on_key_down(cx.listener(Self::key_down))
-            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
-            .child(card)
+        self.sheet(card, cx).into_any_element()
     }
 }
+
+#[cfg(all(test, unix))]
+mod host_key_tests;

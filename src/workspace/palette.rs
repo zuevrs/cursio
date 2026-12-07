@@ -175,6 +175,8 @@ impl Workspace {
                 // A key was set on a command where it stands in the list: it is kept, and the line at the foot says so with Undo.
                 PaletteEvent::Remap { now, before, words } => this.key_remapped(now.clone(), before.clone(), words.clone(), window, cx),
                 PaletteEvent::Back => this.palette_back(window, cx),
+                // A row that has a clock was taken out of the paths that were put into a pane before.
+                PaletteEvent::ForgetPath(path) => this.forget_inserted_path(path, palette, cx),
             },
         )
     }

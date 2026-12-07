@@ -2,6 +2,9 @@
 //! typed, and the one that is picked typed into the pane that has the keyboard. What is listed, in which order and how a path is quoted is
 //! `recent_paths.rs`; this is the window's side: where the panes are now, which commands have run, and where the words go.
 //!
+//! The list is also a place to browse (`palette/path_page.rs`, `recent_paths/browse.rs`): a path typed in its field is looked into, and the paths that were put into a pane through the list
+//! come first with a clock (`recent_paths/chosen.rs`), which Command-Delete takes out of those.
+//!
 //! `Go to recent folder...` is the same list kept to the folders, and the one that is picked is gone to: the pane's shell is told to `cd` there
 //! (`recent_paths::cd_input`), where `Insert recent path...` only types a path and sends nothing.
 
@@ -42,8 +45,37 @@ impl Workspace {
         }
         let (entries, nothing) = self.recent_path_entries(cx);
         let theme = self.theme;
-        let palette = cx.new(|cx| Palette::recent_paths(entries, nothing, theme, window, cx));
+        // A window of this Mac browses: a path typed in the field is looked into on its disk. A window of another computer lists none of this Mac's paths, and has nothing to browse.
+        let browse = self.machine.is_none().then(|| (crate::procinfo::home(), self.used_paths()));
+        let palette = cx.new(|cx| {
+            let palette = Palette::recent_paths(entries, nothing, theme, window, cx);
+            match browse {
+                Some((home, used)) => palette.browsing(home, used),
+                None => palette,
+            }
+        });
         self.show_palette(palette, window, cx);
+    }
+
+    /// The paths that were put into a pane through the list before, newest first, that are still there. None where `terminal.recent_paths` is off (it is the switch of keeping a record of paths) and in
+    /// a window of another computer.
+    pub(super) fn used_paths(&self) -> Vec<PathBuf> {
+        if self.machine.is_some() || !self.config.terminal.recent_paths {
+            return Vec::new();
+        }
+        self.inserted_paths.listed().into_iter().filter(|path| path.exists()).collect()
+    }
+
+    /// A row that has a clock was taken out (Command-Delete): the path is no more among those that were put into a pane before, and the list is made again where it stands, with what is typed and
+    /// the place of the light kept. A path that the panes or the commands name too is still listed, without the clock: those rows are read from what is there, and are not a thing to forget.
+    pub(super) fn forget_inserted_path(&mut self, path: &Path, palette: &Entity<Palette>, cx: &mut Context<Self>) {
+        self.inserted_paths.forget(path);
+        let (entries, _) = self.recent_path_entries(cx);
+        let used = self.used_paths();
+        palette.update(cx, |palette, cx| {
+            palette.set_used_paths(used);
+            palette.set_entries(entries, cx);
+        });
     }
 
     /// The rows of the list, newest first, and the sentence for an empty one. The folders of the panes of the tab in front come first, the pane
@@ -59,10 +91,16 @@ impl Workspace {
         let home = crate::procinfo::home();
         let there = |path: &Path| path.exists();
         let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
-        let entries = found
-            .iter()
-            .map(|path| Entry::recent_path(path, &recent_paths::shown_folder(path, home.as_deref()), path.is_dir()))
-            .collect();
+        // The paths that were put into a pane through the list come first, with a clock; the paths that the panes and the commands name follow, those among the first left out.
+        let used = self.used_paths();
+        let mut entries: Vec<Entry> =
+            used.iter().map(|path| Entry::used_path(path, &recent_paths::shown_folder(path, home.as_deref()), path.is_dir())).collect();
+        entries.extend(
+            found
+                .iter()
+                .filter(|path| !used.contains(path))
+                .map(|path| Entry::recent_path(path, &recent_paths::shown_folder(path, home.as_deref()), path.is_dir())),
+        );
         (entries, tr!(NOTHING).to_string())
     }
 
@@ -86,6 +124,10 @@ impl Workspace {
     pub(super) fn insert_recent_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let text = recent_paths::typed(path, self.focused_runs_agent(cx));
         if self.paste_into_focused_or_chat(&text, window, cx) {
+            // It is the newest of the paths that were put into a pane, and the list shows it first with a clock the next time (not for a window of another computer, and not with the record of paths off).
+            if self.machine.is_none() && self.config.terminal.recent_paths {
+                self.inserted_paths.choose(path);
+            }
             self.focus_current(window, cx);
         }
     }

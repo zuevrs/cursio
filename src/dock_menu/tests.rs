@@ -41,13 +41,14 @@ fn waiting(machine: Option<&str>, pane: u32) -> Act {
 }
 
 #[test]
-fn the_menu_is_the_two_lines_that_make_a_tab_when_nothing_waits_and_no_project_was_worked_in() {
-    let agents = [agent_of(None, 1, Look::Working, Some("api")), agent_of(None, 2, Look::Done, Some("api")), agent_of(None, 3, Look::Idle, None)];
+fn the_menu_is_the_two_lines_that_make_a_tab_when_nothing_waits_or_works_and_no_project_was_worked_in() {
+    // Mended to the NEW fact (b5153): an agent at work is listed now, so the agents here are the ones that neither wait nor work.
+    let agents = [agent_of(None, 1, Look::Error, Some("api")), agent_of(None, 2, Look::Done, Some("api")), agent_of(None, 3, Look::Idle, None)];
     assert_eq!(lines(&agents, &[], None), vec![entry("New Thread", Act::NewThread), entry("New Terminal", Act::NewTerminal)]);
 }
 
 #[test]
-fn an_agent_that_waits_is_listed_by_what_it_is_and_where_it_works_and_on_which_computer_and_nothing_else_is() {
+fn an_agent_that_waits_is_listed_by_what_it_is_and_where_it_works_and_on_which_computer_and_one_at_work_below_it_and_nothing_else_is() {
     let mut outside = agent_of(None, 7, Look::Waiting, Some("api"));
     outside.outside = Some(rail::Outside { host: "ssh".into(), cwd: None, resume: None, quiet_secs: None });
     let mut away = agent_of(Some("devbox"), rail::UNREACHABLE, Look::Waiting, None);
@@ -76,8 +77,38 @@ fn an_agent_that_waits_is_listed_by_what_it_is_and_where_it_works_and_on_which_c
             entry("Claude Code in Home on devbox", waiting(Some("devbox"), 3)),
             entry("reviewer in web", waiting(None, 4)),
             entry("Claude Code", waiting(None, 6)),
+            // Mended to the NEW fact (b5153): the agent at work (pane 1) is listed too, in a group of its own below those that wait.
+            Line::Separator,
+            Line::Heading("Working".to_string()),
+            entry("Claude Code in api", waiting(None, 1)),
         ]
     );
+}
+
+#[test]
+fn the_agents_at_work_stand_below_those_that_wait_in_a_group_of_their_own_with_a_cap_of_their_own() {
+    let mut outside = agent_of(None, 30, Look::Working, Some("api"));
+    outside.outside = Some(rail::Outside { host: "ssh".into(), cwd: None, resume: None, quiet_secs: None });
+    let mut away = agent_of(Some("devbox"), rail::UNREACHABLE, Look::Working, None);
+    away.gone = Some(rail::Gone { last_seen_secs: None, agents: 2, waiting: 0, why: None, stuck: false });
+    // Eight work, then one that is outside a window and one that is gone, and the one that waits comes last in the rail's order.
+    let mut agents: Vec<Agent> = (1..=8).map(|pane| agent_of(None, pane, Look::Working, Some("api"))).collect();
+    agents.extend([outside, away, agent_of(Some("devbox"), 20, Look::Waiting, Some("web"))]);
+    let listed = lines(&agents, &[], None);
+    let at = |look: Look| listed.iter().position(|line| *line == Line::Heading(look.word().to_string()));
+    let (waits, works) = (at(Look::Waiting).expect("a heading for the agent that waits"), at(Look::Working).expect("a heading for the agents at work"));
+    assert!(waits < works, "what needs the person stands before what works: {listed:?}");
+    assert!(matches!(&listed[waits - 1], Line::Separator) && matches!(&listed[works - 1], Line::Separator), "a rule stands before each group: {listed:?}");
+    let panes_from = |from: usize| -> Vec<u32> {
+        listed[from..].iter().take_while(|line| !matches!(line, Line::Separator)).filter_map(|line| match line { Line::Entry { act: Act::Agent { pane, .. }, .. } => Some(*pane), _ => None }).collect()
+    };
+    assert_eq!(panes_from(waits), vec![20]);
+    assert_eq!(panes_from(works), vec![1, 2, 3, 4, 5, 6], "six of the eight, in the order of the rail, and none that is outside or gone");
+    assert_eq!(MOST_WORKING, 6);
+    // The Jump List numbers what starts something in the order of the menu, so a task number says the same agent to the program that asks and to the one that answers.
+    assert_eq!(tasks(&listed).len(), 2 + 1 + 6);
+    assert_eq!(task_at(&listed, 2), Some(waiting(Some("devbox"), 20)));
+    assert_eq!(task_at(&listed, 3), Some(waiting(None, 1)));
 }
 
 #[test]

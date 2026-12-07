@@ -1575,7 +1575,8 @@ pub struct TerminalConfig {
     /// The same for the light looks alone (`extended_palette_light`, b3499), read through `extended_palette_for` too.
     pub extended_palette_light: Option<bool>,
     /// Whether `Insert recent path...` also lists the paths that the commands you ran named (`recent_paths::recent`), after the folders your panes
-    /// are in. Off, it lists the folders of the panes only and the record of the commands is not read for it.
+    /// are in, and keeps the paths you put into a pane through it (`recent_paths::chosen`) to list them first. Off, it lists the folders of the panes only,
+    /// the record of the commands is not read for it and no path you put in is kept.
     pub recent_paths: bool,
     /// Whether the last line of a shell's screen stays against the lower edge while the pane's height is dragged, and the history comes into view or
     /// goes out at the top by the point (`resize_anchors_bottom`; on unless the file says not). Off, the screen jumps by a row at a time as it always did.

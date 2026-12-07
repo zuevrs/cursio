@@ -54,6 +54,22 @@ pub fn state_word(row: &Row) -> String {
     }
 }
 
+/// The line of the menu bar's list that tells how this Mac's server stands, `Server: Up` or `Server: Mending, try 2`: the state in the words of the Diagnostics page, which the line opens.
+/// A Computer that is stuck is not this line's business, and a window that has no session for this Mac yet says that it has none. The Mac's menu bar has the list.
+#[cfg(any(target_os = "macos", test))]
+pub fn menu_line(rows: &[Row]) -> String {
+    match rows.iter().find(|row| row.computer.is_none()) {
+        Some(row) => tr_f!("Server: {state}", state = state_word(row)),
+        None => tr!("Server: not started").to_string(),
+    }
+}
+
+/// What is said when the pointer rests on that line: the row's own detail (how long it has stood so, what holds the panes), and none while there is no row.
+#[cfg(any(target_os = "macos", test))]
+pub fn menu_tip(rows: &[Row]) -> String {
+    rows.iter().find(|row| row.computer.is_none()).map(detail).unwrap_or_default()
+}
+
 /// How a state is told in colour: a link that is up is good, one that is being mended or is stuck needs a look.
 pub fn needs_a_look(row: &Row) -> bool {
     !matches!(row.condition, Condition::Up) || row.quiet
@@ -144,6 +160,33 @@ mod tests {
         let lines: Vec<String> = detail(&stuck).lines().map(str::to_string).collect();
         assert_eq!(lines[1], "the server is of another build");
         assert!(lines[0].contains(&crate::elapsed::span_fine(75u64)), "{}", lines[0]);
+    }
+
+    #[test]
+    fn the_menu_line_tells_how_this_macs_server_stands_whatever_a_computer_does() {
+        let mut quiet = row(None, Condition::Up);
+        quiet.quiet = true;
+        let stuck = Condition::Stuck { short: "build", said: "the builds differ".to_string() };
+        let lines: Vec<String> = [row(None, Condition::Up), quiet, row(None, Condition::Mending { tries: 2 }), row(None, stuck.clone())]
+            .iter()
+            .map(|this_mac| menu_line(std::slice::from_ref(this_mac)))
+            .collect();
+        let told: std::collections::BTreeSet<&String> = lines.iter().collect();
+        assert_eq!(told.len(), 4, "each way the server can stand has a line of its own: {lines:?}");
+        assert!(lines[2].contains('2'), "the number of the try is said: {}", lines[2]);
+        // A Computer that is stuck, or being mended, does not change the line about this Mac's server, wherever it is listed.
+        let others = [row(Some("studio"), stuck), row(Some("build"), Condition::Mending { tries: 1 }), row(None, Condition::Up)];
+        assert_eq!(menu_line(&others), lines[0]);
+        assert_eq!(menu_tip(&others), detail(&row(None, Condition::Up)));
+    }
+
+    #[test]
+    fn with_no_session_for_this_mac_the_line_says_so_and_has_no_tip() {
+        let computers_only = [row(Some("studio"), Condition::Up)];
+        let none = menu_line(&[]);
+        assert_eq!(menu_line(&computers_only), none);
+        assert_ne!(none, menu_line(&[row(None, Condition::Up)]), "not started is not up");
+        assert_eq!((menu_tip(&[]), menu_tip(&computers_only)), (String::new(), String::new()));
     }
 
     #[test]

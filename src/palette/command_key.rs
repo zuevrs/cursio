@@ -72,6 +72,11 @@ pub(super) fn chips_by_number() -> bool {
     chip(0).is_some()
 }
 
+/// The key that completes a typed path with the row that is lit: `⇥`, and on a PC `Tab`.
+pub(super) fn tab() -> &'static str {
+    chord_or("\u{21e5}", "tab")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

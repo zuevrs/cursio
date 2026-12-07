@@ -1,5 +1,5 @@
-//! The menu on the app's icon (b2579): the Dock menu of a Mac and the Jump List of Windows, with New Thread and New Terminal, the agents that wait for the person and the projects that
-//! were worked in lately. What stands in it is made here from what the window knows, as lines that mean the same on both systems; the one call that gives them to the system
+//! The menu on the app's icon (b2579): the Dock menu of a Mac and the Jump List of Windows, with New Thread and New Terminal, the agents that wait for the person, the agents at work and the
+//! projects that were worked in lately. What stands in it is made here from what the window knows, as lines that mean the same on both systems; the one call that gives them to the system
 //! (`give`) is where the two differ. A line is the whole of what it does (`Act`, written into the action that the system gives back), so a menu that was drawn a while ago still does
 //! what it said, and the shell does it (`Shell::dock_picked`).
 
@@ -12,6 +12,9 @@ use std::sync::Mutex;
 
 /// The most agents that wait that the menu lists: a person with more has the rail and the jump key for them.
 pub const MOST_WAITING: usize = 6;
+
+/// The most agents at work that the menu lists, in a group below those that wait: a person with more has the rail and the Board for them.
+pub const MOST_WORKING: usize = 6;
 
 /// The most projects that the menu lists.
 pub const MOST_PROJECTS: usize = 8;
@@ -28,7 +31,7 @@ pub enum Act {
     NewTerminal,
     /// A project of the recent ones, opened as `cursio PATH` opens it.
     Project(PathBuf),
-    /// An agent that waits: its pane, on its computer (`None` for this Mac), is gone to.
+    /// An agent that waits or is at work: its pane, on its computer (`None` for this Mac), is gone to.
     Agent { machine: Option<String>, pane: u32 },
 }
 
@@ -77,20 +80,24 @@ pub enum Line {
 }
 
 /// What the menu says, from the agents the rail lists, the projects of the recent list (the latest first) and the home folder, which a project's place is said from where two have one name.
-/// New Thread and New Terminal are always there; the agents that wait come next (those that are in a pane of a window, on this computer or another: an agent that was not started in Cursio has no
-/// pane to go to, and a computer that cannot be reached has no agent that anyone knows to wait), and the projects last, each by what the person calls it where the window draws it
-/// (`label`: `Config::project_label`, the name and the logo that it was given, or its folder's name where it was given none).
+/// New Thread and New Terminal are always there; the agents that wait for the person come next and those at work after them, each group under its own heading (the tabs that need the person or
+/// work, as the Board lists them; only those that are in a pane of a window, on this computer or another: an agent that was not started in Cursio has no pane to go to, and a computer that
+/// cannot be reached has no agent that anyone knows to wait or to work), and the projects last, each by what the person calls it where the window draws it (`label`: `Config::project_label`,
+/// the name and the logo that it was given, or its folder's name where it was given none).
 pub fn lines(agents: &[rail::Agent], projects: &[PathBuf], home: Option<&Path>, label: &dyn Fn(&Path) -> String) -> Vec<Line> {
     let mut lines = vec![
         Line::Entry { words: tr!("New Thread").to_string(), act: Act::NewThread },
         Line::Entry { words: tr!("New Terminal").to_string(), act: Act::NewTerminal },
     ];
-    let waiting: Vec<&rail::Agent> =
-        agents.iter().filter(|agent| agent.look == Look::Waiting && agent.gone.is_none() && agent.outside.is_none()).take(MOST_WAITING).collect();
-    if !waiting.is_empty() {
+    for (look, most) in [(Look::Waiting, MOST_WAITING), (Look::Working, MOST_WORKING)] {
+        let group: Vec<&rail::Agent> =
+            agents.iter().filter(|agent| agent.look == look && agent.gone.is_none() && agent.outside.is_none()).take(most).collect();
+        if group.is_empty() {
+            continue;
+        }
         lines.push(Line::Separator);
-        lines.push(Line::Heading(Look::Waiting.word().to_string()));
-        for agent in waiting {
+        lines.push(Line::Heading(look.word().to_string()));
+        for agent in group {
             lines.push(Line::Entry {
                 words: crate::graphemes::middle(&agent_words(agent), MOST_WORDS),
                 act: Act::Agent { machine: agent.machine().map(str::to_string), pane: agent.key.1 },
@@ -121,7 +128,7 @@ fn place_of(root: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// What an agent that waits is called in the menu: what it is (or its seat), where it works and on which computer, as `jump_words` names it on the pill.
+/// What an agent that waits or works is called in the menu: what it is (or its seat), where it works and on which computer, as `jump_words` names it on the pill.
 fn agent_words(agent: &rail::Agent) -> String {
     let place = crate::tabs::non_empty(agent.place.as_deref()).map(|place| format!(" {}", tr_f!("in {place}", place = rail::folder_words(place)))).unwrap_or_default();
     let machine = agent.machine().map(|machine| format!(" {}", tr_f!("on {machine}", machine = machine))).unwrap_or_default();

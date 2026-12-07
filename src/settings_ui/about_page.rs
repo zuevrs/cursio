@@ -79,7 +79,7 @@ pub(super) const INSTALL_WORDS: &str =
 /// What the row `Update channel` says under its title: the line of the channel that is chosen, and not of both (Rex Beta's row does the same). No preview exists today, and its line says so.
 pub(super) const CHANNEL_STABLE: &str = tr_const!("The newest release; versions marked as pre-release are left out");
 pub(super) const CHANNEL_PREVIEW: &str = tr_const!("The newest release, and versions marked as pre-release too; none exists today");
-pub(super) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static str {
+pub(crate) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static str {
     match channel {
         crate::config::UpdateChannel::Stable => tr!(CHANNEL_STABLE),
         crate::config::UpdateChannel::Preview => tr!(CHANNEL_PREVIEW),

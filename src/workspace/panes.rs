@@ -348,6 +348,7 @@ impl Workspace {
             added_folders: Vec::new(),
             draft_edits: Vec::new(),
             typed_by_hand: Default::default(),
+            inserted_paths: crate::recent_paths::chosen::Chosen::own(),
         }
     }
 

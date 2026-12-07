@@ -1079,6 +1079,9 @@ mod look_editor;
 // `Insert recent path...` (`build186`, l2): the list, the typing of the path that is picked, and the key that a person gives it.
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_paths_window_tests;
+// `Insert recent path...` as a place to browse: a typed path is looked into, Tab completes it, the paths put into a pane come back first with a clock and Command-Delete takes one out.
+#[cfg(all(test, feature = "offscreen"))]
+mod insert_path_window_tests;
 // The head of a pane is painted over the scene that lies behind its Thread, and the buttons of a float's head too (b4679).
 #[cfg(all(test, feature = "offscreen"))]
 mod head_over_scene_tests;
@@ -3276,6 +3279,9 @@ pub struct Workspace {
     /// What was read of the words that an agent started by hand in each pane was typed with, for the program that was in front when it was read, so that the process table is
     /// read once for a program and not at every save of the layout (`restore_line.rs`).
     typed_by_hand: std::cell::RefCell<HashMap<PaneId, restore_line::Read>>,
+    /// The paths that were put into a pane through `Insert recent path...`, newest first, in a file of Cursio's own (in memory under test): the rows of that list that have a clock
+    /// (`recent_path_list.rs`).
+    inserted_paths: crate::recent_paths::chosen::Chosen,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

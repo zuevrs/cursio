@@ -3,7 +3,7 @@
 //! the window: the rows are found by the command's own title and the values are told apart by the pick each makes.
 
 use super::palette_scene_tests::{find_command, list_is_open, open, palette_says, press, type_words};
-use super::setting_lists::values_of;
+use super::setting_lists::{sentence_of, values_of};
 use super::*;
 use crate::config::{BoldItalic, NoticePosition, PutAwayAt, QuickEdge, SoundVolume, StrokeWeight};
 use crate::palette::Command;
@@ -76,6 +76,21 @@ fn only_the_commands_of_the_table_open_a_list_of_values_and_each_has_its_page() 
             assert!(command.opens_a_list(), "{command:?} opens a list, so its row ends in a chevron");
         }
     }
+}
+
+#[test]
+fn each_channel_of_the_update_channel_list_says_a_sentence_of_its_own_under_its_name_from_the_row_of_settings() {
+    let channels = values_of(Command::SetUpdateChannel, &Config::default()).expect("a list");
+    let mut said = Vec::new();
+    for value in &channels {
+        let Pick::UpdateChannel(channel) = value.pick else { panic!("a channel: {:?}", value.pick) };
+        let sentence = sentence_of(&value.pick).expect("a channel says what it is");
+        assert!(!sentence.trim().is_empty(), "{channel:?}");
+        assert_eq!(sentence, crate::settings_ui::update_channel_sentence(channel), "the page and the row of Settings share their words: {channel:?}");
+        said.push(sentence);
+    }
+    let first = said[0];
+    assert!(said.iter().skip(1).all(|sentence| *sentence != first), "the channels are told apart by what they say: {said:?}");
 }
 
 /// The row that the keys are on, as the script reads it.

@@ -152,6 +152,15 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
     }
 }
 
+/// The sentence that stands under the name of a value where the row of that setting on its page of Settings says one under its title: the channel's, from the same place, so that the two
+/// cannot say different things. A list whose page of Settings says nothing under its row has none here.
+pub(super) fn sentence_of(pick: &Pick) -> Option<&'static str> {
+    match pick {
+        Pick::UpdateChannel(channel) => Some(crate::settings_ui::update_channel_sentence(*channel)),
+        _ => None,
+    }
+}
+
 impl Workspace {
     /// The command: the page of the values of that setting, with the one in use lit.
     pub(super) fn open_values(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
@@ -179,7 +188,11 @@ impl Workspace {
                 } else {
                     tr_f!("{setting}: {value}", setting = tr!(page.setting), value = value.label)
                 };
-                if value.words.is_empty() { Entry::value_plain(&value.label, value.pick, said, value.on) } else { Entry::value(&value.label, value.pick, said, value.on, value.words) }
+                let sentence = sentence_of(&value.pick);
+                let mut entry =
+                    if value.words.is_empty() { Entry::value_plain(&value.label, value.pick, said, value.on) } else { Entry::value(&value.label, value.pick, said, value.on, value.words) };
+                entry.detail = sentence.map(str::to_string);
+                entry
             })
             .collect();
         let theme = self.theme;

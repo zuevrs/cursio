@@ -126,6 +126,40 @@ fn a_card_that_is_put_away_leaves_the_question_open_and_the_menu_of_the_computer
 }
 
 #[gpui_kit::test]
+fn the_card_of_a_hosts_first_key_copies_its_fingerprint_and_answers_as_a_yes_does_and_no_other_question_is_one(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    being_reached(cx, &o, "devbox");
+    let (_attempt, program) = asks(cx, &o, "devbox", HOST_KEY);
+    until(cx, &o, "the card is over the window", |shell, _| shell.ask_card().is_some());
+    let card = card_of(cx, &o);
+    let key = card.read_with(cx, |card, _| card.host_key().cloned()).expect("a yes or a no that is a host's first key is the card of a key");
+    assert_eq!((key.host.as_str(), key.kind.as_str(), key.fingerprint.as_str()), ("devbox (10.0.0.4)", "ED25519", "SHA256:abc"));
+    // Copying takes the fingerprint alone, and answers nothing: ssh goes on waiting.
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string())));
+    assert!(card.update(cx, |card, cx| card.copy_fingerprint(cx)));
+    assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).as_deref(), Some("SHA256:abc"));
+    assert!(!program.is_finished(), "a copy is no answer");
+    // Trust and Connect is the yes that ssh reads.
+    card.update(cx, |card, cx| card.say(true, cx));
+    assert_eq!(program.join().unwrap().as_deref(), Some(crate::ssh_ask::YES));
+    until(cx, &o, "the card goes", |shell, _| shell.ask_card().is_none());
+
+    // A yes or a no that is not a host's key, and a secret, are cards of their own kind: no key, nothing to copy.
+    for prompt in ["Are you sure you want to continue connecting (yes/no)? ", PASSPHRASE] {
+        let (_attempt, program) = asks(cx, &o, "devbox", prompt);
+        until(cx, &o, "the card is over the window", |shell, _| shell.ask_card().is_some());
+        let card = card_of(cx, &o);
+        assert!(card.read_with(cx, |card, _| card.host_key().is_none()), "{prompt:?}");
+        cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("kept".to_string())));
+        assert!(!card.update(cx, |card, cx| card.copy_fingerprint(cx)), "{prompt:?}");
+        assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).as_deref(), Some("kept"), "nothing was copied for {prompt:?}");
+        card.update(cx, |card, cx| card.refuse(cx));
+        assert_eq!(program.join().unwrap(), None);
+        until(cx, &o, "the card goes", |shell, _| shell.ask_card().is_none());
+    }
+}
+
+#[gpui_kit::test]
 fn a_no_that_is_refused_is_told_to_ssh_as_no_answer_and_the_attempt_is_not_asked_again(cx: &mut TestAppContext) {
     let o = opened(cx);
     being_reached(cx, &o, "devbox");

@@ -25,7 +25,7 @@ impl Shell {
     }
 
     /// A line of the menu was pressed. A new Thread or Terminal is made in the window that is in front, as the Shell menu's lines make it; a project is opened as `cursio PATH` opens it, and an
-    /// agent that waits is gone to, on whichever computer it is.
+    /// agent that waits or works is gone to, on whichever computer it is.
     pub fn dock_picked(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::NewThread | Act::NewTerminal => {

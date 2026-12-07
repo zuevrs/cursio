@@ -48,6 +48,9 @@ mod glide;
 use glide::Glide;
 // The rest of the word that is being typed, offered by the row that is lit.
 mod complete;
+// `Insert recent path...` as a place to browse: a path typed in the field is looked into, and the paths that were put into a pane before have a clock and ⌘⌫ takes one out of them.
+mod path_page;
+use path_page::PathPage;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -3765,6 +3768,9 @@ pub enum PaletteEvent {
     /// The page was left by Esc, or by Backspace in an empty field, and the page it was opened from is to be in front again as it was left (`Workspace::palette_back`). A palette that was opened on its own is
     /// put away by Esc and says `Dismiss`; this is said only by one that has a page under it (`Palette::set_returns`).
     Back,
+    /// In the list of recent paths, the person asked to take the path of this row out of those that were put into a pane before (⌘⌫ on its row): the window forgets it
+    /// (`workspace/recent_path_list.rs`).
+    ForgetPath(PathBuf),
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -3903,6 +3909,8 @@ pub struct Palette {
     /// Set when the entries are the recent paths (`Palette::recent_paths`, b3651): Control-R goes to the next row and Control-Shift-R to the previous one, as Cursor's recent files picker has it.
     /// Only while this list is open: in a pane Control-R is the shell's.
     recent_path_list: bool,
+    /// Set when the list of recent paths browses (`Palette::browsing`, `path_page.rs`): what a typed path names, and the paths that were put into a pane before.
+    paths: Option<PathPage>,
     /// Set while a key is recorded for a command of the list, in place (`record_key`).
     key_recording: Option<key_recorder::Recording>,
     /// Set when this page was opened from another one that stays under it (`Workspace::stack_page`): Esc, and Backspace in an empty field, go back to that one and leave this.
@@ -4250,7 +4258,7 @@ impl Palette {
                 }
             }
             if key.key == "backspace" && command_key::alone(held) {
-                if this.update(cx, |palette, cx| palette.look_taken(window, cx)).unwrap_or(false) {
+                if this.update(cx, |palette, cx| palette.look_taken(window, cx) || palette.path_taken(window, cx)).unwrap_or(false) {
                     cx.stop_propagation();
                 }
                 return;
@@ -4306,6 +4314,7 @@ impl Palette {
             listing: None,
             switcher: false,
             recent_path_list: false,
+            paths: None,
             key_recording: None,
             returns: false,
             _subscription: subscription,
@@ -4466,6 +4475,10 @@ impl Palette {
             if let Some(hint) = hint {
                 out.push_str(&format!("  hint: {hint}\n"));
             }
+        }
+        // A path typed in the list of recent paths that found nothing says why, as the window draws it.
+        if let Some(words) = self.path_words(&self.query(cx)) {
+            out.push_str(&format!("  nothing: {words}\n"));
         }
         if self.entries.is_empty()
             && let Some(nothing) = self.past.as_ref().map(|past| &past.nothing).or(self.note.as_ref())
@@ -4684,6 +4697,8 @@ impl Palette {
     fn refilter(&mut self, cx: &mut Context<Self>) {
         // What follows `%` is looked for in the files after the words have rested (`text_look`); the rows come when the look does.
         self.look_in_text(cx);
+        // A path typed in the list of recent paths is looked into on the disk, and the rows are the names of the folder it says.
+        self.look_in_paths(cx);
         self.rank_with(&self.query(cx));
         self.selected = 0;
         self.reveal = true;
@@ -4722,6 +4737,12 @@ impl Palette {
             }
             None => {
                 self.narrow = Narrow::All;
+                // A path typed in the list of recent paths that was looked into: its rows are the names of the folder, in the order of the disk's look and not the best match first.
+                if let Some(rows) = self.path_rows(query) {
+                    self.rows = rows;
+                    self.remake = true;
+                    return;
+                }
                 // A page that has headings (the page of the keys) shows them while nothing is typed; what is typed finds rows of every group, best first, under none.
                 let at_rest = query.trim().is_empty();
                 self.rows = rank(&self.entries, query)
@@ -4936,6 +4957,14 @@ impl Palette {
     fn tab_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) {
             return false;
+        }
+        // In the list of paths that is looked into, Tab completes what is typed with the name of the row that is lit and goes into a folder; on the folder itself there is nothing to complete.
+        let query = self.query(cx);
+        if self.browsing_now(&query) {
+            if let Some(spelled) = self.path_completion(&query) {
+                self.set_query(&spelled, window, cx);
+            }
+            return true;
         }
         self.run(self.selected, false, false, window, cx);
         true
@@ -5886,6 +5915,10 @@ impl Palette {
     /// What is said when there is nothing to list, and what to try: no commands at all, nothing like the query, or, in the one
     /// search, where it looked.
     fn empty_words(&self, cx: &gpui_kit::App) -> (String, Option<String>) {
+        // A path typed in the list of recent paths that found nothing: what the look says (no name like it, no leave to look, the folder could not be read).
+        if let Some(words) = self.path_words(&self.query(cx)) {
+            return (words, None);
+        }
         if self.entries.is_empty() {
             if let Some(past) = &self.past {
                 return (past.nothing.clone(), None);
@@ -5931,6 +5964,8 @@ impl Palette {
             Choice::More { narrow: Narrow::Text, .. } => Vec::new(),
             Choice::More { .. } => vec![(ENTER, tr_const!("show all"))],
             Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
+            // The list of paths that is looked into: Tab completes the name, as a shell's own does.
+            Choice::RecentPath(_) if self.browsing_paths() => vec![(ENTER, tr_const!("insert")), (command_key::tab(), tr_const!("complete"))],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
             Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
@@ -6054,6 +6089,11 @@ impl Render for Palette {
                     }
                     keep
                 } else {
+                    let mut keys = keys;
+                    // A path that was put into a pane before, with nothing typed: ⌘⌫ takes it out of those.
+                    if !typed && self.forgettable_path().is_some() {
+                        keys.push((command_key::delete(), tr_const!("remove from recents")));
+                    }
                     keys
                 };
                 hints.extend(row_keys.into_iter().enumerate().map(|(at, (keys, what))| foot::Hint { keys, what, worth: if at == 0 { 1 } else { 2 + at as foot::Worth } }));

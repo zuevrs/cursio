@@ -62,6 +62,9 @@ pub enum Command {
     /// The quick terminal over every app: ONE terminal in a panel that takes the keyboard and nothing else (`quick_terminal.rs`). Again, it goes, and its shell lives on.
     #[cfg(any(not(windows), test))]
     ToggleQuickTerminal,
+    /// The line of the menu bar's list that says how this Mac's server stands: the window comes forward at the Diagnostics page, where the connections are listed with their details.
+    #[cfg(any(not(windows), test))]
+    ServerStatus,
 }
 
 impl Command {
@@ -91,6 +94,7 @@ impl Command {
             Command::DictateCancel => 18,
             Command::DictateSend => 19,
             Command::ToggleQuickTerminal => 20,
+            Command::ServerStatus => 21,
         }
     }
 
@@ -117,6 +121,7 @@ impl Command {
             18 => Command::DictateCancel,
             19 => Command::DictateSend,
             20 => Command::ToggleQuickTerminal,
+            21 => Command::ServerStatus,
             tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
@@ -439,6 +444,7 @@ mod tests {
             Command::DictateCancel,
             Command::DictateSend,
             Command::ToggleQuickTerminal,
+            Command::ServerStatus,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
@@ -447,9 +453,10 @@ mod tests {
         // window in front took 17, and 18 is the first now. Mended again (b3286): the two buttons of the strip over a Thread's field that end a dictation took 18 and 19, and 20 is the first now.
         assert_eq!(Command::CaptureWindow.tag(), 17);
         assert_eq!((Command::DictateCancel.tag(), Command::DictateSend.tag()), (18, 19));
-        // Mended to the NEW fact (the quick terminal): its key took 20, and 21 is the first number that no command has.
-        assert_eq!(Command::ToggleQuickTerminal.tag(), 20);
-        assert_eq!(Command::from_tag(21), None);
+        // Mended to the NEW fact (the quick terminal): its key took 20, and 21 was the first number that no command had. Mended again (the line of the menu bar's list that tells how this
+        // Mac's server stands): it took 21, and 22 is the first now.
+        assert_eq!((Command::ToggleQuickTerminal.tag(), Command::ServerStatus.tag()), (20, 21));
+        assert_eq!(Command::from_tag(22), None);
         // The tiles' keys have their own numbers, 101 to 109, and no tenth.
         assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
         assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));

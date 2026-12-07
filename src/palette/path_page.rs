@@ -1,0 +1,136 @@
+//! The list of `Insert recent path...` as a place to browse, as the path browser of Rex Beta's Insert Path is: the paths that were put into a pane through the list before come first, with a clock
+//! (Command-Delete takes one out of them), and a path typed in the field (`/`, `~`, a drive) is looked into: the list shows what is in the folder that it names, those names that begin with the
+//! name typed last, folders first, and Tab completes the one that is lit as far as it goes and goes into a folder. What a look finds, and what it says when it finds nothing, is
+//! `recent_paths::browse`; this is the palette's side of it.
+//!
+//! A look is made each time the field changes (`refilter`), and the rows belong to the text that was looked at: a list that is given new entries while the text is the same keeps its look.
+
+use super::*;
+use crate::recent_paths::browse::{self, Look, Trouble};
+
+/// What the list of paths knows besides its entries.
+pub(super) struct PathPage {
+    /// The home folder, which `~` is; none where there is no way to it.
+    home: Option<PathBuf>,
+    /// The paths that were put into a pane through the list before: the rows that have a clock, and the only ones that Command-Delete takes away.
+    used: Vec<PathBuf>,
+    /// What was typed, and what looking at it found, for as long as it is a path.
+    looked: Option<(String, Look)>,
+}
+
+impl Entry {
+    /// A name in a folder that a typed path was looked into: its name (with a slash for a folder), and under it what `detail` says; the whole path is what Return types and Shift and Return copy, as
+    /// in the rows of the recent paths.
+    pub fn browsed_path(path: &Path, is_folder: bool, detail: Option<String>) -> Entry {
+        Entry { detail, keywords: String::new(), ..Entry::recent_path(path, "", is_folder) }
+    }
+
+    /// A path that was put into a pane through the list before: made as the other rows are, with a clock where a folder or a file has its picture. A folder still ends its name with a slash.
+    pub fn used_path(path: &Path, holder: &str, is_folder: bool) -> Entry {
+        Entry { logo: Some(assets::HISTORY), ..Entry::recent_path(path, holder, is_folder) }
+    }
+}
+
+impl Palette {
+    /// Lets the list browse: `home` is what `~` is, and `used` the paths that were put into a pane through it before.
+    pub fn browsing(mut self, home: Option<PathBuf>, used: Vec<PathBuf>) -> Self {
+        self.paths = Some(PathPage { home, used, looked: None });
+        self
+    }
+
+    /// The paths that were put into a pane before are these now (one was taken out): the rows are made again by `set_entries`.
+    pub fn set_used_paths(&mut self, used: Vec<PathBuf>) {
+        if let Some(page) = self.paths.as_mut() {
+            page.used = used;
+        }
+    }
+
+    /// Looks at what is typed, if the list browses: the look is kept with the text it was of.
+    pub(super) fn look_in_paths(&mut self, cx: &mut Context<Self>) {
+        let typed = self.query(cx);
+        let Some(page) = self.paths.as_mut() else {
+            return;
+        };
+        page.looked = browse::look(typed.trim_start(), page.home.as_deref()).map(|look| (typed, look));
+    }
+
+    /// The look at `query`, when the list has made one of that very text.
+    fn look_at(&self, query: &str) -> Option<&Look> {
+        self.paths.as_ref()?.looked.as_ref().filter(|(typed, _)| typed == query).map(|(_, look)| look)
+    }
+
+    /// The rows for a typed path: the folder itself first when the text ends with a separator (to insert the folder that was gone into), then its names. None when the text is no path or the list
+    /// does not browse; no rows at all when the look found nothing (`path_words` says why).
+    pub(super) fn path_rows(&self, query: &str) -> Option<Vec<Row>> {
+        let look = self.look_at(query)?;
+        let Ok(children) = &look.rows else {
+            return Some(Vec::new());
+        };
+        let typed_letters: Vec<usize> = (0..look.leaf.chars().count()).collect();
+        let mut rows = Vec::new();
+        if look.names_the_folder() {
+            rows.push(Row::plain(Entry::browsed_path(&look.folder, true, Some(tr!("This folder").to_string()))));
+        }
+        rows.extend(children.iter().map(|child| {
+            let entry = Entry::browsed_path(&look.folder.join(&child.name), child.is_dir, None);
+            Row { matched: typed_letters.clone(), ..Row::plain(entry) }
+        }));
+        Some(rows)
+    }
+
+    /// What is said when the look at `query` found nothing to list, in the three ways that there are.
+    pub(super) fn path_words(&self, query: &str) -> Option<String> {
+        Some(match self.look_at(query)?.rows.as_ref().err()? {
+            Trouble::Nothing { named } => tr_f!("Nothing named {name}", name = named.as_str()),
+            Trouble::Denied => tr!("You don't have permission to view this folder").to_string(),
+            Trouble::Failed => tr!("The files did not load").to_string(),
+        })
+    }
+
+    /// Whether a typed path is looked into now (the foot says what Tab does then).
+    pub(super) fn browsing_paths(&self) -> bool {
+        self.paths.as_ref().is_some_and(|page| page.looked.is_some())
+    }
+
+    /// Whether the rows that are listed are those of a look at `query`: Tab completes them, where in other lists it takes the row that is lit.
+    pub(super) fn browsing_now(&self, query: &str) -> bool {
+        self.look_at(query).is_some()
+    }
+
+    /// What the text becomes when the row that is lit is completed: the way as it was typed up to its last separator and the name of the row, with a separator after a folder so that the next look is
+    /// into it. None where the lit row is not a name of the folder (the folder itself, or no row).
+    pub(super) fn path_completion(&self, query: &str) -> Option<String> {
+        let look = self.look_at(query)?;
+        let children = look.rows.as_ref().ok()?;
+        let at = self.selected.checked_sub(usize::from(look.names_the_folder()))?;
+        children.get(at).map(|child| look.spelled(child))
+    }
+
+    /// The path of the row that is lit when it was put into a pane through the list before.
+    pub(super) fn forgettable_path(&self) -> Option<PathBuf> {
+        let page = self.paths.as_ref()?;
+        let Choice::RecentPath(path) = &self.rows.get(self.selected)?.entry.choice else {
+            return None;
+        };
+        page.used.contains(path).then(|| path.clone())
+    }
+
+    /// ⌘⌫ with nothing typed (typed words keep the field's own ⌘⌫, which clears them) on the row of a path that was put into a pane before: the window is asked to take it out of those. True when the
+    /// key is used up; on any other row, in a line that is asked for, or with the palette out of focus it is left to the field.
+    pub(super) fn path_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) || !self.query(cx).is_empty() {
+            return false;
+        }
+        let Some(path) = self.forgettable_path() else {
+            return false;
+        };
+        cx.emit(PaletteEvent::ForgetPath(path));
+        true
+    }
+
+    /// The rows as a window test reads them: the title, the line under it and the picture, in order.
+    #[cfg(test)]
+    pub(crate) fn rows_told(&self) -> Vec<(String, Option<String>, Option<&'static str>)> {
+        self.rows.iter().map(|row| (row.entry.title.clone(), row.entry.detail.clone(), row.entry.logo)).collect()
+    }
+}

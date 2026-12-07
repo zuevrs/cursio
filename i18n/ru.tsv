@@ -9460,3 +9460,12 @@ This tab is not in a project: there is nothing to rename	Эта вкладка �
 Type a name for this project, or nothing to use the folder's name. Enter sets it, Esc leaves.	Введите название проекта или ничего, чтобы использовать название папки. Enter применяет, Esc отменяет.
 Project is called by its folder's name	Проект называется по названию папки
 Project is now called {name}	Проект теперь называется {name}
+Server: {state}	Сервер: {state}
+Server: not started	Сервер не запущен
+Trust and Connect	Доверять и подключиться
+Copy Fingerprint	Скопировать отпечаток
+ssh has not met this computer before. Trust it only if this is the fingerprint you expect.	ssh ещё не встречал этот компьютер. Доверяйте ему, только если это тот отпечаток, которого вы ждёте.
+Nothing named {name}	Ничего с именем {name}
+You don't have permission to view this folder	У вас нет прав на просмотр этой папки
+complete	дополнить
+remove from recents	убрать из недавних

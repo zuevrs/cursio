@@ -69,6 +69,8 @@ pub fn click_of(button: Button, held: Held, setting: MenubarClick, listening: bo
 struct Ivars {
     item: OnceCell<Retained<NSStatusItem>>,
     menu: OnceCell<Retained<NSMenu>>,
+    /// The line of the list about this Mac's server, which is read as the list opens (`read_server`).
+    server: OnceCell<Retained<NSMenuItem>>,
     /// What a plain click opens, as the config says (`menubar_click`).
     setting: Cell<MenubarClick>,
     /// The microphone is open.
@@ -113,6 +115,10 @@ define_class!(
                 Click::StopDictation => summon::send(Command::Dictate),
                 Click::Menu => {
                     if let (Some(item), Some(menu)) = (ivars.item.get(), ivars.menu.get()) {
+                        // The line about the server is read now, as the list opens: nothing keeps it up to date while the list is shut.
+                        if let Some(server) = ivars.server.get() {
+                            read_server(server);
+                        }
                         // A menu on the item opens on a click; it is taken off again
                         // so that the next click is told of again.
                         item.setMenu(Some(menu));
@@ -145,6 +151,7 @@ impl Target {
         let this = Self::alloc().set_ivars(Ivars {
             item: OnceCell::new(),
             menu: OnceCell::new(),
+            server: OnceCell::new(),
             setting: Cell::new(MenubarClick::default()),
             listening: Cell::new(false),
         });
@@ -234,6 +241,15 @@ fn text(string: &str) -> Retained<NSString> {
     NSString::from_str(string)
 }
 
+/// Puts on the list's line about this Mac's server how the server stands now, and what is told of it where the pointer rests: the sessions keep their own condition
+/// (`session::links_now`), so reading it asks no server anything.
+fn read_server(line: &NSMenuItem) {
+    let rows = crate::session::links_now();
+    line.setTitle(&text(&crate::diag_live::links::menu_line(&rows)));
+    let tip = crate::diag_live::links::menu_tip(&rows);
+    line.setToolTip((!tip.is_empty()).then(|| text(&tip)).as_deref());
+}
+
 /// What the menu is made of, apart from how it is drawn.
 #[derive(Debug, PartialEq)]
 enum Row {
@@ -261,6 +277,9 @@ fn plan(dictation: bool, region: bool) -> Vec<Row> {
     more.push(Row::Item { title: tr!("Drop Down From the Top"), command: Command::ToggleDropdown });
     more.push(Row::Item { title: tr!("Over Full-Screen Apps"), command: Command::ToggleFullscreen });
     vec![
+        // Its words are the server's state (`read_server` puts them on as the list opens); this is what it says until then.
+        Row::Item { title: tr!("Server"), command: Command::ServerStatus },
+        Row::Separator,
         Row::Item { title: tr!("Quick Entry\u{2026}"), command: Command::QuickEntry },
         Row::Item { title: tr!("Show Cursio"), command: Command::Toggle },
         Row::Item { title: tr!("New Tab"), command: Command::NewTab },
@@ -447,6 +466,9 @@ impl StatusItem {
         let ivars = target.ivars();
         let _ = ivars.item.set(item.clone());
         let _ = ivars.menu.set(menu);
+        if let Some(server) = entry(Command::ServerStatus) {
+            let _ = ivars.server.set(server);
+        }
 
         StatusItem {
             item,
@@ -538,9 +560,11 @@ mod tests {
     #[test]
     fn the_list_has_what_is_wanted_every_day_and_the_rest_is_behind_more() {
         let all = plan(true, true);
+        // Mended to the NEW fact: the list has the line about the server at its top (b5155), the one that is looked at when the server does not answer.
         assert_eq!(
             titles(&all),
             [
+                "Server",
                 "Quick Entry\u{2026}",
                 "Show Cursio",
                 "New Tab",

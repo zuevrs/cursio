@@ -2591,6 +2591,12 @@ impl Shell {
                 self.show(window, cx);
                 self.open_settings(window, cx);
             }
+            // The menu bar's line about the server: the window comes forward at the page that lists the connections.
+            #[cfg(any(not(windows), test))]
+            Command::ServerStatus => {
+                self.show(window, cx);
+                self.open_diagnostics(window, cx);
+            }
             Command::Quit => self.quit(window, cx),
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
             #[cfg(any(not(windows), test))]
