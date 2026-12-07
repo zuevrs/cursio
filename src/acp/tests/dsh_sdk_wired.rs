@@ -15,6 +15,8 @@ use std::collections::VecDeque;
 mod commands;
 // What a helper of dsh says and does in its own session, as the rows and steps of its card.
 mod helper_card;
+// The plan that dsh writes: the card that the Thread shows for it, and what the person's choice tells the server.
+mod plan_card;
 
 /// The engine of a Thread of dsh on its SDK, the bridge, and the server that the bridge speaks to.
 struct DshWired {

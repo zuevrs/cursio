@@ -7,6 +7,12 @@
 //!
 //! Both are asked of the engine as requests with ids of the bridge's own, and every answer is matched by that id: an answer for an id that nobody asked is left alone, a second answer to
 //! one is left alone, and the question that the server stops waiting for (`user-question.cancelled`) is taken back from the Thread (`$/cancel_request`), whose late answer is dropped.
+//!
+//! One question is the review of a plan: the tool that leaves plan mode (`exit_plan_mode`) puts the plan to the person as a question that has the plan as its detail and says in its intent that it is
+//! a review (`plan-review`, with the label that approves). It is shown as the card that every agent's plan has, which a permission to leave planning is shown as (`session/request_permission` of
+//! the kind `switch_mode`, the plan in `rawInput`): `Implement` is the label that approves, `Keep planning` the first label that does not, and a card that is let go of is the question cancelled,
+//! which the server answers by ending the turn with plan mode still on. Approving answers the review and no more: the plan is in the server's hands already, and a message of the person's is the
+//! way to say what to change.
 
 use super::*;
 
@@ -23,6 +29,38 @@ const MOST_WORDS: usize = 600;
 enum Open {
     Approval { server_id: Value },
     Question { server_id: Value, request_id: String, questions: Vec<Value> },
+    /// The review of a plan, shown as the card of a plan: the id of its question, and the labels that approve it and that ask for more planning (none where the question has no other).
+    Review { server_id: Value, request_id: String, question: String, approve: String, decline: Option<String> },
+}
+
+/// A question that is the review of a plan, read from what the server said of it.
+struct Review {
+    question: String,
+    plan: String,
+    call: Option<String>,
+    approve: String,
+    decline: Option<String>,
+}
+
+/// The review that a question is, where it is one: its intent says `plan-review` and the label that approves, that label is one of its choices, and its detail is the plan with words in it.
+fn review_of(question: &Value) -> Option<Review> {
+    let intent = question.get("intent")?;
+    if text(intent, "kind") != Some("plan-review") {
+        return None;
+    }
+    let approve = text(intent, "approve").filter(|label| !label.is_empty())?;
+    let labels: Vec<&str> = question.get("options").and_then(Value::as_array).into_iter().flatten().filter_map(label_of).collect();
+    if !labels.contains(&approve) {
+        return None;
+    }
+    let plan = text(question, "detail").filter(|plan| !plan.trim().is_empty())?;
+    Some(Review {
+        question: text(question, "id").unwrap_or_default().to_string(),
+        plan: plan.to_string(),
+        call: text(intent, "callId").map(str::trim).filter(|call| !call.is_empty()).map(str::to_string),
+        approve: approve.to_string(),
+        decline: labels.iter().find(|label| **label != approve).map(|label| label.to_string()),
+    })
 }
 
 /// The asks that wait.
@@ -86,9 +124,30 @@ impl Asks {
         }
         let request_id = text(params, "requestId").map(str::to_string).unwrap_or_default();
         let id = self.id();
+        if let [only] = questions.as_slice()
+            && let Some(review) = review_of(only)
+        {
+            return Asked::Card(self.review(session, &id, server_id, request_id, review));
+        }
         let params = form_of(session, &questions);
         self.open.insert(id.clone(), Open::Question { server_id: server_id.clone(), request_id, questions });
         Asked::Card(Message::Request { id: json!(id), method: "elicitation/create".to_string(), params })
+    }
+
+    /// The card of a plan that is put to the person for review: a permission to leave planning (`switch_mode`) with the plan as it was written.
+    fn review(&mut self, session: &str, id: &str, server_id: &Value, request_id: String, review: Review) -> Message {
+        let call = review.call.clone().unwrap_or_else(|| format!("plan-{id}"));
+        let decline = review.decline.clone().unwrap_or_else(|| tr!("Keep planning").to_string());
+        let params = json!({
+            "sessionId": session,
+            "toolCall": {"toolCallId": call, "title": tr!("Plan ready"), "kind": "switch_mode", "status": "pending", "rawInput": {"plan": review.plan}},
+            "options": [
+                {"optionId": "allow", "name": review.approve, "kind": "allow_once"},
+                {"optionId": "reject", "name": decline, "kind": "reject_once"},
+            ],
+        });
+        self.open.insert(id.to_string(), Open::Review { server_id: server_id.clone(), request_id, question: review.question, approve: review.approve, decline: review.decline });
+        Message::Request { id: json!(id), method: "session/request_permission".to_string(), params }
     }
 
     /// The answer of the Thread to one of the asks, as the line for the server; none where nobody asked it or it was taken back.
@@ -102,12 +161,13 @@ impl Asks {
         Some(match open {
             Open::Approval { server_id } => wire::answer_line(&server_id, json!({"outcome": outcome_of(result)})),
             Open::Question { server_id, questions, .. } => wire::answer_line(&server_id, answers_of(&questions, result)),
+            Open::Review { server_id, question, approve, decline, .. } => wire::answer_line(&server_id, review_answer(&question, &approve, decline.as_deref(), result)),
         })
     }
 
     /// The server stops waiting for a question: the card is taken back from the Thread, and its late answer, if one comes, is dropped.
     pub(super) fn cancelled(&mut self, request_id: &str) -> Option<Message> {
-        let key = self.open.iter().find_map(|(key, open)| matches!(open, Open::Question { request_id: asked, .. } if !request_id.is_empty() && asked == request_id).then(|| key.clone()))?;
+        let key = self.open.iter().find_map(|(key, open)| matches!(open, Open::Question { request_id: asked, .. } | Open::Review { request_id: asked, .. } if !request_id.is_empty() && asked == request_id).then(|| key.clone()))?;
         self.open.remove(&key);
         if self.withdrawn.len() >= MOST_OPEN {
             self.withdrawn.remove(0);
@@ -133,6 +193,20 @@ fn outcome_of(result: &Result<Value, Failure>) -> &'static str {
         (Some("selected"), Some("allow")) => "allowed-once",
         (Some("selected"), Some("reject")) => "rejected",
         _ => "cancelled",
+    }
+}
+
+/// What the Thread answered to the card of a plan, as the server's answer to the review: the label that approves for the button that approves, the label that asks for more planning for the
+/// other (the dismissal where the question has none), and the dismissal for a card that was let go of or a failure (`ASK_CANCELLED`: nothing is approved by default).
+fn review_answer(question: &str, approve: &str, decline: Option<&str>, result: &Result<Value, Failure>) -> Value {
+    let chosen = match outcome_of(result) {
+        "allowed-once" => Some(approve),
+        "rejected" => decline,
+        _ => None,
+    };
+    match chosen {
+        Some(label) => json!({"answers": [{"id": question, "selected": [label]}]}),
+        None => json!({"cancelled": true}),
     }
 }
 

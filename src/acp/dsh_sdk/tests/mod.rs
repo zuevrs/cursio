@@ -13,6 +13,7 @@ mod helper_words;
 mod hostile;
 mod kinds;
 mod log_shapes;
+mod plan_card;
 mod steer;
 mod stop;
 mod turn;

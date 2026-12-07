@@ -453,10 +453,11 @@ fn over_of(reason: Option<&Value>) -> Over {
 
 /// How a call looks in the Thread: what kind of work it is, a title that says what it was asked to do, the places it names, and what it was given.
 fn call_row(id: &str, name: &str, input: &Value) -> Value {
+    let title = if name == EXIT_PLAN_MODE { tr!("Plan ready").to_string() } else { super::super::omp_rpc::tool_title(name, input, None) };
     let mut row = json!({
         "sessionUpdate": "tool_call",
         "toolCallId": id,
-        "title": super::super::omp_rpc::tool_title(name, input, None),
+        "title": title,
         "kind": kind_of(name),
         "status": "in_progress",
         "rawInput": input,
@@ -478,10 +479,15 @@ pub(super) fn kind_of(name: &str) -> &'static str {
         "web_search" => crate::activity::WEB_SEARCH,
         "web_fetch" => "fetch",
         "todo_write" => "think",
+        // The tool that asks to leave plan mode with a plan (`dsh-plan-mode`): the kind that every agent's plan is read as (`ask::plan_of`), so that the card of the plan stands for it.
+        EXIT_PLAN_MODE => "switch_mode",
         // A helper's card is made from the helper's own announcement (`subagent.started`), and a second card of the same kind for the call that began it would stand beside it.
         _ => "other",
     }
 }
+
+/// The name of the tool that asks to leave plan mode with the plan the model wrote (`dsh-plan-mode`).
+pub(super) const EXIT_PLAN_MODE: &str = "exit_plan_mode";
 
 fn text_content(words: &str) -> Value {
     json!({"type": "content", "content": {"type": "text", "text": words}})

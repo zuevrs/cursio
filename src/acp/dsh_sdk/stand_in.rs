@@ -278,6 +278,26 @@ pub(in crate::acp) fn user_message(session: &str, id: &str, words: &str) -> Stri
     event(session, "user/message", json!({"id": id, "message": {"role": "user", "content": [{"type": "text", "text": words}], "source": {"kind": "user"}}}))
 }
 
+/// The review of a plan that `exit_plan_mode` asks for: a question with one question in it, whose intent says it is the review of a plan (`approve` is the label that approves it), and whose detail is the plan.
+pub(in crate::acp) fn plan_review(id: Value, request: &str, call: &str, plan: &str, approve: &str, others: &[&str]) -> String {
+    let mut options = vec![json!({"label": approve})];
+    options.extend(others.iter().map(|label| json!({"label": label})));
+    server_request(
+        id,
+        "user-question/ask",
+        json!({
+            "requestId": request,
+            "questions": [{
+                "id": "q-plan",
+                "question": "Ready to leave plan mode?",
+                "detail": plan,
+                "options": options,
+                "intent": {"kind": "plan-review", "approve": approve, "callId": call},
+            }],
+        }),
+    )
+}
+
 /// The folder of the Thread in the tests, as the engine says it in `session/new`.
 pub(in crate::acp) const FOLDER: &str = "/work/project";
 
