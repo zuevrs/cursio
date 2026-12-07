@@ -145,15 +145,17 @@ pub(super) fn refused_words(name: &str, why: &str) -> String {
 }
 
 /// The goal that a `goal/change` event says the session works towards, as the update that the Thread's goal line reads (`goal_updated`); the goal is gone (`null`) where the payload says it was cleared. ASSUMED: the
-/// payload is the goal or holds it as `goal`; its words are in `objective`, `goal`, `text`, `description`, `title` or `prompt`, its state in `status` or `state`. A payload with no words of a goal says nothing.
+/// payload is the goal or holds it as `goal`; its words are in `objective`, `goal`, `text`, `description`, `title` or `prompt`, its state in `status`, `state` or `phase` (`active`, `paused`, `blocked`, `complete`: the
+/// phase that the server's own record of a change gives the goal). A change whose `operation` is `clear` leaves no goal, though the record still holds the goal that was cleared. A payload with no words of a goal
+/// says nothing.
 /// The goal is told as the agent's own state with NO action listed (`actions` is empty): the line is drawn and no button is, since no word of `/goal` but its name is known.
 pub(super) fn goal_update(data: &Value) -> Option<Value> {
     let gone = || Some(json!({"sessionUpdate": "goal_updated", "goal": null}));
-    if matches!(data.get("goal"), Some(Value::Null)) || data.get("cleared").and_then(Value::as_bool) == Some(true) {
+    if matches!(data.get("goal"), Some(Value::Null)) || data.get("cleared").and_then(Value::as_bool) == Some(true) || text(data, "operation") == Some("clear") {
         return gone();
     }
     let goal = data.get("goal").filter(|goal| goal.is_object()).unwrap_or(data);
-    let state = ["status", "state"].iter().find_map(|key| text(goal, key)).map(|word| word.trim().to_ascii_lowercase()).unwrap_or_else(|| "active".to_string());
+    let state = ["status", "state", "phase"].iter().find_map(|key| text(goal, key)).map(|word| word.trim().to_ascii_lowercase()).unwrap_or_else(|| "active".to_string());
     if matches!(state.as_str(), "cleared" | "dropped" | "removed" | "cancelled" | "canceled" | "none" | "inactive") {
         return gone();
     }

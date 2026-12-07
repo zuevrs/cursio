@@ -101,6 +101,12 @@ fn the_goal_that_an_event_says_is_read_from_the_likely_fields_and_is_told_with_n
         (json!({"goal": {"objective": "x", "status": "paused"}}), goal("goal", "x", "paused")),
         (json!({"goal": {"objective": "x", "status": "Complete"}}), goal("goal", "x", "completed")),
         (json!({"goal": null}), gone()),
+        // The server's own record of a change names the operation and the phase of the goal whole after it; a clear still holds the goal that it cleared.
+        (json!({"operation": "create", "goal": {"objective": "x", "phase": "active"}}), goal("goal", "x", "active")),
+        (json!({"operation": "pause", "goal": {"objective": "x", "phase": "paused"}}), goal("goal", "x", "paused")),
+        (json!({"operation": "block", "goal": {"objective": "x", "phase": "blocked"}}), goal("goal", "x", "blocked")),
+        (json!({"operation": "complete", "goal": {"objective": "x", "phase": "complete"}}), goal("goal", "x", "completed")),
+        (json!({"operation": "clear", "goal": {"objective": "x", "phase": "active"}}), gone()),
         (json!({"cleared": true}), gone()),
         (json!({"objective": "x", "status": "cleared"}), gone()),
         (json!({"objective": "x", "status": "Dropped"}), gone()),

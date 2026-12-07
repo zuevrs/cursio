@@ -25,3 +25,16 @@ fn the_plan_that_dsh_writes_is_the_card_of_a_plan_that_approve_answers() {
     assert!(wired.server.queries().is_empty(), "approving sends no copy of the plan as a message or as a command");
     assert_eq!(wired.prompts_at_server(), ["go"]);
 }
+
+#[test]
+fn a_plan_that_is_sent_back_is_answered_with_the_label_that_asks_for_more_planning() {
+    let mut wired = DshWired::start(Server::new());
+    let session = wired.session();
+    wired.server_says(&user_message(&session, "m1", "go"));
+    wired.heard();
+    wired.server_says(&plan_review(json!(10), "r2", "call-2", "the plan", "Implement", &["Keep planning"]));
+    let (ask, ..) = ask_of(&wired.heard());
+    wired.says(chat::Input::Answer { ask, choice: Some(1) });
+    let answered = wired.server.answers_heard().last().cloned().expect("the server was answered");
+    assert_eq!(answered, json!({"jsonrpc": "2.0", "id": 10, "result": {"answers": [{"id": "q-plan", "selected": ["Keep planning"]}]}}));
+}
