@@ -93,7 +93,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `asks_by_itself` says that the 2 line puts its questions with `elicitation/create`, which the Thread shows as its card, so it is given no question tool of ours.
     // Mended to the new fact: `read_result_without_numbers` is OpenCode 2's header and numbered lines of a read (`1: alpha`), of which the row of the call keeps the lines of the file.
     // Mended to the new fact: `provider_retry` is OpenCode 2's own wait before it asks its provider again, which the working line says.
-    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
+    // Mended to the new fact: `reword_call` says a step that a helper made by what it did (`Read README.md first line: read` becomes the file it read), where OpenCode titles it by the helper's own title.
+    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "reword_call", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
     // Mended to the new fact (b5380): Gemini CLI words a tool of a server as `TOOL (SERVER MCP Server)`, and the card says it the way the window reads it (`reword_call`).
     // Gemini CLI tells a change of its mode as a message of its own (`[MODE_UPDATE] plan`) and no `current_mode_update`: the card says the one word of it, and the engine says the mode where a mode is said.
@@ -113,7 +114,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // The card of Droid overrides the three methods of a Stop that leaves a command (a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
     // Mended to the new fact (b5380): the first frame of a call of a tool of a server names the server and the tool in its `_meta`, and the card says the call the way the window reads it (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Droid's `initialize` says that it takes a second prompt into the turn that runs, so a message that is sent into a turn goes at once as a prompt.
-    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag"]),
+    // Mended to the new fact (the real wire of 2026-12-06): `starts_own_turns` says that the part of a turn that follows a helper comes with no prompt of ours open (it answers `end_turn` while the helper goes on), and the Thread follows it as a turn of its own.
+    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag", "starts_own_turns"]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).
@@ -128,7 +130,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `slow_start_reason` says why a start of it is long whenever it is (its own background gateway, most of it), and `says_it_is_preparing` reads the lines that its launcher prints while it syncs dependencies (a new data root, the first run after an update) so that the Thread counts those seconds.
     // Mended to the new fact: `helper_frame` words the call that Hermes Agent makes to delegate work as one helper card with its goals.
     // Mended to the new fact (T26, 0.23.6): `starts_own_turns` says that each wakeup of its `/loop` comes with no prompt of ours open and is followed as a turn of its own; `loop_end_word` is the line `LOOP_COMPLETE` that its model
-    // ends every wakeup with, which is no part of what the person reads; `is_wakeup_label` is the title `[/loop wakeup #1, every 1m]` that the session is given while one runs, which the tab does not take for a name.
+    // ends every wakeup with, which is no part of what the person reads; `is_wakeup_label` is the title `[/loop wakeup #1, every 1m]` that the session is given while one runs (and `Session title request`, which its titler gives after a stopped first turn), which the tab does not take for a name.
     // Mended to the new fact: `takes_an_address_unsaid` says that its `session/new` takes a tool server at an address although its `initialize` has no `mcpCapabilities`, so its card says `tools: http`.
     // Mended to the new fact: `result_without_marks` is the first line (`NAME result`) and the bullet (`- **result:**`) that its adapter writes round a result for its model, which the row of the call leaves out.
     // Mended to the new fact: `reword_call` also says the title of its call that looks a tool up (`tool_describe: Reading tool details · 1 tool`) as the words after the name of the tool, as it says a read.
@@ -152,7 +154,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     // Mended to the new fact: `helper_frame` words the call that hands work to a helper as a card named by the helper's role.
     // Mended to the new fact: its `plan` mode saves the plan as a file (`write_file` to `brain/ID/plan-NAME.md`) and asks nothing, so `plan_in_file` reads that one write and the Thread draws the plan and asks to go on with it.
-    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file"]),
+    // Mended to the new fact (the real wire of 2026-12-06): `starts_own_turns` says that the words that follow a helper come with no prompt of ours open (it answers `end_turn` while the helper goes on), and the Thread follows them as a turn of its own.
+    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.

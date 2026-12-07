@@ -239,9 +239,10 @@ impl VendorAcpQuirks for HermesQuirks {
     }
 
     /// The first title that a wakeup gives the session is its own label, `[/loop wakeup #1, every 1m]` (T26, 0.23.6), and took the tab's name from the person's work. Only the label's opening is read: the number and the
-    /// cadence in it change. The title that the agent gives a moment later (`Loop wakeup say ok`) names the work and stays.
+    /// cadence in it change. The title that the agent gives a moment later (`Loop wakeup say ok`) names the work and stays. The other title of its own that names no work is `Session title request`, which its titler gave a
+    /// session whose first turn was stopped before it had said anything (SEEN on 0.23.2, `traces/hermes/hermes_question_stop.jsonl`): the tab keeps the name it had, and a title that only begins with those words is a real one.
     fn is_wakeup_label(&self, title: &str) -> bool {
-        title.trim_start().starts_with("[/loop wakeup")
+        title.trim_start().starts_with("[/loop wakeup") || title.trim().eq_ignore_ascii_case("Session title request")
     }
 
     /// Its `initialize` answer has no `mcpCapabilities` (SEEN on 0.23.2, `traces/hermes/hermes_read.jsonl`), and a `session/new` that names a server at an address is taken all the same: the server is

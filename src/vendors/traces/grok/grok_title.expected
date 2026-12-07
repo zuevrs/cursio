@@ -1,0 +1,20 @@
+Hello who="grok" cwd="/work/project" ready=false session=-
+Forkable can=false
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
+Hello who="Grok Build" cwd="/work/project" ready=true session="01a24a78-0303-7f91-becb-7d1fef90b967"
+Usage used=1334 size=256000
+{"t":"commands","items":[{"name":"compact","about":"Compress conversation history to save context window"},{"name":"always-approve","about":"Toggle always-approve mode (skip all permission prompts)","hint":"on|off"},{"name":"context","about":"Show context window usage and session stats"},{"name":"session-info","about":"Show session details (model, turns, context usage)"},{"name":"feedback","about":"Send feedback about the current session","hint":"feedback text"},{"name":"deep-research","about":"Research with bounded parallel agents, cross-check evidence, and write a cited report","hint":"<query>"},{"name":"workflow","about":"Launch a saved workflow, list runs, or manage a run (pause, resume, stop, save)","hint":"<name> [--agent-budget N] [--effort LEVEL] [args] | runs | pause|resume|stop|save [name]"},{"name":"goal","about":"Set, manage, or check an autonomous goal","hint":"<objective> [--budget <tokens>] | status | pause | resume | clear"},{"name":"loop","about":"Run a prompt on a recurring interval","hint":"[interval] <prompt>"}]}
+Person says text="Say hi in one word."
+User queued=false text="Say hi in one word."
+Started
+Told state=Working task="Say hi in one word."
+Sent session/prompt blocks=[text(19)="Say hi in one word."]
+Usage used=1742 size=256000
+Said fresh=false text="Hi!"
+Usage used=12400 size=256000
+Done how=fine words="done" secs=3
+Told state=Done message="Hi!"
+{"t":"titled","title":"One-Word Greeting Request in Cursio Thread"}
+Told state=Done message="Hi!" task="One-Word Greeting Request in Cursio Thread" session="01a24a78-0303-7f91-becb-7d1fef90b967"

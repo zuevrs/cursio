@@ -135,6 +135,17 @@ pub(crate) fn begins_with_the_note(text: &str) -> bool {
     [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| text.starts_with(head))
 }
 
+/// The fewest characters of a cut start of the note's first line that are taken for the note: an agent that names a session after the first words of its first prompt (Hermes Agent, Devin) names it with
+/// the start of the note when the note goes with that prompt, cut where its own limit falls and ended with an ellipsis (SEEN: `Cursio, the app this Thread runs in, tells you…`). A name this short is a name.
+const LEAST_NOTE_TITLE: usize = 24;
+
+/// Whether a session's name is only the start of the note's first line, cut short with an ellipsis or not, or that line and what follows it: no name of the work, for the person never wrote it. A name of fewer than
+/// `LEAST_NOTE_TITLE` characters, or one that merely begins like the note and says something else, is a name (`Cursio, the app` and `Cursio roadmap` are).
+pub(super) fn is_start_of_the_note(title: &str) -> bool {
+    let stem = title.trim().trim_end_matches(['\u{2026}', '.']).trim_end();
+    stem.chars().count() >= LEAST_NOTE_TITLE && [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| head.starts_with(stem) || stem.starts_with(head))
+}
+
 /// What a text that begins with the note says after the note's last line (`NOTE_END`): the person's own words, as an agent's replay tells them when it joined the two blocks of the first prompt into one
 /// chunk. The white space that parts them from the line is taken off, and the words are otherwise as they were. A note that was sent before the line was added has none: it is cut where its briefing ends
 /// when it is one that a Thread was given then (`old_note_length`), and every other is left out whole, as a replay always did, and the words that were glued to it with it. None where the text does not

@@ -137,7 +137,8 @@ fn exit_of(raw: &Value) -> Option<i32> {
 }
 
 /// What a command printed, as the result says it where `content` does not: what the shared words call its two outputs, else what
-/// they call its output for the prompt, else OpenCode's `output`, or its `metadata.output`, or Codex/Claude structured tool outputs.
+/// they call its output for the prompt, else OpenCode's `output`, or its `metadata.output`, or Codex/Claude structured tool outputs, or what Grok Build
+/// lists of a folder.
 fn output_of(raw: &Value) -> Option<String> {
     let written: Vec<&str> = ["stdout", "stderr"].iter().filter_map(|key| some(text(raw, key))).collect();
     if !written.is_empty() {
@@ -175,6 +176,8 @@ fn output_of(raw: &Value) -> Option<String> {
     some(text(raw, "output_for_prompt"))
         .or_else(|| some(text(raw, "output")))
         .or_else(|| some(text(raw, "content")))
+        // Grok Build's listing of a folder: the name of the variant opens an object of its own, `{"type":"ListDir","Content":{"content":"- /work/project/\n", ...}}` (SEEN on 1.0.89).
+        .or_else(|| some(raw.get("Content").and_then(|listing| text(listing, "content"))))
         .or_else(|| some(text(raw, "review")))
         .or_else(|| some(text(raw, "rationale")))
         .or_else(|| some(text(raw, "error")))

@@ -1619,8 +1619,8 @@ pub trait VendorAcpQuirks: Send + Sync {
     }
 
     /// Whether `title` is the label that this agent puts on a session while a wakeup of its own runs, before it names the work (Hermes Agent: `[/loop wakeup #1, every 1m]`, SEEN on 0.23.6, and
-    /// `Loop wakeup say ok` a moment later): the pane keeps the name it had for it, as it does for a title that is only a command (`is_a_command_title`). `false` for every agent that names a session
-    /// by its work alone.
+    /// `Loop wakeup say ok` a moment later), or a placeholder that names no work either (Hermes Agent: `Session title request` after a stopped first turn): the pane keeps the name it had for it, as it does for a
+    /// title that is only a command (`is_a_command_title`). `false` for every agent that names a session by its work alone.
     fn is_wakeup_label(&self, _title: &str) -> bool {
         false
     }

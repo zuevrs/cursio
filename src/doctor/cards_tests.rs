@@ -386,10 +386,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // its card has hooks now, so its line says `hooks: hooks`; the pin said `hooks: none`. Mended to the new fact again (2026-11-22): its card has three quirks, the ones about a Stop that
     // leaves a command (`stop_leaves_commands_note`, `stop_leaves_commands`, `stop_ends_commands`); the pin said `quirks: 0`. And a fourth (b5380): `reword_call`, the call of a tool of a server named in its `_meta`.
     // Mended to the new fact again (a message into the turn that runs): a fifth, `prompt_in_turn_flag`, where its handshake says that it takes a second prompt in the turn; the pin said `quirks: 4`.
+    // Mended to the new fact once more (the real Droid 1.25.0 of 2026-12-06): a sixth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 5`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 5")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 6")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );
@@ -400,7 +401,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact (b5380): its card names one quirk, the words of a call of a tool of Cursio's own server (`reword_call`); the pin said `quirks: 0`.
     // Mended to the new fact again (the call that hands work to a helper): a second, `helper_frame`, which words that call as a card named by the helper's role; the pin said `quirks: 1`.
     // Mended to the new fact once more (the plan that its `plan` mode saves as a file): a third quirk, `plan_in_file`, which reads that file's words as the plan; the pin said `quirks: 2`.
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 3") && agy.contains("hooks: hooks"), "{agy}");
+    // Mended to the new fact once more (the real Antigravity 1.5.14 of 2026-12-06): a fourth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 3`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 4") && agy.contains("hooks: hooks"), "{agy}");
     // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.

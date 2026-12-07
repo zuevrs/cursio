@@ -165,6 +165,13 @@ impl VendorAcpQuirks for DroidQuirks {
         Reworded::mcp(factory.get("server")?.as_str()?, factory.get("tool")?.as_str()?)
     }
 
+    /// SEEN on the real wire of 2026-12-06 (`vendors/traces/droid/droid_helper`): Droid answers the prompt with `end_turn` while the helper that it started goes on, and the helper's result, the model's thoughts and the answer that
+    /// follows come with NO `session/prompt` open. Taken for nothing, they were words that no turn held: no Working, no Stop and no end. Taken for a turn of the agent's own, the part after the helper is Working with
+    /// its Stop and ends with its answer, as the first part did.
+    fn starts_own_turns(&self, _initialize: &Value) -> bool {
+        true
+    }
+
     /// Droid says in `initialize` that it takes a message that comes while its turn runs: `agentCapabilities._meta.factory.promptWhileRunning` is true (SEEN on a real run, with the other two flags of its
     /// `factory` object). A second `session/prompt` that was sent two seconds after a command began was read at the agent's next step, and both prompts were answered `end_turn` at the same instant at the end of
     /// the turn, so a Thread sends such a message at once as the prompt that it is.

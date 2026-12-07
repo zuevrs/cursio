@@ -1,0 +1,23 @@
+Hello who="gemini" cwd="/work/project" ready=false session=-
+Forkable can=false
+Takes image=true
+Wakeable can=false
+{"t":"settings","items":[{"id":"mode","name":"Mode","category":"mode","current":"default","choices":[{"value":"default","name":"Default","note":"Prompts for approval","group":""},{"value":"autoEdit","name":"Auto Edit","note":"Auto-approves edit tools","group":""},{"value":"yolo","name":"YOLO","note":"Auto-approves all tools","group":""},{"value":"plan","name":"Plan","note":"Read-only mode","group":""}],"note":""},{"id":"model","name":"Model","category":"model","current":"gemini-3-flash-preview","choices":[{"value":"auto","name":"Auto","note":"Let Gemini CLI decide the best model for the task: gemini-3.1-pro-preview, gemini-3.8-flash","group":""},{"value":"gemini-3.1-pro-preview-customtools","name":"gemini-3.1-pro-preview","note":"","group":""},{"value":"gemini-3-flash-preview","name":"gemini-3-flash-preview","note":"","group":""},{"value":"gemini-2.5-pro","name":"gemini-2.5-pro","note":"","group":""},{"value":"gemini-3.8-flash","name":"gemini-3.8-flash","note":"","group":""},{"value":"gemini-3.5-flash-lite","name":"gemini-3.5-flash-lite","note":"","group":""}],"note":""}]}
+Hello who="Gemini CLI" cwd="/work/project" ready=true session="dca4d091-7f08-4992-9a82-5456cd9e63ea"
+{"t":"commands","items":[{"name":"memory","about":"Manage memory."},{"name":"extensions","about":"Manage extensions."},{"name":"init","about":"Analyzes the project and creates a tailored GEMINI.md file"},{"name":"restore","about":"Restore to a previous checkpoint, or list available checkpoints to restore. This will reset the conversation and file history to the state it was in when the checkpoint was created"},{"name":"about","about":"Show version and environment info"},{"name":"help","about":"Show available commands"}]}
+Person says text="Before you do anything, ask me one multiple-choice question with your question tool, then say which I picked."
+User queued=false text="Before you do anything, ask me one multiple-choice question with your question tool, then say which I picked."
+Started
+Told state=Working task="Before you do anything, ask me one multiple-choice question with your question tool, then say which I picked."
+Sent session/prompt blocks=[text(109)="Before you do anything, ask me one multiple-choi"]
+Usage used=0 size=1048576
+ToolBegan id="mcp_cursio_ask_user_question__mcp_cursio_ask_user_question_1796545657803_0" kind="other" title="mcp__cursio__ask_user_question"
+Working doing="mcp__cursio__ask_user_question" secs=6
+Told state=Working activity="mcp__cursio__ask_user_question"
+Sent answer id=0 result={"outcome":{"outcome":"selected","optionId":"proceed_once"}}
+Person stops
+ToolEnded id="mcp_cursio_ask_user_question__mcp_cursio_ask_user_question_1796545657803_0" ok=false title="mcp__cursio__ask_user_question" stopped=true details=[]
+Working doing="cancelling…" secs=6
+Sent session/cancel {"sessionId":"dca4d091-7f08-4992-9a82-5456cd9e63ea"}
+Done how=stopped words="cancelled" secs=6
+Told state=Done message="Cancelled"

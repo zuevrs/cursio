@@ -96,6 +96,13 @@ impl VendorAcpQuirks for AntigravityQuirks {
         Some(HelperFrame::Said { update: update.clone(), fact: Some(format!("workspace: {place}")) })
     }
 
+    /// SEEN on the real wire of 2026-12-06 (`vendors/traces/antigravity/antigravity_helper`): Antigravity answers the prompt with `end_turn` while the helper that it started goes on, and the model's words after the helper's
+    /// report come with NO `session/prompt` open. Taken for nothing, they were words that no turn held: no Working, no Stop and no end. Taken for a turn of the agent's own, the part after the helper is Working with
+    /// its Stop and ends with its answer, as the first part did.
+    fn starts_own_turns(&self, _initialize: &Value) -> bool {
+        true
+    }
+
     /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a call that is exactly that file and no other.
     fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
         plan_in_file(call, name)

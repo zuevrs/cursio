@@ -1993,6 +1993,23 @@ impl Transcript {
         self.tools.get(&self.live_id(id)).map(|tool| tool.title.as_str())
     }
 
+    /// The steps of the helper whose card is the call `call`, that no frame of their own ended, end with the helper: `ok` is how the helper went. Devin's helper makes its calls and never says that
+    /// one is over (SEEN on 3000.14.30821, `traces/devin/devin_helper.jsonl`: its read has a beginning and nothing after it, and the helper's own end comes frames later), so the row of such a step
+    /// went on working to the end of the turn and was then settled as stopped. A step that ended already is left as it ended.
+    pub(super) fn end_steps_of(&mut self, call: &str, ok: bool) -> Vec<Draw> {
+        let mut open: Vec<String> = self.tools.iter().filter(|(_, step)| step.parent.as_deref() == Some(call) && !step.ended).map(|(id, _)| id.clone()).collect();
+        open.sort();
+        let mut draws = Vec::new();
+        for id in open {
+            if let Some(step) = self.tools.get_mut(&id) {
+                step.ended = true;
+                step.status = if ok { "completed" } else { "failed" }.to_string();
+                draws.push(Draw::Ended { id, title: step.title.clone(), ok, details: Vec::new(), printed: None });
+            }
+        }
+        draws
+    }
+
     /// The id under which the call that the agent means by `id` is kept: `id` itself, or `id#2`, `id#3` where the agent began another call under it. A call that is
     /// told of with the id that the agent gave it, after another began under the same one, is the one that is at work now.
     pub(super) fn live_id(&self, id: &str) -> String {
@@ -2027,6 +2044,7 @@ impl Transcript {
                 draws.push(Draw::Info { id: parent_id.to_string(), title, kind, parent, agent, args });
             }
         }
+        let parent_title = self.tools.get(parent_id).map(|tool| tool.title.clone()).unwrap_or_default();
         for sub in agents {
             let child_id = format!("{parent_id}:{}", sub.id);
             if !self.tools.contains_key(&child_id) && self.tools.len() >= MOST_TOOLS {
@@ -2040,10 +2058,15 @@ impl Transcript {
             } else if child.agent.is_none() {
                 child.agent = Some(String::new());
             }
+            // A telling with no words of the work (the end of Grok Build's helper call has none) leaves the title that the row had; a row that had none is called what the call that began it is called.
             let desc = if !sub.description.is_empty() {
                 sub.description.as_str()
             } else if !sub.task.is_empty() {
                 sub.task.as_str()
+            } else if !child.title.is_empty() {
+                child.title.as_str()
+            } else if !parent_title.is_empty() {
+                parent_title.as_str()
             } else {
                 sub.id.as_str()
             };
@@ -2094,6 +2117,14 @@ impl Transcript {
     pub(super) fn stepped(&mut self) {
         self.said.clear();
         self.document.close();
+    }
+
+    /// Gives back what the agent said last (`answer`, read before) where rows that the engine told in its own time took it away (`stepped`) and the agent said nothing since: those rows are no step of the
+    /// agent's. Words that the agent said after them stay as they are.
+    pub(super) fn keep_answer(&mut self, said: String) {
+        if self.said.is_empty() {
+            self.said = said;
+        }
     }
 
     /// A turn begins: what an agent numbers its tools by is its own, and may begin again with

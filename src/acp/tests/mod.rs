@@ -1084,6 +1084,8 @@ mod gemini_dialect;
 // Gemini CLI 0.68.0 against the engine with the lines that the real program said: its handshake, two turns and its ask; and the list of sessions that it does not give.
 mod gemini_real_list;
 mod gemini_real_wires;
+// The ask of a real Gemini CLI to be let call Cursio's question tool, with the lines that it said on 2026-12-06: let go once, and the one card is the question.
+mod gemini_real_leave;
 mod grok_dialect;
 // What a real Grok Build 1.0.89 answered to `initialize`, `session/new` and `session/list`, and the turn of a read, typed from the scrubbed records (no tap wire of it is kept).
 pub(in crate::acp) mod grok_real_wire;

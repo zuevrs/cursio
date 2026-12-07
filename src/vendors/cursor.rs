@@ -1012,7 +1012,10 @@ pub(crate) fn unified_helper(update: &Value, raw: &Value) -> Option<Vec<plan::Su
     let id = trimmed_word(Some(raw), "subagent_id")?;
     let input = update.get("rawInput");
     let agent = trimmed_word(Some(raw), "subagent_type").unwrap_or("subagent");
-    let description = trimmed_word(input, "description").or_else(|| trimmed_word(Some(update), "title")).unwrap_or(agent);
+    // An end that names neither what the helper is for nor what it was sent to do (Grok Build's, SEEN on 2026-12-06: the update of the call's end has no `rawInput` and no title, and its `subagent_spawned`
+    // notice had said both) says nothing of them, so what the roster already holds stands (`Subagent::absorb` takes only words that are there). The kind is no description of the work.
+    let described = trimmed_word(input, "description").or_else(|| trimmed_word(Some(update), "title"));
+    let description = described.unwrap_or_default();
     let task = trimmed_word(input, "prompt").unwrap_or(description);
     let number = |key: &str| raw.get(key).and_then(Value::as_u64).unwrap_or(0);
     Some(vec![plan::Subagent {

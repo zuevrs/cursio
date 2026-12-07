@@ -376,6 +376,10 @@ impl VendorAcpQuirks for GeminiQuirks {
     /// A call of a tool of an MCP server is titled `TOOL (SERVER MCP Server)` by Gemini CLI (SEEN on 0.68.0, the real call of Cursio's `pane_list`: `pane_list (cursio MCP Server)`), and the row is said from
     /// those two names as every agent's tool of a server is (`Ran pane_list in cursio`). A title that is not of that shape, one with a space in the name of the tool, and a tool of Gemini's own are left as they are.
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        // The call of Cursio's own question tool, which `helper_frame` marked in its first frame: it is said as that tool in every frame of the call that follows, whatever title the agent puts back.
+        if call.meta.and_then(|meta| meta.get(OWN_QUESTION_MARK)).and_then(Value::as_bool) == Some(true) {
+            return Reworded::mcp(crate::mcp_setup::NAME, crate::mcp::ask::NAME);
+        }
         if call.kind == "read" {
             // A read is titled with the file's NAME only (SEEN on 0.68.0: `notes.txt`, the file's folder is in `locations`), so a row's link opens that name under the Thread's folder, which is the file only
             // where the file is there. A title that is the name of the file that the call named is said as `Read` and the path; any other title is left as it is.
@@ -402,11 +406,17 @@ impl VendorAcpQuirks for GeminiQuirks {
     /// A call by Gemini CLI has no name of its tool in its frame (no `name`, no `_meta`), but its id says it (`name_in_id`). That name is the title of an update that no call began and that has no title of its own (a title
     /// is what a row is said by, and the Thread's own for such a frame is `tool call`), and for the call that hands work to a helper, `invoke_agent`, it is the name of the call as well, which is what makes it a helper's.
     /// Any other call is told as it came, so no other tool is named by a guess; an id of any other shape is no one's.
+    /// The call of Cursio's own question tool is titled by the WHOLE call, the questions and all (SEEN on 0.68.0, `traces/gemini/gemini_question.jsonl`: `ask_user_question(questions: [(header: Session focus, id:
+    /// session_focus, options: [(description: ...`), in its first frame and in its last, and the row that said it was a line of that text where Claude Code's call of the same tool is `mcp__cursio__ask_user_question`.
+    /// The name that its id says (`is_own_question_call`) is told in that one shape, which the window knows by its row and its line; the questions are the card's. The frame also says in its `_meta` that the call
+    /// is that tool (`OWN_QUESTION_MARK`), so that `reword_call` keeps those words for the frames that do not pass here: the request for leave puts the whole call back as the title of the row.
     fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
-        let name = name_in_id(text(update, "toolCallId")?)?;
+        let call = text(update, "toolCallId")?;
+        let name = name_in_id(call)?;
         let titled = earlier.is_none() && text(update, "title").is_none();
         let named = name == HELPER_TOOL && text(update, "name").is_none();
-        if !titled && !named {
+        let question = Reworded::mcp(crate::mcp_setup::NAME, crate::mcp::ask::NAME).map(|said| said.title).filter(|said| self.is_own_question_call(call) && text(update, "title").is_some_and(|title| title != said));
+        if !titled && !named && question.is_none() {
             return None;
         }
         let mut frame = update.as_object()?.clone();
@@ -415,6 +425,14 @@ impl VendorAcpQuirks for GeminiQuirks {
         }
         if named {
             frame.insert("name".into(), json!(name));
+        }
+        if let Some(said) = question {
+            frame.insert("title".into(), json!(said));
+            // The agent's request for leave to make the call comes with the whole call as its title too, and is no frame that this reads: it would put the whole call back as the title of the row, and a Stop
+            // that ends the row says that title. The id that makes the call Cursio's question tool is in no frame that `reword_call` is given, so the frame says it there, and the words it then gives the call stay.
+            if let Some(meta) = frame.entry("_meta").or_insert_with(|| json!({})).as_object_mut() {
+                meta.insert(OWN_QUESTION_MARK.into(), json!(true));
+            }
         }
         Some(HelperFrame::Said { update: Value::Object(frame), fact: None })
     }
@@ -478,6 +496,9 @@ fn tool_error_line(words: &str) -> Option<String> {
 /// `tool_call`, for the id `invoke_agent__invoke_agent_<digits>`, kind `think`, status `failed`, no title, and the one text `Tool execution for "Generalist Agent" denied by policy.`. A call that was let through
 /// is not seen yet, so it is read as the call of any helper is.
 const HELPER_TOOL: &str = "invoke_agent";
+
+/// The key in the `_meta` of a frame by which `helper_frame` tells `reword_call` that the call is Cursio's own question tool, which only the id of the call says.
+const OWN_QUESTION_MARK: &str = "cursio_own_question";
 
 /// The name of the tool that the id of a call of Gemini CLI says. SEEN on 0.68.0 (`traces/gemini/gemini_read.jsonl`): `read_file__read_file_1796398418631_0`, the name, two underscores, the same name, an underscore, the
 /// time in milliseconds, an underscore and a count; the call of a tool of a server is `mcp_cursio_pane_list__mcp_cursio_pane_list_1796399407535_0`. An id of another shape (another agent's, or one whose two names differ) is no

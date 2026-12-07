@@ -140,6 +140,8 @@ const PRODUCT_PLACES: &[(&str, usize, &str)] = &[
     ("src/vendors/real_screens/", 15, "recordings of the screens of real agents, which show the rules file they read"),
     ("src/vendors/rules_file.rs", 2, "a fact about the agent: which rules file Codex reads, and the test that says it"),
     ("src/vendors/settings_sheet.rs", 1, "the rules file that every agent that reads it has in a project"),
+    // Mended to the new fact (the recordings of 2026-12-06 in `vendors/traces/`): each keeps an agent's own words for its commands, and those of OpenCode (`init`) and Droid (a skill's text) name the rules file.
+    ("src/vendors/traces/", 6, "recordings of what real agents wrote, which name the rules file in the words of their own commands"),
     ("src/workspace/card/preview/front_matter_tests.rs", 1, "a rules file with a header, shown as a page"),
     ("src/workspace/card/preview/lines.rs", 1, "a rules file with a header, shown as a page: the code that draws it"),
 ];

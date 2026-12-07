@@ -940,6 +940,11 @@ impl Engine {
         if title.as_deref().is_some_and(|title| self.vendor().is_some_and(|card| card.acp_quirks.is_wakeup_label(title))) {
             return;
         }
+        // An agent that names a session after the start of its first prompt names it with the start of Cursio's own note when the note goes with that prompt (Hermes Agent, Devin): no name of the work, and the name stays
+        // until the agent says the real one.
+        if title.as_deref().is_some_and(crate::acp::system_paragraph::is_start_of_the_note) {
+            return;
+        }
         if title == self.titled {
             return;
         }
@@ -1236,6 +1241,10 @@ impl Engine {
         }
         let title = self.transcript.tool_title(&call).map(str::to_string).unwrap_or_else(|| known.description.clone());
         let details = super::super::transcript::cap(words.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| Detail::Output(cut(line, MOST_LINE))).collect());
+        // The steps that the helper made and that nothing ended are over with it, before the card that holds them ends.
+        for draw in self.transcript.end_steps_of(&call, ok) {
+            self.show(draw, out);
+        }
         self.show(Draw::Ended { id: call, title: title.clone(), ok, details, printed: None }, out);
         if !self.is_replaying() {
             let note = crate::wire::SubagentNote { id: helper.to_string(), name: Some(known.agent), task: Some(title), activity: None, done: true };

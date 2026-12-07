@@ -81,6 +81,9 @@ mod keeping;
 mod claude_helper;
 // Signing out of an agent that says it can (ACP `logout`) over a connection of its own, with no Thread: `Sign out` on the Accounts page.
 mod sign_out;
+// The real wires of 2026-12-06 (helpers, loop wakeups, questions, Stop, attachments), replayed with a person at the window.
+#[cfg(test)]
+mod trace_cells_tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};

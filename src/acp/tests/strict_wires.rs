@@ -16,6 +16,9 @@
 //!   of their lines are not in the schema: Codex's `tool_call` of kind `patch` and its `usage_update` without `used`, and omp's own
 //!   `subagent_progress` and `task_done` updates and a `usage_update` whose `cost` is not `{amount, currency}`. The engine reads each of
 //!   them (`dialect.rs`, `wire.rs`: `usage_of`), which is what `acp_quirks` is for.
+//! * The nineteen cells of the third group of that README (the real wires of 2026-12-06, replayed with a person at the window) are judged too, by the lines
+//!   that the agent sent: the person's moves, the silences and the marks of thoughts left out are the replay's own and are not counted. Every such line fits
+//!   the schema but the notices of Grok's and Devin's own namespaces, which stand in `EXTENSIONS_SAID`.
 //! * Agents with no wire at all: Cursor Agent, OpenCode, Gemini CLI and Grok (Cursor Agent and OpenCode have a trace each).
 
 use super::cassette::{Cassette, wire_names};
@@ -102,15 +105,26 @@ fn trace_files() -> Vec<(String, String, PathBuf)> {
     found
 }
 
+/// A line of a cell that is the replay's own and no agent's: a move of the person, a silence, or the mark of thoughts that were left out.
+fn is_the_replays_own(message: &Value) -> bool {
+    ["person", "pause", "cut"].iter().any(|key| message.get(*key).is_some())
+}
+
 fn judged_trace(name: &str, path: &Path) -> Vec<Judged> {
-    let asked: HashMap<String, String> = TRACE_ASKS.iter().map(|(id, method)| (id.to_string(), method.to_string())).collect();
     let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{name}: not read: {error}"));
-    let mut told = Vec::new();
-    for (number, raw) in text.lines().enumerate().filter(|(_, raw)| !raw.trim().is_empty()) {
-        let message: Value = serde_json::from_str(raw).unwrap_or_else(|error| panic!("{name}, line {}: not JSON: {error}", number + 1));
-        told.push(judge(name, number + 1, &asked, &message));
+    let lines: Vec<(usize, Value)> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, raw)| !raw.trim().is_empty())
+        .map(|(number, raw)| (number + 1, serde_json::from_str(raw).unwrap_or_else(|error| panic!("{name}, line {}: not JSON: {error}", number + 1))))
+        .collect();
+    let mut asked: HashMap<String, String> = TRACE_ASKS.iter().map(|(id, method)| (id.to_string(), method.to_string())).collect();
+    // A cell numbers the window's requests as the replay makes them: every `say` of the person after the first is one more `session/prompt`, the next id on.
+    let says = lines.iter().filter(|(_, message)| message["person"] == "say").count() as u64;
+    for id in 4..3 + says {
+        asked.insert(id.to_string(), "session/prompt".to_string());
     }
-    told
+    lines.iter().filter(|(_, message)| !is_the_replays_own(message)).map(|(number, message)| judge(name, *number, &asked, message)).collect()
 }
 
 /// Every line of every source, in order: the wires first, then the traces.
@@ -122,6 +136,11 @@ fn everything() -> Vec<Judged> {
 
 /// How many lines of each source were judged: a source that is empty, moved or skipped would pass every other test, so each count is pinned.
 /// Whoever records a wire again or adds a trace changes the row with it.
+///
+/// Mended to the new fact (the nineteen cells of the README's third group, the real wires of 2026-12-06): each cell has a row, and its count is the lines
+/// that the AGENT sent: the person's moves, the silences and the marks of thoughts left out (`person`, `pause`, `cut`) are the replay's and are not counted.
+/// Mended again to the new fact: four cells were cut anew (`antigravity_helper`, `droid_helper`, `grok_helper`, `grok_question`: the masking of a name that a stream says in pieces, README group 3), so
+/// their counts here and the rows of `EXTENSIONS_SAID` below follow the files.
 const JUDGED: &[(&str, usize)] = &[
     ("claude-0.99.0-handshake", 5),
     ("codex-2.3.0-handshake", 4),
@@ -130,24 +149,44 @@ const JUDGED: &[(&str, usize)] = &[
     ("dsh-0.0.1-pong", 5),
     ("omp-18.13.3-acp-handshake", 3),
     ("pi-0.0.34-handshake-unsigned", 3),
+    ("antigravity_helper", 94),
     ("antigravity_read", 7),
     ("antigravity_tools", 10),
     ("claude_rows", 29),
     ("codex_patch", 7),
     ("cursor_read", 8),
+    ("devin_helper", 75),
     ("devin_read", 10),
+    ("droid_helper", 343),
     ("droid_read", 7),
     ("droid_tools", 9),
+    ("dsh_first", 30),
+    ("gemini_helper", 46),
+    ("gemini_question", 28),
+    ("gemini_question_stop", 8),
     ("gemini_read", 6),
     ("gemini_tools", 7),
+    ("grok_helper", 296),
     // Mended to the new fact: a trace was added, the first fire of a Grok `/loop` (27 lines, `grok_loop.jsonl`).
     ("grok_loop", 27),
+    // The real wire of the same loop, the first fire and the turn after it (`grok_loop_fire.jsonl`, the agent's lines only; the person's moves are the replay's).
+    ("grok_loop_fire", 422),
+    ("grok_question", 439),
     ("grok_read", 106),
+    ("grok_title", 31),
     ("grok_tools", 13),
+    ("hermes_attachments", 93),
+    ("hermes_helper", 271),
+    ("hermes_loop", 75),
+    ("hermes_question", 356),
+    ("hermes_question_stop", 142),
     ("hermes_read", 22),
     ("hermes_tools", 10),
     ("omp_subagent", 9),
     ("opencode_bash", 10),
+    ("opencode_helper_stop", 20),
+    ("opencode_helpers", 50),
+    ("pi_first", 15),
     ("pi_todo", 7),
 ];
 
@@ -155,6 +194,55 @@ const JUDGED: &[(&str, usize)] = &[
 const EXTENSIONS_SAID: &[(&str, usize, &str)] = &[
     ("claude-0.99.0-handshake", 9, "_auth/status_update"),
     ("codex-2.3.0-handshake", 4, "_auth/status_update"),
+    // Mended to the new fact (the cells of 2026-12-06, README group 3): Devin's own notices, its tool servers, the turn's figures and the end of the helper.
+    ("devin_helper", 1, "_cognition.ai/mcp/serversChanged"),
+    ("devin_helper", 3, "_cognition.ai/mcp/serversChanged"),
+    ("devin_helper", 78, "_cognition.ai/turn_stats"),
+    ("devin_helper", 79, "_cognition.ai/agent_stopped"),
+    // And Grok's in its three cells: the same setup, queue and interaction notices as `grok_read` below, in the order they came, and the scheduler's own
+    // (`_x.ai/scheduled_task_created` and `_x.ai/scheduled_task_fired` of `grok_loop_fire`) and the question tool's (`_x.ai/ask_user_question` of `grok_question`).
+    ("grok_helper", 2, "_x.ai/session/setup"),
+    ("grok_helper", 3, "_x.ai/session/setup"),
+    ("grok_helper", 4, "_x.ai/session/setup"),
+    ("grok_helper", 5, "_x.ai/session/setup"),
+    ("grok_helper", 6, "_x.ai/session/setup"),
+    ("grok_helper", 7, "_x.ai/mcp/servers_updated"),
+    ("grok_helper", 8, "_x.ai/session/setup"),
+    ("grok_helper", 9, "_x.ai/session/setup"),
+    ("grok_helper", 10, "_x.ai/session/setup"),
+    ("grok_helper", 12, "_x.ai/session/setup"),
+    ("grok_helper", 13, "_x.ai/session/setup"),
+    ("grok_helper", 14, "_x.ai/session/setup"),
+    ("grok_helper", 15, "_x.ai/session/setup"),
+    ("grok_helper", 16, "_x.ai/mcp_initialized"),
+    ("grok_helper", 20, "_x.ai/sessions/changed"),
+    ("grok_helper", 21, "_x.ai/queue/changed"),
+    ("grok_helper", 22, "_x.ai/queue/changed"),
+    ("grok_helper", 66, "_x.ai/session_notification"),
+    ("grok_helper", 123, "_x.ai/session_notification"),
+    ("grok_helper", 125, "_x.ai/session_notification"),
+    ("grok_helper", 127, "_x.ai/session_notification"),
+    ("grok_helper", 131, "_x.ai/session_notification"),
+    ("grok_helper", 132, "_x.ai/session_notification"),
+    ("grok_helper", 133, "_x.ai/mcp_initialized"),
+    ("grok_helper", 134, "_x.ai/queue/changed"),
+    ("grok_helper", 135, "_x.ai/queue/changed"),
+    ("grok_helper", 138, "_x.ai/session_notification"),
+    ("grok_helper", 173, "_x.ai/session_notification"),
+    ("grok_helper", 175, "_x.ai/session_notification"),
+    ("grok_helper", 177, "_x.ai/session_notification"),
+    ("grok_helper", 179, "_x.ai/session_notification"),
+    ("grok_helper", 182, "_x.ai/session_notification"),
+    ("grok_helper", 233, "_x.ai/session_notification"),
+    ("grok_helper", 234, "_x.ai/queue/changed"),
+    ("grok_helper", 235, "_x.ai/session_notification"),
+    ("grok_helper", 236, "_x.ai/session_notification"),
+    ("grok_helper", 301, "_x.ai/session_notification"),
+    ("grok_helper", 302, "_x.ai/queue/changed"),
+    ("grok_helper", 303, "_x.ai/session_notification"),
+    ("grok_helper", 304, "_x.ai/session/prompt_complete"),
+    ("grok_helper", 305, "_x.ai/sessions/changed"),
+    ("grok_helper", 308, "_x.ai/session_notification"),
     // Mended to the new fact: a trace was added, the first fire of a Grok `/loop` (`grok_loop`), with Grok's own notices of it: the schedule made (5) and fired (7), the helper that runs the fire as `session_notification`
     // (8 its start, 13 its progress, 20 the end of its turn, 21 its end), and the servers and the queue (9 to 11).
     ("grok_loop", 5, "_x.ai/scheduled_task_created"),
@@ -166,6 +254,88 @@ const EXTENSIONS_SAID: &[(&str, usize, &str)] = &[
     ("grok_loop", 13, "_x.ai/session_notification"),
     ("grok_loop", 20, "_x.ai/session_notification"),
     ("grok_loop", 21, "_x.ai/session_notification"),
+    ("grok_loop_fire", 2, "_x.ai/session/setup"),
+    ("grok_loop_fire", 3, "_x.ai/session/setup"),
+    ("grok_loop_fire", 4, "_x.ai/session/setup"),
+    ("grok_loop_fire", 5, "_x.ai/session/setup"),
+    ("grok_loop_fire", 6, "_x.ai/session/setup"),
+    ("grok_loop_fire", 7, "_x.ai/mcp/servers_updated"),
+    ("grok_loop_fire", 8, "_x.ai/session/setup"),
+    ("grok_loop_fire", 9, "_x.ai/session/setup"),
+    ("grok_loop_fire", 10, "_x.ai/session/setup"),
+    ("grok_loop_fire", 12, "_x.ai/session/setup"),
+    ("grok_loop_fire", 13, "_x.ai/session/setup"),
+    ("grok_loop_fire", 14, "_x.ai/session/setup"),
+    ("grok_loop_fire", 15, "_x.ai/session/setup"),
+    ("grok_loop_fire", 16, "_x.ai/mcp_initialized"),
+    ("grok_loop_fire", 20, "_x.ai/sessions/changed"),
+    ("grok_loop_fire", 21, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 22, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 66, "_x.ai/session_notification"),
+    ("grok_loop_fire", 110, "_x.ai/session_notification"),
+    ("grok_loop_fire", 112, "_x.ai/session_notification"),
+    ("grok_loop_fire", 114, "_x.ai/session_notification"),
+    ("grok_loop_fire", 119, "_x.ai/session_notification"),
+    ("grok_loop_fire", 121, "_x.ai/scheduled_task_created"),
+    ("grok_loop_fire", 122, "_x.ai/scheduled_task_fired"),
+    ("grok_loop_fire", 124, "_x.ai/session_notification"),
+    ("grok_loop_fire", 125, "_x.ai/mcp_initialized"),
+    ("grok_loop_fire", 126, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 127, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 130, "_x.ai/session_notification"),
+    ("grok_loop_fire", 215, "_x.ai/session_notification"),
+    ("grok_loop_fire", 300, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 301, "_x.ai/session_notification"),
+    ("grok_loop_fire", 310, "_x.ai/session_notification"),
+    ("grok_loop_fire", 311, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 312, "_x.ai/session_notification"),
+    ("grok_loop_fire", 313, "_x.ai/session/prompt_complete"),
+    ("grok_loop_fire", 314, "_x.ai/sessions/changed"),
+    ("grok_loop_fire", 316, "_x.ai/session_notification"),
+    ("grok_loop_fire", 317, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 318, "_x.ai/queue/changed"),
+    ("grok_loop_fire", 320, "_x.ai/session_notification"),
+    ("grok_loop_fire", 433, "_x.ai/session_notification"),
+    ("grok_loop_fire", 434, "_x.ai/session_notification"),
+    ("grok_loop_fire", 436, "_x.ai/session_notification"),
+    ("grok_question", 2, "_x.ai/session/setup"),
+    ("grok_question", 3, "_x.ai/session/setup"),
+    ("grok_question", 4, "_x.ai/session/setup"),
+    ("grok_question", 5, "_x.ai/session/setup"),
+    ("grok_question", 6, "_x.ai/session/setup"),
+    ("grok_question", 7, "_x.ai/mcp/servers_updated"),
+    ("grok_question", 8, "_x.ai/session/setup"),
+    ("grok_question", 9, "_x.ai/session/setup"),
+    ("grok_question", 10, "_x.ai/session/setup"),
+    ("grok_question", 12, "_x.ai/session/setup"),
+    ("grok_question", 13, "_x.ai/session/setup"),
+    ("grok_question", 14, "_x.ai/session/setup"),
+    ("grok_question", 15, "_x.ai/session/setup"),
+    ("grok_question", 16, "_x.ai/mcp_initialized"),
+    ("grok_question", 20, "_x.ai/sessions/changed"),
+    ("grok_question", 21, "_x.ai/queue/changed"),
+    ("grok_question", 22, "_x.ai/queue/changed"),
+    ("grok_question", 66, "_x.ai/session_notification"),
+    ("grok_question", 131, "_x.ai/session_notification"),
+    ("grok_question", 133, "_x.ai/session_notification"),
+    ("grok_question", 135, "_x.ai/session_notification"),
+    ("grok_question", 137, "_x.ai/session_notification"),
+    ("grok_question", 138, "_x.ai/session_notification"),
+    ("grok_question", 139, "_x.ai/ask_user_question"),
+    ("grok_question", 141, "_x.ai/session_notification"),
+    ("grok_question", 178, "_x.ai/session_notification"),
+    ("grok_question", 180, "_x.ai/session_notification"),
+    ("grok_question", 182, "_x.ai/session_notification"),
+    ("grok_question", 184, "_x.ai/session_notification"),
+    ("grok_question", 228, "_x.ai/session_notification"),
+    ("grok_question", 230, "_x.ai/session_notification"),
+    ("grok_question", 232, "_x.ai/session_notification"),
+    ("grok_question", 236, "_x.ai/session_notification"),
+    ("grok_question", 446, "_x.ai/session_notification"),
+    ("grok_question", 447, "_x.ai/queue/changed"),
+    ("grok_question", 448, "_x.ai/session_notification"),
+    ("grok_question", 449, "_x.ai/session/prompt_complete"),
+    ("grok_question", 450, "_x.ai/sessions/changed"),
     // Grok's own notices, in the order they came in the recorded read (`grok_read`): its setup phases, its servers and queue, the interaction notices, the usage and the end of the turn (b5361).
     ("grok_read", 2, "_x.ai/session/setup"),
     ("grok_read", 3, "_x.ai/session/setup"),
@@ -194,6 +364,29 @@ const EXTENSIONS_SAID: &[(&str, usize, &str)] = &[
     ("grok_read", 103, "_x.ai/session_notification"),
     ("grok_read", 104, "_x.ai/session/prompt_complete"),
     ("grok_read", 105, "_x.ai/sessions/changed"),
+    ("grok_title", 2, "_x.ai/session/setup"),
+    ("grok_title", 3, "_x.ai/session/setup"),
+    ("grok_title", 4, "_x.ai/session/setup"),
+    ("grok_title", 5, "_x.ai/session/setup"),
+    ("grok_title", 6, "_x.ai/session/setup"),
+    ("grok_title", 7, "_x.ai/mcp/servers_updated"),
+    ("grok_title", 8, "_x.ai/session/setup"),
+    ("grok_title", 9, "_x.ai/session/setup"),
+    ("grok_title", 10, "_x.ai/session/setup"),
+    ("grok_title", 12, "_x.ai/session/setup"),
+    ("grok_title", 13, "_x.ai/session/setup"),
+    ("grok_title", 14, "_x.ai/session/setup"),
+    ("grok_title", 15, "_x.ai/session/setup"),
+    ("grok_title", 16, "_x.ai/mcp_initialized"),
+    ("grok_title", 20, "_x.ai/sessions/changed"),
+    ("grok_title", 21, "_x.ai/queue/changed"),
+    ("grok_title", 22, "_x.ai/queue/changed"),
+    ("grok_title", 26, "_x.ai/session_notification"),
+    ("grok_title", 27, "_x.ai/queue/changed"),
+    ("grok_title", 28, "_x.ai/session_notification"),
+    ("grok_title", 29, "_x.ai/session/prompt_complete"),
+    ("grok_title", 30, "_x.ai/sessions/changed"),
+    ("grok_title", 32, "_x.ai/session_notification"),
 ];
 
 /// The lines that the schema does not take, read once: (source, line, method, the words of the checker). The first column says what the

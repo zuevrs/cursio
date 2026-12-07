@@ -1,7 +1,7 @@
 //! Vendor specification for OpenCode.
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
-use super::{FailureCause, McpConfigShape, SaidFailure, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, FailureCause, McpConfigShape, Reworded, SaidFailure, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use super::own_log::{OwnLog, Shape};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file};
 use super::SettingsSheet;
@@ -403,6 +403,19 @@ impl VendorAcpQuirks for OpenCodeQuirks {
 
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
         subagent_from_task(update, raw)
+    }
+
+    /// OpenCode 2 titles a call that a helper made by the helper's own title, a colon and the tool (`Read README.md first line: read`, SEEN on 2.4.5; `_meta["opencode/child-session"].title` is the helper's
+    /// title), so each row of a helper said what the helper was for and none said what the step did. The row is said as the agent's own calls are: a read by its file, any other call by the name of its tool.
+    /// A call that no helper made, and a title that is not the helper's title and the tool, are left as the agent said them.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        let helper = call.meta?.get("opencode/child-session")?.get("title")?.as_str()?;
+        let tool = call.title.strip_prefix(helper)?.strip_prefix(": ")?.trim();
+        if tool.is_empty() {
+            return None;
+        }
+        let read = if call.kind == "read" { call.file().and_then(Reworded::read) } else { None };
+        Some(read.unwrap_or_else(|| Reworded::titled(tool)))
     }
 
     /// OpenCode 2's answer of a read is a header with the path and the lines that were read, then each line of the file after its number (`1: alpha one`, 2.4.4): the row of the call has the path already, so it

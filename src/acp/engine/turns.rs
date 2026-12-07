@@ -263,6 +263,9 @@ impl Engine {
 
     /// The end of a turn, as it was said by the agent or as the last try failed: its footer, what is told of it, and the next in line.
     pub(super) fn turn_ended(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // What the agent said last is the answer of the turn. The rows that the held words of its helpers become below each begin a step, which clears it, though the agent took no step after its words
+        // (OpenCode's parent says that it launched a helper and the helper's thought is told as a row of its card as the turn ends): it is read here and given back after them.
+        let said_last = self.transcript.answer().to_string();
         // The words that Codex helpers had open are told before the end of the turn is, and their counts are final.
         self.child_words_over(out);
         // A prompt answered with `-32800` while a Stop (or a Send now) is on is the turn that the person stopped: ACP has an agent that was asked to stop answer the request that way as well as
@@ -279,6 +282,7 @@ impl Engine {
         self.keep_start_over(out);
         // A helper that was saying something when the turn ended has no end of its own to be told: what it said is rows of its card now.
         self.helpers_said(out);
+        self.transcript.keep_answer(said_last);
         // A question that was still asked is asked no more.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
