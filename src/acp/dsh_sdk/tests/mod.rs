@@ -9,6 +9,7 @@ use super::stand_in::*;
 mod asks;
 mod handshake;
 mod helper_list;
+mod helper_words;
 mod hostile;
 mod kinds;
 mod log_shapes;

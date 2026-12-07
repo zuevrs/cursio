@@ -57,9 +57,11 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "starts_own_turns",
             // Mended to the new fact (`pack_adapter_first_start_offline_1203`): the card says whether the person's own program stands in the place of the adapter's copy and how the adapter is told.
             "own_program",
+            // Mended to the new fact: `helper_asks` says which asks in words (stop, steer) the panel of one of its helpers offers; the card is the one place that says so.
+            "helper_asks",
         ],
     ),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer", "own_program", "learn_vendor_commands", "typed_as_words"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer", "own_program", "learn_vendor_commands", "typed_as_words", "helper_asks"]),
     (
         VendorId::Omp,
         &[
@@ -88,7 +90,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (the measurement of 2026-11-25): Cursor Agent's card now gives `warm_initialize` too (1.31 s), the time that makes holding its adapter worth it.
     // Mended to the new fact: `result_without_marks` is the unified program's `<subagent_meta>` and `<subagent_result>` blocks after a helper's answer, which the card of the call leaves out.
     // Mended to the new fact: `model_windows` and `context_reading` are how the unified program's context is shown, since it says no `usage_update`: the window of each model from `session/new`, and the tokens of the answer that ends a turn.
-    (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen", "warm_initialize", "extract_task_subagent", "result_without_marks", "model_windows", "context_reading", "helper_stop"]),
+    (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words", "warm_on_screen", "warm_initialize", "extract_task_subagent", "result_without_marks", "model_windows", "context_reading", "helper_stop", "helper_asks"]),
     // Mended to the new fact: `starts_own_turns` says that the 2 line begins turns of its own that no prompt of ours opened (a helper's report, a queued message) and the Thread follows them.
     // Mended to the new fact: `asks_by_itself` says that the 2 line puts its questions with `elicitation/create`, which the Thread shows as its card, so it is given no question tool of ours.
     // Mended to the new fact: `read_result_without_numbers` is OpenCode 2's header and numbered lines of a read (`1: alpha`), of which the row of the call keeps the lines of the file.
@@ -122,7 +124,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `sdk_route` says that dsh has a second way in, its own SDK (`dsh --profile sdk`), which a bridge in this program turns into ACP, and names the flag and the two values of it;
     // `prompt_in_turn_flag` is where the answer to `initialize` of that bridge says that a message goes into the turn that runs (the ACP of dsh says nothing of it, so on ACP the turn is stopped and the message sent).
     // Mended to the new fact: `starts_own_turns` is where that answer says that the agent begins turns of its own (the rounds of a goal, a reminder's fire), which the Thread follows as turns; ACP's says nothing of it.
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns"]),
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns", "helper_asks"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).

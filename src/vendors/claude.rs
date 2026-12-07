@@ -786,6 +786,12 @@ impl VendorAcpQuirks for ClaudeQuirks {
     fn idle_compaction_is_work(&self) -> bool {
         true
     }
+
+    /// A helper of Claude Code is a call of the model's own (`Task`), and the model has tools of its own to end one that runs in the background and to message one, neither of which the adapter gives the
+    /// window a button for: the person asks in words and the model does it.
+    fn helper_asks(&self) -> super::HelperAsks {
+        super::HelperAsks::BOTH
+    }
 }
 
 impl VendorHooks for ClaudeHooks {

@@ -1,5 +1,5 @@
 //! The list of the helpers of dsh's own process: `subagent.started` and `subagent.finished` become the helper events that the Agents chip and the Subagents view are drawn from, with the name, what
-//! the helper was asked, where it is and its end. Nothing here reads, stops or steers ONE helper: its own words and calls are the helper's, and the card says no Stop for it.
+//! the helper was asked, where it is and its end. Nothing here stops or steers ONE helper (the card says no Stop for it); reading one is `helper_words`.
 
 use super::*;
 
@@ -140,8 +140,11 @@ fn what_a_helper_says_and_does_in_its_own_session_is_not_the_threads() {
     rig.server_says(&event("child-1", "tool/call", json!({"callId": "cc1", "name": "read", "arguments": {"path": "/work/project/a.rs"}})));
     rig.server_says(&turn_end("child-1", "completed"));
     rig.server_says(&event("stranger", "user/message", json!({"message": {"content": "a session that is nobody's"}})));
-    assert!(rig.updates().is_empty(), "reading one helper is not built: {:?}", rig.updates());
-    assert!(rig.told.is_empty(), "{:?}", rig.told);
+    // Its words and its call are read since the card of a helper shows them (`helper_words`), and told as the updates of the HELPER's session: none is the Thread's own, and its turn's end moves nothing.
+    let notices = rig.notices_of("session/update");
+    assert_eq!(notices.len(), 2, "{:?}", rig.updates());
+    assert!(notices.iter().all(|params| params["sessionId"] == json!("child-1")), "{notices:?}");
+    assert!(rig.responses().is_empty(), "{:?}", rig.responses());
     assert!(rig.bridge.prompts.front().is_some_and(|prompt| prompt.engine_id == json!(3)), "a helper's turn is not the Thread's turn: the prompt still waits");
 }
 

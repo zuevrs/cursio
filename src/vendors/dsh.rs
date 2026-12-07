@@ -431,6 +431,12 @@ impl VendorAcpQuirks for DshQuirks {
     fn starts_own_turns(&self, initialize: &serde_json::Value) -> bool {
         initialize.pointer(crate::acp::dsh_sdk::STARTS_OWN_TURNS).and_then(serde_json::Value::as_bool) == Some(true)
     }
+
+    /// The server of dsh has no cancel for one helper and no way in for a word (the SDK route's header says so), but its model has a tool of its own that interrupts an agent (`interrupt_agent`), and a helper
+    /// of dsh is one of the agents that the model made: the person asks in words and the model does it. Which tool it takes for a word to a helper that runs is the model's; it was not tried against the program.
+    fn helper_asks(&self) -> super::HelperAsks {
+        super::HelperAsks::BOTH
+    }
 }
 
 /// How the description of a model that is a second spelling of another begins (`is_spelling_of_another`).

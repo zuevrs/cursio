@@ -13,6 +13,8 @@ use std::collections::VecDeque;
 
 // The modes and the commands that dsh has over its SDK, from the Mode control and the menu to the server and back.
 mod commands;
+// What a helper of dsh says and does in its own session, as the rows and steps of its card.
+mod helper_card;
 
 /// The engine of a Thread of dsh on its SDK, the bridge, and the server that the bridge speaks to.
 struct DshWired {

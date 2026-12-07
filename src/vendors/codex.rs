@@ -716,6 +716,11 @@ impl VendorAcpQuirks for CodexQuirks {
     fn stop_ends_commands(&self) -> bool {
         true
     }
+
+    /// The model of Codex has tools of its own to close one of its helpers and to send one a message; the adapter gives the window no button for either, so the person asks in words and the model does it.
+    fn helper_asks(&self) -> super::HelperAsks {
+        super::HelperAsks::BOTH
+    }
 }
 
 /// The small words that may stand between `waiting for` and the word for what a person gives: `Waiting for an async answer`, `Waiting for your

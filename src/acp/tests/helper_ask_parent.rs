@@ -1,4 +1,4 @@
-//! `Ask to stop` and `Ask to steer` on a helper of Claude Code or Codex, which have no stop or steer of one helper to press: the panel puts a sentence that names the helper to the agent that holds it, the way a
+//! `Ask to stop` and `Ask to steer` on a helper of Claude Code, Codex, dsh or Cursor Agent, which have no stop or steer of one helper to press (the card of each says which asks it has a tool for): the panel puts a sentence that names the helper to the agent that holds it, the way a
 //! message typed while a turn works goes (`Input::Say`, and `Input::SendNow` where the agent takes a message into the turn). The sentence and the inputs are `plan::ask_words` and `plan::ask_inputs`, which the panel
 //! uses too, so that these tests drive the one path and not a copy of it. Stand-in agents only, never a real one.
 
@@ -153,4 +153,59 @@ fn an_ask_is_the_same_two_inputs_as_a_typed_message_and_a_thread_that_cannot_ste
     assert_eq!(plain.engine.waiting(), [words.as_str()], "it waits as a typed message does");
     assert_eq!(cancels(&plain), 0);
     assert!(sent_of(&plain, "_session/steering").is_empty() && sent_of(&plain, "turn/steer").is_empty());
+}
+
+#[test]
+fn the_cards_say_which_agents_are_asked_in_words_about_a_helper_and_no_other_agent_is_offered_an_ask() {
+    use crate::vendors::{HelperAsks, VendorId};
+    let with_asks = [VendorId::Claude, VendorId::Codex, VendorId::Dsh, VendorId::Cursor];
+    for id in VendorId::ALL {
+        let said = id.spec().acp_quirks.helper_asks();
+        if with_asks.contains(&id) {
+            assert_eq!(said, HelperAsks::BOTH, "{}: its model has a tool of its own to end a helper and to send it a word", id.spec().key);
+        } else {
+            // omp has a stop and a steer of its own (its bridge), and an agent with no tool for it would only answer that it cannot: it is offered no ask.
+            assert_eq!(said, HelperAsks::NONE, "{}: no ask without a card that says it", id.spec().key);
+        }
+    }
+    assert!(!HelperAsks::NONE.any() && HelperAsks::BOTH.any() && HelperAsks { stop: false, steer: true }.any());
+}
+
+#[test]
+fn the_asks_that_a_panel_offers_are_the_cards_less_the_stop_that_the_window_has_and_only_where_a_message_reaches_the_agent() {
+    use crate::acp::plan::asks_offered;
+    use crate::vendors::HelperAsks;
+    let (stop, steer) = (HelperAsks { stop: true, steer: false }, HelperAsks { stop: false, steer: true });
+    // (what the card allows, a Stop of the window's own, a turn at work, a message goes into the turn) and the asks that are offered.
+    let table: [(HelperAsks, bool, bool, bool, Option<HelperAsks>); 12] = [
+        (HelperAsks::BOTH, false, true, true, Some(HelperAsks::BOTH)),
+        (HelperAsks::BOTH, true, true, true, Some(steer)),
+        (HelperAsks::BOTH, false, true, false, None),
+        (HelperAsks::BOTH, true, true, false, None),
+        // Not at work: the message is a turn of its own, whether the agent takes one into a turn or not (a helper may go on after the turn that began it).
+        (HelperAsks::BOTH, false, false, false, Some(HelperAsks::BOTH)),
+        (HelperAsks::BOTH, true, false, false, Some(steer)),
+        (stop, false, false, false, Some(stop)),
+        // The one ask that a card has is the one that a Stop of the window's takes: nothing is left.
+        (stop, true, false, false, None),
+        (steer, true, true, true, Some(steer)),
+        (HelperAsks::NONE, false, false, true, None),
+        (HelperAsks::NONE, true, true, true, None),
+        (HelperAsks::NONE, false, true, false, None),
+    ];
+    for (card, real_stop, working, may_steer, offered) in table {
+        assert_eq!(asks_offered(card, real_stop, working, may_steer), offered, "card {card:?}, Stop of its own {real_stop}, at work {working}, takes a message in {may_steer}");
+    }
+}
+
+#[test]
+fn an_ask_to_an_agent_that_is_not_at_work_is_a_turn_of_its_own_and_nothing_is_cancelled() {
+    // A Codex helper may be at work when the turn that began it is over: the person asks for it to stop, and the agent is given the sentence as a message of its own.
+    let mut talk = at_work(codex_command(), None);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    talk.heard();
+    let words = ask(&mut talk, Ask::Stop, None);
+    assert_eq!(prompts_sent(&talk).last().map(String::as_str), Some(words.as_str()), "{:?}", prompts_sent(&talk));
+    assert_eq!(cancels(&talk), 0);
+    assert!(sent_of(&talk, "turn/steer").is_empty(), "there is no turn to steer");
 }

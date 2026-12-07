@@ -903,6 +903,28 @@ pub enum HelperStop {
     Cancel,
 }
 
+/// What a person may ask an agent to do about ONE of its helpers, in words (`VendorAcpQuirks::helper_asks`), where the window has no Stop or steer of the agent's own to press for it. The panel of a
+/// helper then has a button for each ask that the card allows; a press puts a sentence that names the helper into the Thread as a message of the person's, and what the agent does with it is the agent's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HelperAsks {
+    /// `Ask to stop`: the agent has a tool of its own that ends one of its helpers.
+    pub stop: bool,
+    /// `Ask to steer`: the agent can take a word for one of its helpers, to tell it or to end it and begin it again with the word.
+    pub steer: bool,
+}
+
+impl HelperAsks {
+    /// No ask is offered: the default of a card.
+    pub const NONE: HelperAsks = HelperAsks { stop: false, steer: false };
+    /// Both asks.
+    pub const BOTH: HelperAsks = HelperAsks { stop: true, steer: true };
+
+    /// Whether any ask is offered.
+    pub fn any(self) -> bool {
+        self.stop || self.steer
+    }
+}
+
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.
 #[derive(Debug, Clone, PartialEq)]
 pub enum VendorRpcAction {
@@ -1206,6 +1228,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// helpers, and a press asks the agent about that helper's session alone. `None` is the default: the Stop of a helper is omp's own bridge, or a background task's stop, or there is none.
     fn helper_stop(&self) -> Option<HelperStop> {
         None
+    }
+
+    /// What a person may ask this agent about one of its helpers in words (`HelperAsks`), where the window has no Stop or steer of its own for the helper: the agent has a tool of its own for it, and the window
+    /// can only say which helper is meant. Nothing is the default, so that an agent that has no such tool, or none that is known to work, is never offered an ask that it can only answer with `I cannot`. A Stop
+    /// that the window does have for the helper (`helper_stop`) is shown in place of the ask to stop.
+    fn helper_asks(&self) -> HelperAsks {
+        HelperAsks::NONE
     }
 
     /// Whether this agent begins turns by itself: it says and does things with no prompt of the Thread's open (OpenCode 2, when a helper that ended in the background reports to it), and nothing

@@ -878,7 +878,8 @@ impl DshSdkBridge {
         }
     }
 
-    /// One event of a session of the runtime: of the Thread's own, it is told by what it is (`events`); of another (a helper's), only what the helper was asked is read.
+    /// One event of a session of the runtime: of the Thread's own, it is told by what it is (`events`); of another (a helper's), what the helper was asked, which is a line of its row, and its words and
+    /// calls, which are the updates of its own session (`helpers`): the Thread's own state (its turn, its prompts, its mode, its plan) is never moved by a helper's session.
     fn event(&mut self, session: &str, params: &Value, said: &mut Said) {
         let Some(event) = params.get("event") else { return };
         match text(params, "sessionId") {
@@ -894,6 +895,9 @@ impl DshSdkBridge {
             Some(child) => {
                 for update in self.helpers.heard_child(child, event) {
                     said.update(session, update);
+                }
+                for update in self.helpers.read_child(child, event) {
+                    said.update(child, update);
                 }
             }
             None => {}

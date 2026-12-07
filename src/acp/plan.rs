@@ -786,6 +786,15 @@ pub fn ask_inputs(words: &str, steer_at: Option<usize>) -> Vec<crate::chat::Inpu
     inputs
 }
 
+/// Which of the two asks the panel of a helper offers: what the agent's card allows (`HelperAsks`), less the ask to stop where the window has a Stop of its own for the helper (the button is the better way), and
+/// only where a message can reach the agent as the person means it. An agent that is not at work takes it as a message of its own (its helpers may go on after its turn, which is the time that a person most needs
+/// to stop one), and one that is at work takes it into its turn where it does that (`may_steer`); else the message would wait for the end of the turn or end it, and an ask that is to be of use is not offered.
+/// None where no ask is left.
+pub fn asks_offered(card: crate::vendors::HelperAsks, real_stop: bool, working: bool, may_steer: bool) -> Option<crate::vendors::HelperAsks> {
+    let offered = crate::vendors::HelperAsks { stop: card.stop && !real_stop, steer: card.steer };
+    (offered.any() && (!working || may_steer)).then_some(offered)
+}
+
 /// The subagents, a line to each, for a test or a script to read. Nothing, when there are none. A count from a thousand up has its commas, as the row
 /// that a person reads has them: `diff::thousands` is the one way the program writes a count (b339, b340). The counts of its work are told as the row of
 /// the window tells them (`rich::subagent_metrics`, build159 item 4): only where one of the two is more than zero, and then both; `0 tools, 0 tokens` said

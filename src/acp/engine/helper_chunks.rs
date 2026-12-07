@@ -9,13 +9,15 @@
 use super::*;
 
 impl Engine {
-    /// The call that is the card of helper `session`: the one that was named to it (`Transcript::helper_call`), or the call that the roster's row of it says began it.
+    /// The call that is the card of helper `session`: the one that was named to it (`Transcript::helper_call`), or the call that the roster's row of it says began it. A helper that its agent told in the
+    /// standard form of subagent sessions (`subagent_update`, dsh's over its SDK) was begun by no call that the Thread has: its card is the one that its announcement made, under the helper's own session id.
     fn helper_card(&self, session: &str) -> Option<String> {
         self.transcript
             .helper_call(session)
             .map(str::to_string)
             .or_else(|| self.chat.roster.agents().iter().find(|agent| agent.id == session).and_then(|agent| agent.parent_call.clone()))
             .filter(|call| !call.trim().is_empty())
+            .or_else(|| (self.transcript.tools.contains_key(session) && self.chat.roster.agents().iter().any(|agent| agent.id == session)).then(|| session.to_string()))
     }
 
     /// The brief that a helper's own session opens with says which call began the helper (`_meta.taskCallId`): that call is the helper's card, so that its words and its steps go there while the call

@@ -10,13 +10,20 @@
 //! agent or a second dsh runs for it). A helper that starts and never ends may be at work, or may be one of those, and nothing on the wire tells them apart, so the Thread is told once, in the
 //! words below, that this list is the helpers of dsh's own process.
 //!
-//! What is NOT here, on purpose: the helper's own words and calls (reading ONE helper), its Stop and a word sent to it. The card of a helper says no `cancel` capability, so no button of Stop is drawn.
+//! Reading ONE helper is here too (`read_child`): the words and the calls of a helper's own session, as the updates of that session, which the engine puts in the helper's card.
+//!
+//! What is NOT here, on purpose: a helper's Stop and a word sent to it. The server has no cancel for one helper and no way in for a word to a child (its pages have neither), so the card of a helper says no
+//! `cancel` capability, no button of Stop is drawn, and the person asks the agent in words (`VendorAcpQuirks::helper_asks`).
 
 use super::*;
 use std::collections::VecDeque;
 
 /// The most calls that wait for the helper that they began, and the most helpers kept in mind; past either the oldest goes.
 const MOST: usize = 64;
+
+/// The most events of one helper's own session that are read for its words and calls: a helper that never stops, or a stream made to flood, is given up past it. The card has its own bounds (a helper's
+/// rows, a turn's calls); this one is for what the bridge keeps for each helper meanwhile.
+pub(super) const MOST_READ: usize = 4000;
 
 /// The first of what the task of a call says, as the line of what the helper was asked: the fields that the tool's own page and the common ones name, the first that has words.
 const ASKED_KEYS: [&str; 6] = ["prompt", "task", "message", "instructions", "description", "objective"];
@@ -33,6 +40,10 @@ struct Known {
     title: Option<String>,
     asked: Option<String>,
     ended: bool,
+    /// The helper's own reading of its events (`read_child`): which of its calls were told, so that a call is told once and its result ends it. It is never the Thread's.
+    reads: super::events::Tracker,
+    /// How many of its events were read, for the bound.
+    read: usize,
 }
 
 /// The helpers of the root session, as the bridge keeps them.
@@ -96,7 +107,7 @@ impl Helpers {
             self.known.remove(&oldest);
         }
         self.order.push_back(child.to_string());
-        self.known.insert(child.to_string(), Known { title: title.clone(), asked: asked.clone(), ended: false });
+        self.known.insert(child.to_string(), Known { title: title.clone(), asked: asked.clone(), ended: false, reads: super::events::Tracker::default(), read: 0 });
         let mut updates = Vec::new();
         if !self.told_limit {
             self.told_limit = true;
@@ -123,6 +134,24 @@ impl Helpers {
         let Some(asked) = words else { return Vec::new() };
         helper.asked = Some(asked.clone());
         vec![json!({"sessionUpdate": "subagent_update", "sessionId": child, "description": asked})]
+    }
+
+    /// What a helper's own session says and does, which is what a person reads of it in its card: the words of each of its steps and its thoughts, each call that it makes and what the call came to. They are
+    /// the updates of ACP that the Thread's own session gets for the same events (`Tracker`, one for each helper, so that a call is told once and its result ends it), and are told as updates of the HELPER's
+    /// session, which is how the engine reads a helper's words and puts a helper's calls under its card. Only these three kinds of event are read, and of what they make only the words, the thoughts and the
+    /// calls: what else a helper's session logs (its title, its task list, its mode, its compactions, its goal, how much of its context it used, the end of its turn) is the helper's own and is never the Thread's.
+    /// A session that is no known helper's has nothing read, and a helper has its bound (`MOST_READ`).
+    pub(super) fn read_child(&mut self, child: &str, event: &Value) -> Vec<Value> {
+        if !matches!(text(event, "type"), Some("assistant/message" | "tool/call" | "tool/result")) {
+            return Vec::new();
+        }
+        let Some(helper) = self.known.get_mut(child) else { return Vec::new() };
+        if helper.read >= MOST_READ {
+            return Vec::new();
+        }
+        helper.read += 1;
+        let told = |update: &Value| matches!(text(update, "sessionUpdate"), Some("agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update"));
+        helper.reads.hear(event).updates.into_iter().filter(told).collect()
     }
 
     /// `subagent.finished`: how the run ended. A helper that was never seen to begin is told as beginning and ending, so that its row is never an end with no beginning.

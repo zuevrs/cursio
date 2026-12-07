@@ -289,9 +289,10 @@ fn helper_lines(session: &str) -> Vec<(String, Value)> {
 #[test]
 fn the_form_of_the_rfd_leaves_no_words_of_the_helper_in_the_parents_answer() {
     // This form is read as far as the card of the helper, its place in the roster and its end (`engine::subagent_update`, b1518: MENDED to the new fact;
-    // it was "not read" before), and not further: the words of the helper (`session_message`, its own message chunks) are still left out. The card of Claude
+    // it was "not read" before), and the helper's own message chunks (MENDED to the new fact again, a helper of this form is read in full: they were left out,
+    // and are now rows of the helper's card, `helper_text` with the card as `parent`); the `session_message` lines between the two are still left out. The card of Claude
     // Code no longer states `subagents` (t1), so its adapter does not send these lines, but an agent that is told `subagents` and speaks the form would.
-    // What must hold is that the helper's own words never become the parent's answer.
+    // What must hold, and is pinned now as it was meant, is that the helper's own words never become the parent's answer.
     let mut talk = thread(&["/opt/fake/agent"]);
     say(&mut talk, "ask a helper");
     talk.heard();
@@ -300,8 +301,21 @@ fn the_form_of_the_rfd_leaves_no_words_of_the_helper_in_the_parents_answer() {
     }
     talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The helper says that the tests check the parser."}}));
     let told = talk.heard();
-    let all = format!("{told:?}");
-    assert!(!all.contains("Reading the tests"), "the helper's words are the helper's: {all}");
-    assert!(all.contains("The helper says that the tests check the parser."), "{all}");
+    let said: Vec<&str> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["The helper says that the tests check the parser."], "the helper's words are the helper's, never the parent's answer: {told:?}");
+    let rows: Vec<(&str, Option<&str>)> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::ToolBegan { kind, title, parent, .. } if kind == "helper_text" => Some((title.as_str(), parent.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows, [("Reading the tests.", Some("sess-child-1"))], "the helper's words are a row of its own card: {told:?}");
     assert!(notes(&told).is_empty(), "{told:?}");
 }

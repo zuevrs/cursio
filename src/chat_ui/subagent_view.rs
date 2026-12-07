@@ -84,8 +84,17 @@ struct Face {
     took: Option<String>,
     /// The id and the kind of agent where the helper can be stopped from here.
     stop: Option<(String, String)>,
-    /// The title and the id that name the helper in what the person asks of its agent, where the panel offers the two asks (`Ask to stop`, `Ask to steer`).
-    asks: Option<(String, String)>,
+    /// What the panel asks of the helper's agent in words, where it offers any ask (`Ask to stop`, `Ask to steer`).
+    asks: Option<Asks>,
+}
+
+/// The helper that the person asks about, and which of the two asks the panel offers for it (`helper_asks`).
+#[derive(Clone)]
+struct Asks {
+    /// The title and the id that name the helper in what the person asks of its agent.
+    title: String,
+    id: String,
+    offered: crate::vendors::HelperAsks,
 }
 
 /// How a subagent stands, in the one short word of its state while it is over: the row of the list gives the reason of a failure under its title, and the panel is where it is read whole
@@ -272,18 +281,21 @@ impl ChatView {
         })
     }
 
-    /// The title and the id to name a helper by in what the person asks of its agent, when the panel offers the two asks: the helper is at work and has no Stop of its own here, its agent is Claude Code or Codex (whose
-    /// helpers have no stop or steer to press), and the agent takes a message into the turn that is at work, which is what an ask that is to be of use needs (`SendFacts::may_steer`).
-    fn helper_asks(&self, phase: Phase, real_stop: bool, title: &str, sub: &str, cx: &App) -> Option<(String, String)> {
-        if real_stop || !matches!(phase, Phase::Working | Phase::Waiting) || sub.is_empty() {
+    /// What the panel of a helper asks of its agent in words: the title and the id to name the helper by, and which asks the panel offers. The helper is at work, and the card of its agent says which asks the agent
+    /// has a tool for (`VendorAcpQuirks::helper_asks`: Claude Code, Codex, dsh and Cursor Agent, whose helpers have no steer to press and, but for Cursor's, no Stop); where the window has a Stop of its own for the
+    /// helper the ask to stop is left out. A message must be able to reach the agent as the person means it (`plan::asks_offered`).
+    fn helper_asks(&self, phase: Phase, real_stop: bool, title: &str, sub: &str, cx: &App) -> Option<Asks> {
+        if !matches!(phase, Phase::Working | Phase::Waiting) || sub.is_empty() {
             return None;
         }
         let log = self.terminal.read(cx).chat()?;
-        if !matches!(crate::vendors::by_name(&log.who), Some(crate::vendors::VendorId::Claude | crate::vendors::VendorId::Codex)) {
+        if !log.ready || log.over {
             return None;
         }
+        let card = crate::vendors::by_name(&log.who).map(|vendor| vendor.spec().acp_quirks.helper_asks())?;
         let facts = send_ways::SendFacts::of(log, false, self.stopping(cx), self.send_choice());
-        (log.ready && !log.over && facts.working && facts.may_steer()).then(|| (title.to_string(), sub.to_string()))
+        let offered = crate::acp::plan::asks_offered(card, real_stop, facts.working, facts.may_steer())?;
+        Some(Asks { title: title.to_string(), id: sub.to_string(), offered })
     }
 
     /// One of the two asks of the panel (`helper_asks`): the sentence that names the helper goes to its agent. Stop is put into the Thread as a message that is typed while a turn works is (`say_to_agent`); Steer is put
@@ -382,20 +394,25 @@ impl ChatView {
                 move || format!("chat-subagent-view-stop-{probe}"),
             )
         });
-        // A helper whose agent has no stop or steer of its own to press is asked in words: the two asks put one sentence to the agent that names the helper.
-        let asks = face.asks.clone().map(|(title, id)| {
-            let (stop_title, stop_id) = (title.clone(), id.clone());
-            let ask_stop = named(
-                thread_card::action(("chat-subagent-view-ask-stop-btn", 0), "subagent-view-ask-stop", words::ask_stop(), dim(theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_agent_about_helper(crate::acp::plan::Ask::Stop, &stop_title, &stop_id, window, cx))),
-                || "chat-subagent-view-ask-stop".to_string(),
-            );
-            let ask_steer = named(
-                thread_card::action(("chat-subagent-view-ask-steer-btn", 0), "subagent-view-ask-steer", words::ask_steer(), dim(theme))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_agent_about_helper(crate::acp::plan::Ask::Steer, &title, &id, window, cx))),
-                || "chat-subagent-view-ask-steer".to_string(),
-            );
-            div().flex_none().flex().items_center().gap(px(S1)).child(ask_steer).child(ask_stop)
+        // A helper whose agent has no stop or steer of its own to press is asked in words: each ask the card allows puts one sentence to the agent that names the helper.
+        let asks = face.asks.clone().map(|Asks { title, id, offered }| {
+            let mut buttons = div().flex_none().flex().items_center().gap(px(S1));
+            if offered.steer {
+                let (steer_title, steer_id) = (title.clone(), id.clone());
+                buttons = buttons.child(named(
+                    thread_card::action(("chat-subagent-view-ask-steer-btn", 0), "subagent-view-ask-steer", words::ask_steer(), dim(theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_agent_about_helper(crate::acp::plan::Ask::Steer, &steer_title, &steer_id, window, cx))),
+                    || "chat-subagent-view-ask-steer".to_string(),
+                ));
+            }
+            if offered.stop {
+                buttons = buttons.child(named(
+                    thread_card::action(("chat-subagent-view-ask-stop-btn", 0), "subagent-view-ask-stop", words::ask_stop(), dim(theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_agent_about_helper(crate::acp::plan::Ask::Stop, &title, &id, window, cx))),
+                    || "chat-subagent-view-ask-stop".to_string(),
+                ));
+            }
+            buttons
         });
         // The head wraps: in a narrow window, or in a language of longer words, the buttons go under `Back` and stay at the right, whole, where they would else be cut off by the edge of the panel.
         let top = div()

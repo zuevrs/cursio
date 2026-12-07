@@ -993,6 +993,13 @@ impl VendorAcpQuirks for CursorQuirks {
     fn kindless_title_words(&self) -> &'static [&'static str] {
         &["unspecified", "other", "unknown"]
     }
+
+    /// The unified program's model has tools of its own for its helpers (`spawn_subagent`, which takes `resume_from` to go on with an earlier one, and `kill_command_or_subagent`), and nothing in the protocol
+    /// carries a word to a helper that runs: the person asks in words and the model does it. The ask to stop is shown only where the window has no Stop of its own for the helper (`helper_stop`), which is
+    /// the better way. It was not tried against the program (a real Cursor Agent run is the person's word).
+    fn helper_asks(&self) -> super::HelperAsks {
+        super::HelperAsks::BOTH
+    }
 }
 
 /// A word of `from` that is there and not empty, trimmed.
