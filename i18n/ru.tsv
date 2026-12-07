@@ -2295,6 +2295,8 @@ Filter or create…	Фильтр или создание…
 # src/workspace/tab_ops.rs
 There is no other pane to close	Нет другой панели, которую можно закрыть
 Reopened {title} (as a new Thread: nothing was said in it)	{title} открыт снова (как новый Тред: в нём ничего не говорилось)
+Reopened {title} (still running)	{title} открыт снова (программы ещё работают)
+Reopened {title} (some of its programs had ended)	{title} открыт снова (часть программ уже завершилась)
 # src/workspace/tab_words.rs
 Limit	Лимит
 # src/workspace/tasks/sheet.rs
@@ -2727,6 +2729,7 @@ Name this tab	Назовите эту вкладку
 a new Thread	новый Тред
 goes back to its session	возвращается в свою сессию
 a new shell	новая оболочка
+still running, {left} left	ещё работает, осталось {left}
 # src/view/app_link.rs
 Open this link in another program?	Открыть эту ссылку в другой программе?
 Always open this kind	Всегда открывать такие

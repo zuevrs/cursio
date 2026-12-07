@@ -433,7 +433,7 @@ impl Workspace {
         let made_for_nothing = pane.filter(|_| self.machine.is_none() && self.tabs.len() > 1).and_then(|id| self.untouched_tab_of(id, cx));
         cx.emit(WorkspaceEvent::OpenMachine(name));
         if let Some(ix) = made_for_nothing {
-            self.close_tab_at(ix, window, cx);
+            self.close_tab_for_good(ix, window, cx);
         }
     }
 

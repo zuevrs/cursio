@@ -125,6 +125,9 @@ fn a_tab_that_was_closed_before_the_first_message_is_brought_back_as_a_thread_wi
     // A second tab is opened first, so that the window keeps one; then the Thread's tab is closed and brought back.
     cx.update_window(scene.handle, |_, window, cx| {
         scene.ws.update(cx, |ws, cx| {
+            // Mended to the NEW fact (`closed_tab_keep_secs`): a closed tab whose programs the server keeps comes back with the same programs and starts nothing (`closed_tab_kept_tests`);
+            // this is the way back of a tab that has no program alive to take back, which is what the key at 0 makes.
+            ws.config.closed_tab_keep_secs = 0;
             ws.open_tab(None, None, window, cx);
             ws.request_close_tab(0, window, cx);
             ws.reopen_closed_tab(0, window, cx);

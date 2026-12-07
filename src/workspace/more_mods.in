@@ -19,3 +19,6 @@ mod place_back;
 #[cfg(all(test, feature = "offscreen"))] mod others_tests;
 mod pane_ended_card;
 #[cfg(all(test, feature = "offscreen"))] mod pane_ended_card_tests;
+// The programs of a closed tab that the server keeps alive for a while, and the way back to them (`closed_tab_keep_secs`).
+mod closed_kept;
+#[cfg(all(test, feature = "offscreen"))] mod closed_tab_kept_tests;

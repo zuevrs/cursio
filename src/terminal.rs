@@ -832,6 +832,19 @@ impl Terminal {
         self.session.request(&Request::Close { pane: self.id });
     }
 
+    /// What this window knows of the pane as it holds it, said as a server says a pane: its number, the size it is laid out at, how much history it keeps, the program in front
+    /// and the folder. None of what was said in it. A tab that is closed keeps it (`ClosedTab::kept`) for the window to hold the same pane again (`attach_pane`, `workspace::closed_kept`).
+    pub fn held(&self) -> crate::wire::PaneInfo {
+        crate::wire::PaneInfo {
+            cols: self.cols,
+            rows: self.rows,
+            scrollback: self.scrollback,
+            process: self.process.clone().unwrap_or_default(),
+            cwd: self.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()),
+            ..crate::wire::PaneInfo::bare(self.id)
+        }
+    }
+
     /// The pane's identifier on the session server.
     pub fn pane_id(&self) -> u32 {
         self.id

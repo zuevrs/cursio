@@ -551,6 +551,8 @@ struct Pane {
     parked: AtomicBool,
     /// A window floats the pane over its tab (`Request::Float`): only what its info says, for `cursio ps` and for a window that comes up later.
     floating: AtomicBool,
+    /// The tab of the pane was closed in a window and the pane is kept alive, in no window, until this moment (`Request::Keep`, `server_keep`). Locked alone: no other lock of the pane is taken with it.
+    kept: Mutex<Option<Instant>>,
     /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
     started_as_agent: bool,
     inner: Mutex<PaneInner>,
@@ -1603,6 +1605,7 @@ impl Pane {
             wake_mode: self.told_wake_mode(),
             // The same word that `interrupt` and the power of a helper use for "a Thread that has not ended".
             thread: self.chat.is_some() && !inner.chat_over,
+            kept_secs: self.kept_secs(Instant::now()),
         }
     }
 
@@ -2715,6 +2718,7 @@ impl Server {
             wake_mode: AtomicU8::new(0),
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
+            kept: Mutex::new(None),
             started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,
@@ -3138,6 +3142,7 @@ impl Server {
             wake_mode: AtomicU8::new(replaced.as_ref().map_or(0, |r| r.wake_mode.as_u8())),
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
+            kept: Mutex::new(None),
             started_as_agent: check_agent_caps && spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -3336,6 +3341,8 @@ impl Server {
             });
             return;
         };
+        // A window shows the pane: it is no more kept for a closed tab, and is not let go of when the seconds are over (`server_keep`). Before the lock of the pane, which the news of it takes.
+        self.unkeep(&pane);
         let mut guard = lock(&pane.inner);
         let inner = &mut *guard;
         // A pane that let go of its old history has it back before the window is sent any of it (see `server_light`).
@@ -5729,6 +5736,15 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            // A window closed the tab of the pane: its program is kept alive for the seconds given, or taken back from the keeping (`server_keep`).
+            Request::Keep { pane, secs } => match self.keep_pane(pane, secs, Instant::now()) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::Restart { pane } => match self.restart_shell(pane) {
                 Ok(into) => {
                     client.reply(&Reply::Restarted { pane, into });
@@ -6866,6 +6882,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
         let Some(server) = watching.upgrade() else {
             return;
         };
+        // The panes of closed tabs that were kept alive: one whose seconds are over, or whose program has ended, is ended as a close ends it (`server_keep`).
+        server.end_kept(Instant::now());
         let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
         let quiet_after = quiet::quiet_after();
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
@@ -7464,6 +7482,15 @@ mod idle_tests;
 /// A pane that nobody has looked at for a while lets its old history go, and has it back before anyone looks again.
 #[path = "server_light.rs"]
 mod light;
+
+/// The programs of a closed tab stay alive for a while, in no window, and are ended as a close ends them when the time is over (`Request::Keep`).
+#[path = "server_keep.rs"]
+mod keep;
+
+/// What the server says and does of a kept pane: told to every window, kept out of a window that comes up, ended at the deadline and when its program ends, and taken back.
+#[cfg(test)]
+#[path = "server_keep_tests.rs"]
+mod keep_tests;
 
 /// The tape of an agent's pane: which panes have one, what is put on it, and what the saving thread does about the tapes.
 #[path = "server_tape.rs"]
@@ -8342,6 +8369,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Manager { .. }
                     | Request::Park { .. }
                     | Request::Float { .. }
+                    | Request::Keep { .. }
                     | Request::Adopt { .. }
                     | Request::ReadRuns { .. }
                     | Request::TurnRelease { .. }
@@ -10094,6 +10122,7 @@ sleep 6
             wake_mode: AtomicU8::new(0),
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
+            kept: Mutex::new(None),
             started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,

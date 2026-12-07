@@ -2147,7 +2147,9 @@ mod tests {
 
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                // 1. Close Tab 0 and reopen it: must launch the configured stand-in, not npx.
+                // 1. Close Tab 0 and reopen it: must launch the configured stand-in, not npx. Mended to the NEW fact (`closed_tab_keep_secs`): a closed tab whose programs the server keeps comes back
+                // with the same programs and starts nothing (`closed_tab_kept_tests`); this is the tab that has no program alive to take back, which is what the key at 0 makes.
+                ws.config.closed_tab_keep_secs = 0;
                 ws.request_close_tab(0, window, cx);
                 assert_eq!(ws.tabs.len(), 1);
                 ws.reopen_closed_tab(0, window, cx);

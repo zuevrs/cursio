@@ -19,6 +19,10 @@ pub(crate) const CLEAN_DAYS_ON: u32 = 7;
 /// mistake is a number that a disk can hold, not a cap that is never met.
 pub(crate) const MOST_WORKTREE_COUNT: u32 = 1_000;
 pub(crate) const MOST_WORKTREE_GB: u32 = 100_000;
+/// How long the programs of a closed tab stay alive when the file says nothing (`closed_tab_keep_secs`): ten minutes. The most it is held to is a day: a typing mistake is a number of
+/// seconds that a person can wait for, not a program that is kept for a lifetime.
+pub(crate) const CLOSED_TAB_KEEP_SECS: u32 = 600;
+pub(crate) const MOST_CLOSED_TAB_KEEP_SECS: u32 = 86_400;
 /// How many models may be starred for one agent, and how long the value of a model may be (a hand-made file is held to what a list can hold).
 pub(crate) const MOST_STARS: usize = 64;
 const MOST_MODEL_CHARS: usize = 200;
@@ -5157,6 +5161,10 @@ pub struct Config {
     /// The most room that all the Worktrees of Tasks take together, in gigabytes (`worktree_max_gb`, b3715): `0` (the default) is no cap; over it, the same look takes the same. Settings,
     /// Projects has a number for it, Off first.
     pub worktree_max_gb: u32,
+    /// How many seconds the programs of a tab that was closed stay alive in the session server, in no window, so that `Reopen Closed Tab` brings back the same running programs
+    /// (`closed_tab_keep_secs`): `CLOSED_TAB_KEEP_SECS` unless the file says otherwise, and no more than `MOST_CLOSED_TAB_KEEP_SECS`. `0` is the way it was before: closing a tab ends its programs
+    /// at once and Reopen starts new ones. It is read at the close, by the window that closes the tab.
+    pub closed_tab_keep_secs: u32,
     /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`; see `TaskWorktree`). Settings, Projects
     /// has the same row, beside the folder, the cloning and the clean-up that belong to it.
     pub task_worktree: TaskWorktree,
@@ -5857,6 +5865,7 @@ impl Default for Config {
             merge_drop_agent_line: false,
             worktree_max_count: 0,
             worktree_max_gb: 0,
+            closed_tab_keep_secs: CLOSED_TAB_KEEP_SECS,
             task_worktree: TaskWorktree::default(),
             editor: None,
             editor_kinds: EditorKinds::default(),
@@ -6582,6 +6591,7 @@ impl Config {
         config.worktree_idle_days = config.worktree_idle_days.min(MOST_CLEAN_DAYS);
         config.worktree_max_count = config.worktree_max_count.min(MOST_WORKTREE_COUNT);
         config.worktree_max_gb = config.worktree_max_gb.min(MOST_WORKTREE_GB);
+        config.closed_tab_keep_secs = config.closed_tab_keep_secs.min(MOST_CLOSED_TAB_KEEP_SECS);
         config.next_waiting = config.next_waiting.trim().to_string();
         config.editor = config.editor.take().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
         config.editor_kinds.settled();
@@ -6983,6 +6993,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (and its button in the bar with it), so that each edge has one sidebar. Each side keeps the width you gave it. It does nothing with the tabs along
 # the top. The palette's "Put the tab list on the right" and "Put the tab list on the left" and Settings, Appearance, "Tab position" write this.
 # tabs_side = "left"
+
+# How many seconds the programs of a tab you closed stay alive, with no window showing them: Reopen Closed Tab within that time brings back the same running programs, with their
+# screens, where the tab was. After that, or when the server that held them has ended, they are ended and Reopen starts new ones in the same folders. 600 (ten minutes) is the
+# default and a day is the most; 0 ends a tab's programs as it is closed, as it always did. A program that ends by itself in the meantime is not kept. It is read when a tab is closed.
+# closed_tab_keep_secs = 600
 
 # How big the text of the sidebar's rows is, in points: 11 to 15. It sizes the titles of the tabs of the list and of the sessions; the line under a title is two
 # points smaller. Without this line the size is the system's: System Settings, Appearance, Sidebar icon size (small is 12, medium is 13, large is 14).
@@ -8707,7 +8722,8 @@ pub struct SavedPick {
 
 /// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
 /// called and marked with, and the session of the agent in it, if that can be gone back to. The program that ran in it
-/// is not kept: closing a tab ends it.
+/// is kept alive by the session server for `closed_tab_keep_secs` (`kept`), and brought back as it is; after that, or with the keeping off,
+/// closing a tab has ended it and Reopen starts a new one.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ClosedTab {
@@ -8759,6 +8775,29 @@ pub struct ClosedTab {
     /// None for a tab that stood in none, and for what a build before this one kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The programs of the tab, while the session server still keeps them alive for it (`closed_tab_keep_secs`): Reopen takes them back and no new program is started. None for a tab that was
+    /// closed with the keeping off, for a Browser, and once the server has ended the programs; and for what a build before this one kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<KeptTab>,
+}
+
+/// What a closed tab needs to be brought back with the programs it had (`ClosedTab::kept`): how the tab stood, until when the server keeps its panes, and what each pane was to the window.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct KeptTab {
+    /// The tab as it stood when it was closed: the tree of its panes, the zoom, the floats, the marks, the panel: what a window that is opened again lays out.
+    pub tab: TabState,
+    /// When the server lets the panes go, in seconds since the Unix epoch by the clock of this computer: the line of the list says how long is left by it.
+    #[serde(default)]
+    pub until: u64,
+    /// The panes as the window held them (number, shell, size, folder), for the window to hold them again: only what a pane is, and none of what was said in it.
+    #[serde(default)]
+    pub panes: Vec<crate::wire::PaneInfo>,
+    /// The names that a person gave the panes (`pane_names`), by the number of the pane, for the panes that come back.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub names: std::collections::BTreeMap<u32, String>,
+    /// Which server holds the panes (`Session::server_id`): the numbers of the panes mean nothing to another one, so a record that stands where the server is another is no record of programs.
+    #[serde(default)]
+    pub server: u64,
 }
 
 /// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the
@@ -11126,6 +11165,7 @@ mod tests {
                 worn: None,
                 silent: false,
                 section: None,
+                kept: None,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -11757,6 +11797,7 @@ mod tests {
                 worn: None,
                 silent: false,
                 section: None,
+                kept: None,
                 mark: None,
                 pinned: false,
             }],
@@ -12508,6 +12549,10 @@ mod recent_paths_tests;
 // `terminal.pane_tape`: whether the session server keeps a tape of each pane that an agent is in, read, written and carried by the template and the reference.
 #[cfg(test)]
 mod pane_tape_tests;
+
+// `closed_tab_keep_secs`: how long the programs of a closed tab stay alive for `Reopen Closed Tab`, read, held to a day, and carried by the template and the reference.
+#[cfg(test)]
+mod closed_tab_keep_tests;
 
 // `terminal.resize_anchors_bottom`, `resize_slides_rows` and `resize_rewrap`: what a pane does while its size is dragged, read, written and carried by the template and the reference.
 #[cfg(test)]

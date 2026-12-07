@@ -908,18 +908,33 @@ pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) 
     said.join(", ")
 }
 
-/// What a closed tab is listed as: what it said of itself, and where and how bringing it back does it.
+/// What a closed tab is listed as: what it said of itself, and where and how bringing it back does it. A tab whose programs the server still keeps alive
+/// says so instead (`closed_line_at`).
 pub fn closed_line(closed: &ClosedTab, home: Option<&Path>) -> (String, String) {
-    let back = if closed.silent && closed.chat && closed.session.is_some() {
-        tr!("a new Thread")
+    closed_line_at(closed, home, unix_now())
+}
+
+/// Seconds since the Unix epoch by this computer's clock.
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// `closed_line` at the moment `now` (seconds since the Unix epoch). A tab whose programs are kept alive (`ClosedTab::kept`) says that they still run and for how long they
+/// stay, in the place of what bringing it back would make: it brings those back, and no new one.
+pub fn closed_line_at(closed: &ClosedTab, home: Option<&Path>, now: u64) -> (String, String) {
+    let left = closed.kept.as_ref().filter(|kept| !kept.panes.is_empty()).and_then(|kept| kept.until.checked_sub(now)).filter(|left| *left > 0);
+    let back = if let Some(left) = left {
+        tr_f!("still running, {left} left", left = crate::elapsed::span_fine(left))
+    } else if closed.silent && closed.chat && closed.session.is_some() {
+        tr!("a new Thread").to_string()
     } else if closed.session.is_some() {
-        tr!("goes back to its session")
+        tr!("goes back to its session").to_string()
     } else {
-        tr!("a new shell")
+        tr!("a new shell").to_string()
     };
     let place = closed.cwd.as_deref().map(|cwd| crate::projects::shown(Path::new(cwd), home));
     let mut detail = place.map(|place| format!("{place}, ")).unwrap_or_default();
-    detail.push_str(back);
+    detail.push_str(&back);
     (closed.title.clone(), detail)
 }
 
@@ -1832,6 +1847,58 @@ mod tests {
         let agent = ClosedTab { agent: Some("claude".into()), session: Some("5f2c".into()), ..plain.clone() };
         assert_eq!(closed_line(&agent, Some(home)).1, "~/code/app, goes back to its session");
         assert_eq!(closed_line(&closed("x"), None).1, "a new shell", "no folder, nothing said of one");
+    }
+
+    /// The record of a tab whose panes `panes` the server keeps until `until`.
+    fn kept_in(until: u64, panes: &[u32]) -> crate::config::KeptTab {
+        let saved = crate::config::TabState {
+            root: crate::config::NodeState::Leaf { pane: 7, cwd: None },
+            focused: 7,
+            name: None,
+            kept_with: None,
+            pinned: false,
+            marks: Default::default(),
+            zoomed: None,
+            managers: Vec::new(),
+            agents: Default::default(),
+            floats: Vec::new(),
+            panel: None,
+        };
+        crate::config::KeptTab { tab: saved, until, panes: panes.iter().map(|id| crate::wire::PaneInfo::bare(*id)).collect(), names: Default::default(), server: 1 }
+    }
+
+    #[test]
+    fn a_tab_whose_programs_still_run_says_for_how_long_where_reopening_would_have_started_new_ones() {
+        let home = Path::new("/Users/me");
+        let running = ClosedTab {
+            cwd: Some("/Users/me/code/app".into()),
+            agent: Some("claude".into()),
+            session: Some("5f2c".into()),
+            kept: Some(kept_in(1_540, &[7])),
+            ..closed("zsh")
+        };
+        let plain = ClosedTab { kept: None, ..running.clone() };
+        let (_, plain_line) = closed_line_at(&plain, Some(home), 1_000);
+        let (title, line) = closed_line_at(&running, Some(home), 1_000);
+        assert_eq!(title, "zsh", "what the tab said of itself is the same");
+        assert_ne!(line, plain_line, "the line is not the one of a tab whose programs ended");
+        assert!(line.contains(&crate::elapsed::span_fine(540_u64)), "it says how long they stay: {line}");
+        assert!(line.contains("code/app"), "it still says where: {line}");
+        // The time that is left goes down with the clock, to the second under a minute.
+        assert!(closed_line_at(&running, Some(home), 1_498).1.contains(&crate::elapsed::span_fine(42_u64)));
+        assert!(closed_line_at(&running, Some(home), 1_539).1.contains(&crate::elapsed::span_fine(1_u64)));
+        // Past the time the server has ended them, and the line is what reopening makes again.
+        assert_eq!(closed_line_at(&running, Some(home), 1_540).1, plain_line);
+        assert_eq!(closed_line_at(&running, Some(home), 90_000).1, plain_line);
+    }
+
+    #[test]
+    fn a_record_that_keeps_no_pane_is_listed_as_a_plain_one_and_a_long_keeping_says_its_hours() {
+        let plain = closed_line_at(&closed("zsh"), None, 1_000);
+        let none = ClosedTab { kept: Some(kept_in(1_540, &[])), ..closed("zsh") };
+        assert_eq!(closed_line_at(&none, None, 1_000), plain, "nothing is alive in it");
+        let long = ClosedTab { kept: Some(kept_in(1_000 + 2 * 3_600 + 5 * 60, &[7, 8])), ..closed("zsh") };
+        assert!(closed_line_at(&long, None, 1_000).1.contains(&crate::elapsed::span_fine(2_u64 * 3_600 + 5 * 60)));
     }
 
     #[test]

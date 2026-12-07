@@ -1362,6 +1362,8 @@ impl Session {
     }
 
     pub fn request(&self, request: &Request) {
+        #[cfg(all(test, feature = "offscreen"))]
+        SAID.with(|said| said.borrow_mut().push(request.clone()));
         // A window that said it draws the questions of plugins says it again on every connection (`resume`), also when the server it met first could not be told.
         if matches!(request, Request::PluginPrompts) {
             self.shared.prompts.store(true, Ordering::Release);
@@ -1392,7 +1394,9 @@ impl Session {
         }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
-            Request::Close { pane } | Request::CloseSubtree { pane } | Request::ReplacePane { pane, .. } => Fate::KeepFor(*pane),
+            // The keeping of a closed tab's pane is said as a close is, to the server that has the pane, as soon as the link is back: a pane that was let go of
+            // by the window and never kept would run on in no window for good.
+            Request::Close { pane } | Request::CloseSubtree { pane } | Request::ReplacePane { pane, .. } | Request::Keep { pane, .. } => Fate::KeepFor(*pane),
             Request::ReadRuns { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
@@ -1425,6 +1429,13 @@ impl Session {
     #[cfg(all(test, feature = "offscreen"))]
     pub fn set_parent_pane(&self, child: u32, parent: u32) {
         self.note_parent_pane(child, parent);
+    }
+
+    /// What the windows of this thread's test asked of their sessions since the last call, oldest first, and the record cleared: the requests are recorded where they are made
+    /// (`request`), whether or not a server is there to hear them.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn take_said_for_test() -> Vec<Request> {
+        SAID.with(|said| std::mem::take(&mut *said.borrow_mut()))
     }
 
     /// Makes this session's server say that it reads only the later requests of `words`, as a server from an older build says none: for a test
@@ -1686,6 +1697,22 @@ impl Session {
             return true;
         }
         false
+    }
+
+    /// Whether the server says that it reads `Request::Keep`, as it said when this window met it: the programs of a tab that is closed can stay alive there for a while. A server of
+    /// a build before it, or the server of a Computer that runs one, says no, and a tab that is closed ends its programs as it always did.
+    pub fn can_keep(&self) -> bool {
+        self.serves(wire::READS_KEEP)
+    }
+
+    /// Asks the server to keep the pane `pane` alive for `secs` seconds in no window (`Request::Keep`: a closed tab's program), or, with 0, to take it back from the keeping. It is said
+    /// to the server that has the pane as soon as the link is back, as a close is. False, and nothing is sent, for a server that cannot read it: the pane is to be closed then.
+    pub fn keep(&self, pane: u32, secs: u32) -> bool {
+        if !self.can_keep() {
+            return false;
+        }
+        self.request(&Request::Keep { pane, secs });
+        true
     }
 
     /// Whether `restart_shell` can be sent now: the server says it reads `Request::Restart` and the link is up. A window greys the line, and says why,
@@ -2027,6 +2054,13 @@ impl Drop for Held {
     }
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// What the windows of this thread's test asked of their sessions, in the order it was asked (`Session::take_said_for_test`): a window test reads what a press asked of the server,
+    /// on a session that has no server of its own to answer.
+    static SAID: std::cell::RefCell<Vec<Request>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// A session that a test makes of its own (`connect(false)`) is closed when the thread of the test ends, which is libtest's one thread for
 /// each test: a session has no end of its own, so each one left the threads of its reading, its writing and its server in the process for
 /// good (the 548 tests of the chat's window left 3,654 threads in one process, where a process may have 4,096, and a run of many tests in one
@@ -2235,6 +2269,7 @@ fn about_pane(request: &Request) -> Option<u32> {
         | Request::Restart { pane }
         | Request::Park { pane, .. }
         | Request::Float { pane, .. }
+        | Request::Keep { pane, .. }
         | Request::Rename { pane, .. }
         | Request::Manager { pane, .. }
         | Request::Adopt { pane, .. }

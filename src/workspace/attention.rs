@@ -496,7 +496,7 @@ impl Workspace {
             return;
         }
         match news {
-            News::Appeared(info) => self.adopt(&info, window, cx),
+            News::Appeared(info) => self.appeared(&info, window, cx),
             News::Named { pane, name } => {
                 let by_program = self.panes.get(&pane).and_then(|entry| entry.own_name.clone());
                 if let Some(entry) = self.panes.get_mut(&pane) {
@@ -513,7 +513,11 @@ impl Workspace {
                 self.touch(cx);
                 cx.notify();
             }
-            News::Gone(pane) => self.close_pane_by_id(pane, window, cx),
+            News::Gone(pane) => {
+                // A closed tab's program that the server kept has ended: no record offers it as alive any more (`closed_kept`).
+                self.kept_gone(pane);
+                self.close_pane_by_id(pane, window, cx);
+            }
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
             // The note is on the rows of the pane that asked: they are drawn again. A pane that this window asked to put under a manager,

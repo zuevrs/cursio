@@ -1,3 +1,4 @@
+use super::closed_kept::Letting;
 use super::*;
 use crate::design::card as anatomy;
 use crate::design::{self, Surface as _, Tone};
@@ -365,6 +366,8 @@ impl Workspace {
             .map(|info| (info.id, info.clone()))
             .collect();
         let same_server = self.persist && state.server_id == self.session.server_id();
+        // The closed tabs whose programs the server still keeps alive stay as they are; the others are plain records (`closed_kept.rs`).
+        self.kept_restored(&live);
         let mut shown: HashSet<u32> = HashSet::new();
         // The sections of the list at the side come back by their names, before the tabs that were in them (`list_sections.rs`).
         if self.persist {
@@ -657,9 +660,10 @@ impl Workspace {
 
         // Panes the server runs that no tab shows: a child that a pane here began joins its parent's tab when there is room
         // (`kids_beside`), and the rest each get a tab of their own.
+        // A pane that the server keeps alive for a tab that was closed (`kept_secs`) is no stray: no tab shows it until the tab is reopened.
         let mut strays: Vec<&PaneInfo> = live
             .values()
-            .filter(|info| !shown.contains(&info.id) && info.tab.is_none())
+            .filter(|info| !shown.contains(&info.id) && info.tab.is_none() && info.kept_secs.is_none())
             .collect();
         strays.sort_by_key(|info| info.id);
         for info in strays {
@@ -1121,6 +1125,11 @@ impl Workspace {
 
     /// Ends a pane's program and forgets the pane.
     pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
+        self.drop_pane_as(id, Letting::End, cx);
+    }
+
+    /// Forgets a pane, and its program goes the way `letting` says: ended, or kept alive by the server for a tab that was closed (`closed_kept.rs`).
+    pub(super) fn drop_pane_as(&mut self, id: PaneId, letting: Letting, cx: &gpui_kit::App) {
         forget_pane_hud(&self.hud_key(id));
         self.isolation_forget(id);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
@@ -1132,8 +1141,8 @@ impl Workspace {
         self.notices_list.told.remove(&id);
         // The place that the Tab key stops at in this pane's head is kept by the pane's name (`card_stop_handle`): a pane that is gone needs none, and the focus it was given goes with it.
         self.files.card.stops.borrow_mut().remove(&format!("pane-head-{id}"));
-        // The folder made for a Thread that said nothing (`scratch_threads`) is asked before its pane goes, and taken away after.
-        let scratch = self.scratch_of_silent_pane(id, cx);
+        // The folder made for a Thread that said nothing (`scratch_threads`) is asked before its pane goes, and taken away after: only where its program ends with the pane.
+        let scratch = if letting == Letting::End { self.scratch_of_silent_pane(id, cx) } else { None };
         // The window remembers that the agent of this Thread asked to sign in, when it did and has said nothing since: the next new Thread need not meet the card again.
         self.look_for_sign_in(id, cx);
         if let Some(pane) = self.panes.remove(&id) {
@@ -1142,7 +1151,14 @@ impl Workspace {
                 // The words stay for the Thread's session (a tab that is brought back goes back to it); the number of a pane that is gone is nobody's.
                 chat.read(cx).draft_forget_pane_number(cx);
             }
-            pane.terminal.read(cx).close();
+            match letting {
+                Letting::End => pane.terminal.read(cx).close(),
+                // The server keeps the program; the pane's own closing word is not sent, and the window lets go of it (`Terminal` says `Detach` as it is dropped).
+                Letting::Keep(secs) => {
+                    self.session.keep(id, secs);
+                }
+                Letting::Kept => {}
+            }
         }
         if let Some(folder) = scratch {
             self.tidy_scratch(&folder, cx);

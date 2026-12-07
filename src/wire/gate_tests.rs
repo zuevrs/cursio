@@ -55,6 +55,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Arrange { what: Arrange::Focus { pane: 1 }, from: None, agent: false }, "arrange"),
         (Request::Arranges, "arrange"),
         (Request::ArrangeDone { ticket: 1, outcome: Outcome::Absent }, "arrange"),
+        // A closed tab keeps its programs alive for a while: a window asks it only of a server that said `keep`, which an older one would hang up on.
+        (Request::Keep { pane: 1, secs: 600 }, "keep"),
     ]);
     later
 }

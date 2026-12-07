@@ -1,5 +1,6 @@
+use super::closed_kept::Letting;
 use super::*;
-use crate::config::ClosedTab;
+use crate::config::{ClosedTab, KeptTab};
 
 /// A tab that was closed a moment ago, drawn on its way out: it is gone from the tabs at once, and this is only its
 /// picture, narrowing and fading where it was while the tabs after it come to the gap.
@@ -416,11 +417,20 @@ impl Workspace {
     }
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        // The rows kept above the Thread's session go with a pane that is closed for good, not with one whose tab can be reopened (`kept_rows`).
-        let kept = self.kept_session_of(id, cx);
+        self.close_pane_as(id, Letting::End, window, cx);
+    }
+
+    /// `close_pane_by_id`, with what becomes of the program: ended, or, where another window closed the tab and the server keeps its panes (`closed_kept`), left to the server. That
+    /// pane's tab is recorded by whoever tells of it, so no record is made here.
+    pub(super) fn close_pane_as(&mut self, id: PaneId, letting: Letting, window: &mut Window, cx: &mut Context<Self>) {
+        // The rows kept above the Thread's session go with a pane that is closed for good, not with one whose tab can be reopened (`kept_rows`): not with one that the server keeps for
+        // a tab that another window closed either.
+        let kept = if letting == Letting::End { self.kept_session_of(id, cx) } else { None };
         let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
-            // A parked pane has no tab: closing it ends its program and takes its card away.
-            self.close_parked(id, cx);
+            // A parked pane has no tab: closing it ends its program and takes its card away. A pane that the server keeps for a closed tab is nobody's here.
+            if letting == Letting::End {
+                self.close_parked(id, cx);
+            }
             return;
         };
         // A float is in no tree: closing it takes it from the tab's floats, and the keyboard goes back to the pane it floated over.
@@ -431,7 +441,7 @@ impl Workspace {
             let tab_id = tab.id;
             self.float.take(tab_id, id);
             self.tabs[ix].focused = if self.tabs[ix].focused == id { owner } else { self.tabs[ix].focused };
-            self.drop_pane(id, cx);
+            self.drop_pane_as(id, letting, cx);
             if let Some(session) = &kept {
                 self.forget_kept(session, cx);
             }
@@ -464,14 +474,17 @@ impl Workspace {
                 }
             }
             None => {
-                self.note_closing(ix, cx);
+                // A tab that another window closed with its programs kept was recorded when the first of its panes was told (`closed_kept::kept_away`).
+                if letting == Letting::End {
+                    self.note_closing(ix, cx);
+                }
                 let removed = self.tabs.remove(ix);
                 // A pane that ends keeps its own rule below (the tab that stood after it); it only leaves the list of the tabs that were in front.
                 self.goto.forget_tab(removed.id);
                 self.forget_gone_chosen();
                 self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
-                    self.drop_pane(id, cx);
+                    self.drop_pane_as(id, letting, cx);
                     cx.emit(WorkspaceEvent::Emptied);
                     return;
                 }
@@ -483,7 +496,7 @@ impl Workspace {
                 self.plate_goes_on_from(removed.id);
             }
         }
-        self.drop_pane(id, cx);
+        self.drop_pane_as(id, letting, cx);
         if let Some(session) = &kept {
             self.forget_kept(session, cx);
         }
@@ -534,13 +547,27 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A person closes the tab at `ix`: its programs stay alive for a while where the keeping is on (`closed_tab_keep_secs`, `closed_kept.rs`), and `Reopen Closed Tab` brings back
+    /// the same ones.
     pub(super) fn close_tab_at(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let keeping = self.keeping(ix, cx);
+        self.close_tab_with(ix, keeping, window, cx);
+    }
+
+    /// The tab at `ix` goes with its programs, and no keeping: for a tab that nobody used or that the window closes by itself (a tab made for nothing, a helper that is done), whose
+    /// programs there is nothing to bring back.
+    pub(super) fn close_tab_for_good(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_tab_with(ix, None, window, cx);
+    }
+
+    fn close_tab_with(&mut self, ix: usize, keeping: Option<closed_kept::Keeping>, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
             return;
         }
         // The tab in front gives way to the tab the person came to it from (`tab_history`); a tab behind it leaves the one in front where it is.
         let back_to = if ix == self.active { self.tab_to_return_to(ix) } else { None };
-        self.note_closing(ix, cx);
+        let letting = keeping.as_ref().map_or(Letting::End, |keeping| Letting::Keep(keeping.secs));
+        self.note_closed_tab(ix, keeping.map(|keeping| keeping.kept), cx);
         let tab = self.tabs.remove(ix);
         // A question about closing this tab (`close_ask`) has nothing left to be about.
         if self.close_ask.is_about_tab(tab.id) {
@@ -548,11 +575,11 @@ impl Workspace {
         }
         self.goto.forget_tab(tab.id);
         self.forget_gone_chosen();
-        // Every pane of the tab ends with it: the floats too, which are in no tree.
+        // Every pane of the tab ends with it, or is kept for a while: the floats too, which are in no tree.
         let panes = self.float.panes(&tab);
         self.float.forget_tab(tab.id);
         for pane in panes {
-            self.drop_pane(pane, cx);
+            self.drop_pane_as(pane, letting, cx);
         }
         if self.tabs.is_empty() {
             cx.emit(WorkspaceEvent::Emptied);
@@ -1155,7 +1182,7 @@ impl Workspace {
 
     /// What the tab at `ix` says of itself, kept as it is closed so that one like it can be brought back: where it
     /// was, what it was called and marked with, whether it was pinned, and the session of the agent in it when that can
-    /// be gone back to. The program itself is not kept: closing a tab ends it.
+    /// be gone back to. The program itself is not in it: where the server keeps it alive for a while, `note_closed` adds how to take it back (`ClosedTab::kept`).
     fn closed_record(&self, ix: usize, cx: &gpui_kit::App) -> Option<ClosedTab> {
         let tab = self.tabs.get(ix)?;
         let pane = self.panes.get(&tab.focused)?;
@@ -1191,20 +1218,35 @@ impl Workspace {
             silent,
             // The list lets go of a tab that is gone (`forget_gone_list`), so what it kept of this one goes with the record.
             section: self.list.section_of(tab.id).map(str::to_string),
+            kept: None,
         })
     }
 
     /// The tab at `ix` is about to go: it is kept to be reopened, and, where motion is wanted, its picture stays for a
     /// moment on its way out (see `Leaving`).
     fn note_closing(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if let Some(record) = self.closed_record(ix, cx) {
+        self.note_closed_tab(ix, None, cx);
+    }
+
+    /// The record of the tab at `ix` goes into the list of the closed tabs, with `kept` when the server keeps its programs alive (`closed_kept`): the latest first, and a tab that falls off the
+    /// end of the list is closed for good, its programs with it.
+    pub(super) fn note_closed(&mut self, ix: usize, kept: Option<KeptTab>, cx: &mut Context<Self>) {
+        if let Some(mut record) = self.closed_record(ix, cx) {
+            record.kept = kept;
             let before: Vec<String> = self.closed.iter().filter_map(|closed| closed.session.clone()).collect();
+            let alive = self.kept_panes();
             tabs::remember(&mut self.closed, record);
-            // A tab that fell off the list of the closed is closed for good: the rows kept above its Thread's session go with it (`kept_rows`).
+            // A tab that fell off the list of the closed is closed for good: the rows kept above its Thread's session go with it (`kept_rows`), and so do the programs that were kept for it.
+            self.end_fallen(&alive);
             for session in before {
                 self.forget_kept(&session, cx);
             }
         }
+    }
+
+    /// `note_closing` for a tab that goes with its programs kept alive: its record says how to bring them back.
+    fn note_closed_tab(&mut self, ix: usize, kept: Option<KeptTab>, cx: &mut Context<Self>) {
+        self.note_closed(ix, kept, cx);
         let Some(tab) = self.tabs.get(ix) else {
             return;
         };
@@ -1275,7 +1317,8 @@ impl Workspace {
     /// Brings back a tab that was closed: the latest, or the one at `at` in the list of them. A new tab opens in the
     /// folder it was in, with its name, its mark, its pin and the project it was kept with; one that had an agent
     /// with a session goes back to that session the way the sessions card does (a Thread that nobody spoke in begins a
-    /// new one: it has no session to go back to), and any other is a new shell.
+    /// new one: it has no session to go back to), and any other is a new shell. A tab whose programs the server still keeps alive
+    /// (`closed_tab_keep_secs`) comes back with those same programs, in the layout it had (`closed_kept::reopen_kept`).
     pub(super) fn reopen_closed_tab(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             self.close_palette(window, cx);
@@ -1285,6 +1328,22 @@ impl Workspace {
             return;
         }
         let closed = self.closed.remove(at);
+        // The programs of the tab are alive in the server still (`closed_tab_keep_secs`): the same ones are taken back, in the layout the tab had, where the folder is or not. A tab whose
+        // programs have all ended meanwhile, or that the server did not keep, is made again below, as it always was.
+        if let Some((id, whole)) = self.reopen_kept(&closed, window, cx) {
+            self.set_pinned(id, closed.pinned, cx);
+            let section = closed.section.as_deref().and_then(|typed| self.list.named(typed)).map(str::to_string);
+            self.section_put(id, section.as_deref(), cx);
+            let said = if whole {
+                tr_f!("Reopened {title} (still running)", title = closed.title)
+            } else {
+                tr_f!("Reopened {title} (some of its programs had ended)", title = closed.title)
+            };
+            self.say_here(said, false, cx);
+            self.touch(cx);
+            cx.notify();
+            return;
+        }
         let cwd = closed.cwd.as_ref().map(PathBuf::from);
         // The folder that was made for a Thread that said nothing went with its tab (`scratch_threads`): it is made again, so that the tab comes back where it was.
         if let Some(dir) = cwd.as_deref() {

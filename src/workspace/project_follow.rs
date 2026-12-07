@@ -467,7 +467,7 @@ impl Workspace {
             && self.tabs.len() > before
             && let Some(ix) = self.tabs.iter().position(|tab| tab.id == id)
         {
-            self.close_tab_at(ix, window, cx);
+            self.close_tab_for_good(ix, window, cx);
         }
     }
 

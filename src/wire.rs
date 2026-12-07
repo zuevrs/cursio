@@ -838,6 +838,14 @@ pub enum Request {
     /// A window's answer to the work `ticket` that it was offered (`Reply::Arrange`). The first answer of the window that was offered it is the answer; one that comes late, or for a ticket that
     /// was not offered to the window, is dropped. Not answered. Only a server that said `arrange` in `Welcome::reads` can read it.
     ArrangeDone { ticket: u64, outcome: Outcome },
+    /// A window closed the tab of `pane` and asks the server to keep the pane's program alive, in no window, for `secs` seconds instead of ending it
+    /// (`closed_tab_keep_secs`): the pane stays exactly as it is (its program, its screen, the panes it started, its place under the pane that started it)
+    /// and every window is told it `Appeared` with `PaneInfo::kept_secs` set, which a window that holds the pane answers by taking it out of its layout
+    /// and one that does not hold it ignores. When the seconds are over, or the program has ended by itself, the server ends the pane as a close does (with
+    /// the panes it started) and tells every window `Gone`. `secs` of 0 takes the pane back from the keeping (`Reopen Closed Tab`), as an `Attach` does:
+    /// it is an ordinary pane again and every window is told it `Appeared` once more. A close that comes while it is kept ends it at once. Answered with
+    /// `Ok`; `Error` for a pane that is not there. Only a server that said `keep` in `Welcome::reads` can read it.
+    Keep { pane: u32, secs: u32 },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1023,6 +1031,7 @@ impl Request {
             Request::TapeAt { .. } => Some(READS_TAPE_AT),
             Request::Events { .. } => Some(READS_EVENTS),
             Request::Arrange { .. } | Request::Arranges | Request::ArrangeDone { .. } => Some(READS_ARRANGE),
+            Request::Keep { .. } => Some(READS_KEEP),
             _ => None,
         }
     }
@@ -1053,6 +1062,8 @@ pub const READS_EVENTS: &str = "events";
 /// A server that says this reads `Request::Arrange`, `Request::Arranges` and `Request::ArrangeDone` (`cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`): it offers the work to the windows that said
 /// they can carry it out, and answers what they said.
 pub const READS_ARRANGE: &str = "arrange";
+/// A server that says this reads `Request::Keep` (a closed tab's programs stay alive for a while, and `Reopen Closed Tab` brings back the same ones).
+pub const READS_KEEP: &str = "keep";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1069,6 +1080,7 @@ pub fn reads() -> Vec<String> {
         READS_TAPE_AT.to_string(),
         READS_EVENTS.to_string(),
         READS_ARRANGE.to_string(),
+        READS_KEEP.to_string(),
     ]
 }
 
@@ -1326,6 +1338,12 @@ pub struct PaneInfo {
     /// is the guess then; a reader from before ignores the key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub thread: bool,
+    /// The pane's tab was closed in a window and the server keeps its program alive, in no window, for this many more whole seconds (`Request::Keep`): no tab of any window shows
+    /// it, and a window that comes up does not give it a tab. 0 only in the news that a pane was taken back from the keeping (`Appeared`): the pane is not new, and no window gives it a
+    /// tab for that. None for every other pane, and for a server from before; a reader from before ignores the key and takes a kept pane for a stray, as it takes any pane that no
+    /// tab shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_secs: Option<u32>,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -1334,30 +1352,39 @@ pub struct PaneInfo {
 /// and not in each literal. The values are the ones that most of the literals of the tests gave (b91 counted them).
 #[cfg(test)]
 pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
-    PaneInfo {
-        id,
-        pid: 1,
-        cols: 80,
-        rows: 24,
-        scrollback: 100,
-        process: "zsh".into(),
-        cwd: None,
-        title: None,
-        exited: None,
-        status: None,
-        name: None,
-        ports: Vec::new(),
-        parent: None,
-        children: Vec::new(),
-        manager: false,
-        tab: None,
-        parked: false,
-        mode: None,
-        floating: false,
-        restarted_from: None,
-        heard_secs: None,
-        wake_mode: None,
-        thread: false,
+    PaneInfo { pid: 1, cols: 80, rows: 24, scrollback: 100, process: "zsh".into(), ..PaneInfo::bare(id) }
+}
+
+impl PaneInfo {
+    /// A pane with nothing told of it but its number: no process id, no size, no program, no folder, title, status, name, ports, parent, children or tab; not a manager, parked, floating,
+    /// a Thread or kept; not exited. What a window that holds a pane starts from when it says the pane to itself again (`workspace::closed_kept`), with `..PaneInfo::bare(id)`.
+    pub fn bare(id: u32) -> PaneInfo {
+        PaneInfo {
+            id,
+            pid: 0,
+            cols: 0,
+            rows: 0,
+            scrollback: 0,
+            process: String::new(),
+            cwd: None,
+            title: None,
+            exited: None,
+            status: None,
+            name: None,
+            ports: Vec::new(),
+            parent: None,
+            children: Vec::new(),
+            manager: false,
+            tab: None,
+            parked: false,
+            mode: None,
+            floating: false,
+            restarted_from: None,
+            heard_secs: None,
+            wake_mode: None,
+            thread: false,
+            kept_secs: None,
+        }
     }
 }
 
@@ -2495,6 +2522,8 @@ mod tests {
             Request::ReadAt { pane: 5, ago_ms: 600_000 },
             Request::TapeAt { pane: 5, ago_ms: Some(600_000) },
             Request::TapeAt { pane: 5, ago_ms: None },
+            Request::Keep { pane: 5, secs: 600 },
+            Request::Keep { pane: 5, secs: 0 },
             Request::Rename { pane: 5, name: Some("build".into()) },
             Request::Rename { pane: 5, name: None },
             Request::Say {

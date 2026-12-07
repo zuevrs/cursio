@@ -129,7 +129,7 @@ impl Workspace {
                 continue;
             }
             if let Some(ix) = self.tab_of_pane(id) {
-                self.close_tab_at(ix, window, cx);
+                self.close_tab_for_good(ix, window, cx);
             }
         }
     }

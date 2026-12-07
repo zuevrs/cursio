@@ -100,13 +100,13 @@ impl Workspace {
         self.settings_in(folder.as_deref())
     }
 
-    pub(super) fn state(&self, cx: &gpui_kit::App) -> State {
+    /// A tab as it is saved, and as a closed tab keeps how it stood (`ClosedTab::kept`): the tree of its panes with the folder of each, the zoom, the marks, the floats, the panel.
+    pub(super) fn tab_saved(&self, tab: &Tab, cx: &gpui_kit::App) -> TabState {
         let cwd_of = |id: PaneId| -> Option<String> {
             let terminal = self.panes.get(&id)?.terminal.read(cx);
             terminal.cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned())
         };
-        // A tab as it is saved: a parked pane is saved as the tab of one pane that it stands for.
-        let tab_state = |tab: &Tab| TabState {
+        TabState {
             root: tab.root.to_state(&cwd_of),
             focused: tab.focused,
             name: tab.name.clone(),
@@ -123,7 +123,12 @@ impl Workspace {
             agents: self.tab_saved_agents(tab, cx),
             floats: self.float.of(tab.id).iter().map(|float| float::to_state(float, cwd_of(float.pane))).collect(),
             panel: self.panel_saved_for(tab.id),
-        };
+        }
+    }
+
+    pub(super) fn state(&self, cx: &gpui_kit::App) -> State {
+        // A tab as it is saved: a parked pane is saved as the tab of one pane that it stands for.
+        let tab_state = |tab: &Tab| self.tab_saved(tab, cx);
         let (list_sections, list_tabs) = self.list_saved();
         // An agent that is out in a window of its own is saved as the tab it was (`agent_window.rs`).
         let (tabs, active) = self.tabs_with_moved(self.tabs.iter().map(&tab_state).collect(), self.active, cx);

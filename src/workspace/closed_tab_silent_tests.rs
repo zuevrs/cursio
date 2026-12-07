@@ -43,6 +43,9 @@ fn closed_and_reopened(scene: &Scene, cx: &mut TestAppContext) -> (ClosedTab, St
     let kept = cx
         .update_window(scene.1, |_, window, cx| {
             scene.2.update(cx, |ws, cx| {
+                // Mended to the NEW fact (`closed_tab_keep_secs`): a closed tab whose programs the server keeps comes back with the same programs and starts nothing (`closed_tab_kept_tests`);
+                // these pins are of the tab that has no program alive to take back, which is what the key at 0 makes.
+                ws.config.closed_tab_keep_secs = 0;
                 ws.open_tab(None, None, window, cx);
                 ws.request_close_tab(0, window, cx);
                 let kept = ws.closed.first().expect("the tab was kept").clone();

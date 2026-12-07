@@ -54,9 +54,12 @@ fn every_verb_of_an_arrange_request_is_read_back_as_it_was_said_and_waits_at_the
         assert_eq!(request_read_back(&request), request);
         assert_eq!(request.needs_read(), Some(READS_ARRANGE), "{request:?}");
     }
-    // A server that is out says the word as it is spelled here, so it is not taken from the constant, and a server of this build says it last.
+    // A server that is out says the word as it is spelled here, so it is not taken from the constant.
     assert_eq!(READS_ARRANGE, "arrange");
-    assert_eq!(reads().last().map(String::as_str), Some("arrange"));
+    // Mended to the NEW fact: the word is no longer the last of a server of this build, `keep` came after it. A new word goes at the end of the list, so this one stays where it was put: after `events`, before `keep`.
+    let said = reads();
+    let place = |word: &str| said.iter().position(|each| each == word).unwrap_or_else(|| panic!("the greeting has no `{word}`"));
+    assert!(place("events") < place("arrange") && place("arrange") < place("keep"), "a new word is put at the end of the list: {said:?}");
 }
 
 #[test]
