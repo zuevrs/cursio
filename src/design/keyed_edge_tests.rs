@@ -88,8 +88,8 @@ fn firm_step_below(theme: &Theme, ground: Hsla, firm: Hsla) -> Option<Hsla> {
     (share > from).then(|| mix(ground, text, (share - 1) as f32 / 100.0))
 }
 
-/// The composer, the box that edits a message and the field of a side's card all take their edges from `composer_border_colors`: one function, so that they cannot differ. The
-/// number it leans on is one constant, and it is the step of a line.
+/// What a keyed thing that is not a form (a card or a row with the keyboard in it) draws is `keyed_edge`, one function, so that they cannot differ. (The composer and every field
+/// take the form's own pair of borders, `Theme::form_border` and `Theme::form_border_lit`, and not this edge.) The number it leans on is one constant, and it is the step of a line.
 #[test]
 fn the_one_constant_is_the_step_of_a_line() {
     assert_eq!(KEYED_EDGE_STEP, LINE_STEP, "way A: one step of a line; a quiet ring (way B, about 112 of 255) is not wanted and would be a change of this number alone");

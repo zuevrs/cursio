@@ -1358,17 +1358,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The tone of the active composer mode: what its chip is tinted with. The field itself has no tint of the mode.
-    pub(crate) fn active_mode_tone(&self, cx: &App) -> ModeTone {
-        let Some(log) = self.terminal.read(cx).chat() else {
-            return ModeTone::Quiet;
-        };
-        let Some(setting) = log.settings.iter().find(|s| s.category == "mode" || s.id == "mode") else {
-            return ModeTone::Quiet;
-        };
-        mode_tone_of(&setting.current, setting.current_name())
-    }
-
     /// What the field offers to add, which is not in the field and so cannot be taken for a file that goes with the message: the files that the agent
     /// read or changed (up to three) and the command that failed last. They are the chip `Files` of the row over the field (`foot_chips`) and, where it is
     /// pressed, the card over it (`suggestions_card`); a Thread that ended (`field_is_there` is false: a band stands in the field's place) has

@@ -3138,7 +3138,11 @@ impl Workspace {
         .flatten()
         .collect();
         let buttons = right_widths.iter().sum::<f32>() + crate::design::rhythm::BETWEEN_BUTTONS * right_widths.len().saturating_sub(1) as f32;
-        self.sidebar.foot_room.set(foot_filter::field_room(width, buttons, board_count));
+        let room = foot_filter::field_room(width, buttons, board_count);
+        // In a list so narrow that the buttons would leave the open field no room for the words typed in it, they step aside while it is open (`foot_filter::takes_the_row`), and the field has
+        // the room that they took.
+        let steps_aside = foot_filter::takes_the_row(self.foot_wanted(window, cx), room);
+        self.sidebar.foot_room.set(if steps_aside { foot_filter::field_room(width, 0.0, board_count) } else { room });
         let foot = div()
             .flex_none()
             .h(px(FOOT))
@@ -3151,7 +3155,9 @@ impl Workspace {
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
             // The funnel and the number are the left end of the filter pill (`foot_filter.rs`), a pill 30 high that takes the room the buttons at the right leave while it is used.
             .child(self.foot_pill(funnel, count, window, cx))
-            .child(div().flex().flex_none().when(reversed, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).children(plus));
+            .when(!steps_aside, |foot| {
+                foot.child(div().flex().flex_none().when(reversed, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).children(plus))
+            });
         let scrolling = probe::named(
             div()
                 .id("side-list")

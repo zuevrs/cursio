@@ -1,6 +1,8 @@
 //! What is pointed at has one recipe. The window's hover is the text's own ink at 6 per cent of an alpha over whatever the thing stands
 //! on (`design::wash`; over a tone, `design::hover`; over a fill that is no tone, `design::hover_over`), and what is pressed is the same at
-//! 15 (`design::press`). It does not change the border of the thing and it does not pick a colour of its own. Where motion is wanted the fill of a
+//! 15 (`design::press`). It does not change the border of the thing and it does not pick a colour of its own, except in a form: the pocket of a field is the one thing whose
+//! border moves under the pointer (the lit border of the form, `Surface::lit_on_hover` and `lit_border_on_hover` of the design, which are said in the design and not by hand
+//! where the field is drawn). Where motion is wanted the fill of a
 //! row, a choice or a popover's row comes up over the pointer's arrival and goes down over its leaving (`Surface::eased_hover_tone`, `controls::fade_hover`),
 //! and it ends on the very colour that the recipe gives, so the recipe is what it was and only the time it takes is new; where motion is not wanted it IS
 //! the plain `hover_tone`. This test reads the sources

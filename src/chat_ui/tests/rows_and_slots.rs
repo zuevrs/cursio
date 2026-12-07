@@ -566,7 +566,6 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(risk_of(&dont_ask.value, &dont_ask.name), Risk::Careful, "it denies what is not pre-approved");
         assert_eq!(risk_of(&dont_ask.value, ""), Risk::Careful, "by its value alone as well");
         assert_eq!(mode_lead(&dont_ask.value, &dont_ask.name), ModeLead::Nothing, "no shield on the chip of the mode that can do the least");
-        assert_ne!(mode_tone_of(&dont_ask.value, &dont_ask.name), ModeTone::Free, "and no colour of a warning");
         assert_eq!(mode_dot(&dont_ask.value, &dont_ask.name, Theme::new(Appearance::Dark)).a, 0.0, "nor a warning dot before it in the menu");
         // Its neighbours in the same menu are as they were.
         let risk_in_menu = |value: &str| {

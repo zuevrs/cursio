@@ -1171,23 +1171,23 @@ impl ChatView {
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
         let offers = self.offers_list(lift, window, cx);
-        // The composer is one card, as thin as Cursor's: its fill and the edge of the design, with no tint of the mode. While the keyboard
-        // has the field, its edge is one step firmer (`design::keyed_edge`, never a ring and never the 3 : 1 of `Theme::focus`: the caret says
-        // the rest), and it fades in and out. It is an overlay of its own, so that it takes no room: nothing inside the card moves for the
-        // edge, the keyed edge, nor the outline of a file dragged over it.
+        // The composer is one card, as thin as Cursor's: the fill and the edge that every field of the app has (`Theme::form_fill`, `Theme::form_border`), with no tint of the
+        // mode. While the pointer is on it and while the keyboard has the field, its edge is one step firmer (`Theme::form_border_lit`, never a ring and never the 3 : 1 of
+        // `Theme::focus`: the caret says the rest), and the keyboard's fades in and out. It is an overlay of its own, so that it takes no room: nothing inside the card moves
+        // for the edge, the lit edge, nor the outline of a file dragged over it.
         let ringed = field::ring_shown(self.focus.is_focused(window), window.last_input_was_keyboard());
         if ringed != self.ring.0 {
             self.ring = (ringed, self.ring.1 + 1);
         }
-        // The box that edits his message has its keyed edge (the composer's own, `composer_border_colors`) while the keyboard is in its words
+        // The box that edits his message has the lit edge (the composer's own, `Theme::form_border_lit`) while the keyboard is in its words
         // (the rows are drawn after this, and read it).
         let in_words = self.editing.as_ref().is_some_and(|edit| gpui_kit::Focusable::focus_handle(&edit.field, cx).is_focused(window));
         if let Some(edit) = self.editing.as_mut() {
             edit.keyed = in_words;
         }
         let epoch = self.ring.1;
-        let (rest, ring) = composer_border_colors(self.active_mode_tone(cx), theme);
-        let (from, to) = if ringed { (rest, ring) } else { (ring, rest) };
+        let (rest, lit) = (theme.form_border(), theme.form_border_lit());
+        let (from, to) = if ringed { (rest, lit) } else { (lit, rest) };
         // The text over the bar, in the stacked card; the one row has the text in its bar, and no area of its own over it.
         let top_area = stacked_text.map(|input| {
             div()
@@ -1211,6 +1211,7 @@ impl ChatView {
         // The card has the corner of the field (`design::Form::Composer`: a capsule at its one row; the panels that stand over it keep the corner of
         // a panel): all four of its corners are round, whatever stands over it (the row of pills is no part of it, `foot_chips`). It is the same corner whether the card is one row or
         // stacked and however far it grows.
+        // The pointer on the card lights the edge the way the keyboard does: the overlay takes the hover and lets every hitbox under it have it too.
         let outline = div()
             .absolute()
             .top_0()
@@ -1218,7 +1219,8 @@ impl ChatView {
             .size_full()
             .shaped(Form::Composer)
             .border_1()
-            .border_color(to);
+            .border_color(to)
+            .lit_border_on_hover(lit);
         // Known by name while it is drawn, so that a script can see that the keyboard has the field.
         let outline = if ringed { named(outline, || "chat-ring".to_string()) } else { outline };
         let outline = if epoch == 0 {

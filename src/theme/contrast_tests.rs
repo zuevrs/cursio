@@ -181,6 +181,7 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
         add("chips", format!("the words of a blocked task on its chip ({amount})"), legible(theme.warn), mix(user_box, theme.danger, amount), WORDS);
     }
     add("chips", "text on a well that was refused".into(), theme.text, design::refused(&theme), WORDS);
+    add("chips", "text on a field that was refused".into(), theme.text, theme.form_fill_refused(), WORDS);
 
     // A diff: the line's own words in the text's colour and its sign in the colour of the change, on the fill of the change.
     // `chat_ui/rows.rs` (the tool row), `chat_ui/ask_card.rs` (the ask card) and `chat_ui/code_blocks.rs` (a diff in a block of code), all of them `DIFF_TINT` (12 per cent) of the colour over the

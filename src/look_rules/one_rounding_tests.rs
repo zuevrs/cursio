@@ -357,9 +357,9 @@ fn ident_end(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '.' || c == ':'
 }
 
-/// The colours of a NEUTRAL rim, the line that only tells a box from what it stands on: the token's own functions and the outline of a fill, and the alphas laid over a box (the two fields of
+/// The colours of a NEUTRAL rim, the line that only tells a box from what it stands on: the token's own functions, the outline of a fill and the form's two borders (`Theme::form_border`, `form_border_lit`), and the alphas laid over a box (the two fields of
 /// `Theme` that are `opacity` of white or of black, and the component library's own). A state's colour (`warn`, `accent`, `danger`, `focus`, a hover or a drop) says what it says and is no neutral rim.
-const NEUTRAL_RIMS: &[&str] = &["edge(", "edge_on(", "outline_of(", "card_border", "overlay_border", "colors.border", "theme.border"];
+const NEUTRAL_RIMS: &[&str] = &["edge(", "edge_on(", "outline_of(", "card_border", "overlay_border", "colors.border", "theme.border", "form_border"];
 
 /// Every frame of the program that draws a neutral rim as a border of all four sides, as (path, line): not a dot or a ring under `DOT_UNDER` points, and not a dashed outline (a ring cannot be dashed).
 /// The ring of `Surface::edge` is the one way a rim is drawn: it takes no room, so what the frame holds stands where it stood and the box that is seen is the box a script reads.

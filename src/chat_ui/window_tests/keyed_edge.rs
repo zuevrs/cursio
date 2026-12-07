@@ -1,20 +1,14 @@
-//! The edge of the writing fields of a Thread while the keyboard is in them, as the window PAINTS it (his A1037a and A1037b, 2026-11-20). The field under the conversation and the
-//! box that edits a message each draw ONE line of a point round the card, and while the keyboard is in the words it is the resting edge taken one step further towards the text
-//! (`design::keyed_edge`: about 62 of 255 on his dark glass window, where the ring of 3 : 1 that was there read 164 and was the brightest line of the window; a line one step
-//! darker than the paper in a Light look). The test platform draws no picture, so the line is read from the quads that the window painted where the card is, and the box's fill and
-//! corner the same way: the box is the field's twin, with the field's own fill, corner and edge, and the two read the SAME colour because one function makes it
-//! (`composer_border_colors`).
+//! The edge of the writing fields of a Thread, as the window PAINTS it (his A1037a and A1037b, 2026-11-20, and A1284a). The field under the conversation and the box that edits a message
+//! each draw ONE line of a point round the card: the form's own border (`Theme::form_border`) at rest, and the lit one (`Theme::form_border_lit`) while the pointer is on the card or the
+//! keyboard is in the words (no ring of 3 : 1, which was the brightest line of the window). The test platform draws no picture, so the line is read from the quads that the window painted
+//! where the card is, and the box's fill and corner the same way: the box is the field's twin, with the field's own fill, corner and edge, and the two read the SAME colours because one pair of
+//! tokens makes them.
 
 use super::edit_and_revert::{click_named, three_turns};
+use super::menus_and_slash::point_at;
 use super::model_agent_tabs::window_of;
 use super::*;
-use crate::theme::{Appearance, contrast};
-
-/// How bright a colour is as a picture reads it, 0 to 255 in the encoded space with the weights of a grey scale: the scale that his pictures were measured on.
-pub(super) fn grey(colour: gpui_kit::Hsla) -> f32 {
-    let rgb = colour.to_rgb();
-    255.0 * (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b)
-}
+use crate::theme::Appearance;
 
 /// The quads that the window painted exactly where the box `at` is (the names of the window give the card's box, and the fill and the line that it has are as big as it is),
 /// with the size of the window's points: each with its solid fill (none for a quad that has no fill), its corner and the colour and width of its line (none and 0 where it has none).
@@ -72,8 +66,18 @@ fn looks() -> [(&'static str, Theme); 4] {
     ]
 }
 
+/// The pointer is put away from every field: the top left corner of the window.
+fn put_away(window: &mut Window, cx: &mut App) {
+    let position = gpui_kit::point(px(2.0), px(2.0));
+    window.dispatch_event(gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }), cx);
+    window.render_frame(cx);
+}
+
+/// MENDED to the new fact (his A1284a, 2026-12-06): the field and the box have the form's own border at rest (`Theme::form_border`) and the lit one (`Theme::form_border_lit`) both while the pointer
+/// is on the card and while a key has the words, where the keyed edge was a step over the resting one for a key alone; the fill is the form's (`Theme::form_fill`). The numbers that this test used to
+/// read (the grey of the line and its contrast on the fill) are gone with the colours they pinned.
 #[gpui_kit::test]
-fn the_keyed_edge_of_the_field_and_of_the_box_is_the_same_line_one_step_firmer_than_the_resting_edge_and_not_the_ring(cx: &mut TestAppContext) {
+fn the_edge_of_the_field_and_of_the_box_is_the_form_border_lit_by_the_pointer_or_a_key_and_is_the_same_line_for_both(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _calm) = window_of(cx);
     terminal.update(cx, |terminal, cx| terminal.hears(&three_turns(false), cx));
     cx.update_window(handle, |_, window, cx| {
@@ -84,65 +88,58 @@ fn the_keyed_edge_of_the_field_and_of_the_box_is_the_same_line_one_step_firmer_t
                 view.set_theme(theme, cx);
                 view.sync(cx);
             });
-            let (ground, rest, keyed) = (theme.field_ground(), theme.outline_of(theme.field_ground()), design::keyed_edge(&theme, theme.field_ground()));
-            assert_ne!(rest, keyed, "{look}: the two edges are two colours");
+            let (ground, rest, lit) = (theme.form_fill(), theme.form_border(), theme.form_border_lit());
+            assert_ne!(rest, lit, "{look}: the two borders are two colours");
             let focus = view.read(cx).focus.clone();
 
-            // The field under the conversation, with the pointer and then with a key: a resting edge, then the keyed one, ONE point wide, round the card. The last look ended with a
-            // key (Escape gave the keyboard back to the field), so the first thing is a press of the pointer: the field is at rest only while the last input was not a key's.
+            // The field under the conversation, with the pointer away, with the pointer on it and with a key: the resting border, then the lit one for each of the others, ONE point wide, round the
+            // card. The last look ended with a key (Escape gave the keyboard back to the field), so the first thing is a press of the pointer: the field is at rest only while the last input was
+            // not a key's.
             click_named(window, cx, "chat-field");
             window.focus(&focus, cx);
+            put_away(window, cx);
             let at_rest = settled(window, cx);
             let field = at_rest["chat-field"];
-            let (line, width) = line_at(window, field).unwrap_or_else(|| panic!("{look}: the edge of the field is painted at {field:?}"));
-            assert_eq!(line, rest, "{look}: with the pointer the field has its resting edge");
+            let (line, width) = line_at(window, field).unwrap_or_else(|| panic!("{look}: the border of the field is painted at {field:?}"));
+            assert_eq!(line, rest, "{look}: with the pointer away the field has its resting border");
             assert!((width - 1.0).abs() < 0.01, "{look}: a point wide: {width}");
+            let (fill, _) = card_at(window, field).unwrap_or_else(|| panic!("{look}: the fill of the field is painted at {field:?}"));
+            assert_eq!(fill, ground, "{look}: the field has the form's fill");
+            point_at(window, cx, "chat-field");
+            let pointed = settled(window, cx);
+            let (line, width) = line_at(window, pointed["chat-field"]).unwrap_or_else(|| panic!("{look}: the border of the field is painted with the pointer on it"));
+            assert_eq!(line, lit, "{look}: the pointer on the field lights its border");
+            assert!((width - 1.0).abs() < 0.01, "{look}: it is still one point: {width}");
+            assert!(!pointed.contains_key("chat-ring"), "{look}: the pointer is not the keyboard, and nothing says it is: {:?}", pointed.keys().collect::<Vec<_>>());
+            assert_eq!(card_at(window, pointed["chat-field"]).map(|(fill, _)| fill), Some(ground), "{look}: nothing but the border changes");
+            put_away(window, cx);
             window.press("right", cx);
             let typed = settled(window, cx);
             assert!(typed.contains_key("chat-ring"), "{look}: the keyboard has the field: {:?}", typed.keys().collect::<Vec<_>>());
-            let (composer, width) = line_at(window, typed["chat-field"]).unwrap_or_else(|| panic!("{look}: the keyed edge of the field is painted"));
-            assert_eq!(composer, keyed, "{look}: the keyed edge of the field is `design::keyed_edge` of the field's own fill");
+            let (composer, width) = line_at(window, typed["chat-field"]).unwrap_or_else(|| panic!("{look}: the lit border of the field is painted"));
+            assert_eq!(composer, lit, "{look}: a key in the field lights its border, the same as the pointer does");
             assert!((width - 1.0).abs() < 0.01, "{look}: it is still ONE point and no ring of two: {width}");
 
             // The box that edits his message: the field's twin, opened by a press that puts the keyboard in its words.
             click_named(window, cx, "msg-box-3");
             let open = settled(window, cx);
             let card = open["msg-edit-box-3"];
-            assert!(open.contains_key("msg-edit-ring-3"), "{look}: the keyboard is in the words of the box and its edge says so: {:?}", open.keys().collect::<Vec<_>>());
-            let (boxed, width) = line_at(window, card).unwrap_or_else(|| panic!("{look}: the keyed edge of the box is painted at {card:?}"));
-            assert_eq!(boxed, composer, "{look}: the box and the field read the SAME edge: one function makes it");
+            assert!(open.contains_key("msg-edit-ring-3"), "{look}: the keyboard is in the words of the box and its border says so: {:?}", open.keys().collect::<Vec<_>>());
+            let (boxed, width) = line_at(window, card).unwrap_or_else(|| panic!("{look}: the lit border of the box is painted at {card:?}"));
+            assert_eq!(boxed, composer, "{look}: the box and the field read the SAME border: one pair of tokens makes it");
             assert!((width - 1.0).abs() < 0.01, "{look}: one point, as the field's, and not the ring of two that the box had: {width}");
             // Its fill and its corner are the field's own, where they were the tone of his message and the corner of a control.
             let (fill, corner) = card_at(window, card).unwrap_or_else(|| panic!("{look}: the fill of the box is painted at {card:?}"));
             assert_eq!(fill, ground, "{look}: the box has the field's own fill");
             assert!((corner - design::Form::Composer.corner().points()).abs() <= 0.5, "{look}: and its corner: {corner}");
 
-            // The numbers. His dark window: one step over the resting 50, near the 58 of Cursor's own box, and a long way under the 164 of the ring. A light look: a line that reads
-            // between 1.12 and 2 to 1 on the field's own fill.
-            eprintln!(
-                "{look}: painted edge of the box {:.1} and of the field {:.1} of 255 (the resting edge {:.1}, the ring that was there {:.1}); on the field's fill the box reads {:.3} to 1 and the resting edge {:.3}",
-                grey(boxed),
-                grey(composer),
-                grey(rest),
-                grey(theme.focus),
-                contrast(boxed, ground),
-                contrast(rest, ground)
-            );
-            if theme.appearance == Appearance::Dark {
-                let (read, was) = (grey(boxed), grey(theme.focus));
-                assert!((55.0..=70.0).contains(&read), "{look}: the keyed edge reads {read:.1} of 255 on the field's fill (the ring read {was:.1})");
-                assert!(read < was - 60.0, "{look}: far under the ring of 3 : 1: {read:.1} for {was:.1}");
-            } else {
-                let read = contrast(boxed, ground);
-                assert!((1.12..=2.0).contains(&read), "{look}: the keyed edge reads {read:.3} to 1 on the field's fill");
-            }
-
-            // The keyboard leaves the words (the pointer goes to the field under the conversation): the box has its resting edge, which is the field's, and the name is gone.
+            // The keyboard leaves the words (the keyboard goes to the field under the conversation) and the pointer goes away: the box has its resting border, which is the field's, and the name is gone.
             window.focus(&focus, cx);
+            put_away(window, cx);
             let left = settled(window, cx);
             assert!(!left.contains_key("msg-edit-ring-3"), "{look}: the keyboard is not in the box: {:?}", left.keys().collect::<Vec<_>>());
-            let (still, width) = line_at(window, left["msg-edit-box-3"]).unwrap_or_else(|| panic!("{look}: the resting edge of the box is painted"));
-            assert_eq!(still, rest, "{look}: the box at rest has the field's resting edge");
+            let (still, width) = line_at(window, left["msg-edit-box-3"]).unwrap_or_else(|| panic!("{look}: the resting border of the box is painted"));
+            assert_eq!(still, rest, "{look}: the box at rest has the field's resting border");
             assert!((width - 1.0).abs() < 0.01, "{look}: one point at rest too: {width}");
             window.press("escape", cx);
             let _ = frames_of(window, cx);

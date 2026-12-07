@@ -2148,12 +2148,10 @@ fn send_disc(theme: Theme, lit: bool) -> Stateful<gpui_kit::Div> {
         .child(glyph(assets::SEND, crate::controls::ICON, look.arrow))
 }
 
-/// The field the reply is written in, at the card's scale: the Thread's own field (`Theme::field_ground`, one step lighter than the card it stands on, as the
-/// Thread's stands on its page; it was the sunken tone, darker than the card) with its one edge and the radius of a control. An answer in flight is told in
-/// the same box in place of the reply, as tall, so that the card does not change its height for it.
+/// The field the reply is written in, at the card's scale: the pocket of every field (`Surface::pocket`: the form fill and the form border) with the radius of a control.
+/// An answer in flight is told in the same box in place of the reply, as tall, so that the card does not change its height for it.
 fn capsule(theme: Theme) -> gpui_kit::Div {
-    let ground = theme.field_ground();
-    div().h(px(REPLY as f32)).flex_none().flex().items_center().shaped(crate::design::Form::Control).bg(ground).edged(design::edge_on(&theme, ground))
+    div().h(px(REPLY as f32)).flex_none().flex().items_center().shaped(crate::design::Form::Control).pocket(&theme, false)
 }
 
 impl CardView {

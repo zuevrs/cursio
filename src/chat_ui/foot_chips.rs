@@ -109,11 +109,10 @@ pub(super) fn chip_fill(theme: &Theme, open: bool) -> Option<gpui_kit::Hsla> {
     open.then(|| chip_wash(theme))
 }
 
-/// The rim of a pill: one point in Cursor's `--cursor-stroke-secondary` (`border: 1px solid`, stylex/m01999 `outline`), which on its glass is white at 16 per cent, 58 of 255 on its dark pane. In this window it is the
-/// line that the field has at rest (`composer_border_colors`), 58 as well, so that the row and the field stand as one family; the pills take it from here and not from the field, because Cursor's field has
-/// a softer line of its own at rest (`--cursor-stroke-tertiary`, 42) which this window does not take (the field's edge is the design's one, `Theme::outline_of`).
+/// The rim of a pill: one point in Cursor's `--cursor-stroke-secondary` (`border: 1px solid`, stylex/m01999 `outline`), 12 per cent of the text, 57 of 255 on its dark pane. It is the line that a field has
+/// at rest (`Theme::form_border`), so that the row and the field stand as one family; a Light look has the same line, which is a step firmer than the white paper reads at 12 per cent.
 pub(super) fn pill_rim(theme: Theme) -> gpui_kit::Hsla {
-    theme.outline_of(field_ground(theme))
+    theme.form_border()
 }
 
 /// The ink of the words of a pill: the quiet ink of the Thread (`dim`, the one that the working line beside it is set in; Cursor's `KTi.secondary`, `--cursor-text-secondary`, stylex/m01990) at rest, and the

@@ -162,9 +162,8 @@ impl States {
             .gap_x(px(S3))
             .gap_y(px(S2))
             .shaped(Form::Panel)
-            .bg(theme.field_ground())
-            // The line that the field has, where the field was: the band is a card of the Thread like the others.
-            .edged(theme.outline_of(theme.field_ground()))
+            // The fill and the line that the field has, where the field was: the band is a card of the Thread like the others.
+            .pocket(&theme, false)
             .child(
                 named(
                     div()

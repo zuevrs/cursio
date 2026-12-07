@@ -736,22 +736,12 @@ pub(super) fn risk_of(value: &str, name: &str) -> Risk {
     }
 }
 
-/// What kind the active mode setting of the composer is, by its words. Only one kind has a colour on its chip, the one that says risk
-/// (`Free`); every other is the one neutral look of the chips of the bar (`mode_chip_look`), and `mode_lead` says what else a chip wears.
+/// Whether the chip of the composer's mode says risk. Only one kind has a colour on its chip, the one that says risk (`Free`, chosen by the table of the access levels: `access_entry`); every
+/// other is the one neutral look of the chips of the bar (`mode_chip_look`), and `mode_lead` says what else a chip wears.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModeTone {
-    /// A mode that none of the others names (`Default`).
+    /// Every mode that is not left to do what it likes (`Default`, `Plan Mode`, `Don't Ask`).
     Quiet,
-    /// Asking, chatting, reading.
-    Ask,
-    /// Planning, or an architect.
-    Plan,
-    /// Writing a spec.
-    Spec,
-    /// Debugging.
-    Debug,
-    /// Editing, or the agent that does what it is asked.
-    Edit,
     /// Leave to do what it likes without asking (see `Risk::Free`): the colour of a warning, filled, so that it is not missed.
     Free,
 }
@@ -759,7 +749,7 @@ pub(crate) enum ModeTone {
 impl ModeTone {
     /// Every tone, for a test to go through them.
     #[cfg(test)]
-    pub(super) const ALL: [ModeTone; 7] = [ModeTone::Quiet, ModeTone::Ask, ModeTone::Plan, ModeTone::Spec, ModeTone::Debug, ModeTone::Edit, ModeTone::Free];
+    pub(super) const ALL: [ModeTone; 2] = [ModeTone::Quiet, ModeTone::Free];
 
     /// The colour of the tone, which its chip is tinted with: the colour of a warning for the mode that does what it likes, and none for
     /// every other, which are plain words like any chip of the bar (the hues that told the kinds apart, Ask green, Plan yellow, Spec cyan,
@@ -767,32 +757,8 @@ impl ModeTone {
     pub(super) fn hue(self, theme: Theme) -> Option<gpui_kit::Hsla> {
         match self {
             ModeTone::Free => Some(theme.warn),
-            ModeTone::Quiet | ModeTone::Ask | ModeTone::Plan | ModeTone::Spec | ModeTone::Debug | ModeTone::Edit => None,
+            ModeTone::Quiet => None,
         }
-    }
-}
-
-/// What a mode is, by the words of its value and its name (the agents word them as they like: `plan`, `Plan Mode`, `acceptEdits`,
-/// `read-only`, `bypassPermissions`). Leave to act without asking is told first, as the chip has always told it: what is dangerous
-/// is not given the colour of a calm kind because of one of its words.
-pub(crate) fn mode_tone_of(value: &str, name: &str) -> ModeTone {
-    let words = format!("{value} {name}").to_lowercase();
-    let has = |any: &[&str]| words.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| any.contains(&word));
-    let risk = risk_of(value, name);
-    if risk == Risk::Free {
-        ModeTone::Free
-    } else if has(&["plan", "planning", "architect"]) {
-        ModeTone::Plan
-    } else if has(&["spec"]) {
-        ModeTone::Spec
-    } else if has(&["debug"]) {
-        ModeTone::Debug
-    } else if has(&["ask", "chat", "read", "readonly"]) {
-        ModeTone::Ask
-    } else if risk == Risk::Edits || has(&["edit", "edits", "agent", "code", "build", "auto"]) {
-        ModeTone::Edit
-    } else {
-        ModeTone::Quiet
     }
 }
 
@@ -842,18 +808,6 @@ pub(super) fn left_chip_look(danger: bool, theme: Theme) -> (gpui_kit::Hsla, gpu
     }
     let fill = theme.danger.opacity(0.14);
     (legible_on(theme.danger, over(fill, field_ground(theme)), theme), fill)
-}
-
-/// Returns `(rest, shown)`: the colours of the line round the composer card, as it is before the keyboard has the field and while it has it.
-/// At rest it is the outline that the field and every card of the Thread has (`Theme::outline_of` the field's own fill: the edge of the design
-/// in a Dark look, a line darker than the pane in a Light one; the owner amended law 1 for it on 2026-10-18), and it was nothing. The answer is the same for every tone of the mode, on purpose: the mode is said by its chip
-/// (`mode_chip_look`), and a card that changed its edge with the mode too would say it twice. The writing fields of the Thread say where the keyboard is by the caret and by ONE step
-/// of edge (his A1037a): `shown` is that same outline taken one step firmer (`design::keyed_edge`), still one point and no ring, which is a line that reads about 62 of 255 on a
-/// Dark look where the 3 : 1 of `Theme::focus` read 164 and was the brightest line of the window. The box that edits a message has its edge from here too (`rows::edit_row`),
-/// so that the two cannot differ.
-pub(crate) fn composer_border_colors(_tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
-    let ground = field_ground(theme);
-    (theme.outline_of(ground), crate::design::keyed_edge(&theme, ground))
 }
 
 /// A command that failed, as the field offers to add it: the words of the command, and the code it ended with where the tool said one.

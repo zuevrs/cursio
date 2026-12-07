@@ -313,7 +313,7 @@ impl Theme {
     fn light() -> Self {
         let (ground, raised, sunken) = tones(white(), false);
         let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0x1d1d1f).into(), black().opacity(0.05), white());
-        let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, false)], false);
+        let focus = focus_of(text, &[sunken, overlay, raised, ground, form_fill_of(ground, raised, text, false)], false);
         // Deep enough for white to be read on it (5.7 to 1) and for its own words to be read on their tint (the Board's chip of an agent at work,
         // 4.5 to 1): the system blue, 0a84ff, is 3.7. The fill of a picked row is this blue itself, as `pick_of` has it where white is read on the accent.
         let accent: Hsla = rgb(0x0963cb).into();
@@ -409,7 +409,7 @@ impl Theme {
         let (_, raised, sunken) = tones(to_hsla(bg), true);
         let ground = to_hsla(c(0x141414));
         let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0xf5f5f5).into(), white().opacity(0.08), hsla(0.0, 0.0, 0.13, 1.0));
-        let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, true)], true);
+        let focus = focus_of(text, &[sunken, overlay, raised, ground, over(chip, raised), form_fill_of(ground, raised, text, true)], true);
         Theme {
             appearance: Appearance::Dark,
             scheme: schemes::CURSIO_DARK,
@@ -537,7 +537,11 @@ impl Theme {
             mix(overlay, extreme, PRESSED_STEP),
         ];
         let text = readable_on(if dark { mix(fg, white(), 0.30) } else { mix(fg, black(), 0.25) }, &surfaces, 7.0);
-        let focus = focus_of(text, &[sunken, overlay, raised, ground, field_ground_of(raised, chip, dark)], dark);
+        let mut ring_on = vec![sunken, overlay, raised, ground, form_fill_of(ground, raised, text, dark)];
+        if dark {
+            ring_on.push(over(chip, raised));
+        }
+        let focus = focus_of(text, &ring_on, dark);
         // What is written on the accent: white when the accent is deep, a dark of the background's own tone when not.
         let ink = mix(bg, black(), 0.85);
         let on_fill = if contrast(white(), accent) >= contrast(ink, accent) { white() } else { ink };
@@ -888,10 +892,50 @@ impl Theme {
         self.glass || self.card.a < 1.0
     }
 
-    /// What the writing field of a conversation is on this theme, as one colour: its fill over the pane, which is the terminal's
-    /// background (`field_ground_of`).
+    /// What every field of the app is filled with on this theme (`form_fill_of`): the composer's, the settings', the search's and the dialogs'. The pair of this and
+    /// `form_border` is the whole look of a form: a dark pocket just above the window, with a crisp edge well above the fill, in every look.
+    pub fn form_fill(&self) -> Hsla {
+        form_fill_of(self.ground, to_hsla(self.term.bg), self.text, self.appearance == Appearance::Dark)
+    }
+
+    /// What the writing field of a conversation is on this theme, as one colour: `form_fill`, under the name that the cards of the Thread that share its ground use.
     pub fn field_ground(&self) -> Hsla {
-        field_ground_of(to_hsla(self.term.bg), self.chip, self.appearance == Appearance::Dark)
+        self.form_fill()
+    }
+
+    /// The edge of a field at rest: in a Dark look `FORM_EDGE` of the text mixed into the fill, solid; in a Light one the outline that every box of the Thread has (`outline_of`:
+    /// the least step of the text that reads `OUTLINE_LEAST` from the pane, since 12 per cent is hardly a step from white paper).
+    pub fn form_border(&self) -> Hsla {
+        let fill = self.form_fill();
+        // A person whose system asks for Increase contrast keeps the firm edge that every box has then (`design::edge_step`).
+        if self.appearance == Appearance::Dark && !crate::access::increase_contrast() {
+            mix(fill, Hsla { a: 1.0, ..self.text }, FORM_EDGE)
+        } else {
+            self.outline_of(fill)
+        }
+    }
+
+    /// What a field is filled with while what is typed in it is refused: its own pocket (`form_fill`) with `FORM_REFUSED_TINT` of the red of danger taken in, one solid colour. It is
+    /// still the pocket of the form, only a little red; the well of the old design (`design::refused`, the sunken tone with the red) was darker than the pocket in a Light look and a different box.
+    pub fn form_fill_refused(&self) -> Hsla {
+        mix(self.form_fill(), Hsla { a: 1.0, ..self.danger }, FORM_REFUSED_TINT)
+    }
+
+    /// The edge of a refused field: the border of the pocket (`form_border`) with the same share of the red, so that fill and edge take the red together and the edge stays the crisp line
+    /// of a form.
+    pub fn form_border_refused(&self) -> Hsla {
+        mix(self.form_border(), Hsla { a: 1.0, ..self.danger }, FORM_REFUSED_TINT)
+    }
+
+    /// The edge of a field while it is pointed at or has the keyboard: the edge at rest one step firmer. It is the only thing that changes (`FORM_EDGE_LIT` of the text in a
+    /// Dark look, `design::keyed_edge` in a Light one): never a ring, never a new fill.
+    pub fn form_border_lit(&self) -> Hsla {
+        let fill = self.form_fill();
+        if self.appearance == Appearance::Dark && !crate::access::increase_contrast() {
+            mix(fill, Hsla { a: 1.0, ..self.text }, FORM_EDGE_LIT)
+        } else {
+            crate::design::keyed_edge(self, fill)
+        }
     }
 
     /// The outline of a box filled with `fill` that stands on the pane: the field of a Thread and its cards. In a Dark look it is the edge of the
@@ -984,7 +1028,8 @@ pub const FOCUS_LEAST: f32 = 3.0;
 pub const OFF_VEIL: f32 = 0.14;
 
 /// Where the keyboard is, as one colour: the scheme's own text at the alpha that reads `FOCUS_LEAST` to 1 on every one of the
-/// `surfaces` a field lies on (the four tones of the Calm design and the composer's own fill, `field_ground_of`). It starts at
+/// `surfaces` a field lies on (the four tones of the Calm design, the fill of a field, `form_fill_of`, and in a Dark look a chip over the card, which is the lightest thing a ring is drawn on:
+/// the fill of a field was that before it became the dark pocket, and the ring is no fainter for the pocket being darker). It starts at
 /// 0.38 on a dark scheme and 0.50 on a light one, where the first fit of every look is, and goes up in small steps only as far as
 /// it takes (`firm`), so it is a grey that is the scheme's own, with no part of the accent in it. A fainter line fails the floor:
 /// a hairline of 1.5 : 1 reads below 3 : 1 in every scheme, and the accent at 45 % reads 1.8 to 3.1.
@@ -992,17 +1037,28 @@ fn focus_of(text: Hsla, surfaces: &[Hsla], dark: bool) -> Hsla {
     firm(text, surfaces, if dark { 0.38 } else { 0.50 }, FOCUS_LEAST)
 }
 
-/// What the writing field of a conversation is filled with: the chip on a dark scheme; on a light one white at 62 %, since a field
-/// that is lighter than the grey pane stands off it as a card does, and one that is darker sinks into it.
-pub fn field_fill_of(chip: Hsla, dark: bool) -> Hsla {
-    if dark { chip } else { white().opacity(0.62) }
-}
+/// How far the fill of a field is lifted from the window it stands on, towards the text, in a Dark look: a little under 5 per cent of it, which is what Cursor's own box
+/// has (its fill #1f1f1f on the window #141414, the text #f5f5f5): a pocket just above the window and a long way under its edge.
+pub const FORM_LIFT: f32 = 0.049;
 
-/// What the field is, as one colour: its fill over the pane. What is written in the field and on its pills is read on it, and the
-/// ring of the keyboard is held to 3 : 1 on it (it is lighter than every tone of the ladder on a dark scheme, so the lightest
-/// ring is weakest there). `Theme::focus` and the composer both read this one definition.
-pub fn field_ground_of(pane: Hsla, chip: Hsla, dark: bool) -> Hsla {
-    over(field_fill_of(chip, dark), pane)
+/// How much of the text the edge of a field is, mixed into the field's own fill, in a Dark look: 12 per cent while the field is at rest, which is the edge of Cursor's own box (its
+/// `stroke-secondary`: #393939 on its fill #1f1f1f, as it stands there at rest), and 20 while it is pointed at or has the keyboard (`stroke-primary`), so that the fill is well under both.
+pub const FORM_EDGE: f32 = 0.12;
+pub const FORM_EDGE_LIT: f32 = 0.20;
+
+/// How much of the red of danger a field takes into its fill and its edge while what is typed in it is refused: 16 per cent, the share that the well of a refusal has always had
+/// (`design::refused`), now taken from the pocket and not from the sunken tone (`Theme::form_fill_refused`, `form_border_refused`).
+pub const FORM_REFUSED_TINT: f32 = 0.16;
+
+/// What every field of the app is filled with, as one colour (`Theme::form_fill`): in a Dark look the window (`ground`) with `FORM_LIFT` of the text mixed in, a dark pocket;
+/// in a Light one white at 62 % over the pane, since a field that is lighter than the grey window stands off it as a card does, and one that is darker sinks into it.
+/// What is written in the field and on its pills is read on it, and the ring of the keyboard is held to 3 : 1 on it: `Theme::focus` and every field read this one definition.
+pub fn form_fill_of(ground: Hsla, pane: Hsla, text: Hsla, dark: bool) -> Hsla {
+    if dark {
+        mix(Hsla { a: 1.0, ..ground }, Hsla { a: 1.0, ..text }, FORM_LIFT)
+    } else {
+        over(white().opacity(0.62), pane)
+    }
 }
 
 /// How bright a colour is, as the web counts it (its alpha is not looked at).

@@ -37,6 +37,10 @@ pub(super) const NO_MODELS: &str = tr_const!("No model to choose");
 pub(super) const LIST_ROWS: usize = 7;
 /// The fewest rows the list under the field is tall in, whatever the agent lists.
 pub(super) const LEAST_ROWS: usize = 3;
+/// How many rows tall the list of a lit tab grows at the most where its agent lists more than the Thread's own agent does: as many as it lists, and fewer where the window has no room for them
+/// over the chip (`ChatView::menu_fit`, which gives rows up before the menu gives up its place). The room is what limits it in a window of a usual size; this is the stop for a very tall one, where
+/// a list of dozens of models would be a wall (past it the list scrolls, as every list of the menu does).
+pub(super) const GROW_ROWS: usize = 16;
 /// How tall a tab is: a mark of a compact size with room for the pointer. `model_menu::tabs_view` draws the row with it and `newroom::menus::first_tabbed` counts it.
 pub(super) const TAB_BOX: f32 = 32.0;
 /// The mark that an agent's tab is drawn with (`model_menu::tabs_view`).
@@ -513,11 +517,37 @@ pub(super) fn own_lines(control: &ModelControl) -> usize {
     model_search::plan(control, "").iter().filter(|line| matches!(line, Line::Group(_) | Line::Model(_) | Line::Rule | Line::Fast(_))).count()
 }
 
-/// How many rows tall the list under the field is at the most, for every tab: as many as the Thread's own agent lists, at least `LEAST_ROWS` and at most `LIST_ROWS`. A tab that lists more
-/// scrolls; one that lists fewer is as tall as its rows are (`AgentTabs::list`: at least `LEAST_ROWS` where it draws the field, none blank under the rows of a tab that has none, and never by the words typed in the field, which would move the field), and the
-/// Thread's own tab has the rows under its head besides. The plan of the menu (`newroom::menus::first_tabbed`) is that tallest state, which every other tab is shorter than or as tall as.
+/// How many rows tall the Thread's own tab is under the field: as many as its agent lists, at least `LEAST_ROWS` and at most `LIST_ROWS`. This is the height that the menu is held to under every tab
+/// (`newroom::menus::first_tabbed`); the tab of another agent that lists more is taller than that, up to `GROW_ROWS` (`rows_shown`), and the menu grows with it, upward from its chip.
 pub(super) fn list_rows(control: &ModelControl) -> usize {
     own_lines(control).clamp(LEAST_ROWS, LIST_ROWS)
+}
+
+/// How many rows tall the lit tab's list is: as many as it lists (`lines`, with nothing typed in the field, which would move it), at least `LEAST_ROWS` where it draws the field (a tab with none is
+/// as tall as what it says, one row at the least) and at most `most`: a tab that lists more scrolls, by the wheel and by the keys, and one that lists fewer is as tall as its rows are.
+pub(super) fn rows_shown(lines: usize, field: bool, most: usize) -> usize {
+    lines.clamp(if field { LEAST_ROWS.min(most) } else { 1 }, most)
+}
+
+/// Where a key goes next in the list of a tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    /// To a row of the list, or to none: up from the first row is the field.
+    Row(Option<usize>),
+    /// Out of the list, to the rows of the menu below it (`1`) or to the head above it (`-1`): a walk that comes off the list at either end is the menu's.
+    Out(isize),
+}
+
+/// Where Down (`down`) or Up goes from the line `lit` among `rows`, the places in the plan of the lines that can be lit, in order: through every one of them, one at a time.
+pub(super) fn next_lit(rows: &[usize], lit: Option<usize>, down: bool) -> Next {
+    let at = lit.and_then(|lit| rows.iter().position(|&ix| ix == lit));
+    match (at, down) {
+        (None, true) => rows.first().map_or(Next::Out(1), |&first| Next::Row(Some(first))),
+        (None, false) => Next::Out(-1),
+        (Some(at), true) if at + 1 < rows.len() => Next::Row(Some(rows[at + 1])),
+        (Some(_), true) => Next::Out(1),
+        (Some(at), false) => Next::Row(if at == 0 { None } else { Some(rows[at - 1]) }),
+    }
 }
 
 /// How tall the head is when its list shows `rows` rows: the row of tabs, a hairline, the field's row and the list (a row and its gap each, less the gap after the last).

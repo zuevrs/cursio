@@ -157,9 +157,8 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .shaped(Form::Control)
-                            .bg(theme.chip)
-                            // The keyboard is in this field for as long as the card stands, so its line is the keyed edge (his A1085c), as every field that has the keyboard.
-                            .edged(crate::design::keyed_edge(&theme, crate::theme::over(theme.chip, theme.overlay)))
+                            // The keyboard is in this field for as long as the card stands, so its line is the lit one (his A1085c), as every field that has the keyboard.
+                            .pocket(&theme, true)
                             .child(field),
                     ),
                 move || format!("pane-naming-{id}"),

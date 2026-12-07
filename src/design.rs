@@ -462,6 +462,30 @@ pub trait Surface: Styled + Sized {
         self.edged(keyed_edge(theme, fill(theme, on)))
     }
 
+    /// Filled and edged as every field of the app is: the one pocket of a form (`Theme::form_fill`, a dark pocket just above the window, and the edge `Theme::form_border`, or
+    /// `Theme::form_border_lit` while `lit`), whatever the field is for. A field built by hand says it the way `controls::field_well` does and cannot differ. Say it after `shaped`.
+    fn pocket(self, theme: &Theme, lit: bool) -> Self {
+        self.bg(theme.form_fill()).edged(if lit { theme.form_border_lit() } else { theme.form_border() })
+    }
+
+    /// The edge of a pocket one step firmer while the pointer is on it, and nothing else changes: the pocket's fill stays, and so does everything in it. Say it after `pocket`.
+    fn lit_on_hover(self, theme: &Theme) -> Self
+    where
+        Self: InteractiveElement,
+    {
+        let ring = vec![edge_ring(theme.form_border_lit())];
+        self.hover(move |style| style.shadow(ring))
+    }
+
+    /// The same for a pocket whose edge is the border of a box of its own that lies over it and takes no room (the composer's and the edit box's), where `lit_on_hover` has no
+    /// inset ring to change: the border goes to `lit` (`Theme::form_border_lit`) while the pointer is on the box. A form is the one thing whose border moves under the pointer.
+    fn lit_border_on_hover(self, lit: Hsla) -> Self
+    where
+        Self: InteractiveElement,
+    {
+        self.hover(move |style| style.border_color(lit))
+    }
+
     /// Filled with the tone it takes when the pointer is on it: `wash` laid over `tone`, which is the tone the thing is filled with or
     /// stands on (`hover`, one solid colour). A thing with a fill of its own needs the solid one, because the fill of a hover replaces
     /// its fill; a thing that is bare at rest takes the see-through wash itself (`controls::hover_fill`).

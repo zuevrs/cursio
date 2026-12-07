@@ -435,6 +435,50 @@ fn the_list_is_as_tall_as_the_own_agent_lists_between_the_least_and_the_most_and
     assert_eq!(head_height(LEAST_ROWS), TAB_BOX + 1.0 + WELL + LEAST_ROWS as f32 * ROW_PITCH - 2.0);
 }
 
+/// His A1283a («why is the block cut off, when there are more models there»: the tab of another agent that lists more than the Thread's own agent showed three rows with blank room under them and a
+/// scroll bar for the rest): the list of a tab is as tall as the models it lists, up to `GROW_ROWS`, whatever the Thread's own agent lists, and every model is a row that Down walks to, in order.
+#[test]
+fn a_tab_that_lists_more_than_the_own_agent_is_as_tall_as_its_models_and_every_model_is_a_row_that_down_reaches() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let own_rows = list_rows(&control);
+    let tabs = tabs(&with_others("Claude Code", &["Codex", "Gemini CLI"])).unwrap();
+    let at = tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == "Codex")).unwrap();
+    for count in [2, own_rows, own_rows + 1, 9, 14, 40] {
+        let models: Vec<(String, String)> = (1..=count).map(|n| (format!("m-{n:02}"), format!("Model {n:02}"))).collect();
+        let listed: Vec<(&str, &str)> = models.iter().map(|(value, title)| (value.as_str(), title.as_str())).collect();
+        let plan = World::default().lists("Codex", &listed).entries(&tabs, at, "", &control);
+        let rows: Vec<usize> = plan.iter().enumerate().filter(|(_, entry)| entry.is_row()).map(|(ix, _)| ix).collect();
+        assert_eq!(rows.len(), count, "{count} models: every one is a row of the list");
+        let shown = rows_shown(plan.len(), shows_field(&plan), GROW_ROWS);
+        assert_eq!(shown, count.clamp(LEAST_ROWS, GROW_ROWS), "{count} models: as tall as they are, between the least and the most");
+        if count > own_rows {
+            assert!(shown > own_rows || shown == GROW_ROWS.min(count), "{count} models: a tab that lists more than the own agent is taller than the own tab ({shown} against {own_rows})");
+        }
+        // The rows that are not in sight are reached by scrolling, and Down goes through every one of the rows, one at a time, and then out of the list.
+        let mut walked = Vec::new();
+        let mut lit = None;
+        while let Next::Row(Some(ix)) = next_lit(&rows, lit, true) {
+            walked.push(ix);
+            lit = Some(ix);
+        }
+        assert_eq!(walked, rows, "{count} models: Down walks to each of them in order");
+        assert_eq!(next_lit(&rows, lit, true), Next::Out(1), "{count} models: past the last row the walk is the menu's");
+        // Up goes back through all of them, and from the first it is the field.
+        let mut back = Vec::new();
+        while let Next::Row(Some(ix)) = next_lit(&rows, lit, false) {
+            back.push(ix);
+            lit = Some(ix);
+        }
+        assert_eq!(back.len() + 1, count, "{count} models: Up goes back through the others");
+        assert_eq!(next_lit(&rows, lit, false), Next::Row(None), "{count} models: up from the first row is the field");
+    }
+    // The tab of the own agent is held to the least and the most that it always was; the others are as tall as their models, up to the most that a menu grows to.
+    assert_eq!(rows_shown(40, true, own_rows), own_rows, "a menu that was not planned for more keeps the rows of the own tab");
+    assert_eq!(rows_shown(0, false, GROW_ROWS), 1, "a tab with no field is one row at the least");
+    // The tab of another agent may grow past the rows that the own tab is held to.
+    const { assert!(GROW_ROWS > LIST_ROWS) };
+}
+
 #[test]
 fn a_menu_with_the_row_of_tabs_is_planned_taller_than_the_old_menu_by_about_the_head_and_never_shorter() {
     use crate::chat_ui::newroom::menus;

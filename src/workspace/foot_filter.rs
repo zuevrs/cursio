@@ -3,13 +3,14 @@
 //! The foot is one row of the list's own ground. At its left stands the funnel of the activity view, a plain button like every other of the foot: no frame at rest and a fill when it is
 //! pointed at, with the number of what waits after it where the bar has no Board button. That is ALL that is drawn at rest, as Rex draws its filter: the funnel alone. The field with the word
 //! `Filter` in it is not there until it is wanted: a press on the empty part of the foot opens it, and it stays while it has the keyboard or has words in it. Then a capsule with the
-//! edge of a field (and no other frame) takes all the room that the buttons at the right leave, over `EXPAND` (300 ms), with the field in it and, while words are typed, a cross that takes
-//! them back; it is gone again, funnel alone, when the keyboard is gone and the words are. The new-tab buttons stand at the right as they did. What is typed in the field is what narrows
-//! the list (`foot_narrow.rs`).
+//! fill and the edge of a field (the pocket of every field, and no other frame) takes all the room that the buttons at the right leave, over `EXPAND` (300 ms), with the field in it and, while it
+//! is open, a cross that takes the words back (or puts the field away where there are none); it is gone again, funnel alone, when the keyboard is gone and the words are. The new-tab buttons
+//! stand at the right as they did, except in a list so narrow that the field would be left no room for the words that are typed in it (`WORDS_ROOM`): there they step aside while the field is
+//! open, so that what is typed is seen. What is typed in the field is what narrows the list (`foot_narrow.rs`).
 
 use super::sidebar::{FOOT_SIDE, FUNNEL_COUNT_GAP, FUNNEL_COUNT_ROOM};
 use super::*;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Surface as _};
 use std::time::{Duration, Instant};
 use crate::design::{Form, Shaped};
 
@@ -35,6 +36,16 @@ pub(super) fn field_room(column: f32, buttons: f32, board_count: bool) -> f32 {
 /// Whether a field that has `room` points says the word `Filter` in it: only where the word stands whole.
 pub(super) fn word_fits(room: f32) -> bool {
     room >= WORD_ROOM
+}
+
+/// What the open field needs, as `field_room` counts it, for the words typed in it and the cross at its end: eight letters of the field's own size and the cross with its air. A list that
+/// leaves the field less has the buttons at its right step aside while the field is open (`takes_the_row`), so that what is typed is seen and not cut to its first letter.
+pub(super) const WORDS_ROOM: f32 = 72.0;
+
+/// Whether the open field has the whole row of the foot: `wanted` (the keyboard is in it, words are in it, or the capsule is on its way in or out) in a list so narrow that the buttons at the
+/// right would leave it under `WORDS_ROOM` (`room` is what `field_room` says with them). Decided from the room WITH the buttons, so that the buttons do not come back by being gone.
+pub(super) fn takes_the_row(wanted: bool, room: f32) -> bool {
+    wanted && room < WORDS_ROOM
 }
 
 /// How open the capsule is, from rest (0: the funnel alone) to all the room of the foot (1), and when it began to go where it is going.
@@ -146,6 +157,11 @@ impl Workspace {
         }
     }
 
+    /// Whether the filter is wanted now, for `takes_the_row`: the keyboard is in it, words are in it, or its capsule is on its way in or out.
+    pub(super) fn foot_wanted(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.sidebar.foot_pill.share(widgets::now()) > 0.0 || self.foot_has_keys(window, cx) || !self.foot_text(cx).is_empty()
+    }
+
     /// What was typed is taken back and the keyboard is the pane's again.
     pub(super) fn foot_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.sidebar.foot.clone() {
@@ -203,7 +219,8 @@ impl Workspace {
                 || "side-filter-field".to_string(),
             )
         });
-        let clear = typed.then(|| {
+        // The cross is how the field is put away: it stands while words are typed (it takes them back) and while the field is open and empty (it shuts it), as the way out that a person is shown.
+        let clear = (typed || focused).then(|| {
             probe::named(
                 controls::small_button("side-filter-clear", assets::CLOSE, theme).tip(tr!("Clear the filter"), None).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -214,11 +231,9 @@ impl Workspace {
         });
         // `reversed` (`list_buttons`): the row of the foot is turned round, and so is the capsule, the funnel last and the clear mark first.
         let reversed = self.config.list_buttons.is_reversed();
-        // What the capsule is filled with and edged with while it is open: the well of a field and the edge of one (the resting line, or the line one step firmer while the keyboard is in it, as the
-        // Thread's field has them), laid under what is in it and let in over the way, so that a capsule at rest has no frame and no fill. Rex's has no edge at all; his A1085e asks for the field's.
-        let well = design::fill(&theme, Tone::Well);
-        let edge = if focused { design::keyed_edge(&theme, well) } else { theme.outline_of(well) };
-        let frame = div().absolute().top_0().left_0().right_0().bottom_0().shaped(Form::Control).bg(well).edged(edge).opacity(share.clamp(0.0, 1.0));
+        // What the capsule is filled with and edged with while it is open: the pocket of every field (the form fill and the form border, the lit one while the keyboard is in it), laid under what is in it
+        // and let in over the way, so that a capsule at rest has no frame and no fill.
+        let frame = div().absolute().top_0().left_0().right_0().bottom_0().shaped(Form::Control).pocket(&theme, focused).opacity(share.clamp(0.0, 1.0));
         let mut capsule = div()
             .id("side-filter")
             .relative()

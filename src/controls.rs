@@ -1312,22 +1312,22 @@ pub fn destructive_button(id: impl Into<ElementId>, label: &'static str, confirm
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldState {
     Rest,
-    /// It has the keyboard: the edge is one step firmer (`design::keyed_edge`, one point), and only now.
+    /// It has the keyboard: the border is the lit one (`Theme::form_border_lit`, one point), and only now.
     Focused,
-    /// What is in it is refused: the well takes a little of the red, and the line that says why is written under it.
+    /// What is in it is refused: the pocket takes a little of the red, in its fill and in its edge (`Theme::form_fill_refused`, `form_border_refused`), and the line that says why is written under it.
     Refused,
 }
 
-/// The well a text is typed in: sunken, a control tall, with the corners of one and the edge of the design round it (`design::edge`: one
-/// solid point of the text mixed into the well's own fill, so that a field is found on a pane and on a card). The text field of the library
-/// goes in it bare (`field.rs`). The edge takes no room. While the keyboard is in the field the edge is the keyed one (`design::keyed_edge`, one step firmer, still one point
-/// and no ring: his A1085c, as the writing field of a Thread has had since A1037a); a refused well has its own fill and the edge of that.
+/// The well a text is typed in: the pocket that every field of the app is (`Surface::pocket`: `Theme::form_fill`, a dark pocket just above the window, and `Theme::form_border`
+/// round it), a control tall, with the corners of one. The text field of the library goes in it bare (`field.rs`). The edge takes no room. While the keyboard is in the field the
+/// edge is the lit one (`Theme::form_border_lit`, one step firmer, still one point and no ring: his A1085c, as the writing field of a Thread has had since A1037a); a refused field is
+/// the same pocket with a little of the red in its fill and in its edge.
 pub fn field_well(theme: &Theme, state: FieldState) -> Div {
     let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).shaped(Form::of_height(CONTROL)).text_size(px(12.5));
     match state {
-        FieldState::Rest => well.tone(theme, Tone::Well).edge(theme, Tone::Well),
-        FieldState::Focused => well.tone(theme, Tone::Well).keyed(theme, Tone::Well),
-        FieldState::Refused => well.bg(design::refused(theme)).edged(design::edge_on(theme, design::refused(theme))),
+        FieldState::Rest => well.pocket(theme, false),
+        FieldState::Focused => well.pocket(theme, true),
+        FieldState::Refused => well.bg(theme.form_fill_refused()).edged(theme.form_border_refused()),
     }
 }
 
@@ -1388,7 +1388,7 @@ pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bo
         .text_size(px(13.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
-        .when(!recording && (!on || valid), |well| well.hover_tone(theme, Tone::Well).pressed_tone(theme, Tone::Well))
+        .when(!recording && (!on || valid), |well| well.lit_on_hover(theme))
         .child(chord(&shown, ink, KEY_MARK))
 }
 
@@ -1960,7 +1960,8 @@ fn chip_face_led(
 ) -> Stateful<Div> {
     let word = div().min_w_0().truncate().text_color(theme.text).child(value.into());
     let extra = if lead.is_some() { SELECT_LEAD + SM } else { 0.0 };
-    field_well(theme, FieldState::Rest)
+    // An open list is told by the lit edge that a pointer on the chip gives, never by the ring, which is for a key (`key_stop`).
+    field_well(theme, if open { FieldState::Focused } else { FieldState::Rest })
         .id(id)
         .relative()
         .flex_none()
@@ -1968,9 +1969,7 @@ fn chip_face_led(
         .max_w(px(SELECT_MOST + extra))
         .justify_between()
         .cursor_pointer()
-        .hover_tone(theme, Tone::Well)
-        // An open list is told by the step of tone that a pointer on the chip gives, never by the ring, which is for a key (`key_stop`).
-        .when(open, |well| well.bg(design::hover(theme, Tone::Well)))
+        .lit_on_hover(theme)
         .child(match lead {
             Some(lead) => div().min_w_0().flex().items_center().gap(px(SM)).overflow_hidden().child(lead).child(word),
             None => word,
@@ -2522,20 +2521,25 @@ mod tests {
     }
 
     /// The owner's sentence as a test: no field is drawn in the accent when it has the keyboard. The well is read as it is built, in
-    /// every scheme: the line it carries is the keyed edge (`design::keyed_edge`, mended for his A1085c: it was the ring `Theme::focus`, 158 of 255 round the address field), and the accent is
-    /// nowhere in what it draws.
+    /// every scheme: the line it carries is the form's lit border (`Theme::form_border_lit`; it was the keyed edge of the Well tone, and before that the ring `Theme::focus`, 158 of 255
+    /// round the address field), at rest the form's own border, the fill is the form's in both, and the accent is nowhere in what it draws. MENDED to the new fact (his A1284a): the pair of
+    /// tokens is the one that every field of the app draws, so the test names the tokens and no colour.
     #[test]
     fn a_field_well_that_has_the_keyboard_is_not_drawn_in_the_accent_in_any_scheme() {
+        use gpui_kit::Fill;
         for theme in themes() {
             let mut well = field_well(&theme, FieldState::Focused);
             let drawn = well.style().box_shadow.clone().unwrap_or_default();
             assert!(!drawn.is_empty(), "{}: a field that has the keyboard has its edge", theme.scheme);
             for shadow in &drawn {
                 assert_ne!(shadow.color, theme.accent, "{}: the edge of a field is not the accent", theme.scheme);
-                assert_eq!(shadow.color, design::keyed_edge(&theme, design::fill(&theme, Tone::Well)), "{}: it is the keyed edge of the well's own fill", theme.scheme);
+                assert_eq!(shadow.color, theme.form_border_lit(), "{}: it is the lit border of the form", theme.scheme);
             }
-            let rest = field_well(&theme, FieldState::Rest).style().box_shadow.clone().unwrap_or_default();
-            assert!(rest.iter().all(|shadow| shadow.color != design::keyed_edge(&theme, design::fill(&theme, Tone::Well))), "{}: a field at rest has no keyed edge", theme.scheme);
+            assert_eq!(well.style().background, Some(Fill::from(theme.form_fill())), "{}: the fill of the form", theme.scheme);
+            let mut quiet = field_well(&theme, FieldState::Rest);
+            let rest = quiet.style().box_shadow.clone().unwrap_or_default();
+            assert!(!rest.is_empty() && rest.iter().all(|shadow| shadow.color == theme.form_border()), "{}: a field at rest has the form's own border", theme.scheme);
+            assert_eq!(quiet.style().background, Some(Fill::from(theme.form_fill())), "{}: and the same fill: only the border tells the keyboard", theme.scheme);
         }
     }
 

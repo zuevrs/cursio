@@ -29,9 +29,15 @@ fn a_look_whose_grey_reads_on_the_cap_keeps_its_grey() {
     let theme = Theme::new(Appearance::Light);
     let (ink, fill) = letter_colours(theme, false);
     assert_eq!(ink, over(theme.text_faint, fill), "the grey of a look that reads is not touched");
-    // A dark look that did not read has its grey moved off its own, towards the text and no further than the text.
+    // MENDED to the new fact: the card's ground is the dark pocket of a form now, so the cap is darker and Cursio Dark's own grey reads on it (it read 4.36 to 1 on the old, lighter cap and was moved).
     let dark = Theme::new(Appearance::Dark);
-    let (moved, cap) = letter_colours(dark, false);
-    assert_ne!(moved, over(dark.text_faint, cap), "Cursio Dark read 4.36 to 1: its grey is moved");
-    assert!(contrast(moved, cap) < contrast(dark.text, cap), "and it is still the quiet letter, fainter than the text itself");
+    let (kept, cap) = letter_colours(dark, false);
+    assert_eq!(kept, over(dark.text_faint, cap), "the grey of Cursio Dark reads on the darker cap and is not touched");
+    // A dark look whose grey does not read has it moved off its own, towards the text and no further than the text: here a look that is as dark as Cursio Dark and has a fainter grey.
+    let mut faint = Theme::new(Appearance::Dark);
+    faint.text_faint = gpui_kit::Hsla { h: 0.0, s: 0.0, l: 0.40, a: 1.0 };
+    let (moved, cap) = letter_colours(faint, false);
+    assert_ne!(moved, over(faint.text_faint, cap), "a grey that reads 2 to 1 is moved");
+    assert!(contrast(moved, cap) >= READABLE, "and it reads where it ends");
+    assert!(contrast(moved, cap) < contrast(faint.text, cap), "and it is still the quiet letter, fainter than the text itself");
 }

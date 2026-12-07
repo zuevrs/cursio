@@ -446,8 +446,6 @@ impl BtwCard {
     fn ask_field(&mut self, end: End, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ringed = field::ring_shown(self.field_focus.is_focused(window), window.last_input_was_keyboard());
-        let (rest, ring) = composer_border_colors(ModeTone::Quiet, theme);
-        let edge = if ringed { ring } else { rest };
         // What is pressed on a button never takes the keyboard from the field, and never starts a selection of the words round it.
         let keeps_field = |button: Stateful<Div>| {
             button.on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -506,8 +504,9 @@ impl BtwCard {
             .items_end()
             .gap(px(S2))
             .shaped(Form::Control)
-            .bg(field_ground(theme))
-            .edged(edge)
+            // The pocket of every field (`Surface::pocket`): its edge is one step firmer while the keyboard has it and while the pointer is on it.
+            .pocket(&theme, ringed)
+            .lit_on_hover(&theme)
             .pl(px(field::TEXT_INSET))
             .pr(px(field::SIDE_CONTROLS))
             .py(px(field::SIDE_CONTROLS))

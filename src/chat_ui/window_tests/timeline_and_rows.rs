@@ -509,7 +509,6 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         view.update(cx, |view, cx| {
-            assert_eq!(view.active_mode_tone(cx), ModeTone::Plan);
             view.set_suggested_files(vec!["src/chat_ui.rs".into(), "src/chat.rs".into()], cx);
         });
         // The suggestions are the card of the chip `Files` (build125): it is opened to see the chips.

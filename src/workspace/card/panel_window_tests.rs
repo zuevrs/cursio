@@ -194,28 +194,31 @@ fn the_find_icon_opens_the_field_as_the_row_under_the_head_and_the_row_folds_whe
     cx.update_window(handle, |_, window, _| window.remove_window()).ok();
 }
 
-/// The keyed edge (`design::keyed_edge`, one point: his A1085c mended it from the ring of two points) is the one line round the field, and only while the keyboard is in it: at rest the well has no
-/// shadow of any kind (its fill tells where it is), and with the keyboard it draws what every field of `controls::field_well` draws.
+/// MENDED to the new fact (his A1284a, 2026-12-06: every field is one pocket, and a line at rest is part of it; the old pin said that the well has no shadow of any kind at rest): the well of the
+/// field is the pocket that `controls::field_well` is, in both states, with the lit border only while the keyboard is in it.
 #[test]
-fn the_well_of_the_field_has_the_keyed_edge_only_while_the_keyboard_is_in_it() {
+fn the_well_of_the_field_is_the_pocket_of_every_field_and_lit_only_while_the_keyboard_is_in_it() {
     use gpui_kit::Styled as _;
     let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
-    assert!(search_well(&theme, false).style().box_shadow.as_ref().is_none_or(Vec::is_empty), "no line at rest");
-    assert_eq!(
-        search_well(&theme, true).style().box_shadow,
-        crate::controls::field_well(&theme, crate::controls::FieldState::Focused).style().box_shadow,
-        "the keyed edge while it has the keyboard, the one of every field"
-    );
+    for (focused, state) in [(false, crate::controls::FieldState::Rest), (true, crate::controls::FieldState::Focused)] {
+        let (mut well, mut field) = (search_well(&theme, focused), crate::controls::field_well(&theme, state));
+        assert_eq!(well.style().box_shadow, field.style().box_shadow, "the line of every field (focused: {focused})");
+        assert_eq!(well.style().background, field.style().background, "and its fill (focused: {focused})");
+    }
+    assert_ne!(search_well(&theme, false).style().box_shadow, search_well(&theme, true).style().box_shadow, "the keyboard lights the line");
 }
 
-/// The foot is laid in the tones of the head: the well of a commit's message is the well of the find field, no line at rest and the one keyed edge of the keyboard while it is in it. (It had a line at
-/// rest, the edge of its fill; item 5 of the pack took it away so that the two wells of the panel are one.)
+/// The foot is laid in the tones of the head: the well of a commit's message is the well of the find field, the pocket of every field at rest and its lit border with the keyboard in it.
+/// (It had no line at rest; MENDED with the test above, his A1284a.)
 #[test]
-fn the_well_of_the_commit_message_has_no_line_at_rest_and_the_keyed_edge_of_the_find_field_with_the_keyboard() {
+fn the_well_of_the_commit_message_is_the_well_of_the_find_field_at_rest_and_with_the_keyboard() {
     use gpui_kit::Styled as _;
     let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
-    assert!(message_well(theme, false).style().box_shadow.as_ref().is_none_or(Vec::is_empty), "no line at rest");
-    assert_eq!(message_well(theme, true).style().box_shadow, search_well(&theme, true).style().box_shadow, "the one keyed edge of the keyboard, the field's own");
+    for focused in [false, true] {
+        let (mut message, mut find) = (message_well(theme, focused), search_well(&theme, focused));
+        assert_eq!(message.style().box_shadow, find.style().box_shadow, "the one line, the field's own (focused: {focused})");
+        assert_eq!(message.style().background, find.style().background, "and the one fill (focused: {focused})");
+    }
 }
 
 // ---- the tree (design65 item 3) ----------------------------------------------------------------------------------------------------------------------

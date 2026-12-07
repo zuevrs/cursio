@@ -388,19 +388,12 @@ impl AgentTabs {
     fn step(&mut self, step: isize, cx: &mut Context<Self>) {
         let plan = self.plan(cx);
         let rows: Vec<usize> = plan.iter().enumerate().filter(|(_, entry)| entry.is_row()).map(|(ix, _)| ix).collect();
-        let at = self.lit.and_then(|lit| rows.iter().position(|&ix| ix == lit));
-        match (at, step > 0) {
-            (None, true) => match rows.first() {
-                Some(&first) => self.lit = Some(first),
-                None => return cx.emit(TabsEvent::Walk(1)),
-            },
-            (None, false) => return cx.emit(TabsEvent::Walk(-1)),
-            (Some(at), true) if at + 1 < rows.len() => self.lit = Some(rows[at + 1]),
-            (Some(_), true) => {
+        match agent_tabs::next_lit(&rows, self.lit, step > 0) {
+            agent_tabs::Next::Row(lit) => self.lit = lit,
+            agent_tabs::Next::Out(way) => {
                 self.lit = None;
-                return cx.emit(TabsEvent::Walk(1));
+                return cx.emit(TabsEvent::Walk(way));
             }
-            (Some(at), false) => self.lit = if at == 0 { None } else { Some(rows[at - 1]) },
         }
         self.show_lit();
         cx.notify();
@@ -460,8 +453,9 @@ impl AgentTabs {
         }
     }
 
-    /// How many rows tall the list is, for every tab: as many as the Thread's own agent lists up to the most that a menu shows (`agent_tabs::list_rows`), and fewer in a window that
-    /// is not tall, so that the menu, which opens upward from its chip, stays inside the window. The menu's plan counts the first (`newroom::menus::first_tabbed`), which is never less.
+    /// How many rows tall the list is at the most, for every tab: the rows that the menu was planned for (`cap`, from `ChatView::menu_fit`: up to `agent_tabs::GROW_ROWS`, fewer where the room over the
+    /// chip is short), and where it was not planned the Thread's own agent's rows (`agent_tabs::list_rows`); and fewer in a window that is not tall, so that the menu, which opens upward from its
+    /// chip, stays inside the window. The menu is held to the height of the own tab's plan (`newroom::menus::first_tabbed`), which is never less.
     fn list_rows(&self, window: &Window) -> usize {
         let room = f32::from(window.bounds().size.height) - REST_OF_MENU;
         let by_window = ((room / ROW_PITCH).floor().max(0.0) as usize).max(LEAST_ROWS);
@@ -725,14 +719,14 @@ impl AgentTabs {
                 .child(div().flex_1().min_w_0().child(content));
             lines.push(line.into_any_element());
         }
-        // The list is as tall as the rows the tab lists with nothing typed and at most the rows of the Thread's own agent's list (`list_rows`): the card follows its rows, and the plan of the menu,
-        // which is the Thread's own tab with the rows under its head, is the tallest state it can have. A tab that draws its field lists models and keeps at least `LEAST_ROWS` of them in sight,
-        // as the plan counts; a tab with no field (the one line that says there is no list, and the row that goes on with the agent) is its rows tall at the least, and no room for a field either.
+        // The list is as tall as the rows the tab lists with nothing typed (`agent_tabs::rows_shown`), up to the most that the menu was planned for (`list_rows`: more than the Thread's own agent's list where
+        // another agent's tab lists more, and fewer where the window has no room): the card follows its rows, and the menu is held to the Thread's own tab's height at the least, so a tab that lists more makes
+        // the menu taller and every one of its models is a row of the scrolling list. A tab that draws its field lists models and keeps at least `LEAST_ROWS` of them in sight, as the plan counts; a tab
+        // with no field (the one line that says there is no list, and the row that goes on with the agent) is its rows tall at the least, and no room for a field either.
         let most = self.list_rows(window);
         let field = agent_tabs::shows_field(plan);
-        let floor = if field { LEAST_ROWS.min(most) } else { 1 };
         // The line that says why a read failed is the reason (up to two lines) and the `Try again` under it: two rows.
-        let shown = (entries + plan.iter().filter(|entry| matches!(entry, Entry::Failed { .. })).count()).clamp(floor, most) as f32;
+        let shown = agent_tabs::rows_shown(entries + plan.iter().filter(|entry| matches!(entry, Entry::Failed { .. })).count(), field, most) as f32;
         let height = px(shown * ROW_PITCH - 2.0);
         // A list with a field is exactly its rows tall, so that it scrolls and the card does not move. A tab with no field is as tall as what it holds, up to `NO_FIELD_MOST` (b5341): the sentence that
         // says why there is no list, the hairline that every foot of this card has over it and the row that goes on with the agent, and nothing under them. The menu is as tall as that too

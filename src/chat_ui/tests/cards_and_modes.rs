@@ -1,19 +1,9 @@
 use super::*;
 
+    // The classification of a mode by its words into five kinds (`mode_tone_of`) had one reader, the edge of the composer, which ignored it; the chip says risk by the table of the access levels,
+    // so the function, its table test and the window test's look at it are gone with the composer's edge (his A1284a).
     #[test]
-    fn the_mode_tints_no_edge_of_the_composer_and_derived_context_suggestions_reflect_recent_tools() {
-        assert_eq!(mode_tone_of("default", "Default"), ModeTone::Quiet);
-        assert_eq!(mode_tone_of("acceptEdits", "Accept Edits"), ModeTone::Edit);
-        assert_eq!(mode_tone_of("plan", "Plan Mode"), ModeTone::Plan);
-        assert_eq!(mode_tone_of("auto", "Auto"), ModeTone::Edit);
-        assert_eq!(mode_tone_of("bypassPermissions", "Bypass Permissions"), ModeTone::Free);
-
-        let theme = Theme::new(Appearance::Dark);
-        let quiet = composer_border_colors(ModeTone::Quiet, theme);
-        for tone in ModeTone::ALL {
-            assert_eq!(composer_border_colors(tone, theme), quiet, "{tone:?} leaves the edge of the card as it is: the mode is the chip's to say");
-        }
-
+    fn derived_context_suggestions_reflect_recent_tools() {
         let mut log = chat::ChatLog::default();
         log.apply(chat::Event::ToolBegan {
             id: "r1".into(),
@@ -147,70 +137,6 @@ use super::*;
         assert_eq!(error_key("cargo test", Some(101)), "err:cargo test:101");
         assert_eq!(error_key("cargo test", None), "err:cargo test:");
         assert_ne!(error_key("cargo test", None), error_key("cargo test", Some(0)), "no code is not a code of nought");
-    }
-
-    #[test]
-    fn a_mode_is_given_the_colour_of_its_kind_by_the_words_it_goes_by() {
-        for (value, name, tone) in [
-            ("ask", "Ask", ModeTone::Ask),
-            ("chat", "Chat", ModeTone::Ask),
-            ("read-only", "Read Only", ModeTone::Ask),
-            ("plan", "Plan Mode", ModeTone::Plan),
-            ("architect", "Architect", ModeTone::Plan),
-            ("spec", "Spec", ModeTone::Spec),
-            ("debug", "Debug", ModeTone::Debug),
-            ("edit", "Edit", ModeTone::Edit),
-            ("auto", "Auto", ModeTone::Edit),
-            ("agent", "Agent", ModeTone::Edit),
-            ("code", "Code", ModeTone::Edit),
-            ("acceptEdits", "Accept Edits", ModeTone::Edit),
-            ("workspace-write", "Workspace Write", ModeTone::Edit),
-            ("build", "Build", ModeTone::Edit),
-            ("bypassPermissions", "Bypass Permissions", ModeTone::Free),
-            // Mended to the NEW fact (b190): these two said `Free`, but Claude's `dontAsk` denies what is not pre-approved, so it is not
-            // the mode that does what it likes. Its words give it the kind they are of: "ask" is a word of `Ask`, and "Skip prompts" is
-            // a name that none of the kinds names (`Quiet`). Both are the one neutral look, without the warning colour or the shield.
-            ("dontAsk", "Don't Ask", ModeTone::Ask),
-            ("dontAsk", "Skip prompts", ModeTone::Quiet),
-            ("full-access", "Full Access", ModeTone::Free),
-            ("default", "Default (read-only)", ModeTone::Ask),
-            ("mode", "Ask/Chat", ModeTone::Ask),
-            ("mode", "Default (plan)", ModeTone::Plan),
-            ("default", "Default", ModeTone::Quiet),
-            ("something-new", "Something new", ModeTone::Quiet),
-            ("", "", ModeTone::Quiet),
-        ] {
-            assert_eq!(mode_tone_of(value, name), tone, "{value} / {name}");
-        }
-    }
-
-    // Mended to the new fact (his A1037a, 2026-11-20): the composer's line while the keyboard has the field was `theme.focus`, the 3 : 1 ring, which read 164 of 255 on the glass and
-    // was the brightest line of the window; it is the outline taken one step firmer now (`design::keyed_edge`), one point, and `theme.focus` is for everything else that Tab reaches.
-    #[test]
-    fn the_keyed_edge_of_the_field_is_the_outline_one_step_firmer_in_every_mode_and_in_every_scheme_and_the_outline_of_the_thread_stands_where_it_comes_from() {
-        for scheme in crate::theme::schemes::all() {
-            let theme = Theme::from_scheme(scheme);
-            for tone in ModeTone::ALL {
-                let (rest, ring) = composer_border_colors(tone, theme);
-                assert_eq!(ring, design::keyed_edge(&theme, field_ground(theme)), "{tone:?} has the one keyed edge of the writing fields when the keyboard has the field ({})", scheme.id);
-                assert_ne!(ring, theme.focus, "the 3 : 1 ring is for what Tab reaches, and no writing field of the Thread has it ({})", scheme.id);
-                assert_ne!(ring, theme.accent, "the accent is for what you can press, not for where the keyboard is ({})", scheme.id);
-                assert_eq!(ring.a, 1.0, "the keyed edge is one solid colour ({})", scheme.id);
-                assert!(contrast(ring, field_ground(theme)) > contrast(rest, field_ground(theme)), "the keyed edge is firmer than the resting one ({})", scheme.id);
-                assert_eq!(rest, theme.outline_of(field_ground(theme)), "{tone:?} has the outline of the Thread before the ring comes ({})", scheme.id);
-                assert_eq!(rest.a, 1.0, "the edge is one solid colour ({})", scheme.id);
-                if theme.appearance == crate::theme::Appearance::Dark {
-                    assert_eq!(rest, design::edge_on(&theme, field_ground(theme)), "a Dark look has the edge of the design ({})", scheme.id);
-                    let seen = contrast(rest, field_ground(theme));
-                    assert!((1.10..=1.30).contains(&seen), "the edge of the card is {seen:.3} to 1 of the field: a line the eye finds, and no frame ({})", scheme.id);
-                } else {
-                    // A Light look: a line darker than the pane the field stands on, 1.3 to 1 of it (T2-10).
-                    let pane = crate::theme::to_hsla(theme.term.bg);
-                    assert!(contrast(rest, pane) >= crate::theme::OUTLINE_LEAST, "the outline of the field is {:.3} to 1 of the pane ({})", contrast(rest, pane), scheme.id);
-                    assert!(crate::theme::luminance(rest) < crate::theme::luminance(pane), "and darker than it ({})", scheme.id);
-                }
-            }
-        }
     }
 
     #[test]

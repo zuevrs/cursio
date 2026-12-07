@@ -309,12 +309,17 @@ impl ChatView {
                 // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place`). The list of a menu with its row of tabs gives
                 // rows up before the menu gives up its place over the chip (`menu_fit`).
                 let (way, rows, tall) = if agents.is_some() && self.menu_tabbed() {
-                    let (least, most) = (agent_tabs::LEAST_ROWS, agent_tabs::list_rows(control));
+                    // The menu is as tall as the Thread's own tab is (`own` rows, its agent's list) and the tab of another agent that lists more grows it, up to the rows that the window leaves over the chip
+                    // (`agent_tabs::GROW_ROWS` at the most): the place is asked for that tallest state (`menu_fit` over `least..=most`), and the height that the menu is held to is the own tab's.
+                    let (least, own) = (agent_tabs::LEAST_ROWS, agent_tabs::list_rows(control));
+                    let most = agent_tabs::GROW_ROWS.max(own);
                     // The tabs of the other agents have a foot of their own now (`model_menu::next_foot`), and the menu is planned for the tallest of them, so that none is cut off or moves the chip's menu.
                     let others = self.other_feet(cx);
                     let tallest = |rows: usize| others.iter().fold(newroom::menus::first_tabbed(control, extras.len(), rows), |tall, (foot, quiet)| tall.max(newroom::menus::first_tabbed(foot, *quiet, rows)));
-                    let (way, rows, tall) = self.menu_fit(at, least..=most.max(least), tallest);
-                    (way, Some(rows), tall)
+                    let (way, rows, _) = self.menu_fit(at, least..=most, tallest);
+                    // A window with no place for the menu over its chip or under it, whatever its rows, gives the lists no more than the own tab has, as it always did (the clamp that follows holds to the room).
+                    let (way, rows, _) = if way == newroom::MenuPlace::Glide && rows > own { self.menu_fit(at, least..=own.max(least), tallest) } else { (way, rows, 0.0) };
+                    (way, Some(rows), tallest(rows.min(own.max(least))))
                 } else {
                     let tall = newroom::menus::first(control, extras.len(), agents.is_some());
                     (self.menu_way(at, tall), None, tall)

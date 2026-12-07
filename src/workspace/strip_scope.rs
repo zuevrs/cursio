@@ -280,8 +280,7 @@ fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
             .items_center()
             .gap(px(controls::SM - 2.0))
             .shaped(Form::Chip)
-            .bg(theme.sunken)
-            .edged(design::edge_on(&theme, theme.sunken))
+            .pocket(&theme, false)
             .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().child(field.clone()));
         probe::named(well, || "strip-scope-filter".to_string())

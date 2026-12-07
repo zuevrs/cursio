@@ -147,6 +147,40 @@ fn the_cross_is_there_while_words_are_in_the_field_and_a_press_on_it_takes_them_
     assert_eq!(typed(cx, &view), "", "Escape in the field does the same");
 }
 
+/// His A1283g (an open field with nothing in it and nothing to say how to shut it): the cross stands as soon as the field has the keyboard, with no words in it, and a press on it gives the
+/// keyboard away, so that the capsule is the funnel alone again.
+#[gpui_kit::test]
+fn the_cross_stands_in_an_open_empty_field_and_a_press_on_it_shuts_the_field(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = six(cx);
+    later(cx, handle, EXPAND * 2);
+    let rest = at(cx, handle, "side-filter").2;
+    assert!(spots(cx, handle, "side-filter-clear").is_empty(), "shut, the filter has no cross");
+    click(cx, handle, "side-", "side-filter-open");
+    later(cx, handle, EXPAND * 2);
+    assert_eq!(typed(cx, &view), "", "nothing is typed");
+    assert_eq!(spots(cx, handle, "side-filter-clear").len(), 1, "the field is open and has the keyboard: the cross is there, as the way out");
+    click(cx, handle, "side-", "side-filter-clear");
+    later(cx, handle, EXPAND * 2);
+    assert!(spots(cx, handle, "side-filter-field").is_empty() && spots(cx, handle, "side-filter-clear").is_empty(), "a press on it shuts the field: the funnel is alone again");
+    assert!(near(at(cx, handle, "side-filter").2, rest), "and the capsule is as short as it was at rest");
+}
+
+/// His A1283g (the open field of a list with the chip of an update in its foot showed no words: the chip, the menu and the plus took the row, and the field was left a few points with the cross in
+/// them): where the buttons would leave an open field under `WORDS_ROOM` they step aside while it is wanted, and only there and only then, and the room that is left without them holds the words.
+#[test]
+fn the_buttons_step_aside_for_an_open_field_only_where_they_would_leave_it_no_room_for_words() {
+    use super::foot_filter::{field_room, takes_the_row, WORDS_ROOM};
+    let button = controls::CONTROL;
+    let gap = crate::design::rhythm::BETWEEN_BUTTONS;
+    let chip = super::update_notice::chip_width(5, super::update_notice::Shown::Count);
+    let narrow = field_room(crate::sidebar::LEAST, chip + 2.0 * button + 2.0 * gap, false);
+    assert!(narrow < WORDS_ROOM && takes_the_row(true, narrow), "the least list with the chip of an update in its foot: the buttons step aside for the open field ({narrow} points left)");
+    assert!(!takes_the_row(false, narrow), "a field that is not wanted leaves the buttons where they are");
+    let usual = field_room(crate::sidebar::WIDTH, 2.0 * button + gap, false);
+    assert!(usual >= WORDS_ROOM && !takes_the_row(true, usual), "the usual list with the menu and the plus has the room: the buttons stay ({usual} points)");
+    assert!(field_room(crate::sidebar::LEAST, 0.0, true) >= WORDS_ROOM, "and once they have stepped aside the field has the room for its words even in the least list, with the number of the Board by the funnel");
+}
+
 #[gpui_kit::test]
 fn the_pill_stays_wide_while_there_are_words_in_it_and_the_funnel_in_it_still_turns_the_view(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = six(cx);

@@ -1386,8 +1386,9 @@ impl Render for ModelMenu {
         let theme = self.live.get();
         // The room the menu was clamped to where it fits neither over its chip nor under it (`ChatView::menu_clamped`): it is held to it and scrolls, and the field stays.
         let limit = self.view.upgrade().and_then(|view| view.read(cx).open_limit());
-        // A menu with a row of tabs is as tall under every tab as it was planned for its tallest (`ChatView::open_tall`), and never taller than the room it was clamped to: the row of tabs is the head of the
-        // menu and stays where it was when another tab is lit; the body under it is what changes, and a body that is shorter leaves air at its foot, as the list of a picker that scrolls inside has.
+        // A menu with a row of tabs is at least as tall under every tab as it was planned (`ChatView::open_tall`: the Thread's own tab with the rows under its head), and never taller than the room it was clamped to:
+        // under the tabs of agents that list no more than that the row of tabs is the head of the menu and stays where it was when another tab is lit, and a body that is shorter leaves air at its foot, as the
+        // list of a picker that scrolls inside has. A tab that lists more makes the list taller (`AgentTabs::list_rows`, up to `agent_tabs::GROW_ROWS`) and the menu with it, upward from its chip.
         // The tab that says it has no list (or that its read failed) is the one that is not held to it (b5341): a sentence and one row are as tall as they are, and the air under them was a box with
         // nothing in it. The menu is bottom-anchored over its chip, so the strip is lower under such a tab, as the reference's picker moves its top with its content.
         let least = self

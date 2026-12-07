@@ -1431,7 +1431,7 @@ pub(super) const EDIT_PAD_Y: f32 = 8.0;
 
 /// His message while it is edited where it stands (`ChatView::open_edit`): in the place and the width of the box that it was, as the TWIN of the field under the
 /// conversation (his A1037b): the field's own fill, corner (`design::Form::Composer`) and resting edge, and while the keyboard is in its words the field's own keyed edge
-/// (`composer_border_colors`: one function makes both, so they cannot differ), its words a text area that grows to ten rows and scrolls after them where the words
+/// (`Theme::form_border` and `form_border_lit`: one definition makes both, so they cannot differ), its words a text area that grows to ten rows and scrolls after them where the words
 /// stood in the message, the files that go along as chips above the words (each with the `x` that takes it off), and under the words ONE row of the field's own
 /// controls: the `+` that adds files to this message, the chip of the model that the answer will be asked of (`model`: the field's own chip and menu; none where the
 /// agent says nothing of its model), the voice where the field has it, and at the right the round arrow that says it again (Return; Shift and Return begin a new line),
@@ -1607,10 +1607,18 @@ pub(super) fn edit_row(
         .child(div().flex_1().min_w_0())
         .children(voice)
         .child(send);
-    // The edge of the field's card: an overlay of its own that takes no room, as the field's is, in the field's own resting edge, and one step firmer while the keyboard is in the words
-    // (`composer_border_colors`); known by name only then, so that a script can see that the keyboard has the box.
-    let (rest, keyed_edge) = composer_border_colors(ModeTone::Quiet, theme);
-    let edge = div().absolute().top_0().left_0().size_full().shaped(Form::Composer).border_1().border_color(if keyed { keyed_edge } else { rest });
+    // The edge of the field's card: an overlay of its own that takes no room, as the field's is, in the edge of every field (`Theme::form_border`), and one step firmer while the pointer
+    // is on the box and while the keyboard is in the words (`Theme::form_border_lit`); known by name only then, so that a script can see that the keyboard has the box.
+    let (rest, lit) = (theme.form_border(), theme.form_border_lit());
+    let edge = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .shaped(Form::Composer)
+        .border_1()
+        .border_color(if keyed { lit } else { rest })
+        .lit_border_on_hover(lit);
     let edge = if keyed { named(edge, move || format!("msg-edit-ring-{ix}")) } else { edge };
     let (on_escape, on_paste, on_paste_as_text, on_released, on_away) = (view.clone(), view.clone(), view.clone(), view.clone(), view.clone());
     let card = div()
