@@ -10,6 +10,7 @@ pub mod cursor;
 pub mod delivery;
 pub mod droid;
 pub mod dsh;
+mod dsh_helpers;
 pub mod effort_look;
 pub mod first_hour;
 pub(crate) mod sign_in_status;
@@ -452,6 +453,9 @@ mod hermes_rows_tests;
 // What dsh's card says of its calls `wait_agent` and `list_agents`, and of the `{"timedOut":false}` that a wait gives back: the real frames and the shapes that look like them.
 #[cfg(test)]
 mod dsh_helper_rows_tests;
+// What dsh's card reads of its helpers from the three answers that its ACP profile gives (`subagent`, `list_agents`, `wait_agent`): the real frames of `traces/dsh/dsh_first.jsonl` with their words replaced, and the shapes that only look like them.
+#[cfg(test)]
+mod dsh_helpers_tests;
 // What Gemini CLI's card makes of the error of a tool of a server that its adapter wraps in the call and the response (`result_without_marks`): the real frame and the wrappers that do not parse.
 #[cfg(test)]
 mod gemini_result_tests;

@@ -1214,6 +1214,72 @@ impl Engine {
                 self.helper_over(&helper, ok, &words, out);
                 Taken::Spent
             }
+            // What the answers of calls say of a helper is read only where nothing says more: the bridge of an agent's SDK tells a helper's whole life in the standard form (`subagent_update`), and a helper read from
+            // both would be in the roster twice, under two names.
+            HelperFrame::Launched { .. } | HelperFrame::Heard { .. } if self.on_sdk_bridge() => Taken::Told(None, None),
+            HelperFrame::Launched { update: worded, helper, kind, title, task } => {
+                let call = self.transcript.live_id(id);
+                self.helper_launched(&call, &helper, kind, title, task, out);
+                Taken::Told(Some(worded), None)
+            }
+            HelperFrame::Heard { at_work, over, one_over } => {
+                self.helpers_heard(&at_work, &over, one_over, out);
+                Taken::Told(None, None)
+            }
+        }
+    }
+
+    /// Whether the agent is read through the bridge of its SDK (`VendorAcpQuirks::sdk_route`, `acp::dsh_sdk`), which the command line says.
+    fn on_sdk_bridge(&self) -> bool {
+        self.vendor().and_then(|card| card.acp_quirks.sdk_route()).is_some_and(|route| route.is_on(&self.opts.command))
+    }
+
+    /// The helper `helper` was launched by the call `call` and goes on apart from it (`HelperFrame::Launched`): the roster has it at work, running apart from the turn, and the card of the call is its card from now on, which stays
+    /// open until the helper's end ends it (`helper_over`). A helper that has no name, or one that is told again, changes nothing (`told_by_task` takes a telling of a helper that is known as what it says of it).
+    fn helper_launched(&mut self, call: &str, helper: &str, kind: Option<String>, title: Option<String>, task: Option<String>, out: &mut Vec<Out>) {
+        if helper.is_empty() || helper.chars().count() > MOST_HELPER_ID {
+            return;
+        }
+        let said = |words: Option<String>| words.map(|words| cut(words.trim(), MOST_STEP)).filter(|words| !words.is_empty());
+        let title = said(title).or_else(|| self.transcript.tool_title(call).map(str::to_string)).unwrap_or_else(|| "Subagent".to_string());
+        let agent = said(kind).unwrap_or_else(|| helper.to_string());
+        let sub = plan::Subagent {
+            id: helper.to_string(),
+            agent: agent.clone(),
+            description: title.clone(),
+            task: said(task).unwrap_or_else(|| title.clone()),
+            status: plan::AgentStatus::Running,
+            parent_call: Some(call.to_string()),
+            detached: true,
+            ..plan::Subagent::default()
+        };
+        if self.chat.roster.told_by_task(call, vec![sub]) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+        if !self.is_replaying() {
+            let note = crate::wire::SubagentNote { id: helper.to_string(), name: Some(agent), task: Some(title.clone()), activity: Some(title), done: false };
+            self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+        }
+    }
+
+    /// What an answer that lists the helpers, or a wait on them that ended, said of them (`HelperFrame::Heard`): the helpers that it says are over end as done, with their cards, a helper that it says is at work is kept for
+    /// another turn where the card holds helpers by turn (`close_held_helpers`), and a wait that ended and named none ends the one helper that is at work when there is just one. A helper that the roster does not know is left
+    /// out: an answer makes no row. A Manager that was told Done for now with these helpers left is told the Done again, with what is left.
+    fn helpers_heard(&mut self, at_work: &[String], over: &[String], one_over: bool, out: &mut Vec<Out>) {
+        self.held_apart.retain(|id| !at_work.contains(id));
+        let mut ended: Vec<String> = over.to_vec();
+        if one_over && ended.is_empty() {
+            let mut working = self.chat.roster.agents().iter().filter(|sub| sub.detached && !sub.status.is_over()).map(|sub| sub.id.clone());
+            if let (Some(only), None) = (working.next(), working.next()) {
+                ended.push(only);
+            }
+        }
+        for helper in &ended {
+            self.helper_over(helper, true, "", out);
+        }
+        if !ended.is_empty() && self.phase == Phase::Idle {
+            self.retell_background(out);
         }
     }
 

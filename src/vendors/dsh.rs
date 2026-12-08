@@ -1,6 +1,8 @@
 //! Vendor specification for DeepSeek CLI (`dsh`).
 
 use super::{CallWords, Reworded, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::dsh_helpers;
+use super::reword::{Earlier, HelperFrame};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, text};
 use crate::install::{Hooked, backup_path, change_keeping_first, read_for_status, shown};
@@ -446,10 +448,25 @@ impl VendorAcpQuirks for DshQuirks {
             return None;
         }
         match call.title.trim() {
-            WAIT_AGENT => Some(Reworded::titled("Waiting on subagents")),
-            LIST_AGENTS => Some(Reworded::titled("Listing agents")),
+            WAIT_AGENT => Some(Reworded::titled(dsh_helpers::WAITING)),
+            LIST_AGENTS => Some(Reworded::titled(dsh_helpers::LISTING)),
             _ => None,
         }
+    }
+
+    /// What dsh's ACP profile says of a helper is three answers and nothing else (SEEN on the real wire of `traces/dsh/dsh_first.jsonl`, and in dsh's own log of the same session, which records the helper's life that
+    /// the wire leaves out): the call `subagent` is answered at once with `started subagent NAME` while the helper goes on apart, so the row of that call said Done at the launch and the window knew of no helper at all;
+    /// `list_agents` says which agents run and which are inactive, and a `wait_agent` that did not time out says that one finished. The call that launched a helper is read as still at work, with the helper in the roster
+    /// (`dsh_helpers::launched`), and a list or a wait that says a helper is over ends it (`dsh_helpers::heard`). A frame that is none of those is left as it came.
+    fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        dsh_helpers::launched(update, earlier).or_else(|| dsh_helpers::heard(update, earlier))
+    }
+
+    /// The helper of dsh that runs apart ends with a notice that dsh gives its parent, which starts a turn of the parent's own (its log says so; the ACP profile says it in no frame that names the helper). Where no list or
+    /// wait said the end, the roster keeps the helper at work through the turn that launched it and the turn after it and closes it at the end of that one, as stopped (`Engine::close_held_helpers`), so a helper that
+    /// ended unseen is not a wheel that turns for ever and an agent that is never let go; a list that says it still runs keeps it for another turn.
+    fn holds_helpers_by_turn(&self) -> bool {
+        true
     }
 
     /// What `wait_agent` gives back is the JSON object `{"timedOut":false}`, the one key and a bool (SEEN on the same wire), which a row showed as it came: a word of the tool's own bookkeeping, no sentence. It is said as
@@ -480,7 +497,7 @@ const LIST_AGENTS: &str = "list_agents";
 fn wait_result(words: &str) -> Option<&'static str> {
     let object: Value = serde_json::from_str(words.trim()).ok()?;
     let timed_out = object.as_object().filter(|object| object.len() == 1)?.get("timedOut")?.as_bool()?;
-    Some(if timed_out { "Timed out, a subagent is still at work" } else { "A subagent finished" })
+    Some(if timed_out { "Timed out, a subagent is still at work" } else { dsh_helpers::WAIT_ENDED })
 }
 
 /// The permission presets that dsh's SDK takes by `/permission <name>`, each as its name, the title that a Thread's control shows and what it means: the two that the table of its permission-presets package

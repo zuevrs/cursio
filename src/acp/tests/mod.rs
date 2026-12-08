@@ -1196,6 +1196,8 @@ mod mandate_note;
 mod opencode_helpers;
 // The helper that OpenCode 2 launches and says no end of: its call stays at work, the roster keeps it through the turn that launched it and the next, and the turns, a Stop and a replay close it as stopped.
 mod opencode_held_helpers;
+// The helpers that dsh's ACP profile launches and says no more of than three answers (the call `subagent`, `list_agents`, `wait_agent`): the call stays at work, the roster has the helper running apart, a list or a wait ends it, and the turns close what no answer ended.
+mod dsh_helpers_held;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
 // A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.

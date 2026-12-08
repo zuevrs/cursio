@@ -106,4 +106,11 @@ pub enum HelperFrame {
     Step(String),
     /// The frame says that the helper `helper` is over: `ok` is how it went and `words` is what it says of it. It draws no row; the card of the call that began the helper ends with the words.
     Over { helper: String, ok: bool, words: String },
+    /// The frame is the answer of the call that launched the helper `helper`, which goes on apart from the call and from the turn (dsh's `subagent` answers at once with the name it gave the helper): `update` is the
+    /// call read as still at work, so that its card stays open for as long as the helper does, and the roster has the helper at work from that call (`kind`: what it is called, `title`: what it is for, `task`: what it was
+    /// sent to do, where the call said them). What ends the card is the helper's end (`Heard`, or the turns: `VendorAcpQuirks::holds_helpers_by_turn`).
+    Launched { update: Value, helper: String, kind: Option<String>, title: Option<String>, task: Option<String> },
+    /// The frame goes on as it came and says, of the helpers that a call launched, which are at work (`at_work`) and which are over (`over`), by their names, as the answer of a list of the agents does. `one_over` is that a
+    /// wait on the helpers ended because one of them is over, which it does not name: it ends the helper that is at work when there is only one.
+    Heard { at_work: Vec<String>, over: Vec<String>, one_over: bool },
 }
