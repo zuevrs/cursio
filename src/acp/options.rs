@@ -240,7 +240,7 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       (looking at things, not changing them), or all
   --prompt TEXT       what to ask it first
   --prompt-file FILE  the same, read from a file that `cursio agent start` saved for
-                      it (and taken away once read): the way a helper's first
+                      it (and taken away once read): the way a worker's first
                       message reaches a Thread that is still starting
   --once              with --prompt: answer once and end; the exit code says
                       whether it went well
@@ -267,7 +267,7 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --mode MODE         the mode it starts in (`plan`, `acceptEdits`, as the agent
                       writes the id), asked after the effort and refused the same
                       way; what the mode lets it do is part of what a Manager's
-                      helper asks for. A profile (`agent start --profile`) is
+                      worker asks for. A profile (`agent start --profile`) is
                       these three
   --side ID=VALUE     a side, a question asked beside a thread: with --fork it is
                       a fork of that session, without it a session of its own (a

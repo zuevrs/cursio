@@ -39,14 +39,14 @@ const PARAGRAPH: usize = 400;
 /// What they may hold, in bytes, before they go out whether or not a line ends in them.
 const MOST_OPEN: usize = 4_000;
 /// What the row that says that more words are left out says.
-const LEFT_OUT: &str = "More words of this helper are left out.";
+const LEFT_OUT: &str = "More words of this subagent are left out.";
 /// What a row is called where its words are empty: the title is what a search of the Thread finds, and it is the row's own first words.
-const TITLE: &str = "Helper words";
+const TITLE: &str = "Subagent words";
 /// The most letters of that title.
 const TITLE_MOST: usize = 60;
 /// What the row that says that the file of a helper is being read is called, and what the card says when the file has no words in it.
-const READING: &str = "Reading this helper";
-const NOTHING: &str = "No words of this helper to show.";
+const READING: &str = "Reading this subagent";
+const NOTHING: &str = "No words of this subagent to show.";
 
 /// The lines that a text is told in. Each line of the text is a paragraph and a blank one is none; a paragraph of more than `LINE` letters is wrapped at its
 /// spaces, each line but the last ending with `CONTINUES`, and a word longer than a line is cut inside it with `CONTINUES_IN_WORD`. What turns a line round,
@@ -507,7 +507,7 @@ impl Held {
                     // Past the bound no more rows are made, and one line says so, once: what is left out is not remembered either, so the ends of its calls make no rows.
                     if self.file_calls >= MOST_CALLS {
                         if !std::mem::replace(&mut self.calls_left_out, true) {
-                            out.extend(row(&format!("{card}:calls-left"), card, HELPER_NOTE, &[tr!("More calls of this helper are left out.").to_string()], true));
+                            out.extend(row(&format!("{card}:calls-left"), card, HELPER_NOTE, &[tr!("More calls of this subagent are left out.").to_string()], true));
                         }
                         return;
                     }

@@ -175,7 +175,7 @@ fn what_is_at_work_is_said_before_it_ends_with_the_process() {
     rig.forget();
     rig.engine(&cancel_notice(&session));
     let notes: Vec<String> = rig.updates_of("notice").iter().filter_map(|note| note["message"].as_str().map(str::to_string)).collect();
-    assert_eq!(notes, ["Stopping dsh ends its process, so its helpers end with it: scout", "Stopping dsh ends its process, so the background jobs it runs end with it"]);
+    assert_eq!(notes, ["Stopping dsh ends its process, so its subagents end with it: scout", "Stopping dsh ends its process, so the background jobs it runs end with it"]);
     assert_eq!(story(&rig), ["notice", "notice", "$/cancel_request", "subagent_update", "stopped"], "what is at work is said, the card that waits is taken back, the helper is ended, and the process after all of it");
     let ended = rig.updates_of("subagent_update");
     assert_eq!(ended[0]["sessionId"], json!("child-1"));

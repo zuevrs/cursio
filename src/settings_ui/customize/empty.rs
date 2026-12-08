@@ -43,8 +43,8 @@ pub(super) fn say(sort: Sort) -> Say {
             example: "PreToolUse, afterFileEdit, notify",
         },
         Sort::Subagents => Say {
-            title: tr!("Helpers an agent can call"),
-            about: tr!("A subagent is a helper with its own instructions, called by the agent for one job. Each is a file in a folder that the agent reads"),
+            title: tr!("Subagents an agent can call"),
+            about: tr!("A subagent has its own instructions and is called by the agent for one job. Each is a file in a folder that the agent reads"),
             example: ".claude/agents/reviewer.md",
         },
         Sort::Plugins => Say {

@@ -851,7 +851,7 @@ impl DshSdkBridge {
         // What is at work is said before it ends: the process is what ends, and the helpers and the jobs go with it.
         let names = self.helpers.names();
         if !names.is_empty() {
-            said.note(&session, tr_f!("Stopping dsh ends its process, so its helpers end with it: {names}", names = names.join(", ")));
+            said.note(&session, tr_f!("Stopping dsh ends its process, so its subagents end with it: {names}", names = names.join(", ")));
         }
         if !self.jobs.is_empty() {
             said.note(&session, tr!("Stopping dsh ends its process, so the background jobs it runs end with it").to_string());

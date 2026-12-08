@@ -133,10 +133,10 @@ pub(super) fn words_in(path: &Path) -> Result<Vec<Value>, Error> {
 /// What the card says when there is no file of the helper to read, or it is gone: that there are no words to show, why, and the way on. It ends the read
 /// as one that found nothing, so the chip goes (`omp_helper::Words::read_nothing`): a second press would meet the same.
 pub(super) fn not_found_words(error: &Error) -> String {
-    crate::io_words::with_next(&format!("No words of this helper to show: {}", crate::io_words::why(error)), "Ask the agent what the helper found")
+    crate::io_words::with_next(&format!("No words of this subagent to show: {}", crate::io_words::why(error)), "Ask the agent what the subagent found")
 }
 
 /// What the card says when the file of the helper is there and cannot be read: that, why, and the chip, which stays to ask again.
 pub(super) fn read_failed_words(error: &Error) -> String {
-    crate::io_words::with_next(&format!("Could not read this helper here: {}", crate::io_words::why(error)), "Press Transcript to try again")
+    crate::io_words::with_next(&format!("Could not read this subagent here: {}", crate::io_words::why(error)), "Press Transcript to try again")
 }

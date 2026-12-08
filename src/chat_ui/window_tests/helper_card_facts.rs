@@ -287,13 +287,13 @@ fn the_chip_is_not_offered_while_the_helper_runs_nor_where_its_words_are_nor_whi
     assert!(!has_the_chip(cx, false, "completed", Vec::new()), "an agent that does not take the chip has none");
     assert!(!has_the_chip(cx, true, "completed", words("Scout:w1", "helper_text", &["Done."], true)), "its words are in its card");
     assert!(!has_the_chip(cx, true, "completed", reading("Scout:r1")), "the read is out, and a second press would ask twice");
-    let failed = words("Scout:r1", "helper_read", &["Could not read this helper here: nobody asked"], false);
+    let failed = words("Scout:r1", "helper_read", &["Could not read this subagent here: nobody asked"], false);
     assert!(has_the_chip(cx, true, "completed", failed), "a read that failed leaves the chip, to ask again");
 }
 
 #[gpui_kit::test]
 fn a_failed_read_is_a_line_in_the_card_and_a_read_that_goes_on_takes_its_place(cx: &mut TestAppContext) {
-    let failed = words("Scout:r1", "helper_read", &["Could not read this helper here: it is over the 1 MiB that omp sends in one answer. Ask the agent what the helper found"], false);
+    let failed = words("Scout:r1", "helper_read", &["Could not read this subagent here: it is over the 1 MiB that omp sends in one answer. Ask the agent what the subagent found"], false);
     let boxes = drawn(cx, failed.clone());
     assert!(boxes.contains_key("chat-helper-words-3"), "the failure is said in the card: {:?}", names(&boxes));
     let mut again = failed;
@@ -309,6 +309,6 @@ fn the_row_that_read_and_found_words_is_not_drawn_and_one_that_found_none_says_s
     rows.extend(words("Scout:w1", "helper_text", &["Found it."], true));
     let boxes = drawn(cx, rows);
     assert!(!boxes.contains_key("chat-helper-words-3") && boxes.contains_key("chat-helper-words-4"), "{:?}", names(&boxes));
-    let boxes = drawn(cx, words("Scout:r1", "helper_read", &["No words of this helper to show."], true));
+    let boxes = drawn(cx, words("Scout:r1", "helper_read", &["No words of this subagent to show."], true));
     assert!(boxes.contains_key("chat-helper-words-3"), "{:?}", names(&boxes));
 }

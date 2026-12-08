@@ -165,10 +165,10 @@ fn the_words_say_why_for_an_agent_that_keeps_one_background_program_and_for_ever
     assert!(!generic.contains("background program"), "{generic}");
     let hermes = not_here(10, Some("Hermes Agent"));
     assert!(hermes.contains("Hermes Agent keeps one background program for all of its screens"), "{hermes}");
-    assert!(hermes.starts_with("refused: ") && hermes.ends_with("the helper can be started from a pane of this window."), "{hermes}");
+    assert!(hermes.starts_with("refused: ") && hermes.ends_with("the worker can be started from a pane of this window."), "{hermes}");
     let gone = server_gone(10, Some("Hermes Agent"));
     assert!(gone.starts_with("refused: ") && gone.contains("the Cursio that has that pane is not running") && gone.contains("nothing was started"), "{gone}");
-    assert!(whoami_note(10, None).starts_with("this Cursio has no pane 10, so a helper that is started from here is refused."), "{}", whoami_note(10, None));
+    assert!(whoami_note(10, None).starts_with("this Cursio has no pane 10, so a worker that is started from here is refused."), "{}", whoami_note(10, None));
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn whoami_says_that_a_pane_is_not_the_servers_and_nothing_where_it_is_or_where_n
     told["note"] = json!(whoami_note(10, Some("Hermes Agent")));
     let text = whoami_text(&told);
     assert!(text.contains("pane:     10 (not a pane of this Cursio)"), "{text}");
-    assert!(text.contains("note:     this Cursio has no pane 10, so a helper that is started from here is refused. Hermes Agent keeps one background program"), "{text}");
+    assert!(text.contains("note:     this Cursio has no pane 10, so a worker that is started from here is refused. Hermes Agent keeps one background program"), "{text}");
     let here = whoami_text(&whoami_value(&panes, Some(1), &config));
     assert!(!here.contains("note:") && !here.contains("not a pane"), "{here}");
 }

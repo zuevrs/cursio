@@ -35,7 +35,7 @@ fn the_calls_that_the_file_of_a_helper_holds_are_cut_at_the_bound_and_one_line_s
     // One line says that more are left out: a row of the card that is a note, with these words.
     let left: Vec<&Value> = told.iter().filter(|update| update["toolCallId"] == "card-1:calls-left" && kind_of(update) == "tool_call_update").collect();
     assert_eq!(left.len(), 1, "one line, and not one for each call that is left out");
-    assert_eq!(left[0]["content"][0]["content"]["text"], "More calls of this helper are left out.");
+    assert_eq!(left[0]["content"][0]["content"]["text"], "More calls of this subagent are left out.");
 
     // The file is read again, as a chip that is pressed twice reads it: the line is not said again.
     let (again, _) = words.reading("helper-1", "card-1");

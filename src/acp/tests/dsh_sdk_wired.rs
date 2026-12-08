@@ -349,7 +349,7 @@ fn a_helper_that_is_at_work_when_the_thread_is_stopped_is_told_before_it_ends_an
     wired.heard();
     wired.says(chat::Input::Cancel);
     let told = wired.heard();
-    assert!(said_notes(&told).iter().any(|note| note.contains("its helpers end with it: scout")), "{told:?}");
+    assert!(said_notes(&told).iter().any(|note| note.contains("its subagents end with it: scout")), "{told:?}");
     let roster: Vec<_> = told.iter().filter_map(|event| if let chat::Event::Subagents { items } = event { Some(items.clone()) } else { None }).collect();
     assert_eq!(roster.last().map(|items| items[0].status), Some(crate::acp::plan::AgentStatus::Aborted), "no row of the roster stays at work: {told:?}");
 }

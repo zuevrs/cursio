@@ -85,9 +85,9 @@ fn the_chip_is_not_offered_while_the_helper_runs_nor_where_its_words_are_nor_whi
     assert!(!has_the_chip(cx, false, true, Vec::new()), "an agent that did not say it keeps the files of its helpers has none");
     assert!(!has_the_chip(cx, true, true, row(&format!("{CALL}:words-1"), "helper_text", &["Done."], true)), "its words are in its card");
     assert!(!has_the_chip(cx, true, true, reading()), "the read is out, and a second press would ask twice");
-    let failed = row(&format!("{CALL}:read-1"), "helper_read", &["Could not read this helper here: it is a folder, not a file. Press Transcript to try again"], false);
+    let failed = row(&format!("{CALL}:read-1"), "helper_read", &["Could not read this subagent here: it is a folder, not a file. Press Transcript to try again"], false);
     assert!(has_the_chip(cx, true, true, failed), "a read that failed leaves the chip, to ask again");
-    let found_none = row(&format!("{CALL}:read-1"), "helper_read", &["No words of this helper to show: no file of it was found here. Ask the agent what the helper found"], true);
+    let found_none = row(&format!("{CALL}:read-1"), "helper_read", &["No words of this subagent to show: no file of it was found here. Ask the agent what the subagent found"], true);
     assert!(!has_the_chip(cx, true, true, found_none), "a read that found nothing is the last word on the file: a second press would find the same");
 }
 

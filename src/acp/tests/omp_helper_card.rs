@@ -377,7 +377,7 @@ fn a_helper_is_given_at_most_two_hundred_rows_of_words_and_its_card_says_so_once
     assert_eq!(rows.iter().filter(|row| row.0 == "helper_text").count(), 200, "{} rows", rows.len());
     let last = rows.iter().rposition(|row| row.0 == "helper_text").expect("rows");
     assert_eq!(rows[last].2, ["note 199"], "the first two hundred are kept, and what comes after them is left out");
-    let left_out: Vec<_> = rows.iter().filter(|row| row.2 == ["More words of this helper are left out."]).collect();
+    let left_out: Vec<_> = rows.iter().filter(|row| row.2 == ["More words of this subagent are left out."]).collect();
     assert_eq!(left_out.len(), 1, "said once: {:?}", rows.iter().map(|row| row.2.clone()).collect::<Vec<_>>().len());
 }
 
@@ -557,7 +557,7 @@ fn an_answer_that_omp_could_not_give_is_said_in_the_row_that_was_reading_and_the
     assert_eq!(kinds(&rows), ["helper_read"], "{rows:?}");
     assert_eq!(
         rows[0].2,
-        ["Could not read this helper here: it is over the 1 MiB that omp sends in one answer. Ask the agent what the helper found"],
+        ["Could not read this subagent here: it is over the 1 MiB that omp sends in one answer. Ask the agent what the subagent found"],
         "the limit says why, and that a second press would not help"
     );
     assert!(!rows[0].3, "it did not go well, and the row says so");
@@ -572,7 +572,7 @@ fn an_answer_that_omp_could_not_give_is_said_in_the_row_that_was_reading_and_the
     let rows = card_rows(&all);
     let words = &rows[1].2;
     assert_eq!(words.len(), 1, "{rows:?}");
-    assert!(words[0].starts_with("Could not read this helper here: ") && !words[0].contains('\n') && !words[0].contains('\u{202e}'), "{words:?}");
+    assert!(words[0].starts_with("Could not read this subagent here: ") && !words[0].contains('\n') && !words[0].contains('\u{202e}'), "{words:?}");
     assert!(words[0].contains("Unknown subagent Scout second line"), "{words:?}");
     assert!(words[0].ends_with(". Press Transcript to try again"), "the chip stays, and the line says to press it: {words:?}");
 }
@@ -601,7 +601,7 @@ fn a_helper_that_this_bridge_never_saw_begin_is_asked_for_all_the_same_and_omps_
             _ => None,
         })
         .collect();
-    assert_eq!(said, ["Could not read this helper here: Unknown subagent: Ghost. Press Transcript to try again"], "{told:?}");
+    assert_eq!(said, ["Could not read this subagent here: Unknown subagent: Ghost. Press Transcript to try again"], "{told:?}");
 }
 
 #[test]
@@ -613,7 +613,7 @@ fn a_file_with_no_words_in_it_says_so_in_a_row_and_a_helper_may_be_asked_for_aga
         "entries": [{"type": "message", "id": "e1", "message": {"role": "user", "content": "Look"}}], "messages": [{"role": "user", "content": "Look"}]});
     told.extend(answered(&mut talk, &mut bridge, &to_omp, true, data, None));
     let said: Vec<Vec<String>> = card_rows(&told).into_iter().map(|row| row.2).filter(|lines| !lines.is_empty()).collect();
-    assert_eq!(said, [vec!["No words of this helper to show.".to_string()]], "{told:?}");
+    assert_eq!(said, [vec!["No words of this subagent to show.".to_string()]], "{told:?}");
     let (again, _) = ask(&mut talk, &mut bridge, "Scout");
     assert_eq!(again.len(), 1, "the answer was given, so a press asks again (the window offers no chip where this stands): {again:?}");
 }

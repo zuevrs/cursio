@@ -1467,11 +1467,11 @@ const TRANSPORT_LIMIT: &str = "exceeded the transport limit";
 /// in plain words, and a second press would only meet it again: the way on is to ask the agent, which was told what the helper found. Another failure says omp's own
 /// words (the agent's text: one line, cut, and without the characters that turn a line round) and the way on is the chip, which stays.
 pub(super) fn helper_read_failed_words(error: Option<&str>, limit: &str) -> String {
-    let head = "Could not read this helper here";
+    let head = "Could not read this subagent here";
     let again = "Press Transcript to try again";
     match error.map(str::trim).filter(|error| !error.is_empty()) {
         Some(error) if error.contains(TRANSPORT_LIMIT) => {
-            crate::io_words::with_next(&format!("{head}: it is over the {limit} that omp sends in one answer"), "Ask the agent what the helper found")
+            crate::io_words::with_next(&format!("{head}: it is over the {limit} that omp sends in one answer"), "Ask the agent what the subagent found")
         }
         Some(error) => {
             let said = crate::wire::tidy(error, 200).map_or_else(|| head.to_string(), |why| format!("{head}: {why}"));
@@ -5650,7 +5650,7 @@ impl OmpRpcBridge {
                 }
                 // The list keeps the newest helpers and lets the oldest go: the Thread is told that it is not the whole of what ran, where the count first passes one, ten, a hundred (b2673).
                 if let Some(count) = self.roster.left_out_news() {
-                    let words = tr_f!("The list of helpers keeps the newest {most}; older ones left out so far: {count}.", most = plan::MOST_AGENTS, count = count);
+                    let words = tr_f!("The list of subagents keeps the newest {most}; older ones left out so far: {count}.", most = plan::MOST_AGENTS, count = count);
                     to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "notice", "level": "info", "message": words})));
                 }
                 if val.get("type").and_then(Value::as_str) == Some("subagent_lifecycle")

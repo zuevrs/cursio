@@ -82,7 +82,7 @@ fn why_not_here(apart: Option<&str>) -> String {
 }
 
 /// What the person is to be told for a start that was refused: the helper can still be had, from a pane of the window that is open.
-const THEN_TELL: &str = "Tell the person: the helper can be started from a pane of this window.";
+const THEN_TELL: &str = "Tell the person: the worker can be started from a pane of this window.";
 
 /// The refusal of a start under `parent`, a pane that the server it reached does not have. It begins `refused:` so that the command ends with the code that an agent reads as a refusal to report
 /// to the person and not to retry around (`exit_of`), and it says that nothing was started.
@@ -97,7 +97,7 @@ pub(crate) fn server_gone(parent: u32, apart: Option<&str>) -> String {
 
 /// What `cursio whoami` adds when the pane it was told of is not one of the server's: what a person reads of it, without the part that is about a start.
 pub(crate) fn whoami_note(pane: u64, apart: Option<&str>) -> String {
-    format!("this Cursio has no pane {pane}, so a helper that is started from here is refused. {}", why_not_here(apart))
+    format!("this Cursio has no pane {pane}, so a worker that is started from here is refused. {}", why_not_here(apart))
 }
 
 /// The display name of the agent that keeps its commands apart from the pane, when this process runs for one (the environment says its session).

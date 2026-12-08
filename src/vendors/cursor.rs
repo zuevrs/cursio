@@ -904,8 +904,8 @@ impl VendorAcpQuirks for CursorQuirks {
                 let what = json_text(params, "description").unwrap_or("a task");
                 let kind = match params.get("subagentType") {
                     Some(Value::String(kind)) => kind.replace('_', " "),
-                    Some(other) => json_text(other, "custom").unwrap_or("helper").to_string(),
-                    None => "helper".to_string(),
+                    Some(other) => json_text(other, "custom").unwrap_or("subagent").to_string(),
+                    None => "subagent".to_string(),
                 };
                 let title = format!("{kind}: {what}");
                 let took_ms = params.get("durationMs").and_then(Value::as_u64);

@@ -3092,7 +3092,7 @@ Choice {number}	Вариант {number}
 The form could not be answered ({field}: {why}), so it was canceled and the turn is over.	На форму не удалось ответить ({field}: {why}), поэтому она отменена, и ход завершён.
 The form could not be answered ({why}), so it was canceled and the turn is over.	На форму не удалось ответить ({why}), поэтому она отменена, и ход завершён.
 # src/acp/omp_helper.rs
-More calls of this helper are left out.	Остальные вызовы этого помощника пропущены.
+More calls of this subagent are left out.	Остальные вызовы этого субагента пропущены.
 # src/acp/omp_rpc.rs
 The question was canceled, so the turn is over.	Вопрос отменён, поэтому ход завершён.
 A long message from omp came in pieces that did not fit together, so it was left out.	Длинное сообщение от omp пришло частями, которые не сошлись, поэтому оно пропущено.
@@ -4317,8 +4317,8 @@ Prompts you call with a slash	Промпты, которые вызываютс�
 A command is a prompt you saved, with blanks to fill in. Call it by its name in any agent that reads commands	Команда — это сохранённый вами промпт с пропусками, которые нужно заполнить. Вызывайте её по имени в любом агенте, который читает команды
 What happens when an agent acts	Что происходит, когда агент действует
 Programs an agent runs when something happens in it: a turn ends, a tool is about to be used. Cursio sets up its own, which tell the rail what each agent is doing	Программы, которые агент запускает, когда в нём что-то происходит: ход закончился, вот-вот будет использован инструмент. Cursio настраивает свои, и они сообщают боковой полосе, что делает каждый агент
-Helpers an agent can call	Помощники, которых может вызвать агент
-A subagent is a helper with its own instructions, called by the agent for one job. Each is a file in a folder that the agent reads	Субагент — это помощник со своими инструкциями, которого агент вызывает для одного дела. Каждый — файл в папке, которую читает агент
+Subagents an agent can call	Субагенты, которых может вызвать агент
+A subagent has its own instructions and is called by the agent for one job. Each is a file in a folder that the agent reads	У субагента свои инструкции, и агент вызывает его для одного дела. Каждый — файл в папке, которую читает агент
 Add-ons an agent installs for itself	Дополнения, которые агент устанавливает себе сам
 A plugin is a package of skills, commands, servers and more. Each agent installs and updates its own: Cursio only lists them here	Плагин — это пакет навыков, команд, серверов и не только. Каждый агент сам устанавливает и обновляет свои: Cursio только перечисляет их здесь
 Documentation	Открыть документацию
@@ -5749,7 +5749,7 @@ It cannot sleep: its agent did not say that it comes back	Он не может �
 Not now: you are writing in it	Не сейчас: вы пишете в нём
 It had been quiet for as long as Settings says. Your next message wakes it.	В нём было тихо столько, сколько указано в Настройках. Ваше следующее сообщение разбудит его.
 Many were idle, and it had been quiet the longest. Your next message wakes it.	Простаивающих было много, а в нём было тихо дольше всех. Ваше следующее сообщение разбудит его.
-It is a helper that finished and was read. Your next message wakes it.	Это помощник, который закончил работу и чей итог прочитан. Ваше следующее сообщение разбудит его.
+It is a worker that finished and was read. Your next message wakes it.	Это воркер, который закончил работу и чей итог прочитан. Ваше следующее сообщение разбудит его.
 You put it to sleep. Your next message wakes it.	Вы его усыпили. Ваше следующее сообщение разбудит его.
 The computer was short of memory. Your next message wakes it.	Компьютеру не хватало памяти. Ваше следующее сообщение разбудит его.
 Go to {name}	Перейти к {name}
@@ -9126,7 +9126,7 @@ It has no effort setting.	У него нет настройки уровня р�
 Which levels there are depends on the model.	Какие есть уровни, зависит от модели.
 It offered no effort setting last time.	В прошлый раз настройки уровня рассуждения не было.
 More agents ({count})	Другие агенты ({count})
-The list of helpers keeps the newest {most}; older ones left out so far: {count}.	Список помощников хранит {most} самых новых; пропущено старых: {count}.
+The list of subagents keeps the newest {most}; older ones left out so far: {count}.	Список субагентов хранит {most} самых новых; пропущено старых: {count}.
 git is not installed: install it, then try again	git не установлен: установите его и повторите
 git is not installed: get Git for Windows at https://git-scm.com/download/win, then try again	git не установлен: скачайте Git for Windows на https://git-scm.com/download/win и повторите
 that computer is not in the config	этого компьютера больше нет в конфигурации
@@ -9473,7 +9473,7 @@ dsh could not take the session back: {why}	dsh не смог вернуть се
 Send your message again to try once more	Отправьте сообщение снова, чтобы попробовать ещё раз
 dsh could not start over its SDK: {why}	dsh не смог запуститься через свой SDK: {why}
 To use dsh the usual way again, set dsh = "acp" under [agent_route] in the settings file	Чтобы снова использовать dsh обычным способом, укажите dsh = "acp" в разделе [agent_route] файла настроек
-Stopping dsh ends its process, so its helpers end with it: {names}	Остановка dsh завершает его процесс, поэтому его помощники завершатся вместе с ним: {names}
+Stopping dsh ends its process, so its subagents end with it: {names}	Остановка dsh завершает его процесс, поэтому его субагенты завершатся вместе с ним: {names}
 Stopping dsh ends its process, so the background jobs it runs end with it	Остановка dsh завершает его процесс, поэтому фоновые задачи, которые он запустил, завершатся вместе с ним
 dsh took your message into the turn that was running	dsh принял ваше сообщение в ход, который шёл
 dsh did not read your message before the turn failed, and keeps it for the next turn	dsh не успел прочитать ваше сообщение до сбоя хода и оставляет его для следующего хода
@@ -9482,9 +9482,8 @@ dsh is asking the model again (attempt {attempt}): {why}	dsh снова обра
 dsh is asking the model again (attempt {attempt})	dsh снова обращается к модели (попытка {attempt})
 dsh is asking the model again: {why}	dsh снова обращается к модели: {why}
 dsh is asking the model again	dsh снова обращается к модели
-dsh lists the helpers that run inside its own process. A helper that runs somewhere else is not listed, and its end is not told.	dsh показывает помощников, которые работают внутри его собственного процесса. Помощник, который работает где-то ещё, не показывается, и о его завершении не сообщается.
-a helper	помощник
-the helper failed	помощник завершился с ошибкой
+dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.	dsh показывает субагентов, которые работают внутри его собственного процесса. Субагент, который работает где-то ещё, не показывается, и о его завершении не сообщается.
+the subagent failed	субагент завершился с ошибкой
 {n} part of your message was not sent: dsh over its SDK takes text and pictures only	{n} часть вашего сообщения не отправлена: dsh через SDK принимает только текст и картинки	{n} части вашего сообщения не отправлены: dsh через SDK принимает только текст и картинки	{n} частей вашего сообщения не отправлено: dsh через SDK принимает только текст и картинки
 Permission preset: {preset}	Набор разрешений: {preset}
 dsh did not take /{name}	dsh не принял команду /{name}

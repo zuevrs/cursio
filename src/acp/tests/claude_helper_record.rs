@@ -308,7 +308,7 @@ fn a_helper_that_has_no_file_here_ends_the_read_as_one_that_found_nothing_in_pla
     assert_eq!(rows.len(), 1, "{rows:?}");
     let (kind, ok, said) = &rows[0];
     assert_eq!((kind.as_str(), *ok), ("helper_read", true), "it did not fail: the chip is gone, for a second press would find the same");
-    assert!(said.len() == 1 && said[0].starts_with("No words of this helper to show: ") && said[0].ends_with(". Ask the agent what the helper found"), "{said:?}");
+    assert!(said.len() == 1 && said[0].starts_with("No words of this subagent to show: ") && said[0].ends_with(". Ask the agent what the subagent found"), "{said:?}");
     assert!(!said[0].contains("os error") && !said[0].contains("No such file"), "plain words: {said:?}");
 }
 
@@ -324,7 +324,7 @@ fn a_file_that_is_there_and_cannot_be_read_fails_the_read_and_says_how_to_go_on(
     assert_eq!(rows.len(), 1, "{rows:?}");
     let (kind, ok, said) = &rows[0];
     assert_eq!((kind.as_str(), *ok), ("helper_read", false), "a read that failed leaves the chip, to ask again");
-    assert_eq!(said, &["Could not read this helper here: it is a folder, not a file. Press Transcript to try again".to_string()]);
+    assert_eq!(said, &["Could not read this subagent here: it is a folder, not a file. Press Transcript to try again".to_string()]);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn a_file_with_no_words_in_it_says_so_as_omps_does_and_a_press_that_names_no_hel
     let _home = Home::new("claude-helper-empty", &[("a1", CALL, vec![user(json!("brief")), assistant("msg_1", json!([call("toolu_r1")]))])]);
     let (mut talk, _) = finished_helper();
     talk.says(crate::chat::Input::ReadHelper { id: CALL.into(), card: CALL.into() });
-    assert_eq!(rows_of(&talk.heard()), [("helper_read".to_string(), true, vec!["No words of this helper to show.".to_string()])]);
+    assert_eq!(rows_of(&talk.heard()), [("helper_read".to_string(), true, vec!["No words of this subagent to show.".to_string()])]);
     // Nobody named the helper: nothing is read, and nothing is said. What is said is looked at whole, for the rows of a card that has no name are not the rows of `CALL`.
     talk.says(crate::chat::Input::ReadHelper { id: " ".into(), card: CALL.into() });
     talk.says(crate::chat::Input::ReadHelper { id: CALL.into(), card: String::new() });

@@ -32,7 +32,7 @@ fn ends(rig: &mut Rig, parent: &str, child: &str, how: Value) {
 }
 
 fn limit() -> String {
-    "dsh lists the helpers that run inside its own process. A helper that runs somewhere else is not listed, and its end is not told.".to_string()
+    "dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.".to_string()
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn how_a_run_ended_is_told_as_the_end_that_it_was() {
         ("cancelled", json!({"status": "ok", "stopReason": "cancelled by the user"}), "cancelled", None),
         ("failed", json!({"status": "error", "stopReason": "the model could not be reached"}), "error", Some("the model could not be reached")),
         ("failed and aborted", json!({"status": "error", "stopReason": "aborted"}), "cancelled", Some("aborted")),
-        ("failed with no reason", json!({"status": "error"}), "error", Some("the helper failed")),
+        ("failed with no reason", json!({"status": "error"}), "error", Some("the subagent failed")),
     ];
     for (what, how, stop, error) in table {
         let (mut rig, session) = running();

@@ -198,7 +198,7 @@ impl Cause {
         match self {
             Cause::Quiet => tr!("It had been quiet for as long as Settings says. Your next message wakes it."),
             Cause::Crowd => tr!("Many were idle, and it had been quiet the longest. Your next message wakes it."),
-            Cause::Helper => tr!("It is a helper that finished and was read. Your next message wakes it."),
+            Cause::Helper => tr!("It is a worker that finished and was read. Your next message wakes it."),
             Cause::Person => tr!("You put it to sleep. Your next message wakes it."),
             Cause::Memory => tr!("The computer was short of memory. Your next message wakes it."),
         }

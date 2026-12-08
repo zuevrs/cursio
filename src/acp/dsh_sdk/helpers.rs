@@ -57,7 +57,7 @@ pub(super) struct Helpers {
 
 /// The words that say that the list holds the helpers of the program's own process.
 fn limit_words() -> String {
-    tr!("dsh lists the helpers that run inside its own process. A helper that runs somewhere else is not listed, and its end is not told.").to_string()
+    tr!("dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.").to_string()
 }
 
 fn first_line(words: &str) -> Option<String> {
@@ -73,7 +73,7 @@ impl Helpers {
 
     /// The names of those that are at work, for the word that a Stop says before it ends them.
     pub(super) fn names(&self) -> Vec<String> {
-        self.order.iter().filter_map(|child| self.known.get(child).filter(|helper| !helper.ended)).map(|helper| helper.title.clone().unwrap_or_else(|| tr!("a helper").to_string())).collect()
+        self.order.iter().filter_map(|child| self.known.get(child).filter(|helper| !helper.ended)).map(|helper| helper.title.clone().unwrap_or_else(|| tr!("a subagent").to_string())).collect()
     }
 
     /// A call of the `subagent` tool: what it names and what it asks, kept for the helper that comes of it.
@@ -206,7 +206,7 @@ fn state_of(finished: &Value) -> Value {
     let reason = text(finished, "stopReason").unwrap_or_default();
     let cancelled = ["abort", "cancel", "interrupt"].iter().any(|word| reason.contains(word));
     if text(finished, "status") == Some("error") {
-        let message = if reason.is_empty() { tr!("the helper failed").to_string() } else { cut(reason, 300) };
+        let message = if reason.is_empty() { tr!("the subagent failed").to_string() } else { cut(reason, 300) };
         return json!({"state": "idle", "stopReason": if cancelled { "cancelled" } else { "error" }, "error": {"code": -32603, "message": message}});
     }
     let stop = if cancelled {
