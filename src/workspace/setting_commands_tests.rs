@@ -81,7 +81,8 @@ fn set_and_the_words_of_a_switch_light_its_row_and_return_sets_it_to_what_the_ro
     let said = palette_says(cx, &o);
     assert!(said.contains("narrowed: Settings"), "{said}");
     assert!(said.contains("> Disable visual bell"), "the visual bell is on, so the row that is lit takes it off: {said}");
-    assert!(said.contains("[Terminal settings]"), "and says the page it is on: {said}");
+    // Mended to the new fact: the visual bell stands beside the bell on the Notifications page, and the palette says the page that a row is on.
+    assert!(said.contains("[Notifications settings]"), "and says the page it is on: {said}");
     press(cx, &o, "enter");
     assert_eq!(*o.heard.borrow(), [Pick::VisualBell(false)], "the pick that the page's own switch makes");
     assert!(!list_is_open(cx, &o), "the list is gone");

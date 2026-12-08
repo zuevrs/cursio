@@ -78,9 +78,10 @@ fn the_banner_says_what_now_happens_and_no_longer_sends_the_person_to_the_palett
     // Grok has a command for it since its card says `grok login` (2026-11-19: mended to that deliberate change, it asked on its first screen before), and its enterprise page says that the command
     // opens the browser (mended again on 2026-11-20 to say so: it was told what Claude Code is told). Mended once more to the new fact: its card sends the sign-in of a Thread to a terminal
     // (`SignInRoute::AtTerminal`), because the page may end in a code to paste, so the note says what to do on its own screen, in the words of Settings and of the Thread's card.
+    // Mended to the new fact: the agent is named Grok Build now, and the note says the name its card has.
     assert_eq!(
         crate::firstrun::sign_in_note(Agent::Grok),
-        "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done."
+        "Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done."
     );
     // The two that sign in inside the agent and the one that asks on its first screen keep their own first sentence; Gemini CLI, which asked on its first screen too, is one of the four that say what to do
     // on the agent's own screen now (mended to the same fact as Grok's). Mended to the new fact (b4745, b4746): all of these programs go on after the sign-in, so the notes say that it is quit (the first words of the

@@ -91,7 +91,7 @@ fn an_agent_that_runs_its_own_mcp_in_the_thread_or_whose_servers_are_not_read_ha
 #[test]
 fn the_door_is_there_for_exactly_the_cards_that_have_servers_to_read_and_run_no_mcp_in_the_thread() {
     let mut with = Vec::new();
-    for id in crate::vendors::all() {
+    for id in crate::testkit::vendors::all() {
         let card = id.spec();
         let talk = thread_of(card.display_name);
         let wanted = matches!(card.customize.servers, Cell::Has(_)) && !matches!(card.own_screen.servers, Way::Thread(_));

@@ -16,7 +16,7 @@ fn the_page_with_both_cards(cx: &mut TestAppContext, home: &std::path::Path) -> 
 
 #[gpui_kit::test]
 fn cursor_agent_has_no_row_where_its_program_is_the_one_of_grok_build(cx: &mut TestAppContext) {
-    let _same = crate::vendors::cursor::kind::forced_twins(true);
+    let _same = crate::testkit::vendors::cursor::kind::forced_twins(true);
     let home = home_of("one-program");
     let (_guard, boxes) = the_page_with_both_cards(cx, &home);
     let rows = || boxes.0.keys().filter(|name| name.starts_with("agent-page-row-")).cloned().collect::<Vec<_>>();
@@ -28,7 +28,7 @@ fn cursor_agent_has_no_row_where_its_program_is_the_one_of_grok_build(cx: &mut T
 
 #[gpui_kit::test]
 fn the_page_has_a_row_for_each_card_where_the_two_names_are_two_programs(cx: &mut TestAppContext) {
-    let _two = crate::vendors::cursor::kind::forced_twins(false);
+    let _two = crate::testkit::vendors::cursor::kind::forced_twins(false);
     let home = home_of("two-programs");
     let (_guard, boxes) = the_page_with_both_cards(cx, &home);
     for name in ["Claude Code", VendorId::Cursor.spec().display_name, VendorId::Grok.spec().display_name] {

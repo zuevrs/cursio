@@ -59,7 +59,8 @@ fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_i
         }
     }
     // The line stands inside the row it belongs to, under the name.
-    for slug in ["grok", "dsh"] {
+    // Mended to the new fact: a row is named by the card's name, which is Grok Build now (`tools-row-grok-build`), so the test takes the name from the card.
+    for slug in [slug_of(VendorId::Grok), "dsh".to_string()] {
         let (row, why) = (boxes.at(&format!("tools-row-{slug}")), boxes.at(&format!("tools-why-{slug}")));
         assert!(why.x >= row.x && why.right() <= row.right() + 1.0 && why.y >= row.y && why.bottom() <= row.bottom() + 1.0, "{slug}: {why:?} in {row:?}");
     }
@@ -119,7 +120,8 @@ fn an_agent_that_takes_tools_says_what_they_come_to_for_it_when_its_row_is_open_
     assert!(cost.contains(&tools) && cost.contains(&tokens), "{cost}");
     // An agent that is here and takes none has no panel to open, so no count anywhere.
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("tools-why-grok") && !boxes.has("tools-more-grok"));
+    let grok = slug_of(VendorId::Grok);
+    assert!(boxes.has(&format!("tools-why-{grok}")) && !boxes.has(&format!("tools-more-{grok}")));
 }
 
 #[gpui_kit::test]
@@ -133,7 +135,8 @@ fn the_card_that_only_the_test_build_has_is_a_row_like_the_others_and_is_given_t
         assert!(boxes.has(&format!("tools-row-{slug}")) && boxes.has(&format!("tools-give-{slug}")), "{:?}", boxes.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
         assert!(!boxes.has(&format!("tools-why-{slug}")));
         // And the cards that are not given tools are rows with their line of why beside it.
-        assert!(boxes.has("tools-why-grok") && boxes.has("tools-row-grok"));
+        let grok = slug_of(VendorId::Grok);
+        assert!(boxes.has(&format!("tools-why-{grok}")) && boxes.has(&format!("tools-row-{grok}")));
     });
 }
 

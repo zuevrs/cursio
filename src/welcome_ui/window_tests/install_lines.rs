@@ -15,8 +15,9 @@ fn control(agent: Agent) -> &'static str {
         Agent::Codex => "agent-install-terminal-codex",
         Agent::Gemini => "agent-install-terminal-gemini-cli",
         Agent::Cursor => "agent-install-terminal-cursor-agent",
-        // Added with the line that Grok's card has since 2026-11-19 (`vendors::grok_tune_tests`); the name is the one the Agents page and the Thread's band give it.
-        Agent::Grok => "agent-install-terminal-grok",
+        // Added with the line that Grok's card has since 2026-11-19 (`vendors::grok_tune_tests`); the name is the one the Agents page and the Thread's band give it. Mended to the new fact: the
+        // name is made from the card's name, which is Grok Build now.
+        Agent::Grok => "agent-install-terminal-grok-build",
         Agent::OpenCode => "agent-install-terminal-opencode",
         Agent::Pi => "agent-install-terminal-pi",
         Agent::Omp => "agent-install-terminal-omp",

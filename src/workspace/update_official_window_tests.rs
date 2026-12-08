@@ -17,9 +17,11 @@ use super::*;
 #[cfg(unix)]
 use crate::testkit::stage;
 #[cfg(unix)]
-use crate::update_check::signed::fixtures::*;
+use crate::testkit::update_check::signed::fixtures::*;
 #[cfg(unix)]
-use crate::update_check::{self, Record, download, signed};
+use crate::testkit::update_check::signed::use_key_in_this_test;
+#[cfg(unix)]
+use crate::update_check::{self, Record, download};
 #[cfg(unix)]
 use gpui_kit::TestAppContext;
 
@@ -110,7 +112,7 @@ fn the_program_is_checked_once_when_the_version_that_runs_is_the_newest_and_the_
     }
     let dir = folder("official-once");
     world(&dir, DL_LIST, DL_LIST_SIG);
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     start(cx, &workspace, &dir, Some(REPO));
     // The signature and the list, a head and a get for each, and nothing of the release's files: the one that runs is not downloaded to find out.
@@ -136,7 +138,7 @@ fn a_release_with_no_signature_is_told_unsigned_after_one_ask_and_nothing_more_i
     world(&dir, DL_LIST, DL_LIST_SIG);
     // The release has no signature at all: the head of its signature is the 404 that GitHub sends.
     std::fs::write(dir.join("gone-sig"), "").unwrap();
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     start(cx, &workspace, &dir, Some(REPO));
     assert_eq!(asked(&dir), ["SHA256SUMS.sig"], "one request: the head of the signature, which is a 404");
@@ -152,7 +154,7 @@ fn a_road_that_failed_leaves_no_verdict_and_the_next_try_waits_for_the_next_day(
     let dir = folder("official-road");
     world(&dir, DL_LIST, DL_LIST_SIG);
     std::fs::write(dir.join("exit-sig"), "28").unwrap();
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     start(cx, &workspace, &dir, Some(REPO));
     let tried = runs(&dir);
@@ -185,7 +187,7 @@ fn an_older_version_that_runs_is_not_checked_and_github_is_told_nothing_of_it(cx
     let dir = folder("official-older");
     world(&dir, DL_LIST, DL_LIST_SIG);
     knows(&dir, "0.1.0-alpha.9");
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     start(cx, &workspace, &dir, Some(REPO));
     assert_eq!(runs(&dir), 0, "a newer version is out: nothing is asked of the one that runs");
@@ -215,7 +217,7 @@ fn a_window_with_the_look_off_asks_nothing_of_the_program(cx: &mut TestAppContex
     }
     let dir = folder("official-off");
     world(&dir, DL_LIST, DL_LIST_SIG);
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     cx.update(|cx| workspace.update(cx, |ws, _| ws.config.check_updates = Some(false)));
     start_downloading(cx, &workspace, &dir, Some(REPO));
@@ -230,7 +232,7 @@ fn an_agent_at_work_keeps_the_check_waiting_and_it_goes_at_the_look_after_the_wo
     }
     let dir = folder("official-waiting");
     world(&dir, DL_LIST, DL_LIST_SIG);
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let (_guard, _handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "agent", window, cx);

@@ -73,8 +73,11 @@ fn an_agent_that_does_not_go_on_is_shown_as_stopped_as_before() {
 
 #[test]
 fn a_call_numbered_again_in_a_later_turn_carries_the_latest_and_the_older_one_stays_stopped() {
-    // An agent may number its calls again in the next turn: the name that is carried is the call of the turn that ended last.
+    // An agent may number its calls again in the next turn: the name that is carried is the call of the turn that ended last. The next turn is one that the person began: the
+    // log keeps a row for each call of a turn that his message begins, where a turn that the agent goes on with by itself says the same call again (the transcript gives a call that
+    // begins again under an id a key of its own before it reaches the log).
     let mut log = told(vec![hello("Droid"), user("first"), Event::Started, call("t1", "execute", None, None), done(How::Fine)]);
+    log.apply(user("second"));
     log.apply(Event::Started);
     log.apply(call("t1", "subagent", None, Some("explore")));
     log.apply(done(How::Fine));

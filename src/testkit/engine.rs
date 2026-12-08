@@ -199,6 +199,9 @@ pub(crate) mod update_check {
     pub(crate) mod agents {
         pub(crate) use crate::update_check::agents::run;
     }
+    pub(crate) mod signed {
+        pub(crate) use crate::update_check::signed::{fixtures, use_key_in_this_test};
+    }
 }
 pub(crate) mod vendors {
     pub(crate) use crate::vendors::{all, real_screens_tests, session_picks_fixture, with_tenth};
@@ -211,7 +214,7 @@ pub(crate) mod vendors {
     pub(crate) mod cursor {
         pub(crate) use crate::vendors::cursor::RUN_CURSOR;
         pub(crate) mod kind {
-            pub(crate) use crate::vendors::cursor::kind::forced;
+            pub(crate) use crate::vendors::cursor::kind::{forced, forced_twins};
         }
     }
     pub(crate) mod dsh {

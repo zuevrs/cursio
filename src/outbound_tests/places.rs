@@ -185,6 +185,7 @@ const TEMP_PLACES: &[(&str, usize, &str)] = &[
     ("ssh_ask.rs", 1, "the place of the socket that ssh's questions come to the window on (`socket_place`, the temporary folder and then /tmp): `private_folder` makes `cursio-ask-UID` by mkdir 0700, looks at what stands there without following a link and refuses a link, a thing that is not a folder and another account's, and shuts one of this account's that others could enter; the socket (`PID-N.sock`, a name that must fit in a socket's address) is shut to the account before anything connects, and a connection is served only with the ticket of an attempt that is still going"),
     ("term_images/files.rs", 1, "the folders in which a picture that a program gave to the terminal (`t=t`) may be taken away once it was read: nothing is made or written there; a file goes only if its name says it was made for the terminal and its whole path, links followed, lies in a temporary folder, where the person can take away only their own files"),
     ("typeahead/rank.rs", 1, "a list of places that are not offered as a project, not a use"),
+    ("workspace/carry_on/computer_tests/live.rs", 4, "test text: the folder that a stand-in pane says it stands in, written as a plain string that nobody makes, writes or removes"),
     ("workspace/editor_door.rs", 1, "the scrollback file of a pane: atomic_file::private_folder refuses a folder that is not the user's alone"),
     ("worktree.rs", 1, "the log of a setup that has no git folder: a random name made by create_new 0600 (private_log_in)"),
 ];

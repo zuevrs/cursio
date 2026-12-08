@@ -60,14 +60,16 @@ fn stands_under_sign_in(boxes: &Boxes, who: &str) {
     assert!(line.0 >= card.0 - 0.5 && line.0 + line.2 <= card.0 + card.2 + 0.5, "{who}: it stays in the card: {line:?} {card:?}");
 }
 
-// Mended to the new fact: the line says the name that Grok's card gives it (`Grok Build`), not the word that its sign-in asks with.
-const GROK_LINE: &str = "Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.";
+/// The line under a Grok sign-in. It says the name that the card has (Grok Build since the agent was renamed), so the test takes the name from the card.
+fn grok_line() -> String {
+    format!("Opens {}\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.", crate::vendors::VendorId::Grok.spec().display_name)
+}
 
 #[gpui_kit::test]
 fn the_card_of_grok_with_its_one_way_says_under_sign_in_that_its_own_screen_opens_and_where_the_code_goes(cx: &mut TestAppContext) {
     // The older shape of its handshake, one way: one button, and the line under it.
     let (line, rows, boxes) = card_of(cx, "Grok", &[("Grok", "")], &[0]);
-    assert_eq!((line.as_deref(), rows.len()), (Some(GROK_LINE), 0));
+    assert_eq!((line.as_deref(), rows.len()), (Some(grok_line().as_str()), 0));
     stands_under_sign_in(&boxes, "Grok");
 }
 
@@ -77,7 +79,7 @@ fn the_card_of_the_real_grok_says_it_under_the_row_of_its_page_and_not_under_the
     let ways = [("xai.api_key", "XAI_API_KEY or api_key/env_key in config.toml"), ("Grok", "Sign in with Grok")];
     let (line, rows, boxes) = card_of(cx, "Grok", &ways, &[1]);
     assert_eq!(line, None, "no line under a button: there are two rows");
-    assert_eq!(rows, [Some("XAI_API_KEY or api_key/env_key in config.toml".to_string()), Some(format!("Sign in with Grok\n{GROK_LINE}"))], "the line is the second line of the row of the page, and the key row says what the agent says of it and no more");
+    assert_eq!(rows, [Some("XAI_API_KEY or api_key/env_key in config.toml".to_string()), Some(format!("Sign in with Grok\n{}", grok_line()))], "the line is the second line of the row of the page, and the key row says what the agent says of it and no more");
     let names: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-ask-51-")).collect();
     assert!(boxes.contains_key("chat-ask-51-0") && boxes.contains_key("chat-ask-51-1"), "both rows are drawn: {names:?}");
     assert!(!boxes.contains_key("chat-ask-51-opens"), "no line under the rows: {names:?}");

@@ -52,7 +52,7 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
     config.terminal.history_file = "~/.zsh_history".into();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let light = Theme::new(Appearance::Light);
-    let updates = Rc::new(RefCell::new(0usize));
+    let updates = Rc::new(RefCell::new(Vec::<usize>::new()));
     let subs: Vec<_> = cx
         .update_window(handle, |_, window, cx| {
             let fields: Vec<Entity<Field>> = {
@@ -61,11 +61,13 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
                 all.extend(view.computers.all_fields().into_iter().cloned());
                 all
             };
+            *updates.borrow_mut() = vec![0; fields.len()];
             let subs: Vec<_> = fields
                 .iter()
-                .map(|field| {
+                .enumerate()
+                .map(|(at, field)| {
                     let updates = updates.clone();
-                    cx.observe(field, move |_, _| *updates.borrow_mut() += 1)
+                    cx.observe(field, move |_, _| updates.borrow_mut()[at] += 1)
                 })
                 .collect();
             view.update(cx, |view, cx| {
@@ -87,7 +89,11 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
     drop(subs);
     // MENDED: the box that a computer is renamed in is a sixth field of the computers (`Rename`, `computer_rename.rs`), and it is dressed again with the others.
     // Mended to the new fact (b3511, b3513): two fields joined the six of the page, the path of the SSH agent and the filter over the list, and each is told of a theme as the others are.
-    assert_eq!(*updates.borrow(), 9, "fallback font + 8 computer fields should all be notified on set_theme");
+    // Mended to the new fact: a field may be told more than once (the page is shown again with new words after the theme), so what is pinned is that EACH field heard of the theme, not how many
+    // calls there were in all.
+    let heard = updates.borrow().clone();
+    assert_eq!(heard.len(), 9, "the fallback font and the eight fields of the Computers page");
+    assert!(heard.iter().all(|times| *times >= 1), "fallback font + 8 computer fields should all be notified on set_theme: {heard:?}");
 }
 
 #[gpui_kit::test]

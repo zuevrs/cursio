@@ -286,7 +286,10 @@ fn a_line_prints_what_it_is_told_in_the_order_it_comes_and_ends_1_when_the_serve
         let (mut line, server) = line_to_a_server(&["float", "events"], Then::Tell(news.clone()));
         let wanted = Asked { json, panes: vec![3], kinds: vec![EventKind::Bell, EventKind::Title] };
         let mut printed_lines = Vec::new();
-        let ended = listen_on(&mut line, &wanted, |text| printed_lines.push(text));
+        let ended = listen_on(&mut line, &wanted, |text| {
+            printed_lines.push(text);
+            true
+        });
         assert_eq!(ended, Ok(1), "the server hung up, which ends the stream: code 1");
         let expected: Vec<String> = [event(EventKind::Title), event(EventKind::Bell), bare(EventKind::Gone)].iter().map(|told| printed(told, json)).collect();
         assert_eq!(printed_lines, expected, "one line for each event, as it came");
@@ -296,10 +299,29 @@ fn a_line_prints_what_it_is_told_in_the_order_it_comes_and_ends_1_when_the_serve
 }
 
 #[test]
+fn a_reader_that_has_gone_ends_the_stream_at_the_line_that_finds_it_so_with_code_0_and_no_word_of_the_server() {
+    // `cursio events | head -n 1`: the pipe is shut once the first line is read and the write of the next one fails. A `println!` panics on that, so what a write says is what the stream is told.
+    let news = vec![Reply::Event(event(EventKind::Title)), Reply::Event(event(EventKind::Bell)), Reply::Event(bare(EventKind::Gone))];
+    let (mut line, server) = line_to_a_server(&["float", "events"], Then::Tell(news));
+    let wanted = Asked { json: false, panes: Vec::new(), kinds: Vec::new() };
+    let mut written = 0;
+    let ended = listen_on(&mut line, &wanted, |_| {
+        written += 1;
+        written < 2
+    });
+    assert_eq!(written, 2, "the second line is the one that found the reader gone, and nothing is written after it");
+    assert_eq!(ended, Ok(0), "a reader that is gone is no fault of the server: the stream ends with code 0");
+    assert!(server.join().unwrap().is_some());
+}
+
+#[test]
 fn a_server_that_refuses_is_the_fault_of_its_own_words_and_ends_the_stream() {
     let (mut line, server) = line_to_a_server(&["events"], Then::Refuse("no room for one more"));
     let mut printed_lines = Vec::new();
-    let ended = listen_on(&mut line, &Asked { json: true, panes: Vec::new(), kinds: Vec::new() }, |text| printed_lines.push(text));
+    let ended = listen_on(&mut line, &Asked { json: true, panes: Vec::new(), kinds: Vec::new() }, |text| {
+        printed_lines.push(text);
+        true
+    });
     let words = ended.expect_err("a refusal is a fault");
     assert!(words.contains("no room for one more"), "{words}");
     assert!(printed_lines.is_empty());
@@ -349,7 +371,7 @@ fn the_server_of_this_build_tells_a_line_what_an_agent_says_and_holds_it_to_what
 
     let wanted = asked(&format!("--json --pane {watched} --kind state"));
     let (told, lines) = mpsc::channel::<String>();
-    let listening = std::thread::spawn(move || listen_on(&mut line, &wanted, move |text| drop(told.send(text))));
+    let listening = std::thread::spawn(move || listen_on(&mut line, &wanted, move |text| told.send(text).is_ok()));
 
     // The line says what it asks, and the server takes it a moment later: an agent that changes its state again and again is told once it does.
     let mut line_of_json = None;

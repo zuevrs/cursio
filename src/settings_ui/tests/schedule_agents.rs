@@ -67,7 +67,7 @@ fn one_program_that_has_two_names_is_one_chip() {
         names
     };
     assert_eq!(names(), ["Cursor Agent", "Grok Build"], "two files, two chips");
-    let _same = crate::vendors::cursor::kind::forced_twins(true);
+    let _same = crate::testkit::vendors::cursor::kind::forced_twins(true);
     assert_eq!(names(), ["Grok Build"]);
 }
 

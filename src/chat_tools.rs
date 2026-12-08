@@ -746,6 +746,16 @@ pub struct Tree {
 /// How many levels of calls are shown inside each other: what is deeper is shown flat, in the last.
 pub const DEPTH: usize = 3;
 
+impl crate::chat::ChatLog {
+    /// The tree of the calls as a window reads it: what goes on after the turn that began it (`going_on`) is at work, though a footer stands after it. It stands here, with the window's
+    /// own reading of the log, so that the file of the engine says nothing of the window.
+    pub fn tree(&self) -> Tree {
+        let mut tree = Tree::of(&self.items);
+        tree.carry(&self.items, &self.going_on);
+        tree
+    }
+}
+
 impl Tree {
     pub fn of(items: &[Item]) -> Tree {
         let mut tree = Tree { parent: vec![None; items.len()], steps: HashMap::new(), over: vec![false; items.len()] };

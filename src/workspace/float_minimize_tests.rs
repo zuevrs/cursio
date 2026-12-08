@@ -93,7 +93,8 @@ fn describe_says_that_a_float_is_put_away_and_the_pane_stays_in_the_list(cx: &mu
     run(cx, handle, &view, |ws, window, cx| assert!(ws.minimize_float(2, window, cx)));
     let said = cx.update(|cx| view.read(cx).describe(cx));
     assert!(said.contains("pane 2:") && said.contains("[floating bottom-right, minimized]"), "{said}");
-    assert!(said.contains("float pane 2 at bottom-right over pane 3, default size, minimized"), "{said}");
+    // Mended to the new fact: a float comes out at the size of its tile (`float_size_of_tile`), so the line gives that size and not `default size`.
+    assert!(said.contains("float pane 2 at bottom-right over pane 3, size ") && said.contains("%, minimized\n"), "{said}");
 }
 
 #[gpui_kit::test]

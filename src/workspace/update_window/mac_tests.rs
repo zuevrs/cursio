@@ -12,8 +12,9 @@ use crate::mac_install::kit::{Ditto, Hdiutil, ditto, hdiutil, image_with, put_ap
 use crate::mac_install::{self, Programs};
 use crate::testkit::scratch::fresh;
 use crate::testkit::stage::executable;
-use crate::update_check::signed::fixtures::{DL_KEY, DL_LIST, DL_LIST_SIG, DL_LIST_WRONG_SUM, DL_LIST_WRONG_SUM_SIG};
-use crate::update_check::signed::{self, Trust};
+use crate::testkit::update_check::signed::fixtures::{DL_KEY, DL_LIST, DL_LIST_SIG, DL_LIST_WRONG_SUM, DL_LIST_WRONG_SUM_SIG};
+use crate::testkit::update_check::signed::use_key_in_this_test;
+use crate::update_check::signed::Trust;
 use crate::update_check::{self, Record, download};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
@@ -488,7 +489,7 @@ fn dmg_stands(kit: &Kit) -> bool {
 /// checked at this press. Nothing is opened, the card says to try again, and the file stays for the next press, which asks again.
 #[gpui_kit::test]
 fn a_file_whose_signed_list_cannot_be_asked_for_again_is_left_in_place_and_nothing_is_opened(cx: &mut TestAppContext) {
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let kit = kit_of_the_signed_release("mac-window-no-road");
     std::fs::remove_file(&kit.curl).unwrap();
     let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
@@ -504,7 +505,7 @@ fn a_file_whose_signed_list_cannot_be_asked_for_again_is_left_in_place_and_nothi
 /// A release whose list was signed by the key and names the file: the pair that vouched for it is kept beside it, so a press settles it with no network, and the card says that it is signed.
 #[gpui_kit::test]
 fn a_release_whose_signed_list_names_the_file_is_opened_with_no_network_and_the_card_says_it_is_signed(cx: &mut TestAppContext) {
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let kit = kit_of_the_signed_release("mac-window-signed");
     let folder = kit.dmg.parent().unwrap().to_path_buf();
     std::fs::write(folder.join("SHA256SUMS"), DL_LIST).unwrap();
@@ -521,7 +522,7 @@ fn a_release_whose_signed_list_names_the_file_is_opened_with_no_network_and_the_
 /// A file whose signed list gives it another checksum than the one beside it is not opened, and it is not kept: the update stops with the words of that, and the next press fetches it again.
 #[gpui_kit::test]
 fn a_whole_file_that_the_signed_list_does_not_stand_behind_is_removed_and_nothing_is_opened(cx: &mut TestAppContext) {
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let kit = kit_of_the_signed_release("mac-window-not-signed-for");
     std::fs::write(kit.serve.join("SHA256SUMS"), DL_LIST_WRONG_SUM).unwrap();
     std::fs::write(kit.serve.join("SHA256SUMS.sig"), DL_LIST_WRONG_SUM_SIG).unwrap();
@@ -546,7 +547,7 @@ fn a_whole_file_that_the_signed_list_does_not_stand_behind_is_removed_and_nothin
 /// many words that it is not signed.
 #[gpui_kit::test]
 fn a_release_with_no_signature_is_opened_and_the_card_says_it_is_not_signed(cx: &mut TestAppContext) {
-    let _key = signed::use_key_in_this_test(DL_KEY);
+    let _key = use_key_in_this_test(DL_KEY);
     let kit = kit_of_the_signed_release("mac-window-unsigned");
     let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
     assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));

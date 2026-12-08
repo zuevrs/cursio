@@ -4054,14 +4054,6 @@ impl ChatLog {
         }
     }
 
-    /// The tree of the calls as a window reads it: what goes on after the turn that began it (`going_on`) is at work, though a footer stands after it.
-    #[cfg(feature = "gui")]
-    pub fn tree(&self) -> crate::chat_tools::Tree {
-        let mut tree = crate::chat_tools::Tree::of(&self.items);
-        tree.carry(&self.items, &self.going_on);
-        tree
-    }
-
     /// Brings what `Scans` keeps of the questions up to the items: each item is looked at once, and what `forget` gave back is looked at again.
     fn note_asks(&mut self) {
         let len = self.items.len();

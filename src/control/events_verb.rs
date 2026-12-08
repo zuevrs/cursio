@@ -128,16 +128,21 @@ fn ended_words() -> String {
 }
 
 /// The conversation of `events` over a line that is made: a server that did not say `events` is refused in words and sent nothing, and else each event that the server tells, as the text of its line, goes to `out`
-/// until the server ends, which is the code 1 with one plain line on the error stream. The server's refusal, or a line that breaks, is the error.
-fn listen_on(line: &mut Line, asked: &Asked, mut out: impl FnMut(String)) -> Done {
+/// until the server ends, which is the code 1 with one plain line on the error stream, or until `out` says that nobody reads any more (the pipe of `cursio events | head -n 1` is shut), which is the code 0 and no
+/// line, for nobody is there to read it. The server's refusal, or a line that breaks, is the error.
+fn listen_on(line: &mut Line, asked: &Asked, mut out: impl FnMut(String) -> bool) -> Done {
     if !line.serves(READS_EVENTS) {
         return Err(OLDER_SERVER_FOR_EVENTS.into());
     }
+    let mut read = true;
     line.listen(&asked.panes, &asked.kinds, |event| {
-        out(printed(&event, asked.json));
-        true
+        read = out(printed(&event, asked.json));
+        read
     })
     .map_err(io)?;
+    if !read {
+        return Ok(0);
+    }
     eprintln!("cursio: {}", ended_words());
     Ok(1)
 }
@@ -147,7 +152,11 @@ fn listen_on(line: &mut Line, asked: &Asked, mut out: impl FnMut(String)) -> Don
 pub(super) fn events(rest: &[String]) -> Done {
     let asked = read(rest)?;
     let mut line = connect(false)?;
-    listen_on(&mut line, &asked, |text| println!("{text}"))
+    // A write that fails, as to a pipe that was shut, is a reader that has gone; `println!` would panic on it.
+    listen_on(&mut line, &asked, |text| {
+        use std::io::Write as _;
+        writeln!(std::io::stdout().lock(), "{text}").is_ok()
+    })
 }
 
 #[cfg(test)]

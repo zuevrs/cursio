@@ -138,8 +138,11 @@ fn the_words_of_a_value_find_it_and_escape_leaves_the_page_without_a_pick(cx: &m
     find_command(cx, &o, Command::ChangeFontWeight);
     press(cx, &o, "enter");
     press(cx, &o, "escape");
-    assert!(!list_is_open(cx, &o), "Esc leaves");
+    // Mended to the new fact: a page that was opened from the list goes back to the list on Esc (`PaletteEvent::Back`), and a second Esc leaves the search.
+    assert!(palette_says(cx, &o).starts_with("palette: everything"), "Esc goes back to the list that opened it: {}", palette_says(cx, &o));
     assert!(o.heard.borrow().is_empty(), "and picks nothing: {:?}", o.heard.borrow());
+    press(cx, &o, "escape");
+    assert!(!list_is_open(cx, &o), "a second Esc leaves");
 }
 
 #[gpui_kit::test]

@@ -809,7 +809,18 @@ mod tests {
             let pick = pick_for(&fact.id, fact.to).unwrap_or_else(|| panic!("no pick for {}", fact.id));
             assert_ne!(pick, pick_for(&fact.id, !fact.to).unwrap(), "{}: the two ways are two picks", fact.id);
             let changes = pick.changes();
-            assert_eq!(changes.len(), 1, "{}: one key", fact.id);
+            // One key is set; a switch whose key had an older name (`terminal-min-contrast`) clears that name in the same table too, so that the file never says it twice.
+            let sets: Vec<_> = changes.iter().filter_map(|change| match change { crate::config_edit::Change::Set { table, .. } => Some(*table), _ => None }).collect();
+            assert_eq!(sets.len(), 1, "{}: one key is set: {changes:?}", fact.id);
+            assert!(
+                changes.iter().all(|change| match change {
+                    crate::config_edit::Change::Set { .. } => true,
+                    crate::config_edit::Change::Unset { table, .. } => *table == sets[0],
+                    _ => false,
+                }),
+                "{}: no other key is touched: {changes:?}",
+                fact.id
+            );
         }
         assert_eq!(pick_for("no-such-switch", true), None);
     }

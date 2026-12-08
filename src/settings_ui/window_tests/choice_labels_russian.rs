@@ -11,8 +11,6 @@ const SHOWN_IN_ENGLISH: &[(&str, &str, &str)] = &[
     ("fade-amount", "Light", "the row of the table for `Light` is the word of a theme (`Светлая`, light-coloured), which says another thing of an amount; the three words of the track wait for words of their own"),
     ("fade-amount", "Medium", "one word of the track `Light | Medium | Strong`, which is translated whole or not at all"),
     ("fade-amount", "Strong", "one word of the track `Light | Medium | Strong`, which is translated whole or not at all"),
-    ("focus-border-animation", "None", "`None` and `No` are one Russian word, so the control of this word could not be named by its English (`i18n::source`) and would be named by its place; the track stays English, as it always was"),
-    ("focus-border-animation", "Fade", "one word of the track `None | Fade | Glide`, which is translated whole or not at all"),
 ];
 
 #[gpui_kit::test]

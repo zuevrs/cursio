@@ -114,7 +114,7 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("workspace.rs", 0, "none: the title of the window says the label of the project"),
     ("workspace/card/session_groups.rs", 3, "the model of the groups of the Sessions has no window round it and names a folder and a project by their folders; `Workspace::earlier_layout` puts the label of the project over the name of a group of a project where the rows are made, and a group of a folder says the folder's own name"),
     ("workspace/page_pickers.rs", 1, "the list of folders of the chip of the start folder says folders, by their own names and where they are, not projects"),
-    ("workspace/palette.rs", 2, "the search of the palette finds a tab, and each pane of a tab that has several, by the name of its project's folder as well as by the name that was given (the row says the label)"),
+    ("workspace/palette.rs", 3, "the search of the palette finds a tab, and each pane of a tab that has several, by the name of its project's folder as well as by the name that was given (the row says the label); and a project of another Computer is named by its folder, as the names that this Mac gave to its own folders are no names there"),
     ("workspace/project_follow.rs", 1, "the projects of a Computer are folders over there, which no table of this Mac names"),
     ("workspace/sidebar_computers.rs", 1, "the tabs of another Computer are listed by the folders of that Computer, which no table of this Mac names"),
     ("workspace/strip_scope.rs", 2, "a row of the menu of the scope that the facts do not list, and the search of the menu, which also finds a project by the name of its folder"),

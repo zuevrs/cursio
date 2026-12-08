@@ -8911,46 +8911,6 @@ Change cursor trail style…	Изменить стиль шлейфа курсо
 Change animation style…	Изменить стиль анимации…
 Change scrollbar…	Изменить полосу прокрутки…
 Change display language…	Изменить язык интерфейса…
-Select option key behavior…	Выберите поведение клавиши Option…
-Select quick terminal display…	Выберите экран быстрого терминала…
-Select cursor trail style…	Выберите стиль шлейфа курсора…
-Select animation style…	Выберите стиль анимации…
-Select scrollbar…	Выберите полосу прокрутки…
-Select display language…	Выберите язык интерфейса…
-Trail	Шлейф
-Animation	Анимация
-Quick terminal display	Экран быстрого терминала
-cursor trail style glide jump comet warp sweep blaze rainbow gradient frozen cells animation smear terminal caret	шлейф курсора стиль скольжение прыжок комета варп взмах пламя радуга градиент заморозка ячейки анимация размытие терминал каретка
-animation style motion move snappy natural off reduce speed swing bounce panes tabs interface	стиль анимации движение двигать быстрая естественная выкл уменьшить скорость качание отскок панели вкладки интерфейс
-scrollbar scroll bar automatic always never overlay show hide terminal thumb track	полоса прокрутки прокрутка скроллбар автоматически всегда никогда поверх показать скрыть терминал ползунок дорожка
-display language english russian russkiy locale translation words window interface automatic system	язык интерфейса английский русский локаль перевод слова окно интерфейс автоматически система
-alt both escape meta sends shortcuts	alt оба escape meta отправляет сочетания
-special layout characters accents types plain signs	специальные раскладка символы акценты печатает обычные знаки
-left only side	левая только сторона слева
-right only side	правая только сторона справа
-auto automatic layout decides usual default	авто автоматически раскладка решает обычный по умолчанию
-mouse pointer cursor under	мышь указатель курсор под
-active window app front focused	активное окно приложение переднее в фокусе
-menu bar primary main	строка меню основной главный
-cells cell block plain default step	ячейки ячейка блок обычный по умолчанию шаг
-warp stretch pull tunnel	варп растяжение тянуть туннель
-sweep brush wipe swipe	взмах кисть стереть мазок
-comet tail head streak	комета хвост голова полоса
-blaze fire flame	пламя огонь
-blaze tapered thin end fire flame	пламя сужающееся тонкий конец огонь
-blaze no trail head only fire flame	пламя без шлейфа только голова огонь
-rainbow bands colours colors	радуга полосы цвета
-gradient ramp fade colours colors	градиент переход затухание цвета
-frozen still freeze old cell stays	заморозка неподвижный застывает старая ячейка остаётся
-snappy quick fast short	быстрая резкая короткая
-natural swing soft slower bounce	естественная качание мягкая медленнее отскок
-off none still no motion reduce	выкл нет без движения неподвижно уменьшить
-automatic auto while scrolling overlay	автоматически авто при прокрутке поверх
-always shown visible show	всегда показана видна показывать
-never hidden hide off	никогда скрыта скрывать выкл
-english en	английский en
-russian russkiy ru	русский russkiy ru
-automatic auto system follow computer	автоматически авто система следует компьютер
 # Moving a tab to another project (b4266): src/workspace/tab_to_project.rs, src/workspace/tab_ops.rs, src/workspace/sidebar.rs, src/workspace/tab_group.rs, src/palette.rs
 Move tab to project…	Переместить вкладку в проект…
 Move tab to previous project	Переместить вкладку в предыдущий проект
@@ -9566,24 +9526,15 @@ The last lines that the session server wrote	Последние строки, к
 No server output yet	Сервер пока ничего не написал
 Newest at the bottom	Новые строки внизу
 Cannot read the server log: {why}	Не удаётся прочитать журнал сервера: {why}
-Change padding color	Изменить цвет отступов
-Change cursor trail style	Изменить стиль шлейфа курсора
-Change animation style	Изменить стиль анимации
-Change scrollbar	Изменить полосу прокрутки
-Change display language	Изменить язык интерфейса
 Select option key behavior…	Выберите поведение клавиши Option…
-Option	Option
 Select quick terminal display…	Выберите экран быстрого терминала…
 Quick terminal display	Экран быстрого терминала
-Select padding color…	Выберите цвет отступов…
-Padding	Отступы
 Select cursor trail style…	Выберите стиль шлейфа курсора…
 Trail	Шлейф
 Select animation style…	Выберите стиль анимации…
 Animation	Анимация
 Select scrollbar…	Выберите вид полосы прокрутки…
 Select display language…	Выберите язык интерфейса…
-padding color colour fill background extend edge margin border gap terminal window around text	отступы цвет заливка фон продолжить край поля граница зазор терминал окно вокруг текст
 cursor trail style glide jump comet warp sweep blaze rainbow gradient frozen cells animation smear terminal caret	курсор шлейф стиль след прыжок комета варп взмах пламя радуга градиент заморозка клетки анимация терминал каретка
 animation style motion move snappy natural off reduce speed swing bounce panes tabs interface	анимация стиль движение быстрая естественная выключить уменьшить скорость качание отскок панели вкладки интерфейс
 scrollbar scroll bar automatic always never overlay show hide terminal thumb track	полоса прокрутки скролл автоматически всегда никогда поверх показать скрыть терминал ползунок дорожка
@@ -9596,9 +9547,6 @@ auto automatic layout decides usual default	авто автоматически 
 mouse pointer cursor under	мышь указатель курсор под
 active window app front focused	активное окно приложение переднее в фокусе
 menu bar primary main	строка меню основной главный
-background plain default theme	фон обычный по умолчанию тема
-extend edge nearest cell match	продолжить край ближайшая клетка совпадать
-extend always every time without exception	продолжать всегда каждый раз без исключений
 cells cell block plain default step	клетки клетка блок обычный по умолчанию шаг
 warp stretch pull tunnel	варп растяжение тянуть туннель
 sweep brush wipe swipe	взмах мазок стирание проведение

@@ -108,7 +108,7 @@ fn running_in(id: u32, session: &str) -> PaneInfo {
             session: Some(session.into()),
             doing: None,
         }),
-        ..crate::wire::pane_info_for_test(id)
+        ..crate::testkit::wire::pane_info_for_test(id)
     }
 }
 

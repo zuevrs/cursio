@@ -108,6 +108,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("OpenHistory", "the row that is picked is typed into the pane in front: there is none"),
     ("InsertRecentPath", "the path that is picked is typed into the pane in front: there is none"),
     ("AskAgent", "it asks about what is selected in a pane: there is none"),
+    ("RunCommand", "a key that a person gave to a command of the palette that the table of keys writes no row for: what a command does with no tab to act on is the palette's to say there"),
     ("ToggleFiles", "the panel of the files and the changes of a pane's folder is not drawn in this window"),
     ("ToggleFilesFill", "the panel of the files and the changes is not drawn in this window"),
     ("FindFile", "it puts the keyboard in a search field of that panel, which is not drawn: Cmd-T would not be heard after it"),

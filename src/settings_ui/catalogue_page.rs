@@ -1123,7 +1123,7 @@ mod tests {
         let state_of = |_: &Entry| State::Ready;
         let ids = || listed(&entries, &state_of, &|_| true).iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(), ["Cursor Agent (work)", "Cursor Agent", "Grok"], "two files, two agents");
-        let _same = crate::vendors::cursor::kind::forced_twins(true);
+        let _same = crate::testkit::vendors::cursor::kind::forced_twins(true);
         assert_eq!(ids(), ["Cursor Agent (work)", "Grok"], "one file: Cursor Agent is Grok, listed once, even though the config asked for it to open as a Thread");
     }
 }

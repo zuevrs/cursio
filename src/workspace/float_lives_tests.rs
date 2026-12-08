@@ -63,7 +63,8 @@ fn describe_names_each_float_with_its_corner_and_its_pane_over_which_it_floats(c
     });
     let said = cx.update(|cx| view.read(cx).describe(cx));
     assert!(said.contains("pane 2:") && said.contains("[floating top-left]"), "{said}");
-    assert!(said.contains("floats: tab 0: 1 of 3\n  float pane 2 at top-left over pane 3, default size\n"), "{said}");
+    // Mended to the new fact: a float comes out at the size of its tile (`float_size_of_tile`), so the line gives that size and not `default size`.
+    assert!(said.contains("floats: tab 0: 1 of 3\n  float pane 2 at top-left over pane 3, size "), "{said}");
     // No float, no line: what a script reads of a window without one is what it was. (The same window, with the float back in the split: a
     // second `open` would wait for the window lock that this test holds.)
     run(cx, handle, &view, |ws, window, cx| {

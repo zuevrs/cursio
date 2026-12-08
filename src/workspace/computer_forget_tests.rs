@@ -73,8 +73,11 @@ fn escape_at_the_question_leaves_the_computer_where_it_is(cx: &mut TestAppContex
     press(cx, &o, "enter");
     assert!(palette_says(cx, &o).starts_with("palette: question"));
     press(cx, &o, "escape");
-    assert!(!list_is_open(cx, &o), "Esc leaves");
+    // Mended to the new fact: a page that was opened from the list goes back to the list on Esc (`PaletteEvent::Back`), and a second Esc leaves the search.
+    assert!(palette_says(cx, &o).starts_with("palette: everything"), "Esc goes back to the list that opened it: {}", palette_says(cx, &o));
     assert!(o.heard.borrow().is_empty(), "and nothing is written: {:?}", o.heard.borrow());
+    press(cx, &o, "escape");
+    assert!(!list_is_open(cx, &o), "a second Esc leaves");
 }
 
 #[gpui_kit::test]
