@@ -442,7 +442,9 @@ fn the_frame_of_omp_is_what_the_screens_show() {
     let frame = &omp_card::DRAFT_FRAME;
     assert_eq!(frame.marks, ["\u{276f}"]);
     assert_eq!((frame.indent, frame.foot_rows, frame.ghost, frame.status_row), (2, 1, true, false));
-    assert!(matches!(frame.edge, super::draft_frame::Edge::Rules));
+    // Mended to the new fact: omp draws its box in eight shapes since 19.0.0 and the card tells them by what they draw (`Edge::Composer`, read on omp 19.4.9 in
+    // `draft_frame_omp_shapes_tests`). The shape of 18.16.0 is `claude` among them and is read as it was: the screens of this table are the proof.
+    assert!(matches!(frame.edge, super::draft_frame::Edge::Composer));
 }
 
 // ---- omp 19.0.0: the title of the session in the top rule (b5353) -----------------------------------------------------------------------------

@@ -7509,6 +7509,11 @@ mod prompt;
 #[path = "server_prompt_tests.rs"]
 mod prompt_tests;
 
+/// What it says of a pane whose agent is omp, in each of the eight shapes that omp draws its box in.
+#[cfg(test)]
+#[path = "server_prompt_omp_tests.rs"]
+mod prompt_omp_tests;
+
 /// A helper that has shown nothing for 15 minutes: its parent is told once for the quiet spell, and the windows say how long on its card.
 #[path = "server_quiet.rs"]
 mod quiet;

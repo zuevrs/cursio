@@ -32,6 +32,12 @@
 //! does the same with no indent under the first row, and the terminal wraps a long line wherever it reaches the last column (`Edge::Flush`). pi draws no mark at all, so its box is told by the row of figures under it and
 //! by the cursor standing in it (`Edge::Rules` with no mark). A card is `ghost` where the box shows an example sentence that is not the same at each start (Hermes Agent) or where nothing but the cursor says which
 //! rows are the box (pi). Every cut of each of these screens and every row left out of it gives nothing or words that were typed (`draft_frame_newer_tests`).
+//!
+//! omp draws its box in one of eight shapes (`composer.shape`): `band` since omp 19.0.0, which a person who never picked one gets, and `claude`, the one that its
+//! card was first read on. Its card reads all eight (`Edge::Composer`, `composer`: each shape is told by what it draws, and the real screens of each, in four states, are
+//! `omp_shapes/`).
+
+mod composer;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -61,6 +67,10 @@ pub enum Edge {
     /// `Rules` for an agent whose two rules reach the last column of the screen and whose transcript has rules of its own of another width (Antigravity draws one of 60 columns over a message that
     /// was sent): the two rules of the box are as wide as the screen, and two that are not (the separator of a turn, a row that was cut in the middle) are not the box's.
     Spanning,
+    /// An agent that draws the box in one of several shapes and says which in its settings (omp's eight: `band`, `box`, `claude`, `pi`, `borderless`, `rule`, `field` and `rail`). The
+    /// shape is not the card's to say: `composer` tries each against the foot of the screen and takes the one that is there whole, and the rows it gives are the words as they stand
+    /// (`Found::words_only`), except for the shape that the card's own `marks` and `indent` describe (omp's `claude`, two rules and a heavy angle), which is read as `Rules` always was.
+    Composer,
 }
 
 /// What an empty box shows in place of words, which are never the person's.
@@ -156,6 +166,9 @@ struct Found<'a> {
     left: usize,
     /// The columns that a row may take, the mark counted; 0 where it is not known, and no row is then taken for the end of a wrapped line.
     width: usize,
+    /// Whether the rows are the words as they stand, with what the shape put before them and after them already taken off (`Edge::Composer`): `left` is how many columns that was, and the
+    /// card's `marks` and `indent` are not asked. False for every other box, whose rows begin with the mark and are indented under it.
+    words_only: bool,
 }
 
 /// What the box of an agent's own screen holds, as far as the screen shows it (`look`).
@@ -179,6 +192,14 @@ pub enum Held {
 #[cfg(test)]
 pub fn read(frame: &DraftFrame, screen: &str, columns: usize) -> Option<String> {
     read_at(frame, screen, columns, None)
+}
+
+/// Which finders of omp's composer (`Edge::Composer`) read `screen`, each asked alone: the screen of one shape is read by one (only the tests ask).
+#[cfg(test)]
+pub fn composer_readers(frame: &DraftFrame, screen: &str, columns: usize) -> Vec<&'static str> {
+    let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let used = rows.iter().rposition(|row| !row.is_empty()).map_or(0, |at| at + 1);
+    composer::readers(frame, &rows[..used], columns)
 }
 
 /// `look_at` with no cursor, as `read` is `read_at` with none: only the tests ask it so (the window always has the cursor).
@@ -281,10 +302,19 @@ pub fn prompt_row(screen: &str, columns: usize) -> Option<String> {
         }
         let found = framed(frame, &rows, columns)?;
         let first = found.rows.first().copied()?;
-        if is_numbered(after_mark(frame, first)?) {
-            return None;
-        }
-        Some(first.trim().replace('\u{a0}', " ").chars().filter(|&ch| keeps(ch)).collect())
+        // The rows of a shape that is told by what it draws (`Edge::Composer`) are the words with its marks already taken off, so the row of the prompt is the screen's own.
+        let row = if found.words_only {
+            if is_numbered(first) {
+                return None;
+            }
+            rows[found.first_row]
+        } else {
+            if is_numbered(after_mark(frame, first)?) {
+                return None;
+            }
+            first
+        };
+        Some(row.trim().replace('\u{a0}', " ").chars().filter(|&ch| keeps(ch)).collect())
     })
 }
 
@@ -306,6 +336,7 @@ fn framed<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<Fo
         Edge::Footed => plain(frame, rows, columns, 1),
         Edge::Bar => bar_box(frame, rows, height),
         Edge::Box => cornered(frame, rows, columns),
+        Edge::Composer => composer::find(frame, rows, columns),
     }
 }
 
@@ -331,7 +362,7 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str], spanning: Option<usize>) -> O
     // corners and a space is kept on each side of the words.
     let barred = inside.iter().filter(|row| row.starts_with(BARS)).count();
     if barred == 0 {
-        return Some(Found { rows: inside.to_vec(), first_row: top + 1, barred: false, left: 0, width });
+        return Some(Found { rows: inside.to_vec(), first_row: top + 1, barred: false, left: 0, width, words_only: false });
     }
     if barred != inside.len() {
         return None;
@@ -342,7 +373,7 @@ fn ruled<'a>(frame: &DraftFrame, rows: &[&'a str], spanning: Option<usize>) -> O
         let after = after.strip_prefix(' ').unwrap_or(after);
         kept.push(after.trim_end().strip_suffix(BARS)?.trim_end());
     }
-    Some(Found { rows: kept, first_row: top + 1, barred: true, left: 0, width: width.saturating_sub(4) })
+    Some(Found { rows: kept, first_row: top + 1, barred: true, left: 0, width: width.saturating_sub(4), words_only: false })
 }
 
 /// A box that no rule shuts: the agent's own rows under it (its status row and its hint line), ONE blank row, and above that the row with the mark and
@@ -396,7 +427,7 @@ fn plain<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize, tail: usize) 
     if banded && !(at > 0 && is_band(rows[at - 1], UPPER_BAND)) {
         return None;
     }
-    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, left: 0, width })
+    Some(Found { rows: rows[at..gap].to_vec(), first_row: at, barred: false, left: 0, width, words_only: false })
 }
 
 /// The half blocks of the bands that Gemini CLI 0.68.0 draws over and under its box when `COLORTERM` says `truecolor`, which Cursio gives every pane (`src/pty.rs`): the box is a field of its own
@@ -453,7 +484,7 @@ fn bar_box<'a>(frame: &DraftFrame, rows: &[&'a str], height: usize) -> Option<Fo
             return None;
         }
     }
-    Some(Found { rows: words.to_vec(), first_row: top + 1, barred: false, left: margin + 3, width: glyphs.saturating_sub(2) })
+    Some(Found { rows: words.to_vec(), first_row: top + 1, barred: false, left: margin + 3, width: glyphs.saturating_sub(2), words_only: false })
 }
 
 /// The edge that shuts a box of bars: a margin of spaces, `\u{2579}`, and then nothing but `\u{2580}`, at least `MIN_RULE` of them. It says how many columns the margin is and how many
@@ -507,7 +538,7 @@ fn cornered<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Option<
     }
     // The words begin after the margin, the bar and a space. Both agents wrap their text eight columns short of the screen, at 110 columns and at 70 (the captures of each at both sizes:
     // Droid's box is as wide as the screen and Grok's two columns less, and the text stops inside the box by four and by none more), so that is what a row may take.
-    Some(Found { rows: inside, first_row: top + 1, barred: false, left: margin + 2, width: columns.saturating_sub(8) })
+    Some(Found { rows: inside, first_row: top + 1, barred: false, left: margin + 2, width: columns.saturating_sub(8), words_only: false })
 }
 
 /// An edge of a box of corners: after a margin of spaces, a corner (`top`: `\u{256d}` or `\u{250c}`; otherwise `\u{2570}` or `\u{2514}`), glyphs of a rule, and the corner at the other end
@@ -615,7 +646,9 @@ fn at_cursor(frame: &DraftFrame, found: &mut Found, cursor: Cursor) -> bool {
     };
     // The rows of a box of bars or of corners begin at `left` (the margin, the bar and the space after it are not in them), and the words after the mark and its space; the rows of
     // the other boxes are the screen's own, with `left` 0.
-    if found.barred || cursor.column < found.left + frame.indent {
+    // Where the rows are only the words (`words_only`), what stood before them is in `left` already.
+    let indent = if found.words_only { 0 } else { frame.indent };
+    if found.barred || cursor.column < found.left + indent {
         return false;
     }
     found.rows.truncate(at + 1);
@@ -641,8 +674,10 @@ fn cut_at(row: &str, column: usize) -> &str {
 /// before it (the agent wrapped it) joined to that one by a space.
 fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
     let (first, rest) = found.rows.split_first()?;
+    // Rows that are only the words (`Edge::Composer`) have no mark and no indent left to take off.
+    let indent = if found.words_only { 0 } else { frame.indent };
     // A box of bars has no mark: its rows are the words as they stand, and what a person types there is no choice of a menu. Nor has pi's box between two rules.
-    let first = if frame.edge == Edge::Bar || frame.marks.is_empty() { *first } else { after_mark(frame, first)? };
+    let first = if found.words_only || frame.edge == Edge::Bar || frame.marks.is_empty() { *first } else { after_mark(frame, first)? };
     // A choice of a menu is a numbered row after a mark (`1. Yes`), never a person's words.
     if frame.edge != Edge::Bar && is_numbered(first) {
         return None;
@@ -658,10 +693,10 @@ fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
             lines.push("");
             continue;
         }
-        if !is_indented(frame, row) {
+        if !found.words_only && !is_indented(frame, row) {
             return None;
         }
-        lines.push(row.get(frame.indent..)?);
+        lines.push(row.get(indent..)?);
     }
     let mut text = String::new();
     for (at, line) in lines.iter().enumerate() {
@@ -678,12 +713,12 @@ fn words_of(frame: &DraftFrame, found: &Found) -> Option<String> {
                 } else {
                     text.push('\n');
                 }
-            } else if frame.edge == Edge::Box && carried_space(lines[at - 1], line, found.width, frame.indent) {
+            } else if frame.edge == Edge::Box && carried_space(lines[at - 1], line, found.width, indent) {
                 // Droid begins the row with the space that the break fell on, when a row is full to its last column: that space is the one between the words.
                 text.push(' ');
                 line = &line[1..];
             } else {
-                text.push(if wrapped(lines[at - 1], line, found.width, frame.indent) { ' ' } else { '\n' });
+                text.push(if wrapped(lines[at - 1], line, found.width, indent) { ' ' } else { '\n' });
             }
         }
         text.push_str(line);

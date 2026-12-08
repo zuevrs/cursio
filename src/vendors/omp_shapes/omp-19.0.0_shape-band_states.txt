@@ -1,0 +1,72 @@
+
+=== 1. the empty box ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.0.0
+
+                    Tip: Did you know? Each kitty/tmux/cmux/zellij/wezterm split keeps its
+                                 own session — `omp -c` resumes the right one
+
+
+ π > ◉ glm-5.3-flash > 🗑 live/work-omp-draft ▶──4%────────────────────────────────────────╎─────┃────────200K─
+╰─                                                                                ⇧⇥ to change thinking effort
+
+=== 2. short words typed (no Enter) ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.0.0
+
+                    Tip: Did you know? Each kitty/tmux/cmux/zellij/wezterm split keeps its
+                                 own session — `omp -c` resumes the right one
+
+
+ π > ◉ glm-5.3-flash > 🗑 live/work-omp-draft ▶──4%────────────────────────────────────────╎─────┃────────200K─
+╰─ draft check 4821
+
+=== 3. forty words, longer than a row ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.0.0
+
+                    Tip: Did you know? Each kitty/tmux/cmux/zellij/wezterm split keeps its
+                                 own session — `omp -c` resumes the right one
+
+
+ π > ◉ glm-5.3-flash > 🗑 live/work-omp-draft ▶──4%────────────────────────────────────────╎─────┃────────200K─
+╰─ word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15
+   word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30
+   word31 word32 word33 word34 word35 word36 word37 word38 word39 word40
+
+=== 4. a slash word (the menu) ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.0.0
+
+                    Tip: Did you know? Each kitty/tmux/cmux/zellij/wezterm split keeps its
+                                 own session — `omp -c` resumes the right one
+
+
+ π > ◉ glm-5.3-flash > 🗑 live/work-omp-draft ▶──4%────────────────────────────────────────╎─────┃────────200K─
+╰─ /mod
+❯ ⬢  model             Model: llm-router/glm-5.3-flash                                                       █
+  ⬢  modelpreset       Presets: none saved                                                                   █
+  📁 remove-dir        Remove a workspace directory from this session                                        │
+  🗺  plan              Plan: off                                                                             │
+  🗺  plan-review       Plan review: plan mode inactive                                                       │
+  ∿  vibe              Vibe: off                                                                             │
+  🎯 goal              Goal: off                                                                             │
+  🧭 guided-goal       Have the agent interview you in chat, then set up goal mode                           │
+  ↻  loop              Loop: off                                                                             │
+  ⇄  switch            Model: llm-router/glm-5.3-flash                                                       │

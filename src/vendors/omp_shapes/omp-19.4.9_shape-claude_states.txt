@@ -1,0 +1,70 @@
+
+=== 1. the empty box ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.4.9
+
+                   Tip: Press ←← to drill into a running or finished agent and inspect its
+                                          tool calls and transcript
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯                                                                                 ⇧⇥ to change thinking effort
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ π · ◉ glm-5.3-flash · 🗑 live/work-omp-draft · ◫ 4.8%/200K ⟲
+
+=== 2. short words typed (no Enter) ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.4.9
+
+                   Tip: Press ←← to drill into a running or finished agent and inspect its
+                                          tool calls and transcript
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ draft check 4821
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ π · ◉ glm-5.3-flash · 🗑 live/work-omp-draft · ◫ 4.8%/200K ⟲
+
+=== 3. forty words, longer than a row ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.4.9
+
+                   Tip: Press ←← to drill into a running or finished agent and inspect its
+                                          tool calls and transcript
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ word01 word02 word03 word04 word05 word06 word07 word08 word09 word10 word11 word12 word13 word14 word15
+  word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30
+  word31 word32 word33 word34 word35 word36 word37 word38 word39 word40
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ π · ◉ glm-5.3-flash · 🗑 live/work-omp-draft · ◫ 4.8%/200K ⟲
+
+=== 4. a slash word (the menu) ===
+
+                                       ████████████
+                                          ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                          ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                          ▒▒  ██                  █
+                                              ██       v19.4.9
+
+                   Tip: Press ←← to drill into a running or finished agent and inspect its
+                                          tool calls and transcript
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ /mod
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ π · ◉ glm-5.3-flash · 🗑 live/work-omp-draft · ◫ 4.8%/200K ⟲

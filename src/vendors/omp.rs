@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
-use super::draft_frame::{DraftFrame, Edge};
+use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::{FailureCause, McpConfigShape, SessionFold, VendorAcpQuirks, VendorId, VendorSessionStore, VendorSpec};
 use crate::sessions::{
     ByModel, HEAD, Homes, LIVE, Past, Product, Reach, Usage, add_part, asked, count, head_lines, last_words,
@@ -316,15 +316,21 @@ pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["Deny
 /// in the box gives nothing. Its empty box is the mark alone. The words that stand for a long paste are named from pi's own editor (`[paste #1 ...`),
 /// as a precaution and not seen on omp: no capture of a paste into omp is kept, and a wrong name here costs nothing (nobody types it). The words of
 /// `elsewhere` are the generic ones of a menu, also not seen on omp: a screen that has one in its last rows gives nothing.
+///
+/// That was the one shape that omp 18.16.0 drew. omp has eight (`composer.shape`) and has drawn `band` by default since 19.0.0, which has no rule and no angle: a status band over
+/// a row that begins with a corner. The card reads every one of them (`Edge::Composer`, told by what each draws: `draft_frame::composer`; omp 19.4.9 in all eight, four states
+/// each, `omp_shapes/`). The `marks` and the `indent` are those of the old shape (`claude`, two rules and the heavy angle), which is still read as it was; the others carry their own.
+/// An empty box has a hint at its right end, `shift-tab to change thinking effort` in the glyphs of those two keys, that is not words and is left out by the cursor, which stands at
+/// the start of an empty box; the placeholder names it too, for a cursor that stands further along.
 pub const DRAFT_FRAME: DraftFrame = DraftFrame {
-    edge: Edge::Rules,
+    edge: Edge::Composer,
     marks: &["\u{276f}"],
     indent: 2,
     foot: &[],
     status_row: false,
     foot_rows: 1,
     ghost: true,
-    placeholders: &[],
+    placeholders: &[Placeholder::Line("\u{21e7}\u{21e5} to change thinking effort")],
     stands_for: &["[paste #", "[Image #"],
     elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };

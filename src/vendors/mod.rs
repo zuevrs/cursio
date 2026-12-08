@@ -468,6 +468,9 @@ mod draft_frame_newer_tests;
 // Gemini CLI's box in a pane that has true colour: a band of half blocks over it and one under it where the other captures have blank rows, read from three real screens.
 #[cfg(test)]
 mod draft_frame_band_tests;
+// omp's eight composer shapes on the screens that omp 19 really drew in each, and its default one in 19.0.0: the words in the box, the row of a prompt, and what is not the box.
+#[cfg(test)]
+pub(crate) mod draft_frame_omp_shapes_tests;
 // The line that ends each agent's own screen (`exit_line`): one row for each card, and what a line may never be.
 #[cfg(test)]
 mod exit_line_tests;
