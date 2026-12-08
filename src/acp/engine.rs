@@ -252,6 +252,8 @@ pub(super) struct Telling {
     /// Whether the agent is let go of, and whether it can come back (`asleep.rs`): states of the Thread, told again to a window that comes later.
     asleep: Option<chat::Event>,
     wakeable: Option<chat::Event>,
+    /// Whether the Thread is idle until the next run of what its agent set going (`Event::NextRun`, `wakeups.rs`): told again to a window that comes later.
+    next_run: Option<chat::Event>,
     /// Whether the agent takes a message into the turn that is at work (`Event::TakesInTurn`): told again to a window that comes later.
     takes_in_turn: Option<chat::Event>,
     /// Whether the agent keeps its helpers' words in a file that this program reads (`Event::ReadsHelpers`, `helper_record.rs`): told again to a window that comes later.
@@ -1454,6 +1456,7 @@ impl Engine {
             Ev::CommandsEnded { found } => self.command_end_ended(found, &mut out),
             Ev::ToolSecret(secret) => self.tool_secret(secret, &mut out),
         }
+        self.tell_next_run(&mut out);
         self.route_tool_replies(&mut out);
         self.route_plan_replies(&mut out);
         out
@@ -1632,6 +1635,7 @@ impl Engine {
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::ReadsHelpers { .. } => self.chat.reads_helpers = Some(event.clone()),
             chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
+            chat::Event::NextRun { .. } => self.chat.next_run = Some(event.clone()),
             chat::Event::Running { .. } => self.chat.running = Some(event.clone()),
             chat::Event::OwnRunning { .. } => self.chat.own_running = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
@@ -1867,6 +1871,9 @@ impl Engine {
         }
         if let Some(asleep) = self.chat.asleep.clone() {
             out.push(Out::Chat(asleep));
+        }
+        if let Some(next_run) = self.chat.next_run.clone() {
+            out.push(Out::Chat(next_run));
         }
         if let Some(running) = self.chat.running.clone() {
             out.push(Out::Chat(running));

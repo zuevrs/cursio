@@ -2195,6 +2195,8 @@ Rename pane	Переименовать панель
 Asleep	Спит
 Waking	Просыпается
 Let go to save memory	Отпущена, чтобы сэкономить память
+Idle until next run	Ждёт следующего запуска
+Goes on by itself at its next run	Продолжит сам при следующем запуске
 # src/workspace/peek/find.rs
 Find in this change	Найти в этом изменении
 # src/workspace/peek/kit.rs

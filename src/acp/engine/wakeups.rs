@@ -151,6 +151,8 @@ pub(super) struct Wakeups {
     calls: HashMap<String, Call>,
     /// What the last wakeup that the agent asked for is waited for until, by the engine's clock: its time, and the grace.
     wake_until: Option<Duration>,
+    /// The time of the latest wakeup that the agent asked for, by the engine's clock, with no grace: after it the turn has begun, or is about to.
+    wake_due: Option<Duration>,
     jobs: Vec<Job>,
     /// The sessions that a fire of the agent's own schedule was told on and whose helper has not begun: the oldest first, one for each fire.
     fired: Vec<String>,
@@ -160,6 +162,13 @@ impl Wakeups {
     /// Whether something that the agent asked of itself is still to come at `now`.
     pub(super) fn pending(&self, now: Duration) -> bool {
         self.wake_until.is_some_and(|until| now < until) || self.jobs.iter().any(|job| now.saturating_sub(job.made) < job.stands())
+    }
+
+    /// Whether the agent holds something that will begin a turn of its own and has not begun it yet: a wakeup whose time has not come, or a job that repeats (until the agent ends it, or a week). This is
+    /// what the window is told as the Thread idling until its next run, so it is narrower than `pending`, which only keeps the agent from being let go of: the grace after a wakeup's time is left out
+    /// (the turn began, or it never will), and so is a job that fires once, whose time of day the engine does not read, so that no moment says that it is over and a moon would stay for a day after its run.
+    pub(super) fn next_run(&self, now: Duration) -> bool {
+        self.wake_due.is_some_and(|due| now < due) || self.jobs.iter().any(|job| job.repeats && now.saturating_sub(job.made) < job.stands())
     }
 
     /// What a new connection has of the old one's: nothing.
@@ -197,6 +206,8 @@ impl Wakeups {
                 let until = now + delay + GRACE;
                 // A second wakeup does not take the first back: both are to come, and the later of the two is the one that is waited for.
                 self.wake_until = Some(self.wake_until.map_or(until, |was| was.max(until)));
+                let due = now + delay;
+                self.wake_due = Some(self.wake_due.map_or(due, |was| was.max(due)));
                 None
             }
             Tool::Create => {
@@ -223,6 +234,17 @@ impl Wakeups {
 }
 
 impl Engine {
+    /// Tells the window whether the Thread is idle until its next run (`Event::NextRun`): nothing is at work or waits to be, and the agent holds a wakeup or a loop that begins a turn of its own
+    /// (`Wakeups::next_run`). Said only when it changes, so the beats and the turns of a Thread that goes on are no news; asked at the end of every event, for the end of a turn, the
+    /// beginning of the next and the time of a wakeup coming are what change it.
+    pub(super) fn tell_next_run(&mut self, out: &mut Vec<Out>) {
+        let on = self.phase == Phase::Idle && self.queue.is_empty() && self.wakeups.next_run(self.now);
+        let told = matches!(self.chat.next_run, Some(chat::Event::NextRun { on: true }));
+        if on != told {
+            self.window(out, chat::Event::NextRun { on });
+        }
+    }
+
     /// Whether `helper`, which began with the notice `params`, is the turn that a fire of the agent's own schedule runs and no helper of the person's: the card says that its words are the schedule's
     /// (`is_scheduled_turn`) AND a fire was told on the session of the notice before it, which the helper uses up. Words that only look like the schedule's, with no fire before them, are an ordinary
     /// helper's, and so is a helper that comes for a fire that another session had. A helper that is over, a notice with no session and a card that has no such turn leave the held fires as they were.

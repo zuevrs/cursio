@@ -39,3 +39,37 @@ fn a_tab_with_a_pane_that_is_waking_and_one_that_sleeps_is_waking() {
     assert_eq!(tab(&[Rest::Asleep, Rest::Waking]), Some(Sleep::Waking));
     assert_eq!(tab(&[Rest::Waking, Rest::Asleep, Rest::Plain]), Some(Sleep::Waking));
 }
+
+#[test]
+fn a_thread_that_is_idle_until_its_next_run_is_what_its_tab_says_unless_something_in_the_tab_is_up() {
+    assert_eq!(tab(&[Rest::NextRun]), Some(Sleep::NextRun));
+    assert_eq!(tab(&[Rest::NextRun, Rest::Plain]), Some(Sleep::NextRun), "a shell at its prompt beside it has no say");
+    assert_eq!(tab(&[Rest::NextRun, Rest::Up]), None, "a pane that is up keeps the tab awake");
+    assert_eq!(tab(&[Rest::Up, Rest::NextRun]), None);
+    assert_eq!(tab(&[Rest::NextRun, Rest::Asleep]), Some(Sleep::Asleep), "a Thread that was let go of is the quieter of the two");
+    assert_eq!(tab(&[Rest::NextRun, Rest::Waking]), Some(Sleep::Waking), "one that is coming back is what the tab is on its way to");
+}
+
+#[test]
+fn a_thread_that_waits_for_its_next_run_has_its_own_word_and_keeps_the_name_it_has() {
+    assert_ne!(Sleep::NextRun.word(), Sleep::Asleep.word(), "a Thread that waits for its run is not read as one that sleeps");
+    assert!(!Sleep::NextRun.quiets_the_name(), "its agent is there: only a Thread that was let go of has the quietest name");
+    assert!(Sleep::NextRun.detail().is_some(), "the tip says why it is quiet");
+}
+
+#[test]
+fn what_the_engine_tells_of_a_thread_reaches_the_mark_through_the_log_and_the_fold() {
+    use crate::chat::{ChatLog, Event};
+    let rest = |told: Vec<Event>| {
+        let mut log = ChatLog::default();
+        for event in told {
+            log.apply(event);
+        }
+        Rest::of_thread(&log)
+    };
+    assert_eq!(rest(vec![Event::NextRun { on: true }]), Rest::NextRun);
+    assert_eq!(rest(vec![Event::NextRun { on: true }, Event::NextRun { on: false }]), Rest::Up, "a turn began: the Thread is up again");
+    assert_eq!(rest(vec![Event::NextRun { on: true }, Event::Asleep { on: true }]), Rest::Asleep, "a Thread that was let go of sleeps, whatever it waited for");
+    assert_eq!(rest(vec![Event::NextRun { on: true }, Event::Over]), Rest::Plain, "a program that ended says nothing");
+    assert_eq!(tab(&[rest(vec![Event::NextRun { on: true }])]), Some(Sleep::NextRun));
+}

@@ -286,6 +286,22 @@ pub enum Rest {
     Asleep,
     /// It is being brought back and is not up yet.
     Waking,
+    /// A Thread that is idle until the next run of something its agent set going (a wakeup it asked for, a loop): it is up, and nothing is at work in it, and it begins a turn by itself.
+    NextRun,
+}
+
+impl Rest {
+    /// How a Thread stands as to sleep, from what its window was told of it: one whose program has ended says nothing (`Plain`), one whose agent was let go of sleeps, one that is being brought back is
+    /// waking, one that is idle until its next run (`Event::NextRun`) says so, and any other is up.
+    pub fn of_thread(log: &crate::chat::ChatLog) -> Rest {
+        match (log.over, log.asleep, log.waking, log.next_run) {
+            (true, ..) => Rest::Plain,
+            (_, true, ..) => Rest::Asleep,
+            (_, _, true, _) => Rest::Waking,
+            (_, _, _, true) => Rest::NextRun,
+            _ => Rest::Up,
+        }
+    }
 }
 
 /// Whether a tab sleeps, as every list that shows tabs says it: ONE quiet mark after the name (the crescent, `assets::MOON`), the name itself quieter, and where the list has a second line the
@@ -297,6 +313,9 @@ pub enum Sleep {
     Asleep,
     /// Nothing in the tab is up, and one pane is being brought back.
     Waking,
+    /// Nothing in the tab is at work, and a Thread of it is idle until its next run: its agent holds a wakeup or a loop and will begin a turn by itself. It is the same quiet moon, and no sleep: the agent is
+    /// there, and the name of the tab keeps the ink it has.
+    NextRun,
 }
 
 /// How much of its own a tile keeps while its agent sleeps: the tile is the quietest of its row, as the name of a row that sleeps is the quietest of its list, so that a tile that sleeps is read from the others
@@ -307,12 +326,13 @@ impl Sleep {
     /// What a tab says, from what its panes say. A pane that is up keeps the tab awake (a tab with a Thread that sleeps and a Thread at work is a tab at work), a pane that is plain has no say
     /// (a shell beside a Thread that sleeps), and a tab with no pane that can sleep is awake: `None`.
     pub fn of_panes(panes: impl IntoIterator<Item = Rest>) -> Option<Sleep> {
-        let (mut asleep, mut waking) = (false, false);
+        let (mut asleep, mut waking, mut next_run) = (false, false, false);
         for rest in panes {
             match rest {
                 Rest::Up => return None,
                 Rest::Asleep => asleep = true,
                 Rest::Waking => waking = true,
+                Rest::NextRun => next_run = true,
                 Rest::Plain => {}
             }
         }
@@ -320,6 +340,8 @@ impl Sleep {
             Some(Sleep::Waking)
         } else if asleep {
             Some(Sleep::Asleep)
+        } else if next_run {
+            Some(Sleep::NextRun)
         } else {
             None
         }
@@ -330,6 +352,16 @@ impl Sleep {
         match self {
             Sleep::Asleep => tr!("Asleep"),
             Sleep::Waking => tr!("Waking"),
+            Sleep::NextRun => tr!("Idle until next run"),
+        }
+    }
+
+    /// The second line of the tip that the crescent has, under its word: why the tab is quiet, where there is more to say than the word.
+    pub fn detail(self) -> Option<&'static str> {
+        match self {
+            Sleep::Asleep => Some(tr!("Let go to save memory")),
+            Sleep::Waking => None,
+            Sleep::NextRun => Some(tr!("Goes on by itself at its next run")),
         }
     }
 
@@ -343,7 +375,7 @@ impl Sleep {
     pub fn ink(self, theme: crate::theme::Theme) -> gpui_kit::Hsla {
         match self {
             Sleep::Asleep => theme.text_faint,
-            Sleep::Waking => theme.text_dim,
+            Sleep::Waking | Sleep::NextRun => theme.text_dim,
         }
     }
 }

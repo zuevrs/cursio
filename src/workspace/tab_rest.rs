@@ -8,7 +8,8 @@ use super::*;
 
 impl Workspace {
     /// How the pane stands as to sleep.
-    /// - A Thread: asleep while its agent is let go of, waking until it says it is up, up otherwise (a Thread whose agent cannot come back is up for as long as it runs, and one whose program has ended says nothing).
+    /// - A Thread: asleep while its agent is let go of, waking until it says it is up, idle until its next run while the agent holds a wakeup or a loop and nothing is at work (`Event::NextRun`), up otherwise
+    ///   (a Thread whose agent cannot come back is up for as long as it runs, and one whose program has ended says nothing).
     /// - A page of the Browser: asleep while the system's web view is let go of (`Giving::pages_asleep`, window-wide: the Browser is one for the window), up otherwise.
     /// - An agent on a terminal screen: asleep or waking as the window's watch of its screen says (`screen_sleep`), up while it says how it stands (`Pane::status`), plain otherwise.
     pub(super) fn pane_rest(&self, id: PaneId, cx: &gpui_kit::App) -> mark::Rest {
@@ -20,16 +21,12 @@ impl Workspace {
         }
         let terminal = pane.terminal.read(cx);
         if let Some(log) = terminal.chat() {
-            return match (log.over, log.asleep, log.waking) {
-                (true, _, _) => mark::Rest::Plain,
-                (_, true, _) => mark::Rest::Asleep,
-                (_, _, true) => mark::Rest::Waking,
-                _ => mark::Rest::Up,
-            };
+            return mark::Rest::of_thread(log);
         }
         match self.screen_sleep(id) {
             Some(mark::Sleep::Asleep) => mark::Rest::Asleep,
             Some(mark::Sleep::Waking) => mark::Rest::Waking,
+            Some(mark::Sleep::NextRun) => mark::Rest::NextRun,
             None if terminal.status.is_some() => mark::Rest::Up,
             None => mark::Rest::Plain,
         }
@@ -56,7 +53,7 @@ pub(super) fn moon_mark(sleep: mark::Sleep, id: (&'static str, u64), probe_name:
             .flex()
             .items_center()
             .when(tip, |this| {
-                this.tooltip(widgets::tip(sleep.word(), matches!(sleep, mark::Sleep::Asleep).then(|| tr!("Let go to save memory")), None, theme))
+                this.tooltip(widgets::tip(sleep.word(), sleep.detail(), None, theme))
             })
             .child(glyph(assets::MOON, controls::ICON_SMALL, sleep.ink(theme))),
         move || probe_name.clone(),

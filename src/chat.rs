@@ -779,6 +779,10 @@ pub enum Event {
     /// What a superagent asked a worker to do, the first words of the worker's session (dsh's mandate): not a message of the person's own, so the Thread says it as one quiet
     /// note, which stays when the agent comes up (`ChatLog::mandate`). Kept for a window that comes later, as the rows are.
     Mandate { text: String },
+    /// Whether the Thread is idle until the next run of something its agent set going (a wakeup it asked for, or a loop or a cron job that repeats, `acp::engine::wakeups`): no turn
+    /// is at work and none waits, and the agent will begin one by itself. A state of the Thread and no part of the conversation: told when it changes, and again to a window that
+    /// comes later. A window that does not know it lets it go, and the Thread looks as it did before.
+    NextRun { on: bool },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -2121,6 +2125,8 @@ pub struct ChatLog {
     /// The agent was let go of while the Thread was quiet (`Event::Asleep`): the rows stay, the session's id is kept, and the next message
     /// brings it back.
     pub asleep: bool,
+    /// The Thread is idle until the next run of something its agent set going (`Event::NextRun`): the lists of tabs wear the quiet moon for it, as for a Thread that sleeps.
+    pub next_run: bool,
     /// What the agent left running, as the program last told it (`Event::Running`): the chip over the field counts it and its card lists it.
     pub running: Vec<crate::running::Left>,
     /// What the agent keeps running for itself, as the program last told it (`Event::OwnRunning`): the one line of the tray that opens, and no Stop for any of it.
@@ -2627,6 +2633,7 @@ impl ChatLog {
                 // A wake begins: the window is told `Hello { ready: false }` next, and keeps every row it has.
                 self.waking = !on;
             }
+            Event::NextRun { on } => self.next_run = on,
             Event::Hello { who, cwd, ready, session } => {
                 // The program began again: what it asks from now on is asked of it afresh, and an ask of a number that was asked before is another ask, though it says the same words.
                 if !ready {
@@ -4290,6 +4297,9 @@ impl ChatLog {
         }
         if self.asleep {
             lines.push("asleep".to_string());
+        }
+        if self.next_run {
+            lines.push("idle until its next run".to_string());
         }
         if self.waking {
             lines.push("waking".to_string());

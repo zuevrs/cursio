@@ -1035,6 +1035,7 @@ impl Terminal {
         let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let old_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
+        let old_next_run = self.chat.as_ref().is_some_and(|chat| chat.next_run);
         let (reset, ready_in) = (
             matches!(event, chat::Event::Reset),
             match &event {
@@ -1108,6 +1109,7 @@ impl Terminal {
         let new_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let new_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let new_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
+        let new_next_run = self.chat.as_ref().is_some_and(|chat| chat.next_run);
         // A Thread of the agent came up signed in: what its screen refused earlier is no longer so.
         if new_ready
             && !old_ready
@@ -1137,6 +1139,7 @@ impl Terminal {
             || old_ready != new_ready
             || old_over != new_over
             || old_asleep != new_asleep
+            || old_next_run != new_next_run
         {
             cx.emit(TerminalEvent::Chat);
         }

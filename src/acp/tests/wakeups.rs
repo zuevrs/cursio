@@ -262,3 +262,73 @@ fn a_wakeup_in_the_history_of_a_session_that_is_gone_back_to_is_not_one_that_is_
     talk.heard();
     assert!(asks_to_sleep(&mut talk), "what the program of an earlier day was to do is not asked of this one: its jobs ended with it");
 }
+
+/// What the window was told, in order, of whether the Thread is idle until its next run.
+fn next_run_told(told: &[chat::Event]) -> Vec<bool> {
+    told.iter().filter_map(|event| if let chat::Event::NextRun { on } = event { Some(*on) } else { None }).collect()
+}
+
+#[test]
+fn a_thread_that_waits_for_a_wakeup_is_told_to_the_window_as_idle_until_its_next_run_from_the_end_of_its_turn_to_the_time() {
+    let mut talk = quiet_thread();
+    begin(&mut talk, "keep an eye on the build");
+    let input = json!({"delaySeconds": 1200, "prompt": "look at the build", "reason": "it takes twenty minutes"});
+    calls(&mut talk, "toolu_w1", "ScheduleWakeup", input, "Scheduled a wakeup in 20 minutes.");
+    assert_eq!(next_run_told(&talk.heard()), Vec::<bool>::new(), "a turn is at work: nothing is idle yet");
+    end(&mut talk);
+    assert_eq!(next_run_told(&talk.heard()), [true], "the turn is over and the wakeup is to come");
+    talk.later(secs(1000));
+    talk.ev(Ev::Tick);
+    assert_eq!(next_run_told(&talk.heard()), Vec::<bool>::new(), "said once, and not at each beat");
+    talk.later(secs(205));
+    talk.ev(Ev::Tick);
+    assert_eq!(next_run_told(&talk.heard()), [false], "its time came: the turn begins, or it never will, and either way the Thread is not idle until it");
+    assert!(!asks_to_sleep(&mut talk), "the agent is still kept for the moment that the turn has to say it began: that is no idling until the next run");
+}
+
+#[test]
+fn a_loop_that_repeats_is_idle_until_its_next_run_between_its_turns_and_a_turn_that_begins_takes_it_away() {
+    let mut talk = quiet_thread();
+    begin(&mut talk, "look at the queue every five minutes");
+    makes_a_cron(&mut talk, "toolu_c1", "7f3a9c21");
+    end(&mut talk);
+    assert_eq!(next_run_told(&talk.heard()), [true]);
+    begin(&mut talk, "and tell me what you see");
+    assert_eq!(next_run_told(&talk.heard()), [false], "a turn is at work");
+    end(&mut talk);
+    assert_eq!(next_run_told(&talk.heard()), [true], "the turn is over, and the loop is still there");
+    talk.later(secs(2 * 24 * 3600));
+    talk.ev(Ev::Tick);
+    assert_eq!(next_run_told(&talk.heard()), Vec::<bool>::new(), "a loop that repeats goes on being waited for as long as the agent keeps it");
+    begin(&mut talk, "stop looking");
+    deletes_a_cron(&mut talk, "toolu_c2", "7f3a9c21");
+    end(&mut talk);
+    assert_eq!(next_run_told(&talk.heard()), [false], "the job is gone: nothing is to come");
+}
+
+#[test]
+fn a_job_that_fires_once_makes_no_idling_until_the_next_run_for_its_time_of_day_is_not_read() {
+    let mut talk = quiet_thread();
+    begin(&mut talk, "a reminder");
+    calls(&mut talk, "toolu_c1", "CronCreate", json!({"cron": "30 15 21 11 *", "prompt": "push the branch", "recurring": false}), "Scheduled one-shot job 5e5e5e5e.");
+    end(&mut talk);
+    assert_eq!(next_run_told(&talk.heard()), Vec::<bool>::new(), "its time of day is not read, so no moment could end the claim: the agent is kept, and nothing is said");
+    assert!(!asks_to_sleep(&mut talk), "kept all the same");
+}
+
+#[test]
+fn a_window_that_comes_late_is_told_that_the_thread_is_idle_until_its_next_run() {
+    let mut talk = quiet_thread();
+    begin(&mut talk, "look at the queue every five minutes");
+    makes_a_cron(&mut talk, "toolu_c1", "7f3a9c21");
+    end(&mut talk);
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    assert!(talk.heard().contains(&chat::Event::NextRun { on: true }), "a window that has none of it is told it again with the rest of the state");
+    begin(&mut talk, "stop looking");
+    deletes_a_cron(&mut talk, "toolu_c2", "7f3a9c21");
+    end(&mut talk);
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    assert!(!talk.heard().contains(&chat::Event::NextRun { on: true }), "and not told it for a loop that is gone");
+}
