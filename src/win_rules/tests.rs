@@ -128,6 +128,7 @@ const MAC_KEYS: Table = Table {
         ("src/hotkey.rs", 2, "`Hotkey::describe` draws a key with the Mac's glyphs and `spec_named` refuses one with no modifier in the Mac's words, for a window that is a Mac's; a PC's window says both its own way through the same two functions (`describe_as_a_pc`: `Ctrl+Alt+C`, and `Hold Ctrl with the key`), and the keys themselves are registered on a PC by `hotkey/win32.rs` (`build300_win_long_tail_window_place`)"),
         ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
         ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words` for the form of it on Windows"),
+        ("src/vendors/omp.rs", 1, "`DRAFT_FRAME` holds the hint that omp draws in an empty box (the glyphs of its shift and tab keys, then `to change thinking effort`) as a string to match against omp's own screen: the glyphs are what omp draws on every system, and no window of Cursio shows them"),
     ],
 };
 

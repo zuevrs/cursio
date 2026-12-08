@@ -106,6 +106,11 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
     // `PluginPrompts` and `PluginPromptAnswer` (b2918, the questions that plugins ask) are the same: plugin requests, listed above at `plugins`, that also ask for a word of their own, `plugin_prompts`. The list
     // of words that a server says was a pin of the words that the table above gives; a new request that asks for a word as well as a flag adds its word here, as `plugin_remove` did.
     words.push("plugin_prompts");
+    // Mended to the NEW fact: two more words of the welcome that no kind of request waits at by itself. `Arrange` waits at `arrange`, and the verbs that came after the first seven (`Arrange::is_more`) are read
+    // only by a server that also says `arrange_more`; `Events` waits at `events`, and the kinds that came after the first seven (`EventKind::MORE`) are told only by a server that also says `events_more`.
+    // The words themselves are pinned in `arrange_more_tests.rs`.
+    words.push("arrange_more");
+    words.push("events_more");
     words.sort_unstable();
     // Mended to the NEW fact: three requests (`Arrange`, `Arranges`, `ArrangeDone`) wait at the one word `arrange`, so a word may be listed more than once above; the welcome says it once.
     words.dedup();
