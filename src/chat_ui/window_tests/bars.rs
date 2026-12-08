@@ -256,14 +256,21 @@ fn the_phases_of_omp_are_in_the_tray_at_the_top_and_the_plan_has_no_chip_beside_
 
 #[gpui_kit::test]
 fn the_goal_is_the_first_line_of_the_card_of_the_plan_and_the_card_with_no_plan_and_goes_with_the_goal(cx: &mut TestAppContext) {
-    let said = vec![
-        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
-        Event::User { text: "go".into(), queued: false, files: Vec::new() },
-        the_goal("active"),
-        Event::Working { doing: Some("Editing".into()), secs: 2 },
-        Event::User { text: "a message that waits".into(), queued: true, files: Vec::new() },
-    ];
-    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    // The Thread of an agent at work on a goal, with a message that waits; with `plan` it also has the plan of its turn and a long answer after it.
+    let told = |plan: bool| {
+        let mut said = vec![
+            Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
+            Event::User { text: "go".into(), queued: false, files: Vec::new() },
+            the_goal("active"),
+        ];
+        if plan {
+            said.extend([a_plan([StepStatus::Done, StepStatus::Doing, StepStatus::Pending]), long_answer()]);
+        }
+        said.push(Event::Working { doing: Some("Editing".into()), secs: 2 });
+        said.push(Event::User { text: "a message that waits".into(), queued: true, files: Vec::new() });
+        said
+    };
+    let (guard, handle, _terminal, view) = chat_window(cx, true, told(false));
     for width in [420.0f32, 760.0] {
         cx.update_window(handle, |_, window, cx| {
             let when = format!("at {width} points");
@@ -291,13 +298,11 @@ fn the_goal_is_the_first_line_of_the_card_of_the_plan_and_the_card_with_no_plan_
         })
         .unwrap();
     }
-    // A plan comes: the chip says how far it has come, and the goal stays the first line, over the plan's, in the one card.
-    let plan = [a_plan([StepStatus::Done, StepStatus::Doing, StepStatus::Pending]), long_answer()];
-    cx.update_window(handle, |_, _, cx| {
-        terminal.update(cx, |terminal, cx| terminal.hears(&plan, cx));
-        view.update(cx, |view, cx| view.sync(cx));
-    })
-    .unwrap();
+    // A plan comes: the chip says how far it has come, and the goal stays the first line, over the plan's, in the one card. Mended to the test's own premise: a plan that an open window hears, with a long
+    // answer after it, has the answer written into the Thread at its pace, so the plan's own card (the second row) is in sight for the frames of this test and the plan is not over the field (`plan_strip`:
+    // a plan whose card is in view is not said twice). A window that opens on the Thread told whole has the answer all there, and the card has scrolled out of sight.
+    drop(guard);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, told(true));
     for width in [420.0f32, 760.0] {
         cx.update_window(handle, |_, window, cx| {
             let when = format!("at {width} points");

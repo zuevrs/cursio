@@ -30,6 +30,11 @@ fn solid_fills_in(window: &Window, at: Box4) -> Vec<gpui_kit::Hsla> {
         .collect()
 }
 
+/// Whether two colours are the same to a few millionths: a fill that is worked out in two places differs in the last digits of a float.
+fn same_colour(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> bool {
+    [(a.h, b.h), (a.s, b.s), (a.l, b.l), (a.a, b.a)].iter().all(|(x, y)| (x - y).abs() < 1e-5)
+}
+
 /// Dictation is off in the settings for as long as this is held, whether the test ends well or not (the flag is the thread's own, and a thread may run another test after this one).
 struct DictationOff;
 
@@ -119,7 +124,10 @@ fn where_dictation_is_off_in_the_settings_the_muted_arrow_stays(cx: &mut TestApp
         let theme = view.read(cx).theme;
         let send = at(&rest, "chat-send");
         assert!((send.2 - cards::SEND).abs() <= 0.5 && (send.3 - cards::SEND).abs() <= 0.5, "the muted arrow is the round button of {}: {send:?}", cards::SEND);
-        assert_eq!(solid_fills_in(window, send), vec![cards::send_colours(theme, false, false).fill], "and it is the muted fill");
+        // Not `assert_eq!` on the colour: the muted fill is worked out again where it is painted, and the two differ in the seventh decimal of the lightness (0.17201376 and 0.17201373).
+        let fills = solid_fills_in(window, send);
+        let muted = cards::send_colours(theme, false, false).fill;
+        assert!(fills.len() == 1 && same_colour(fills[0], muted), "and it is the muted fill: {fills:?} against {muted:?}");
     })
     .unwrap();
 }

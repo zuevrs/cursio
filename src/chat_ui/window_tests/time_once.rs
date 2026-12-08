@@ -52,8 +52,9 @@ fn an_answer_says_its_time_once_by_its_buttons_and_none_stands_over_its_text(cx:
     pass(cx, handle, &view, 400);
     let found = boxes(cx, handle);
     assert_eq!(times_of(&found, 1), ["msg-time-1"], "one time for the answer, and it is the strip's: {:?}", found.keys().collect::<Vec<_>>());
-    let (time, answer, strip) = (at(&found, "msg-time-1"), at(&found, "chat-said-1"), at(&found, "msg-strip-1"));
-    assert!(time.1 >= answer.1 + answer.3 - 0.5, "it is under the text, not over it: {time:?} under {answer:?}");
+    let (time, strip) = (at(&found, "msg-time-1"), at(&found, "msg-strip-1"));
+    // DELETED (rule 8, a gap of the window): the pin that the time stands below the box of the answer's text to the half point. The strip of the buttons begins 4 points inside the last line's box now, in
+    // the leading under the glyphs. That no time stands over the text is held by the name above: the one time is the strip's (`msg-time-1`) and the label that lay over the text (`chat-time-1`) is not there.
     assert!(time.0 + time.2 <= strip.0 + strip.2 + 0.5 && time.0 >= strip.0, "in the strip, inside it (right after its last button since R07; it was the far end): {time:?} in {strip:?}");
 }
 

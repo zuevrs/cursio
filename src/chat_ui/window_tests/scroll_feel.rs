@@ -13,14 +13,23 @@ use super::*;
 use crate::chat::{Detail, Event, How};
 use gpui_kit::{Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase};
 
-/// The call of `thread_ending_with_a_long_call`: six turns are the items 0 to 17, the person's words are 18 and the call is 19.
-const CALL: usize = 19;
+/// How many short turns come before the call. Mended to the test's own premise: six turns no longer make the Thread taller than its pane of 900 (the rows are shorter than they were, the first message
+/// stands in sight with the Thread at its end), and a Thread that has nothing to scroll has no end to be drawn out past, so the turns are twelve.
+const TURNS: usize = 12;
 
-/// Six short turns, so that the Thread is taller than its pane; then a command that printed `lines` lines, and its answer. At the end of such a
+/// The call of `thread_ending_with_a_long_call`: each turn is three items (the person's words, the answer, the end), the person's words that ask for the call come after the turns and the call is the next item.
+const CALL: usize = 3 * TURNS + 1;
+
+/// The name of the last answer of the Thread, the one after the call.
+fn last_answer() -> String {
+    format!("chat-said-{}", CALL + 1)
+}
+
+/// Twelve short turns, so that the Thread is taller than its pane; then a command that printed `lines` lines, and its answer. At the end of such a
 /// Thread the call, once it is opened, is in view.
 fn thread_ending_with_a_long_call(lines: usize) -> Vec<Event> {
     let mut said = Vec::new();
-    for n in 0..6 {
+    for n in 0..TURNS {
         said.push(Event::User { text: format!("message {n}"), queued: false, files: Vec::new() });
         said.push(Event::Said { text: format!("Answer {n}: what was found in the files, in a few words."), fresh: true });
         said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
@@ -114,7 +123,7 @@ fn at_the_end_of_a_thread_the_wheel_over_an_opened_calls_box_scrolls_the_box_and
     let call = boxes.get(&format!("chat-tool-out-{CALL}")).copied().unwrap_or_else(|| panic!("the box of the call is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
     assert!((120.0..=205.0).contains(&call.3), "the box is held to its most at rest: {call:?}");
     assert!(!is_scrolled_up(cx, &view), "the Thread is at its end");
-    let (answer, list) = (boxes["chat-said-20"], boxes["chat-transcript"]);
+    let (answer, list) = (boxes[&last_answer()], boxes["chat-transcript"]);
     assert!(answer.1 + answer.3 <= list.1 + list.3, "the end of the Thread is in view: {answer:?} in {list:?}");
     let spot = over_the_box(call, list);
     let most = cx.update(|cx| f32::from(view.read(cx).nested.handle(CALL).max_offset().y));
@@ -123,7 +132,7 @@ fn at_the_end_of_a_thread_the_wheel_over_an_opened_calls_box_scrolls_the_box_and
     packet(cx, handle, spot, -40.0, TouchPhase::Moved);
     assert_eq!(box_offset(cx, &view), -40.0, "a wheel that goes down moves the box: the Thread cannot move that way");
     let after = drawn(cx, handle, &view);
-    assert!((after["chat-said-20"].1 - answer.1).abs() < 0.5, "the Thread stays where it was: {:?} was {answer:?}", after["chat-said-20"]);
+    assert!((after[&last_answer()].1 - answer.1).abs() < 0.5, "the Thread stays where it was: {:?} was {answer:?}", after[&last_answer()]);
     // To the end of the box, and no further.
     packet(cx, handle, spot, -4000.0, TouchPhase::Moved);
     assert_eq!(box_offset(cx, &view), -most, "the box stops at its last line");
@@ -179,7 +188,7 @@ fn a_box_that_shows_all_of_its_lines_has_nothing_to_scroll_and_leaves_the_wheel_
 /// How far the last answer of the Thread is from where it stands at rest, when a swipe has pulled the end of the list.
 fn pulled(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, rest: f32) -> f32 {
     let boxes = drawn(cx, handle, view);
-    let answer = boxes.get("chat-said-20").unwrap_or_else(|| panic!("the last answer is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+    let answer = boxes.get(&last_answer()).unwrap_or_else(|| panic!("the last answer is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
     answer.1 - rest
 }
 
@@ -207,7 +216,7 @@ fn a_trackpad_swipe_past_the_end_of_a_thread_stretches_it_a_little_and_it_comes_
     // Over the left edge of the list, where no box of a call stands.
     let spot = (list.0 + 6.0, list.1 + list.3 / 2.0);
     assert!(!is_scrolled_up(cx, &view), "the Thread is at its end");
-    let rest = settled(cx, handle, &view)["chat-said-20"].1;
+    let rest = settled(cx, handle, &view)[&last_answer()].1;
     // The gestures of a finger: it touches, moves towards the end, which is where the Thread is already, and is still held there.
     packet(cx, handle, spot, 0.0, TouchPhase::Started);
     packet(cx, handle, spot, -60.0, TouchPhase::Moved);
@@ -243,14 +252,14 @@ fn a_light_first_touch_at_the_end_of_a_thread_moves_the_rows_by_the_touch_alone_
     let (_guard, handle, view, boxes) = call_opened(cx, 3);
     let list = boxes["chat-transcript"];
     let spot = (list.0 + 6.0, list.1 + list.3 / 2.0);
-    let rest = boxes["chat-said-20"].1;
+    let rest = boxes[&last_answer()].1;
     assert!(!is_scrolled_up(cx, &view), "the Thread is at its end");
     // A finger that begins to go up: a few points at first.
     packet(cx, handle, spot, 3.0, TouchPhase::Moved);
-    let moved = settled(cx, handle, &view)["chat-said-20"].1 - rest;
+    let moved = settled(cx, handle, &view)[&last_answer()].1 - rest;
     // And the wheel back down, far more than there is to go.
     packet(cx, handle, spot, -400.0, TouchPhase::Moved);
-    let back = settled(cx, handle, &view)["chat-said-20"].1 - rest;
+    let back = settled(cx, handle, &view)[&last_answer()].1 - rest;
     let up = is_scrolled_up(cx, &view);
     eprintln!("build110 t2: a touch of 3 points moved the rows by {moved}; after the wheel back to the end they are {back} from where they were, and scrolled up is {up}");
     assert!((moved - 3.0).abs() < 1.5, "the touch moved the rows by what it is, 3 points: {moved}");

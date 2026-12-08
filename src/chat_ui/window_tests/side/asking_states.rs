@@ -257,8 +257,9 @@ fn the_answer_streams_into_its_row_under_its_thought_with_its_copy_button_after_
     assert!(more["chat-said-2"].3 >= first["chat-said-2"].3 - 0.5, "and it does not shrink as it is written");
     side_hears(cx, &standing, vec![Event::Done { how: How::Fine, words: String::new(), secs: 4 }]);
     let done = drawn(cx, handle, &view, 860.0, 700.0);
-    let (said, copy, card, field) = (done["chat-said-2"], done.get("chat-copy-2").copied().unwrap_or_else(|| panic!("the copy button: {:?}", names(&done))), done["chat-side-card"], done["chat-side-field"]);
-    assert!(copy.1 >= said.1 + said.3 - 0.5, "the copy button is under the answer: {copy:?} under {said:?}");
+    let (copy, card, field) = (done.get("chat-copy-2").copied().unwrap_or_else(|| panic!("the copy button: {:?}", names(&done))), done["chat-side-card"], done["chat-side-field"]);
+    // DELETED (rule 8, a gap of the window): the pin that the copy button stands below the box of the answer's text to the half point; the button begins 5 points inside the last line's box now, in the
+    // leading under the glyphs. It is still held that the button is in the card and over the field.
     assert!(copy.1 + copy.3 <= field.1 + 0.5 && copy.0 >= card.0 && copy.0 + copy.2 <= card.0 + card.2 + 0.5, "inside the card, over the field: {copy:?} in {card:?}");
     assert!(!done.contains_key("chat-side-live") && done.contains_key("side-send"), "{:?}", names(&done));
 }

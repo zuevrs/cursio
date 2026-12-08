@@ -287,6 +287,9 @@ fn the_blue_line_goes_when_the_line_that_is_carried_is_no_longer_at_the_place_it
     assert!(over.contains_key("chat-queue-landing"), "the blue line shows where it would land: {:?}", names_with(&over, "chat-queue"));
     // The program moves the line itself while the hand carries it: the third place, where the hand took it from, is the line "two"'s now, and letting go would move nothing.
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::QueueMoved { from: 2, to: 1 }], cx)));
+    // Mended to the test's own premise: a name that the frames of the carrying recorded stays in the probe until a frame draws it again or something forgets it, and the blue line that is not drawn any
+    // more is drawn by no frame, so the box of the line over the first row is still in the table; the frames after the move are asked alone.
+    crate::probe::forget();
     let over = glide(cx, handle, (end.0 + 1.0, end.1));
     assert!(!over.contains_key("chat-queue-landing"), "a blue line that promises a move that will not be made is not drawn: {:?}", names_with(&over, "chat-queue"));
     release(cx, handle, (end.0 + 1.0, end.1));

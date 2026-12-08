@@ -189,6 +189,15 @@ fn a_long_list_of_the_agent_is_cut_and_the_row_under_it_opens_the_rest_in_place(
     let more = format!("chat-help-more-{ix}");
     press(cx, handle, &more);
     assert_eq!(drawn_commands(cx, handle, ix), (20, true), "pressed, it opens the rest where it is, and the same row shuts them again");
+    // Mended to the test's own premise: with the 20 commands open the card (its rows are 26 high) is 1022 points tall in a pane of 760, so the row that shuts them again lies below the pane (at 929) and a
+    // press on it hits nothing. The reader scrolls down to it first, as a person does, and presses it there.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
     press(cx, handle, &more);
     assert_eq!(drawn_commands(cx, handle, ix), (help_card::SHOWN, true), "pressed again, it is as it was");
 }

@@ -67,15 +67,17 @@ fn read_at(view: &Entity<ChatView>, terminal: &Entity<Terminal>, cx: &mut TestAp
 
 #[gpui_kit::test]
 fn the_message_that_was_read_is_found_again_in_a_conversation_told_without_the_end_of_each_turn(cx: &mut TestAppContext) {
-    // The Thread as it was lived: eight turns, each with its end. The reader goes up from the end until the top of the list is a message in the middle of it.
-    let (guard, handle, terminal, view) = chat_window(cx, true, lived(8));
+    // The Thread as it was lived: twelve turns, each with its end. The reader goes up from the end until the top of the list is a message in the middle of it. Mended to the test's own premise: the
+    // rows are shorter than they were when this was written (eight turns and a turn of the wheel of 200 points took the reader from the end to item 3, past the middle), so the Thread has more turns and
+    // the wheel is turned in small steps, which cannot skip over the middle however high a row is.
+    let (guard, handle, terminal, view) = chat_window(cx, true, lived(12));
     size_to(cx, handle, 1280.0, 560.0);
     let mut gone = 0;
     let (at, was) = loop {
-        wheel_up(cx, handle, 200.0);
+        wheel_up(cx, handle, 60.0);
         gone += 1;
         let place = read_at(&view, &terminal, cx).expect("away from the end the Thread says where it is read");
-        if place.0 <= 12 || gone == 12 {
+        if place.0 <= 12 || gone == 60 {
             break place;
         }
     };
@@ -84,8 +86,8 @@ fn the_message_that_was_read_is_found_again_in_a_conversation_told_without_the_e
     cx.update(|cx| keep_for("s1", Some(at), terminal.read(cx).chat()));
     drop(guard);
 
-    // The Thread that comes back is told the record: the same eight turns, with no end of a turn among them. Its item `at` is another message than the one that was read.
-    let (_guard, handle, terminal, view) = chat_window(cx, true, told_again(8));
+    // The Thread that comes back is told the record: the same twelve turns, with no end of a turn among them. Its item `at` is another message than the one that was read.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, told_again(12));
     size_to(cx, handle, 1280.0, 560.0);
     cx.update(|cx| terminal.update(cx, |_, cx| cx.notify()));
     settle(cx, handle);

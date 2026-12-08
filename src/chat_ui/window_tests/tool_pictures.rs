@@ -165,7 +165,9 @@ fn where_the_column_is_narrower_than_a_thumbnail_the_thumbnail_keeps_its_proport
     let said = turn(vec![call("call-1", "screen_screenshot", vec![line_of(&wide)])]);
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_at(window, cx, 380.0);
+        // Mended to the new fact: the column of a row at a window of 380 is 320 or more now (the Thread's side room is smaller than it was), so the window that makes it narrower than a thumbnail is
+        // one of 300, where the column cannot be wider than the window.
+        let boxes = drawn_at(window, cx, 300.0);
         let (thumb, column) = (picture_of(&boxes, 1, 0).expect("the picture is drawn"), boxes["chat-tool-body-1"]);
         assert!(thumb.2 < 320.0 - 1.0, "the column is narrower than 320, and so is the thumbnail: {thumb:?}");
         assert!(thumb.0 + thumb.2 <= column.0 + column.2 + 0.5, "it is inside its column: {thumb:?} in {column:?}");

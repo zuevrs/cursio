@@ -134,7 +134,9 @@ fn five_programs_are_five_rows_and_eight_are_five_and_a_line_that_counts_the_res
 }
 
 #[gpui_kit::test]
-fn the_tray_stands_in_the_place_of_the_chip_and_a_row_of_nothing_else_has_no_height(cx: &mut TestAppContext) {
+// MENDED to the new fact (`subagent_list`, the Thread's one list of helpers): the programs that a turn left running are rows of the list that the chip `Agents` opens, so the row over the field
+// is that one chip and nothing else, where it was not drawn at all while the tray was the only place that said them. The chip `Running` is still not there: the tray stands in its place.
+fn the_tray_stands_in_the_place_of_the_chip_and_the_row_over_the_field_holds_only_the_chip_of_the_agents(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(2)));
     handle
         .update(cx, |_, window, cx| {
@@ -142,7 +144,7 @@ fn the_tray_stands_in_the_place_of_the_chip_and_a_row_of_nothing_else_has_no_hei
                 let boxes = drawn_at(window, cx, width);
                 assert!(boxes.contains_key("chat-tray"), "at {width}: the tray stands: {:?}", names_with(&boxes, "chat-"));
                 assert!(!boxes.contains_key("chat-foot-chip-running"), "at {width}: and the programs are not said a second time by the chip: {:?}", names_with(&boxes, "chat-foot"));
-                assert!(!boxes.contains_key("chat-foot-row"), "at {width}: the row over the field has nothing else to say, so it is not drawn: {:?}", names_with(&boxes, "chat-foot"));
+                assert_eq!(names_with(&boxes, "chat-foot-chip-"), ["chat-foot-chip-agents"], "at {width}: the list of the agents has the programs, and no other chip has anything to say: {:?}", names_with(&boxes, "chat-foot"));
             }
         })
         .unwrap();

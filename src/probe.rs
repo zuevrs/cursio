@@ -647,8 +647,9 @@ pub struct WindowGuard {
     /// What the store of model lists (`small_jobs`) held for the agents when the lock was taken: it is the process's, a Thread that opens its model menu writes it, and the window test after this
     /// one would find the list that this one left (`small_jobs::Kept`). It sits before the mutex, so it is given back while the lock is still held, also when the test fails.
     _models: crate::testkit::small_jobs::Kept,
-    _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
+    /// The place in the lock of the process, given back after the file so that the test that takes it next finds the file free (`Taken`).
+    _taken: Taken,
     /// When the lock was taken: how long it was kept is what a window test costs the gate (see `Drop`).
     taken: std::time::Instant,
     /// The process's flags as the test found them when it took the lock: a test leaves them so (see `Drop`).
@@ -703,10 +704,88 @@ fn note_hold(path: &std::path::Path, thread: Option<&str>, held: std::time::Dura
     }
 }
 
+/// Who has the window lock now and since when: a test that waits for it names the holder when the hold has gone on too long.
+#[cfg(all(test, feature = "offscreen"))]
+struct Holder {
+    test: String,
+    since: std::time::Instant,
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+static HOLDER: std::sync::Mutex<Option<Holder>> = std::sync::Mutex::new(None);
+
+/// Rung when the window lock is given back, for the test that waits for it.
+#[cfg(all(test, feature = "offscreen"))]
+static LET_GO: std::sync::Condvar = std::sync::Condvar::new();
+
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    /// Whether this thread holds the window lock now: a test that asks for it again, which is what a window opened under the one it holds does, would wait for itself.
+    static HOLDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The place in the window lock that a guard holds: giving it back says so to the thread, to the record of the holder and to the test that waits.
+#[cfg(all(test, feature = "offscreen"))]
+struct Taken;
+
+#[cfg(all(test, feature = "offscreen"))]
+impl Drop for Taken {
+    fn drop(&mut self) {
+        HOLDS.with(|holds| holds.set(false));
+        *HOLDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        LET_GO.notify_one();
+    }
+}
+
+/// How long a window test may hold the window lock before the tests that wait behind it call it stuck. The longest hold seen in a run of thousands of window tests is under two minutes,
+/// so ten minutes is a test that waits for something that will not come. A run once lost 55 minutes to one: every window test of it waited behind it.
+#[cfg(all(test, feature = "offscreen"))]
+const HELD_TOO_LONG: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// How often a test that waits for the window lock looks at how long the holder has had it. The holder's letting go wakes the waiter at once; this is for a holder that never does.
+#[cfg(all(test, feature = "offscreen"))]
+const WAIT_TICK: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Takes the process-wide window lock (`cursio-window-lock-{pid}`) before a test opens an offscreen window or reads `probe`.
+///
+/// It does not wait for ever. A test that asks for it while it holds it (a second window opened under the first) fails at once and says so, and a test that waits behind a holder
+/// that has had it for `HELD_TOO_LONG` fails and names the holder, so that one stuck test is a few reds with its name and not an hour in which every window test stands still.
 #[cfg(all(test, feature = "offscreen"))]
 pub fn lock_window() -> WindowGuard {
-    static WINDOW_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    take_window_lock(HELD_TOO_LONG, WAIT_TICK)
+}
+
+/// `lock_window` with its two limits as arguments, so that a test of them takes a moment and not ten minutes.
+#[cfg(all(test, feature = "offscreen"))]
+fn take_window_lock(limit: std::time::Duration, tick: std::time::Duration) -> WindowGuard {
+    let test = std::thread::current().name().unwrap_or("a window test").to_owned();
+    if HOLDS.with(std::cell::Cell::get) {
+        panic!(
+            "{test} asked for the window lock while it holds it: a window opened under a window waits for itself, and every window test of the run waits behind it. \
+             Let go of the first guard before the second, or open both windows under one"
+        );
+    }
+    {
+        let mut holder = HOLDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        while let Some(has) = holder.as_ref() {
+            let held = has.since.elapsed();
+            if held >= limit {
+                let words = format!(
+                    "{test} waited for the window lock, which {} has held for {} s: a test that holds it that long is stuck (most likely on a window opened under its first), \
+                     and the tests behind it fail now and do not wait one after the other for an hour",
+                    has.test,
+                    held.as_secs()
+                );
+                drop(holder);
+                panic!("{words}");
+            }
+            holder = LET_GO.wait_timeout(holder, tick).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+        }
+        *holder = Some(Holder { test, since: std::time::Instant::now() });
+    }
+    HOLDS.with(|holds| holds.set(true));
+    // From here the lock is given back when the guard goes, and when something below panics.
+    let place = Taken;
     let path = std::env::temp_dir().join(format!("cursio-window-lock-{}", std::process::id()));
     // One file for every thread of the process, locked on purpose, so no test can take it away: it goes when the process ends.
     static TAKEN_AWAY_AT_EXIT: std::sync::Once = std::sync::Once::new();
@@ -716,12 +795,11 @@ pub fn lock_window() -> WindowGuard {
     if let Some(ref f) = file {
         unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(f), libc::LOCK_EX) };
     }
-    let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     forget();
     crate::machines::forget_kept_hosts();
     crate::testkit::config::forget_test_marks();
     let home = (!crate::testkit::procinfo::home_is_pinned_in_test()).then(|| crate::testkit::home::ThrowawayHome::new("window-home"));
-    WindowGuard { _home: home, _models: crate::testkit::small_jobs::Kept::take(), _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
+    WindowGuard { _home: home, _models: crate::testkit::small_jobs::Kept::take(), _file: file, _taken: place, taken: std::time::Instant::now(), found: ProcessFlags::read() }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -901,6 +979,9 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod leak_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod lock_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod model_store_tests;
