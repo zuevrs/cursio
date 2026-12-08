@@ -25,6 +25,9 @@ const MOST: usize = 64;
 /// rows, a turn's calls); this one is for what the bridge keeps for each helper meanwhile.
 pub(super) const MOST_READ: usize = 4000;
 
+/// The most characters of what a helper was asked that stand for its name in a note, where the call that began it named none.
+const MOST_NAME: usize = 40;
+
 /// The first of what the task of a call says, as the line of what the helper was asked: the fields that the tool's own page and the common ones name, the first that has words.
 const ASKED_KEYS: [&str; 6] = ["prompt", "task", "message", "instructions", "description", "objective"];
 
@@ -74,6 +77,12 @@ impl Helpers {
     /// The names of those that are at work, for the word that a Stop says before it ends them.
     pub(super) fn names(&self) -> Vec<String> {
         self.order.iter().filter_map(|child| self.known.get(child).filter(|helper| !helper.ended)).map(|helper| helper.title.clone().unwrap_or_else(|| tr!("a subagent").to_string())).collect()
+    }
+
+    /// What the helper that has the session `child` is called, for a note that names it: its name where the call that began it gave one, else what it was asked, cut short. A session that is no known helper's has no name.
+    pub(super) fn name_of(&self, child: &str) -> Option<String> {
+        let helper = self.known.get(child)?;
+        helper.title.clone().or_else(|| helper.asked.as_deref().map(|asked| cut(asked, MOST_NAME)))
     }
 
     /// A call of the `subagent` tool: what it names and what it asks, kept for the helper that comes of it.

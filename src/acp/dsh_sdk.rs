@@ -6,7 +6,8 @@
 //! This bridge sits between that and the engine, as omp's does for its own protocol (`omp_rpc`): the engine speaks ACP to it, and it speaks the SDK's wire to the program.
 //!
 //! The parts, one file each: `wire` (the names and the lines for the server), `events` (every kind of event and what it becomes), `ask` (decisions and questions), `helpers` (the agent's
-//! helpers), `commands` (its modes and its own commands, which the server runs on a query and not on a prompt), and here the state of the connection and of the turn.
+//! helpers), `signals` (what the program says to the agent for a helper or a job that settled), `commands` (its modes and its own commands, which the server runs on a query and not on a prompt), and here the state of the
+//! connection and of the turn.
 //!
 //! What the Thread needs of the agent is told in ACP's words: the words of the agent and its thoughts (`agent_message_chunk`, `agent_thought_chunk`), a call with its result and its kind
 //! (`tool_call`, `tool_call_update`), the plan of the model's own tasks (`plan`), the use of the context (`usage_update`, once the size of the window is known: no cost is on the wire), and the end of
@@ -24,6 +25,7 @@ mod ask;
 mod commands;
 mod events;
 mod helpers;
+mod signals;
 mod wire;
 
 #[cfg(test)]
@@ -1007,6 +1009,11 @@ impl DshSdkBridge {
             }
             Mark::HelperCalled { call, input } => self.helpers.called(&call, &input),
             Mark::HelperCallOver(call) => self.helpers.call_over(&call),
+            // What woke the agent is said as a note, with the helper's name where the signal is a helper's: the agent's own turn that follows answers it.
+            Mark::Signal(signal) => {
+                let name = signal.helper().and_then(|child| self.helpers.name_of(child));
+                said.note(session, signals::words(&signal, name.as_deref()));
+            }
         }
     }
 

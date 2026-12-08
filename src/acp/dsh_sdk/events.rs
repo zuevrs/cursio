@@ -17,7 +17,8 @@ use std::collections::HashSet;
 pub(super) enum Way {
     /// It becomes words or rows of the Thread (updates).
     Told,
-    /// It moves the bridge's own state (a turn begins or ends, a message is read, a job opens) and is told as nothing.
+    /// It moves the bridge's own state (a turn begins or ends, a message is read, a job opens) and is told as nothing of its own: a message that the program put in for a helper or a job is said as a note by the mark
+    /// it makes (`signals`), never by the kind.
     Marks,
     /// It is kept for what comes after it (the size of the context window), and is told as nothing of its own.
     Kept,
@@ -38,7 +39,7 @@ const MODEL_SIDE: &str = "what the model is given, not what a person is told";
 pub(super) const KINDS: [(&str, Way); 65] = [
     ("action-cards/decision", Way::Left(DESKTOP)),
     ("agent-preset/selected", Way::Left("the preset that the session was composed from is the program's own setting")),
-    ("agent/inbox/spliced", Way::Left("bookkeeping of the queue: the message itself comes as `user/message`, which is what says that it was read")),
+    ("agent/inbox/spliced", Way::Left("bookkeeping of the queue: the message itself comes as `user/message`, which is what says that it was read and, for one that the program put in for a helper or a job, what the Thread says of it (`signals`)")),
     ("approval/asked", Way::Left(LOG_COPY)),
     ("approval/decided", Way::Left(LOG_COPY)),
     ("approval/policy", Way::Left("a setting of the session, not an event of its work")),
@@ -138,6 +139,8 @@ pub(super) enum Mark {
     HelperCalled { call: String, input: Value },
     /// A call of the `subagent` tool has its result: a helper that came of it began before this, and one that did not (a call that was refused or failed) will not come.
     HelperCallOver(String),
+    /// A message that the program put in for a helper or a job entered a step (`user/message` whose source is a helper that settled, a job that ended or a helper's message): the Thread says what woke the agent.
+    Signal(super::signals::Signal),
 }
 
 /// What one event came to.
@@ -177,7 +180,12 @@ pub(super) struct Tracker {
     pub(super) plan: bool,
     /// The permission preset that dsh is in, as far as the bridge knows: what dsh said last (so that a note is a change and not the same word again) and what the person chose through the Permissions control.
     pub(super) preset: Option<String>,
+    /// The ids of the messages of the program's that were said as a note, so that a message that the stream says twice is said once. It is cleared when it is full, which a Thread that long has never needed.
+    signalled: HashSet<String>,
 }
+
+/// The most ids of said messages that are kept.
+const MOST_SIGNALLED: usize = 512;
 
 impl Tracker {
     /// The facts that a restarted bridge keeps of the one before it: the window of the model's context, which the new process does not say again (`request/context` is logged only
@@ -209,12 +217,31 @@ impl Tracker {
             "permission/preset" => self.preset(data),
             "goal/change" => commands::goal_update(data).map_or_else(Heard::default, Heard::update),
             "command/done" => Heard::mark(Mark::CommandDone(commands::ended(data))),
-            "user/message" => Heard::mark(Mark::Read { id: text(data, "id").or_else(|| data.pointer("/message/id").and_then(Value::as_str)).map(str::to_string), said: said_by_person(data), person: is_person(data) }),
+            "user/message" => self.message(data),
             "job/registered" => Heard::mark(Mark::JobOpened(job_id_of(data))),
             "job/settled" => Heard::mark(Mark::JobSettled(job_id_of(data))),
             // Everything else is on the list as left out, or is not on it: nothing becomes of it.
             _ => Heard::default(),
         }
+    }
+
+    /// A message that entered a step: it is read (the prompt that has its receipt, or the first that was not read), and one that the program put in for a helper or a job is said as a note of what woke the agent
+    /// (`signals`). A message that the stream says twice is said once; one that has no id cannot be told from another, and is said each time.
+    fn message(&mut self, data: &Value) -> Heard {
+        let id = text(data, "id").or_else(|| data.pointer("/message/id").and_then(Value::as_str)).map(str::to_string);
+        let mut heard = Heard::mark(Mark::Read { id: id.clone(), said: said_by_person(data), person: is_person(data) });
+        if let Some(signal) = super::signals::of(data) {
+            let first_time = id.is_none_or(|id| {
+                if self.signalled.len() >= MOST_SIGNALLED {
+                    self.signalled.clear();
+                }
+                self.signalled.insert(id)
+            });
+            if first_time {
+                heard.marks.push(Mark::Signal(signal));
+            }
+        }
+        heard
     }
 
     /// The words, the thoughts and the use of the context of one step of the model. The calls that the message names are not told here: each comes as `tool/call` when it runs, with its
@@ -420,7 +447,7 @@ fn is_person(data: &Value) -> bool {
 
 /// The first line of the words of a message that entered a step, as the stream says them (a string, or the text blocks of its content), for the one that waits to be told from the others by its words
 /// where it has no id yet.
-fn said_by_person(data: &Value) -> Option<String> {
+pub(super) fn said_by_person(data: &Value) -> Option<String> {
     let message = data.get("message").unwrap_or(data);
     let line = |words: &str| words.lines().map(str::trim).find(|line| !line.is_empty()).map(str::to_string);
     match message.get("content") {

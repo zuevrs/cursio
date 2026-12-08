@@ -9457,6 +9457,19 @@ dsh is asking the model again: {why}	dsh снова обращается к мо
 dsh is asking the model again	dsh снова обращается к модели
 dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.	dsh показывает субагентов, которые работают внутри его собственного процесса. Субагент, который работает где-то ещё, не показывается, и о его завершении не сообщается.
 the subagent failed	субагент завершился с ошибкой
+# src/acp/dsh_sdk/signals.rs (`words`): what woke the agent of dsh over its SDK, said as a note
+Subagent {name} finished	Субагент {name} закончил работу
+A subagent finished	Субагент закончил работу
+Subagent {name} was stopped	Субагент {name} остановлен
+A subagent was stopped	Субагент остановлен
+Subagent {name} did not finish	Субагент {name} не закончил работу
+A subagent did not finish	Субагент не закончил работу
+Subagent {name} reported back	Субагент {name} сообщил результат
+A subagent reported back	Субагент сообщил результат
+Background job finished: {summary}	Фоновая задача завершена: {summary}
+A background job finished	Фоновая задача завершена
+Subagent {name} sent the agent a message	Субагент {name} прислал агенту сообщение
+A subagent sent the agent a message	Субагент прислал агенту сообщение
 {n} part of your message was not sent: dsh over its SDK takes text and pictures only	{n} часть вашего сообщения не отправлена: dsh через SDK принимает только текст и картинки	{n} части вашего сообщения не отправлены: dsh через SDK принимает только текст и картинки	{n} частей вашего сообщения не отправлено: dsh через SDK принимает только текст и картинки
 Permission preset: {preset}	Набор разрешений: {preset}
 dsh did not take /{name}	dsh не принял команду /{name}

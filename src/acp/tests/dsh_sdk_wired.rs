@@ -19,6 +19,8 @@ mod helper_card;
 mod plan_card;
 // The permission presets and the buttons of the goal's line: the control that the engine builds, and what a pick or a press asks of dsh.
 mod permissions_and_goal;
+// What woke the agent (a helper that settled, a job that ended), and the words of the calls about helpers.
+mod signals;
 
 /// The engine of a Thread of dsh on its SDK, the bridge, and the server that the bridge speaks to.
 struct DshWired {
