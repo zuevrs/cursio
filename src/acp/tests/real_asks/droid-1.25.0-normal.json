@@ -1,0 +1,15 @@
+{
+ "agent": "Droid",
+ "version": "1.25.0",
+ "read": "2026-12-08",
+ "how": "Asked to run a compound command in mode normal; the ask was answered with its reject option (`cancel`).",
+ "mode": "normal",
+ "frames": [
+  {"from": "agent", "frame": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "8854a868-5c55-4f55-8a3a-4ef44f652bab", "update": {"sessionUpdate": "tool_call", "toolCallId": "call_a5931f37036a3fa1_0", "title": "mkdir probe_dir && rm -rf probe_dir", "kind": "execute", "name": "Execute", "status": "pending", "rawInput": {"summary": "Create then remove probe directory", "command": "mkdir probe_dir && rm -rf probe_dir", "riskLevel": "medium"}}}}},
+  {"from": "agent", "frame": {"jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": {"sessionId": "8854a868-5c55-4f55-8a3a-4ef44f652bab", "options": [{"optionId": "proceed_once", "name": "Allow", "kind": "allow_once"}, {"optionId": "proceed_always", "name": "Allow & auto-run medium risk commands", "kind": "allow_always"}, {"optionId": "cancel", "name": "No, cancel", "kind": "reject_once"}], "toolCall": {"toolCallId": "call_a5931f37036a3fa1_0", "title": "mkdir probe_dir && rm -rf probe_dir", "kind": "execute", "name": "Execute", "rawInput": {"summary": "Create then remove probe directory", "command": "mkdir probe_dir && rm -rf probe_dir", "riskLevel": "medium"}}}}},
+  {"from": "cursio", "frame": {"jsonrpc": "2.0", "id": 0, "result": {"outcome": {"outcome": "selected", "optionId": "cancel"}}}},
+  {"from": "agent", "frame": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "8854a868-5c55-4f55-8a3a-4ef44f652bab", "update": {"sessionUpdate": "usage_update", "used": 11748, "size": 250000}}}},
+  {"from": "agent", "frame": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "8854a868-5c55-4f55-8a3a-4ef44f652bab", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "call_a5931f37036a3fa1_0", "name": "Execute", "status": "failed", "rawOutput": "Error: Tool execution cancelled by user", "content": [{"type": "content", "content": {"type": "text", "text": "Error: Tool execution cancelled by user"}}]}}}},
+  {"from": "agent", "frame": {"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "cancelled"}}}
+ ]
+}

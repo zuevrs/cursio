@@ -860,6 +860,9 @@ pub struct Engine {
     /// not tell them again (`tell`).
     told_from_start: Option<String>,
     cancelling: Option<Duration>,
+    /// The calls whose permission the person turned down (`settle`). The agent ends such a call `failed`, and the Thread tells it as stopped, not as
+    /// broken (`window_draws`): the command never ran because the person said no.
+    turned_down: Vec<String>,
     /// The Stop that is ending this turn met a shell command that was running, and the agent's card says its Stop leaves such a command running
     /// (`stop_leaves_commands`): the line that ends the turn says that the command may still be running. Set where the Stop is pressed, before
     /// the call is ended, and put back as each turn begins and ends.
@@ -1189,6 +1192,7 @@ impl Engine {
             told: None,
             told_from_start: None,
             cancelling: None,
+            turned_down: Vec::new(),
             stop_left_command: false,
             command_end: command_end::CommandEnd::default(),
             cancel_said: false,
@@ -1739,7 +1743,7 @@ impl Engine {
                 title: title.clone(),
                 ok: *ok,
                 details: details.clone(),
-                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
+                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details) || self.turned_down.contains(id))),
             },
             // The plan that the person has seen is kept while the agent works, and a smaller one is told at the end of the turn (`plan_hold`).
             Draw::Plan(steps) => match self.plan_hold.told(steps, matches!(self.phase, Phase::Turn(_))) {

@@ -2375,6 +2375,8 @@ mod shell_words_tests;
 #[cfg(test)]
 mod title_tests;
 #[cfg(test)]
+mod real_asks_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

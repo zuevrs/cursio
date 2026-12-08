@@ -2,7 +2,7 @@
 //! written. The lines are the shapes that were taken before the real answers of Grok 1.0.89 were read: its `initialize` of 2026-11-18 (asked alone, in a private home, and naming ONE way to sign in), and for
 //! `session/new` and for a permission the recorded wire of an older Grok (1.0.41, a third party's capture). What 1.0.89 really answered on 2026-11-21 (two ways to sign in, a `session/new` with `models`, no modes
 //! and ONE option, `model`, with no level of thinking, and a turn that read a file) is in `grok_real_wire.rs`; this file stays as it is, for `gemini_grok_standins.rs` reads it. A line that is this file's own
-//! assumption has the word ASSUMED over it. A real turn with an ask is owed (no permission was asked in the run of 1.0.89), and what it has to look at is written in the ledger of owed checks.
+//! assumption has the word ASSUMED over it. A real Grok 1.0.106 asked a permission on 2026-12-08 with the same four options, word for word (`real_asks.rs` replays that ask from its frames).
 
 use super::dialect_helpers::{ends_turn, footers, ids, methods_since, ready, say, setting, state_of, thread_of, values};
 use super::*;
@@ -44,7 +44,7 @@ pub(super) fn session() -> Value {
     })
 }
 
-/// The four options that the recorded permission of Grok has (1.0.41), with its words.
+/// The four options that the recorded permission of Grok has (1.0.41), with its words. A real 1.0.106 sent the same four, word for word, on 2026-12-08 (`real_asks.rs`).
 pub(super) const ASK: [(&str, &str, &str); 4] = [
     ("always-allow", "Yes, and don't ask again for bash commands", "allow_always"),
     ("allow-once", "Yes, proceed", "allow_once"),

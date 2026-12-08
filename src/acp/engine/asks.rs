@@ -924,14 +924,17 @@ impl Engine {
                 Picked::Option(at) => {
                     let offer = &ask.offers[at];
                     let allowed = matches!(offer.way, Way::AllowOnce | Way::AllowAlways);
+                    if matches!(offer.way, Way::RejectOnce | Way::RejectAlways) {
+                        self.turned_down.push(ask.call.clone());
+                    }
                     let mark = if allowed { self.look.green("\u{2713}") } else { self.look.red("\u{2717}") };
                     (selected(&ask, at), format!("  {mark} {}", offer.name))
                 }
                 Picked::Dismissed | Picked::Text(_) => match ask.rejecting() {
-                    Some(at) => (
-                        selected(&ask, at),
-                        format!("  {} {}", self.look.red("\u{2717}"), ask.offers[at].name),
-                    ),
+                    Some(at) => {
+                        self.turned_down.push(ask.call.clone());
+                        (selected(&ask, at), format!("  {} {}", self.look.red("\u{2717}"), ask.offers[at].name))
+                    }
                     None => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
                 },
             },

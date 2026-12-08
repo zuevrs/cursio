@@ -1215,6 +1215,8 @@ mod opencode_read;
 mod opencode_retry;
 // The turn of Grok Build 1.0.89 that read a file, line by line from its real wire: the row, the number before the first line that the card leaves out, and the interaction notices that are no ask (b5361).
 mod grok_read_real;
+// The permission asks that Gemini CLI 0.72.1, Grok 1.0.106 and Droid 1.25.0 really made, frame by frame from `real_asks/`: their options as they came, the id that goes back, how the turn ends, the row of the call that was turned down.
+mod real_asks;
 // The fork of a Hermes Agent session as its protocol really answered it, line by line from the recording: the session that is gone back to, the late updates of the old one that are not the Thread's, and what is said next (b5360).
 mod hermes_fork_real;
 // No recording in `src/vendors/traces/` holds the address of the computer that made it: Grok's own `hostname` is the fixed sample `host`, and a private-range address in any file fails.

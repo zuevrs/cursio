@@ -1,8 +1,8 @@
 //! What the real answers of Droid make of a Thread: its answer to `initialize` (Droid 1.14.0, `droid exec --output-format acp-daemon`, read on 2026-11-18 with no sign-in and no session),
 //! field for field, and what the engine does with a start, a sign-in that is wanted, a permission ask and a Stop when the agent says what Droid says. A real 1.17.0 (2026-11-21) answered `initialize` with
 //! the same capabilities and, with the switch that takes the sign-in away, accepted `session/new` with five modes (`normal`, `spec`, `auto-low`, `auto-medium`, `auto-high`) and ended a turn as `end_turn`; the `agentInfo` version below is 1.14.0's. No real agent runs: the frames are typed here. What a signed-in Droid
-//! says of a permission ask is not known (the shapes of its asks are the stand-in's own, `fake_acp_droid.py`, and each is marked ASSUMED there); the tests below name the options of an ask
-//! as the stand-in words them and read the engine's side only. Its Stop was seen once, in a real run of November 2026 (the version is not recorded): `session/cancel` is answered with `cancelled` and the process that a command had started stays.
+//! says of a permission ask was SEEN on 2026-12-08: a real Droid 1.25.0 in its mode `normal` asked to run a shell command with the three options below, in these words, and ended the turn `cancelled`
+//! when it was refused (`real_asks.rs` replays that ask from its frames); the tests below name the options of an ask as it worded them and read the engine's side only. Its Stop was seen once, in a real run of November 2026 (the version is not recorded): `session/cancel` is answered with `cancelled` and the process that a command had started stays.
 
 use super::steer_claude::{cancels, log_of};
 use super::*;
@@ -28,8 +28,9 @@ fn start_line() -> Vec<String> {
     ["droid", "exec", "--output-format", "acp-daemon"].iter().map(|word| word.to_string()).collect()
 }
 
-/// The options of an ask as the stand-in words them (ASSUMED: no real ask was seen), with the protocol's three kinds.
-const ITS_OPTIONS: [(&str, &str, &str); 3] = [("proceed_once", "Allow", "allow_once"), ("proceed_always", "Allow always", "allow_always"), ("cancel", "Cancel", "reject_once")];
+/// The options of an ask as a real Droid 1.25.0 worded them (SEEN on 2026-12-08, mode `normal`), with the protocol's three kinds. Mended to that fact: the words were a stand-in's
+/// (`Allow always`, `Cancel`) before it was seen.
+const ITS_OPTIONS: [(&str, &str, &str); 3] = [("proceed_once", "Allow", "allow_once"), ("proceed_always", "Allow & auto-run medium risk commands", "allow_always"), ("cancel", "No, cancel", "reject_once")];
 
 /// A Thread with Droid that was begun as the catalogue begins it and said `first`, the session made: the prompt has gone to the agent.
 fn droid(first: &str) -> Talk {
@@ -100,17 +101,17 @@ fn an_ask_of_droid_is_worded_by_its_options_and_the_choice_goes_back_as_the_id_o
     let (ask, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Permission);
     assert!(title.contains("npm install left-pad"), "the command is what is asked about: {title}");
-    assert_eq!(offers, ["Allow", "Allow always", "Cancel"]);
+    assert_eq!(offers, ["Allow", "Allow & auto-run medium risk commands", "No, cancel"]);
     // Nothing goes back before the person chooses.
     assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "{:?}", talk.sent_methods());
     talk.says(chat::Input::Answer { ask, choice: Some(0) });
     let sent = talk.sent.last().unwrap();
     assert_eq!((sent["id"].clone(), sent["result"]["outcome"].clone()), (json!(7001), json!({"outcome": "selected", "optionId": "proceed_once"})));
-    // An ask that is let go of is answered with the option that says no, where the agent offers one: here `Cancel`, by its id.
+    // An ask that is let go of is answered with the option that says no, where the agent offers one: here `No, cancel`, by its id.
     talk.hears(permission_request(7002, "call-install-1", &ITS_OPTIONS));
     let (ask, ..) = ask_of(&talk.heard());
     talk.says(chat::Input::Answer { ask, choice: None });
-    assert!(talk.heard().contains(&chat::Event::Answered { id: ask, label: Some("Cancel".into()), ok: false }));
+    assert!(talk.heard().contains(&chat::Event::Answered { id: ask, label: Some("No, cancel".into()), ok: false }));
     let sent = talk.sent.last().unwrap();
     assert_eq!((sent["id"].clone(), sent["result"]["outcome"].clone()), (json!(7002), json!({"outcome": "selected", "optionId": "cancel"})));
 }

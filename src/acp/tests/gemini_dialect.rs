@@ -1,8 +1,8 @@
 //! Gemini CLI against the engine, one line at a time: how it starts, takes the state and the asks of a Thread, is stopped and signs in, and with which words its modes
 //! and models are written. The lines are Gemini's own as far as anybody has seen them: the answers to `initialize` and `session/new` of a real Gemini CLI 0.68.0 on 2026-11-21
 //! (`gemini_real_wires` has the whole of them, and the turns of a read tool and of a shell tool), and in `session()` the three older models that its source builds, which other tests
-//! of the chat share. A line that is this file's own assumption has the word ASSUMED over it: the last of the three options of an ask (the notes of the real request were cut before
-//! it), and the error that a `session/new` gives where the person is not signed in (the run that was made had a key).
+//! of the chat share. A line that is this file's own assumption has the word ASSUMED over it: the error that a `session/new` gives where the person is not signed in (the run that was
+//! made had a key). The three options of an ask are all SEEN: the last of them, which the notes of the first request had cut off, on a real 0.72.1 on 2026-12-08 (`real_asks.rs`).
 //!
 //! No agent runs here and no hook is ever fired. Over ACP the real Gemini does not run its `SessionStart` and `Notification` hooks (google-gemini/gemini-cli issue 30129, seen in
 //! 0.66.0 and again in 0.68.0, which ran no `BeforeTool` or `AfterTool` there either), so what a Thread of it shows has to come from ACP alone, and these tests give the engine
@@ -40,9 +40,9 @@ pub(super) fn hello(id: u64) -> Value {
     }})
 }
 
-/// The options of a permission of Gemini over ACP, in the order that the real program sent them (0.68.0, an ask to run a shell command): the one for the whole session FIRST, then the
-/// plain one. SEEN: the first two, their ids, names and kinds. ASSUMED: the third, which is the one that its source builds (`cancel`, `Reject`), the notes of the request having been
-/// cut before it. Before 2026-11-21 this table had the plain one first, which was recalled from the source and not seen.
+/// The options of a permission of Gemini over ACP, in the order that the real program sent them (an ask to run a shell command): the one for the whole session FIRST, then the
+/// plain one, then the one that says no. All three are SEEN, with their ids, names and kinds: the first two on 0.68.0, and the third (`cancel`, `Reject`, `reject_once`) on 0.72.1 on
+/// 2026-12-08, where `real_asks.rs` replays the whole ask. Before 2026-11-21 this table had the plain one first, which was recalled from the source and not seen.
 pub(super) const ASK: [(&str, &str, &str); 3] = [
     ("proceed_always", "Allow for this session", "allow_always"),
     ("proceed_once", "Allow", "allow_once"),
