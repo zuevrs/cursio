@@ -144,8 +144,9 @@ fn the_handshake_of_devin_is_read_as_its_card_says_and_the_session_is_asked_for_
 // run as the card's own line, `devin auth login`, at the terminal of the pane, and Devin is never asked to `authenticate`.
 #[test]
 fn a_devin_that_wants_signing_in_offers_its_one_way_and_signs_in_by_its_own_line_at_the_terminal_of_the_pane() {
-    // That `session/new` of a Devin that is signed out is answered with `Authentication required` is ASSUMED (the real words and code are unseen, and `real_checks_owed`
-    // lists it): what is pinned is what the engine does with the one way that the real `initialize` lists.
+    // A Devin that is signed out was asked on 2026-12-08 (3000.14.30821 and 3000.16.16) and did NOT refuse `session/new` at all: it answered it and refused the first message with -32000
+    // (`real_signed_out.rs`), and the Devin of 2026-11-21 refused `session/new` with `Authentication failed:` (`devin_signed_out.rs`). So `Authentication required` at `session/new` is the
+    // protocol's own words and not Devin's; what is pinned here is what the engine does with the one way that the real `initialize` lists when the session is refused in them.
     let mut talk = Talk::new(Options { command: devin_command(), ..chatty() });
     talk.ev(Ev::Start);
     talk.hears(devin_initialize());

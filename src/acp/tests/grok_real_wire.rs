@@ -96,8 +96,9 @@ fn a_signed_out_grok_lists_two_ways_in_and_the_thread_offers_both_by_the_names_t
     let mut talk = Talk::new(grok());
     talk.ev(Ev::Start);
     talk.hears(answer(1, seen(HELLO)));
-    // ASSUMED, as in `grok_dialect.rs`: the same `Authentication required` (-32000) as pi's recorded wire; no signed-out Grok was ever asked for a session over ACP (its SCREEN was seen unsigned: it
-    // opens a browser and shows `Paste your token here`).
+    // SEEN on 2026-12-08 (Grok 1.0.106, `real_signed_out/grok-1.0.106.json`, replayed by `real_signed_out.rs`): a signed-out Grok refuses `session/new` with this code, -32000, and the words
+    // `Authentication required`, adding the sentence `no auth method id provided` in `data`. The handshake above is 1.0.89's, which lists the key too; the refusal is the newer program's, and the engine
+    // reads its code. (Its SCREEN was seen unsigned on 1.0.89: it opens a browser and shows `Paste your token here`.)
     talk.hears(wants_signing_in(2));
     let told = talk.heard();
     let (_, what, title, offers) = ask_of(&told);
@@ -108,7 +109,7 @@ fn a_signed_out_grok_lists_two_ways_in_and_the_thread_offers_both_by_the_names_t
     // Both are ways that the agent could drive itself (no `type`). The key is: `authenticate` with the id of the way and nothing else, and nothing is run at the terminal for it. `grok.com` is the page whose
     // last screen gives a code to paste (the owner's sign-in in a Thread, 2026-11-21), and a Thread has no place for a code: its row runs the card's own line, `grok login`, at the terminal of the pane,
     // and the agent is not asked to `authenticate` for it.
-    // Mended to the NEW fact (pack_thread_sign_in_code_m, `SignInRoute`): this loop pinned `authenticate` for `grok.com` too, which was ASSUMED here (no signed-out Grok was asked for a session over ACP).
+    // Mended to the NEW fact (pack_thread_sign_in_code_m, `SignInRoute`): this loop pinned `authenticate` for `grok.com` too, which was ASSUMED here (no signed-out Grok had been asked for a session over ACP then; one was on 2026-12-08, above).
     for (choice, method) in [(0, Some("xai.api_key")), (1, None)] {
         let mut talk = Talk::new(grok());
         talk.ev(Ev::Start);

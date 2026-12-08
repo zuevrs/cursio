@@ -1,0 +1,113 @@
+{
+ "agent": "Gemini CLI",
+ "version": "0.72.1",
+ "read": "2026-12-08, from the program itself, started in an empty home with nothing signed in, and asked over ACP by a bare client: `initialize`, then session/new.",
+ "how": "The folder's path, the host name, the ids of the agent's run and the UUIDs of its session are scrubbed (`/work/project`, `host`, `agent-1`, `session-1`) and the clock is dropped; nothing else is changed.",
+ "frames": [
+  {
+   "from": "client",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": 1,
+     "clientCapabilities": {
+      "fs": {
+       "readTextFile": false,
+       "writeTextFile": false
+      },
+      "terminal": false
+     },
+     "clientInfo": {
+      "name": "cursio",
+      "version": "probe"
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+     "protocolVersion": 1,
+     "authMethods": [
+      {
+       "id": "oauth-personal",
+       "name": "Log in with Google",
+       "description": "Log in with your Google account"
+      },
+      {
+       "id": "gemini-api-key",
+       "name": "Gemini API key",
+       "description": "Use an API key with Gemini Developer API",
+       "_meta": {
+        "api-key": {
+         "provider": "google"
+        }
+       }
+      },
+      {
+       "id": "vertex-ai",
+       "name": "Vertex AI",
+       "description": "Use an API key with Vertex AI GenAI API"
+      },
+      {
+       "id": "gateway",
+       "name": "AI API Gateway",
+       "description": "Use a custom AI API Gateway",
+       "_meta": {
+        "gateway": {
+         "protocol": "google",
+         "restartRequired": "false"
+        }
+       }
+      }
+     ],
+     "agentInfo": {
+      "name": "gemini-cli",
+      "title": "Gemini CLI",
+      "version": "0.72.1"
+     },
+     "agentCapabilities": {
+      "loadSession": true,
+      "promptCapabilities": {
+       "image": true,
+       "audio": true,
+       "embeddedContext": true
+      },
+      "mcpCapabilities": {
+       "http": true,
+       "sse": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "client",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "session/new",
+    "params": {
+     "cwd": "/work/project",
+     "mcpServers": []
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+     "code": -32000,
+     "message": "Gemini API key is missing or not configured."
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,124 @@
+{
+ "agent": "Codex's adapter",
+ "version": "2.13.0",
+ "read": "2026-12-08, from the program itself, started in an empty home with nothing signed in, and asked over ACP by a bare client: `initialize`, then session/new.",
+ "how": "The folder's path, the host name, the ids of the agent's run and the UUIDs of its session are scrubbed (`/work/project`, `host`, `agent-1`, `session-1`) and the clock is dropped; nothing else is changed.",
+ "frames": [
+  {
+   "from": "client",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": 1,
+     "clientCapabilities": {
+      "fs": {
+       "readTextFile": false,
+       "writeTextFile": false
+      },
+      "terminal": false
+     },
+     "clientInfo": {
+      "name": "cursio",
+      "version": "probe"
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+     "protocolVersion": 1,
+     "agentInfo": {
+      "name": "@agentclientprotocol/codex-acp",
+      "title": "Codex",
+      "version": "2.13.0"
+     },
+     "agentCapabilities": {
+      "auth": {
+       "logout": {},
+       "status": {}
+      },
+      "providers": {},
+      "loadSession": true,
+      "promptCapabilities": {
+       "embeddedContext": true,
+       "image": true
+      },
+      "sessionCapabilities": {
+       "resume": {},
+       "list": {},
+       "close": {},
+       "delete": {},
+       "fork": {},
+       "options": {},
+       "title": {},
+       "additionalDirectories": {},
+       "systemPrompt": {}
+      },
+      "mcpCapabilities": {
+       "acp": true,
+       "http": true,
+       "sse": false
+      },
+      "_meta": {
+       "authStatus": {}
+      }
+     },
+     "authMethods": [
+      {
+       "id": "api-key",
+       "name": "API Key",
+       "description": "Use an API key to authenticate",
+       "_meta": {
+        "api-key": {
+         "provider": "openai"
+        }
+       }
+      },
+      {
+       "id": "chat-gpt",
+       "name": "ChatGPT",
+       "description": "Use ChatGPT to authenticate"
+      }
+     ],
+     "_meta": {
+      "steering": {
+       "supported": true
+      },
+      "sessionRead": {
+       "supported": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "client",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "session/new",
+    "params": {
+     "cwd": "/work/project",
+     "mcpServers": []
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+     "code": -32000,
+     "message": "Authentication required"
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,109 @@
+{
+ "agent": "Droid",
+ "version": "1.25.0",
+ "read": "2026-12-08, from the program itself, started in an empty home with nothing signed in, and asked over ACP by a bare client: `initialize`, then session/new.",
+ "how": "The folder's path, the host name, the ids of the agent's run and the UUIDs of its session are scrubbed (`/work/project`, `host`, `agent-1`, `session-1`) and the clock is dropped; nothing else is changed.",
+ "frames": [
+  {
+   "from": "client",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": 1,
+     "clientCapabilities": {
+      "fs": {
+       "readTextFile": false,
+       "writeTextFile": false
+      },
+      "terminal": false
+     },
+     "clientInfo": {
+      "name": "cursio",
+      "version": "probe"
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+     "protocolVersion": 1,
+     "agentCapabilities": {
+      "loadSession": true,
+      "sessionCapabilities": {
+       "list": {},
+       "resume": {},
+       "close": {},
+       "fork": {}
+      },
+      "promptCapabilities": {
+       "image": true,
+       "embeddedContext": true
+      },
+      "mcpCapabilities": {
+       "http": true,
+       "sse": true
+      },
+      "auth": {
+       "logout": {},
+       "status": {}
+      },
+      "_meta": {
+       "terminal-auth": true,
+       "factory": {
+        "modelsList": true,
+        "promptWhileRunning": true,
+        "messageRetraction": true
+       }
+      }
+     },
+     "agentInfo": {
+      "name": "@factory/cli",
+      "title": "Factory Droid",
+      "version": "1.25.0"
+     },
+     "authMethods": [
+      {
+       "id": "device-pairing",
+       "name": "Login",
+       "description": "Authenticate with Factory using a device pairing code in your browser."
+      },
+      {
+       "id": "factory-api-key",
+       "name": "Factory API Key",
+       "description": "Authenticate using a Factory API key set in the FACTORY_API_KEY environment variable."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "from": "client",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "session/new",
+    "params": {
+     "cwd": "/work/project",
+     "mcpServers": []
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+     "code": -32000,
+     "message": "Authentication required: \n\nYour code: XXXX-XXXX\n\nClick the \"Login\" button to authenticate, or set a FACTORY_API_KEY environment variable."
+    }
+   }
+  }
+ ]
+}

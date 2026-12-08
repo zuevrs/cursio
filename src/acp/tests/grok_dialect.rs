@@ -143,8 +143,9 @@ fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_its_own_lin
     let mut talk = Talk::new(grok());
     talk.ev(Ev::Start);
     talk.hears(hello(1));
-    // ASSUMED: the same `Authentication required` (-32000) as pi's recorded wire; no signed-out Grok was asked for a session over ACP (its own screen with no sign-in was seen on 1.0.89 and says
-    // `A browser window will open for authentication.`).
+    // SEEN on 2026-12-08 (Grok 1.0.106, `real_signed_out/grok-1.0.106.json`, replayed by `real_signed_out.rs`): a signed-out Grok refuses `session/new` with -32000 and `Authentication required`, adding the
+    // sentence `no auth method id provided` in `data`; the engine reads the code, so the bare words here do the same. (Its own screen with no sign-in was seen on 1.0.89 and says
+    // `A browser window will open for authentication.`)
     talk.hears(wants_signing_in(2));
     let told = talk.heard();
     let (ask, what, title, offers) = ask_of(&told);

@@ -150,8 +150,10 @@ mod antigravity;
 mod antigravity_plan;
 // What a Thread begun with `--client-terminal` does with the commands that Devin CLI asks it to run, and how it reads Devin's handshake (the card of Devin).
 mod devin_terminals;
-// A signed-out Devin refuses `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask.
+// A signed-out Devin of 2026-11-21 refused `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask. (The Devin of 2026-12-08 answers `session/new` and refuses the first message: `real_signed_out`.)
 mod devin_signed_out;
+// The signed-out first message of ten real programs, frame by frame from `real_signed_out/` (2026-12-08): the card that asks to sign in, with its ways and the agent's own words, for the seven that refuse `session/new`; a Thread that opens ready and a first message that ends as not signed in, for Devin and Claude's adapter.
+mod real_signed_out;
 // A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no way to read its results, and says the row from the file the call named (b5377).
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.

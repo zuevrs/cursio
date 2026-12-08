@@ -1,8 +1,8 @@
 //! Gemini CLI against the engine, one line at a time: how it starts, takes the state and the asks of a Thread, is stopped and signs in, and with which words its modes
 //! and models are written. The lines are Gemini's own as far as anybody has seen them: the answers to `initialize` and `session/new` of a real Gemini CLI 0.68.0 on 2026-11-21
 //! (`gemini_real_wires` has the whole of them, and the turns of a read tool and of a shell tool), and in `session()` the three older models that its source builds, which other tests
-//! of the chat share. A line that is this file's own assumption has the word ASSUMED over it: the error that a `session/new` gives where the person is not signed in (the run that was
-//! made had a key). The three options of an ask are all SEEN: the last of them, which the notes of the first request had cut off, on a real 0.72.1 on 2026-12-08 (`real_asks.rs`).
+//! of the chat share. A line that is this file's own assumption has the word ASSUMED over it; none is left, for the error that a `session/new` gives where the person is not signed in was
+//! seen on a real 0.72.1 on 2026-12-08 (`real_signed_out.rs`). The three options of an ask are all SEEN: the last of them, which the notes of the first request had cut off, on a real 0.72.1 on 2026-12-08 (`real_asks.rs`).
 //!
 //! No agent runs here and no hook is ever fired. Over ACP the real Gemini does not run its `SessionStart` and `Notification` hooks (google-gemini/gemini-cli issue 30129, seen in
 //! 0.66.0 and again in 0.68.0, which ran no `BeforeTool` or `AfterTool` there either), so what a Thread of it shows has to come from ACP alone, and these tests give the engine
@@ -160,7 +160,8 @@ fn a_signed_out_gemini_is_offered_the_four_ways_it_lists_and_signs_in_by_the_one
     let mut talk = Talk::new(gemini());
     talk.ev(Ev::Start);
     talk.hears(hello(1));
-    // ASSUMED: a signed-out Gemini answers `session/new` with the protocol's `Authentication required` (-32000), as pi's recorded wire does.
+    // SEEN on 2026-12-08 (Gemini CLI 0.72.1, `real_signed_out/gemini-0.72.1.json`, replayed by `real_signed_out.rs`): a signed-out Gemini refuses `session/new` with -32000, in words of its own
+    // (`Gemini API key is missing or not configured.`) and not the protocol's `Authentication required`; the engine reads the code, so the protocol's words here do the same.
     talk.hears(wants_signing_in(2));
     assert_eq!(talk.exit, None);
     let told = talk.heard();
@@ -184,7 +185,7 @@ fn the_google_way_of_gemini_signs_in_at_the_terminal_and_the_agent_is_not_asked_
     let mut talk = Talk::new(gemini());
     talk.ev(Ev::Start);
     talk.hears(hello(1));
-    // ASSUMED, as in the test above: a signed-out Gemini answers `session/new` with the protocol's `Authentication required` (-32000).
+    // SEEN, as in the test above: a signed-out Gemini answers `session/new` with the code -32000, which is what the engine reads.
     talk.hears(wants_signing_in(2));
     let told = talk.heard();
     let (ask, _, _, offers) = ask_of(&told);

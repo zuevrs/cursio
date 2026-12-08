@@ -116,7 +116,8 @@ fn a_session_asked_for_with_nobody_signed_in_offers_the_four_ways_and_goes_on_wi
     let mut talk = Talk::new(agy());
     talk.ev(Ev::Start);
     talk.hears(real_initialize(1));
-    // ASSUMED, as every agent of the protocol says it: the session is refused with `Authentication required`.
+    // SEEN on 2026-12-08 (agy 1.5.14, `real_signed_out/antigravity-1.5.14.json`, replayed by `real_signed_out.rs`): the session is refused with -32000 and `Authentication required`, a second after
+    // `initialize`, which took 12 s.
     talk.hears(wants_signing_in(2));
     assert_eq!(talk.exit, None, "a person who is there is asked, and the Thread does not end");
     let told = talk.heard();
