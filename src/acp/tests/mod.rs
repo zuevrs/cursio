@@ -1276,3 +1276,5 @@ mod codex_helper_words;
 mod helper_ask_parent;
 // What the card of a Cursor Agent helper call leaves out of the helper's answer: the two blocks that the program writes after it for its model, where it wrote them (at the end) and nowhere else.
 mod cursor_helper_blocks;
+// A start that Claude Code's adapter refuses for an invalid settings file of its own, as it really said it: the Thread says the file, the key and the fix, and does not ask again with fewer tool servers.
+mod claude_bad_settings;

@@ -1138,6 +1138,11 @@ impl Engine {
         if self.starts_again_after(&failure) {
             return;
         }
+        // A refusal for a settings file of the agent's own that is invalid (`data.settingsErrors`) says what to mend: the file, the key and the fix are in the agent's sentence, and it is none of the tools'
+        // or of the door's. It is not asked for again with fewer tool servers (the same words after the same wait, and the person's servers given up for nothing): the Thread ends with that sentence.
+        if let Some(words) = super::door::settings_refusal(&failure) {
+            return self.fatal_offering(words, None, false, out);
+        }
         // An agent that has no tools to give (pi-acp says so) is asked again without them, once: the chat is the same, and it is
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
         // is up (`session_ready`): a chat takes back what it was told while it started.

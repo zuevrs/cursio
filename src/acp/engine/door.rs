@@ -274,6 +274,23 @@ impl Engine {
     }
 }
 
+/// What an agent says when it refuses a start because a settings file of its own is invalid (Claude Code's adapter answers `session/new` with `-32603` and `data.settingsErrors`, a list of the file, the key in
+/// it and what is wrong there): its own sentence, which names the file, the key and what to do about it, with the name of the code it begins with taken off (`Internal error:` says nothing, and is where the
+/// line of a Thread would be cut first). None for every other refusal, and for a `settingsErrors` that holds no entry, where the agent has said nothing of a file. Such a refusal is none of the tools' and none of
+/// the door's: the start is not asked for again with fewer tool servers, which would be refused in the same words after the same wait.
+pub(super) fn settings_refusal(failure: &Failure) -> Option<String> {
+    let listed = failure.data.as_ref()?.get("settingsErrors")?.as_array()?;
+    if listed.is_empty() {
+        return None;
+    }
+    let message = failure.message.trim();
+    let said = match message.split_once(':') {
+        Some((lead, rest)) if lead.trim().eq_ignore_ascii_case("internal error") => rest.trim(),
+        _ => message,
+    };
+    (!said.is_empty()).then(|| said.to_string())
+}
+
 /// `db`, `db and docs`, `db, docs and git`: the verb that goes after them is the sentence's, for it is one of two forms of it (`tr_n!`).
 fn left_out_names(names: &[&str]) -> String {
     match names {
