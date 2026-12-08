@@ -298,7 +298,8 @@ pub fn updates_dir(root: &Path) -> PathBuf {
     root.join("updates")
 }
 
-/// Where the dmg of this version stands when it is whole, and nowhere else: the file is there. (Its sum was checked when it was made whole.)
+/// Where the dmg of this version stands when it is whole, and nowhere else: the file is there. (Its sum was checked when it was made whole, and a press of `Update` has `fetch_trust` look at it
+/// again before anything is opened.)
 pub fn whole_file(root: &Path, version: &str) -> Option<PathBuf> {
     let tag = tag_for(version)?;
     let path = updates_dir(root).join(tag).join(asset_name(version));

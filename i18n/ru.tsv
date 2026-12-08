@@ -6338,6 +6338,8 @@ Opening the download.	Открываем загрузку.
 Checking the new build.	Проверяем новую сборку.
 Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. {keeps}	Скачано и проверено. «Перезапустить для обновления» откроет новую сборку и закроет это окно; ваши панели и агенты продолжат работать. {keeps}
 Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is.	Скачано и проверено. Эта сборка говорит на другом языке, чем сервер, который держит ваши панели, поэтому они не смогут в ней продолжить. «Обновить и завершить панели» закроет их и откроет новую сборку; «Не сейчас» оставит всё как есть.
+The download matches the checksums that this release signed.	Скачанный файл совпадает с контрольными суммами, которые подписал этот релиз.
+This release is not signed, so only its own checksum was checked.	Этот релиз не подписан, поэтому проверена только его собственная контрольная сумма.
 Starting the new build.	Запускаем новую сборку.
 downloading	скачивание
 opening	открытие
@@ -6348,6 +6350,8 @@ starting	запуск
 update stopped	обновление остановлено
 You have {}. {}	У вас {}. {}
 the download could not be started	не удалось начать загрузку
+another window of Cursio is at the download, so try again in a minute	другое окно Cursio занято загрузкой, повторите через минуту
+the signed checksums could not be looked at again, so try again in a minute	подписанные контрольные суммы не удалось проверить ещё раз, повторите через минуту
 {words}, so the new build was not started	{words}, поэтому новая сборка не запущена
 # src/workspace/version_copy.rs
 Copied the version info	Сведения о версии скопированы

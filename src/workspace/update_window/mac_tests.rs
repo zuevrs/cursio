@@ -1,7 +1,9 @@
 //! The update from the window on a Mac, the whole way through the window (`update_window/mac.rs`): the dmg that the download kept is opened and its app copied out, the copy is asked who it is, the card says that it is
 //! ready, and a window that cannot be seen replaces its own app, starts the helper and quits; and every step that can fail says why on the card and leaves the old app in its place. The windows are GPUI's test
 //! platform on folders of the test's own. `hdiutil` and `ditto` are stand-ins that the test writes, the new app is a program that answers as a build does, and the helper that opens the new app is a stand-in
-//! for `sh` that only writes what it was given: nothing here opens a real image, starts a real app, or reads or writes a file of the person who runs the tests.
+//! for `sh` that only writes what it was given: nothing here opens a real image, starts a real app, or reads or writes a file of the person who runs the tests. The dmg stands where the download keeps it,
+//! with the `.sha256` that the download made beside it, and a press looks at it again before anything is opened (`update_download.rs`): `curl` is a stand-in that serves only what a test puts in the folder
+//! `serve` (the release's own files, or none) and writes a line to the log for each start, and the signed lists are the fixtures of `signed`, whose key is given to the window for the test.
 
 #![cfg(unix)]
 
@@ -10,7 +12,9 @@ use crate::mac_install::kit::{Ditto, Hdiutil, ditto, hdiutil, image_with, put_ap
 use crate::mac_install::{self, Programs};
 use crate::testkit::scratch::fresh;
 use crate::testkit::stage::executable;
-use crate::update_check::{self, Record};
+use crate::update_check::signed::fixtures::{DL_KEY, DL_LIST, DL_LIST_SIG, DL_LIST_WRONG_SUM, DL_LIST_WRONG_SUM_SIG};
+use crate::update_check::signed::{self, Trust};
+use crate::update_check::{self, Record, download};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
 use crate::workspace::update_auto_window_tests::{phase, settle};
@@ -34,7 +38,8 @@ enum Image {
     NoApp,
 }
 
-/// The places of a test: the app that runs (with a space in its folder's name), the data folder of the notice, the dmg and what the stand-ins write.
+/// The places of a test: the app that runs (with a space in its folder's name), the data folder of the notice, the dmg where the download keeps it, the release's files that the stand-in for `curl`
+/// serves, and what the stand-ins write.
 struct Kit {
     dir: PathBuf,
     app: PathBuf,
@@ -42,20 +47,74 @@ struct Kit {
     dmg: PathBuf,
     log: PathBuf,
     arguments: PathBuf,
+    /// The version that is out: `NEWEST`, or another where the signed lists of the fixtures are the ones that name its file.
+    version: &'static str,
+    curl: PathBuf,
+    serve: PathBuf,
 }
 
 fn kit(name: &str, image: Image) -> Kit {
+    kit_for(name, image, NEWEST)
+}
+
+/// The kit of the release `version`: its dmg stands at `updates/TAG/NAME` of the data folder, with the sum that the download wrote beside it, and the stand-in for `curl` has nothing to serve.
+fn kit_for(name: &str, image: Image, version: &'static str) -> Kit {
     let dir = fresh(name);
-    let (app, root, dmg) = (dir.join("My Apps").join("Cursio.app"), dir.join("Data folder"), dir.join("Cursio-0.1.0-alpha.2-arm64.dmg"));
+    let (app, root) = (dir.join("My Apps").join("Cursio.app"), dir.join("Data folder"));
+    let dmg = download::updates_dir(&root).join(download::tag_for(version).unwrap()).join(download::asset_name(version));
+    std::fs::create_dir_all(dmg.parent().unwrap()).unwrap();
     put_app(&dir.join("My Apps"), "Cursio.app", INSTALLED, crate::wire::VERSION);
     image_with(&dmg, &[]);
+    keep_sum_of(&dmg);
     let contents = PathBuf::from(format!("{}.contents", dmg.display()));
     match image {
-        Image::Good(wire) => put_app(&contents, "Cursio.app", NEWEST, wire),
-        Image::Version(version) => put_app(&contents, "Cursio.app", version, crate::wire::VERSION),
+        Image::Good(wire) => put_app(&contents, "Cursio.app", version, wire),
+        Image::Version(other) => put_app(&contents, "Cursio.app", other, crate::wire::VERSION),
         Image::NoApp => {}
     }
-    Kit { log: dir.join("log.txt"), arguments: dir.join("helper-arguments.bin"), dir, app, root, dmg }
+    let (log, serve) = (dir.join("log.txt"), dir.join("serve"));
+    std::fs::create_dir_all(&serve).unwrap();
+    let curl = stand_in_curl(&dir.join("curl"), &serve, &log);
+    Kit { log, arguments: dir.join("helper-arguments.bin"), dir, app, root, dmg, version, curl, serve }
+}
+
+/// The `.sha256` that a download writes beside its file, for the bytes that the file holds now.
+fn keep_sum_of(file: &Path) {
+    use sha2::{Digest as _, Sha256};
+    let sum: String = Sha256::digest(std::fs::read(file).unwrap()).iter().map(|byte| format!("{byte:02x}")).collect();
+    let name = file.file_name().unwrap().to_string_lossy().into_owned();
+    std::fs::write(file.with_file_name(format!("{name}.sha256")), format!("{sum}  {name}\n")).unwrap();
+}
+
+/// GitHub as one `curl`: the head of a file that is in `serve` is a redirect to the asset host and the head of any other is a 404, and the get of a file writes what `serve` holds under that name.
+/// Each start writes a line (`curl` and its arguments) to `log`, so that a test sees whether the network was asked at all.
+fn stand_in_curl(path: &Path, serve: &Path, log: &Path) -> PathBuf {
+    let (serve, log) = (sq(serve), sq(log));
+    executable(
+        path,
+        format!(
+            r#"#!/bin/sh
+echo "curl $*" >> {log}
+head=no; out=; url=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --head) head=yes ;;
+    -o) shift; out="$1" ;;
+    -C) shift ;;
+    --) shift; url="$1"; break ;;
+  esac
+  shift
+done
+name="${{url##*/}}"
+if [ "$head" = yes ]; then
+  if [ ! -f {serve}/"$name" ]; then printf 'HTTP/2 404 \r\n\r\n'; exit 0; fi
+  printf 'HTTP/2 302 \r\nlocation: https://release-assets.githubusercontent.com/asset/%s\r\n\r\n' "$name"
+  exit 0
+fi
+cat {serve}/"$name" > "$out" || exit 23
+"#
+        ),
+    )
 }
 
 impl Kit {
@@ -81,13 +140,18 @@ impl Kit {
     }
 
     fn stage(&self) -> PathBuf {
-        mac_install::staged(&self.root, &self.app, NEWEST).unwrap()
+        mac_install::staged(&self.root, &self.app, self.version).unwrap()
+    }
+
+    /// The starts of the stand-in for `curl`, from the log.
+    fn curl_starts(&self) -> Vec<String> {
+        self.lines().into_iter().filter(|line| line.starts_with("curl ")).collect()
     }
 }
 
-/// A window that can replace its app (`mac`), has been told that `NEWEST` is out, has the settings `config` and has the file of that version `whole` (the dmg of the kit) or not.
+/// A window that can replace its app (`mac`), has been told that the version of the kit is out and that its file was downloaded whole (the dmg of the kit, with its sum), and has the settings `config`.
 fn open(cx: &mut TestAppContext, kit: &Kit, config: &str, programs: Programs) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    let (file, app, dmg) = (kit.root.join("update.json"), kit.app.clone(), kit.dmg.clone());
+    let (file, app, curl, version) = (kit.root.join("update.json"), kit.app.clone(), kit.curl.clone(), kit.version);
     let config = Config::parse(config).expect("a config");
     let (guard, handle, view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -98,8 +162,10 @@ fn open(cx: &mut TestAppContext, kit: &Kit, config: &str, programs: Programs) ->
         ws.update.path = file;
         ws.update.mac = Some(app);
         ws.update.programs = programs;
-        ws.update.learn(Record { answered: update_check::now(), newest: NEWEST.to_string(), ..Record::default() });
-        ws.update.standing = Standing::Whole(dmg);
+        ws.update.program = Some(curl.into_os_string());
+        let downloaded = download::tag_for(version).unwrap();
+        ws.update.learn(Record { answered: update_check::now(), newest: version.to_string(), downloaded, ..Record::default() });
+        ws.update.see_download();
         ws
     });
     settle(cx, handle);
@@ -164,6 +230,10 @@ fn a_window_that_can_replace_its_app_opens_the_dmg_checks_the_new_app_and_waits_
     assert_eq!(lines.iter().filter(|line| line.starts_with("hdiutil attach ")).count(), 1, "{lines:?}");
     assert_eq!(lines.iter().filter(|line| line.starts_with("hdiutil detach ")).count(), 1, "{lines:?}");
     assert!(helper_words(&kit, false).is_empty(), "no helper before the press");
+    // The file was whole and this build holds no key: it was looked at again on the disk, the network was asked for nothing (an alpha with no signature is taken as it always was), and the
+    // card says nothing of a signature that this build cannot check.
+    assert!(kit.curl_starts().is_empty(), "{lines:?}");
+    assert_eq!(detail(cx, &view), Phase::Ready(Language::Same).sentence());
     // The card says where the old app is kept, once the new one is there.
     let note = cx.update(|cx| {
         let ws = view.read(cx);
@@ -348,4 +418,157 @@ fn the_new_build_takes_the_marker_away_at_its_start_and_the_old_one_reads_the_no
     std::fs::write(&pending, format!("{NEWEST}\n")).unwrap();
     notice.see_mac();
     assert!(pending.exists());
+}
+
+/// What the card says under its first line.
+fn detail(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.update_card_detail(&ws.update.card)
+    })
+}
+
+/// The version whose file, in the signed lists of the fixtures, is the three bytes `abc`.
+const SIGNED_VERSION: &str = "9.9.9";
+
+/// The kit of that release: its dmg is `abc`, with the sum that the download made beside it, and nothing else is kept.
+fn kit_of_the_signed_release(name: &str) -> Kit {
+    let kit = kit_for(name, Image::Good(crate::wire::VERSION), SIGNED_VERSION);
+    std::fs::write(&kit.dmg, b"abc").unwrap();
+    keep_sum_of(&kit.dmg);
+    kit
+}
+
+fn sum_file_of(kit: &Kit) -> PathBuf {
+    let name = kit.dmg.file_name().unwrap().to_string_lossy().into_owned();
+    kit.dmg.with_file_name(format!("{name}.sha256"))
+}
+
+/// A file that was whole when the download made it, and that the disk changed since, is not opened: a press looks at it again, finds that it is not the file of its sum, and takes it again from
+/// the release, and the update goes on only with the file that stands then.
+#[gpui_kit::test]
+fn a_file_that_the_disk_changed_since_it_was_made_whole_is_fetched_again_before_anything_is_opened(cx: &mut TestAppContext) {
+    let kit = kit("mac-window-changed", Image::Good(crate::wire::VERSION));
+    let name = kit.dmg.file_name().unwrap().to_string_lossy().into_owned();
+    // The release has the file as it was made; the copy on the disk gained a byte.
+    std::fs::copy(&kit.dmg, kit.serve.join(&name)).unwrap();
+    std::fs::copy(sum_file_of(&kit), kit.serve.join(format!("{name}.sha256"))).unwrap();
+    let made = std::fs::read(&kit.dmg).unwrap();
+    std::fs::write(&kit.dmg, [made.clone(), b"x".to_vec()].concat()).unwrap();
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    assert_eq!(std::fs::read(&kit.dmg).unwrap(), made, "the file that stands is the release's, not the one that the disk changed");
+    let starts = kit.curl_starts();
+    assert_eq!(starts.iter().filter(|line| line.contains(" -o ")).count(), 2, "the sum and the file were asked for again: {starts:?}");
+    let lines = kit.lines();
+    assert_eq!(lines.iter().filter(|line| line.starts_with("hdiutil attach ")).count(), 1, "the image was opened once, after the file stood again: {lines:?}");
+    assert_eq!(kit.version_of(&kit.stage()), NEWEST);
+}
+
+/// Where another window holds the folder of the downloads the file cannot be looked at, and a file that stands whole is then not one that was checked at this press: nothing is opened, and the
+/// card says to try again.
+#[gpui_kit::test]
+fn a_press_that_cannot_look_at_the_file_because_another_window_holds_the_folder_opens_nothing(cx: &mut TestAppContext) {
+    let kit = kit("mac-window-busy", Image::Good(crate::wire::VERSION));
+    let _held = download::take(&download::updates_dir(&kit.root)).unwrap().expect("the lock was free");
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let stopped = to_ready(cx, handle, &view);
+    assert_eq!(stopped, Some(Phase::Failed(tr!(ANOTHER_WINDOW_WORDS).to_string())), "the update stopped and said why");
+    assert!(kit.lines().is_empty(), "nothing was opened and nothing was asked of the network: {:?}", kit.lines());
+    assert!(!kit.stage().exists());
+    assert_eq!(kit.version_of(&kit.app), INSTALLED);
+    assert!(dmg_stands(&kit), "the file that another window may be taking is left alone");
+}
+
+fn dmg_stands(kit: &Kit) -> bool {
+    kit.dmg.is_file() && sum_file_of(kit).is_file()
+}
+
+/// Where the file is there and the release's signed list has to be asked for again, and it cannot be (no pair of it was kept, and `curl` does not start): the file is not taken for one that was
+/// checked at this press. Nothing is opened, the card says to try again, and the file stays for the next press, which asks again.
+#[gpui_kit::test]
+fn a_file_whose_signed_list_cannot_be_asked_for_again_is_left_in_place_and_nothing_is_opened(cx: &mut TestAppContext) {
+    let _key = signed::use_key_in_this_test(DL_KEY);
+    let kit = kit_of_the_signed_release("mac-window-no-road");
+    std::fs::remove_file(&kit.curl).unwrap();
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let stopped = to_ready(cx, handle, &view);
+    assert_eq!(stopped, Some(Phase::Failed(tr!(UNCHECKED_AGAIN_WORDS).to_string())), "the update stopped and said why");
+    assert!(kit.lines().is_empty(), "nothing was opened: {:?}", kit.lines());
+    assert!(!kit.stage().exists());
+    assert_eq!(kit.version_of(&kit.app), INSTALLED);
+    assert!(dmg_stands(&kit), "a file that a road that is down could not vouch for is not thrown away: the next press asks again");
+    assert!(detail(cx, &view).contains(tr!(UNCHECKED_AGAIN_WORDS)), "the card says why: {}", detail(cx, &view));
+}
+
+/// A release whose list was signed by the key and names the file: the pair that vouched for it is kept beside it, so a press settles it with no network, and the card says that it is signed.
+#[gpui_kit::test]
+fn a_release_whose_signed_list_names_the_file_is_opened_with_no_network_and_the_card_says_it_is_signed(cx: &mut TestAppContext) {
+    let _key = signed::use_key_in_this_test(DL_KEY);
+    let kit = kit_of_the_signed_release("mac-window-signed");
+    let folder = kit.dmg.parent().unwrap().to_path_buf();
+    std::fs::write(folder.join("SHA256SUMS"), DL_LIST).unwrap();
+    std::fs::write(folder.join("SHA256SUMS.sig"), DL_LIST_SIG).unwrap();
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    assert!(kit.curl_starts().is_empty(), "the kept pair settles it: {:?}", kit.curl_starts());
+    assert_eq!(detail(cx, &view), format!("{} {}", Phase::Ready(Language::Same).sentence(), trust_words(Trust::Signed).unwrap()));
+    assert_eq!(cx.update(|cx| view.read(cx).update.record.download_trust.clone()), "signed", "the page says the same as the card");
+    assert_eq!(kit.version_of(&kit.stage()), SIGNED_VERSION);
+    assert_eq!(kit.version_of(&kit.app), INSTALLED, "nothing is replaced before the press");
+}
+
+/// A file whose signed list gives it another checksum than the one beside it is not opened, and it is not kept: the update stops with the words of that, and the next press fetches it again.
+#[gpui_kit::test]
+fn a_whole_file_that_the_signed_list_does_not_stand_behind_is_removed_and_nothing_is_opened(cx: &mut TestAppContext) {
+    let _key = signed::use_key_in_this_test(DL_KEY);
+    let kit = kit_of_the_signed_release("mac-window-not-signed-for");
+    std::fs::write(kit.serve.join("SHA256SUMS"), DL_LIST_WRONG_SUM).unwrap();
+    std::fs::write(kit.serve.join("SHA256SUMS.sig"), DL_LIST_WRONG_SUM_SIG).unwrap();
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let words = download::Failure::NotTheSigned.words();
+    let stopped = to_ready(cx, handle, &view);
+    assert!(matches!(&stopped, Some(Phase::Failed(said)) if said == &words), "{stopped:?}");
+    assert!(!kit.dmg.exists() && !sum_file_of(&kit).exists(), "the file that the signed list does not stand behind is not kept");
+    let lines = kit.lines();
+    assert!(!lines.iter().any(|line| line.starts_with("hdiutil ")), "nothing was opened: {lines:?}");
+    assert!(!kit.stage().exists());
+    assert_eq!(kit.version_of(&kit.app), INSTALLED);
+    assert!(detail(cx, &view).contains(&words), "the card says why: {}", detail(cx, &view));
+    assert_eq!(cx.update(|cx| view.read(cx).update_standing()), Standing::Failed(words), "and so does the page");
+    // A stop is the person's to press again: looked at again, nothing is begun.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.update_auto(cx)));
+    settle(cx, handle);
+    assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))));
+}
+
+/// A release that has no signature at all (an alpha of before signing), met by a build that holds the key and asks for none from that version: it is taken, as it always was, and the card says in so
+/// many words that it is not signed.
+#[gpui_kit::test]
+fn a_release_with_no_signature_is_opened_and_the_card_says_it_is_not_signed(cx: &mut TestAppContext) {
+    let _key = signed::use_key_in_this_test(DL_KEY);
+    let kit = kit_of_the_signed_release("mac-window-unsigned");
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let starts = kit.curl_starts();
+    assert_eq!(starts.len(), 1, "one head, for the signature, which the release does not have: {starts:?}");
+    assert!(starts[0].contains("SHA256SUMS.sig"), "{starts:?}");
+    assert_eq!(detail(cx, &view), format!("{} {}", Phase::Ready(Language::Same).sentence(), trust_words(Trust::Unsigned).unwrap()));
+    assert_eq!(cx.update(|cx| view.read(cx).update.record.download_trust.clone()), "unsigned");
+    assert_eq!(kit.version_of(&kit.stage()), SIGNED_VERSION);
+}
+
+/// The card says of the signature what the record kept for the file of that version, and nothing where it kept none.
+#[test]
+fn the_card_says_of_the_signature_only_what_the_record_kept_for_the_file_of_that_version() {
+    let tag = download::tag_for(NEWEST).unwrap();
+    let notice = |trust: &str| Notice { record: Record { downloaded: tag.clone(), download_trust: trust.to_string(), ..Record::default() }, ..Notice::default() };
+    assert_eq!(notice("signed").download_trust(NEWEST), Trust::Signed);
+    assert_eq!(notice("unsigned").download_trust(NEWEST), Trust::Unsigned);
+    assert_eq!(notice("").download_trust(NEWEST), Trust::Unchecked, "a build with no key kept no word");
+    assert_eq!(notice("signed").download_trust("0.1.0-alpha.9"), Trust::Unchecked, "a word that was kept for the file of another version is not this one's");
+    assert_eq!(notice("signed").download_trust("../other"), Trust::Unchecked, "and a version that is no name of a file has none");
+    assert_eq!(trust_words(Trust::Unchecked), None);
+    assert!(trust_words(Trust::Signed).is_some() && trust_words(Trust::Unsigned).is_some());
+    assert_ne!(trust_words(Trust::Signed), trust_words(Trust::Unsigned), "a signed release and one with no signature are told apart");
 }

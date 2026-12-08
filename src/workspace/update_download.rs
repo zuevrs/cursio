@@ -12,8 +12,9 @@
 //! file is whole.
 //!
 //! This file never opens, mounts, installs or replaces anything. A press of `Update` does: on a PC it brings the zip in beside the build that runs, and on a Mac it opens the dmg and copies its app out beside
-//! the one that runs, where that app can be replaced from where it stands (`update_window.rs` and `mac_install`), and asks this file for the download at once if it is not whole (`update_download_begin`) and goes
-//! on when it is. A folder that holds a file nobody needs (the version that runs is the newest, or the look was turned off) is cleared when no window is fetching.
+//! the one that runs, where that app can be replaced from where it stands (`update_window.rs` and `mac_install`), and asks this file for the download at once (`update_download_begin`), whole already or not, and goes
+//! on when it stands. A file that is whole is only looked at again, its sum and, where the build holds the release key, its signed list (`download::fetch_trust`), and is taken again if the disk changed it: nothing
+//! is opened, and so nothing is put in place, that was not checked at the press. A folder that holds a file nobody needs (the version that runs is the newest, or the look was turned off) is cleared when no window is fetching.
 
 use super::update_notice::Notice;
 use super::*;
@@ -58,6 +59,14 @@ impl Notice {
         self.standing = if self.repo.is_some() { download::standing(&self.record, &self.installed, &self.root()) } else { Standing::Nothing };
     }
 
+    /// What the release's signature said of the file of `newest`, as the record keeps it beside the file's tag: `Unchecked` where this build asks for no signature, and for a file of another version.
+    pub(super) fn download_trust(&self, newest: &str) -> Trust {
+        match download::tag_for(newest) {
+            Some(tag) if self.record.downloaded == tag => Trust::from_word(&self.record.download_trust),
+            _ => Trust::Unchecked,
+        }
+    }
+
     /// What this window says of the download of the newest version it knows of.
     pub(super) fn download_now(&self) -> Standing {
         match self.record.newer_than(&self.installed) {
@@ -93,8 +102,9 @@ impl Workspace {
     }
 
     /// `update_download_start`, or (`asked`) the download that a press of `Update` asks for on Windows or a Mac (`update_window.rs`): the person has said they want the file now, so it is
-    /// fetched whether `download_updates` is on or not, with no wait for the agents to rest and no day's pause after a try that ended badly. Says whether a download is under way
-    /// when it returns, which is no more than the one that was already.
+    /// fetched whether `download_updates` is on or not, with no wait for the agents to rest and no day's pause after a try that ended badly, and a file that is whole already is looked at again
+    /// (`download::fetch_trust` asks the network for nothing then, unless the signed list has to be fetched). Says whether a download is under way when it returns, which is no more than the one
+    /// that was already.
     pub(super) fn update_download_begin(&mut self, asked: bool, cx: &mut Context<Self>) -> bool {
         if self.machine.is_some() || !self.config.check_updates() {
             return false;
@@ -119,7 +129,8 @@ impl Workspace {
         }
         let Some(program) = self.update.program.clone() else { return false };
         let wanted = if asked {
-            self.update.record.newer_than(&self.update.installed).filter(|newest| download::whole_file(&root, newest).is_none()).map(str::to_string)
+            // The newest version, whole already or not: a press opens nothing that was not checked just now, so a whole file is looked at again here, and taken again if it no longer stands.
+            self.update.record.newer_than(&self.update.installed).map(str::to_string)
         } else {
             download::due(&self.update.record, &self.update.installed, &root, update_check::now())
         };
@@ -182,13 +193,19 @@ impl Workspace {
     fn update_download_over(&mut self, outcome: Option<(Outcome, Trust)>, cx: &mut Context<Self>) {
         let Some(fetching) = self.update.fetching.take() else { return };
         self.update.fetch = None;
+        // Another window held the folder, or the signed checksums could not be asked for: the file was not looked at again, and a file that stands whole is not taken for one that was.
+        let unlooked = match &outcome {
+            Some((Outcome::Busy, _)) => Some(tr!(update_window::ANOTHER_WINDOW_WORDS)),
+            Some((Outcome::Failed(_), _)) => Some(tr!(update_window::UNCHECKED_AGAIN_WORDS)),
+            _ => None,
+        };
         if let (Some((outcome, trust)), Some(tag)) = (outcome, download::tag_for(&fetching.version)) {
             let record = download::learn_trust(self.update.record.clone(), &tag, &outcome, trust, update_check::now());
             self.update_learn(record, true, cx);
         }
         self.update.see_download();
         self.update_changed(cx);
-        self.update_inside_file(cx);
+        self.update_inside_file(unlooked, cx);
         self.update_auto(cx);
         cx.notify();
     }

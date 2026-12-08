@@ -135,10 +135,12 @@ fn with_no_agent_at_work_the_ready_build_is_started_at_once(cx: &mut TestAppCont
 fn a_file_that_is_whole_is_opened_by_the_command_with_the_switch_off(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, "idle-begin", "", None, true);
     working(cx, &view, true);
+    // Deliberate change (a press looks at the file again before it opens anything): the window of the test has no `curl` that starts and no file in the folder of the downloads.
+    cx.update(|cx| view.update(cx, |ws, _| ws.update.program = Some("/no/such/curl".into())));
     press(cx, &view);
-    assert_eq!(phase(cx, &view), Some(Phase::Open), "the zip is opened beside the build that runs, as a press of Update does, with an agent at work or not");
+    assert_eq!(phase(cx, &view), Some(Phase::File), "the file is looked at before the zip is opened beside the build that runs, as a press of Update does, with an agent at work or not");
     settle(cx, handle);
-    assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))), "there is no zip in the folder of the test: {:?}", phase(cx, &view));
+    assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))), "there is no file in the folder of the test: {:?}", phase(cx, &view));
     assert!(!armed(cx, &view), "and a stop is not begun again by itself");
     assert!(cx.update(|cx| view.read(cx).panes.contains_key(&1)));
 }

@@ -126,9 +126,12 @@ fn a_file_that_is_whole_is_opened_with_no_press_only_with_the_switch_on(cx: &mut
     }
     {
         let (_guard, handle, view) = open(cx, "begin-on", "install_updates = true\n", None, true);
+        // Deliberate change (a press looks at the file again before it opens anything): the step that begins is the file's, which the download looks at again where it is whole; the window of the test
+        // has no `curl` that starts and no file in the folder of the downloads, so that step stops at once and says why, and nothing is opened.
+        cx.update(|cx| view.update(cx, |ws, _| ws.update.program = Some("/no/such/curl".into())));
         look_again(cx, &view);
-        assert_eq!(phase(cx, &view), Some(Phase::Open), "the zip is being opened beside the build that runs");
-        // There is no zip in the folder of the test: the step stops and says why. A stop is the person's to press again, so looking again begins nothing.
+        assert_eq!(phase(cx, &view), Some(Phase::File), "the file is looked at before the zip is opened beside the build that runs");
+        // A stop is the person's to press again, so looking again begins nothing.
         settle(cx, handle);
         assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))), "{:?}", phase(cx, &view));
         look_again(cx, &view);

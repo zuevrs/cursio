@@ -1,9 +1,10 @@
 //! The update from the window, on Windows (build238, item 4) and on a Mac (`update_window/mac.rs`): a press of `Update` brings the new build in beside the one that runs, a press of `Restart to update` makes it current,
 //! starts it and ends this window. Nothing restarts by itself unless `install_updates` is on (`Auto`, at the end of this file), and the old build stays in its folder for a way back.
 //!
-//! The steps, each in the background and each said on the card as it goes (`Phase`): the file (`update_download.rs` fetches it and checks its sum; a press that finds it not whole asks
-//! for it at once), the zip opened into a folder of its own beside the build that runs, and the new program asked who it is (`win_install::beside`). When it has answered, the card
-//! says `Downloaded and checked` and has the button. The language of the new build (`wire::VERSION`) is compared with the one that is spoken now, because this window and the session
+//! The steps, each in the background and each said on the card as it goes (`Phase`): the file (`update_download.rs` fetches it and checks its sum; a press asks for it at once, and a file
+//! that is whole already is looked at again, its sum and, where the build holds the release key, its signed list, before anything is opened), the zip opened into a folder of its own beside
+//! the build that runs, and the new program asked who it is (`win_install::beside`). When it has answered, the card says `Downloaded and checked` (and whether the release is signed, where
+//! the build can tell) and has the button. The language of the new build (`wire::VERSION`) is compared with the one that is spoken now, because this window and the session
 //! server that holds the panes are one build and speak one language: where it is the same, the panes and the agents in them keep running, and where it is not, the card says so first and
 //! asks (`Update and end the panes`, or `Not now`).
 //!
@@ -23,6 +24,7 @@ mod mac_tests;
 use super::update_notice::{Action, Newer, Notice};
 use super::*;
 use crate::update_check::download::Standing;
+use crate::update_check::signed::Trust;
 use crate::win_install::beside::{self, Checked};
 use crate::win_install::says::{self, Language};
 
@@ -31,6 +33,27 @@ pub(super) const LAUNCHER_NOTE: &str = tr_const!("The launcher and the small pro
 
 /// The same for a Mac, once the new build is there: where the app that was replaced is kept.
 pub(super) const WAY_BACK_NOTE: &str = tr_const!("The old Cursio stays in Cursio's own folder until the next update, for a way back.");
+
+/// What the card adds once the new build is there when the release's list of checksums was signed and names this very download.
+pub(super) const SIGNED_WORDS: &str = tr_const!("The download matches the checksums that this release signed.");
+
+/// What the card adds when the release has no signature (an alpha of before signing): that only the download's own checksum was checked.
+pub(super) const UNSIGNED_WORDS: &str = tr_const!("This release is not signed, so only its own checksum was checked.");
+
+/// What the update says when another window of Cursio holds the folder of the downloads, so that the file could not be looked at again: nothing is opened that was not.
+pub(super) const ANOTHER_WINDOW_WORDS: &str = tr_const!("another window of Cursio is at the download, so try again in a minute");
+
+/// What the update says when the file is there but the release's signed checksums could not be looked at again (they did not come, or could not be kept): nothing is opened that was not.
+pub(super) const UNCHECKED_AGAIN_WORDS: &str = tr_const!("the signed checksums could not be looked at again, so try again in a minute");
+
+/// What the card adds of the release's signature once the new build is there, in so many words: nothing where this build asks for no signature (it has no key to check one with).
+pub(super) fn trust_words(trust: Trust) -> Option<&'static str> {
+    match trust {
+        Trust::Signed => Some(tr!(SIGNED_WORDS)),
+        Trust::Unsigned => Some(tr!(UNSIGNED_WORDS)),
+        Trust::Unchecked => None,
+    }
+}
 
 /// What the card says, where the panes keep running, of a Thread that is open: its engine is a program that the server started, so it stays the old build's until a new Thread is
 /// started. Where the panes are ended instead (another language) the engines end with them, and the card does not say it.
@@ -175,7 +198,10 @@ impl Workspace {
     pub(super) fn update_inside_detail(&self, row: &Newer) -> Option<String> {
         let inside = self.update.inside_of(row)?;
         Some(match inside.phase {
-            Phase::Ready(_) => inside.phase.sentence(),
+            Phase::Ready(_) => match trust_words(self.update.download_trust(&inside.version)) {
+                Some(more) => format!("{} {more}", inside.phase.sentence()),
+                None => inside.phase.sentence(),
+            },
             _ => tr_f!("You have {}. {}", row.installed, inside.phase.sentence()),
         })
     }
@@ -220,26 +246,28 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `Update`: the file first. Whole already (the daily look fetched it), it is opened at once; under way, the end of the download goes on from here
-    /// (`update_inside_file`); otherwise it is asked for now, whatever the switch for downloads says.
+    /// `Update`: the file first, and always from the download step (`update_download_begin`): where it is whole already (the daily look fetched it) that step only looks at it again, its sum and,
+    /// where this build holds the release key, its signed list, and takes it again if the disk changed it, so that nothing is opened, and nothing is put in place, that was not checked at this
+    /// press; under way, the end of the download goes on from here (`update_inside_file`); otherwise it is asked for now, whatever the switch for downloads says.
     fn update_inside_begin(&mut self, row: &Newer, cx: &mut Context<Self>) {
         self.update.inside = Some(Inside::new(&row.newest, Phase::File));
-        match self.update.standing.clone() {
-            Standing::Whole(zip) => self.update_inside_open(zip, cx),
-            _ => {
-                if !self.update_download_begin(true, cx) {
-                    self.update_inside_failed(tr!("the download could not be started").to_string(), cx);
-                }
-            }
+        if !self.update_download_begin(true, cx) {
+            self.update_inside_failed(tr!("the download could not be started").to_string(), cx);
         }
     }
 
-    /// A download is over (`update_download_over`): where a press is waiting for it, the update goes on with the file or stops with the words of the failure.
-    pub(super) fn update_inside_file(&mut self, cx: &mut Context<Self>) {
+    /// A download is over (`update_download_over`): where a press is waiting for it, the update goes on with the file or stops with the words of the failure. `unlooked` is what to say when the
+    /// file was not looked at again (another window held the folder, or the signed checksums could not be asked for): a file that stands whole then is not one that was checked at this press,
+    /// so the update stops and says to try again, and the file stays where it is.
+    pub(super) fn update_inside_file(&mut self, unlooked: Option<&'static str>, cx: &mut Context<Self>) {
         if !self.update.inside.as_ref().is_some_and(|inside| inside.phase == Phase::File) {
             return;
         }
-        match self.update.standing.clone() {
+        let standing = self.update.standing.clone();
+        if let (Standing::Whole(_), Some(words)) = (&standing, unlooked) {
+            return self.update_inside_failed(words.to_string(), cx);
+        }
+        match standing {
             Standing::Whole(zip) => self.update_inside_open(zip, cx),
             Standing::Failed(words) => self.update_inside_failed(words, cx),
             _ => self.update_inside_failed(tr!("the download did not come, so try again in a minute").to_string(), cx),
