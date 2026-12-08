@@ -670,8 +670,8 @@ impl Engine {
                 // shape too (the bridge's, with the budgets in snake case), so a second reading of the value as a `chat::Goal` had nothing to add
                 // but a goal made of defaults: no status goes on, and the Thread said Working for a goal that was gone (b164).
                 let mut goal: Option<chat::Goal> = update.get("goal").and_then(omp_rpc::parse_goal);
-                // A goal that its agent keeps as the state of the session lists the actions that the agent takes (`Goal::actions`): dsh over its SDK lists none, so its line is drawn with no button. omp sends no such
-                // list and keeps its three.
+                // A goal that its agent keeps as the state of the session lists the actions that the agent takes (`Goal::actions`): dsh over its SDK lists pause, resume and clear, the three forms of its `/goal`,
+                // and its line is drawn with the buttons of those that fit its state. omp sends no such list and keeps its three.
                 if let (Some(goal), Some(listed)) = (goal.as_mut(), update.pointer("/goal/actions").and_then(Value::as_array)) {
                     goal.actions = Some(listed.iter().filter_map(Value::as_str).map(str::to_string).collect());
                 }

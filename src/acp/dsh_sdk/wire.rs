@@ -7,9 +7,11 @@
 //!
 //! The lines for the server are made here by hand and never by `wire::request`: those are checked as ACP, which the SDK wire is not.
 //!
-//! `session/query` and its notice `session.query.completed` are named here for the commands (`commands.rs`): the pages that were read give the two names and say that the request takes a string or blocks and
-//! runs a line that names one of the program's own commands as that command, but not the NAME of the field that holds the line nor the shape of what the request and the notice answer with. Those are ASSUMED,
-//! each in one place (`QUERY_FIELD`, and the readers of `commands.rs`), and the real run that is owed says them.
+//! `session/query` and its notice `session.query.completed` are named here for the commands (`commands.rs`). The request takes what `session/prompt` takes, `{sessionId, contentBlocks, timeZone?}`, and runs the
+//! line that is the whole first text block as the program's own command where it names one; the answer for a command is `{kind: "command", execution: {commandId, result: {kind, text}}}` (a result of kind `error` is a
+//! refusal) and for any other text `{kind: "prompt", messageId}`, and the notice says `{sessionId, commandId, finalResponse, finishReason}` when the activity that a command began is over. That is the reading of the
+//! published types of the two packages (`dsh-sdk-protocol`, `dsh-sdk-jsonrpc-server`); nothing was run. `commands.rs` reads the answer by those names and still reads the likelier names of an older, guessed reading
+//! beside them, which a real capture can drop.
 //!
 //! Not named here, because this bridge never sends or waits for them: `session/wait` and `session/working-directory/get|set` (the folder of a Thread goes in `initialize`).
 
@@ -26,9 +28,6 @@ pub(super) const SHUTDOWN: &str = "shutdown";
 /// The request that runs a line as one of the program's own commands where the line names one (`/compact`, `/permission`, `/plan`, `/goal`) and as the person's words where it does not. `session/prompt` has no
 /// such reading: it queues the blocks as a message of the person's, whatever they say.
 pub(super) const QUERY: &str = "session/query";
-/// The name of the field of `session/query` that holds the line. ASSUMED: the pages say the request takes "a string or blocks" and name no field. A server that calls it otherwise refuses each command with its own words,
-/// which the Thread says as they are; this one string is what the real run changes.
-pub(super) const QUERY_FIELD: &str = "query";
 
 /// What the server asks of the client: a decision on an operation, and a question of the agent's.
 pub(super) const APPROVAL: &str = "approval/request";
@@ -84,11 +83,9 @@ pub(super) fn prompt_params(session: &str, blocks: Vec<Value>) -> Value {
     json!({"sessionId": session, "contentBlocks": blocks})
 }
 
-/// The parameters of `session/query`: the session and the line (`QUERY_FIELD`).
+/// The parameters of `session/query`: the session and the line as ONE block of text, the way a message goes in `session/prompt` (`contentBlocks`): the server reads a command from the whole first block.
 pub(super) fn query_params(session: &str, line: &str) -> Value {
-    let mut params = json!({"sessionId": session});
-    params[QUERY_FIELD] = json!(line);
-    params
+    prompt_params(session, vec![json!({"type": "text", "text": line})])
 }
 
 /// The pictures that the server takes (`SdkEncodedImageBlock`): a raster of these four kinds.

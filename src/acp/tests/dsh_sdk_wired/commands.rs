@@ -37,8 +37,11 @@ fn a_thread_of_dsh_over_its_sdk_has_a_mode_control_with_two_modes_and_the_comman
     let settings = settings_told(&told);
     let mode = settings.iter().find(|setting| setting.id == "mode").expect("the Mode control");
     assert_eq!(mode.current, "agent");
-    assert_eq!(mode.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["agent", "plan"], "no ask mode and no level of permission: dsh has none, and a control that does nothing is not drawn");
-    assert!(settings.iter().all(|setting| setting.id == "mode"), "nothing else is offered: {settings:?}");
+    assert_eq!(mode.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["agent", "plan"], "no ask mode: dsh has none, and a control that does nothing is not drawn");
+    let permission = settings.iter().find(|setting| setting.id == "permission").expect("the Permissions control, which is dsh's own `/permission`");
+    assert_eq!(permission.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["workspace-write", "danger-full-access"]);
+    assert_eq!(permission.current, "", "dsh has not said which preset it is in, so none is marked");
+    assert!(settings.iter().all(|setting| setting.id == "mode" || setting.id == "permission"), "nothing else is offered: {settings:?}");
     let commands = commands_told(&told).expect("the `/` menu has its commands");
     assert_eq!(commands.iter().map(|command| command.name.as_str()).collect::<Vec<_>>(), ["compact", "goal", "permission"]);
     assert!(commands.iter().all(|command| command.hint.is_some()), "each takes words after its name, so the agent's own row is the one in the menu: {commands:?}");
@@ -92,7 +95,7 @@ fn a_compact_that_dsh_does_not_take_fails_in_the_thread_with_its_name_and_the_re
 }
 
 #[test]
-fn a_goal_that_dsh_works_towards_is_the_line_of_the_thread_with_no_button_and_its_end_takes_it_away() {
+fn a_goal_that_dsh_works_towards_is_the_line_of_the_thread_with_its_three_buttons_and_its_end_takes_it_away() {
     let (mut wired, session) = at_rest(Server::new());
     wired.say("/goal make the build green");
     assert_eq!(wired.server.queries(), ["/goal make the build green"]);
@@ -105,7 +108,7 @@ fn a_goal_that_dsh_works_towards_is_the_line_of_the_thread_with_no_button_and_it
     let goal = goal.expect("the goal's line is told").expect("a goal, not its end");
     assert_eq!(goal.objective, "make the build green");
     assert!(goal.is_session_state() && !goal.goes_on(), "dsh's goal is the agent's state, with no turn of its own: {goal:?}");
-    assert!(["pause", "resume", "clear"].iter().all(|action| !goal.takes(action)), "no button is offered for a word of /goal that is not known: {goal:?}");
+    assert!(["pause", "resume", "clear"].iter().all(|action| goal.takes(action)), "a button is offered for each form of /goal that dsh has: {goal:?}");
     wired.server_says(&sdk_event(&session, "goal/change", json!({"goal": null})));
     let told = wired.heard();
     assert!(told.iter().any(|event| matches!(event, chat::Event::Goal { goal: None })), "{told:?}");

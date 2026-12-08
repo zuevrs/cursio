@@ -483,6 +483,16 @@ fn wait_result(words: &str) -> Option<&'static str> {
     Some(if timed_out { "Timed out, a subagent is still at work" } else { "A subagent finished" })
 }
 
+/// The permission presets that dsh's SDK takes by `/permission <name>`, each as its name, the title that a Thread's control shows and what it means: the two that the table of its permission-presets package
+/// has by default (read from its published page on 2026-12-06; nothing was run). `auto`, which exists only while an integration is loaded, and `custom`, the label of what matches no preset, are never
+/// ones to pick and are not here. A deployment can configure others and the wire has no list of them, so a preset that dsh says it is in and that is not here is shown as it is named
+/// (`acp::dsh_sdk`): this list is what a Thread offers, not what dsh has. The words are the card's own and say only what the two knobs of a preset do: under `workspace-write` a file changes inside the
+/// project's folder and an operation that the approval policy holds back asks the person, and under `danger-full-access` the file sandbox is off and the policy asks nothing.
+pub(crate) const SDK_PRESETS: [(&str, &str, &str); 2] = [
+    ("workspace-write", "Workspace write", "Changes files inside the project folder only; asks you when an operation needs approval"),
+    ("danger-full-access", "Full access", "Files are not restricted and nothing asks you first"),
+];
+
 /// How the description of a model that is a second spelling of another begins (`is_spelling_of_another`).
 const SPELLING_NOTE: &str = "Same route as";
 

@@ -56,8 +56,8 @@ impl Server {
         said
     }
 
-    /// What the server answers where the script does not say: `{}`, and for a message a receipt that names it (`m1`, `m2`...). A query is answered `{}` too: the shape of its real answer is ASSUMED
-    /// (`commands.rs`), and a test that cares says it by `answer`.
+    /// What the server answers where the script does not say: `{}`, and for a message a receipt that names it (`m1`, `m2`...). A query is answered `{}` too, which the bridge reads as a command that ended well: the
+    /// answer that the pages give is `{kind, execution: {commandId, result}}` (`commands::ended`), and a test that cares says it by `answer`.
     fn usual(&mut self, method: &str) -> Reply {
         match method {
             "session/prompt" => {
@@ -86,7 +86,7 @@ impl Server {
 
     /// The lines that the bridge wrote as queries (`session/query`), in order: what the server was asked to run as a command of its own.
     pub(in crate::acp) fn queries(&self) -> Vec<String> {
-        self.params_of(wire::QUERY).iter().map(|params| params.get(wire::QUERY_FIELD).and_then(Value::as_str).unwrap_or_default().to_string()).collect()
+        self.params_of(wire::QUERY).iter().map(|params| params.pointer("/contentBlocks/0/text").and_then(Value::as_str).unwrap_or_default().to_string()).collect()
     }
 
     /// The id of the request that carried the first query, for a test that answers it by hand.

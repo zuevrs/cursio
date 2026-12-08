@@ -89,10 +89,19 @@ fn the_preset_that_an_event_says_is_one_line_and_cut_and_an_event_that_names_non
 }
 
 #[test]
-fn the_goal_that_an_event_says_is_read_from_the_likely_fields_and_is_told_with_no_action() {
-    let goal = |id: &str, objective: &str, status: &str| Some(json!({"sessionUpdate": "goal_updated", "goal": {"id": id, "objective": objective, "status": status, "actions": []}}));
+fn the_goal_that_an_event_says_is_read_from_its_documented_fields_and_the_likely_ones_and_is_told_with_the_three_actions() {
+    let goal = |id: &str, objective: &str, status: &str| Some(json!({"sessionUpdate": "goal_updated", "goal": {"id": id, "objective": objective, "status": status, "actions": ["pause", "resume", "clear"]}}));
     let gone = || Some(json!({"sessionUpdate": "goal_updated", "goal": null}));
     for (data, expected) in [
+        // The documented shape: the operation that made the change, and the goal whole after it, its state in `phase`.
+        (json!({"operation": "create", "goal": {"objective": "ship it", "phase": "active"}}), goal("goal", "ship it", "active")),
+        (json!({"operation": "edit", "goal": {"objective": "ship it today", "phase": "active"}}), goal("goal", "ship it today", "active")),
+        (json!({"operation": "pause", "goal": {"objective": "ship it", "phase": "paused"}}), goal("goal", "ship it", "paused")),
+        (json!({"operation": "resume", "goal": {"objective": "ship it", "phase": "active"}}), goal("goal", "ship it", "active")),
+        (json!({"operation": "block", "goal": {"objective": "ship it", "phase": "blocked", "blockedReason": {"message": "the key is missing"}}}), goal("goal", "ship it", "blocked")),
+        (json!({"operation": "complete", "goal": {"objective": "ship it", "phase": "complete"}}), goal("goal", "ship it", "completed")),
+        // The operation `clear` holds the goal that was cleared: it is the operation that says it is gone.
+        (json!({"operation": "clear", "goal": {"objective": "ship it", "phase": "active"}}), gone()),
         (json!({"goal": {"id": "g1", "objective": "ship it", "status": "active"}}), goal("g1", "ship it", "active")),
         (json!({"objective": "ship it"}), goal("goal", "ship it", "active")),
         (json!({"goal": "ship it"}), goal("goal", "ship it", "active")),
@@ -131,6 +140,16 @@ fn how_a_command_ended_is_read_from_the_likely_shapes_and_nothing_else_is_a_fail
     let failed = |why: &str| Ended::Failed(why.to_string());
     let done = |words: Option<&str>| Ended::Done(words.map(str::to_string));
     for (data, expected) in [
+        // The documented answer to a query for a command: how it came out is in `execution.result`; a result of kind `error` is the refusal, and the reason is its first line.
+        (json!({"kind": "command", "execution": {"commandId": "c1", "result": {"kind": "text", "text": "compacted 40 messages"}}}), done(Some("compacted 40 messages"))),
+        (json!({"kind": "command", "execution": {"commandId": "c1", "result": {"kind": "success"}}}), done(None)),
+        (json!({"kind": "command", "execution": {"commandId": "c1", "result": {"kind": "error", "text": "no such preset\nthe presets are a and b"}}}), failed("no such preset")),
+        (json!({"kind": "command", "execution": {"commandId": "c1", "result": {"kind": "error"}}}), failed("")),
+        (json!({"kind": "prompt", "messageId": "m1"}), done(None)),
+        // The notice that the activity of a query is over: the reason it finished, and the response.
+        (json!({"sessionId": "s", "commandId": "c1", "finalResponse": "all kept", "finishReason": "completed"}), done(Some("all kept"))),
+        (json!({"sessionId": "s", "commandId": "c1", "finalResponse": "the model failed", "finishReason": "error"}), failed("the model failed")),
+        (json!({"finishReason": "failed"}), failed("")),
         (json!({}), done(None)),
         (json!(null), done(None)),
         (json!([]), done(None)),
@@ -158,6 +177,13 @@ fn how_a_command_ended_is_read_from_the_likely_shapes_and_nothing_else_is_a_fail
     let long = commands::words_of(&json!({"output": "z".repeat(5000)})).expect("a long output is cut, not dropped");
     assert!(long.chars().count() <= 600);
     assert_eq!(commands::words_of(&json!({"output": "   "})), None);
+    assert_eq!(commands::words_of(&json!({"finalResponse": " the whole answer "})), Some("the whole answer".to_string()));
+    // A reason that a refusal gives is its first line, kept short.
+    let reason = match commands::ended(&json!({"execution": {"result": {"kind": "error", "text": "q".repeat(5000)}}})) {
+        Ended::Failed(reason) => reason,
+        other => panic!("a result of kind error is a failure: {other:?}"),
+    };
+    assert!(!reason.is_empty() && reason.chars().count() <= 300, "{}", reason.chars().count());
 }
 
 #[test]

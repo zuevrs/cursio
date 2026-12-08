@@ -162,6 +162,10 @@ enum Query {
     /// A change of the mode that the engine asked for, by the id of its request: whether the mode asked for is plan, whether the Thread showed plan before it (to put it back where it fails), and whether the answer holds
     /// the options (a change of an option) or is empty (`session/set_mode`).
     Mode { engine_id: Value, plan: bool, was: bool, options: bool },
+    /// A change of the permission preset that the engine asked for, by the id of its request: the preset asked for, which is the one the Thread shows once the command is done, and the answer holds the options.
+    Preset { engine_id: Value, preset: String },
+    /// A press on a button of the goal's line, by the id of the engine's request: `/goal pause`, `/goal resume` or `/goal clear`. The answer is empty; what the line shows comes from the server's own `goal/change`.
+    Goal { engine_id: Value },
     /// `/plan` said again to a process that was begun again after a Stop: nobody waits for it, and a refusal puts the Mode control right.
     Again,
 }
@@ -172,6 +176,8 @@ impl Query {
         match self {
             Query::Command { name, .. } => name,
             Query::Mode { .. } | Query::Again => "plan",
+            Query::Preset { .. } => "permission",
+            Query::Goal { .. } => "goal",
         }
     }
 }
@@ -182,14 +188,22 @@ struct Last {
     name: &'static str,
     /// For a change of the mode, whether the Thread showed plan before it, to put it back.
     was_plan: Option<bool>,
+    /// For a change of the permission preset, the preset that the Thread showed before it (none where it showed none), to put it back.
+    was_preset: Option<Option<String>>,
 }
 
 /// How a query ended, as the failure that the engine is answered with where it failed.
-fn outcome_of(ended: commands::Ended, name: &str) -> Result<Option<String>, Failure> {
+fn outcome_of(ended: commands::Ended, query: &Query) -> Result<Option<String>, Failure> {
     match ended {
         commands::Ended::Done(words) => Ok(words),
-        commands::Ended::Failed(why) => Err(Failure { code: INTERNAL_ERROR, message: commands::refused_words(name, &why), data: None }),
+        commands::Ended::Failed(why) => Err(Failure { code: INTERNAL_ERROR, message: failure_words(query, &why), data: None }),
     }
+}
+
+/// The words of a failed query that the engine is answered with: dsh's own reason after the name of the command (`dsh did not take /plan: ...`), but for a press on the goal's line the reason alone, for the
+/// engine's own sentence about a press that was refused already names the agent and the action.
+fn failure_words(query: &Query, why: &str) -> String {
+    if matches!(query, Query::Goal { .. }) { why.to_string() } else { commands::refused_words(query.name(), why) }
 }
 
 /// A message that the engine sent as a prompt, as the bridge keeps it until the turn that reads it is over.
@@ -243,7 +257,8 @@ fn refused(id: Value, code: i64, message: String) -> Message {
 
 /// The answer to `initialize` that the engine is given at once: no word of it is the server's, which is asked when a session is opened. It says the one thing that makes the engine send a
 /// message into a turn that runs as the prompt that it is (`PROMPT_WHILE_RUNNING`), that the agent begins turns of its own (`STARTS_OWN_TURNS`), that sessions can be taken back (`resume`) and none can
-/// be loaded: what a session said is read from its own file by the card (`local_history`).
+/// be loaded: what a session said is read from its own file by the card (`local_history`). It also says, the way the agents that keep their goal as the state of the session do (`air`), that the goal is
+/// acted on by `_session/goal` for the three actions that `/goal` has a form of (`commands::goal_actions`).
 fn initialized() -> Value {
     json!({
         "protocolVersion": PROTOCOL,
@@ -254,6 +269,8 @@ fn initialized() -> Value {
             "sessionCapabilities": {"resume": {}},
             "_meta": {"dsh": {"promptWhileRunning": true, "startsOwnTurns": true}},
         },
+        // The session's goal is acted on by `_session/goal`, for the actions that dsh has a form of `/goal` for: the engine keeps such a goal as the state of the session and draws a button for each action listed.
+        "_meta": {"jetbrains": {"air": {"version": super::air::VERSION, "capabilities": [], "goal": {"controlMethod": super::air::GOAL_METHOD, "actions": commands::goal_actions()}}}},
         "authMethods": [],
     })
 }
@@ -406,9 +423,11 @@ impl DshSdkBridge {
             "session/prompt" => self.prompt(id, params, line, said),
             "session/set_config_option" => match text(params, "configId") {
                 Some(option) if commands::is_mode_option(option) => self.change_mode(id, text(params, "value"), true, line, said),
+                Some(option) if commands::is_permission_option(option) => self.change_preset(id, text(params, "value"), line, said),
                 other => said.engine(refused(id, INVALID_PARAMS, format!("dsh over its SDK has no option `{}`", other.unwrap_or_default()))),
             },
             "session/set_mode" => self.change_mode(id, text(params, "modeId"), false, line, said),
+            super::air::GOAL_METHOD => self.press_goal(id, text(params, "action"), line, said),
             other => said.engine(refused(id, NO_SUCH_METHOD, format!("dsh over its SDK takes no `{other}`"))),
         }
     }
@@ -539,11 +558,10 @@ impl DshSdkBridge {
                 said.engine(Message::Response { id: engine_id, result: Err(failure) });
             }
             (Pending::Query(query), result) => {
-                let name = query.name();
                 let outcome = match result {
-                    Ok(answer) => outcome_of(commands::ended(&answer), name),
+                    Ok(answer) => outcome_of(commands::ended(&answer), &query),
                     // A server that has no such method (an older dsh) or that refuses it says so in its own words, after the command's name.
-                    Err(failure) => Err(Failure { message: commands::refused_words(name, &failure.said()), ..failure }),
+                    Err(failure) => Err(Failure { message: failure_words(&query, &failure.said()), ..failure }),
                 };
                 self.finish_query(query, outcome, said);
             }
@@ -555,7 +573,7 @@ impl DshSdkBridge {
     /// what they were and the engine reads these as it reads the options of every agent.
     fn announce(&mut self, said: &mut Said) {
         let Some(session) = self.session.clone() else { return };
-        said.update(&session, commands::options_update(self.tracker.plan));
+        said.update(&session, commands::options_update(self.tracker.plan, self.tracker.preset.as_deref()));
         said.update(&session, commands::commands_update());
     }
 
@@ -585,12 +603,54 @@ impl DshSdkBridge {
             return;
         };
         if plan == self.tracker.plan {
-            said.engine(Message::Response { id, result: Ok(if options { commands::options_answer(plan) } else { json!({}) }) });
+            said.engine(Message::Response { id, result: Ok(if options { commands::options_answer(plan, self.tracker.preset.as_deref()) } else { json!({}) }) });
             return;
         }
         self.last_query = None;
         let request = self.ask_server(Pending::Query(Query::Mode { engine_id: id, plan, was: self.tracker.plan, options }));
         said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, commands::plan_line(plan))));
+    }
+
+    /// A change of the permission preset that the Permissions control asked for: dsh's own `/permission <preset>`, as a query. The preset is the word of the option's row, which has to be one word that can stand in a line
+    /// (`commands::preset_named`); one that the session is in already asks nothing.
+    fn change_preset(&mut self, id: Value, value: Option<&str>, line: &str, said: &mut Said) {
+        let Some(preset) = value.and_then(commands::preset_named) else {
+            said.engine(refused(id, INVALID_PARAMS, format!("dsh over its SDK has no permission preset `{}`", value.unwrap_or_default())));
+            return;
+        };
+        if self.wait_for_open(&id, line, said) {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            said.engine(refused(id, INVALID_REQUEST, "no session is open".to_string()));
+            return;
+        };
+        if self.tracker.preset.as_deref() == Some(preset) {
+            said.engine(Message::Response { id, result: Ok(commands::options_answer(self.tracker.plan, self.tracker.preset.as_deref())) });
+            return;
+        }
+        self.last_query = None;
+        let request = self.ask_server(Pending::Query(Query::Preset { engine_id: id, preset: preset.to_string() }));
+        said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, &commands::permission_line(preset))));
+    }
+
+    /// A press on a button of the goal's line (`_session/goal`, which the answer to `initialize` names): the action is one of the three that dsh has a form of `/goal` for, sent as a query. The engine is answered
+    /// when the server says the command is over, and the line is redrawn from what the server says of the goal (`goal/change`), never from the press.
+    fn press_goal(&mut self, id: Value, action: Option<&str>, line: &str, said: &mut Said) {
+        let Some(goal_line) = action.and_then(commands::goal_line) else {
+            said.engine(refused(id, INVALID_PARAMS, format!("dsh over its SDK has no goal action `{}`", action.unwrap_or_default())));
+            return;
+        };
+        if self.wait_for_open(&id, line, said) {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            said.engine(refused(id, INVALID_REQUEST, "no session is open".to_string()));
+            return;
+        };
+        self.last_query = None;
+        let request = self.ask_server(Pending::Query(Query::Goal { engine_id: id }));
+        said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, goal_line)));
     }
 
     /// A query is over, with how it ended. A command that ended well answers the prompt that carried it (and says what it printed where that has no row of its own, `commands::says_words`); one that failed gives the
@@ -602,14 +662,23 @@ impl DshSdkBridge {
                 if let Some(words) = words.filter(|_| commands::says_words(name)) {
                     said.note(&session, words);
                 }
-                self.last_query = Some(Last { name, was_plan: None });
+                self.last_query = Some(Last { name, was_plan: None, was_preset: None });
                 said.engine(Message::Response { id: engine_id, result: Ok(json!({"stopReason": "end_turn"})) });
             }
-            (Query::Command { engine_id, .. } | Query::Mode { engine_id, .. }, Err(failure)) => said.engine(Message::Response { id: engine_id, result: Err(failure) }),
+            (Query::Command { engine_id, .. } | Query::Mode { engine_id, .. } | Query::Preset { engine_id, .. } | Query::Goal { engine_id }, Err(failure)) => said.engine(Message::Response { id: engine_id, result: Err(failure) }),
             (Query::Mode { engine_id, plan, was, options }, Ok(_)) => {
-                self.last_query = Some(Last { name: "plan", was_plan: Some(was) });
+                self.last_query = Some(Last { name: "plan", was_plan: Some(was), was_preset: None });
                 self.tracker.plan = plan;
-                said.engine(Message::Response { id: engine_id, result: Ok(if options { commands::options_answer(plan) } else { json!({}) }) });
+                said.engine(Message::Response { id: engine_id, result: Ok(if options { commands::options_answer(plan, self.tracker.preset.as_deref()) } else { json!({}) }) });
+            }
+            (Query::Preset { engine_id, preset }, Ok(_)) => {
+                let was = self.tracker.preset.replace(preset);
+                self.last_query = Some(Last { name: "permission", was_plan: None, was_preset: Some(was) });
+                said.engine(Message::Response { id: engine_id, result: Ok(commands::options_answer(self.tracker.plan, self.tracker.preset.as_deref())) });
+            }
+            (Query::Goal { engine_id }, Ok(_)) => {
+                self.last_query = Some(Last { name: "goal", was_plan: None, was_preset: None });
+                said.engine(Message::Response { id: engine_id, result: Ok(json!({})) });
             }
             (Query::Again, Err(failure)) => {
                 // The session is not in the mode that the Thread shows: the control is put right, and the person is told.
@@ -627,7 +696,7 @@ impl DshSdkBridge {
         let oldest = self.pending.iter().filter(|(_, what)| matches!(what, Pending::Query(_))).map(|(id, _)| *id).min();
         if let Some(id) = oldest {
             if let Some(Pending::Query(query)) = self.pending.remove(&id) {
-                let outcome = outcome_of(ended, query.name());
+                let outcome = outcome_of(ended, &query);
                 self.finish_query(query, outcome, said);
             }
             return;
@@ -638,6 +707,10 @@ impl DshSdkBridge {
             if let Some(was) = last.was_plan {
                 self.tracker.plan = was;
                 said.update(session, commands::mode_update(was));
+            }
+            if let Some(was) = last.was_preset {
+                self.tracker.preset = was;
+                said.update(session, commands::options_update(self.tracker.plan, self.tracker.preset.as_deref()));
             }
         }
     }
@@ -710,6 +783,12 @@ impl DshSdkBridge {
         }
         // A command of the program's own is run by a query, which reads it as that command: a prompt would give it to the model as words. It is answered when the server says that it is over (`query_over`).
         if let Some(typed) = commands::typed(&blocks) {
+            // A line that is no command after all (`/permission` with no preset) is answered in the Thread and sent to nobody: the prompt ends as a command's does.
+            if let Some(words) = commands::says_instead(&typed, self.tracker.preset.as_deref()) {
+                said.note(&session, words);
+                said.engine(Message::Response { id, result: Ok(json!({"stopReason": "end_turn"})) });
+                return;
+            }
             self.last_query = None;
             let request = self.ask_server(Pending::Query(Query::Command { engine_id: id, name: typed.name }));
             said.server(wire::request_line(request, wire::QUERY, wire::query_params(&session, &typed.line)));
@@ -740,8 +819,13 @@ impl DshSdkBridge {
                 Some(Pending::Query(Query::Command { engine_id, .. })) => answers.push(json!({"id": engine_id, "result": {"stopReason": "cancelled"}})),
                 // A change of the mode that was cut off did not happen: the options go back as they were.
                 Some(Pending::Query(Query::Mode { engine_id, options, .. })) => {
-                    answers.push(json!({"id": engine_id, "result": if options { commands::options_answer(self.tracker.plan) } else { json!({}) }}));
+                    answers.push(json!({"id": engine_id, "result": if options { commands::options_answer(self.tracker.plan, self.tracker.preset.as_deref()) } else { json!({}) }}));
                 }
+                // A change of the preset that was cut off did not happen either, and a press on the goal's line that was cut off did nothing.
+                Some(Pending::Query(Query::Preset { engine_id, .. })) => {
+                    answers.push(json!({"id": engine_id, "result": commands::options_answer(self.tracker.plan, self.tracker.preset.as_deref())}));
+                }
+                Some(Pending::Query(Query::Goal { engine_id })) => answers.push(json!({"id": engine_id, "result": {}})),
                 _ => {}
             }
         }
@@ -749,8 +833,8 @@ impl DshSdkBridge {
             match parse(&held) {
                 Some(Message::Request { id, method, .. }) if method == "session/prompt" => answers.push(json!({"id": id, "result": {"stopReason": "cancelled"}})),
                 // A change of the mode that waited for the process to open did not happen either, and the Thread waits for its answer as it does for a message's.
-                Some(Message::Request { id, method, .. }) if method == "session/set_config_option" => answers.push(json!({"id": id, "result": commands::options_answer(self.tracker.plan)})),
-                Some(Message::Request { id, method, .. }) if method == "session/set_mode" => answers.push(json!({"id": id, "result": {}})),
+                Some(Message::Request { id, method, .. }) if method == "session/set_config_option" => answers.push(json!({"id": id, "result": commands::options_answer(self.tracker.plan, self.tracker.preset.as_deref())})),
+                Some(Message::Request { id, method, .. }) if method == "session/set_mode" || method == super::air::GOAL_METHOD => answers.push(json!({"id": id, "result": {}})),
                 _ => {}
             }
         }
@@ -784,7 +868,7 @@ impl DshSdkBridge {
         let resume = json!({
             "jsonrpc": "2.0",
             "method": RESUME,
-            "params": {"session": session, "cwd": self.cwd.to_string_lossy(), "window": self.tracker.window, "plan": self.tracker.plan},
+            "params": {"session": session, "cwd": self.cwd.to_string_lossy(), "window": self.tracker.window, "plan": self.tracker.plan, "preset": self.tracker.preset},
         })
         .to_string();
         said.engine(Message::Notice { method: STOPPED.to_string(), params: json!({"generation": self.generation, "resume": resume, "answers": answers}) });
@@ -800,7 +884,7 @@ impl DshSdkBridge {
         self.cwd = folder_of(params, &self.cwd);
         // The session is the same one that the old process had, so what it knew is kept (`begin_session` begins again with what it knows of a session of another id).
         self.session = Some(session.to_string());
-        self.tracker = events::Tracker::kept(params.get("window").and_then(Value::as_u64), params.get("plan").and_then(Value::as_bool).unwrap_or(false));
+        self.tracker = events::Tracker::kept(params.get("window").and_then(Value::as_u64), params.get("plan").and_then(Value::as_bool).unwrap_or(false), text(params, "preset").map(str::to_string));
         self.begin_session(session.to_string(), Opening::Restart, said);
     }
 

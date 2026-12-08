@@ -9488,6 +9488,8 @@ the helper failed	помощник завершился с ошибкой
 Permission preset: {preset}	Набор разрешений: {preset}
 dsh did not take /{name}	dsh не принял команду /{name}
 dsh did not take /{name}: {why}	dsh не принял команду /{name}: {why}
+dsh is on {preset}. Its presets: {names}	У dsh сейчас набор разрешений {preset}. Его наборы: {names}
+Presets of dsh: {names}	Наборы разрешений dsh: {names}
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound, and the two asks of its side view
 {shown} character of what this subagent said is left out.	{shown} символ из сказанного этим субагентом не показан.	{shown} символа из сказанного этим субагентом не показаны.	{shown} символов из сказанного этим субагентом не показаны.

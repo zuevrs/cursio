@@ -51,7 +51,9 @@ fn an_open_session_tells_the_engine_its_mode_and_its_commands_after_its_own_answ
     assert_eq!((mode["id"].as_str(), mode["category"].as_str()), (Some("mode"), Some("mode")), "{options}");
     assert_eq!(mode["currentValue"], json!("agent"), "a session that was just made edits");
     let values: Vec<&str> = mode["options"].as_array().expect("the modes").iter().filter_map(|option| option["value"].as_str()).collect();
-    assert_eq!(values, ["agent", "plan"], "the two modes that dsh has: no ask mode and no level of permission is offered, for there is none");
+    assert_eq!(values, ["agent", "plan"], "the two modes that dsh has: no ask mode is offered, for there is none (the permissions are an option of their own)");
+    assert_eq!(options["configOptions"].as_array().map(Vec::len), Some(2), "the mode and the permissions, told together: {options}");
+    assert_eq!(options["configOptions"][1]["id"], json!("permission"), "{options}");
     let listed: Vec<String> = rig.updates_of("available_commands_update")[0]["availableCommands"].as_array().expect("the commands").iter().filter_map(|command| command["name"].as_str().map(str::to_string)).collect();
     assert_eq!(listed, ["compact", "goal", "permission"], "`plan` is the Mode control and is not listed a second time");
     assert!(rig.updates_of("available_commands_update")[0]["availableCommands"].as_array().unwrap().iter().all(|command| command["input"]["hint"].is_string()), "each takes words after its name");
@@ -367,14 +369,14 @@ fn a_permission_preset_that_dsh_says_is_a_note_once_for_each_change() {
 }
 
 #[test]
-fn a_goal_that_dsh_says_it_works_towards_is_told_as_the_agents_state_with_no_action_and_a_cleared_one_is_taken_away() {
+fn a_goal_that_dsh_says_it_works_towards_is_told_as_the_agents_state_with_its_three_actions_and_a_cleared_one_is_taken_away() {
     let (mut rig, session) = open_rig(Server::new());
     rig.forget();
     rig.server_says(&event(&session, "goal/change", json!({"goal": {"id": "g1", "objective": "make the build green", "status": "active"}})));
     assert_eq!(
         rig.updates_of("goal_updated"),
-        [json!({"sessionUpdate": "goal_updated", "goal": {"id": "g1", "objective": "make the build green", "status": "active", "actions": []}})],
-        "the goal is the line of the Thread, with an empty list of actions: no word of /goal but its name is known, so no button is offered"
+        [json!({"sessionUpdate": "goal_updated", "goal": {"id": "g1", "objective": "make the build green", "status": "active", "actions": ["pause", "resume", "clear"]}})],
+        "the goal is the line of the Thread, with the three actions that `/goal` has a form for: its buttons are drawn for them"
     );
     rig.server_says(&event(&session, "goal/change", json!({"tokens": 5})));
     assert_eq!(rig.updates_of("goal_updated").len(), 1, "a payload with no words of a goal says nothing");

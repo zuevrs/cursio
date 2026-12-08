@@ -44,7 +44,7 @@ pub(super) const KINDS: [(&str, Way); 65] = [
     ("approval/policy", Way::Left("a setting of the session, not an event of its work")),
     ("assistant/attempt", Way::Left("an attempt that committed no message (failed, retried, cancelled): what became of it comes as `turn/end` or `llm/retry`")),
     ("assistant/message", Way::Told),
-    // The events of the commands (`command/done`, `goal/change`, `permission/preset`, `plan/mode`) have kinds on the pages and no payload: `commands.rs` reads the likely names of their fields, says that it does, and says nothing of a payload it cannot read.
+    // The events of the commands (`command/done`, `goal/change`, `permission/preset`, `plan/mode`): the goal's and the preset's payloads are on the pages (`commands.rs` reads them, and the likely names of the other fields where the page has none), and nothing is said of a payload it cannot read.
     ("command/done", Way::Marks),
     ("command/run", Way::Left("the start of a command: the Thread waits for its end (`command/done`, the answer to the query, `session.query.completed`), and the command's own words come with that")),
     ("compaction/end", Way::Told),
@@ -175,15 +175,15 @@ pub(super) struct Tracker {
     compacting: bool,
     /// Whether the session is in plan mode, as far as the bridge knows: what the person chose through the Mode control and what `plan/mode` said.
     pub(super) plan: bool,
-    /// The permission preset that was said last, so that a note is a change and not the same word again.
-    preset: Option<String>,
+    /// The permission preset that dsh is in, as far as the bridge knows: what dsh said last (so that a note is a change and not the same word again) and what the person chose through the Permissions control.
+    pub(super) preset: Option<String>,
 }
 
 impl Tracker {
     /// The facts that a restarted bridge keeps of the one before it: the window of the model's context, which the new process does not say again (`request/context` is logged only
-    /// where the route or its size changes), and the mode that the Thread shows.
-    pub(super) fn kept(window: Option<u64>, plan: bool) -> Tracker {
-        Tracker { window, plan, ..Tracker::default() }
+    /// where the route or its size changes), and the mode and the permission preset that the Thread shows.
+    pub(super) fn kept(window: Option<u64>, plan: bool, preset: Option<String>) -> Tracker {
+        Tracker { window, plan, preset, ..Tracker::default() }
     }
 
     /// One `session.event` of the root session of the Thread.
@@ -333,15 +333,16 @@ impl Tracker {
         }
     }
 
-    /// The permission preset of the session, said by the program: a note where it is not the one that was said last.
+    /// The permission preset of the session, said by the program: a note where it is not the one that was said last, and the options again, so that the Permissions control shows it.
     fn preset(&mut self, data: &Value) -> Heard {
         let Some(preset) = commands::preset_of_event(data) else { return Heard::default() };
         if self.preset.as_deref() == Some(preset.as_str()) {
             return Heard::default();
         }
-        let heard = Heard::update(json!({"sessionUpdate": "notice", "level": "info", "message": commands::preset_words(&preset)}));
+        let note = json!({"sessionUpdate": "notice", "level": "info", "message": commands::preset_words(&preset)});
+        let options = commands::options_update(self.plan, Some(&preset));
         self.preset = Some(preset);
-        heard
+        Heard { updates: vec![note, options], marks: Vec::new() }
     }
 
     fn compaction_began(&mut self, data: &Value) -> Heard {
