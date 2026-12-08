@@ -60,7 +60,8 @@ fn stands_under_sign_in(boxes: &Boxes, who: &str) {
     assert!(line.0 >= card.0 - 0.5 && line.0 + line.2 <= card.0 + card.2 + 0.5, "{who}: it stays in the card: {line:?} {card:?}");
 }
 
-const GROK_LINE: &str = "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.";
+// Mended to the new fact: the line says the name that Grok's card gives it (`Grok Build`), not the word that its sign-in asks with.
+const GROK_LINE: &str = "Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.";
 
 #[gpui_kit::test]
 fn the_card_of_grok_with_its_one_way_says_under_sign_in_that_its_own_screen_opens_and_where_the_code_goes(cx: &mut TestAppContext) {

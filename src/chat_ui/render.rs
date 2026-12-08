@@ -578,12 +578,14 @@ impl ChatView {
         let hold = self.turn_hold(cx).filter(|_| laid.line.is_none() && !laid.quiet);
         // In a Thread that is not wide the question of an `ask` and its two buttons do not stand on one line (`turn_hold::stacked`).
         let hold_stacked = turn_hold::stacked(self.narrow_class());
+        // The room of the tray of to-dos is told to the page before the page is asked for the room under the end: a message that the tray pushes down is not one that the reader moved.
+        let todos_room = self.todos_room(cx);
+        self.rest.page.tray_is(todos_room);
         let room = self.room_for_rows(room.max(laid.room).max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))), working, window);
         // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
         let line_up = laid.line.is_some();
         let live = laid.line;
         let marks = self.rest.marks.clone();
-        let todos_room = self.todos_room(cx);
         let has_todos = todos_room > 0.0;
         // How far the column stands from the Thread's edge: 16 where there is room, 8 in a Small pane (`narrow::margin`), for the rows, the sticky head and the field alike.
         let margin = self.column_margin();

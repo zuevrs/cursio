@@ -311,3 +311,5 @@ mod vendor_tool_rows;
 mod vendor_read_rows;
 // The time of a helper's row and panel: a row that says Working counts although its call ended, a launch call is timed to the last step of the helper, and a helper that is over keeps its time.
 mod helper_clock;
+// The page and the tray of to-dos: a message that the tray pushes down is where it was, and a message that stands lower than the tray puts it is the reader's move.
+mod page_tray_room;

@@ -360,6 +360,9 @@ pub(super) struct Page {
     settle: Option<(usize, f32)>,
     /// How many times a hand had moved the list when the page began (`hands_at`): the end that the page keeps is the page's until the count is another (`pill`).
     hands: u32,
+    /// The room that the tray of to-dos took at the top of the list in this frame and in the one before it (`tray_is`): the rows were measured in the frame before, and a tray
+    /// that shuts goes out over several frames, so the message may stand lower than its line by the larger of the two without the reader having moved the list.
+    tray: (f32, f32),
     /// What the record of the pill keeps of the frames between one flip of the word that the kit is told and the next (`pill_flips`).
     flips: Watch,
     #[cfg(test)]
@@ -492,6 +495,12 @@ impl Page {
     /// The hand has moved the list `hands` times when a page begins: the end that the page keeps is held for the reader until the count is another (`pill`).
     pub(super) fn hands_at(&mut self, hands: u32) {
         self.hands = hands;
+    }
+
+    /// The room that the tray of to-dos takes at the top of the list in the frame that is being made (`ChatView::todos_room`: none where there is no tray). It is told in every
+    /// frame, whether a page holds or not, so that the room of the frame before it is known when one does.
+    pub(super) fn tray_is(&mut self, room: f32) {
+        self.tray = (room, self.tray.0);
     }
 
     /// Whether the page that holds has put its message at its line (`Held::landed`). Until it has, the foot of the list is still moving (the field of a first message
@@ -733,7 +742,8 @@ impl Page {
             Some((top, _)) => {
                 (held.landed, held.blind) = (true, 0);
                 let at = top - frame.top;
-                if !(held.margin - TOLERANCE..=held.margin + TODOS_ROOM + rich::todo_tray::BODY_MOST + ARRIVING + TOLERANCE).contains(&at) {
+                // The tray of to-dos pushes the rows down by its room as it opens, and that is not the reader's doing; the tallest that it could be is not room that is there.
+                if !(held.margin - TOLERANCE..=held.margin + self.tray.0.max(self.tray.1) + ARRIVING + TOLERANCE).contains(&at) {
                     self.let_go(Why::Scrolled);
                     return None;
                 }

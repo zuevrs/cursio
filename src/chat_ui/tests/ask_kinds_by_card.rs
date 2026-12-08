@@ -230,7 +230,8 @@ static ROWS: [Row; 13] = [
         cells: [
             never("pi has no approval step: it runs a tool call without asking", "src/vendors/pi.rs", "has no approval step"),
             tested_by(PI_DIALOG, "a dialog of an extension, asked as a permission named `pi-ui-*`"),
-            never("pi skips plan mode, as its own readme says", "src/vendors/pi.rs", "skips features like sub-agents and plan mode"),
+            // The quote is the part that stays on one line of the comment in pi.rs: the words before it wrap onto the line above, and a quote that crosses a line is never found.
+            never("pi skips plan mode, as its own readme says", "src/vendors/pi.rs", "sub-agents and plan mode"),
             tested_by(PI_DIALOG, "the select dialog"),
             unseen(),
             unseen(),
