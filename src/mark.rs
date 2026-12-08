@@ -675,8 +675,22 @@ pub fn browser_tile() -> HeadTile {
     HeadTile { tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false }, face: Face::Glyph(crate::assets::GLOBE), status: None }
 }
 
+/// The tile of a pane of the Browser kind that a person may have marked (`Mark agent...` is in the menu of its tab as it is in every tab's): the picture and the colour they chose
+/// stand in it where they chose them, and what they left out is what `browser_tile` draws, so that a pane never marked looks as it did. The tab's tile and the pane's head both draw this one.
+pub fn browser_tile_of(mark: Mark) -> HeadTile {
+    use crate::widgets::{Face, Tint};
+    let globe = browser_tile();
+    HeadTile {
+        tint: Tint { rgb: mark.tint_rgb().unwrap_or(globe.tint.rgb), chosen: !mark.is_empty() },
+        face: mark.glyph_path().map_or(globe.face, Face::Glyph),
+        status: None,
+    }
+}
+
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod browser_marked_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

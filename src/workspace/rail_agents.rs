@@ -383,10 +383,10 @@ impl Workspace {
                         said: tr!(crate::chat_ui::start_page::NEW_TAB).to_string(),
                     });
                 }
-                // A pane of the Browser kind (`browser_view::pane`) is the globe on the quiet grey of a shell. The shell under it is nobody's, so nothing of how it stands is
-                // told, and the pane asks for no one: the address in its head is what does.
+                // A pane of the Browser kind (`browser_view::pane`) is the globe on the quiet grey of a shell, unless the person marked it (`Mark agent...`): then their picture and colour
+                // stand there. The shell under it is nobody's, so nothing of how it stands is told, and the pane asks for no one: the address in its head is what does.
                 if pane.browser.is_some() {
-                    let globe = mark::browser_tile();
+                    let globe = mark::browser_tile_of(pane.mark);
                     // A Browser pane that the person marked as unread rings as a quiet dot, as an agent does that finished while nobody was there (`unread_marks.rs`); nothing else rings it.
                     let marked = self.unread_by_hand(*id);
                     let look = if marked { rail::Look::Done } else { rail::Look::Idle };

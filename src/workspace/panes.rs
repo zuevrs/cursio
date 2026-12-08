@@ -199,6 +199,7 @@ impl Workspace {
             leaving: Vec::new(),
             spare: Rc::default(),
             strip_hold: Default::default(),
+            strip_rest: Default::default(),
             strip_nests: Vec::new(),
             pane_place: Default::default(),
             strip_folded: Default::default(),

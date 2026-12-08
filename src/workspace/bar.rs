@@ -1198,6 +1198,13 @@ impl Workspace {
                 let row = if pinned { &mut pinned_row } else { &mut strip_row };
                 row.insert(at.min(row.len()), self.gap_spacer(gap, cx));
             }
+            // Where the view at the strip's end would begin inside a chip (the cells are made with the room of a Manager's helpers kept back, and a view past them has it to spare), the room that is
+            // missing is left free after the last chip, so that the end of the strip is a whole tab. The negative margin takes back the gap that the row puts before it (`strip_rest.rs`).
+            let free_end = self.strip_free_end();
+            self.strip_rest.drawn(strip_row.len());
+            if free_end > 0.0 {
+                strip_row.push(div().w(gpui_kit::px(free_end)).h(px(1.0)).flex_none().ml(px(-tabs::GAP)).into_any_element());
+            }
             // A row that was cut short or has a gap in it has its chips at other places than the ones noted: it tells nothing of a carried pane (a tab that is carried has the gap).
             if folded_out || gap.is_some() {
                 strip_chips.clear();
@@ -1233,6 +1240,7 @@ impl Workspace {
             (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after, lone_tab)
         } else {
             self.strip_listed.set(false);
+            self.strip_rest.none();
             self.pane_place.note_chips(Vec::new());
             (None, Vec::new(), Vec::new(), false, false, false, false, false, None)
         };
@@ -1947,11 +1955,13 @@ impl Workspace {
     pub(super) fn scroll_to_tab(&self, ix: usize) {
         // The chips of the pinned tabs are in a row of their own, so the place in the strip is among the others.
         let pinned = self.tabs.iter().take_while(|tab| tab.pinned).count();
-        let Some(slot) = tabs::slot_of(&self.strip_items(), ix) else {
+        let items = self.strip_items();
+        let Some(at) = tabs::slot_of(&items, ix) else {
             return;
         };
-        if let Some(slot) = slot.checked_sub(pinned) {
-            self.tab_scroll.scroll_to_item(slot);
+        if let Some(slot) = at.checked_sub(pinned) {
+            // The last chip is brought in with the room the strip leaves free after it, so that the strip comes to rest on a whole tab (`strip_rest.rs`).
+            self.tab_scroll.scroll_to_item(self.strip_target(slot, at + 1 == items.len()));
         }
     }
 

@@ -496,7 +496,8 @@ impl Workspace {
         if holds {
             self.browser.keys.set(self.browser.focus.is_focused(window));
         }
-        let globe = mark::browser_tile();
+        // The tab's tile, so that the head says what the row of the tab says: the globe, or what the person chose for the pane.
+        let globe = mark::browser_tile_of(self.panes.get(&id).map(|pane| pane.mark).unwrap_or_default());
         let name = self.browser_name();
         let height = in_row.map_or(style.height, |row| row.row);
         // Where the address stands and what the head can hold beside it: from the head's width, the room that its left part takes (the padding, the corner's buttons, the tile) and

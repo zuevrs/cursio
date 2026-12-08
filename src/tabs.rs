@@ -1098,6 +1098,8 @@ pub mod sway;
 pub mod lean;
 /// A tab torn out into a window of its own: how far the pointer must be, the picture of the window while the tab is carried, and where the window goes.
 pub mod tear;
+/// Where a strip that scrolls comes to rest so that it begins on a whole tab: the room its end keeps free after the last chip, and the chip's edge a settled strip is put at.
+pub mod rest;
 
 #[cfg(test)]
 mod hostile_tests;

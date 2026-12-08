@@ -82,6 +82,8 @@ mod ask_first_tests;
 mod tab_title;
 mod strip_hold;
 mod strip_helpers;
+// Where the strip rests so that it begins on a whole tab: the room it leaves free after its last chip, and the edge of a chip it is put at when it settles.
+mod strip_rest;
 mod pane_place;
 mod tasks;
 mod move_pane;
@@ -3031,6 +3033,8 @@ pub struct Workspace {
     spare: Rc<Cell<f32>>,
     /// The width that the tabs keep after one was closed by its x, until the pointer leaves the strip (`strip_hold.rs`).
     strip_hold: strip_hold::Hold,
+    /// The room the strip leaves free after its last chip so that its end is a whole tab, and what it was made from in the last frame (`strip_rest.rs`). In memory only.
+    strip_rest: strip_rest::StripRest,
     /// The Managers whose helpers have tabs in the strip, and which of those tabs stand behind the Manager's chip, as the last frame found them (`strip_helpers.rs`): by the numbers of the tabs, so
     /// that what the keys ask (`tab_folded`) and what the strip draws (`strip_items`) are told by one answer.
     strip_nests: Vec<crate::strip_nest::Nest>,
@@ -3579,15 +3583,11 @@ impl Render for Workspace {
             }
         } else if self.strip_settling {
             // What is laid out and the room agree now: the strip is put on a whole tab,
-            // and the one in front is in view.
+            // and the one in front is in view. The edge of the tab is read from where the chips stand (`strip_rest.rs`): a step of one cell from the strip's start is
+            // not where they stand once a Manager's chip is among them, and it was a step in design points taken from a scroll in the window's own.
             self.strip_pass.settled();
             self.strip_settling = false;
-            if let Some(cell) = tabs::cell_width(seen.0, seen.1) {
-                let step = cell + tabs::GAP;
-                let at = -f32::from(self.tab_scroll.offset().x);
-                let snapped = ((at / step).round() * step).clamp(0.0, f32::from(self.tab_scroll.max_offset().x));
-                self.tab_scroll.set_offset(point(px(-snapped), px(0.0)));
-            }
+            self.rest_strip();
             self.scroll_to_tab(self.active);
         } else {
             self.strip_pass.settled();
