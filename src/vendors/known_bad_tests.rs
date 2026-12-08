@@ -1,5 +1,5 @@
 //! The card's list of versions that are known not to work (`fix164`, A3: `VendorSpec::known_bad`): what a row says, which window of versions it
-//! covers, and which cards have one (pi's, and Gemini CLI's for the one version in which a fault of its own was seen). The reading of a program's own `--version` against these rows is `catalogue_known_bad_tests.rs`'s.
+//! covers, and which cards have one (pi's, Gemini CLI's for the versions in which a fault of its own was seen, and Antigravity's). The reading of a program's own `--version` against these rows is `catalogue_known_bad_tests.rs`'s.
 
 use super::first_hour::KnownBad;
 use super::*;
@@ -15,7 +15,7 @@ fn pi_has_the_row_that_its_quirk_was_and_only_gemini_and_antigravity_have_anothe
     // Mended to the new fact (fix292): the row also has the line that mends it, which the card's Update types; its words are as they were.
     assert_eq!(VendorId::Pi.spec().known_bad, &[KnownBad { from: "0.0.0", before: "1.0.0", words: PI_WORDS, fix_line: PI_FIX }]);
     for vendor in VendorId::ALL {
-        // Mended to a deliberate change (2026-11-19): Gemini CLI has the one row of the version in which its hooks were seen not to run over ACP (`gemini_tune_tests`); no other card has one.
+        // Mended to a deliberate change (2026-11-19): Gemini CLI has the one row of the versions in which its hooks were seen not to run over ACP (`gemini_tune_tests`; widened on 2026-12-08 from the one version to 0.66.0 through 0.72.1, the two real runs being its ends); no other card has one.
         // Mended again to a deliberate change (2026-11-28): Antigravity has the one row of the versions before 1.5.1, which offer Claude and GPT models only to editors that Google has allowed
         // (`antigravity_first_hour_tests`); no other card has one.
         if !matches!(vendor, VendorId::Pi | VendorId::Gemini | VendorId::Antigravity) {

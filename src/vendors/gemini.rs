@@ -6,8 +6,9 @@
 //! and the models (`default_acp_command`, `effort_look`, `MODE_LOOK`); the permission ask, whose first offer is the broadest (`acp_quirks`; the Thread's side is `acp::tests::gemini_real_wires`); the fault of issue 30129,
 //! still there (`can_take_session_start_hint`, `known_bad`); no `session/list` (`asked_sessions`); the files of a session, a JSONL (`keeps_local_session_files`); the power table and the flags of a start (`POWER`,
 //! `terminal_picks`, `session`); the first screens (`first_screen`). STILL A PAGE'S WORD, or nobody's: `Notification` over a real ask on the SCREEN, `gemini mcp add` writing its file, a `--resume` of a session that its own
-//! screen made (a Thread's, by its id, was seen to come back), a real sign-in (`oauth-personal`, `vertex-ai`, `gateway`: never a person's own), `SessionStart` over ACP on a version newer than 0.68.0, a turn after a `session/load`, the folders of subagents and plugins,
-//! Windows, and the `theme` key of the settings sheet. Where a cell says `0.68.0` it is a fact of that version and that day, never of "latest".
+//! screen made (a Thread's, by its id, was seen to come back), a real sign-in (`oauth-personal`, `vertex-ai`, `gateway`: never a person's own), `SessionStart` over ACP on a version newer than 0.72.1, a turn after a `session/load`, the folders of subagents and plugins,
+//! Windows, and the `theme` key of the settings sheet. A second real run, of 0.72.1 (2026-12-08, over ACP only), saw the same fault in its hooks, the same four modes, and a shell ask with the same first offer. Where a cell says `0.68.0` or `0.72.1`
+//! it is a fact of that version and that day, never of "latest".
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::reword::{Earlier, HelperFrame};
@@ -162,7 +163,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // asks is not seen) and three over ACP (`BeforeAgent`, `AfterAgent`, `SessionEnd`). So the fault of google-gemini/gemini-cli issue 30129 (main `203fbc528` of 2026-11-03, first seen in 0.66.0, where ACP mode
     // returns before `fireSessionStartEvent` and asks the client for a permission itself) is STILL there in 0.68.0, and `BeforeTool` and `AfterTool`, which the issue does not name, did not fire over ACP either. A Thread of it waits for no hook and takes
     // its state and its asks from ACP alone (`acp::tests::gemini_dialect` gives the engine nothing else). The payloads of both runs and the verdict that the card gives each are pinned in `gemini_real_hooks_tests`.
-    // Not known: whether a version newer than 0.68.0 mends it (none was run; the program itself offered 0.70.0).
+    // A real 0.72.1 (2026-12-08; the seven probe hooks written in this card's own shape, a `*` matcher and a command hook) did the same and no more: a turn whose shell command made the program ask the client fired
+    // `BeforeAgent` and `AfterAgent`, and `SessionEnd` when the program's input closed, and never `SessionStart`, `BeforeTool`, `AfterTool` or `Notification`, ask or no ask. Not known: whether a version newer than 0.72.1
+    // mends it (none was run).
     can_take_session_start_hint: true,
     prompt_folders: &[("commands", true)],
     hooks: Some(&HOOKS),
@@ -224,15 +227,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli", note: "" },
     ],
     sign_in: "gemini",
-    // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the ONE version in which it was first seen. The window stops
-    // there on purpose, and a real 0.68.0 (2026-11-21) STILL has the fault (over ACP its `SessionStart`, `BeforeTool`, `AfterTool` and `Notification` did not fire), so that version is outside it on a choice that
-    // is not made here: a row for it is what a person who runs it is told ("known not to work", and an `Update` that types the card's npm line, which gets the newest, past 0.68.0: the program itself offered 0.70.0 on that
-    // day, and no version after 0.68.0 was run). 0.66.1 to 0.67.x were never run, the issue names no version that mends it, and a window up to a version that is guessed would say "known not to work" of versions that
-    // nobody saw; a wider one goes into `known_bad.json` (`known_bad_file`) when someone decides it, a row of exactly 0.68.0 being the narrowest (`gemini_tune_tests` pins the window as it is). A copy that brew put
-    // there is not taken by the button, for no page that was read gives a line of brew that updates it. A Thread works in every version: it takes its state and its asks from ACP.
+    // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the versions from the one in which it was first seen to the newest that was run. The issue
+    // names 0.66.0, and the two real runs since, 0.68.0 (2026-11-21) and 0.72.1 (2026-12-08), BOTH had it (over ACP their `SessionStart`, `BeforeTool`, `AfterTool` and `Notification` did not fire), so the window is 0.66.0 up to and
+    // with 0.72.1. 0.66.1 to 0.67.x and 0.69.x to 0.71.x were never run, but the issue names no version that mends it and both ends were seen with the fault, so they are in. A version after 0.72.1 is out until one is run: a window that
+    // reached up to a version that nobody saw would say "known not to work" of it. A person who runs a version of the window is told so, with an `Update` that types the card's npm line, which gets the newest one (0.72.1 was the newest on
+    // 2026-12-08, so for now it gets the same one, and the words say "update it when a newer one is out"). `gemini_tune_tests` pins the window; a wider one goes into `known_bad.json` (`known_bad_file`) when someone decides it. A copy that
+    // brew put there is not taken by the button, for no page that was read gives a line of brew that updates it. A Thread works in every version: it takes its state and its asks from ACP.
     known_bad: &[super::first_hour::KnownBad {
         from: "0.66.0",
-        before: "0.66.1",
+        before: "0.72.2",
         words: "In this Gemini CLI the SessionStart and Notification hooks never run over ACP (github.com/google-gemini/gemini-cli/issues/30129), so a Thread takes its state from ACP alone and only its own screen reports through hooks; update it when a newer one is out.",
         fix_line: NPM_LINE,
     }],
