@@ -69,6 +69,34 @@ pub(super) enum StripItem {
     /// A word of what the thread has off (`No tools`), after the chips of what it has: the last place of the items. The word of undo is not one of them: it is
     /// said nowhere in the footer (fix227; it was a chip of the row over the field from b770 to then).
     Quiet(QuietKey),
+    /// What started a Thread that an Automation's run made, in one muted line (`started_by_words`); the first item of the strip when there is one.
+    StartedBy(String),
+}
+
+/// The one muted line that says what started a Thread that nobody began by typing in it: the trigger of the Automation whose run made it (`runs::Run::why`). A Thread that a
+/// person began, and one that a run the person started by hand made, says nothing: it was theirs. Only the kind of trigger is told, never what was in the files or what a person on
+/// GitHub wrote. A trigger that is not known says nothing rather than its raw word.
+pub(super) fn started_by_words(why: &str) -> Option<String> {
+    use crate::gitops::PrEvent;
+    use crate::scheduler::github::pull_request_of;
+    if let Some((event, number)) = pull_request_of(why) {
+        return Some(match event {
+            PrEvent::Opened => tr_f!("Started by pull request #{number} being opened", number = number),
+            PrEvent::ReviewRequested => tr_f!("Started by a review being asked on pull request #{number}", number = number),
+            PrEvent::ChecksFailed => tr_f!("Started by the checks of pull request #{number} failing", number = number),
+        });
+    }
+    match why {
+        "schedule" | "catch-up" => Some(tr!("Started on its time").to_string()),
+        "file_changed" => Some(tr!("Started by a change in the files").to_string()),
+        "agent_done" => Some(tr!("Started by an agent that finished").to_string()),
+        _ => None,
+    }
+}
+
+/// The strip's item for what the window says started the Thread (`started_by_words`): none where it says nothing.
+pub(super) fn started_item(why: Option<&str>) -> Option<StripItem> {
+    why.and_then(started_by_words).map(StripItem::StartedBy)
 }
 
 pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> String {
@@ -130,6 +158,8 @@ pub(super) fn stands(item: &StripItem) -> Stands {
         StripItem::Quiet(QuietKey::Undo) => Stands::Nowhere,
         StripItem::Computer { link: LinkState::Reconnecting | LinkState::Lost, .. } => Stands::Strip,
         StripItem::Computer { .. } => Stands::Nowhere,
+        // The row has no word for where a Thread came from, so it has the strip's line, quietly (`started_by_words`).
+        StripItem::StartedBy(_) => Stands::Strip,
     }
 }
 

@@ -834,6 +834,9 @@ mod glance_tests;
 mod order_tests;
 #[cfg(test)]
 mod text_folding_tests;
+// A helper that only finished does not take its working Manager out of its place in the list by need.
+#[cfg(test)]
+mod nest_done_helper_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

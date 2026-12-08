@@ -657,7 +657,10 @@ impl ChatView {
             line = line.shown([last]);
         }
         let first = line.element(Seat::Field, theme, false);
-        let says = (!entry.says.is_empty() && !(dense && entry.working() && !entry.waits())).then(|| {
+        // A helper that waits says what it asks, where the question that the Thread asks now is its own, and carries what answers it (`helper_answers`); else it says what its phase says.
+        let ask = self.helper_ask(entry, cx);
+        let words = ask.as_ref().map(|ask| ask.question.clone()).filter(|question| !question.is_empty()).unwrap_or_else(|| entry.says.clone());
+        let says = (!words.is_empty() && !(dense && entry.working() && !entry.waits())).then(|| {
             let ink = if entry.waits() { legible(theme.warn, theme) } else { dim(theme) };
             let body = div()
                 .w_full()
@@ -667,11 +670,43 @@ impl ChatView {
                 .pb(px(S1))
                 .text_size(px(thread_card::FIGURE))
                 .text_color(ink)
-                .child(SharedString::from(entry.says.clone()));
+                .child(SharedString::from(words));
             named(body, move || format!("chat-subagents-says-{n}"))
         });
+        // The answers stand in a line under the question, as the quiet words of a card do; a press does what the same button of the Thread's own card does, and does not open the helper's view.
+        let answers = ask.filter(|ask| !ask.answers.is_empty()).map(|ask| {
+            let buttons: Vec<AnyElement> = ask
+                .answers
+                .into_iter()
+                .enumerate()
+                .map(|(at, answer)| {
+                    let act = answer.act;
+                    let ink = if answer.lead { theme.text } else { dim(theme) };
+                    named(
+                        thread_card::action(("chat-subagent-answer-btn", n * 8 + at), format!("subagent-answer-{n}-{at}"), answer.label, ink).on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.ask_act(act, window, cx);
+                            },
+                        )),
+                        move || format!("chat-subagent-answer-{n}-{at}"),
+                    )
+                    .into_any_element()
+                })
+                .collect();
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(thread_card::CLOSE))
+                .pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP))
+                .pb(px(S1))
+                .children(buttons)
+        });
         let Some(key) = opens else {
-            return div().w_full().flex().flex_col().child(first).children(says).into_any_element();
+            return div().w_full().flex().flex_col().child(first).children(says).children(answers).into_any_element();
         };
         let (stop, wash) = (self.stop_handle(&format!("subagent-row-{n}"), cx), design::hover_over(&theme, Seat::Field.ground(theme)));
         let item = div()
@@ -686,7 +721,8 @@ impl ChatView {
             .hover(move |style| style.bg(wash))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_subagent_view_from_list(key.clone(), window, cx)))
             .child(first)
-            .children(says);
+            .children(says)
+            .children(answers);
         crate::controls::key_stop(item, &stop, format!("subagent-row-{n}"), &theme).into_any_element()
     }
 

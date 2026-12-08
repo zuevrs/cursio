@@ -113,6 +113,11 @@ fn nest_group(group: &mut Group, rows: &[Row], kids_of: &HashMap<usize, Vec<fami
         if done.contains(&at) {
             continue;
         }
+        // A helper that only finished does not take its Manager, which is at work, out of the Manager's place: the family stands where the Manager stands, and the helper is
+        // brought under it when its turn comes (`family::pulls_family`). One that asks or failed stands first, and the family with it.
+        if under(at).is_some_and(|head| !family::pulls_family(rows[at].look, rows[head].look)) {
+            continue;
+        }
         let head = under(at).unwrap_or(at);
         let kids: Vec<family::Kid> = kids_of.get(&head).map(|kids| kids.iter().filter(|kid| in_group(kid.at)).copied().collect()).unwrap_or_default();
         if kids.is_empty() || !is_listed.contains(&head) {

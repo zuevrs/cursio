@@ -1038,6 +1038,7 @@ impl Workspace {
                 tsp,
                 started: Instant::now(),
                 attention: false,
+                in_front_since: None,
                 flash: None,
                 note: None,
                 sense: Sense::default(),
@@ -1365,15 +1366,12 @@ impl Workspace {
     /// that is not the active one. A field that a Thread draws besides its
     /// line to write in counts as the pane's own (`Pane::holds_keyboard`).
     pub(super) fn sync_focus(&mut self, window: &Window, cx: &gpui_kit::App) -> bool {
+        // Whatever rang is in front of the user now counts as seen once it has been there for a second, but for a pane that was marked as unread while it was in front: it is left alone
+        // until it has been left (`settle_seen`, `unread_marks.rs`).
+        self.settle_seen(window);
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
-        // Whatever rang is in front of the user now, but for a pane that was marked as unread while it was in front: it is left alone until it has been left (`unread_marks.rs`).
-        let looked_at = self.unread.looks_at(tab.focused);
-        if looked_at && notify::window_active(window) && self.in_front
-            && let Some(pane) = self.panes.get_mut(&tab.focused) {
-                pane.attention = false;
-            }
         // A float that is put away is not drawn: the keyboard is not noticed in it. Two panes of the Browser share its one seat (`BrowserSeat`), so the pane that had the
         // keyboard is asked first: it keeps it while the seat is held, and the pane that is chosen for the page is not taken for the first one that has the seat.
         let mut asked: Vec<PaneId> = self.float.panes(tab).into_iter().filter(|id| !self.float.is_minimized(tab.id, *id)).collect();

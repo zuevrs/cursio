@@ -160,6 +160,13 @@ impl Run {
     pub fn is_guard(&self) -> bool {
         self.status == Status::Skipped && self.why == GUARD
     }
+
+    /// Whether this run began the pane `pane` called `name` on `machine` (none: this computer). The name is looked at too: panes that the server starts are numbered from the same
+    /// place each time it starts, so an old run's seat can carry the number of a pane that a later start made, and the name of a run's pane (`nightly-7/run`) is never the
+    /// name of another.
+    pub fn began(&self, pane: u32, name: &str, machine: Option<&str>) -> bool {
+        self.seats.iter().any(|seat| seat.pane == pane && seat.machine.as_deref() == machine && seat.name.eq_ignore_ascii_case(name))
+    }
 }
 
 /// How many runs of one Automation may fail one after another before the guard switches it off: a program that cannot work, or an agent that cannot start, would
@@ -197,6 +204,11 @@ pub fn guarded<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
 /// The newest run of `name`, which every place that says how an Automation last went asks for: the guard's own line is no run.
 pub fn last_run<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
     history.iter().filter(|run| run.schedule == name && !run.is_guard()).max_by_key(|run| run.id)
+}
+
+/// The run that began the pane `pane` called `name`, from a history oldest first; the newest such run if more than one has the pane. None where no run did.
+pub fn began_by<'a>(history: &'a [Run], pane: u32, name: &str, machine: Option<&str>) -> Option<&'a Run> {
+    history.iter().rev().find(|run| run.began(pane, name, machine))
 }
 
 /// Held while this process writes the file: the scheduler's thread appends to it as runs change, and the server marks
@@ -467,6 +479,8 @@ mod instants_tests;
 mod guard_tests;
 #[cfg(test)]
 mod ending_tests;
+#[cfg(test)]
+mod started_by_tests;
 
 #[cfg(test)]
 mod tests {

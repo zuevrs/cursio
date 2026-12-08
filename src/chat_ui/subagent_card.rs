@@ -396,9 +396,9 @@ pub(super) fn lifecycle_state(items: &[Item], tree: &tools::Tree, at: usize, own
     if tree.is_over(at) { own } else { ToolState::Running }
 }
 
-/// Whether a question that nobody has answered is about the subagent at `at` or one of its calls, at any depth of the calls under it.
-pub(super) fn asks_here(items: &[Item], tree: &tools::Tree, at: usize) -> bool {
-    let Some(Item::Tool(card)) = items.get(at) else { return false };
+/// The ids of the subagent's own card at `at` and of every call under it, at any depth of the calls under it. Nothing where `at` is not a call.
+fn ids_under<'a>(items: &'a [Item], tree: &tools::Tree, at: usize) -> Vec<&'a str> {
+    let Some(Item::Tool(card)) = items.get(at) else { return Vec::new() };
     let mut ids: Vec<&str> = vec![card.id.as_str()];
     let mut left = tree.steps(at).to_vec();
     // A bound on how many calls are walked, so that a tree that was cut wrong cannot make a frame long.
@@ -413,7 +413,18 @@ pub(super) fn asks_here(items: &[Item], tree: &tools::Tree, at: usize) -> bool {
             left.extend_from_slice(tree.steps(step));
         }
     }
+    ids
+}
+
+/// Whether a question that nobody has answered is about the subagent at `at` or one of its calls, at any depth of the calls under it.
+pub(super) fn asks_here(items: &[Item], tree: &tools::Tree, at: usize) -> bool {
+    let ids = ids_under(items, tree, at);
     items.iter().any(|item| matches!(item, Item::Ask(ask) if ask.answer.is_none() && ask.call().is_some_and(|call| ids.contains(&call))))
+}
+
+/// Whether the call `call` is the subagent's own card at `at` or one of the calls under it: which helper a question belongs to, where several of them may be asking.
+pub(super) fn is_under(items: &[Item], tree: &tools::Tree, at: usize, call: &str) -> bool {
+    ids_under(items, tree, at).contains(&call)
 }
 
 /// What the subagent at `at` does now, in the Thread of the agent `own`: the last of its own steps that is at work, in the words of that call's row (`Reading src/parse.rs`, or

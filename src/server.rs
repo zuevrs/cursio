@@ -785,6 +785,13 @@ fn at_work_refusal(parent: u32, at_work: u32) -> String {
     )
 }
 
+/// Whether a refusal is the one that the helpers at work give (`at_work_refusal`): the one that a helper's end mends, so that a start refused by it may wait for its place
+/// (`control::place_queue`). The refusals that no wait mends are not it: orchestration switched off, a family too deep, and finished helpers that fill the second ceiling, which only
+/// closing them frees. It reads the words as `refusal_count` does, so `at_work_refusal` keeps the shape that both read.
+pub(crate) fn waits_for_a_place(message: &str) -> bool {
+    message.starts_with("refused: pane ") && message.contains(" agents that are still at work (")
+}
+
 /// What a start (and an adoption) is told when the panes it keeps open, finished ones and all, fill the second ceiling (`open_ceiling`).
 fn kept_open_refusal(parent: u32, open: u32, at_work: u32, max_children: u32) -> String {
     let finished = open.saturating_sub(at_work);

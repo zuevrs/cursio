@@ -9629,3 +9629,9 @@ The automation “{name}” is made	Автоматизация «{name}» соз
 The automation “{name}” is changed	Автоматизация «{name}» изменена
 The automation “{name}” is removed	Автоматизация «{name}» удалена
 The automation “{name}” was not changed: {why}	Автоматизация «{name}» не изменена: {why}
+Started on its time	Запущено в своё время
+Started by a change in the files	Запущено по изменению файлов
+Started by an agent that finished	Запущено по завершению агента
+Started by pull request #{number} being opened	Запущено из-за нового пулл-реквеста #{number}
+Started by a review being asked on pull request #{number}	Запущено из-за запроса ревью пулл-реквеста #{number}
+Started by the checks of pull request #{number} failing	Запущено из-за упавших проверок пулл-реквеста #{number}

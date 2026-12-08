@@ -17,6 +17,15 @@ pub(super) struct Runs {
     /// run was read still has it as news, and it is not to come back on the card for that.
     read: Vec<u64>,
     asking: Option<Task<()>>,
+    /// The history as it was last read for the lines that say what started a Thread (`started_by`), and when.
+    seated: std::cell::RefCell<Seated>,
+}
+
+/// The history of the runs, with the time it was read: a pane is asked about at every frame, the file at most every few seconds (`ASK_EVERY`), and only read again when it changed (`runs::asked`).
+#[derive(Default)]
+struct Seated {
+    read_at: Option<Instant>,
+    history: Vec<Run>,
 }
 
 impl Runs {
@@ -35,6 +44,21 @@ impl Runs {
     fn have_been_read(&mut self, ids: &[u64]) {
         self.news = runs::news(&runs::with_read(&self.news, ids));
         self.read.extend_from_slice(ids);
+    }
+
+    /// The run that began the pane `pane` of this computer called `name`, from the history file, which is read again at most every `ASK_EVERY` seconds. None where no run began it.
+    fn began_by(&self, pane: PaneId, name: &str) -> Option<Run> {
+        let mut seated = self.seated.borrow_mut();
+        if seated.read_at.is_none_or(|at| at.elapsed() >= ASK_EVERY) {
+            seated.read_at = Some(Instant::now());
+            seated.history = runs::asked(&runs::path(), false);
+        }
+        runs::began_by(&seated.history, pane, name, None).cloned()
+    }
+
+    /// What started that run (`runs::Run::why`).
+    fn started_by(&self, pane: PaneId, name: &str) -> Option<String> {
+        self.began_by(pane, name).map(|run| run.why)
     }
 }
 
@@ -73,6 +97,33 @@ impl Workspace {
         self.runs.have_been_read(ids);
         self.session.request(&Request::ReadRuns { ids: ids.to_vec() });
         cx.notify();
+    }
+
+    /// What started the run that began the pane `id`, when an Automation of this computer made it (`runs::Run::why`: `schedule`, `file_changed`, `agent_done`, a pull request): the
+    /// Thread of the pane says it in one muted line under its field (`chat_ui::started_by`). The pane is the run's by its number and the name it was started with together
+    /// (`runs::began_by`). None for a pane that a person began and for a pane of another computer.
+    pub(super) fn started_by_of(&self, id: PaneId) -> Option<String> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let name = self.panes.get(&id)?.own_name.as_deref()?;
+        self.runs.started_by(id, name)
+    }
+
+    /// The Automation that made the pane `id`: the schedule of the run that began it, found as `started_by_of` finds the run. None for a pane that a person began and for a pane of
+    /// another computer.
+    pub(super) fn automation_of_pane(&self, id: PaneId) -> Option<String> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let name = self.panes.get(&id)?.own_name.as_deref()?;
+        self.runs.began_by(id, name).map(|run| run.schedule)
+    }
+
+    /// The Automation that made the tab at `ix`: the first of its panes that one made.
+    pub(super) fn automation_of_tab(&self, ix: usize) -> Option<String> {
+        let tab = self.tabs.get(ix)?;
+        self.float.panes(tab).into_iter().find_map(|id| self.automation_of_pane(id))
     }
 
     /// Whether this window has a pane of this number: a run's panes that are still there are in tabs.

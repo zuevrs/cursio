@@ -752,6 +752,12 @@ impl Workspace {
             cx.notify();
         }
         self.look_at_limits(window, cx);
+        // A finish that nobody looked at for a day counts as seen, and a pane the person has had in front for a second is looked at: the window may be quiet for longer than that
+        // (`needs_order`).
+        if self.let_go_of_old_finishes(cx) | self.settle_seen(window) {
+            self.report_attention(cx);
+            cx.notify();
+        }
         for id in std::mem::take(&mut self.asked) {
             if self.panes.contains_key(&id) {
                 self.attend(id, Kind::Waiting, None, None, window, cx);
@@ -794,27 +800,26 @@ impl Workspace {
         self.close_calm_helpers(window, cx);
     }
 
-    /// What a pane wants of the user, if anything: lower is more pressing. An
-    /// agent that waits comes first, then one that failed, then whatever
-    /// else rang or finished and has not been looked at: the one order of
-    /// agents (`activity::Stand`), of which this takes what wants a look.
-    fn urgency(&self, id: PaneId, cx: &gpui_kit::App) -> Option<u8> {
+    /// What a pane wants of the user, if anything, as the key to the next pane takes it (`needs_order`): how it stands in the one order of agents (`activity::Stand`: what waits
+    /// comes first, then what failed, then whatever else finished or rang and has not been looked at), for how long it has stood so, and how many tabs it is after the one in front
+    /// (`steps`). A finish that nobody looked at for a day wants none.
+    fn wants(&self, id: PaneId, steps: usize, cx: &gpui_kit::App) -> Option<needs_order::Want> {
         let pane = self.panes.get(&id)?;
-        let state = pane.terminal.read(cx).status.as_ref().map(|status| status.state);
+        let terminal = pane.terminal.read(cx);
+        let state = terminal.status.as_ref().map(|status| status.state);
         let stand = crate::activity::Stand::of(state, pane.attention);
-        stand.wants_a_look().then(|| stand.rank())
+        needs_order::Want::of(stand, terminal.status_age().unwrap_or_default(), steps)
     }
 
-    /// Goes to the next pane that wants a look, the most pressing first and
-    /// the nearest after the tab in front among equals: the one place where
-    /// the order of agents (`activity::rank`) gives way to where the person
-    /// is, since a key that goes round has a front and a list has none.
+    /// Goes to the next pane that wants a look: the most pressing first, of two alike the one that has waited longest, and of two that have waited alike the nearest after the tab in
+    /// front: the one place where the order of agents (`activity::rank`) gives way to where the person is, since a key that goes round has a front and a list has none. The pane it
+    /// goes to keeps its ring until the person has had it in front for a second (`settle_seen`), so that a key pressed again at once goes on to the next and leaves this one to be looked at.
     pub fn next_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.tabs.len();
         if count == 0 {
             return;
         }
-        let mut best: Option<(u8, usize, PaneId)> = None;
+        let mut best: Option<(needs_order::Want, PaneId)> = None;
         // Starting after this tab, round to this one, which comes last.
         for step in 1..=count {
             let ix = (self.active + step) % count;
@@ -824,22 +829,74 @@ impl Workspace {
                 if ix == self.active && id == self.tabs[ix].focused {
                     continue;
                 }
-                if let Some(urgency) = self.urgency(id, cx)
-                    && best.is_none_or(|(most, _, _)| urgency < most) {
-                        best = Some((urgency, step, id));
+                if let Some(want) = self.wants(id, step, cx)
+                    && best.is_none_or(|(most, _)| want.order() < most.order()) {
+                        best = Some((want, id));
                     }
             }
         }
         // The parked panes come after every tab: a card that asks is as pressing as a pane that does, and is dealt into the tab in front.
         for id in self.parked_panes.clone() {
-            if let Some(urgency) = self.urgency(id, cx)
-                && best.is_none_or(|(most, _, _)| urgency < most) {
-                    best = Some((urgency, count + 1, id));
+            if let Some(want) = self.wants(id, count + 1, cx)
+                && best.is_none_or(|(most, _)| want.order() < most.order()) {
+                    best = Some((want, id));
                 }
         }
-        if let Some((_, _, id)) = best {
+        if let Some((_, id)) = best {
+            let rang = self.panes.get(&id).is_some_and(|pane| pane.attention);
             self.reveal(id, window, cx);
+            if rang && let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+                pane.in_front_since = None;
+                self.report_attention(cx);
+            }
         }
+    }
+
+    /// What the person looks at counts as seen once the pane has been in front, in a window that is in front, for as long as `needs_order::seen_after` says: a pane that is only passed
+    /// through keeps its ring. The pane in front has its time noted, and every other pane loses what it had. Whether a ring went out is given back.
+    pub(super) fn settle_seen(&mut self, window: &Window) -> bool {
+        let Some(front) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return false;
+        };
+        // A pane that was marked as unread while it was in front is left alone until it has been left (`unread_marks.rs`).
+        let in_sight = self.unread.looks_at(front) && notify::window_active(window) && self.in_front;
+        let after = needs_order::seen_after();
+        let mut went = false;
+        for (id, pane) in self.panes.iter_mut() {
+            if !in_sight || *id != front {
+                pane.in_front_since = None;
+                continue;
+            }
+            let since = *pane.in_front_since.get_or_insert_with(Instant::now);
+            if pane.attention && needs_order::seen_by(since.elapsed(), after) {
+                pane.attention = false;
+                went = true;
+            }
+        }
+        went
+    }
+
+    /// A finish that nobody looked at for a day counts as seen: the pane's ring goes out, as if the person had looked (`needs_order::gone_by`). A ring that the person put on by hand
+    /// (`Mark as unread`) and a pane with no finish to date stay. Whether a ring went out is given back.
+    pub(super) fn let_go_of_old_finishes(&mut self, cx: &gpui_kit::App) -> bool {
+        let old: Vec<PaneId> = self
+            .panes
+            .iter()
+            .filter(|(id, pane)| {
+                pane.attention && !self.unread_by_hand(**id) && {
+                    let terminal = pane.terminal.read(cx);
+                    matches!(terminal.status.as_ref().map(|status| status.state), Some(AgentState::Done)) && terminal.status_age().is_some_and(needs_order::gone_by)
+                }
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &old {
+            if let Some(pane) = self.panes.get_mut(id) {
+                pane.attention = false;
+            }
+        }
+        !old.is_empty()
     }
 
     /// Whether `reveal` has a pane to bring in front: it is in a tab of this window (or in a float of it), or parked and dealt back by the asking. What a name

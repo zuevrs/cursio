@@ -117,6 +117,13 @@ pub struct Line {
     pub role: Role,
 }
 
+/// Whether a pane that stands as `look` takes the family it is of ahead of the rest of a list, when the pane that began it stands as `parent`. A helper that finished never takes a
+/// parent that is still at work out of its place: what the family is doing is the parent's work, and the helper's end waits for the parent's own. A helper that asks or failed always
+/// takes it, for the person is needed. Every list that stands a family where its most pressing pane stands asks this (`lines_by`, `sidebar_nest::nested`).
+pub fn pulls_family(look: Look, parent: Look) -> bool {
+    !(look == Look::Done && parent == Look::Working)
+}
+
 /// The lines of a list of panes in the order they are shown: each family under its head, the families in the order of what is most
 /// pressing in them (what asks, then what failed, as `Look::urgency` says; two alike as they were), and under a head the panes
 /// that ask first. The panes of a head that is not `here` are not listed unless they are `here` themselves, and then each stands
@@ -139,7 +146,9 @@ pub fn lines_by(panes: &[Pane], rank: impl Fn(usize) -> u8) -> Vec<Line> {
             }
             continue;
         }
-        let urgency = group.kids.iter().map(|kid| rank(kid.at)).chain([rank(group.head)]).min().unwrap_or(u8::MAX);
+        // A helper that only finished does not lift a parent that is at work above the rest (`pulls_family`); one that asks or failed does.
+        let pulls = |kid: &Kid| pulls_family(panes[kid.at].look, kid.via.map_or(head.look, |via| panes[via].look));
+        let urgency = group.kids.iter().filter(|kid| pulls(kid)).map(|kid| rank(kid.at)).chain([rank(group.head)]).min().unwrap_or(u8::MAX);
         if group.kids.is_empty() {
             families.push((urgency, vec![Line { at: group.head, role: Role::Alone }]));
             continue;
@@ -790,6 +799,8 @@ mod language_tests;
 mod door_tests;
 #[cfg(test)]
 mod run_tests;
+#[cfg(test)]
+mod done_helper_tests;
 
 #[cfg(test)]
 mod tests {

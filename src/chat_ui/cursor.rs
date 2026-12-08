@@ -1557,7 +1557,12 @@ impl ChatView {
             other_servers,
             quiet: self.terminal.read(cx).chat().map(|log| log.quiet.iter().map(|(key, _)| *key).collect()).unwrap_or_default(),
         };
-        Some((super::strip::strip_items(&facts), mcp_servers))
+        let mut items = super::strip::strip_items(&facts);
+        // What started the Thread, when an Automation's run made it, is the first thing the strip says (`started_by.rs`).
+        if let Some(started) = self.started_item(cx) {
+            items.insert(0, started);
+        }
+        Some((items, mcp_servers))
     }
 
     /// The chips of what the Thread was given (`strip::stands`): the Cursio tools, what was allowed for the session and the words of what it has off. Each is a control of the row after the chip of
@@ -1577,7 +1582,7 @@ impl ChatView {
                 super::strip::StripItem::Allowing(_) => entries.extend(self.allow_entry(place, cx)),
                 super::strip::StripItem::Quiet(key) => entries.extend(self.quiet_entry(place, key, cx)),
                 // A computer is never a chip of the row: the chain and the chip of the place name it.
-                super::strip::StripItem::Computer { .. } => {}
+                super::strip::StripItem::Computer { .. } | super::strip::StripItem::StartedBy(_) => {}
             }
         }
         entries
@@ -1627,8 +1632,18 @@ impl ChatView {
         if items.is_empty() {
             forget_named("chat-footer-env");
         }
+        if !items.iter().any(|item| matches!(item, super::strip::StripItem::StartedBy(_))) {
+            forget_named("chat-footer-started");
+        }
         let mut chips: Vec<AnyElement> = Vec::with_capacity(items.len() + 1);
         for item in items {
+            // What started the Thread is one muted line, quiet as the subscription's: no chip, no colour, and it gives way (cut with `…`) before anything else of the strip does.
+            if let super::strip::StripItem::StartedBy(words) = item {
+                chips.push(
+                    named(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(words)), || "chat-footer-started".to_string()).into_any_element(),
+                );
+                continue;
+            }
             // What the Thread was given is a chip of the foot row (`given_entries`), and a computer whose link is up is named by that row: only a computer whose link is not up stands here.
             let super::strip::StripItem::Computer { name, link } = item else {
                 continue;

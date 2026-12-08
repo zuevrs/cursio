@@ -388,6 +388,8 @@ mod sign_in_way;
 // The card of a subagent that an agent runs by itself, one for each from the first: a mark, the title, one line of what it does now, the subagents it started under it, and what it opens to.
 mod subagent_card;
 mod subagent_list;
+// The question of a helper that waits, said on its row of the list with what answers it (`Deny` and `Allow once`, or a chip for each choice), so that it is answered where it is found.
+mod helper_answers;
 mod subagent_view;
 // What a helper's own Thread says: whose helper it is and the brief that it was sent, and where each answer went.
 mod helper_intro;
@@ -416,6 +418,8 @@ mod spelling;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
 pub use resume_at::{ResumeState, Said};
+// What started a Thread that an Automation's run made, said in one muted line at the head of the strip under the field (`strip::started_by_words`); the window knows the run.
+mod started_by;
 // The commands that only the window has, where an agent's screen has them too (`/copy`, b2398): what the `/` menu lists of them and which of the words typed is one; what each does is `slash.rs`.
 mod slash_doors;
 // A long command that is at work is followed: its card shows the line that is being written, with the loops and conditions it stands in pinned over it.
@@ -1443,6 +1447,8 @@ pub struct ChatView {
     budget: budget_guard::Memory,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
     resume_source: Option<resume_at::Source>,
+    /// What the window says started the run that began this Thread's pane, when an Automation's run did (`started_by.rs`): none where nothing gave it, which says nothing.
+    started_source: Option<started_by::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
@@ -2242,6 +2248,7 @@ impl ChatView {
             compact: compact_offer::Memory::default(),
             budget: budget_guard::Memory::of(config_of_the_thread().task_budget()),
             resume_source: None,
+            started_source: None,
             arrived: HashMap::new(),
             empty: true,
             ring: (false, 0),

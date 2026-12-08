@@ -1540,10 +1540,8 @@ impl Workspace {
                     self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
                 };
                 // The pane that speaks for the tab: what asks, then what failed, then what is done, then what works; of two
-                // alike an agent's, then the one in front.
-                let lead = badges.iter().min_by_key(|badge| {
-                    (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused)
-                });
+                // alike an agent's, then the one in front. A helper that only finished does not speak while the pane of the tab that began it works (`lead_pane.rs`).
+                let lead = self.lead_badge(&badges, tab.focused, |id| agent_of(id).is_some());
                 // The card in front of a pile is the pane that the title names (`naming_pane`: the pane in front, or the first that is no page where a page is in front, b1373),
                 // and the dot at its corner stays the pane that speaks for the tab (`lead`): a person who is asked is told by the dot, and the picture and the name of the row are of
                 // one agent (b991). The tile of a lone program is the pane that speaks for the tab, as it was.

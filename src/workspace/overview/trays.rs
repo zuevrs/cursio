@@ -1262,6 +1262,8 @@ impl Workspace {
             div()
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
+                // The filter of the first lane to what one Automation made: nothing where none made a card of it.
+                .children(self.from_chips(cx))
                 .child(div().flex_1().min_w_0())
                 .when(own_close, |line| line.child(div().flex_none().child(self.board_close(cx)))),
         )
@@ -1882,3 +1884,8 @@ mod front_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_limit_tests.rs"]
 mod limit_tests;
+
+/// Of two cards that wait for the person alike, the one that has waited longest comes first in the first tray and under its head (`needs_order`); what is at work keeps the order of the tabs.
+#[cfg(test)]
+#[path = "waiting_order_tests.rs"]
+mod waiting_order_tests;

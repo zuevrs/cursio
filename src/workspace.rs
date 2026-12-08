@@ -1936,6 +1936,10 @@ mod tab_rest;
 // `Move floating pane to the next corner`: one corner clockwise for the float that has the keyboard, a swap with the float that stood there.
 #[cfg(all(test, feature = "offscreen"))]
 mod float_next_corner_tests;
+// Which pane speaks for a tab: a helper that only finished never takes the tab from the parent that still works.
+mod lead_pane;
+// What wants the person, in the order it is taken: the longest wait first; a finish nobody looked at is news for a day; a pane looked at for a second is seen.
+mod needs_order;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2231,6 +2235,9 @@ struct Pane {
     started: Instant,
     /// A bell rang while nobody was looking: an agent finished, a build broke.
     attention: bool,
+    /// Since when the person has been looking at the pane: it is the pane in front, in a window that is in front. What rang counts as seen after a second of it
+    /// (`needs_order::seen_after`), so a pane passed through on the way to another keeps its ring.
+    in_front_since: Option<Instant>,
     /// The bell rang while it was in view: which flash it is showing, and
     /// until the time it fades.
     flash: Option<u64>,

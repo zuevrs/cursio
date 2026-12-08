@@ -1188,7 +1188,7 @@ impl Workspace {
         let badges = self.badges(&own, &agents);
         let agent_of = |pane: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), pane));
         // The pane that speaks for the tab is the one the sidebar picks: what asks, then what failed, then what is done, then what works.
-        let lead = badges.iter().min_by_key(|badge| (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused))?;
+        let lead = self.lead_badge(&badges, tab.focused, |pane| agent_of(pane).is_some())?;
         let lines = self.program_lines_of(ix, only, &agents, cx);
         // A pane that one of the tab's began asks: the question is its, and so are the line and the button, also when the pane that began
         // it waits as well. The server makes a pane wait whose helper asks (and the pane is not at work), saying the helper's question in

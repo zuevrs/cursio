@@ -67,6 +67,8 @@ impl Workspace {
             let resume = workspace.clone();
             // Whether a quiet Thread that holds a lot offers to compact (`offer_compact`, `chat_ui/compact_offer.rs`).
             let compact = workspace.clone();
+            // What started the run that began this pane, when an Automation did: the one muted line at the head of the strip under the field (`chat_ui::started_by`).
+            let started = workspace.clone();
             // Whether the tab list at the side says the plans itself in this frame: then the Thread leaves out its own line under the field (`chat_ui::limits_strip`).
             let list_limits = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
@@ -89,6 +91,7 @@ impl Workspace {
                 );
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_compact_source(std::rc::Rc::new(move |cx: &gpui_kit::App| compact.upgrade().is_some_and(|workspace| workspace.read(cx).config.offer_compact)));
+                chat.set_started_source(std::rc::Rc::new(move |cx: &gpui_kit::App| started.upgrade()?.read(cx).started_by_of(id)));
                 chat.set_list_limits_source(std::rc::Rc::new(move |cx: &gpui_kit::App| list_limits.upgrade().is_some_and(|workspace| workspace.read(cx).list_says_limits())));
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));

@@ -1601,15 +1601,30 @@ fn say_unlinked(caller: Option<u32>, started: &[u32]) {
     }
 }
 
-/// Checks the cap on agents each (the `[orchestration]` table of the config) when `parent` is about to start a helper.
+/// Checks the cap on agents each (the `[orchestration]` table of the config) when `parent` is about to start a helper. Where the helpers at work fill it, the check waits for one of them
+/// to finish and passes when a place is free (`place_queue`); any other refusal is given back at once.
 pub(crate) fn check_local_parent_caps(config: &Config, parent: Option<u32>) -> Result<(), String> {
     let Some(parent) = parent else {
         return Ok(());
     };
-    let relations = match connect_to(None, false).and_then(|mut line| panes_of(&mut line)) {
-        Ok(panes) => relations_of(&panes, config),
-        Err(_) => Vec::new(),
-    };
+    let mut looks = 0;
+    place_queue::wait_for_a_place(
+        place_queue::patience(),
+        || {
+            // The first look is at the config it was given; a later one reads the file again, so that a person who raises the limit lets the starts that wait go.
+            looks += 1;
+            let fresh = (looks > 1).then(|| Config::load().0);
+            let mut line = connect_to(None, false).ok();
+            caps_seen_by(line.as_mut(), fresh.as_ref().unwrap_or(config), parent)
+        },
+        std::thread::sleep,
+        |words| eprintln!("cursio: {words}"),
+    )
+}
+
+/// What the caps say of a start under `parent` now, by the panes that the server shows over `line` (none: no pane is known, which only the other refusals can come of).
+fn caps_seen_by(line: Option<&mut Line>, config: &Config, parent: u32) -> Result<(), String> {
+    let relations = line.and_then(|line| panes_of(line).ok()).map(|panes| relations_of(&panes, config)).unwrap_or_default();
     crate::server::check_orchestration_caps(&config.orchestration, &relations, Some(parent))
 }
 
@@ -2104,9 +2119,30 @@ fn spawn_launch(args: &Args, caller: Option<u32>, machine: Option<&MachineConfig
 
 /// Starts a pane, and says its number. A start under a pane that the server does not have is refused in words (`caller::not_here`): a helper under no Manager, in a window that may be nobody's, was
 /// what an agent was told it had opened.
+///
+/// A start that the helpers at work refuse waits for a place and is made when one is free (`place_queue`); the server is the one that judges, and the wait looks at the panes quietly
+/// between two of its answers, so that a refusal is not told to every window each time.
 pub fn launch(line: &mut Line, launch: Launch) -> Result<u32, String> {
     caller::check_pane_is_here(line, launch.parent_pane)?;
-    match line.call(&Request::Launch(launch)).map_err(io)? {
+    let parent = launch.parent_pane;
+    let mut tries = 0;
+    place_queue::wait_for_a_place(
+        place_queue::patience(),
+        || {
+            tries += 1;
+            if let (true, Some(parent)) = (tries > 1, parent) {
+                caps_seen_by(Some(&mut *line), &Config::load().0, parent)?;
+            }
+            start(line, &launch)
+        },
+        std::thread::sleep,
+        |words| eprintln!("cursio: {words}"),
+    )
+}
+
+/// One start, as the server answers it.
+fn start(line: &mut Line, launch: &Launch) -> Result<u32, String> {
+    match line.call(&Request::Launch(launch.clone())).map_err(io)? {
         Reply::Launched { pane } => Ok(pane),
         Reply::Error { message, .. } => Err(message),
         _ => Err("the server answered something else".into()),
@@ -4497,6 +4533,9 @@ mod wait_pace;
 /// `cursio machine list`: the Computers of the config by name and kind, and what asking each of them says (build145, t7).
 pub(crate) mod machine_list;
 
+/// A start that the helpers at work refused waits for one of them to finish and goes by itself, instead of ending with the refusal.
+mod place_queue;
+
 #[cfg(test)]
 #[path = "control_roster_tests.rs"]
 mod roster_tests;
@@ -5507,3 +5546,7 @@ mod helper_power_cr_tests;
 /// The pane of a command whose agent keeps its commands apart from its pane, and the refusal of a start under a pane that is not there.
 #[cfg(test)]
 mod caller_tests;
+
+/// A start that the helpers at work refused waits for a place and gives the refusal back when none comes.
+#[cfg(test)]
+mod place_queue_tests;

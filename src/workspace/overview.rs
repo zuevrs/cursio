@@ -63,6 +63,10 @@ mod roster_card_tests;
 mod strip_helpers_tests;
 /// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
 mod placing;
+/// The filter of the first lane to what one Automation made: the choice as data, and the chips in the header row.
+mod from_automation;
+#[cfg(test)]
+mod from_automation_tests;
 
 /// What the Board stands on: the window's ground at full strength. The ground of a glass window lets the desktop through, and the Board lies over the
 /// panes, so with that alpha the Thread under it read through the trays: the Board is always solid.
@@ -247,8 +251,16 @@ pub(super) fn heads_of(tabs: &[Vec<PaneId>], parent_of: impl Fn(PaneId) -> Optio
 /// round (what the window was told cannot be right) or lead to a tab that is not there is alone. Of the tabs that are alone and of the
 /// heads, what asks comes first in the first tray, as everywhere (`activity::Stand`), and the cards of the others stay in the order of
 /// the tabs, so that they do not move while their agents work; under a head, the cards are in the same order by how each stands.
+#[cfg(test)]
 pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
+    lay_out_waiting(tabs, &[])
+}
+
+/// `lay_out` with how long each tab has waited, in seconds (`waited[ix]`, 0 for a tab that has no place in it): of two cards that stand alike in the first tray, and under a head, the
+/// one that has waited longest comes first (`needs_order`), and after that the order of the tabs.
+pub(super) fn lay_out_waiting(tabs: &[Placed], waited: &[u64]) -> Laid {
     let count = tabs.len();
+    let waited_of = |ix: usize| waited.get(ix).copied().unwrap_or(0);
     let slot_of = |column: Column| Column::ALL.iter().position(|&one| one == column).unwrap_or(0);
     // A tab of plain shells has no card (S3-12): it is in no tray, it is under no head, and what it began (a card does not stand under
     // a card that is not there) is alone.
@@ -273,7 +285,7 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
         }
     }
     for kin in &mut kids {
-        kin.sort_by_key(|&ix| (tabs[ix].stand, ix));
+        kin.sort_by_key(|&ix| (tabs[ix].stand, std::cmp::Reverse(waited_of(ix)), ix));
     }
     // What asks or failed calls for the person wherever it is. A card that only wants a look (it ended unseen) calls too, unless the family
     // it is of has a card that asks or failed: that one calls for the person, and the others travel with it.
@@ -290,19 +302,21 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
                     || (tabs[ix].column == Column::NeedsInput && !speaks(top) && !kids[top].iter().any(|&kid| speaks(kid))))
         })
         .collect();
-    // A family stands in the tray, and in the place of the order, of the member that most wants a look.
-    let mut families: Vec<(usize, Option<crate::activity::Stand>, usize)> = (0..count)
+    // A family stands in the tray, and in the place of the order, of the member that most wants a look; of two families that stand alike in the first tray the one whose member
+    // has waited longest comes first, and after that the order of the tabs.
+    let mut families: Vec<(usize, Option<crate::activity::Stand>, std::cmp::Reverse<u64>, usize)> = (0..count)
         .filter(|&ix| under[ix].is_none() && shown(ix))
         .map(|top| {
             let members = || std::iter::once(top).chain(kids[top].iter().copied());
             let slot = members().map(|ix| slot_of(tabs[ix].column)).min().unwrap_or(0);
             let stand = members().map(|ix| tabs[ix].stand).min();
-            (slot, stand.filter(|_| slot == 0), top)
+            let longest = members().filter(|&ix| Some(tabs[ix].stand) == stand).map(waited_of).max().unwrap_or(0);
+            (slot, stand.filter(|_| slot == 0), std::cmp::Reverse(if slot == 0 { longest } else { 0 }), top)
         })
         .collect();
     families.sort();
     let mut by_col: [Vec<usize>; 4] = Default::default();
-    for (slot, _, top) in families {
+    for (slot, _, _, top) in families {
         by_col[slot].push(top);
         by_col[slot].extend(kids[top].iter().copied());
     }
@@ -476,6 +490,10 @@ pub(super) struct Overview {
     board: board::Board,
     /// How the trays of the Board stand: which card the pointer is on, how far each is open, where each lay.
     inbox: trays::Inbox,
+    /// The Automation that the first lane is kept to (`from_automation`): none shows every card. It lasts while this Board is open.
+    from: Option<String>,
+    /// What the header row says of that filter, as the last laying out of the Board found it (`Workspace::board_layout`): the header is drawn after the lanes and reads it here.
+    chips: std::cell::RefCell<from_automation::FromChips>,
 }
 
 impl Overview {
@@ -561,6 +579,8 @@ impl Workspace {
             drawn: Cell::new(0),
             board: Default::default(),
             inbox: Default::default(),
+            from: None,
+            chips: Default::default(),
         });
         cx.notify();
     }
@@ -778,12 +798,25 @@ impl Workspace {
 
     /// What waits for the person among the tabs, counted as the Board's cards lie: the number on the bar's button.
     pub(super) fn board_alerts(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Alerts {
-        Alerts::of(&self.board_layout(agents, cx))
+        // With no filter: the number is how many things wait, whatever the open Board is reading of them.
+        Alerts::of(&self.board_layout_with(agents, cx, None, false).0)
     }
 
     /// How the cards lie: into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`), with the family of an
-    /// agent that began other tabs together under its head (`lay_out`).
+    /// agent that began other tabs together under its head (`lay_out`), and the first lane kept to the Automation that the open Board is filtered to (`from_automation`).
     fn board_layout(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Laid {
+        let wanted = self.overview.as_ref().and_then(|overview| overview.from.clone());
+        let (laid, chips) = self.board_layout_with(agents, cx, wanted.as_deref(), true);
+        if let Some(overview) = self.overview.as_ref() {
+            *overview.chips.borrow_mut() = chips;
+        }
+        laid
+    }
+
+    /// `board_layout` for the filter `from` (none: every card), and what the header says of the filter, which is asked for only by a drawing of the Board (`chips`): the number on the bar's
+    /// button reads neither. A filter for an Automation that has no card in the first lane any more is no filter: the lane would show nothing while other cards wait, and no chip would be
+    /// left to let it go.
+    fn board_layout_with(&self, agents: &[rail::Agent], cx: &gpui_kit::App, from: Option<&str>, chips: bool) -> (Laid, from_automation::FromChips) {
         let panes: Vec<Vec<PaneId>> = self.tabs.iter().map(|tab| self.float.panes(tab)).collect();
         let heads = heads_of(&panes, |pane| self.session.parent_pane(pane));
         let placed: Vec<Placed> = (0..self.tabs.len())
@@ -810,7 +843,39 @@ impl Workspace {
                 None => Placed { column: Column::IdleDone, plain: Column::IdleDone, stand: crate::activity::Stand::Draft, head: None, shell: true },
             })
             .collect();
-        lay_out(&placed)
+        // The Automations that made the cards of the first lane, for the filter; asked only while the Board is open and drawn.
+        let mut placed = placed;
+        let chips = if chips && self.overview.is_some() {
+            let direct: Vec<Option<String>> = (0..placed.len()).map(|ix| if placed[ix].shell { None } else { self.automation_of_tab(ix) }).collect();
+            let made_by: Vec<Option<String>> = (0..placed.len()).map(|ix| from_automation::made_by(&placed, &direct, ix)).collect();
+            let names = from_automation::names_of(&placed, &made_by);
+            let on = from_automation::effective(&names, from);
+            if let Some(on) = on.as_deref() {
+                from_automation::keep_from(&mut placed, &made_by, on);
+            }
+            from_automation::FromChips { names, on }
+        } else {
+            from_automation::FromChips::default()
+        };
+        // Of two cards that wait for the person alike, the one that has waited longest comes first (`needs_order`).
+        let waited: Vec<u64> =
+            placed.iter().enumerate().map(|(ix, tab)| super::needs_order::waited_secs(tab.stand, self.tab_waited_secs(ix, agents))).collect();
+        (lay_out_waiting(&placed, &waited), chips)
+    }
+
+    /// For how many seconds the agent of the tab at `ix` that asks, failed or finished has stood so, the longest of them (`rail::Agent::for_secs`); 0 where no agent of the tab does.
+    fn tab_waited_secs(&self, ix: usize, agents: &[rail::Agent]) -> u64 {
+        let Some(tab) = self.tabs.get(ix) else {
+            return 0;
+        };
+        self.float
+            .panes(tab)
+            .into_iter()
+            .filter_map(|id| agents.iter().find(|agent| agent.key == (self.machine.clone(), id)))
+            .filter(|agent| matches!(agent.look, rail::Look::Waiting | rail::Look::Error | rail::Look::Done))
+            .map(|agent| agent.for_secs)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Whether the tab at `ix` has an agent in it, which is what gives it a card on the Board (S3-12: the owner chose
