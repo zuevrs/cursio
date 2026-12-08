@@ -281,12 +281,16 @@ fn what_a_card_does_not_offer_to_the_slash_menu_is_not_scanned_by_it() {
 }
 
 #[test]
-fn omp_reads_the_folders_of_claude_codex_and_gemini_after_its_own_so_a_thing_there_wears_its_mark() {
+fn omp_reads_the_folders_of_claude_and_codex_after_its_own_so_a_thing_there_wears_its_mark() {
     let omp = card(VendorId::Omp);
-    for other in [VendorId::Claude, VendorId::Codex, VendorId::Gemini] {
+    for other in [VendorId::Claude, VendorId::Codex] {
         assert!(also_reads(omp, Kind::Skills, other), "{other:?}");
     }
     assert!(!also_reads(omp, Kind::Skills, VendorId::Cursor));
+    // Mended to the NEW fact (omp 19.3.0: "Gemini CLI, Copilot, Cursor, Windsurf, VS Code, and Cline configuration discovery was removed"; `gemini.ts` is not in its `src/discovery/`
+    // any more): omp no longer reads `.gemini`, so a skill there is Gemini CLI's alone. The pin said that omp read Gemini CLI's folders after its own.
+    assert!(!also_reads(omp, Kind::Skills, VendorId::Gemini));
+    assert!(!readers_of(Kind::Skills, Some(VendorId::Gemini)).contains(&VendorId::Omp));
     // A skill in `~/.claude/skills` is Claude Code's, and omp, Cursor Agent and OpenCode read it too (their documents say so).
     assert_eq!(readers_of(Kind::Skills, Some(VendorId::Claude)), [VendorId::Claude, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode]);
     assert_eq!(readers_of(Kind::Skills, Some(VendorId::Codex)), [VendorId::Codex, VendorId::Omp, VendorId::Cursor]);

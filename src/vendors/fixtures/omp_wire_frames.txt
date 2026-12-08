@@ -1,8 +1,18 @@
-# The frames of omp's RPC mode, by group, as omp's own wire schema lists them (`rpc-wire.schema.json`: `x-rpc` and its unions, omp 18.6.1,
-# read on 2026-11-13 from omp's own source tree; nothing was run). One frame type a line: GROUP NAME.
+# The frames of omp's RPC mode, by group, as omp's own wire schema lists them (`rpc-wire.schema.json`: `x-rpc` and its unions, omp 19.4.8,
+# read on 2026-12-08 out of the published package `@oh-my-pi/pi-coding-agent`; nothing was run). One frame type a line: GROUP NAME.
 # `command` is what a host writes to omp, `event` a session event, `notification` any other frame omp writes on its own, `host_request` what
 # omp asks the host to do, `response` the answer to a command, `inbound` what a host writes besides commands.
 # A newer list goes into this file whole: a frame that the table of `src/acp/tests/omp_frames.rs` lacks fails the canary there.
+# The list of omp 18.6.1 (read on 2026-11-13) had 117 of these 142 (all of them are still in the list). The 25 that came after it, each with the first published release
+# whose schema has it (a bisection of the schemas of the releases, so the release before the one named does not have the frame; there is no 18.6.2):
+#   18.6.3  command abort_and_restore_queue, btw, btw_cancel, get_btw_history, set_slow_mode; notification btw_delta, btw_record
+#   18.7.0  command get_logout_accounts, logout
+#   18.13.2 command abort_branch_summary, dictation_start, dictation_stop, navigate_tree, set_label; notification dictation_end, dictation_state, dictation_transcript
+#   18.13.3 event manual_compaction_start, manual_compaction_end
+#   18.14.0 command live_connect
+#   18.14.1 command get_session_lease
+#   19.1.0  command abort_and_deliver_queue, get_model_picker, resume
+#   19.3.0  command clear_context
 command negotiate_protocol
 command prompt
 command steer
@@ -11,10 +21,15 @@ command remove_queued_message
 command promote_queued_message
 command abort
 command abort_and_prompt
+command abort_and_restore_queue
+command abort_and_deliver_queue
+command resume
 command new_session
+command clear_context
 command open_session
 command get_state
 command set_fast_mode
+command set_slow_mode
 command goal
 command set_ask_dialog
 command get_available_commands
@@ -30,11 +45,15 @@ command get_subagent_messages
 command cancel_subagent
 command steer_subagent
 command live_start
+command live_connect
 command live_stop
 command live_mute
+command dictation_start
+command dictation_stop
 command set_model
 command cycle_model
 command get_available_models
+command get_model_picker
 command set_thinking_level
 command cycle_thinking_level
 command get_available_thinking_levels
@@ -49,10 +68,14 @@ command abort_retry
 command bash
 command abort_bash
 command get_session_stats
+command get_session_lease
 command export_html
 command switch_session
 command branch
 command fork
+command navigate_tree
+command abort_branch_summary
+command set_label
 command get_branch_messages
 command get_last_assistant_text
 command set_session_name
@@ -61,8 +84,13 @@ command get_messages
 command get_messages_page
 command get_login_providers
 command login
+command get_logout_accounts
+command logout
 command predict_word
 command predict_word_feedback
+command btw
+command btw_cancel
+command get_btw_history
 event agent_start
 event agent_end
 event turn_start
@@ -76,6 +104,8 @@ event tool_stream_update
 event tool_execution_end
 event auto_compaction_start
 event auto_compaction_end
+event manual_compaction_start
+event manual_compaction_end
 event auto_retry_start
 event auto_retry_end
 event cache_warming_start
@@ -107,15 +137,20 @@ notification live_phase
 notification live_levels
 notification live_transcript
 notification live_end
+notification dictation_state
+notification dictation_transcript
+notification dictation_end
+notification btw_delta
+notification btw_record
 notification command_output
 notification session_info_update
 notification config_update
 notification rpc_frame_error
+response response
 host_request host_tool_call
 host_request host_tool_cancel
 host_request host_uri_request
 host_request host_uri_cancel
-response response
 inbound extension_ui_response
 inbound host_tool_update
 inbound host_tool_result

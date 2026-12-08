@@ -11,6 +11,10 @@ const STUDY_LEAK: [&str; 29] = [
     "plan-review", "vibe", "goal", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance",
 ];
 
+/// The two names that omp added for its screen alone after the study (read in the package of 19.4.8; nothing was run): `/schedule` in 19.4.0 and `/secrets` in 19.4.2. Each has a
+/// handler for the screen (`handleTui`) and none for RPC, which sends such a name on to the model as words, so the card lists them beside the study's.
+const ADDED_SINCE: [&str; 2] = ["schedule", "secrets"];
+
 /// The one of them that the bridge answers itself, before omp is asked (`translate_prompt_text_to_rpc`), and that it advertises: it never
 /// reached the model, so it is not a leak and is not in the list.
 const ANSWERED_BY_THE_BRIDGE: &str = "goal";
@@ -41,13 +45,19 @@ fn every_name_of_the_studys_list_that_leaked_is_held_and_never_said_to_the_model
         }
     }
     assert_eq!(leaked, 27, "the study's 29 rows less the one that the bridge answers and the one that the side answers");
-    let listed = Product::Omp.spec().screen_only;
-    assert_eq!(listed.len(), 27);
-    for name in listed {
-        assert!(STUDY_LEAK.contains(name), "{name} is not a row of the study's list");
+    // Mended to the NEW fact: the card lists the study's 27 and the two names that omp added after it, so that the list is 29 and not 27.
+    for name in ADDED_SINCE {
+        for text in [format!("/{name}"), format!("/{name} 5m run the tests"), format!("/{}", name.to_uppercase())] {
+            assert_eq!(said(&talk, &[], &text), Said::Held(name), "{text:?} is a command of omp's screen, and the Thread has none of it");
+        }
     }
-    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE) {
-        assert!(listed.contains(name), "{name} is a row of the study's list and is not held");
+    let listed = Product::Omp.spec().screen_only;
+    assert_eq!(listed.len(), 27 + ADDED_SINCE.len());
+    for name in listed {
+        assert!(STUDY_LEAK.contains(name) || ADDED_SINCE.contains(name), "{name} is not a row of the study's list, nor one that came after it");
+    }
+    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE).chain(ADDED_SINCE.iter()) {
+        assert!(listed.contains(name), "{name} is a row of the list and is not held");
     }
 }
 

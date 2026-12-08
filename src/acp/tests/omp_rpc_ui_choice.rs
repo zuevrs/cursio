@@ -44,6 +44,16 @@ FLAGS
       --no-ui                           With --mode rpc: run extensions headless
 ";
 
+/// The same lines as omp 19.4.8 prints them (its `commands/launch-help.ts`): `acp` joined the list of modes, and `rpc-ui` is still named on the line of the flag.
+const HELP_19_4_8: &str = "\
+omp v19.4.8
+
+FLAGS
+      --cwd=<value>                     Directory to start in (overrides the launch cwd)
+      --mode=<value>                    Output mode: text (default), json, rpc, acp, or rpc-ui
+      --no-ui                           With --mode rpc or rpc-ui: run extensions headless (rpc-ui tool UI remains enabled)
+";
+
 #[test]
 fn only_omps_card_has_a_second_mode_and_it_says_which_flag_and_words_name_it() {
     let fact = omp_fact();
@@ -77,6 +87,20 @@ fn the_help_that_lists_the_mode_on_the_line_of_its_flag_has_it_and_no_other_help
     // Nothing, and what is no help.
     for text in ["", "\n\n", "Error: unknown option --help", "rpc-ui"] {
         assert!(!help_lists(text, &fact), "{text:?}");
+    }
+}
+
+#[test]
+fn the_help_that_lists_acp_among_the_modes_still_lists_the_mode_and_a_line_of_acp_is_left_alone() {
+    let fact = omp_fact();
+    assert!(help_lists(HELP_19_4_8, &fact), "omp 19.4.8's own wording");
+    assert!(help_lists(HELP_WITH, &fact), "and the wording before it");
+    // `acp` is a mode of its own, not this one: a list that has it and not `rpc-ui` is no list of this mode.
+    assert!(!help_lists("      --mode=<value>   Output mode: text (default), json, rpc, or acp\n", &fact));
+    // A start line that names it (omp's own `--mode acp`, as `omp acp`) is another program of omp's and is never turned into the plain or the UI mode.
+    let card = VendorId::Omp.spec();
+    for spelling in ["omp --mode acp", "omp --mode=acp --no-tools"] {
+        assert_eq!(choose(card, &line(spelling), &|_, _| true), line(spelling), "{spelling}");
     }
 }
 

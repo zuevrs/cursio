@@ -6,8 +6,8 @@
 //! the same thing: a frame that the list has and the table lacks, or a variant that is added to `RpcEvent` with no row, fails. It cannot say that a
 //! frame is read WELL.
 //!
-//! The list on disk is the one of omp 18.6.1, the only one that has been kept. When a newer list is written into the fixture, the canary
-//! `every_frame_of_omps_published_list_has_a_row` names each frame that the table has not heard of yet.
+//! The list on disk is the one of omp 19.4.8 (the audit began with 18.6.1's, which had 117 of its 142 frames; the header of the fixture says which 25 came since and in which
+//! release). When a newer list is written into the fixture, the canary `every_frame_of_omps_published_list_has_a_row` names each frame that the table has not heard of yet.
 
 use super::omp_surface::{NOT_SPOKEN, SPOKEN};
 use crate::acp::omp_rpc::parse_stdout_frame;
@@ -28,28 +28,30 @@ enum How {
     Left,
 }
 
-/// The frames of the list that the bridge names, 48 of 57 that are not commands: 29 of the 31 events, 11 of the 17 notifications, the 4 requests of
+/// The frames of the list that the bridge names, 52 of 64 that are not commands: 31 of the 33 events, 13 of the 22 notifications, the 4 requests of
 /// omp to the host, the response, and 3 of the 4 replies of a host. An event or a notification is named by a variant of `RpcEvent` (or by an arm of
 /// `parse_stdout_frame`, which hands the helpers' frames over as they are), a reply by the writer that sends it. A frame goes here with that variant.
-const NAMED: [(&str, &str); 48] = [
+const NAMED: [(&str, &str); 52] = [
     ("event", "agent_start"), ("event", "agent_end"), ("event", "turn_start"), ("event", "turn_end"), ("event", "message_start"),
     ("event", "message_update"), ("event", "message_end"), ("event", "tool_execution_start"), ("event", "tool_execution_update"),
     ("event", "tool_execution_end"), ("event", "auto_compaction_start"), ("event", "auto_compaction_end"), ("event", "auto_retry_start"),
     ("event", "auto_retry_end"), ("event", "cache_warming_start"), ("event", "cache_warming_end"), ("event", "retry_fallback_applied"),
     ("event", "retry_fallback_succeeded"), ("event", "model_changed"), ("event", "config_warnings_changed"), ("event", "advisor_yielded"),
     ("event", "ttsr_triggered"), ("event", "todo_reminder"), ("event", "todo_auto_clear"), ("event", "irc_message"), ("event", "notice"),
-    ("event", "thinking_level_changed"), ("event", "goal_updated"), ("event", "queue_update"),
+    ("event", "thinking_level_changed"), ("event", "goal_updated"), ("event", "queue_update"), ("event", "manual_compaction_start"),
+    ("event", "manual_compaction_end"),
     ("notification", "ready"), ("notification", "prompt_result"), ("notification", "session_settled"), ("notification", "extension_ui_request"),
     ("notification", "available_commands_update"), ("notification", "subagent_lifecycle"), ("notification", "subagent_progress"),
     ("notification", "subagent_event"), ("notification", "command_output"), ("notification", "session_info_update"), ("notification", "config_update"),
+    ("notification", "btw_delta"), ("notification", "btw_record"),
     ("host_request", "host_tool_call"), ("host_request", "host_tool_cancel"), ("host_request", "host_uri_request"), ("host_request", "host_uri_cancel"),
     ("response", "response"),
     ("inbound", "extension_ui_response"), ("inbound", "host_tool_result"), ("inbound", "host_uri_result"),
 ];
 
-/// The frames of the list that the bridge does not name, 9 of 57, each with what becomes of a line of it and why. Three of them are the ones that a
+/// The frames of the list that the bridge does not name, 12 of 64, each with what becomes of a line of it and why. Three of them are the ones that a
 /// person would notice in the Thread: `rpc_frame_error` (a part of a turn is gone), `extension_error` (an extension failed) and `tool_stream_update`.
-const UNNAMED: [(&str, &str, How, &str); 9] = [
+const UNNAMED: [(&str, &str, How, &str); 12] = [
     ("event", "tool_stream_update", How::Left,
      "a running tool's streamed update (`toolCallId`, `toolName` and an `update` of no declared shape); the Thread has the tool's partial and final result \
       from `tool_execution_update` and `tool_execution_end`, and what `update` adds is not looked at"),
@@ -67,14 +69,19 @@ const UNNAMED: [(&str, &str, How, &str); 9] = [
     ("notification", "live_levels", How::Left, "the same: the levels of the microphone and the speaker of a live session"),
     ("notification", "live_transcript", How::Left, "the same: the text of one turn of a live session"),
     ("notification", "live_end", How::Left, "the same: the end of a live session"),
+    // The three frames of a dictation of omp's own (omp 18.13.2: `captureId` and, for each, `state` of `starting`, `recording` or `transcribing`, the `text` heard so far, or the end with the
+    // whole `text` and an `error` where it failed). The two commands that begin and end one, `dictation_start` and `dictation_stop`, are among the commands that the bridge does not speak.
+    ("notification", "dictation_state", How::Left, "the state of a dictation that omp's own microphone began; the bridge never sends `dictation_start` (Cursio has a dictation of its own), so omp has none to report"),
+    ("notification", "dictation_transcript", How::Left, "the same: the text heard so far in that dictation"),
+    ("notification", "dictation_end", How::Left, "the same: the end of that dictation, with the whole text or an error"),
     ("inbound", "host_tool_update", How::Left,
      "a partial result of a host tool, written back to omp while the tool runs; the host tools of the bridge answer once, with `host_tool_result`"),
 ];
 
-/// Frames that the decoder names and the published list (18.6.1) does not have: the two of a side question that omp 18.13.0 added (the header of
-/// `omp_rpc.rs`), the two of a manual compaction, the bare `subagent` that `parse_stdout_frame` also takes for a helper's frame, and the `rpc_chunk` that protocol 2 cuts a
-/// frame over 1 MiB into (a line of the transport and no frame of its own: the bridge puts the pieces together and reads the frame that they make).
-const NEWER: [&str; 6] = ["btw_delta", "btw_record", "manual_compaction_start", "manual_compaction_end", "subagent", "rpc_chunk"];
+/// Frames that the decoder names and the published list does not have: the bare `subagent` that `parse_stdout_frame` also takes for a helper's frame, and the `rpc_chunk` that
+/// protocol 2 cuts a frame over 1 MiB into (a line of the transport and no frame of its own: the bridge puts the pieces together and reads the frame that they make). The four
+/// that stood here for the list of 18.6.1 (the two of a side question and the two of a manual compaction) are frames of the list since it was read again at 19.4.8: they are rows of `NAMED`.
+const NEWER: [&str; 2] = ["subagent", "rpc_chunk"];
 
 /// The frames of a list, as `(group, name)`.
 fn frames(list: &str) -> Vec<(&str, &str)> {
@@ -151,21 +158,22 @@ fn the_list_holds_the_frames_the_audit_counts() {
     let count = |group: &str| list.iter().filter(|(g, _)| *g == group).count();
     assert_eq!(
         [count("command"), count("event"), count("notification"), count("host_request"), count("response"), count("inbound")],
-        [60, 31, 17, 4, 1, 4],
-        "the published list of omp 18.6.1: 60 commands, 31 session events, 17 other frames that omp writes, 4 requests to the host, the response, \
+        [78, 33, 22, 4, 1, 4],
+        "the published list of omp 19.4.8 (18.6.1 had 60, 31, 17, 4, 1, 4): 78 commands, 33 session events, 22 other frames that omp writes, 4 requests to the host, the response, \
          and 4 frames that a host writes besides commands"
     );
-    assert_eq!(list.len(), 117);
+    assert_eq!(list.len(), 142);
     let unique: BTreeSet<&(&str, &str)> = list.iter().collect();
     assert_eq!(unique.len(), list.len(), "no frame is listed twice");
-    assert_eq!(NAMED.len() + UNNAMED.len(), 57, "every frame of the list that is no command has one row, and the table says 57");
+    assert_eq!(NAMED.len() + UNNAMED.len(), 64, "every frame of the list that is no command has one row, and the table says 64");
     let commands: Vec<&str> = list.iter().filter(|(group, _)| *group == "command").map(|(_, name)| *name).collect();
     let spoken = commands.iter().filter(|name| SPOKEN.contains(name)).count();
     let not_spoken = commands.iter().filter(|name| NOT_SPOKEN.iter().any(|(command, _)| command == *name)).count();
     // MENDED to the new fact: `get_subagent_messages` (a helper's Transcript chip reads its file), `set_event_filter` (the bridge asks for the
     // increment of an update at ready), and `login` and `get_login_providers` (the window of `/login`) are all spoken now, so 44 and 16 were 40 and 20. b1524 made `negotiate_protocol`
-    // and `get_messages_page` spoken: 46 and 14.
-    assert_eq!((spoken, not_spoken), (46, 14), "the 60 commands of the list are 46 that the bridge speaks and 14 that it does not (`omp_surface.rs`)");
+    // and `get_messages_page` spoken: 46 and 14 of the 60 of omp 18.6.1. The list of 19.4.8 has the 17 commands that came after it, among them the nine that the bridge speaks (`btw`,
+    // `logout`, `navigate_tree` and so on) and `clear_context` of 19.3.0, which it does not: 55 and 23, which are the two tables of `omp_surface.rs` whole.
+    assert_eq!((spoken, not_spoken), (55, 23), "the 78 commands of the list are 55 that the bridge speaks and 23 that it does not (`omp_surface.rs`)");
 }
 
 #[test]
@@ -216,7 +224,7 @@ fn the_cards_list_of_events_with_no_words_is_the_rows_that_say_so() {
 fn the_header_of_the_bridge_says_the_numbers_of_this_audit() {
     let source = include_str!("../omp_rpc.rs");
     let header: String = source.lines().take_while(|line| line.starts_with("//!")).collect::<Vec<_>>().join("\n");
-    for part in ["117 frame types", "23 of them", "src/acp/tests/omp_frames.rs"] {
+    for part in ["142 frame types", "35 of them", "src/acp/tests/omp_frames.rs"] {
         assert!(header.contains(part), "the header of omp_rpc.rs says `{part}`");
     }
 }

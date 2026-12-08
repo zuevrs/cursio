@@ -1,5 +1,6 @@
-# The kinds of Tern Surface Protocol that omp names, in the order of its own list (`TSP_KINDS` of `packages/wire/src/tsp.ts` of omp 18.19.0, its main
-# branch of 2026-11-12, read from omp's own source; nothing was run). One kind a line. 18.16.0 had the first 45; `shell` is the one that is new.
+# The kinds of Tern Surface Protocol that omp names, in the order of its own list (`TSP_KINDS` of `src/tsp.ts` in the published package `@oh-my-pi/pi-wire` of omp 19.4.8, 2026-12-07,
+# read from the package's own source; nothing was run). One kind a line. 18.16.0 had the first 45 and 18.19.0 added `shell` (46); the six since are marked with the first of the
+# packages that has the name (read for every release from 18.19.0 to 19.4.8, 25 packages): `web` 18.21.0, `buttons`, `menu` and `doc` 18.22.0, `attachment` 19.4.1 and `el` 19.4.5.
 # A newer list goes into this file whole: a kind that the doc of `KINDS` in `src/tsp.rs` has neither as claimed nor as left out fails the canary of
 # `src/tsp/omp_kinds_tests.rs`.
 col
@@ -16,6 +17,10 @@ ansi
 math
 image
 media
+# new in 18.21.0
+web
+# new in 19.4.1
+attachment
 kv
 table
 tree
@@ -34,6 +39,10 @@ tabs
 editor
 input
 button
+# new in 18.22.0
+buttons
+menu
+doc
 status
 seg
 overlay
@@ -48,3 +57,5 @@ chart
 meter
 effort
 shell
+# new in 19.4.5, with the verb `s` (a program's own stylesheets, the feature `styles`)
+el

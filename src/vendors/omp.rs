@@ -42,7 +42,9 @@ pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What omp keeps of the seven kinds of the Customize view and where (`customize.rs`), from its own document (`omp_cfg.md`, lines 284 to 300): skills
 /// from `<ancestor>/.omp/skills` and `~/.omp/agent/skills` (and the managed ones the agent learns), slash commands from `commands/*.md`, rules from
-/// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the folders of Claude Code, Codex and Gemini CLI. Its hook factories are the
+/// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the project folders of Claude Code and Codex (`.claude/skills`, `.codex/skills`). omp 19.3.0 took out its
+/// discovery of Gemini CLI, Copilot, Cursor, Windsurf, VS Code and Cline and stopped importing other agents' user configuration (its changelog; in `src/discovery/` of 19.4.8
+/// `claude.ts` and `codex.ts` scan the project's folders alone), which a place here cannot say by folder: a skill in `~/.claude/skills` still wears omp's mark. Its hook factories are the
 /// scripts in `hooks/pre` and `hooks/post` (its own changelog: they "must live in `.omp/hooks/pre/` or `.omp/hooks/post/`", not in `hooks` itself),
 /// its plugins the extension modules under `extensions`, and its subagents the markdown in `agents`, where `omp agents unpack` puts the bundled ones;
 /// each below the agent's folder and below `.omp` of a project. What it also takes from the folders of other agents is not listed. omp needs no
@@ -58,7 +60,7 @@ const CUSTOMIZE: super::customize::Customize = {
                 Spot::slash(Base::Project, ".omp/skills", Shape::SkillDirs),
                 Spot::new(Base::Agent, "managed-skills", Shape::SkillDirs),
             ])
-            .also(&[VendorId::Claude, VendorId::Codex, VendorId::Gemini]),
+            .also(&[VendorId::Claude, VendorId::Codex]),
         ),
         servers: Cell::Has(Place::FROM_CARD),
         rules: Cell::Has(Place::of(&[
@@ -206,7 +208,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // probe of b714: HOME with `--cwd=<home>` files under the slot `-` with the home in the header). `acp/cli.rs::command_to_start` puts the flag in.
     launch_folder: super::launch_folder::LaunchFolder { leaves_home: true, flag: Some("--cwd") },
     own_places: &[],
-    rpc_ui: Some(super::rpc_ui::RpcUi { flag: "--mode", plain: "rpc", word: "rpc-ui", source: "omp --help: --mode=<value> Output mode: text (default), json, rpc, or rpc-ui" }),
+    rpc_ui: Some(super::rpc_ui::RpcUi { flag: "--mode", plain: "rpc", word: "rpc-ui", source: "omp --help: --mode=<value> Output mode: text (default), json, rpc, acp, or rpc-ui (as 19.4.8 prints it, commands/launch-help.ts; 18.13.3 and 19.1.0 printed the list without acp)" }),
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
@@ -267,9 +269,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // What omp's own screen has and its RPC mode, the way a Thread of omp talks to it, does not answer: typed as words these went to the model as a prompt. The window says
     // where the screen is and leaves what was typed in the field, since nothing was done with it (`chat_offer::said`). Not `/btw`, which the window's own side answers first
     // (`Builtin::Side`).
+    // `schedule` (omp 19.4.0) and `secrets` (19.4.2) are the two that came since: omp's source gives each a handler for its screen only (`handleTui`, no `handle`), and its RPC mode
+    // sends a name with no `handle` on to the model as words (`executeAcpBuiltinSlashCommand` of 19.4.8: "matched a TUI-only entry; the caller should forward the input as a prompt").
     screen_only: &[
         "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "tan", "omfg", "cleanse", "debug", "exit",
-        "restart", "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance",
+        "restart", "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance", "schedule", "secrets",
     ],
     // omp signs in inside the Thread: its code to paste comes as the Thread's own question (`omp_rpc`'s `input` request), so there is nothing to send to a terminal.
     sign_in_route: super::SignInRoute::InThread,
@@ -976,15 +980,22 @@ pub(crate) fn signed_out(code: i64, data: Option<&Value>) -> bool {
 }
 
 /// What omp wrote behind a command's output: the line of how it exited (where the result says the same code, so that output that
-/// only looks like it is left alone) and the line of how long it took (omp times what it runs in the foreground).
-fn without_notices(printed: &str, exit: Option<i32>, timed: bool) -> String {
+/// only looks like it is left alone) and the line of how long it took (omp times what it runs in the foreground). omp 19.3.0 bracketed
+/// both (`[exit code 3]`, `[took 1.23s]`) in place of `Command exited with code 3` and `Wall time: 1.23 seconds`; both wordings are read, since the
+/// agent that a person runs is whichever omp they have. `took` is true only where the result says that the notice was written (`wallTimeNoticeEmitted`:
+/// omp leaves it out under a second), so a program's own last line of the same shape stays.
+fn without_notices(printed: &str, exit: Option<i32>, timed: bool, took: bool) -> String {
     let mut rest = printed;
     loop {
         if let Some(code) = exit
-            && let Some(before) = spellings(code).iter().find_map(|spelled| rest.strip_suffix(&format!("\n\nCommand exited with code {spelled}")))
+            && let Some(before) = spellings(code).iter().find_map(|spelled| {
+                rest.strip_suffix(&format!("\n\nCommand exited with code {spelled}")).or_else(|| rest.strip_suffix(&format!("\n\n[exit code {spelled}]")))
+            })
         {
             rest = before;
         } else if timed && let Some(before) = before_wall_time(rest) {
+            rest = before;
+        } else if took && let Some(before) = before_took_notice(rest) {
             rest = before;
         } else {
             return rest.to_string();
@@ -992,17 +1003,30 @@ fn without_notices(printed: &str, exit: Option<i32>, timed: bool) -> String {
     }
 }
 
-/// The text up to a closing `\n\nWall time: 0.4 seconds`, if it has one.
-fn before_wall_time(printed: &str) -> Option<&str> {
-    const MARK: &str = "\n\nWall time: ";
-    let at = printed.rfind(MARK)?;
-    let number = printed[at + MARK.len()..].strip_suffix(" seconds")?;
+/// Whether `number` is a plain count of seconds: digits, and a point with digits after it.
+fn plain_seconds(number: &str) -> bool {
     let (whole, fraction) = match number.split_once('.') {
         Some((whole, fraction)) => (whole, Some(fraction)),
         None => (number, None),
     };
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    (digits(whole) && fraction.is_none_or(digits)).then(|| &printed[..at])
+    digits(whole) && fraction.is_none_or(digits)
+}
+
+/// The text up to a closing `\n\nWall time: 0.4 seconds`, if it has one.
+fn before_wall_time(printed: &str) -> Option<&str> {
+    const MARK: &str = "\n\nWall time: ";
+    let at = printed.rfind(MARK)?;
+    let number = printed[at + MARK.len()..].strip_suffix(" seconds")?;
+    plain_seconds(number).then(|| &printed[..at])
+}
+
+/// The text up to a closing `\n\n[took 1.23s]` (omp 19.3.0's `formatWallTimeNotice`: two decimals), if it has one.
+fn before_took_notice(printed: &str) -> Option<&str> {
+    const MARK: &str = "\n\n[took ";
+    let at = printed.rfind(MARK)?;
+    let number = printed[at + MARK.len()..].strip_suffix("s]")?;
+    plain_seconds(number).then(|| &printed[..at])
 }
 
 /// omp says a command in `content` as an echo of it (`$ ./run`) and then what it printed; the same text is in `rawOutput.content`,
@@ -1023,7 +1047,8 @@ pub(crate) fn omp_shell_output(content: &[Value], raw: &Value, input: Option<&Va
     let detail = |key: &str| raw.get("details").and_then(|details| details.get(key));
     let exit = detail("exitCode").and_then(whole);
     let timed = detail("wallTimeMs").and_then(Value::as_f64).is_some_and(|millis| millis >= 0.0);
-    let printed = without_notices(&results.join("\n"), exit, timed);
+    let took = timed && detail("wallTimeNoticeEmitted") == Some(&Value::Bool(true));
+    let printed = without_notices(&results.join("\n"), exit, timed, took);
     // What else came with it stays; its own text is the one block that has what was printed.
     let mut kept: Vec<Value> = content[1..]
         .iter()
@@ -1145,6 +1170,11 @@ pub(crate) fn try_omp_role_slash(line: &str) -> Option<VendorSlashOutcome> {
         }
         "/smol" | "/slow" => {
             let role = &cmd[1..];
+            // omp's own `/slow` toggles its slow mode and takes `on` or `off` (its usage line since 19.4.2; `status` too until then): these are words for omp and no model, and written
+            // as the role they would put `slow: on` in the person's config.yml. The line goes on to omp; a model after `/slow`, and a bare `/slow`, stay the window's role command.
+            if role == "slow" && ["on", "off", "status"].iter().any(|word| rest.eq_ignore_ascii_case(word)) {
+                return None;
+            }
             if rest.is_empty() {
                 let cfg = crate::acp::omp_rpc::OmpModelConfig::load();
                 let current = cfg.roles.get(role).map(String::as_str).unwrap_or("unset");
@@ -1333,6 +1363,14 @@ impl VendorAcpQuirks for OmpQuirks {
 
 #[cfg(test)]
 mod windows_exit_tests;
+
+/// The two lines that omp 19.3.0 put in brackets behind a command's output, read beside the words they replaced.
+#[cfg(test)]
+mod bracketed_notices_tests;
+
+/// What `/slow on` and `/slow off` are: omp's own slow mode, and no model to write into the config.
+#[cfg(test)]
+mod slow_mode_words_tests;
 
 #[cfg(test)]
 mod project_folder_tests;

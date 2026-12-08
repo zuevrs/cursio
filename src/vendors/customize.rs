@@ -168,7 +168,7 @@ impl Spot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub spots: &'static [Spot],
-    /// Agents whose places of the same kind this agent reads too, after its own (omp reads `.claude`, `.codex` and `.gemini` after `.omp`). A
+    /// Agents whose places of the same kind this agent reads too, after its own (omp reads `.claude` and `.codex` after `.omp`; it read `.gemini` too until 19.3.0). A
     /// thing found in one of THEIR places carries this agent's mark too.
     pub also_reads: &'static [VendorId],
     /// True where this agent reads the places that belong to no agent and that several read (`SHARED`: `~/.agents/skills`, `AGENTS.md`).

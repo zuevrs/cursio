@@ -16,16 +16,17 @@
 //! and `get_btw_history` (`engine/btw.rs`: `Input::Btw`, `BtwCancel`, `ReadBtw`; their answers are `omp_btw_refused` and `omp_btw_history`, and the frames
 //! `btw_record` and `btw_delta` are told as `Event::BtwTurn` and `BtwDelta`). The window of `/logout` sends the other two, as told below.
 //!
-//! Audit of omp 19.1.0 (b3295; build153 and A5 made it for 18.16.0): the RPC mode of its program has 77 commands and 13 host UI methods (read from its types,
-//! `rpc-types.ts`, nothing run). The bridge speaks 55 of the commands (`RpcCommand::kind_name`) and does not speak the other 22, each of which has its verdict (NOT NEEDED or
+//! Audit of omp 19.4.8 (b3295 made it for 19.1.0; build153 and A5 for 18.16.0): the RPC mode of its program has 78 commands and 13 host UI methods (read from its types,
+//! `rpc-types.ts`, nothing run). The bridge speaks 55 of the commands (`RpcCommand::kind_name`) and does not speak the other 23, each of which has its verdict (NOT NEEDED or
 //! IGNORED ON PURPOSE) and its reason in `src/acp/tests/omp_surface.rs`; it names all 13 methods (`ExtensionUiRequest`). 19.1.0 added three commands (`abort_and_deliver_queue`,
-//! `resume`, `get_model_picker`: remote session model controls) and the method `form`, which is how the `ask` tool is asked since then: `omp_form` reads its page of HTML,
+//! `resume`, `get_model_picker`: remote session model controls) and the method `form`, which is how the `ask` tool is asked since then; 19.3.0 added `clear_context` (the model's context is
+//! reset, the transcript stays: NOT NEEDED) and nothing more up to 19.4.8. `omp_form` reads the page of HTML of a form,
 //! asks it as one card and answers it with `data`. That file holds this header and the code to its table: a command that omp adds, or that the bridge learns, is red there until
-//! the audit says it. The kinds of TSP (45 in 18.16.0) are held in `src/tsp/omp_kinds_tests.rs`.
+//! the audit says it. The kinds of TSP (52 in 19.4.8) are held in `src/tsp/omp_kinds_tests.rs`.
 //!
 //! The other frames, which omp writes besides its answers and which a host writes back, are audited the same way against the list that omp itself
-//! publishes (18.6.1, the only one that has been kept: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 117 frame types
-//! and the bridge does not name 23 of them (the 14 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
+//! publishes (19.4.8; the list of 18.6.1 that this audit began with had 117 of them: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 142 frame types
+//! and the bridge does not name 35 of them (the 23 commands that are not spoken above, and 12 other frames, each with what becomes of a line of it).
 //!
 //! `get_login_providers` and `login` are spoken since the window of `/login` (`chat_ui::omp_sheets::login`), and `navigate_tree` since the Tree window goes to
 //! another branch of the session (`chat_ui::omp_sheets::tree`): the tables of the audit were mended to those facts (53 spoken and 21 not at 18.16.0, 24 not at 19.1.0; 44 and 16 of the published
