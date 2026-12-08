@@ -1,0 +1,18 @@
+## What changed
+
+- Updates: `Install updates automatically` is on unless you turn it off, so a downloaded update goes in by itself once nothing is running; a release's checksums can be signed, and `About` says whether this build is an `Official build`; the disk image is a plain drag of `Cursio.app` to Applications.
+- Agents: Cursor Agent and Grok Build are listed once where they are one program, a Thread of pi runs on pi's own protocol, dsh can run over its SDK, OpenCode 2's questions and subagents show in a Thread, and a word that belongs to an agent's own screen is never sent to the model.
+- Thread: one list of an agent's subagents with a view of each one's words, one tray of what the agent reports of its context, `Control-G` to edit a draft in your own editor, and going back to an earlier message forks the agent's own session.
+- Review and Files: a review is one list of file cards with findings on their lines, a change opens in the `Changes` tab beside the Thread, and about 130 file types have a picture of their own.
+- Window: the tab search is a tree of Projects, tabs and panes, a closed tab keeps its programs for ten minutes, idle tabs sleep sooner, and the palette sets the terminal's font, padding, cursor and colours.
+- Computers: a heading says how the link stands and why, and a restarted session server gets its panes and agents back by itself.
+- Settings: what holds for all agents is one page, each agent's page puts what is rarely changed behind `More`, and the permission rules an agent has are listed.
+- Command line: `cursio pane` arranges the panes and `cursio events` listens to them.
+- Scenes: Koi Pond and Falling Sand have sound, `/fireworks` sets off a show, and a scene keeps moving behind a Thread.
+- Mended: the Thread no longer jumps at the end of a streaming answer and follows the end again after a small scroll, a pi turn that never ended now ends, the card of a subagent ends with its report, and a Thread that went to its file is not read back by the window's own looks.
+
+- Not in this alpha: an app signed and notarized by Apple (macOS stops the disk image once, and SmartScreen stops the Windows zip once), a window on Linux (the session server runs there), a build that has been tried on an Intel Mac or on Windows on Arm, a web address for the install script and a Homebrew tap. On Windows also an installer and `cursio` on your PATH, `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server, command blocks in shells other than PowerShell, `cmd`, Git Bash and WSL, the pages you open yourself in the Browser (they stay pictures), and a `cursio://` link from a page to the PC (`cursio ADDRESS` in a terminal works). It ran on Windows 11 only, and no person has used it for a day.
+- Known faults: scrolling a long Thread can still feel slow, and the way back to the latest can come and go; a press that ends an element pick can fight the pick button and the `Shift` multi-pick, and nothing shows which one is stuck; in Russian one word, `Set up`, stands for both a button and a state; the first Thread of Codex on a Mac that has not run it fetches Codex's adapter once, which took more than six minutes in one check (the card says what is fetched and has `Stop`).
+- Not checked with a real agent: Cursor Agent was not run for real in this alpha. Droid, Hermes Agent, Antigravity, Devin, Gemini CLI and Grok were run for real only on a model behind a router of ours, with no account of their own, so their own sign-in, models and limits were not seen. Claude Code, Codex, omp, pi and OpenCode were run for real and their rows passed, and so were dsh's except one, a message sent into a turn that was running, which did not finish.
+
+Everything: CHANGELOG.md

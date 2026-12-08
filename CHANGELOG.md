@@ -2,6 +2,136 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.9 - 2026-12-08
+
+### In short
+
+- A Thread lists an agent's subagents in one list, each with a view of its words
+- A closed tab keeps its programs for ten minutes, and `Reopen Closed Tab` brings them back
+- The tab search is a tree of Projects, tabs and panes, and `Go to a pane` finds any pane
+- A downloaded update installs by itself, but only when nothing is running
+
+### Updates and install
+
+- The disk image is a plain drag: `Cursio.app`, an arrow and a link to Applications; the app no longer copies itself out of the image, and the `Installing Cursio` window is gone
+- `Install updates automatically` is on unless you turn it off: a downloaded update is put in place only when the window cannot be seen, no turn is running, no question or command waits and nobody has typed or clicked for three minutes, and never for a build that cannot replace itself (a source build, a disk image, a read-only folder)
+- A release's list of checksums can be signed with the project's own key: the updater checks the signature before it keeps a download and again before it puts one in place, a release made before signing still updates and says it is not signed, and `About` has an `Official build` row that says whether this program's checksum is in the newest release's signed list
+- Each release also carries its disk image and its zip under names that never change
+- An agent's update that ends well but leaves its version as it was is told once and not offered again for that version, OpenCode 1's row says what `opencode upgrade --major` does and opens it in a Terminal tab (typed, never run for you), a newer Gemini CLI or dsh has an `Update` that runs its npm line in place, and a failed update no longer lights a dot on the pane's `…` while the update list is open
+
+### Agents
+
+- Where Cursor Agent and Grok Build are one program on an updated computer, the palette, the Automation chips, the Agents page, the agent menu and the first screen list it once, as Grok Build, and what you saved under the old name still applies
+- The card of Cursor Agent tells Cursor's own build from the unified program by its version line and starts it, lists its models and offers its sign-in in the words of the one that is installed; the unified program gives its plan usage to the card, is followed in its own session folder, answers a side question in a session of its own, shows the subagents it runs in the background, and is no longer told that a newer build is out when the two builds have no order
+- Grok Build's start words, plan mode and sessions are read as the new program says them, its question tool is a card answered in its own shape, and its usage ring is drawn
+- OpenCode 2's installer is offered first on its card with the old lines after it; its own questions are the Thread's ask card, its reads show as the lines of the file, the steps of a subagent stay under the call that started it, the turns it starts itself are followed, a wait for a provider that does not answer is said, `Send now` stops the turn while one of its commands runs, and its pane tells how it is doing from its own screen
+- A Thread of pi runs on pi's own protocol through Cursio's own bridge unless you ask for the adapter in the settings file, `Stop` gives up pi's waiting questions at once, and pi has accounts in Settings with `Sign in again` and `Sign out`
+- dsh can run over its own SDK (`[agent_route]`, `dsh = "sdk"`; off by default): a message can go into a turn that is running, `Stop` ends the process and resumes the same session, its subagents are listed with their state and end, and the Thread has a plan mode, a goal line with `Pause`, `Resume` and `Clear`, `compact`, permission presets and dsh's plan review as the plan card
+- Claude Code starts with its tool search on, in a Thread and in a terminal pane, unless you set that variable yourself; `@agent-` lists your Claude Code subagents as mentions; a switch asks for summaries of its thoughts, which a Thread shows as a `Thought`; a loop made with `/loop` is told in the Thread when it is made and when it ends; once you ask `/context`, the usage ring takes the window it gives; and a subagent's card ends with its report
+- Codex's hooks that it skips until you trust them are named on the `Customize` page, where you can tell Codex to trust one or `Trust all`; `/recap` asks Codex for a recap in words; the finding of Codex's review shows once; and the card of a Codex subagent shows the model it runs on
+- omp Threads have an approval mode chip and a row for the context breakdown in the usage tray, an omp turn stays open through a pause that its session continues, and omp's list of subagents says how many it left out
+- A personal Google account that Gemini CLI turns away is said in plain words on its sign-in row and card, with what still works: a Gemini API key, Vertex AI or Antigravity
+- Hermes Agent has a question card, offers its setup where it has no provider yet in place of ending with `Internal error`, and says once that its first start takes about a minute
+- Antigravity's plan card shows for any file it marks for feedback, Devin's sign-in is read from its own status command as Cursor Agent's is, and a Droid's own screen says that it starts without Cursio's tools while its Thread says they are back
+- A command that Droid, Hermes Agent, Grok, Gemini CLI or Devin left running in the background is listed with the session's background work, and Grok, Hermes Agent and Gemini CLI tool results read the way people read them
+- A word that belongs to an agent's own screen is never sent to the model: Antigravity, Devin, Gemini CLI and Grok list the commands of their own screens, thirty-one more commands of Cursor Agent's, `/debug` and `/llama` of pi's and `/highlights` of OpenCode's say `Open in Terminal`, and `/mcp`, `/mcps` and `/connectors` open the MCP servers sheet
+- The tool calls, reads and picks of the six newer agents, and what a person typed in the own screens of seven more agents, are read as those agents really send them
+- When an agent stops you, the dsh sign-in card, the Agents page and the first screen lead with what to do and carry one door: `Open Settings, Agents`, `Set up` or `Update`
+- The agents that a Manager starts are named in one way everywhere (the window, the guide and the text written for agents), and an agent's own subagents are called `Subagent` on the cards of omp, Claude Code, dsh and Cursor Agent and on the `Customize` page
+- Mended: Hermes Agent subagent goals and Antigravity subagent workspaces are cut between whole letters and never split a flag or an accented letter; a pi turn that never said it settled is asked again when a compaction ends or a retry gives up; Devin's subagent steps end, Gemini CLI's question row no longer shows its whole call, Hermes Agent's title request no longer names the tab, Grok's folder listing has its output and OpenCode's subagent steps no longer take their task's name; a subagent's late words no longer replace the last words of a turn; a typed `/yolo` no longer turns off Hermes Agent's approvals; a Claude Code turn ends at its answer while a subagent runs in the background; and OpenCode's tall input box is read up to a third of the window
+
+### Thread
+
+- The chip over the field counts the subagents and programs at work and opens one list, working first and then what ended, with `Stop`, `Stop all` and `Clear`; a press on a subagent opens its words in a panel over the Thread that follows it live, `Back` returns to the list, and an agent that sends no words shows its steps and says so
+- A subagent has a card of its own for Devin, Antigravity, Hermes Agent, Gemini CLI and Grok Build, the card of a subagent of Cursor Agent or OpenCode shows what it says and thinks, a running subagent of Claude Code, Codex, Cursor Agent or dsh has `Ask to stop` and `Ask to steer`, and the row of a unified Cursor Agent subagent has a `Stop`
+- The ring of the usage opens one tray with a bar of the used and the free tokens and a row for each fact the agent gave, such as the cost or the cache numbers of a Claude Code turn; compacting stays the one quiet action, and only where `/compact` exists
+- `Control-G` edits the draft in your own editor and `Control-S` puts it aside; `Option-P`, `Option-T` and `Option-O` switch the model, how much it thinks and fast mode; `/upgrade` updates the agent in place; a second `Escape` edits the last message
+- `Control-R` searches the project's earlier prompts in a Claude Code or Codex Thread, and the arrow up recalls them in a new Thread
+- A message that begins with `!` goes to Claude Code or Codex as `/shell` does, so the agent runs it by its own leave and the window runs nothing
+- Going back to before a message in a Claude Code or Codex Thread, or forking at an earlier turn, forks the agent's own session at its last answer before the cut: the agent remembers the real history up to there and nothing after it
+- A model menu for a catalogue of hundreds lists the model in use, the starred ones and the first of the rest, and says how many it left out
+- The question card is redrawn with a letter tile and a soft band for each row and a title line (`Questions` where the agent gave none), and a plan approval asks `Approve this plan?`
+- The to-do list is a quiet tray, and the pills of the Thread are restyled
+- Every row has one gap after it, a long line that a command printed wraps and a long line of a diff or a read moves sideways, and the line that says an agent has not stopped has a `Force stop` button
+- The end of a turn comes in by the same glide as the rest of the list, a plan card's steps open and shut like other cards, a half-typed word waits up to a second and a half for its rest, and the messages stop blinking while an agent streams
+- The first start of an agent by `npx` says what it fetches and how much, has `Stop`, and a failed start has one card that names the last line the program printed
+- An agent gets longer to start on a busy computer: the wait for its first answer grows with the load, up to four times as long, and stays 30 seconds on a computer that is not busy
+- Every notice is one card in one column, at the place you chose: an error stays until you put it away, other notices wait while the pointer is on them, and a long message opens in place
+- The empty Thread of Codex or Gemini CLI in a folder with no rules file offers to create one, as one plain message through the Thread, and `Add folder…` in the Thread's menu gives the next Thread one more folder where its agent takes them
+- Mended: the Thread no longer jumps when a streaming answer reaches the bottom, follows the end again when a small scroll leaves it near the end, lets go of the list after a short scroll up, and eases the end in; a block of code that is being said no longer shrinks while its closing fence is typed; the keys of the window do not act behind an open menu; `Enter` on `res` runs `resume` and not `fireworks`; a shell command that waits for leave no longer shows its description as output; going back over turns whose checkpoints cannot be read stops before the cut and says how many; a Thread that wakes keeps the model chip of the sleeping one; and the card of the chips shuts when a press lands beside them
+
+### Review, Files and Changes
+
+- A review is one list of file cards: a card's head stays at the top while its lines scroll under it, a card folds to its head, the place comes back when the review is closed and opened again, and the reviewer's findings stand between the lines they name with `Fix with Agent`, `Dismiss` and a thumb up or down
+- A file picked in the dock opens its diff in the `Changes` tab, beside the list, under it or alone in the tab, and the Thread keeps its room; `Esc` or the cross puts the change away and brings the list back
+- About 130 file types have a picture of their own, found by a file's name or ending, in the Files tree, in `Changes`, in the Files search, in the palette, in chips and in cards
+- The file viewer marks the lines changed since the last commit with a bar and shows a file's folders and name as crumbs in its head, where a press on one lists the files beside it; the Files tree lists git-ignored entries dimmed and reads a folder such as `target` only when it is opened
+- The Files tree keeps the folders that hold its top in view while it scrolls, shows a chain of folders that hold one folder each as one line `a/b/c`, has `Collapse all folders`, keeps its open folders and its place when a tab comes back, and takes typed letters, `Cmd+A`, `Shift+Home` and `Shift+End`
+- `Changes` has a filter (`Deleted files`, `Viewed files`, `Test files`, `Only files owned by`), the menu of a pull request has `Copy SHA` and `Edit pull request`, Peek shows a submodule's change with what changed inside it and `Exit submodule`, and a line picked in Peek (`Shift`-click picks the lines between) is copied with `Copy the picked lines`
+
+### The window
+
+- The tab search lists Projects, their tabs and the panes of each tab as a tree with fold signs and lines: `Left` and `Right` fold and unfold, typed words show what they found with the rows it hangs from, `Go to a pane` opens the same tree with every level in sight and the pane in front lit, a Computer that stopped answering has a `Reconnect` row, typing finishes the word in faint letters, `Esc` and `Backspace` go back one page, and a tab's row shows a dot while its agent works and how long it has run
+- Closing a tab keeps its programs alive, in no window, for ten minutes (`closed_tab_keep_secs`; 0 is the old way), `Reopen Closed Tab` puts the same panes back in the layout the tab had so a program goes on, and the list of closed tabs says that they still run and for how long
+- The close of a tab is one larger cross wherever tabs stand, and it says `Close tab`, adding for a tab that holds an agent that its session stays in Past sessions
+- A tab's own colour lies quietly over its whole pill and row; a tab whose agent was let go of shows a crescent after its name in the list and the strip, at the corner of its tile in the rail and on the Board, and says `Asleep` or `Waking` in place of `Done` or `Idle`; a strip that scrolls rests on a whole tab; and a Browser tab shows the picture and colour chosen with `Mark agent`
+- Idle tabs sleep sooner and cost less while they sleep: idle agents past a count that grows with memory, and subagents that have finished, sleep after two minutes; `Sleep` in a pane's menu and in the palette puts one to sleep at once or says why it cannot; and an agent on a terminal screen sleeps and wakes like a Thread does
+- The Browser lets go of its pages after ten minutes out of sight and opens its tabs again when it is next shown, the window gives memory back when the system asks and when a tab or a pane goes, and a local server's address opens in a new Browser pane on the first click
+- Putting the tab list away is one control, one key and one pair of palette commands wherever the tabs stand; the top of the sidebar is one row that is always drawn (the traffic lights, the list toggle and the Projects button); the top row of the tab list lies over the list, folding a Project folds its past sessions and every Project shows three of them
+- `Archive these N` beside `More (N)` puts away at once what the first rows leave out, with one Undo; `Archive` says that the session is kept and not deleted; the sessions of agents that keep no file are listed as a Project opens; a row's `Delete…` asks the agent that keeps the session; and a rename goes to it where it lists a title
+- A floating pane starts at its tile's size and moves as one card with its chip, the palette moves the floating pane that has the keyboard to the next corner, and a pane whose program ended gets a card (`Terminal ended`, `Terminal failed` or `Terminal lost`) with a button that closes it
+- The palette is a floating panel with its own rows, puts whole words in any order above a title that has only their letters, lists the folder that a typed path names and completes it with `Tab`, and has `Fold other projects`, `Rename project…`, `Go to recent project`, `Back in project`, `Open usage and limits`, `Open tools for agents`, `Sleep idle tabs`, `Copy diagnostics report` and the two orders of the activity list
+- Cursor trail style, animation style, scrollbar, display language, cursor style, option key behavior and Quick Terminal display each list their values in the palette with the one in use ticked, and the palette sets the terminal's font family and size, character spacing, padding, padding fill, the strength and opacity of the active pane's highlight and the selection's colours, and imports a theme file or another terminal's settings
+- The status dots are glossy beads, a tab's second line slides to its next words and shows its reason in a tinted well, and after `Back` a badge says how many places back
+- The Board's header drops the sentence that said what waits, a card in `Needs you` says what it asks and not the heading's word again, and the palette has one row for the Board, `Show the board`
+- Every field, the composer and the rest, shares one dark fill and one border; the model menu is as tall as its list, so every model can be reached by wheel and keys; and the filter of the sidebar has a clear button and closes with `Escape`
+- The Dock menu lists the agents at work, the menu bar list shows how the session server stands, and a banner that has an agent's picture shows the tab's name under a program's own title
+- Mended: a Thread that pops out while the tab list slides in no longer redraws for ever, a new Browser tab no longer flashes white while its blank page loads, the shadow of the bar at the foot falls up, the shadow of the picked tab's pill is not cut at the end of a strip that scrolls, and typing that goes on across the end of a row in a Computer pane stays shown ahead
+
+### Computers
+
+- The heading of a Computer in the sidebar says `Connecting`, `Reconnecting` or why it is down, a press on it shows the reason and what to do with `Try again`, a Tailscale that is signed out says so and not that it is off, and a lost link is picked up again when Cursio comes to the front
+- When a Computer's session server is replaced, the panes that went with the old one come back in their last folder with their screen, name and place, and each agent that was in one goes back to its own session by itself, never started twice; one quiet line names what resumed
+- An ssh host that Cursio has not met gets a card with its fingerprint to `Trust and Connect` or cancel, and `Remove NAME` in the palette takes a Computer off the list after one question
+
+### Settings
+
+- What holds for all agents (the default agent, the note they are told, what they may do, the agents they start, custom instructions, profiles) stands on one page at the top of the list and on no agent's own page; an agent's page says how it stands once, keeps its own rows and puts what is rarely changed behind one fold, `More`; and the agents are one row of marks over the page
+- An agent's page has a `Sign in` door only where the agent needs one, and an agent with an account gets one quiet row in `More` (`Signed in`, with `Use another account`); `Sign out` stands beside `Sign in again` on `Accounts`, asked over the agent's own protocol or typed as its own line
+- The `Allowed` group lists each permission rule of the agent's own settings file and what it answers, and what Cursio answered for the Thread, read only, with `Forget`; a rule of Cursor Agent can be taken out, with `Undo`; and Cursor Agent's Vim keys, thinking and line numbers and pi's theme and hiding of thinking change with one press, written in the agent's own file
+- `Press Return for me when I update an agent` moved from About to `More` on the Agents page, `After a merge` and `Clean up` are two cards, and the button `Add a computer` under an empty list is gone
+- About has a `Server log` card with the end of the session server's log, `Read again` and `Copy`, with keys and tokens taken out
+- The first screen says only what Cursio knows: `Ready` for an agent that said it is signed in, `Found` for one that is here and cannot say, and a quiet `Sign in` on the row of each that is not ready; `Install in a terminal` brings it back when that tab's program ends; `Skip` stands where the cross was and fetches the adapters of the agents that are here, as `Continue` does; and a line at its end names the four things macOS may ask for later
+- The Screen Recording and Accessibility rows of the macOS permissions page carry Cursio's icon to drag into System Settings, and the first card names three keys from your own keymap
+- Mended: agents that were installed while Settings was open are found, and a failed install says that it did not finish and opens its terminal tab
+
+### The command line
+
+- `cursio pane split`, `focus`, `zoom`, `move`, `swap` and `resize` and `cursio tab rename` let a script or a Manager arrange the panes it started: the window that holds the panes carries each one out and answers, the same verbs are tools of `cursio mcp` held to the Manager's power so that an agent never rearranges a pane that a person started, and with no window open they say so and exit with 3
+- `cursio events` prints a line for each pane that appears or is closed, each change of an agent's state, each bell, title and folder change and each program that ends, as words or as JSON; `--pane` and `--kind` keep only some, and it ends with one plain line and exit code 1 when the session server does
+- `cursio pane split --json` says where the new pane works (folder, Worktree, whether it shares a folder) and why
+- `cursio://settings` and `cursio://diagnostics` open Settings
+
+### Windows
+
+- The window of the rail has no line and no shadow of Windows' own by default, which had shown as a pale capsule around the rail
+- Windows reports a memory pressure level (normal, warning or critical) from how much memory and commit limit are left and from the system's own low-memory notice, and the session server lets go of idle panes sooner when memory runs short, as it does on a Mac
+
+### Scenes
+
+- Koi Pond and Falling Sand play an ambience and short cues for a sent message, a finished turn, a waiting agent and an error (the sand also ticks for each tool call), and a tap on the backdrop makes its own sound; sound is off until the speaker in the Thread's head turns it on, and its menu sets the volume and keeps the cues without the ambience
+- `/fireworks` sets off a show, and one goes off by itself when the agent says "merged" or a pull request is merged; `/fireworks auto off` stops that
+- A scene's own clock runs behind a conversation too, not only in the empty Thread
+- A scene can be a small program that the app draws by the pixel on the graphics card, behind the scene plugin interface (Field Lines and Semicolony are the first), and the card of scenes lists each one under `For dark windows` or `For light windows`
+
+### Smaller things
+
+- Cursio is under the Apache License 2.0 alone: `LICENSE` is the one licence file, and the MIT licence file is gone
+- Two Automations that each start when the other's agent finishes a turn stop after three starts each, and the history says why the next one was skipped
+- A Thread that is out of sight and has not been read for a minute and a half is written to a file and its memory is given back; the first read, a scroll up to an old row or a find brings it back whole under the same numbers, and a window left alone has fewer timers, polls and redraws
+- The guide, the install page and the reference say what the app does today, and the guide's six animations are drawn again from the app
+- Mended: a Thread that went to its file is not read back by the window's own looks (the sign-in check, the Changes panel's last kept turn and which answer is being written), and a look named for a Windows device (`Nul`, `Con`, `Com1`) is saved under an id that is no device there
+
 ## 0.1.0-alpha.8 - 2026-12-02
 
 ### In short
