@@ -75,7 +75,8 @@ fn a_rule_of_an_automation_is_one_row_of_one_line_and_the_rest_is_behind_a_press
         assert!(!shut.has(behind), "{behind} is behind a press on the row, and the row is shut");
     }
     let told = said(cx, &view);
-    assert!(told.contains("1: morning-triage | on | Every weekday at 09:00") && told.contains("last Done"), "{told}");
+    let said_word = crate::schedule_words::ending_word(Status::Done.ending(false));
+    assert!(told.contains("1: morning-triage | on | Every weekday at 09:00") && told.contains(&format!("last {said_word}")), "{told}");
     assert!(told.contains("3: oops | on | Every 1 hour"), "{told}");
     assert!(told.contains("last Failed") && !told.contains("history shown"), "{told}");
 

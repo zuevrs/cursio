@@ -45,7 +45,7 @@ fn reason_of(status: Status, note: Option<&str>) -> String {
         Status::Failed => tr!("It did not finish"),
         Status::TimedOut => tr!("It was still going at its time limit"),
         Status::NeedsYou => tr!("It waits for your answer"),
-        Status::Running | Status::Skipped => "",
+        Status::Running | Status::Skipped | Status::Quiet => "",
     }
     .to_string()
 }
@@ -67,16 +67,9 @@ impl Row {
         }
     }
 
-    /// What the chip of the row says.
+    /// What the chip of the row says: the one word of the run (`schedule_words::ending_word`). A run that is news was not skipped for being missed, so the word is never `Missed`.
     pub fn chip(&self) -> &'static str {
-        match self.status {
-            Status::NeedsYou => tr!("Needs you"),
-            Status::Done => tr!("Done"),
-            Status::Failed => tr!("Failed"),
-            Status::TimedOut => tr!("Timed out"),
-            Status::Running => tr!("Running"),
-            Status::Skipped => tr!("Skipped"),
-        }
+        crate::schedule_words::ending_word(self.status.ending(false))
     }
 
     /// How the rail shows it: a question is the most pressing, then what did not end well, then what did.
@@ -86,6 +79,7 @@ impl Row {
             Status::Failed | Status::TimedOut => Look::Error,
             Status::Done => Look::Done,
             Status::Running | Status::Skipped => Look::Working,
+            Status::Quiet => Look::Idle,
         }
     }
 

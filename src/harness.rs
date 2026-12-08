@@ -89,7 +89,7 @@
 //! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`), or into the search of
 //!                     `Find an agent` (`find`)
 //! settingsterminalcommand fish -l   type in the field of the Terminal command block, Settings -> Terminal (in place of what was there; `ctl terminal-command-use` is Use)
-//! settingsautomation agent claudee   type into the form of an Automation, Settings -> Automations (`name`, `when`, `project`, `agent`, `prompt` or `command` is the field), in place of what was there; with no text the field is emptied
+//! settingsautomation agent claudee   type into the form of an Automation, Settings -> Automations (`name`, `about`, `when`, `project`, `agent`, `prompt`, `command` or `check` is the field), in place of what was there; with no text the field is emptied
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
@@ -2027,7 +2027,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                 }
                 "settingsautomation" => {
-                    // `settingsautomation agent claudee`: what is typed in a field of the form of an Automation (`name`, `when`, `project`, `agent`, `prompt`, `command`),
+                    // `settingsautomation agent claudee`: what is typed in a field of the form of an Automation (`name`, `about`, `when`, `project`, `agent`, `prompt`, `command`, `check`),
                     // instead of what was in it; with no text the field is emptied. A word that is no field of the form is said on stderr (b893).
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));

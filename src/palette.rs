@@ -962,6 +962,9 @@ pub enum Command {
     /// The language of the window's words (`language`: the row `Display language` of Settings): a list of the three, the one in use ticked; Cursio reads the file when it opens, as it does for the row. It has no
     /// key of its own.
     ChangeLanguage,
+    /// The settings are opened on the Automations page with the empty form of a new Automation in sight, as the bar's `New automation` does: an agent that stands ready and starts by itself at the
+    /// times it is given, asked for in the words that a person has for it. It has no key of its own.
+    NewStandingAgent,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1293,6 +1296,7 @@ impl Command {
         Command::FocusBackInProject,
         Command::RenameProject,
         Command::MoveFloatingPaneToNextCorner,
+        Command::NewStandingAgent,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1404,6 +1408,7 @@ impl Command {
             Command::SaveSelectionAsPrompt => tr_const!("Save selection as prompt\u{2026}"),
             Command::RunSchedule => tr_const!("Run an automation\u{2026}"),
             Command::ShowScheduleRuns => tr_const!("Show automation runs"),
+            Command::NewStandingAgent => tr_const!("New standing agent"),
             Command::ZoomPane => tr_const!("Zoom pane"),
             Command::UnzoomPane => tr_const!("Unzoom pane"),
             Command::BreakPaneOut => tr_const!("Break pane out to a tab"),
@@ -1924,6 +1929,7 @@ impl Command {
             | Command::NewBrowserTab
             | Command::RunSchedule
             | Command::ShowScheduleRuns
+            | Command::NewStandingAgent
             | Command::BreakPaneOut
             | Command::UndoLastTurn
             | Command::HandOff
@@ -2351,6 +2357,7 @@ impl Command {
             Command::SaveSelectionAsPrompt => tr_const!("library prompt snippet template save keep selected selection copy remember name store reuse"),
             Command::RunSchedule => tr_const!("automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand"),
             Command::ShowScheduleRuns => tr_const!("automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results"),
+            Command::NewStandingAgent => tr_const!("standing agent newstandingagent create make add recurring repeat repeating background by itself daily hourly weekly cron timer job schedule automation automations form"),
             Command::ZoomPane => tr_const!("zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand"),
             Command::UnzoomPane => tr_const!("unzoom restore minimize minimise shrink back pane split layout zoomed"),
             Command::BreakPaneOut => tr_const!("break move pane out tab own separate detach new tab split off"),
@@ -7961,6 +7968,9 @@ mod import_theme_file_tests;
 // `Open diagnostics`, the row of the key Shift-Command-comma: its words, its key and that it opens no list.
 #[cfg(test)]
 mod open_diagnostics_tests;
+// `New standing agent`, the row that opens the form of a new Automation: its words, that it has no key of its own and that it opens no list.
+#[cfg(test)]
+mod new_standing_agent_tests;
 // `Open macOS permissions`, the row for the page of what macOS may ask for: its words, that it can be given a key and that only a Mac lists it.
 #[cfg(test)]
 mod open_permissions_tests;

@@ -269,7 +269,7 @@ impl SettingsView {
         )
     }
 
-    /// Name.
+    /// Name, and under it what the Automation is for.
     fn schedule_name_group(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let form = &self.schedules.form;
         let refused = form.said_at(Place::Name).is_some();
@@ -280,6 +280,8 @@ impl SettingsView {
             .gap(px(controls::XS))
             .child(self.schedule_labelled("name", tr!("Name"), self.text_box("schedule-form-name", &form.name, refused, window, cx)).flex_none().w(px(FORM_NAME)))
             .children(self.schedule_said("schedule-form-name-note", Place::Name))
+            // One line of what it is for, in the person's own words: nothing starts from it, and it is shown on the open row.
+            .child(self.schedule_labelled("about", tr!("What it is for"), self.text_box("schedule-form-about", &form.about, false, window, cx)))
     }
 
     /// What it starts: an agent or a command as the kit's track, and under it the one field of that kind (what an agent is asked first, or the command), with
@@ -538,6 +540,12 @@ impl SettingsView {
                         cx,
                     )),
                 || "schedule-form-overlap".to_string(),
+            ))
+            // The free check: a program that is asked before each run that starts by itself, and the run goes on only if it prints something.
+            .child(self.schedule_labelled("check", tr!("Check first"), self.text_box("schedule-form-check", &form.check, false, window, cx)))
+            .child(named(
+                div().id("schedule-form-check-note").flex_none().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(CHECK_NOTE)),
+                || "schedule-form-check-note".to_string(),
             ));
 
         named(

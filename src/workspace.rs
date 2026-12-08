@@ -1417,6 +1417,9 @@ mod pick_foot_tests;
 mod close_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod diagnostics_door_tests;
+// `New standing agent`: the palette's row that opens the Automations page with the empty form of a new Automation open.
+#[cfg(all(test, feature = "offscreen"))]
+mod standing_agent_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod import_door_tests;
 // `Import Thread...`: a file that was saved from a Thread opens in a tab of its own as a Thread with no agent in it, and the agent that is chosen goes on with it (`chat::thread_file`).

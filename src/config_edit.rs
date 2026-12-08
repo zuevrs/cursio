@@ -101,6 +101,10 @@ pub struct ScheduleFields {
     /// What the agent is asked once it has come up.
     pub prompt: Option<String>,
     pub command: Option<String>,
+    /// The free check that is asked before a run that starts by itself (`only_if`): the run goes on only if it prints something.
+    pub only_if: Option<String>,
+    /// One line of what the Automation is for (`about`).
+    pub about: Option<String>,
     /// A run that is due while the one before it goes on waits for it (`on_overlap = "queue"`), and is skipped otherwise.
     pub queue: bool,
 }
@@ -2036,6 +2040,8 @@ fn put_schedule(table: &mut Table, fields: &ScheduleFields) {
     put_text(table, "command", fields.command.as_deref());
     put_text(table, "project", fields.project.as_deref());
     put_text(table, "prompt", fields.prompt.as_deref());
+    put_text(table, "only_if", fields.only_if.as_deref());
+    put_text(table, "about", fields.about.as_deref());
     // Skipping is what a schedule does without the word: it is written only where the file has the key already.
     if fields.queue {
         put_value(table, "on_overlap", Value::from("queue"));

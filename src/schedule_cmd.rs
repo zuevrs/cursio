@@ -134,7 +134,7 @@ pub(crate) fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) ->
 }
 
 fn last_run<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
-    history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id)
+    runs::last_run(history, name)
 }
 
 fn stamp(at: Unix) -> String {
@@ -144,9 +144,9 @@ fn stamp(at: Unix) -> String {
 /// How a run went, in a few words.
 fn went(run: &Run, now: Unix) -> String {
     match run.finished {
-        Some(end) if run.status != Status::Skipped => format!("{}, {} ({} long)", run.status.word(), stamp(run.started), took_secs(end - run.started)),
-        Some(_) => format!("{}, {}", run.status.word(), stamp(run.started)),
-        None => format!("{}, since {} ({})", run.status.word(), stamp(run.started), took_secs(now - run.started)),
+        Some(end) if !matches!(run.status, Status::Skipped | Status::Quiet) => format!("{}, {} ({} long)", run.ending().word(), stamp(run.started), took_secs(end - run.started)),
+        Some(_) => format!("{}, {}", run.ending().word(), stamp(run.started)),
+        None => format!("{}, since {} ({})", run.ending().word(), stamp(run.started), took_secs(now - run.started)),
     }
 }
 
@@ -183,6 +183,8 @@ fn list(rest: &[String]) -> Result<i32, String> {
         let event = schedule.spec().is_ok_and(|spec| spec.is_event());
         let due = (schedule.enabled && !event).then(|| next_due(schedule, &history, now)).flatten();
         let next = match (schedule.enabled, event, due) {
+            // One that the guard switched off says why, where the others say when.
+            (false, _, _) if runs::guarded(&history, &schedule.name).is_some() => format!("off (after {} failures in a row)", runs::GUARD_AFTER),
             (false, _, _) => "off".to_string(),
             (_, true, _) => "when it happens".to_string(),
             (_, _, Some(due)) if due <= now => "due now".to_string(),
@@ -260,7 +262,7 @@ fn history_line(run: &Run, now: Unix) -> String {
     let note = run.note.as_deref().map(|note| format!("  {}", note.lines().next().unwrap_or(""))).unwrap_or_default();
     // The name is padded to 20 cells by hand: `{:<20}` counts `char`s.
     let room = " ".repeat(20usize.saturating_sub(unicode_width::UnicodeWidthStr::width(run.schedule.as_str())));
-    format!("{:>4}  {}{room} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.status.word(), stamp(run.started), took, run.why)
+    format!("{:>4}  {}{room} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.ending().word(), stamp(run.started), took, run.why)
 }
 
 /// A run as `history --json` says it: the keys that the file of runs leaves out when a run has nothing to say (and the `machine` of a seat) are

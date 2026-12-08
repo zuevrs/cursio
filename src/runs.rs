@@ -31,6 +31,8 @@ pub enum Status {
     TimedOut,
     /// Not started: the run before it was still going, or it was missed by too long.
     Skipped,
+    /// Its free check (`only_if`) printed nothing, so there was nothing to do and nothing was started: no agent was woken, and no request was spent.
+    Quiet,
 }
 
 impl Status {
@@ -42,12 +44,65 @@ impl Status {
             Status::Failed => "failed",
             Status::TimedOut => "timed out",
             Status::Skipped => "skipped",
+            Status::Quiet => "quiet",
         }
     }
 
     /// Nothing more happens to it.
     pub fn over(self) -> bool {
         !matches!(self, Status::Running | Status::NeedsYou)
+    }
+}
+
+/// How a run stands or ended, as the ONE word that every place says it by: the rail's card, the Automations page, the bar's list, the history and the command line. Five endings (said,
+/// quiet, failed, missed, skipped) and the two states of a run that is not over. It is told from a run's status and what started it, and the file of runs is as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// Still going.
+    Running,
+    /// A seat waits on a question that only the person can answer.
+    NeedsYou,
+    /// It ran to its end and has something to read: what its agent said, or what its command printed.
+    Said,
+    /// Its free check printed nothing, so nothing was started.
+    Quiet,
+    /// It failed, or it was still going at its time limit.
+    Failed,
+    /// Its time passed while nothing ran it, and it was too long ago to be made up.
+    Missed,
+    /// It was not started: the run before it was still going.
+    Skipped,
+}
+
+impl Ending {
+    /// The word in English and lower case, as the command line and the scripts say it. The windows say the same word with a capital and in their language
+    /// (`schedule_words::ending_word`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Ending::Running => "running",
+            Ending::NeedsYou => "needs you",
+            Ending::Said => "said",
+            Ending::Quiet => "quiet",
+            Ending::Failed => "failed",
+            Ending::Missed => "missed",
+            Ending::Skipped => "skipped",
+        }
+    }
+}
+
+impl Status {
+    /// The ending that the status comes to. `missed` is for a skipped run whose time passed while nothing ran it (what started it is `catch-up`): it is told apart from one that
+    /// was not started because the run before it was still going.
+    pub fn ending(self, missed: bool) -> Ending {
+        match self {
+            Status::Running => Ending::Running,
+            Status::NeedsYou => Ending::NeedsYou,
+            Status::Done => Ending::Said,
+            Status::Quiet => Ending::Quiet,
+            Status::Failed | Status::TimedOut => Ending::Failed,
+            Status::Skipped if missed => Ending::Missed,
+            Status::Skipped => Ending::Skipped,
+        }
     }
 }
 
@@ -95,6 +150,53 @@ impl Run {
     pub fn at(&self) -> i64 {
         self.finished.unwrap_or(self.started)
     }
+
+    /// How it stands or ended, in one word (`Ending`).
+    pub fn ending(&self) -> Ending {
+        self.status.ending(self.why == "catch-up")
+    }
+
+    /// Whether this line is the guard's: it says that an Automation was switched off, and it is no run of it.
+    pub fn is_guard(&self) -> bool {
+        self.status == Status::Skipped && self.why == GUARD
+    }
+}
+
+/// How many runs of one Automation may fail one after another before the guard switches it off: a program that cannot work, or an agent that cannot start, would
+/// otherwise go on failing (and an agent on being woken and billed) every time it is due.
+pub const GUARD_AFTER: usize = 3;
+
+/// The `why` of the line that the guard writes into the history when it switches an Automation off. The line starts nothing and is read when it is written: it is what
+/// the history says of the switch, and the place where the next count of failures begins.
+pub const GUARD: &str = "guard";
+
+/// How many runs of `name` ended in a failure one after another, counting back from the newest. A run that failed or timed out adds one; a run that finished well, or whose
+/// check was quiet, ends the count, and so does the guard's own line (what failed before the switch-off is not counted again when the person switches the Automation on). A run
+/// that goes on, and a line of one that was not made (skipped), leave the count as it was.
+pub fn failures_in_a_row(history: &[Run], name: &str) -> usize {
+    let mut of_it: Vec<&Run> = history.iter().filter(|run| run.schedule == name).collect();
+    of_it.sort_by_key(|run| std::cmp::Reverse(run.id));
+    let mut count = 0;
+    for run in of_it {
+        match run.status {
+            Status::Failed | Status::TimedOut => count += 1,
+            // A quiet run did not fail either: its check ran and had nothing to say.
+            Status::Done | Status::Quiet => break,
+            Status::Skipped if run.is_guard() => break,
+            Status::Skipped | Status::Running | Status::NeedsYou => {}
+        }
+    }
+    count
+}
+
+/// The line of the guard that switched `name` off, while that is how the Automation stands: the newest line of its history is the guard's.
+pub fn guarded<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
+    history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id).filter(|run| run.is_guard())
+}
+
+/// The newest run of `name`, which every place that says how an Automation last went asks for: the guard's own line is no run.
+pub fn last_run<'a>(history: &'a [Run], name: &str) -> Option<&'a Run> {
+    history.iter().filter(|run| run.schedule == name && !run.is_guard()).max_by_key(|run| run.id)
 }
 
 /// Held while this process writes the file: the scheduler's thread appends to it as runs change, and the server marks
@@ -144,10 +246,28 @@ pub fn load(path: &Path) -> Vec<Run> {
         }
     }
     runs.sort_by_key(|run| run.id);
-    if runs.len() > MOST_RUNS {
-        runs.drain(..runs.len() - MOST_RUNS);
-    }
+    forget_oldest(&mut runs);
     runs
+}
+
+/// Lets the oldest runs go when there are more than `MOST_RUNS`, the quiet ones first: a run whose check had nothing to say is the cheapest thing to forget, and an Automation
+/// that checks every minute would otherwise push every run that mattered out of the history within hours. `runs` is oldest first.
+pub fn forget_oldest(runs: &mut Vec<Run>) {
+    let mut over = runs.len().saturating_sub(MOST_RUNS);
+    if over == 0 {
+        return;
+    }
+    runs.retain(|run| {
+        if over > 0 && run.status == Status::Quiet {
+            over -= 1;
+            false
+        } else {
+            true
+        }
+    });
+    if over > 0 {
+        runs.drain(..over);
+    }
 }
 
 /// Writes a line for the run: its start, or what changed. The file is the user's alone (0600).
@@ -227,12 +347,12 @@ pub struct Item {
 }
 
 /// Whether a run is news for the person: it is over and not read yet, or it waits on the person (then it is news until
-/// answered, read or not). Skipped runs are not news.
+/// answered, read or not). Skipped runs are not news, and neither are quiet ones: a check that had nothing to say has nothing to tell.
 pub fn is_news(run: &Run) -> bool {
     match run.status {
         Status::NeedsYou => true,
         Status::Done | Status::Failed | Status::TimedOut => !run.read,
-        Status::Running | Status::Skipped => false,
+        Status::Running | Status::Skipped | Status::Quiet => false,
     }
 }
 
@@ -343,6 +463,10 @@ mod files_tests;
 mod link_tests;
 #[cfg(test)]
 mod instants_tests;
+#[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
+mod ending_tests;
 
 #[cfg(test)]
 mod tests {

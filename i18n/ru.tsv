@@ -456,6 +456,8 @@ Type a number of percent	Введите число процентов
 Regular	Обычная
 Medium	Средняя
 Quiet	Тихо
+Said	Сообщено
+Missed	Упущено
 Normal	Нормально
 Loud	Громко
 thinner thin light lighter fine	тоньше тонкий тонкая лёгкий светлый
@@ -4530,6 +4532,8 @@ Draft release notes from this week’s commits	Черновик заметок �
 "{when}" is not a time. Try every 30m or weekdays 09:00.	«{when}» — не время. Попробуйте every 30m или weekdays 09:00.
 {}  (in {})	{}  (через {})
 Optional, like Summarize open PRs	Необязательно, например «Сводка по открытым PR»
+Optional, like git status --short	Необязательно, например git status --short
+Optional, like Checks the tests each night	Необязательно, например «Проверяет тесты каждую ночь»
 Optional, like ~/app	Необязательно, например ~/app
 Next: {}	Следующий запуск: {}
 
@@ -4548,6 +4552,9 @@ Where	Где
 Change {name}	Изменить {name}
 More options	Другие параметры
 Start line	Строка запуска
+What it is for	Для чего
+Check first	Сначала проверить
+Runs first, in the folder above, before each run that starts by itself. If it prints nothing, nothing starts.	Запускается первым, в папке выше, перед каждым запуском, который начинается сам. Если ничего не выведет, ничего не запустится.
 Type it yourself	Введите сами
 Next runs, on the clock of {}:	Следующие запуски по часам {}:
 Wait	Ждать
@@ -7875,13 +7882,15 @@ tomorrow {time}	завтра {time}
 When it happens	Когда это произойдёт
 Due now	Пора запускать
 {time} (in {span})	{time} (осталось: {span})
+Off after {n} failures in a row	Выключена после {n} сбоев подряд
 Not run yet	Ещё не запускалась
-Running for {took}	Выполняется уже {took}
+Running for {took}	Работает уже {took}
 Needs you, asked {when}{said}	Ждёт вас: спросил {when}{said}
-Done {when}, took {took}	Готово {when}, заняло {took}
-Failed {when}{said}	Не удалось {when}{said}
-Timed out {when}	Время вышло {when}
+Said {when}, took {took}	Сообщено {when}, заняло {took}
+Failed {when}{said}	Сбой {when}{said}
+Missed {when}{said}	Упущено {when}{said}
 Skipped {when}{said}	Пропущено {when}{said}
+Quiet {when}	Тихо {when}
 on its time	в своё время
 late, after the time was missed	с опозданием, после пропущенного времени
 by hand	вручную
@@ -7892,6 +7901,9 @@ by a review of pull request #{number} being asked of you	из-за запрос�
 by the checks of pull request #{number} failing	из-за упавших проверок пулл-реквеста #{number}
 asking GitHub	при запросе к GitHub
 {status}, {when}, took {took}, {why}{said}	{status}, {when}, заняло {took}, {why}{said}
+{status}, {when}, {why}{said}	{status}, {when}, {why}{said}
+Switched off after {n} failures in a row. Switch it on to try again.	Выключена после {n} сбоев подряд. Включите её, чтобы попробовать снова.
+Switched off, {when}: after {n} failures in a row	Выключена, {when}: после {n} сбоев подряд
 in {dir}	в {dir}
 Runs {command}	Запускает {command}
 Starts {agent}	Запускает {agent}
@@ -8316,6 +8328,7 @@ Go to recent folder…	Перейти в недавнюю папку…
 Save selection as prompt…	Сохранить выделенное как промпт…
 Run an automation…	Запустить автоматизацию…
 Show automation runs	Показать запуски автоматизаций
+New standing agent	Новый постоянный агент
 Unzoom pane	Вернуть размер панели
 Undo the last turn	Отменить последний ход
 Hand off this session…	Передать эту сессию…
@@ -8524,6 +8537,7 @@ recent folder directory cd change go lately jump switch	недавняя пап�
 library prompt snippet template save keep selected selection copy remember name store reuse	библиотека промпт сниппет шаблон сохранить выделенное копировать запомнить имя хранить повторно использовать
 automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand	автоматизация автоматизации расписание по расписанию задание таймер каждый ежедневно сейчас запустить вручную
 automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results	автоматизация автоматизации запуски входящие история готово сбой ждёт вас боковая полоса карточка непрочитанные результаты
+standing agent newstandingagent create make add recurring repeat repeating background by itself daily hourly weekly cron timer job schedule automation automations form	постоянный агент новый создать сделать добавить повторяющийся повтор фоновый сам по расписанию ежедневно ежечасно еженедельно таймер задание автоматизация автоматизации форма
 zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand	развернуть увеличить во весь экран полный экран фокус панель заполнить вкладка
 unzoom restore minimize minimise shrink back pane split layout zoomed	вернуть размер восстановить свернуть уменьшить обратно панель разделение раскладка развёрнутая
 break move pane out tab own separate detach new tab split off	вынести переместить панель в отдельную вкладку своя отдельная отсоединить новая вкладка отделить

@@ -128,7 +128,8 @@ fn the_list_says_ran_once_for_a_moment_that_has_a_run_in_the_history(cx: &mut Te
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.set_schedule_history(vec![run]))).expect("the window is open");
     drawn(cx, handle);
     let told = said(cx, &view);
-    assert!(told.contains(&format!("| Ran once, {yesterday_said} | next Never | last Done ")), "{told}");
+    let said_word = crate::schedule_words::ending_word(Status::Done.ending(false));
+    assert!(told.contains(&format!("| Ran once, {yesterday_said} | next Never | last {said_word} ")), "{told}");
 }
 
 #[gpui_kit::test]

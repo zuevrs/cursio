@@ -4268,6 +4268,13 @@ pub struct ScheduleConfig {
     /// while this says the same moment as `when`, and is not any more when `when` is changed to another one.
     #[serde(default)]
     pub done: Option<String>,
+    /// A cheap program that is asked first, in `project`, before a run that starts by itself (a run that a person starts by hand never asks it): the run goes on only if the
+    /// program prints something. A run whose check printed nothing is told as quiet and starts nothing, so an agent is not woken, and no request is spent, for a look at nothing.
+    #[serde(default)]
+    pub only_if: Option<String>,
+    /// One line of what the Automation is for, in the person's own words. Nothing starts from it.
+    #[serde(default)]
+    pub about: Option<String>,
 }
 
 /// Whether an optional word says something.
@@ -4320,6 +4327,16 @@ impl ScheduleConfig {
         said(&self.prompt)
     }
 
+    /// The program that is asked before a run that comes by itself, and decides whether it goes on.
+    pub fn only_if_text(&self) -> Option<&str> {
+        said(&self.only_if)
+    }
+
+    /// What the Automation is for, in its owner's words.
+    pub fn about_text(&self) -> Option<&str> {
+        said(&self.about)
+    }
+
     /// What is wrong with it, against the machines there are.
     fn mistake(&self, had_rig: bool, machines: &[MachineConfig]) -> Option<String> {
         let spec = match self.spec() {
@@ -4356,6 +4373,9 @@ impl ScheduleConfig {
             && !machines.iter().any(|one| one.name.trim().eq_ignore_ascii_case(machine))
         {
             return Some(format!("no machine is called {machine}"));
+        }
+        if said(&self.only_if).is_some() && said(&self.machine).is_some() {
+            return Some("only_if is asked on this computer only, so it cannot go with machine".to_string());
         }
         None
     }
@@ -8247,7 +8267,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # goes on is skipped, or with on_overlap set to queue, waits for it. A run is
 # called timed out after max_minutes, and its panes, which stay open to be
 # looked at, are ended at twice that. An automation with a mistake is told by
-# `cursio doctor` and does not run; the others do.
+# `cursio doctor` and does not run; the others do. With only_if set to a program,
+# that program is asked first, in the project, before a run that starts by
+# itself, and the run goes on only if it prints something: nothing printed is a
+# quiet run, so no agent is woken for it. After three runs that fail in a row an
+# automation is switched off (its enabled key becomes false) and its card says
+# so. about is a line of what it is for.
 #
 # [[schedule]]
 # name = "nightly-review"
@@ -8255,6 +8280,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # agent = "claude"
 # project = "~/Projects/app"
 # prompt = "Review what changed yesterday."
+# about = "Looks over yesterday's commits and says what looks wrong."
+# only_if = "git log --since=yesterday --oneline"
 # on_overlap = "skip"
 # max_minutes = 90
 # enabled = true
@@ -12030,6 +12057,10 @@ mod two_writers_tests;
 
 #[cfg(test)]
 mod bad_value_tests;
+
+// `only_if` and `about` of an Automation: the free check that is asked before a run, and the line of what it is for.
+#[cfg(test)]
+mod schedule_check_tests;
 
 /// Whether the file was read to its end, for what must not act on defaults that a half-typed file gives (b4838).
 #[cfg(test)]

@@ -123,6 +123,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/remote.rs", 3, "remote", "`ssh_command`, `exec_with` and `connect_with` run the `program` that their callers pass, which is `remote::program()`"),
     // Mended to the new fact: `make_zip` is the zip of `write`, and where there is no `zip` a Windows PC has the `tar.exe` that it brings, which writes a zip for a name that ends in `.zip`.
     ("src/report.rs", 3, "root+find", "`say` runs `/usr/bin/sw_vers` or `agents::on_path(\"uname\")`, `make_zip` runs `agents::on_path(\"zip\")`, and on Windows the `tar.exe` of `System32` by its whole path that `windows_tar` makes from `SystemRoot`"),
+    // A new row, the table is mended to the new fact: the free check of an Automation is a line that the person wrote, asked before a run that starts by itself.
+    ("src/schedule_check.rs", 1, "root", "`run` starts the system's plain shell (`os_shell::plain_shell`, `/bin/sh` written out from the root on a Unix) with the check line of an Automation, in its folder and with no input, and ends it with all it started when it has not ended in its time"),
     ("src/screen.rs", 3, "root", "`front`, `capture` and `resize` run `/usr/bin/lsappinfo`, `/usr/sbin/screencapture` and `/usr/bin/sips`"),
     ("src/server.rs", 1, "own", "`start_daemon` starts this program (`current_exe`) as the standalone server"),
     ("src/sessions/codex.rs", 1, "find", "`ask_database` runs `agents::on_path(\"sqlite3\")` to read Codex's own database"),

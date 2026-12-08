@@ -12,6 +12,7 @@ use crate::config::{self, Config, Overlap, ScheduleConfig};
 use crate::control;
 use crate::runs::{self, Run, Seat, Status};
 use crate::schedule::{self, Spec};
+use crate::schedule_check::{self, Checked};
 use crate::server::Line;
 use crate::wire::{AgentState, Launch, PaneInfo, Request};
 use crate::zone::{Unix, Zone};
@@ -215,6 +216,10 @@ pub trait Host {
     fn github_heard(&mut self) -> Vec<github::Heard> {
         Vec::new()
     }
+    /// Runs the free check of an Automation (`only_if`) in `cwd`, and says what it came to. A host that has no way to run one says that it spoke, so that the run starts.
+    fn check(&mut self, _command: &str, _cwd: Option<&str>) -> Checked {
+        Checked::Said
+    }
 }
 
 struct Slot {
@@ -350,6 +355,8 @@ pub struct Engine {
     queued_chains: HashMap<String, Vec<String>>,
     /// When GitHub was last asked what the Automations that wait on it need.
     github_asked: Unix,
+    /// The Automations that the guard switched off since the last `take_switched_off`: the thread writes `enabled = false` for each into the config.
+    switched_off: Vec<String>,
 }
 
 impl Engine {
@@ -382,6 +389,7 @@ impl Engine {
             chains: HashMap::new(),
             queued_chains: HashMap::new(),
             github_asked: now - github::EVERY,
+            switched_off: Vec::new(),
         };
         engine.arm(config, now, true);
         (engine, recovered)
@@ -452,6 +460,12 @@ impl Engine {
         std::mem::take(&mut self.finished)
     }
 
+    /// The Automations that the guard switched off since this was last called: the thread writes each of them into the config as off (`switch_off_in`), so that a server
+    /// that starts again, and the page of the settings, find it off.
+    pub fn take_switched_off(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.switched_off)
+    }
+
     /// The runs that changed since this was last called, as they are now.
     pub fn take_changed(&mut self) -> Vec<Run> {
         let ids = std::mem::take(&mut self.touched);
@@ -470,9 +484,19 @@ impl Engine {
         }
     }
 
-    /// The runs are kept to the newest 500, as the history is.
+    /// The runs are kept to the newest 500, as the history is: the quiet ones go first (`runs::forget_oldest`), and then the oldest that are over.
     fn trim(&mut self) {
         let mut over = self.runs.len().saturating_sub(runs::MOST_RUNS);
+        // The run that was made last stays, quiet or not: whoever made it is about to ask for it by its number.
+        let newest = self.runs.last().map(|run| run.id);
+        self.runs.retain(|run| {
+            if over > 0 && run.status == Status::Quiet && Some(run.id) != newest {
+                over -= 1;
+                false
+            } else {
+                true
+            }
+        });
         self.runs.retain(|run| {
             if over > 0 && run.status.over() {
                 over -= 1;
@@ -516,7 +540,9 @@ impl Engine {
         self.slots.iter().find(|slot| slot.schedule.name == name).map_or(60, |slot| slot.schedule.max_minutes)
     }
 
-    /// Starts a run of a schedule, whatever it is doing, and says what became of it.
+    /// Starts a run of a schedule, whatever it is doing, and says what became of it. A run that comes by itself first asks the free check of its Automation, when it has one
+    /// (`only_if`): one whose check printed nothing is a quiet run, which starts nothing and wakes no agent, and one whose check could not be run has failed. A run that a person
+    /// asked for by hand never asks it.
     fn begin(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -533,16 +559,34 @@ impl Engine {
             note: None,
             read: false,
         };
-        match job_for(&schedule, id).map(|job| github::with_event(job, &schedule, why)).and_then(|job| host.start(&job)) {
-            Ok(seats) => {
-                run.seats = seats;
-                self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
+        let job = job_for(&schedule, id).map(|job| github::with_event(job, &schedule, why));
+        let asked = match (&job, schedule.only_if_text()) {
+            (Ok(job), Some(check)) if why != "manual" => Some(host.check(check, job.cwd.as_deref())),
+            _ => None,
+        };
+        match (asked, job) {
+            (Some(Checked::Quiet), _) => {
+                run.status = Status::Quiet;
+                run.finished = Some(now);
+                run.read = true;
+                run.note = Some("its check printed nothing".to_string());
             }
-            Err(error) => {
+            (Some(Checked::Failed(error)), _) => {
                 run.status = Status::Failed;
                 run.finished = Some(now);
-                run.note = Some(error);
+                run.note = Some(format!("its check failed: {error}"));
             }
+            (_, job) => match job.and_then(|job| host.start(&job)) {
+                Ok(seats) => {
+                    run.seats = seats;
+                    self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
+                }
+                Err(error) => {
+                    run.status = Status::Failed;
+                    run.finished = Some(now);
+                    run.note = Some(error);
+                }
+            },
         }
         self.runs.push(run);
         self.trim();
@@ -646,6 +690,39 @@ impl Engine {
         self.start_due(now, host);
         self.watch_files(now, host);
         self.watch_github(now, host);
+        self.guard(now);
+    }
+
+    /// The guard: an Automation whose runs failed `runs::GUARD_AFTER` times one after another is switched off, here at once (nothing more of it starts, what waits for a
+    /// run is dropped) and, by `take_switched_off`, in the config. The history says so in a line of its own, which is also where the next count begins. It looks at the runs
+    /// that changed, so a run that fails in any of the ways (it could not start, a pane said so, the time ran out) is counted the same.
+    fn guard(&mut self, now: Unix) {
+        let mut failed: Vec<String> = Vec::new();
+        for id in &self.touched {
+            let Some(run) = self.runs.iter().find(|run| run.id == *id) else {
+                continue;
+            };
+            if matches!(run.status, Status::Failed | Status::TimedOut) && !failed.contains(&run.schedule) {
+                failed.push(run.schedule.clone());
+            }
+        }
+        for name in failed {
+            let on = self.slots.iter().any(|slot| slot.schedule.name == name && slot.schedule.enabled);
+            if on && runs::failures_in_a_row(&self.runs, &name) >= runs::GUARD_AFTER {
+                self.switch_off(&name, now);
+            }
+        }
+    }
+
+    fn switch_off(&mut self, name: &str, now: Unix) {
+        for slot in self.slots.iter_mut().filter(|slot| slot.schedule.name == name) {
+            slot.schedule.enabled = false;
+            slot.queued = None;
+            slot.changed = None;
+        }
+        self.queued_chains.remove(name);
+        self.skip(name, runs::GUARD, now, format!("switched off after {} failures in a row", runs::GUARD_AFTER));
+        self.switched_off.push(name.to_string());
     }
 
     /// Ends the panes of the runs that are twice as old as they may be.
@@ -1149,6 +1226,10 @@ impl Host for Live {
     fn github_heard(&mut self) -> Vec<github::Heard> {
         lock(&self.github).take()
     }
+
+    fn check(&mut self, command: &str, cwd: Option<&str>) -> Checked {
+        schedule_check::run(command, cwd.map(Path::new), schedule_check::PATIENCE)
+    }
 }
 
 /// The files that a glob matches, with when they were changed and how big they are. Folders that git ignores are not
@@ -1288,6 +1369,18 @@ pub(crate) fn mark_done(path: &Path, name: &str, when: &str) -> Result<(), Strin
     crate::config_edit::save_in(path, &[change]).map(|_| ())
 }
 
+/// Writes into the config at `path` that the guard switched an Automation off: `enabled = false` in the `[[schedule]]` called `name`, the way the switch of the page and
+/// `cursio schedule disable` write it, so that every reader finds it off.
+pub(crate) fn switch_off_in(path: &Path, name: &str) -> Result<(), String> {
+    let change = crate::config_edit::Change::SetInEntry {
+        array: "schedule",
+        name: name.to_string(),
+        key: "enabled",
+        value: crate::config_edit::Setting::Bool(false),
+    };
+    crate::config_edit::save_in(path, &[change]).map(|_| ())
+}
+
 fn stamp(path: Option<&Path>) -> Option<(Option<SystemTime>, u64)> {
     let meta = std::fs::metadata(path?).ok()?;
     Some((meta.modified().ok(), meta.len()))
@@ -1335,6 +1428,11 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
                 let _ = mark_done(path, &name, &when);
             }
         }
+        for name in engine.take_switched_off() {
+            if let Some(path) = &setup.watched {
+                let _ = switch_off_in(path, &name);
+            }
+        }
         WANTED.store(engine.wanted(), Ordering::Relaxed);
     }
 }
@@ -1365,6 +1463,11 @@ mod chain_tests;
 
 #[cfg(test)]
 mod github_tests;
+#[cfg(test)]
+mod guard_tests;
+
+#[cfg(test)]
+mod gate_tests;
 
 #[cfg(test)]
 mod tests {

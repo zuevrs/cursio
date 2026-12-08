@@ -13,7 +13,7 @@ use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
 use crate::schedule::Spec;
-use crate::schedule_words::{history_of, history_words, last_words, next_words, unix_now, what_words, when_line, when_words};
+use crate::schedule_words::{guard_words, history_of, history_words, last_words, next_words, unix_now, what_words, when_line, when_words, word_of};
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
@@ -22,7 +22,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 const MOST_HISTORY: usize = 6;
 /// How many rows a list has before only the ones near the screen are drawn.
 const WINDOWED_FROM: usize = 16;
-/// How wide the word for the last run is: the same in every row, so that the words line up whichever each says (Done, Needs you).
+/// How wide the word for the last run is: the same in every row, so that the words line up whichever each says (Said, Needs you).
 const RESULT_WIDTH: f32 = 64.0;
 /// How wide the words that say when it runs may be before they are cut with an ellipsis: the name keeps the rest of the line.
 const WHEN_WIDTH: f32 = 220.0;
@@ -98,6 +98,10 @@ struct CachedRow {
     recent: Vec<Status>,
     /// What the card of the agent that it starts calls it, when its word names one: the mark before its name.
     agent: Option<&'static str>,
+    /// Why it is off, when the guard switched it off (after failures in a row), said first when the row is open.
+    guard: Option<String>,
+    /// What it is for, in its owner's words (`about`), said under that when the row is open.
+    about: Option<String>,
     /// When it comes next, said first when the row is open (an event has no next time).
     next_line: Option<String>,
     /// How long to the next run, for the line at rest (`in 13h`, `Due now`): nothing for what has no next time, as `next_line`.
@@ -158,32 +162,25 @@ fn standing_of(enabled: bool, history: &[Run], name: &str) -> Standing {
     if !enabled {
         return Standing::Off;
     }
-    match history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id).map(|run| run.status) {
+    match runs::last_run(history, name).map(|run| run.status) {
         Some(Status::Failed | Status::TimedOut) => Standing::Failed,
         Some(Status::NeedsYou) => Standing::Asks,
         Some(Status::Running) => Standing::Going,
-        Some(Status::Done | Status::Skipped) | None => Standing::Fine,
+        Some(Status::Done | Status::Skipped | Status::Quiet) | None => Standing::Fine,
     }
 }
 
-/// How its last run went, in the one word the line has for it: what the history says of the newest run, and "Not run" for an
+/// How its last run went, in the one word the line has for it (`word_of`): what the history says of the newest run, and "Not run" for an
 /// automation that has not run yet.
 fn result_of(history: &[Run], name: &str) -> &'static str {
-    match history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id).map(|run| run.status) {
-        None => tr!("Not run"),
-        Some(Status::Running) => tr!("Running"),
-        Some(Status::NeedsYou) => tr!("Needs you"),
-        Some(Status::Done) => tr!("Done"),
-        Some(Status::Failed) => tr!("Failed"),
-        Some(Status::TimedOut) => tr!("Timed out"),
-        Some(Status::Skipped) => tr!("Skipped"),
-    }
+    runs::last_run(history, name).map_or(tr!("Not run"), word_of)
 }
 
 /// How the last runs of a schedule went, the oldest first, as many as the history of a row lists (`MOST_HISTORY`): what the dots of the chart say. A schedule that has
 /// not run has none.
 fn recent_of(history: &[Run], name: &str) -> Vec<Status> {
-    let mut recent: Vec<Status> = history_of(history, name, MOST_HISTORY).into_iter().map(|run| run.status).collect();
+    // The line of the guard says that an Automation was switched off; it is no run, and has no dot.
+    let mut recent: Vec<Status> = history_of(history, name, usize::MAX).into_iter().filter(|run| !run.is_guard()).take(MOST_HISTORY).map(|run| run.status).collect();
     recent.reverse();
     recent
 }
@@ -195,7 +192,7 @@ fn spark_ink(status: Status, theme: &Theme) -> Hsla {
         Status::Failed | Status::TimedOut => theme.danger,
         Status::NeedsYou => theme.waiting,
         Status::Running => theme.working(),
-        Status::Skipped => theme.text_faint,
+        Status::Skipped | Status::Quiet => theme.text_faint,
     }
 }
 
@@ -384,6 +381,8 @@ impl SettingsView {
             result: result_of(history, &schedule.name),
             recent: recent_of(history, &schedule.name),
             agent: agent_of(schedule),
+            guard: (!schedule.enabled && runs::guarded(history, &schedule.name).is_some()).then(guard_words),
+            about: schedule.about_text().map(str::to_string),
             next_line: next_line(schedule, history, now),
             next: next_short(schedule, history, now),
             what: what_words(schedule),
@@ -644,6 +643,10 @@ impl SettingsView {
             .pb(px(controls::MD))
             // The words of the time, where the line of a narrow window had no room for them.
             .when(narrow, |column| column.child(named(line(cached.when.clone(), theme.text_dim), move || format!("schedule-open-when-{n}"))))
+            // What the guard did is first: an Automation that is off for this reason is not off because the person said so.
+            .children(cached.guard.clone().map(|text| named(line(text, theme.warn), move || format!("schedule-guard-{n}"))))
+            // What it is for, as its owner wrote it.
+            .children(cached.about.clone().map(|text| named(line(text, theme.text_dim), move || format!("schedule-about-{n}"))))
             .children(cached.next_line.clone().map(|next| line(next, theme.text_dim)))
             // What it starts is not cut: this is where a person reads it.
             .child(line(cached.what.clone(), theme.text_faint))
@@ -656,7 +659,10 @@ impl SettingsView {
                     .line_height(px(17.0))
                     .text_color(theme.text_dim)
                     .when(runs_shown.is_empty(), |lines| lines.child(tr!("No runs yet")))
-                    .children(runs_shown.iter().map(|run| div().child(SharedString::from(history_line(run, false, now))))),
+                    // A run whose check said nothing is a grey line: there was nothing to read.
+                    .children(runs_shown.iter().map(|run| {
+                        div().when(run.status == Status::Quiet, |line| line.text_color(theme.text_faint)).child(SharedString::from(history_line(run, false, now)))
+                    })),
             )
             .when_some(said, |column, said| column.child(line(said.text, if said.wrong { theme.danger } else { theme.ok })))
             .child(actions)
@@ -943,19 +949,14 @@ mod tests {
     }
 
     #[test]
-    fn the_word_for_the_last_run_is_the_status_of_the_newest_one_and_not_run_when_there_is_none() {
+    fn the_word_for_the_last_run_is_the_one_word_of_the_newest_one_and_not_run_when_there_is_none() {
         assert_eq!(result_of(&[], "oops"), "Not run");
         let history = [run(1, "oops", Status::Failed), run(2, "oops", Status::Done), run(3, "other", Status::Failed)];
-        assert_eq!(result_of(&history, "oops"), "Done", "the newest run, not the worst");
-        for (status, word) in [
-            (Status::Running, "Running"),
-            (Status::NeedsYou, "Needs you"),
-            (Status::Done, "Done"),
-            (Status::Failed, "Failed"),
-            (Status::TimedOut, "Timed out"),
-            (Status::Skipped, "Skipped"),
-        ] {
-            assert_eq!(result_of(&[run(9, "x", status)], "x"), word);
+        assert_eq!(result_of(&history, "oops"), word_of(&history[1]), "the newest run, not the worst");
+        assert_ne!(result_of(&history, "oops"), result_of(&history, "other"), "a run that said something and one that failed are two words");
+        for status in [Status::Running, Status::NeedsYou, Status::Done, Status::Failed, Status::TimedOut, Status::Skipped, Status::Quiet] {
+            let word = result_of(&[run(9, "x", status)], "x");
+            assert_eq!(word, word_of(&run(9, "x", status)));
             assert!(!word.contains(' ') || word.split(' ').count() == 2, "one word, or the two that a status is: {word}");
         }
     }

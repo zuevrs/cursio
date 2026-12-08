@@ -3,7 +3,7 @@
 
 use crate::config::ScheduleConfig;
 use crate::gitops::PrEvent;
-use crate::runs::{Run, Status};
+use crate::runs::{self, Ending, Run, Status};
 use crate::schedule::{Spec, month_name};
 use crate::elapsed::{ago, span_fine, took_secs};
 use crate::zone::{DAY, Zone, civil_from_days};
@@ -146,7 +146,11 @@ fn at_words(zone: &Zone, now: i64, at: i64) -> String {
 /// it), or the time and how long to it.
 pub fn next_words(schedule: &ScheduleConfig, history: &[Run], now: i64) -> String {
     if !schedule.enabled {
-        return tr!("Off").to_string();
+        // One that the guard switched off says why, in the place where the others say when.
+        return match runs::guarded(history, &schedule.name) {
+            Some(_) => tr_f!("Off after {n} failures in a row", n = runs::GUARD_AFTER),
+            None => tr!("Off").to_string(),
+        };
     }
     if schedule.spec().is_ok_and(|spec| spec.is_event()) {
         return tr!("When it happens").to_string();
@@ -166,9 +170,29 @@ fn first_line(note: &Option<String>) -> Option<&str> {
     note.as_deref().and_then(|note| note.lines().map(str::trim).find(|line| !line.is_empty()))
 }
 
-/// How the last run of a schedule went, in words: "Done 5m ago, took 2s", "Failed 3m ago: exit 3", or that it has not run.
+/// The ONE word that says how a run stands or ended, the same on the rail's card, the Automations page, the bar's list and in every line of a history: `Said` (it ran to its end
+/// and has something to read), `Quiet` (its free check printed nothing, so nothing was started), `Failed` (it failed, or was still going at its time limit), `Missed` (its time
+/// passed while nothing ran it) and `Skipped` (the run before it was still going), and `Running` or `Needs you` while it is not over.
+pub fn ending_word(ending: Ending) -> &'static str {
+    match ending {
+        Ending::Running => tr!("Running"),
+        Ending::NeedsYou => tr!("Needs you"),
+        Ending::Said => tr!("Said"),
+        Ending::Quiet => tr!("Quiet"),
+        Ending::Failed => tr!("Failed"),
+        Ending::Missed => tr!("Missed"),
+        Ending::Skipped => tr!("Skipped"),
+    }
+}
+
+/// The one word of a run (`ending_word`).
+pub fn word_of(run: &Run) -> &'static str {
+    ending_word(run.ending())
+}
+
+/// How the last run of a schedule went, in words: "Said 5m ago, took 2s", "Failed 3m ago: exit 3", or that it has not run.
 pub fn last_words(history: &[Run], name: &str, now: i64) -> String {
-    let Some(run) = history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id) else {
+    let Some(run) = runs::last_run(history, name) else {
         return tr!("Not run yet").to_string();
     };
     let when = ago(now - run.at());
@@ -176,10 +200,12 @@ pub fn last_words(history: &[Run], name: &str, now: i64) -> String {
     match run.status {
         Status::Running => tr_f!("Running for {took}", took = took_secs(now - run.started)),
         Status::NeedsYou => tr_f!("Needs you, asked {when}{said}", when = when, said = said),
-        Status::Done => tr_f!("Done {when}, took {took}", when = when, took = took_secs(run.finished.unwrap_or(run.started) - run.started)),
-        Status::Failed => tr_f!("Failed {when}{said}", when = when, said = said),
-        Status::TimedOut => tr_f!("Timed out {when}", when = when),
+        Status::Done => tr_f!("Said {when}, took {took}", when = when, took = took_secs(run.finished.unwrap_or(run.started) - run.started)),
+        // A run that was still going at its limit failed, and its note says how long it had been going.
+        Status::Failed | Status::TimedOut => tr_f!("Failed {when}{said}", when = when, said = said),
+        Status::Skipped if run.ending() == Ending::Missed => tr_f!("Missed {when}{said}", when = when, said = said),
         Status::Skipped => tr_f!("Skipped {when}{said}", when = when, said = said),
+        Status::Quiet => tr_f!("Quiet {when}", when = when),
     }
 }
 
@@ -205,15 +231,23 @@ fn why_words(why: &str) -> String {
     words.to_string()
 }
 
-/// A line of a schedule's history: how it ended, when, how long it took, what started it, and what it said.
+/// What the card of an Automation says once the guard has switched it off: why it is off, and what to do.
+pub fn guard_words() -> String {
+    tr_f!("Switched off after {n} failures in a row. Switch it on to try again.", n = runs::GUARD_AFTER)
+}
+
+/// A line of a schedule's history: how it ended, when, how long it took, what started it, and what it said. The guard's line is not a run: it says that it switched the
+/// Automation off.
 pub fn history_words(run: &Run, now: i64) -> String {
-    // The word of the status with a capital in front, by whole letters: the words of a status may be in a language whose letters are more than a byte.
-    let mut letters = run.status.word().chars();
-    let status: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
+    if run.is_guard() {
+        return tr_f!("Switched off, {when}: after {n} failures in a row", when = ago(now - run.at()), n = runs::GUARD_AFTER);
+    }
+    let status = word_of(run);
     let when = ago(now - run.at());
     let why = why_words(&run.why);
-    let said = first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default();
-    match (run.finished, run.status != Status::Skipped) {
+    // A quiet run says in its word that its check had nothing to tell, and its note would only say it again.
+    let said = if run.status == Status::Quiet { String::new() } else { first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default() };
+    match (run.finished, !matches!(run.status, Status::Skipped | Status::Quiet)) {
         (Some(end), true) => tr_f!("{status}, {when}, took {took}, {why}{said}", status = status, when = when, took = took_secs(end - run.started), why = why, said = said),
         _ => tr_f!("{status}, {when}, {why}{said}", status = status, when = when, why = why, said = said),
     }
@@ -321,7 +355,8 @@ mod tests {
             run(3, "other", Status::Done, 9_900, Some(9_901), None),
         ];
         assert_eq!(last_words(&history, "nightly", now), "Failed 4m ago: exit 3", "the newest run of that schedule, and the first line of what it said");
-        assert_eq!(last_words(&history, "other", now), "Done 1m ago, took 1s");
+        let said = last_words(&history, "other", now);
+        assert!(said.starts_with(word_of(&history[2])) && said.ends_with(" 1m ago, took 1s"), "the word of the run, when it ended, and how long it took: {said}");
         let going = [run(4, "nightly", Status::Running, 9_950, None, None)];
         assert_eq!(last_words(&going, "nightly", now), "Running for 50s");
         let asks = [run(5, "nightly", Status::NeedsYou, 9_400, None, Some("Run it?"))];
@@ -346,3 +381,9 @@ mod tests {
 
 #[cfg(test)]
 mod once_tests;
+
+#[cfg(test)]
+mod one_word_tests;
+
+#[cfg(test)]
+mod guard_tests;

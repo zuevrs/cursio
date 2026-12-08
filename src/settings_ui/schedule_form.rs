@@ -1,15 +1,16 @@
 //! The form of a schedule, on the Schedules page: New automation at the top of the page, and Edit on an open row of it. A schedule
 //! is made, changed and taken out here as a `[[schedule]]` of the config file, with what else the file says left as it is.
 //!
-//! The form asks in the order a person thinks it (`build171_automation_form_calm`): a Name; What it starts (An agent or A command, and the one thing
+//! The form asks in the order a person thinks it (`build171_automation_form_calm`): a Name, and under it one optional line of what the Automation is for (`about`: the person's own
+//! words, shown on its open row, and nothing starts from it); What it starts (An agent or A command, and the one thing
 //! that goes with it, the first message of an agent or the command line); the Agent, as the chips of the agents that are here; When, as a KIND of time
 //! chosen from a list (`schedule_when`: every few minutes, hourly, daily, weekdays, some days, once, on file change) with only the fields that kind needs;
 //! and Where, as the projects that are known and `Choose…`, with the folder typed under them. What is stored is the words of the language of `schedule.rs`
 //! and nothing else: the kinds write them and read them back, and a time that no kind can say stays as it was typed under "More options" (`Type it
 //! yourself`). What is wrong is a sentence under the field that it is about (`Refusal`, `Place`): under the time one line says when it comes next in
 //! words, or what is wrong with it (`unread_time`, from what `schedule::Spec::parse` says). Everything else is under "More options": the start line of an
-//! agent, for flags, the time as it is typed, the next five times on the clock of the schedule, and what to do when a run is due while the one before it
-//! goes on. Save and Cancel are the foot of the page and stay in sight. A schedule that the config's reader would leave out is not saved (the form says
+//! agent, for flags, the time as it is typed, the next five times on the clock of the schedule, what to do when a run is due while the one before it
+//! goes on, and the free check that is asked before a run that starts by itself (`only_if`: it goes on only if the check prints something). Save and Cancel are the foot of the page and stay in sight. A schedule that the config's reader would leave out is not saved (the form says
 //! why, and `config_edit` refuses it again if this check and the reader ever differ). Nothing here starts anything: Save only writes the file.
 //!
 //! The rules and the text sit in `Draft` and `check_when`, plain values with tests; `schedule_form/view.rs` only draws a `Draft` and hands what was
@@ -104,6 +105,10 @@ pub(super) struct Draft {
     agent_pick: String,
     prompt: String,
     command: String,
+    /// The free check that is asked before a run that starts by itself (`only_if`): blank is none.
+    only_if: String,
+    /// One line of what it is for (`about`): blank is none.
+    about: String,
     starts: Starts,
     queue: bool,
 }
@@ -121,6 +126,8 @@ impl Draft {
             agent_pick: String::new(),
             prompt: String::new(),
             command: String::new(),
+            only_if: String::new(),
+            about: String::new(),
             starts: Starts::Agent,
             queue: false,
         }
@@ -145,6 +152,8 @@ impl Draft {
             agent_pick,
             prompt: text(schedule.prompt_text()),
             command: text(schedule.command_text()),
+            only_if: text(schedule.only_if_text()),
+            about: text(schedule.about_text()),
             starts,
             queue: schedule.on_overlap == Overlap::Queue,
         }
@@ -202,6 +211,9 @@ impl Draft {
                 fields.project = some(&self.project);
             }
         }
+        // The check is asked before a run of either kind, and either kind says what it is for.
+        fields.only_if = some(&self.only_if);
+        fields.about = some(&self.about);
         fields
     }
 
@@ -423,6 +435,10 @@ pub(super) struct ScheduleForm {
     agent_pick: String,
     prompt: Entity<Field>,
     command: Entity<Field>,
+    /// The free check, under More options.
+    check: Entity<Field>,
+    /// What it is for, under the name.
+    about: Entity<Field>,
     starts: Starts,
     queue: bool,
     /// The clock the next times are told on: the zone the schedule names, or this computer's.
@@ -441,6 +457,13 @@ pub(super) struct ScheduleForm {
 /// `Optional, like ~/app` (b1895).
 const PROMPT_HINT: &str = tr_const!("Optional, like Summarize open PRs");
 
+/// The same for the line of what the Automation is for, under its name.
+const ABOUT_HINT: &str = tr_const!("Optional, like Checks the tests each night");
+
+/// The same for the free check under More options, and the one sentence under it that says what it does: it is asked, it is free, and nothing starts when it says nothing.
+const CHECK_HINT: &str = tr_const!("Optional, like git status --short");
+const CHECK_NOTE: &str = tr_const!("Runs first, in the folder above, before each run that starts by itself. If it prints nothing, nothing starts.");
+
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
 }
@@ -458,7 +481,9 @@ impl ScheduleForm {
         let agent = field("claude", theme, window, cx);
         let prompt = field(tr!(PROMPT_HINT), theme, window, cx);
         let command = field("make test", theme, window, cx);
-        let mut watch: Vec<gpui_kit::Subscription> = [&name, &project, &agent, &prompt, &command]
+        let check = field(tr!(CHECK_HINT), theme, window, cx);
+        let about = field(tr!(ABOUT_HINT), theme, window, cx);
+        let mut watch: Vec<gpui_kit::Subscription> = [&name, &project, &agent, &prompt, &command, &check, &about]
             .into_iter()
             .map(|one| {
                 cx.subscribe(one, |this, _, _: &FieldEvent, cx| {
@@ -498,6 +523,8 @@ impl ScheduleForm {
             agent_pick: String::new(),
             prompt,
             command,
+            check,
+            about,
             starts: Starts::Agent,
             queue: false,
             zone: Zone::local(),
@@ -509,8 +536,8 @@ impl ScheduleForm {
     }
 
     /// Every field, for the theme to be told of.
-    pub(super) fn fields(&self) -> [&Entity<Field>; 10] {
-        [&self.name, &self.when, &self.project, &self.agent, &self.prompt, &self.command, &self.minutes, &self.time, &self.date, &self.glob]
+    pub(super) fn fields(&self) -> [&Entity<Field>; 12] {
+        [&self.name, &self.when, &self.project, &self.agent, &self.prompt, &self.command, &self.minutes, &self.time, &self.date, &self.glob, &self.check, &self.about]
     }
 
     /// What the fields of the parts say.
@@ -602,6 +629,8 @@ impl ScheduleForm {
             agent_pick: self.agent_pick.clone(),
             prompt: text(&self.prompt),
             command: text(&self.command),
+            only_if: text(&self.check),
+            about: text(&self.about),
             starts: self.starts.clone(),
             queue: self.queue,
         }
@@ -616,6 +645,8 @@ impl ScheduleForm {
             (&self.agent, &draft.agent),
             (&self.prompt, &draft.prompt),
             (&self.command, &draft.command),
+            (&self.check, &draft.only_if),
+            (&self.about, &draft.about),
         ];
         for (field, text) in texts {
             field.update(cx, |field, cx| {
@@ -658,6 +689,7 @@ impl ScheduleForm {
         if !draft.agent_pick.is_empty() {
             out.push_str(&format!("    agent picked: {:?}\n", draft.agent_pick));
         }
+        out.push_str(&format!("    check first {:?}\n    what it is for {:?}\n", draft.only_if, draft.about));
         let parts = self.parts(cx);
         let of_kind = match self.kind {
             WhenKind::Minutes => format!(" | minutes {:?}", parts.minutes),
@@ -699,9 +731,9 @@ impl ScheduleForm {
 }
 
 /// Whether the options under "More options" hold something the person set, so that a form that changes it shows them: a start line (flags, or a
-/// word of its own), or a wait for the run that is going. The first message is no option any more: it is under What.
+/// word of its own), a wait for the run that is going, or a free check. The first message is no option any more: it is under What.
 fn editing_has_options(draft: &Draft, editing: bool) -> bool {
-    editing && (draft.queue || !draft.agent.trim().is_empty())
+    editing && (draft.queue || !draft.agent.trim().is_empty() || !draft.only_if.trim().is_empty())
 }
 
 impl SettingsView {
@@ -829,7 +861,7 @@ impl SettingsView {
     fn schedule_shown(&self, cx: &App) -> Vec<Entity<Field>> {
         let form = &self.schedules.form;
         let chips = !self.schedule_agent_list(&form.draft(cx)).is_empty();
-        let mut shown = vec![form.name.clone()];
+        let mut shown = vec![form.name.clone(), form.about.clone()];
         shown.push(match form.starts {
             Starts::Agent => form.prompt.clone(),
             Starts::Command => form.command.clone(),
@@ -852,6 +884,7 @@ impl SettingsView {
                 shown.push(form.agent.clone());
             }
             shown.push(form.when.clone());
+            shown.push(form.check.clone());
         }
         shown
     }
@@ -940,7 +973,7 @@ impl SettingsView {
 impl SettingsView {
     /// Types into a field of the form of an Automation as a script does (the step `settingsautomation`, b893) and as the window tests do: `name`, `when`, `project`,
     /// the fields of the parts of a time (`minutes`, `time`, `date`, `glob`),
-    /// `agent` (the start line), `prompt` or `command`. What was in the field is replaced, so no text empties it. False for a field that the form has not, and nothing is
+    /// `agent` (the start line), `prompt`, `command`, `check` (the free check under More options) or `about` (what it is for). What was in the field is replaced, so no text empties it. False for a field that the form has not, and nothing is
     /// typed: a typo in a scene is a line on stderr, not a panic that takes the app down.
     pub fn type_schedule(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A start line is under More options where agents are chips, so it is opened for the line that is typed.
@@ -948,6 +981,8 @@ impl SettingsView {
             "agent" => !text.is_empty() && !self.schedule_agent_list(&self.schedules.form.draft(cx)).is_empty(),
             // The words of a time that a kind says are shown by the kind; the ones that none says are shown where they are typed.
             "when" => !text.trim().is_empty() && schedule_when::read(text).is_none(),
+            // The check is under More options, which is opened for the one that is typed.
+            "check" => !text.trim().is_empty(),
             _ => false,
         };
         let form = &mut self.schedules.form;
@@ -958,6 +993,8 @@ impl SettingsView {
             "agent" => form.agent.clone(),
             "prompt" => form.prompt.clone(),
             "command" => form.command.clone(),
+            "check" => form.check.clone(),
+            "about" => form.about.clone(),
             "minutes" => form.minutes.clone(),
             "time" => form.time.clone(),
             "date" => form.date.clone(),
@@ -981,6 +1018,10 @@ mod once_tests;
 mod hint_tests;
 #[cfg(test)]
 mod names_folded_tests;
+#[cfg(test)]
+mod check_tests;
+#[cfg(test)]
+mod about_tests;
 
 #[cfg(test)]
 mod tests {

@@ -170,6 +170,7 @@ mod running;
 mod runs;
 mod schedule;
 mod schedule_agent_word;
+mod schedule_check;
 mod schedule_cmd;
 mod scheduler;
 mod screen;

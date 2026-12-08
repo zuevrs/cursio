@@ -68,7 +68,7 @@ pub(crate) fn find<'a>(config: &'a Config, name: &str) -> Option<&'a ScheduleCon
 }
 
 /// What the form of an automation says once `fields` are laid over the entry that there is now (`old`): a key that is not said stays, and one that is said empty goes. The keys that the form
-/// does not know (the time zone, the computer, the limit, whether it is on) are not touched: they are not here, and `UpdateSchedule` leaves them as they are.
+/// does not know (the time zone, the computer, the limit, whether it is on) are not touched: they are not here, and `UpdateSchedule` leaves them as they are. The check line and the line of what it is for are not said by these verbs, so an edit carries the entry's own over and does not blank them.
 pub(crate) fn merged(old: Option<&ScheduleConfig>, name: &str, rename: Option<&str>, fields: &AutomationFields) -> ScheduleFields {
     let kept = |said: &Option<String>, was: Option<&Option<String>>| said.clone().or_else(|| was.and_then(Clone::clone));
     ScheduleFields {
@@ -78,6 +78,8 @@ pub(crate) fn merged(old: Option<&ScheduleConfig>, name: &str, rename: Option<&s
         agent: kept(&fields.agent, old.map(|old| &old.agent)),
         prompt: kept(&fields.prompt, old.map(|old| &old.prompt)),
         command: kept(&fields.command, old.map(|old| &old.command)),
+        only_if: old.and_then(|old| old.only_if.clone()),
+        about: old.and_then(|old| old.about.clone()),
         queue: fields.queue.unwrap_or_else(|| old.is_some_and(|old| matches!(old.on_overlap, config::Overlap::Queue))),
     }
 }

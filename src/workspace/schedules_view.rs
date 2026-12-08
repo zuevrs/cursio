@@ -50,11 +50,11 @@ fn stand_of(enabled: bool, history: &[Run], name: &str) -> Stand {
     if !enabled {
         return Stand::Off;
     }
-    match history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id).map(|run| run.status) {
+    match runs::last_run(history, name).map(|run| run.status) {
         Some(Status::Failed | Status::TimedOut) => Stand::Failed,
         Some(Status::NeedsYou) => Stand::Asks,
         Some(Status::Running) => Stand::Going,
-        Some(Status::Done | Status::Skipped) | None => Stand::Fine,
+        Some(Status::Done | Status::Skipped | Status::Quiet) | None => Stand::Fine,
     }
 }
 
@@ -116,7 +116,7 @@ fn went_of(status: Status) -> Went {
         Status::Failed | Status::TimedOut => Went::Badly,
         Status::NeedsYou => Went::Asks,
         Status::Running => Went::Going,
-        Status::Skipped => Went::Quiet,
+        Status::Skipped | Status::Quiet => Went::Quiet,
     }
 }
 
@@ -134,6 +134,10 @@ struct Recent {
 fn recent(history: &[Run], now: i64, most: usize) -> Vec<Recent> {
     let mut all: Vec<&Run> = history.iter().collect();
     all.sort_by_key(|run| std::cmp::Reverse(run.id));
+    // A run whose check said nothing is listed once for its Automation, while it is the newest of its runs: a dozen of them in an hour would push out of a list of a few
+    // everything that happened. The page of the Automation in the settings keeps every one of them.
+    let mut had_one: HashSet<String> = HashSet::new();
+    all.retain(|run| run.is_guard() || had_one.insert(run.schedule.clone()) || run.status != Status::Quiet);
     all.into_iter()
         .take(most)
         .map(|run| Recent { id: run.id, name: run.schedule.clone(), words: history_words(run, now), went: went_of(run.status) })
@@ -432,7 +436,7 @@ impl SchedulesView {
                         .flex_col()
                         .gap(px(1.0))
                         .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(one.name.clone())))
-                        .child(div().truncate().text_size(px(11.5)).text_color(if one.went == Went::Badly { color } else { theme.text_dim }).child(SharedString::from(one.words.clone()))),
+                        .child(div().truncate().text_size(px(11.5)).text_color(match one.went { Went::Badly => color, Went::Quiet => theme.text_faint, _ => theme.text_dim }).child(SharedString::from(one.words.clone()))),
                 ),
             move || format!("schedules-pop-result-{id}"),
         )
@@ -544,6 +548,9 @@ impl Workspace {
 }
 
 #[cfg(test)]
+mod quiet_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -608,7 +615,7 @@ mod tests {
         let ids: Vec<u64> = seen.iter().map(|one| one.id).collect();
         assert_eq!(ids, [4, 3, 2], "newest first, and no more than were asked for");
         assert_eq!(seen.iter().map(|one| one.went).collect::<Vec<_>>(), [Went::Asks, Went::Well, Went::Badly]);
-        assert!(seen[1].words.starts_with("Done, 10m ago, took 2s"), "{}", seen[1].words);
+        assert!(seen[1].words.starts_with(&format!("{}, 10m ago, took 2s", crate::schedule_words::word_of(&history[2]))), "{}", seen[1].words);
         assert!(seen[2].words.starts_with("Failed, 50m ago") && seen[2].words.ends_with("exit 3"), "{}", seen[2].words);
         assert!(recent(&[], now, 6).is_empty());
     }
@@ -716,9 +723,9 @@ mod tests {
             assert_eq!(coming[2], "coming: old | Off | Off");
             let recent: Vec<&str> = said.lines().filter(|line| line.starts_with("recent: ")).collect();
             assert_eq!(recent.len(), 3, "{said}");
-            assert!(recent[0].starts_with("recent: #3 old | Done, ") && recent[0].ends_with("| Well"), "{}", recent[0]);
+            assert!(recent[0].starts_with("recent: #3 old | ") && recent[0].ends_with("| Well"), "{}", recent[0]);
             assert!(recent[1].starts_with("recent: #2 nightly | Failed, 5m ago") && recent[1].contains("exit 3") && recent[1].ends_with("| Badly"), "{}", recent[1]);
-            assert!(recent[2].starts_with("recent: #1 nightly | Done, ") && recent[2].ends_with("| Well"), "{}", recent[2]);
+            assert!(recent[2].starts_with("recent: #1 nightly | ") && recent[2].ends_with("| Well"), "{}", recent[2]);
             drawn_all(
                 cx,
                 handle,
