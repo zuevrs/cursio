@@ -1155,6 +1155,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Whether the words of a failed prompt are this agent's own sentence for a sign-in that was never made, where it says it in no code and no field (dsh with no key for its model route: `no API key for provider
+    /// route "deepseek-official"; store DEEPSEEK_API_KEY ...`). The engine then reads the cause as signed out (`Engine::cause_of`), so the terminal's screen, the rail and the footer say `dsh is not signed in` as the
+    /// Thread does. A card says its own agent's whole sentence and no shorter one: the same few words from another agent are another problem, and that agent is not given a sign-in for them.
+    fn says_signed_out(&self, _said: &str) -> bool {
+        false
+    }
+
     /// Whether the refusal of a NEW session says that the agent was never set up, though the agent words it as a fault of its own (Hermes Agent with no provider: `Internal error` with the details
     /// `storage_unavailable`). `ways` are the ways to sign in that `initialize` listed, each by its id and whether it is one that runs at a terminal: the refusal is read by that pair
     /// of facts and never by the words alone, so the same words beside another way, or at a prompt, are a fault like any other. The engine then asks for the sign-in as it does for the

@@ -1367,6 +1367,7 @@ impl Engine {
         }
         self.fetching_tick(out);
         self.preparing_tick(out);
+        self.restart_tick(out);
         match self.phase {
             // An agent whose card says that its first start is long, and whose program is there and shows signs of life, is not given up on at the card's number (`start_goes_on`).
             Phase::Init(_) if self.start_given_up() => {
@@ -1398,7 +1399,7 @@ impl Engine {
             // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
             // by a rule of its own: it may be one that is gone through in a browser.
             Phase::Session(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > self.session_within() => {
-                let words = format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(self.session_within().as_secs()));
+                let words = self.session_lapsed_words();
                 // A session that is opened in a Thread that is up is let go of, and the Thread is as it was.
                 if self.swap.is_some() {
                     self.swap_failed(Failure { code: INTERNAL_ERROR, message: words, data: None }, out);
@@ -1465,7 +1466,7 @@ impl Engine {
     /// (`VendorSpec::initialize_within_secs`, b3472: one that syncs a new data root first), and the computer that the agent starts on, when it is busy, lengthens the wait of a program on the disk
     /// and of a card (`Options::start_factor`, from `computer_load::start_factor`: the load for each core, rounded up). The engine names no agent and reads no load: a card that says nothing keeps
     /// `START_WITHIN`, and options that say no factor are the usual wait.
-    fn start_within(&self) -> Duration {
+    pub(super) fn start_within(&self) -> Duration {
         self.start_window(self.opts.start_factor)
     }
 
@@ -1494,7 +1495,26 @@ impl Engine {
     /// is not opening one in another: a swap, and a session that is gone back to, are of a home that has been used) as long as the card says its first start takes, where that is more
     /// (`VendorSpec::first_session_within_secs`, b2793). The engine names no agent: a card that says nothing keeps `SESSION_WITHIN`.
     fn session_within(&self) -> Duration {
-        Self::session_wait(self.vendor().and_then(|card| card.first_session_within_secs), self.session.is_none() && self.swap.is_none())
+        let wait = Self::session_wait(self.vendor().and_then(|card| card.first_session_within_secs), self.session.is_none() && self.swap.is_none());
+        // The server of an agent that is read through its SDK boots inside this wait (the bridge holds the session until it is open), where the other route boots inside `initialize`: it is given what that is given,
+        // the card's number and the load of the computer (`start_within`).
+        if self.first_boot_over_sdk() { wait.max(self.start_within()) } else { wait }
+    }
+
+    /// Whether the session that is asked for is the first of a run of an agent that is read through its SDK, made from nothing: its server starts from the cold, which nothing answers `initialize` for (`session_within`).
+    fn first_boot_over_sdk(&self) -> bool {
+        self.session.is_none() && self.swap.is_none() && self.on_sdk_bridge()
+    }
+
+    /// What the Thread is told when the agent has said nothing for `session_within` after it was asked for a session. The cold first boot of an agent whose card says that its first start is long is a start that was
+    /// given up on, and is told as one (`slow_start_words`: what a Thread reads such a start by, the load of the computer in the wait, and the last line that the agent printed behind `Details`).
+    fn session_lapsed_words(&self) -> String {
+        if self.first_boot_over_sdk()
+            && let Some(words) = self.slow_start_words()
+        {
+            return words;
+        }
+        format!("the agent said nothing for {} after it was asked for a session", crate::elapsed::span(self.session_within().as_secs()))
     }
 
     /// `session_within` from its two facts: what the card says (seconds) and whether this is the first session of a run, made from nothing. A card lengthens that wait and shortens none.
@@ -1657,6 +1677,8 @@ impl Engine {
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
+        // A start that was being counted was the ended process's.
+        self.restarting = None;
         // The door was for the process that ended, and what the tool that asks the person held for it is no longer asked for.
         self.doorway.shut();
         // So are the commands that it asked this program to run: nothing is left that could ask after them.

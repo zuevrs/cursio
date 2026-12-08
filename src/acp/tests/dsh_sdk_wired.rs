@@ -21,6 +21,8 @@ mod plan_card;
 mod permissions_and_goal;
 // What woke the agent (a helper that settled, a job that ended), and the words of the calls about helpers.
 mod signals;
+// The second start after a Stop: said when it begins, and said again when the new server does not open within what a first start is given.
+mod second_start;
 
 /// The engine of a Thread of dsh on its SDK, the bridge, and the server that the bridge speaks to.
 struct DshWired {

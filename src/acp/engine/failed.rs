@@ -112,6 +112,10 @@ impl Engine {
         if failure.wants_signing_in() {
             return Some(FailureCause::SignedOut);
         }
+        // An agent that says a sign-in that was never made in words alone (dsh with no key for its route) is read by its own card, and no other agent is read by those words.
+        if self.vendor().is_some_and(|card| card.acp_quirks.says_signed_out(&failure.said())) {
+            return Some(FailureCause::SignedOut);
+        }
         let data = failure.data.as_ref()?;
         self.vendor()?.acp_quirks.failure_cause(failure.code, data)
     }

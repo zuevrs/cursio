@@ -408,9 +408,10 @@ const SIGNED_OUT: &[&str] = &[
     "invalid x-api-key",
     "invalid_api_key",
     "incorrect api key",
-    "no api key",
+    // A key that is not there at all, by the whole sentence of each agent that says it so and with no word that is a sign-in of itself (`/login`): dsh's router with no key for its route, and Gemini CLI with
+    // none set. A bare `no api key` or `missing api key` was read as a sign-in for every agent, and a tool or another agent that words another problem so was given the sign-in and never sent again.
+    "no api key for provider route",
     "api key is missing",
-    "missing api key",
     "authentication_error",
     "unauthorized",
     "forbidden",
@@ -1027,6 +1028,21 @@ mod tests {
         never(INTERNAL_ERROR, "API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: 215000 tokens > 200000 maximum\"}}", Why::BadRequest);
         never(INTERNAL_ERROR, "413 Payload Too Large: fetch failed", Why::BadRequest);
         never(INTERNAL_ERROR, "bad request: socket hang up", Why::BadRequest);
+    }
+
+    #[test]
+    fn a_key_that_is_not_there_is_a_sign_in_only_in_the_whole_sentences_of_the_agents_that_say_it_so() {
+        // The two agents of the table that word a missing key with nothing else that says sign in: dsh's router with no key for its route, and Gemini CLI with none set.
+        for said in [
+            "Internal error: turn failed: llm-deepseek: no API key for provider route \"deepseek-official\"; store DEEPSEEK_API_KEY",
+            "Gemini API key is missing or not configured.",
+        ] {
+            assert_eq!(verdict(said), Verdict::Never(Why::SignedOut), "{said}");
+        }
+        // The same few words from another agent or a tool are another problem: they are no sign-in, and the failure is not given one (it is the person's to read).
+        for said in ["Error: no API key", "Internal error: the search tool has no API key set", "missing API key for the weather tool"] {
+            assert_ne!(verdict(said), Verdict::Never(Why::SignedOut), "{said}");
+        }
     }
 
     #[test]

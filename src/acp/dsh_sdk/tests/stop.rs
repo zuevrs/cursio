@@ -92,7 +92,8 @@ fn the_new_process_opens_the_server_and_takes_the_session_back_by_the_same_id_be
     assert_eq!(fresh.server.methods(), ["initialize", "session/resume"], "the order that keeps history: the server is up, and then the session is taken back");
     assert_eq!(fresh.server.params_of("initialize")[0]["cwd"], json!(FOLDER), "the same folder");
     assert_eq!(fresh.server.params_of("session/resume"), [json!({"sessionId": session})], "the same id, which is what its log is under");
-    assert!(fresh.told.is_empty(), "no request of the engine waits for the new process, so it is told nothing: {:?}", fresh.told);
+    // The two notices of a second start (`RESTARTING`, `OPEN`) are not of the conversation, which is what is told nothing here (`told_but_restart`).
+    assert!(fresh.told_but_restart().is_empty(), "no request of the engine waits for the new process, so it is told nothing: {:?}", fresh.told);
     // The Thread goes on in the same session.
     fresh.engine(&prompt_request(7, &session, "go on"));
     assert_eq!(fresh.server.params_of("session/prompt").len(), 1);
@@ -108,7 +109,8 @@ fn what_the_person_typed_while_the_new_process_opens_waits_and_goes_after_the_se
     let server = Server::new().answer("initialize", Reply::Silence);
     let mut fresh = begun_again(&stopped, server, &[prompt_request(6, &session, "first of what waits"), prompt_request(7, &session, "second of what waits")]);
     assert_eq!(fresh.server.methods(), ["initialize"], "nothing goes before the server is up");
-    assert!(fresh.told.is_empty(), "{:?}", fresh.told);
+    // The two notices of a second start (`RESTARTING`, `OPEN`) are not of the conversation, which is what is told nothing here (`told_but_restart`).
+    assert!(fresh.told_but_restart().is_empty(), "{:?}", fresh.told);
     fresh.server_says(&initialized_by_server());
     assert_eq!(fresh.server.methods(), ["initialize", "session/resume", "session/prompt", "session/prompt"]);
     let words: Vec<String> = fresh.server.params_of("session/prompt").iter().map(|params| params["contentBlocks"][0]["text"].as_str().unwrap().to_string()).collect();
@@ -220,7 +222,8 @@ fn a_session_that_another_dsh_holds_is_told_in_plain_words_and_is_tried_again_wi
     fresh.forget();
     fresh.engine(&prompt_request(7, &session, "once more"));
     assert_eq!(fresh.server.methods(), ["initialize", "session/resume", "session/resume", "session/prompt"]);
-    assert!(fresh.told.is_empty(), "{:?}", fresh.told);
+    // The two notices of a second start (`RESTARTING`, `OPEN`) are not of the conversation, which is what is told nothing here (`told_but_restart`).
+    assert!(fresh.told_but_restart().is_empty(), "{:?}", fresh.told);
 }
 
 #[test]

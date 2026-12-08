@@ -1209,6 +1209,8 @@ mod dsh_helpers_held;
 mod droid_helpers_held;
 // An update of a kind that nothing in the program has a name for: counted by name (the window's log says it), and nothing drawn is changed; the kinds that are read, and those real agents send and no row is made of, are not counted.
 mod unheard_kinds;
+// The cold first boot of dsh over its SDK: waited for as long as a start of its card is, with the load of the computer in it, and told as a start that was given up on where it goes past that.
+mod sdk_first_boot;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
 // A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.

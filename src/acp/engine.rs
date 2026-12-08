@@ -69,6 +69,8 @@ mod background;
 pub(super) mod ticks;
 // An update of a kind that nothing here has a name for: counted by name and said in the window's own log, where it was dropped with no sign.
 mod unheard;
+// The second start of dsh over its SDK after a Stop: said when it begins, and said again when it takes longer than a first start is waited for.
+mod second_start;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1145,6 +1147,8 @@ pub struct Engine {
     argv_delivery: bool,
     /// The kinds of update that nothing here reads, counted by name (`unheard.rs`).
     unheard: unheard::Unheard,
+    /// Since when the process that a Stop of a Thread of dsh over its SDK began has been starting (`second_start.rs`).
+    restarting: Option<Duration>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1331,6 +1335,7 @@ impl Engine {
             omp_unsettled: false,
             argv_delivery: false,
             unheard: unheard::Unheard::default(),
+            restarting: None,
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());

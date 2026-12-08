@@ -54,6 +54,9 @@ impl Engine {
             Message::Response { id, result } => self.answered(&id, result, out),
             Message::Notice { method, params } => match method.as_str() {
                 "session/update" => self.updated(&params, out),
+                // The bridge of the process that a Stop of a Thread of dsh over its SDK began says that it starts, and that its server is open or was given up on (`second_start.rs`).
+                crate::acp::dsh_sdk::RESTARTING => self.restart_began(out),
+                crate::acp::dsh_sdk::OPEN => self.restart_over(),
                 // The agent took a request of its own back (a question it no longer waits for): its card is taken away (`withdrawn.rs`).
                 "$/cancel_request" => self.request_withdrawn(&params, out),
                 _ => {
@@ -1240,7 +1243,7 @@ impl Engine {
     }
 
     /// Whether the agent is read through the bridge of its SDK (`VendorAcpQuirks::sdk_route`, `acp::dsh_sdk`), which the command line says.
-    fn on_sdk_bridge(&self) -> bool {
+    pub(super) fn on_sdk_bridge(&self) -> bool {
         self.vendor().and_then(|card| card.acp_quirks.sdk_route()).is_some_and(|route| route.is_on(&self.opts.command))
     }
 

@@ -191,7 +191,8 @@ fn a_stop_while_a_preset_is_picked_leaves_the_option_as_it_was_and_the_next_proc
     fresh.engine(&stopped.resume);
     assert_eq!(fresh.bridge.tracker.preset.as_deref(), Some("workspace-write"));
     assert_eq!(fresh.server.methods(), ["initialize", "session/resume"], "a preset is asked only where the person picks one");
-    assert!(fresh.told.is_empty(), "{:?}", fresh.told);
+    // The two notices of a second start (`RESTARTING`, `OPEN`) are not of the conversation, which is what is told nothing here (`told_but_restart`).
+    assert!(fresh.told_but_restart().is_empty(), "{:?}", fresh.told);
 }
 
 #[test]

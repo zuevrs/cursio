@@ -378,9 +378,18 @@ impl super::VendorAskedStore for DshAsked {
     }
 }
 
+/// What dsh's router says, in lower case, when a message finds no key for the model's route: the first words of `no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY through the credentials
+/// service ...`, which a real run of 2026-12-08 ended its first message with in a home that has none, on both routes. They are dsh's: no other agent of the table words a missing key so.
+const NO_KEY_FOR_ROUTE: &str = "no api key for provider route";
+
 impl VendorAcpQuirks for DshQuirks {
     fn local_history(&self, session: &str, cwd: &Path) -> Option<Vec<Value>> {
         crate::acp::dsh_history::load(session, cwd).map(|h| h.updates)
+    }
+
+    /// A first message from a home that has no key is a sign-in that was never made (`NO_KEY_FOR_ROUTE`), and dsh says it in words alone: the error is the JSON-RPC internal error with no field that names a cause.
+    fn says_signed_out(&self, said: &str) -> bool {
+        said.to_lowercase().contains(NO_KEY_FOR_ROUTE)
     }
 
     /// Seen in row 20 of the first real sweep (2026-11-04): a command that dsh was running went on for 15 s after the Stop; and on the real wire of

@@ -156,6 +156,12 @@ impl Rig {
         }
     }
 
+    /// What the engine was told, but for the two notices of a second start (`RESTARTING`, `OPEN`): a bridge that was begun again after a Stop says that it starts and that its server is open, and neither is a
+    /// part of the conversation, which is what a test of a begun-again bridge means when it says that nothing is told.
+    pub(in crate::acp) fn told_but_restart(&self) -> Vec<&Message> {
+        self.told.iter().filter(|message| !matches!(message, Message::Notice { method, .. } if method == RESTARTING || method == OPEN)).collect()
+    }
+
     /// The `update` of each `session/update` that the engine was told, in order.
     pub(in crate::acp) fn updates(&self) -> Vec<Value> {
         self.told

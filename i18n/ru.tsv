@@ -9478,6 +9478,9 @@ dsh did not take /{name}	dsh не принял команду /{name}
 dsh did not take /{name}: {why}	dsh не принял команду /{name}: {why}
 dsh is on {preset}. Its presets: {names}	У dsh сейчас набор разрешений {preset}. Его наборы: {names}
 Presets of dsh: {names}	Наборы разрешений dsh: {names}
+# src/acp/engine/second_start.rs: the second start of dsh over its SDK after a Stop
+{who} starts again after the Stop; what you type waits until it is open	{who} запускается заново после остановки; то, что вы напечатаете, дождётся его запуска
+{who} did not open again within {span} after the Stop. A message that waits for it goes when it opens, and Stop gives it up	{who} не запустился заново за {span} после остановки. Сообщение, которое его ждёт, уйдёт, когда он запустится, а «Остановить» отменяет его
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound, and the two asks of its side view
 {shown} character of what this subagent said is left out.	{shown} символ из сказанного этим субагентом не показан.	{shown} символа из сказанного этим субагентом не показаны.	{shown} символов из сказанного этим субагентом не показаны.

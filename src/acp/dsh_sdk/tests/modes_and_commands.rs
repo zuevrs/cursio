@@ -429,7 +429,8 @@ fn a_process_begun_again_after_a_stop_in_plan_mode_asks_for_plan_mode_again_befo
     fresh.engine(&stopped.resume);
     assert_eq!(fresh.server.methods(), ["initialize", "session/resume", "session/query"]);
     assert_eq!(fresh.server.queries(), ["/plan"]);
-    assert!(fresh.told.is_empty(), "nothing is told while it holds: {:?}", fresh.told);
+    // The two notices of a second start (`RESTARTING`, `OPEN`) are not of the conversation, which is what is told nothing here (`told_but_restart`).
+    assert!(fresh.told_but_restart().is_empty(), "nothing is told while it holds: {:?}", fresh.told);
     assert!(fresh.bridge.tracker.plan);
     // Where the new process does not take it, the control is put right and the person is told.
     let mut refused = Rig::new(Server::new().answer("session/query", Reply::Failure(-32000, "plan mode is not available")));
@@ -463,7 +464,8 @@ fn a_command_and_a_mode_change_typed_while_the_new_process_opens_wait_and_go_aft
     fresh.engine(&prompt_request(6, &session, "/compact"));
     choose(&mut fresh, 7, &session, "plan");
     assert_eq!(fresh.server.methods(), ["initialize"], "nothing goes before the server is up");
-    assert!(fresh.told.is_empty(), "{:?}", fresh.told);
+    // The two notices of a second start (`RESTARTING`, `OPEN`) are not of the conversation, which is what is told nothing here (`told_but_restart`).
+    assert!(fresh.told_but_restart().is_empty(), "{:?}", fresh.told);
     fresh.server_says(&json!({"jsonrpc": "2.0", "id": 1, "result": {}}).to_string());
     assert_eq!(fresh.server.methods(), ["initialize", "session/resume", "session/query", "session/query"]);
     assert_eq!(fresh.server.queries(), ["/compact", "/plan"], "in the order that they were typed");

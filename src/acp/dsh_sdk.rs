@@ -19,7 +19,8 @@
 //! A Stop is the end of the process, since the server has nothing that cancels: the bridge answers the turn `cancelled` at once and says (`STOPPED`) that the process is to be ended and begun again,
 //! which the loop that runs the agent does (`cli::resume_after_stop`); the new bridge is told, as its first line (`RESUME`), what the old one knew, opens the server again and asks it to take the session back
 //! (`session/resume`, with the id that the session has been known by from the start), and what the person typed meanwhile waits and is sent when it is open. A Stop that finds nothing at the server
-//! (the new process is not open yet) ends nothing: a second Stop never begins a second process.
+//! (the new process is not open yet) ends nothing: a second Stop never begins a second process. The new bridge tells the engine that it starts (`RESTARTING`) and that its server is open, or was given up on (`OPEN`):
+//! the Thread says that dsh starts again and that what is typed waits, and says so once more where the server takes longer than a first start of dsh is given (`engine/second_start.rs`).
 
 mod ask;
 mod commands;
@@ -44,6 +45,11 @@ pub(super) const STOPPED: &str = "_cursio/dsh_sdk_stopped";
 
 /// The notice that is the first line of the bridge of a process that was begun again after a Stop: what the one before it knew.
 const RESUME: &str = "_cursio/dsh_sdk_resume";
+
+/// The notices by which the bridge of a process that was begun again after a Stop tells the engine that it starts again (`RESTARTING`, said with the first line it hears) and that the server is
+/// open again, or was given up on (`OPEN`): the engine says the one and counts the time until the other (`engine/second_start.rs`).
+pub(super) const RESTARTING: &str = "_cursio/dsh_sdk_restarting";
+pub(super) const OPEN: &str = "_cursio/dsh_sdk_open";
 
 /// The notice that carries one line for the server through the channel that the engine's lines go by. What the reader of the bridge has to say to the server (the request that opens a session, the
 /// answer to a decision, a refusal) is said to the writer, which is the thread that holds the server's input, and every line that the writer is given is first read as one of the engine's: a request
@@ -360,6 +366,8 @@ pub(crate) struct DshSdkBridge {
     jobs: HashSet<String>,
     /// The last query that was answered as done (`Last`).
     last_query: Option<Last>,
+    /// This bridge was begun again after a Stop and has not told the engine that its server is open, or given up on (`OPEN`).
+    restarted: bool,
 }
 
 impl DshSdkBridge {
@@ -379,6 +387,7 @@ impl DshSdkBridge {
             asks: ask::Asks::default(),
             jobs: HashSet::new(),
             last_query: None,
+            restarted: false,
         }
     }
 
@@ -495,6 +504,7 @@ impl DshSdkBridge {
     /// The session is open: what waited is sent, in the order it was said.
     fn opened(&mut self, said: &mut Said) {
         self.link = Link::Ready;
+        self.settle_restart(said);
         for held in std::mem::take(&mut self.held) {
             let (to_server, to_engine) = self.hear_engine(&held);
             said.to_server.extend(to_server);
@@ -508,6 +518,7 @@ impl DshSdkBridge {
         match (what, result) {
             (Pending::Initialize, Ok(_)) => self.open_session(said),
             (Pending::Initialize, Err(failure)) => {
+                self.settle_restart(said);
                 let words = start_failed_words(&failure);
                 match self.opening.take() {
                     Some(Opening::New(id) | Opening::Resume(id)) => said.engine(refused(id, failure.code, words.clone())),
@@ -536,6 +547,7 @@ impl DshSdkBridge {
             }
             (Pending::Resume, Err(failure)) => {
                 self.link = Link::Unresumed;
+                self.settle_restart(said);
                 match self.opening.take() {
                     Some(Opening::Resume(id)) => said.engine(Message::Response { id, result: Err(resume_failure(failure)) }),
                     Some(Opening::Restart) | Some(Opening::New(_)) | None => {
@@ -889,7 +901,17 @@ impl DshSdkBridge {
         // The session is the same one that the old process had, so what it knew is kept (`begin_session` begins again with what it knows of a session of another id).
         self.session = Some(session.to_string());
         self.tracker = events::Tracker::kept(params.get("window").and_then(Value::as_u64), params.get("plan").and_then(Value::as_bool).unwrap_or(false), text(params, "preset").map(str::to_string));
+        // The engine says that it starts again, and counts what it takes: told before the server is asked, so that a failure of the start is heard after it.
+        self.restarted = true;
+        said.engine(Message::Notice { method: RESTARTING.to_string(), params: json!({}) });
         self.begin_session(session.to_string(), Opening::Restart, said);
+    }
+
+    /// The start that a Stop began is over, open or given up on: the engine stops counting it (`OPEN`). Nothing for a bridge that was not begun again.
+    fn settle_restart(&mut self, said: &mut Said) {
+        if std::mem::take(&mut self.restarted) {
+            said.engine(Message::Notice { method: OPEN.to_string(), params: json!({}) });
+        }
     }
 
     /// What the server said.

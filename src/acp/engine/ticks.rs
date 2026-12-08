@@ -77,6 +77,7 @@ impl Engine {
             || self.keeping.counts_time()
             || self.cancelling.is_some()
             || self.spinner
+            || self.restarting.is_some()
     }
 }
 
