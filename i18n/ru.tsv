@@ -6297,6 +6297,7 @@ Thread copied as markdown	Тред скопирован как markdown
 {} {} is out	{} {}: вышла новая версия
 You have {installed}. Update opens the download page.	У вас {installed}. «Обновить» откроет страницу загрузки.
 You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; ничего не перезапускается, пока вы не скажете.
+You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; Cursio запускает её сам, когда это окно не видно, ничего не работает и не ждёт вас, а вы отошли на несколько минут.
 You have {installed}. Update runs `{line}`.	У вас {installed}. «Обновить» запускает `{line}`.
 You have {installed}. `{line}` will {words}.	У вас {installed}. `{line}` по словам самого агента: «{words}».
 {versions} · `{line}` will {words}.	{versions} · `{line}` по словам самого агента: «{words}».

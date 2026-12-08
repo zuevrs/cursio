@@ -273,7 +273,8 @@ pub(super) enum Action {
     OpenPage(String),
     /// Brings the new build in beside the one that runs, and later restarts into it (`update_window.rs`): the row of a window on Windows that runs from the folders of `win_install`, or on a Mac from an
     /// app that can be replaced (`mac_install`).
-    /// The words and the buttons of the card follow how far that has got, which the window keeps (`Notice::inside`), so this carries nothing that changes.
+    /// The words and the buttons of the card follow how far that has got, which the window keeps (`Notice::inside`), so this carries nothing that changes. Before a step is begun the sentence under the card
+    /// follows the settings' switch for a start by itself (`Newer::detail_when`).
     InWindow,
     /// Runs the agent's own update line (`vendors::update_line`) where the button is, with no Terminal (`agent_update_run.rs`): the row says how it goes, and
     /// an update that needs the person has `Open in Terminal`, which types the line into a new tab. `key` is the card's.
@@ -352,6 +353,16 @@ impl Newer {
             Action::RunLine { line, .. } => tr_f!("You have {installed}. Update runs `{line}`.", installed = installed, line = line),
             Action::TypeLine { line, words, .. } => tr_f!("You have {installed}. `{line}` will {words}.", installed = installed, line = line, words = words),
             Action::Told { .. } => tr_f!("You have {installed}. Update it in its own screen.", installed = installed),
+        }
+    }
+
+    /// `detail` for a window whose settings let it start a new build on its own (`by_itself`, `Config::install_updates`, on unless the file says `false`): the update from the window then says when that
+    /// happens, which is what `update_window::may_go` and `Busy` hold it to, in the place of the sentence for a person who decides. A card that said that nothing restarts until the person says so, where
+    /// the window does restart at a quiet moment, would say one thing and do another. Every other row says what `detail` says, whatever the switch is.
+    pub(super) fn detail_when(&self, by_itself: bool) -> String {
+        match (&self.action, by_itself) {
+            (Action::InWindow, true) => tr_f!("You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes.", installed = self.installed),
+            _ => self.detail(),
         }
     }
 
@@ -1130,8 +1141,8 @@ impl Workspace {
         }
     }
 
-    /// What the card says under its first line: what `detail_drawn` says, and where it is about Cursio alone, the one word of its download as a
-    /// sentence of its own (`Downloaded.`).
+    /// What the card says under its first line: what `detail_drawn` says (for the update from the window, what `Newer::detail_when` says of the switch for a start by itself), and where it is about
+    /// Cursio alone, the one word of its download as a sentence of its own (`Downloaded.`).
     pub(super) fn update_card_detail(&self, card: &[Newer]) -> String {
         // The update from the window says where it has got to, in a sentence of its own for each step (`update_window.rs`).
         if let [one] = card
@@ -1139,7 +1150,12 @@ impl Workspace {
         {
             return said;
         }
-        let text = detail_drawn(card);
+        // Before a step is begun the card says what the button does, and where the window starts the new build by itself that says when (`Newer::detail_when`). A card that is up belongs to a window
+        // whose look is on and that is this computer's (`update_rows` has nothing for any other), so the switch alone tells whether it does.
+        let text = match card {
+            [one] => one.detail_when(self.config.install_updates),
+            _ => detail_drawn(card),
+        };
         match (card, self.update_download_word()) {
             ([one], Some(word)) if one.action.agent().is_none() => {
                 let mut letters = word.chars();
@@ -1495,6 +1511,10 @@ mod language_tests;
 /// The list as lines and not a wall (his A1013d, `pack_cards_text_walls_1119`): one line to a row where it fits, why a row has no button, the look's age in the head.
 #[cfg(all(test, feature = "offscreen"))]
 mod one_line_tests;
+
+/// What the card of the update from the window says before any step is begun: when the window starts the new build by itself where the switch is on, and that nothing restarts until the person says so where it is off.
+#[cfg(all(test, feature = "offscreen"))]
+mod card_switch_tests;
 
 #[cfg(test)]
 mod room_tests {
