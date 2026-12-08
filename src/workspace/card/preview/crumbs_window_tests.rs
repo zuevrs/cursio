@@ -182,3 +182,24 @@ fn a_file_of_another_computer_keeps_its_name_and_its_folders_in_one_line(cx: &mu
     assert!(!drawn(cx, opened.1, "preview-title-").is_empty(), "the head says its name and its folders as it did");
     assert!(!described(cx, &opened).contains("crumbs:"), "{}", described(cx, &opened));
 }
+
+#[gpui_kit::test]
+fn a_folder_that_does_not_answer_holds_neither_the_head_nor_the_keys_and_escape_puts_its_list_away(cx: &mut TestAppContext) {
+    let (_keep, root) = folder("crumbs-stalled");
+    let opened = open(cx, &root, &[]);
+    read(cx, &opened, &root.join("src/beta.rs"));
+    // The reader of the folder never returns, as a mount that does not answer would not.
+    let _stalled = crate::read_later::stood::hold();
+    press(cx, &opened, 1);
+    assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 0 files | row 0 | reading", "the press landed, and the list waits for its folder");
+    assert!(drawn(cx, opened.1, "preview-sibling-").is_empty(), "no row is made of a folder that has not been read");
+    // The window answers: the head is drawn, a key that moves in the list has no row to move to and is left to the file, and Escape puts the list away before the file.
+    cx.simulate_keystrokes(opened.1, "down");
+    settle(cx, opened.1);
+    assert!(!drawn(cx, opened.1, "preview-crumb-").is_empty(), "the head is still drawn");
+    cx.simulate_keystrokes(opened.1, "escape");
+    settle(cx, opened.1);
+    assert_eq!(open_crumbs(cx, &opened), "none", "the first Escape puts the list away");
+    assert!(opened.2.read_with(cx, |ws, _| ws.previewing()), "and the file stays");
+    assert!(said(cx, &opened).contains("beta words"), "the file is the one that was read");
+}

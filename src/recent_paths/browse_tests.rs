@@ -126,9 +126,24 @@ fn the_disk_is_read_for_the_names_of_a_folder_a_link_to_a_folder_is_a_folder_and
     std::fs::write(folder.join("note.txt"), "x").unwrap();
     std::os::unix::fs::symlink(folder.join("inner"), folder.join("link")).unwrap();
     let typed = format!("{}/", folder.display());
-    let seen = look(&typed, None).expect("a look");
+    let seen = plan(&typed, None).expect("a path").look();
     assert_eq!(names(&seen), ["inner", "link", "note.txt"], "both folders first, the link among them");
-    let missing = look(&format!("{typed}nowhere/"), None).expect("a look");
+    let missing = plan(&format!("{typed}nowhere/"), None).expect("a path").look();
     assert_eq!(missing.rows, Err(Trouble::Nothing { named: "nowhere".into() }));
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn what_is_typed_is_planned_before_the_disk_is_asked_and_the_look_is_the_plans_own() {
+    let plan = plan_with(false, "~/work/ab", Some(Path::new("/home/me"))).expect("a path");
+    // The plan owns what the read needs, so it can be made on another thread; the look it comes to is the one that `look_with` gives for the same text, from the very folder that was typed.
+    let read = |folder: &Path| {
+        assert_eq!(folder, Path::new("/home/me/work"), "the folder of the way, with `~` taken for the home folder");
+        Ok(vec![child("abc", false), child("zed", true)])
+    };
+    let planned = plan.look_with(&read);
+    assert_eq!(planned, look_with(false, "~/work/ab", Some(Path::new("/home/me")), &read).expect("a look"));
+    assert_eq!(names(&planned), ["abc"]);
+    assert!(plan_with(false, "work", None).is_none(), "words that are no path are not planned");
+    assert!(plan_with(false, "~/work", None).is_none(), "no home folder, no plan");
 }

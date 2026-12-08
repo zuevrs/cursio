@@ -170,12 +170,12 @@ pub(super) fn arrange(entries: Vec<Entry>) -> Listing {
 /// What the window keeps of the list from one frame to the next.
 #[derive(Default)]
 pub(super) struct Hold {
-    /// The ended ones that `Clear` took out of the list.
+    /// The ended ones that `Clear` took out of the list. A helper that works again is taken out of this (`subs_settle`), so that it is listed when it ends again.
     pub(super) cleared: HashSet<String>,
     /// How many more than the first page of the ended ones show.
     pub(super) more: usize,
-    /// `Stop all` was pressed once and waits for `Confirm`.
-    pub(super) confirming: bool,
+    /// `Stop all` was pressed once and waits for `Confirm`: the keys of the rows it was asked for, which the confirmation belongs to (`subs_settle` drops it when none of them is left).
+    pub(super) confirming: Option<Vec<String>>,
     /// The side view, while one is open.
     pub(super) open: Option<super::subagent_view::Opened>,
 }
@@ -508,7 +508,7 @@ impl ChatView {
             .mark("chat-subagents-pill");
         let mut ways: Vec<AnyElement> = Vec::new();
         if !listing.stoppable().is_empty() {
-            let confirming = self.subs.confirming;
+            let confirming = self.subs.confirming.is_some();
             let ink = if confirming { theme.danger } else { dim(theme) };
             let label = if confirming { tr!("Confirm") } else { tr!("Stop all") };
             ways.push(
@@ -703,17 +703,34 @@ impl ChatView {
         cx.notify();
     }
 
+    /// What `Clear` and `Stop all` keep of the list is made to fit the list as it stands now, once a frame: a helper that works again is no more one that was cleared (when it ends again it is
+    /// listed again, among the ended), and a `Stop all` that waits for its confirmation is dropped once every row it was asked for is over, so that the next press is the first of a new one and never
+    /// the confirmation of helpers that began after the person was asked.
+    pub(super) fn subs_settle(&mut self, cx: &App) {
+        if self.subs.cleared.is_empty() && self.subs.confirming.is_none() {
+            return;
+        }
+        let entries = self.sub_entries(cx);
+        self.subs.cleared.retain(|key| !entries.iter().any(|entry| entry.working() && entry.key == *key));
+        if let Some(asked) = &self.subs.confirming {
+            let stands = |key: &String| entries.iter().any(|entry| entry.working() && entry.stop && entry.key == *key);
+            if !asked.iter().any(stands) {
+                self.subs.confirming = None;
+            }
+        }
+    }
+
     /// `Stop all`: the first press asks (`Confirm`), the second stops every helper, program and task that has a Stop, each as its own row would (the agent is asked by its own request;
     /// a program decides what a stop means).
     pub(super) fn stop_all_listed(&mut self, cx: &mut Context<Self>) {
-        if !self.subs.confirming {
-            self.subs.confirming = true;
+        let listing = self.sub_listing(cx);
+        let stoppable: Vec<Entry> = listing.stoppable().into_iter().cloned().collect();
+        if self.subs.confirming.is_none() {
+            self.subs.confirming = Some(stoppable.iter().map(|entry| entry.key.clone()).collect());
             cx.notify();
             return;
         }
-        self.subs.confirming = false;
-        let listing = self.sub_listing(cx);
-        let stoppable: Vec<Entry> = listing.stoppable().into_iter().cloned().collect();
+        self.subs.confirming = None;
         for entry in stoppable {
             match entry.of {
                 Of::Helper => self.cancel_subagent(entry.sub.clone(), entry.agent.clone(), cx),

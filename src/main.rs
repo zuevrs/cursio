@@ -1481,6 +1481,9 @@ mod cli_tests;
 // What the settings, the first screen and the notices of the window say about the computer, read from their source: the tests of `os_words` that name files of the window.
 #[cfg(test)]
 mod os_words_pages_tests;
+// Reads of a folder that may stand still (a mount that does not answer), made off the window's thread so that the window keeps drawing and answering keys: the list of the files beside a crumb and the path page.
+#[cfg(feature = "gui")]
+mod read_later;
 
 #[cfg(test)]
 mod tests {

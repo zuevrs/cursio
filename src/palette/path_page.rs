@@ -3,9 +3,12 @@
 //! name typed last, folders first, and Tab completes the one that is lit as far as it goes and goes into a folder. What a look finds, and what it says when it finds nothing, is
 //! `recent_paths::browse`; this is the palette's side of it.
 //!
-//! A look is made each time the field changes (`refilter`), and the rows belong to the text that was looked at: a list that is given new entries while the text is the same keeps its look.
+//! A look is made each time the field changes (`refilter`), and the rows belong to the text that was looked at: a list that is given new entries while the text is the same keeps its look. The folder
+//! is read off the window's thread (`read_later`), so a mount that does not answer holds no key: what was typed stays in the field, the rows of the look before stay on the list, and the rows of the
+//! new text come when the read ends. Tab waits for them rather than take a row that belongs to other text.
 
 use super::*;
+use crate::read_later;
 use crate::recent_paths::browse::{self, Look, Trouble};
 
 /// What the list of paths knows besides its entries.
@@ -16,6 +19,8 @@ pub(super) struct PathPage {
     used: Vec<PathBuf>,
     /// What was typed, and what looking at it found, for as long as it is a path.
     looked: Option<(String, Look)>,
+    /// The text whose folder is being read now, and the read itself: it is let go of when the text moves on, and what it finds then lands on nothing.
+    reading: Option<(String, gpui_kit::Task<()>)>,
 }
 
 impl Entry {
@@ -34,7 +39,7 @@ impl Entry {
 impl Palette {
     /// Lets the list browse: `home` is what `~` is, and `used` the paths that were put into a pane through it before.
     pub fn browsing(mut self, home: Option<PathBuf>, used: Vec<PathBuf>) -> Self {
-        self.paths = Some(PathPage { home, used, looked: None });
+        self.paths = Some(PathPage { home, used, looked: None, reading: None });
         self
     }
 
@@ -45,13 +50,44 @@ impl Palette {
         }
     }
 
-    /// Looks at what is typed, if the list browses: the look is kept with the text it was of.
+    /// Looks at what is typed, if the list browses: the folder is read off the window's thread, and the look is kept with the text it was of when it comes (`path_looked`). A text that is no path
+    /// is looked at no more; the same text as the one that was looked at, or is being looked at, is not read again; a read of a text that was left behind is let go of.
     pub(super) fn look_in_paths(&mut self, cx: &mut Context<Self>) {
         let typed = self.query(cx);
         let Some(page) = self.paths.as_mut() else {
             return;
         };
-        page.looked = browse::look(typed.trim_start(), page.home.as_deref()).map(|look| (typed, look));
+        let Some(plan) = browse::plan(typed.trim_start(), page.home.as_deref()) else {
+            page.looked = None;
+            page.reading = None;
+            return;
+        };
+        if page.reading.as_ref().is_some_and(|(asked, _)| *asked != typed) {
+            page.reading = None;
+        }
+        if page.reading.is_some() || page.looked.as_ref().is_some_and(|(seen, _)| *seen == typed) {
+            return;
+        }
+        let asked = typed.clone();
+        let read = cx.spawn(async move |this, cx| {
+            let look = read_later::off_the_window(cx.background_executor(), move || plan.look()).await;
+            this.update(cx, |palette, cx| palette.path_looked(asked, look, cx)).ok();
+        });
+        page.reading = Some((typed, read));
+    }
+
+    /// The folder of `typed` was read: the rows are made of the look, and the light is on the first of them, as it is on a list after a key. A look of text that was left behind is nothing.
+    fn path_looked(&mut self, typed: String, look: Look, cx: &mut Context<Self>) {
+        let Some(page) = self.paths.as_mut().filter(|page| page.reading.as_ref().is_some_and(|(asked, _)| *asked == typed)) else {
+            return;
+        };
+        page.reading = None;
+        page.looked = Some((typed, look));
+        self.rank_with(&self.query(cx));
+        self.selected = self.best.unwrap_or(0);
+        self.reveal = true;
+        self.moved(cx);
+        cx.notify();
     }
 
     /// The look at `query`, when the list has made one of that very text.
@@ -59,10 +95,26 @@ impl Palette {
         self.paths.as_ref()?.looked.as_ref().filter(|(typed, _)| typed == query).map(|(_, look)| look)
     }
 
+    /// Whether the folder of `query` is being read still.
+    fn reading_path(&self, query: &str) -> bool {
+        self.paths.as_ref().and_then(|page| page.reading.as_ref()).is_some_and(|(asked, _)| asked == query)
+    }
+
+    /// The look that the list shows for `query`: the look of that very text, or, while its folder is being read, the one that was there before it, so that the list does not empty with every key.
+    /// `Some(None)` is a text that is being read with no look before it; none is a text that is no path here.
+    fn shown_look(&self, query: &str) -> Option<Option<&Look>> {
+        if let Some(look) = self.look_at(query) {
+            return Some(Some(look));
+        }
+        self.reading_path(query).then(|| self.paths.as_ref().and_then(|page| page.looked.as_ref()).map(|(_, look)| look))
+    }
+
     /// The rows for a typed path: the folder itself first when the text ends with a separator (to insert the folder that was gone into), then its names. None when the text is no path or the list
     /// does not browse; no rows at all when the look found nothing (`path_words` says why).
     pub(super) fn path_rows(&self, query: &str) -> Option<Vec<Row>> {
-        let look = self.look_at(query)?;
+        let Some(look) = self.shown_look(query)? else {
+            return Some(Vec::new());
+        };
         let Ok(children) = &look.rows else {
             return Some(Vec::new());
         };
@@ -80,7 +132,10 @@ impl Palette {
 
     /// What is said when the look at `query` found nothing to list, in the three ways that there are.
     pub(super) fn path_words(&self, query: &str) -> Option<String> {
-        Some(match self.look_at(query)?.rows.as_ref().err()? {
+        let Some(look) = self.shown_look(query)? else {
+            return Some(tr!("Reading\u{2026}").to_string());
+        };
+        Some(match look.rows.as_ref().err()? {
             Trouble::Nothing { named } => tr_f!("Nothing named {name}", name = named.as_str()),
             Trouble::Denied => tr!("You don't have permission to view this folder").to_string(),
             Trouble::Failed => tr!("The files did not load").to_string(),
@@ -92,9 +147,10 @@ impl Palette {
         self.paths.as_ref().is_some_and(|page| page.looked.is_some())
     }
 
-    /// Whether the rows that are listed are those of a look at `query`: Tab completes them, where in other lists it takes the row that is lit.
+    /// Whether the rows that are listed are those of a look at `query`, or of the look before it while its folder is read: Tab completes them, where in other lists it takes the row that is lit, and
+    /// while the folder is read it completes nothing (`path_completion` has no look of that text yet) and takes no row of the text before.
     pub(super) fn browsing_now(&self, query: &str) -> bool {
-        self.look_at(query).is_some()
+        self.look_at(query).is_some() || self.reading_path(query)
     }
 
     /// What the text becomes when the row that is lit is completed: the way as it was typed up to its last separator and the name of the row, with a separator after a folder so that the next look is

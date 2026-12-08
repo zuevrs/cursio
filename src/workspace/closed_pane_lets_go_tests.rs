@@ -138,3 +138,14 @@ fn the_tab_stop_of_the_head_of_a_closed_pane_is_let_go_of(cx: &mut TestAppContex
     }
     assert!(!kept(cx).contains(&"pane-head-7141".to_string()), "the stop of the head of the pane that was closed is still kept: {:?}", kept(cx));
 }
+
+/// A Thread whose field had the keyboard, and then lost it to the tab in front, is closed from behind: the window had kept that field as the one that last had the keyboard, and nothing was drawn
+/// that could have taken it back, so the field stayed in the window after its Thread was gone.
+#[gpui_kit::test]
+fn a_thread_that_had_the_keyboard_and_is_closed_from_behind_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after_close(cx, 7151, hello(), |ws, window, cx| {
+        ws.active = 1;
+        ws.focus_current(window, cx);
+    });
+    assert!(alive.is_empty(), "a Thread that had the keyboard and was closed from behind still holds: {alive:?}");
+}

@@ -483,6 +483,8 @@ mod mark_unread;
 mod view_spell;
 // The first rules file of a project: where an agent's own `/init` cannot run from the Thread, the line under the field of the empty Thread offers to have the file written (b4769).
 mod rules_offer;
+// What a Thread does with the keyboard when it is let go (the window forgets its fields).
+mod keys_let_go;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -2417,6 +2419,7 @@ impl ChatView {
         // A Thread of omp that is already up when its window is made (a pane that comes back from omp's own screen) has no event to wait for: its approval is read now.
         view.approval_follows(cx);
         view.read_earlier_prompts(cx);
+        view.forget_fields_when_let_go(window, cx);
         view
     }
 }

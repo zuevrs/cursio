@@ -995,11 +995,9 @@ impl Workspace {
 
         let mut new_pending: HashMap<PaneId, SavedAgent> = HashMap::new();
         for (old_pane_id, saved) in entries {
-            let Some(cwd) = self
-                .panes
-                .get(&old_pane_id)
-                .and_then(|p| p.terminal.read(cx).cwd.clone())
-            else {
+            // A pane that never said its folder gets its agent back all the same, where its shell began (as `restore` does where the setting is on): the record is the person's, and a folder
+            // that is not known is no reason to lose it.
+            let Some(cwd) = self.panes.get(&old_pane_id).map(|p| p.terminal.read(cx).cwd.clone()) else {
                 continue;
             };
             let action = decide_with_rows(
@@ -1031,20 +1029,21 @@ impl Workspace {
 
     /// What `action` says for the pane `old_pane_id`, done: the agent is started again in a pane that takes its place, or the pane is left a shell with its one line (or a Thread
     /// with its card). Gives the record that stays pending and under which pane (a started agent's is dropped by the stagger when it begins, a Thread's card keeps its own), and the
-    /// agent's name when one was started; none when the pane is gone.
+    /// agent's name when one was started; none when the pane is gone. `cwd` is the folder the pane's shell was in; a pane that does not know it starts the agent where it began, as a pane of
+    /// a layout with no folder does.
     fn carry_on_action(
         &mut self,
         old_pane_id: PaneId,
         saved: SavedAgent,
         action: WhatToDo,
-        cwd: PathBuf,
+        cwd: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(PaneId, SavedAgent, Option<String>)> {
         let chat = saved.chat;
         let (new_id, kept, label) = match &action {
             WhatToDo::Screen { command, session, label } | WhatToDo::Chat { command, session, label } | WhatToDo::Fresh { command, session, label } => {
-                let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), Some(cwd), Some(session.clone()), window, cx)?;
+                let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), cwd, Some(session.clone()), window, cx)?;
                 // A Thread that was in a turn when the restart cut it offers to go on, as it does where the carry-on is at the start (`restore`).
                 if matches!(action, WhatToDo::Chat { .. })
                     && saved.in_turn
@@ -1058,12 +1057,12 @@ impl Workspace {
                 (new_id, saved, label.clone())
             }
             WhatToDo::Blank { command, label } => {
-                let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), Some(cwd), None, window, cx)?;
+                let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), cwd, None, window, cx)?;
                 (new_id, begun_anew_record(&saved), label.clone())
             }
             WhatToDo::GuessOnly { .. } | WhatToDo::MissingCommand { .. } | WhatToDo::MissingSession { .. } => {
                 let unstarted = unstarted_of(&saved, &action)?;
-                let folder = cwd.to_string_lossy().into_owned();
+                let folder = cwd.as_deref().map(|cwd| cwd.to_string_lossy().into_owned()).unwrap_or_default();
                 if let Some(pane) = self.panes.get(&old_pane_id) {
                     pane.terminal.update(cx, |terminal, cx| leave_in_pane(terminal, &unstarted, &folder, cx));
                 }
@@ -1130,8 +1129,8 @@ impl Workspace {
     /// not there is not found, and one that is there and not here is. Only what has a line of its own card that goes back to a session is started, and never a session begun anew
     /// (`decide`, and not `decide_with_rows`): a pane whose agent never said its session, or whose program is not on the Computer, stays a shell with its one line. The Computer's
     /// disk cannot be read from here, so a session that is gone is told by the agent's own refusal (`Terminal::set_carry_on_pending`). An agent that is up in a pane of the
-    /// Computer already (another window's, or one that was started a moment ago) is never started a second time, and a pane that has a program of the person's in front of it, or
-    /// whose folder is not known, is left alone. A Computer that has said nothing (it does not answer, or its Cursio is older and does not know the question) is not guessed about:
+    /// Computer already (another window's, or one that was started a moment ago) is never started a second time, and a pane that has a program of the person's in front of it is
+    /// left alone, as is one whose folder is not known (its record waits). A Computer that has said nothing (it does not answer, or its Cursio is older and does not know the question) is not guessed about:
     /// its records stay for `Resume agents of the last session`, which asks again. One quiet line says what was resumed.
     pub(super) fn resume_there(&mut self, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(there) = there else {
@@ -1147,7 +1146,13 @@ impl Workspace {
             }) else {
                 continue;
             };
-            let Some(cwd) = cwd.filter(|_| free && !saved.page) else {
+            if !free || saved.page {
+                continue;
+            }
+            // A pane whose folder is not known is not started on a guess (the Computer's disk cannot be read from here), and its record is not lost: it waits for the next `Resume agents of the
+            // last session`.
+            let Some(cwd) = cwd else {
+                new_pending.insert(old_pane_id, saved);
                 continue;
             };
             // An agent that no card describes (one the person added by hand) names an adapter by a path of its own, which `decide` would look for on this Mac's disk: it is left as it was.
@@ -1161,7 +1166,7 @@ impl Workspace {
             if let WhatToDo::Screen { session, .. } | WhatToDo::Chat { session, .. } = &action {
                 up.insert(session.clone());
             }
-            if let Some((pane, kept, started)) = self.carry_on_action(old_pane_id, saved, action, cwd, window, cx) {
+            if let Some((pane, kept, started)) = self.carry_on_action(old_pane_id, saved, action, Some(cwd), window, cx) {
                 new_pending.insert(pane, kept);
                 resumed.extend(started);
             }

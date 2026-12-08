@@ -353,6 +353,8 @@ impl ChatView {
         forget_named("chat-foot-card");
         // The rows are drawn after this, and read it: the way out of a failed turn is the card from here, not a button on its line.
         self.draws_foot.set(true);
+        // What `Clear` and `Stop all` kept of the list is read again before the list is: a helper that works again is listed when it ends, and a confirmation is only for the helpers it was asked about.
+        self.subs_settle(cx);
         // What the pills say, and what the plan says, in this order: each says which card of the Thread it stands for (`spans.watch`), and the first to
         // say it is the one that is asked.
         let mut acts = self.pills_above(working, cx);
@@ -413,7 +415,7 @@ impl ChatView {
             forget_named("chat-subagent-");
             forget_named("chat-family-");
             // `Stop all` that was pressed once and not confirmed is forgotten with the card it was pressed in.
-            self.subs.confirming = false;
+            self.subs.confirming = None;
         }
         if open != Some(Slot::Chip(Kind::Queue)) {
             forget_named("chat-queued-");

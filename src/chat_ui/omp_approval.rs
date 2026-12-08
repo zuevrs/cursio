@@ -242,7 +242,7 @@ impl ChatView {
     }
 
     /// The write came back. Where it was taken the Thread says it as it says the change of any setting (`Approval mode set to Supervised.`, which a Thread in which nobody has written leaves out, as
-    /// the chip says it there), and a line more where omp says a layer above its config decides the value; where it was not, the chip goes back to what the file holds and the Thread says why.
+    /// the chip says it there), and a line more where omp says a layer above its config decides the value; where it was not, the chip goes back to what the file holds and the Thread says why, unless a newer pick waits: that one stays on the chip and is written next.
     fn approval_written(&mut self, value: &str, before: Option<String>, saved: Result<Saved, Error>, cx: &mut Context<Self>) {
         let state = &mut self.memory.approval;
         state.task = None;
@@ -265,8 +265,9 @@ impl ChatView {
                 }
             }
             Err(error) => {
-                state.value = state.held.clone();
-                state.pending = None;
+                // A pick that was made while this write was under way is the person's last word, and nothing has tried it yet: the chip keeps saying it, and `approval_next` below writes it. Only
+                // where there is none does the chip go back to what the file holds.
+                state.value = state.pending.clone().or_else(|| state.held.clone());
                 let why = crate::chat_ui::omp_settings::failure(&error);
                 let words = if why.is_empty() { tr!("The approval mode was not changed").to_string() } else { tr_f!("The approval mode was not changed: {why}", why = why) };
                 // Red, as the refusal of a setting by an agent is: the chip has gone back to what omp holds and the person is told why.

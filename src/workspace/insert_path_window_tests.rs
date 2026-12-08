@@ -223,6 +223,30 @@ fn with_the_record_of_paths_off_nothing_is_kept_and_no_clock_is_shown(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn a_folder_that_does_not_answer_holds_no_key_of_the_list_and_what_was_typed_stays(cx: &mut TestAppContext) {
+    let tree = tree("insert-path-stalled");
+    let (_guard, handle, workspace) = fresh(cx);
+    open_the_list(cx, handle, &workspace);
+    // The reader of the folder never returns, as a mount that does not answer would not.
+    let _stalled = crate::read_later::stood::hold();
+    type_in_the_field(cx, handle, &workspace, &way(&tree, "al"));
+    // The window answers: the next letter is typed and stays, the list says that it is reading, and no row is made of a folder that has not been read.
+    type_in_the_field(cx, handle, &workspace, "p");
+    let told = said(cx, &workspace);
+    assert!(told.contains(&format!("query {:?}", way(&tree, "alp"))), "what was typed stays in the field: {told}");
+    assert!(rows(cx, &workspace).is_empty(), "no row until the folder is read");
+    assert!(told.contains("nothing: Reading"), "the list says what it waits for: {told}");
+    // Tab completes the row of a look, and there is none: it does nothing, and does not take a row of another list or put the list away.
+    press(cx, handle, "tab");
+    assert!(palette_is_open(cx, &workspace), "the list stays");
+    assert!(sent_to(cx, &workspace, 1).is_empty(), "nothing was typed into the pane");
+    assert!(said(cx, &workspace).contains(&format!("query {:?}", way(&tree, "alp"))), "and the text is as it was");
+    // Escape is the list's own, and it puts the list away.
+    press(cx, handle, "escape");
+    assert!(!palette_is_open(cx, &workspace), "Escape puts the list away");
+}
+
+#[gpui_kit::test]
 fn a_window_of_another_computer_does_not_browse_this_macs_disk(cx: &mut TestAppContext) {
     let tree = tree("insert-path-remote");
     let (_guard, handle, workspace) = open(cx, &[&[1]]);

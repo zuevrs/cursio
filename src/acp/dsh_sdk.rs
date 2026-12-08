@@ -752,6 +752,8 @@ impl DshSdkBridge {
                 }
                 true
             }
+            // Not reached today: `hear_engine` hears nothing once a Stop has ended the process, so no request gets this far. The arm stays so that a new way in cannot hold a request for a server that is
+            // gone (it would wait for ever); `true` says that it was dealt with, and nothing is sent.
             Link::Stopped => true,
         }
     }

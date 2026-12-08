@@ -944,3 +944,7 @@ mod attach_says_why;
 mod draft_gone_file;
 // The Stop of a helper that its agent stops by the helper's own session (the unified Cursor Agent): drawn, pressed once, and `Stopping` until the agent says the end.
 mod helper_stop;
+// The chips of a draft that Control-S put aside are saved with its words and come back as chips.
+mod draft_stash_chips;
+// What the list of the helpers remembers between frames: `Clear` and the helper that works again, `Stop all` and the confirmation that belongs to the helpers it was asked about.
+mod helper_list_memory;

@@ -119,31 +119,61 @@ fn narrowed(all: Vec<Child>, leaf: &str) -> Vec<Child> {
     kept.into_iter().map(|(_, child)| child).take(MOST_ROWS).collect()
 }
 
-/// A look at what is typed, reading the folder with `read` (the disk, or a test's own answer); none when it is no path, or begins with `~` while the home folder is not known.
-pub fn look_with(windows: bool, typed: &str, home: Option<&Path>, read: &dyn Fn(&Path) -> io::Result<Vec<Child>>) -> Option<Look> {
+/// What is typed, read as a path before the disk is asked: the part kept, the folder it names and the name typed last. It owns all that a read needs, so it can be sent to another thread: the
+/// window's own thread never reads a folder (a mount that does not answer would hold it), the plan is made there and the look is made where it is sent (`recent_paths::browse::Plan::look`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    windows: bool,
+    keep: String,
+    folder: PathBuf,
+    leaf: String,
+}
+
+/// A plan for what is typed, spelled as `windows` spells a path; none when it is no path, or begins with `~` while the home folder is not known. The disk is not asked.
+pub fn plan_with(windows: bool, typed: &str, home: Option<&Path>) -> Option<Plan> {
     if !is_path_as(windows, typed) {
         return None;
     }
     let (keep, leaf) = split(windows, typed);
     // Without the separator at its end, so that the path of a row is the same whichever way it was typed.
     let folder: PathBuf = folder_of(&keep, home)?.components().collect();
-    let rows = match read(&folder) {
-        Ok(all) => {
-            let rows = narrowed(all, &leaf);
-            if rows.is_empty() && !leaf.is_empty() { Err(Trouble::Nothing { named: leaf.clone() }) } else { Ok(rows) }
-        }
-        Err(error) => Err(match error.kind() {
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Trouble::Nothing { named: last_folder(windows, &keep) },
-            io::ErrorKind::PermissionDenied => Trouble::Denied,
-            _ => Trouble::Failed,
-        }),
-    };
-    Some(Look { keep, folder, leaf, rows })
+    Some(Plan { windows, keep, folder, leaf })
 }
 
-/// A look at what is typed, on the disk.
-pub fn look(typed: &str, home: Option<&Path>) -> Option<Look> {
-    look_with(cfg!(windows), typed, home, &read_folder)
+/// A plan for what is typed, spelled as this computer spells a path.
+pub fn plan(typed: &str, home: Option<&Path>) -> Option<Plan> {
+    plan_with(cfg!(windows), typed, home)
+}
+
+impl Plan {
+    /// The look at what the plan was made for, reading the folder with `read` (the disk, or a test's own answer).
+    pub fn look_with(self, read: &dyn Fn(&Path) -> io::Result<Vec<Child>>) -> Look {
+        let Plan { windows, keep, folder, leaf } = self;
+        let rows = match read(&folder) {
+            Ok(all) => {
+                let rows = narrowed(all, &leaf);
+                if rows.is_empty() && !leaf.is_empty() { Err(Trouble::Nothing { named: leaf.clone() }) } else { Ok(rows) }
+            }
+            Err(error) => Err(match error.kind() {
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Trouble::Nothing { named: last_folder(windows, &keep) },
+                io::ErrorKind::PermissionDenied => Trouble::Denied,
+                _ => Trouble::Failed,
+            }),
+        };
+        Look { keep, folder, leaf, rows }
+    }
+
+    /// The look at what the plan was made for, on the disk. It may stand still on a folder that does not answer, so it is made off the window's thread (`read_later::off_the_window`).
+    pub fn look(self) -> Look {
+        self.look_with(&read_folder)
+    }
+}
+
+/// A look at what is typed, reading the folder with `read` at once (the tests' way: the window plans on its own thread and reads on another); none when it is no path, or begins with `~` while the
+/// home folder is not known.
+#[cfg(test)]
+pub fn look_with(windows: bool, typed: &str, home: Option<&Path>, read: &dyn Fn(&Path) -> io::Result<Vec<Child>>) -> Option<Look> {
+    plan_with(windows, typed, home).map(|plan| plan.look_with(read))
 }
 
 /// The names in a folder, as one look reads them. A share or a device of Windows is not asked about (`os_fs::is_far`: to ask is to go to the network, with the name of the person).

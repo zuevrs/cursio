@@ -585,8 +585,10 @@ impl ChatView {
         let (text, files) = self.with_held(text, files);
         // A draft that is put aside (`draft_stash`) is not lost with the window either: its words stand in front of these, and come back into the field.
         let (text, files) = self.with_stash(text, files);
-        // It goes in front of the words, so the chips of the field stand as far on as the words went.
-        let chips = prompt_chips::kept(self.composer.read(cx).tokens(), text.len().saturating_sub(words));
+        // The words of a draft that is put aside come first (`with_stash`), so its chips keep the places they have in the slot; what goes in front of the words of the field moves the chips of
+        // the field as far on as the words went.
+        let mut chips = self.stash.as_ref().filter(|stash| !stash.text.trim().is_empty()).map(|stash| stash.chips.clone()).unwrap_or_default();
+        chips.extend(prompt_chips::kept(self.composer.read(cx).tokens(), text.len().saturating_sub(words)));
         let mut edits_map = self.edit_drafts.clone();
         let mut open_edit = None;
         if let Some(edit) = &self.editing {

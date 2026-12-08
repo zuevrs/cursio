@@ -298,6 +298,30 @@ fn a_write_that_omp_refuses_takes_the_chip_back_to_what_the_config_holds_and_the
 }
 
 #[gpui_kit::test]
+fn a_pick_made_while_a_write_is_under_way_is_written_after_that_write_is_refused_and_the_thread_says_why_the_first_was_not(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, _handle, terminal, view) = omp_window(cx, &omp, true);
+    omp.refuse_next("Error: could not write config.yml: permission denied");
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            assert!(view.approval_pick("always-ask", cx), "the first is taken, and its write begins");
+            assert!(view.approval_pick("write", cx), "the second is taken, and waits for the first");
+        })
+    });
+    assert_eq!(words_of(cx, &view), "Auto-accept edits", "the chip says the last pick at once");
+    cx.run_until_parked();
+    assert_eq!(
+        omp.calls(),
+        [ASKED, "config set tools.approvalMode always-ask --json", "config set tools.approvalMode write --json"],
+        "the first write was refused, and the pick that came after it was still tried"
+    );
+    assert_eq!(omp.held(), "write", "so it is what the config holds");
+    assert_eq!(words_of(cx, &view), "Auto-accept edits", "and what the chip says");
+    assert_eq!(reds(cx, &terminal), ["The approval mode was not changed: could not write config.yml: permission denied"], "the Thread says why the first was not written, in omp's own words");
+    assert_eq!(lines(cx, &terminal), ["Approval mode set to Auto-accept edits."], "and that the second was");
+}
+
+#[gpui_kit::test]
 fn a_value_that_a_layer_above_the_config_decides_is_said_after_the_note_of_the_change(cx: &mut TestAppContext) {
     let omp = ApprovalRunner::holding("yolo");
     let (_in_place, _guard, handle, terminal, _view) = omp_window(cx, &omp, true);
