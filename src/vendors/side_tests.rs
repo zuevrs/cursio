@@ -17,9 +17,10 @@ fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
         VendorId::Dsh => vec![fixtures::dsh()],
         // Mended to the new fact: Devin's recorded session start is a fixture now (`fixtures::devin`), and its mode `ask` is the way of its card.
         VendorId::Devin => vec![fixtures::devin()],
-        // Droid: its handshake was read and no session start of it is among the fixtures (no mode of it is recorded).
-        // Hermes Agent has none either: the session start that was looked at (its `modes` are `default`, `accept_edits`, `dont_ask`) names no mode that only reads.
-        VendorId::Pi | VendorId::Grok | VendorId::Droid | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
+        // Mended to the new fact: Droid's real session start of 2026-12-08 is a fixture now (`fixtures::droid`), and its mode `spec` is the way of its card.
+        VendorId::Droid => vec![fixtures::droid()],
+        // Hermes Agent has none: the session start that was looked at (its `modes` are `default`, `accept_edits`, `dont_ask`) names no mode that only reads, and a shell command ran in `default` with no ask.
+        VendorId::Pi | VendorId::Grok | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
         VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
     }
 }
@@ -32,13 +33,14 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
         if card.side.is_some() { with.push(card.key) } else { without.push(card.key) }
     }
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
-    // Pi has no approval step and its `modes` are thinking levels; Grok and Antigravity have no session start among the fixtures; nor has Droid (mended to the new fact: its card, a tenth row) (Antigravity's
-    // `initialize` was seen, but no `session/new` of it, so the words of its modes over ACP are not known).
-    // Mended to the new fact: Hermes Agent is the eleventh card and names no mode that only reads, so it is among the cards with no way.
+    // Pi has no approval step and its `modes` are thinking levels; Grok has no mode and no fork (its `session/new` of 1.0.106 lists the model alone); Antigravity has no fork and no mode worded as one that only reads.
+    // Mended to the new fact: Hermes Agent is the eleventh card and names no mode that only reads (all three speak of edits, and a shell command ran in `default` with no ask), so it is among the cards with no way.
     // Mended to the new fact, over the line: Devin's recorded session start (`fixtures::devin`) names the mode `ask` ("Answer questions without code changes") and its docs say the profile has read-only tools, so
     // its card has a way, the last one in the order of the cards.
-    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh", "devin"]);
-    assert_eq!(without, ["pi", "grok", "droid", "hermes", "antigravity"]);
+    // Mended to the new fact, over the line: Droid's real session start (`fixtures::droid`, 1.25.0) names the mode `spec` ("Build feature specs (read-only)"), a real turn in it ran nothing and made no file, and
+    // `session/fork` answered, so its card has a way: after dsh's in the order of the cards.
+    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh", "droid", "devin"]);
+    assert_eq!(without, ["pi", "grok", "hermes", "antigravity"]);
     for vendor in VendorId::ALL {
         if vendor.spec().side.is_none() {
             assert_eq!(vendor.spec().side, NO_SIDE, "{}: an agent with no way has the card that says so", vendor.spec().key);
@@ -68,6 +70,12 @@ fn what_a_card_says_of_the_read_only_mode_is_what_the_agent_says_of_itself() {
                 .find(|choice| choice.value == way.value)
                 .unwrap_or_else(|| panic!("{}: `{}` is not among the values of `{}`: {:?}", card.key, way.value, way.setting, setting.choices));
             said.push(choice.note.clone());
+            // Mended to the new fact, over the line: Droid's option `autonomy_level` lists its values with no words, and its older `modes` list, which the engine leaves out where an option of the category
+            // `mode` is there, words each of them. Those are the agent's own words for the value, said in the same session start, so they count where the option has none.
+            let older = start.pointer("/modes/availableModes").and_then(serde_json::Value::as_array);
+            if let Some(words) = older.and_then(|modes| modes.iter().find(|mode| mode["id"] == way.value)).and_then(|mode| mode["description"].as_str()) {
+                said.push(words.to_string());
+            }
         }
         assert!(said.iter().any(|note| note == way.words), "{}: the card says the agent's own words for `{}`; the agent says {said:?}", card.key, way.value);
     }
@@ -78,7 +86,10 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let Some(way) = card.side else { continue };
-        assert_eq!(way.setting, "mode", "{}: every agent that has a way keeps it under the setting `mode`", card.key);
+        // Mended to the new fact, over the line: Droid's session start names its modes as the option `autonomy_level` (category `mode`), so its settings hold no setting `mode` and its way names that id; a side that
+        // asked for `mode` of Droid would end saying that the agent has no such setting (`acp/tests/side_droid.rs`).
+        let setting = if vendor == VendorId::Droid { "autonomy_level" } else { "mode" };
+        assert_eq!(way.setting, setting, "{}: every agent that has a way keeps it under the setting that its own session start holds the mode in", card.key);
         assert!(way.source.starts_with("chat_options.rs, fixtures::"), "{}: the place the words were read is named: {}", card.key, way.source);
         let words = way.words.to_lowercase();
         match way.held {
@@ -107,6 +118,8 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
             ("opencode", Held::Refuses),
             ("gemini", Held::Refuses),
             ("dsh", Held::Refuses),
+            // Droid's `spec` is held by the mode itself (its own words, `read-only`; the real turn in it ran nothing): the ask that it draws, `Approve Spec`, leaves the mode and the side declines it.
+            ("droid", Held::Refuses),
             ("devin", Held::Refuses),
         ]
     );

@@ -747,7 +747,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // itself in the home it lives in (a private home went from 1.5.11 to 1.5.14 between two checks), which is why a person may find it newer than the row said.
     update_line: Some("agy update"),
     update_major: None,
-    // Nothing is known of its modes over ACP: no session start of Antigravity is among the fixtures of `chat_options.rs`.
+    // SEEN on 1.5.14, 2026-12-08: no fork (`sessionCapabilities` are `resume`, `close`, `load`, `list` and `additionalDirectories`, and `session/fork` answered `-32601 Method not found`), and its modes are `default`
+    // (`Ask before edits and commands, per your permission settings.`), `accept-edits` and `plan` (`Plan carefully before executing a task.`): none is worded as one that only reads, and a run of 2026-12-06 saw its plan
+    // written as a file in a folder of its own. So there is no way to read only to hold a side to, and no fork to make one in.
     side: super::side::NO_SIDE,
     // Its `initialize` of 1.5.11 says that it can load and resume a session. In a window (1.5.14) a Thread of it came back from its own screen with the same turn, which is the way back from a
     // screen and not a Thread that was let go of while quiet, and no handshake of it is kept in `traces/`, which is what this field asks for: so it is not let go of yet (owed).

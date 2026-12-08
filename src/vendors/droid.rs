@@ -559,8 +559,22 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` names `update` ("Check for and install Droid updates", SEEN, 2026-11-21: the help text only, nothing was run): the notices' `Update` types it into a new tab, and Return is the person's.
     update_line: Some("droid update"),
     update_major: None,
-    // No read-only mode of a session of Droid was recorded.
-    side: super::side::NO_SIDE,
+    // Its read-only mode is `spec` of the option `autonomy_level` (SEEN on 1.25.0, 2026-12-08: the real `session/new` lists `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high` and words `spec` `Build feature
+    // specs (read-only)`; the option is changed by `session/set_config_option`, SEEN on 2026-12-06). A turn in it that was asked to run `touch FILE` ran nothing and made no file: the agent said that mutations are blocked
+    // until a spec is approved and drew an `Approve Spec` ask (the tool `ExitSpecMode`, kind `switch_mode`) that would LEAVE the mode; the answer `No, keep iterating on spec` kept it in spec and the turn ended
+    // `cancelled`. `session/fork` is real too: it answered with a new session id and the same five modes. What a fork of a session at work holds was not read.
+    side: Some(super::side::SideWay {
+        setting: "autonomy_level",
+        value: "spec",
+        held: super::side::Held::Refuses,
+        words: "Build feature specs (read-only)",
+        source: "chat_options.rs, fixtures::droid",
+        at_work: super::side::AT_WORK_NOT_SEEN,
+        caveat: Some("its read-only mode answers a request to change something with a spec to approve (`Approve Spec`) and not with a bare refusal; a side declines every ask, so it stays in the mode"),
+        flags: super::side::NO_FLAGS,
+        answers_itself: false,
+        seeded: false,
+    }),
     // Not with certainty: its `initialize` says `loadSession` and `resume`, and its own screen was SEEN to open a Thread's session again with what was said in it (`droid --resume <id>`, see `session`),
     // but no `session/load` or `session/resume` of ACP was recorded coming back with it, and that is the evidence that `Wake` asks for.
     wake: super::wake::Wake::Never("it says when it starts that it can load a session and resume one, and its screen opened a Thread's session again with what was said in it, but no `session/load` or `session/resume` of ACP was recorded coming back with it"),

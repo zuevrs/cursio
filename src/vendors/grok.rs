@@ -800,7 +800,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `grok update` on a copy that npm installed is owed, for an updater may say that an npm copy is updated by npm.
     update_line: Some("grok update"),
     update_major: None,
-    // None: the `session/new` of 1.0.89 lists no mode at all (SEEN: `modes` is absent), so no read-only mode of its Thread is known.
+    // None: the `session/new` of 1.0.89 lists no mode at all (SEEN: `modes` is absent), and that of 1.0.106 (2026-12-08) has no mode option either, only the model; its `sessionCapabilities` are `list`, `resume` and
+    // `close`, so it has no fork. No read-only mode of its Thread is known and none could be made in a fork.
     side: super::side::NO_SIDE,
     // Not with certainty. The answer of `grok agent stdio` 1.0.89 to `initialize` is recorded now (SEEN on 2026-11-21, `acp/tests/grok_real_wire.rs`): `loadSession: true` and `close`, `list` and `resume`
     // among its session capabilities. That is still a claim at the start, and the rule of `wake.rs` asks for a go-back that was SEEN: no `session/load` or `session/resume` of Grok was run, and the window check's

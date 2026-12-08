@@ -1481,6 +1481,56 @@ pub(crate) mod fixtures {
             ]
         })
     }
+
+    /// `droid exec --output-format acp` 1.25.0, the answer of the real program to `session/new` on 2026-12-08, and the same keys that its `session/fork` answers with. The mode is the option
+    /// `autonomy_level` (category `mode`, so the engine keeps it under that id and leaves the older `modes` list of the same answer out), whose values carry no words; the words of each value are in
+    /// the older list, which says `Build feature specs (read-only)` for `spec`. The models are cut to Factory's own `auto` (the real list had a model of the test account's own), and the option
+    /// for the effort, which belongs to that model, is left out.
+    pub(crate) fn droid() -> Value {
+        json!({
+            "sessionId": "droid-s1",
+            "models": {
+                "availableModels": [{"modelId": "auto", "name": "Auto Model", "description": "1x Factory token rate"}],
+                "currentModelId": "auto"
+            },
+            "modes": {
+                "currentModeId": "auto-medium",
+                "availableModes": [
+                    {"id": "normal", "name": "Auto (Off)", "description": "Auto-approves only read operations"},
+                    {"id": "spec", "name": "Spec", "description": "Build feature specs (read-only)"},
+                    {"id": "auto-low", "name": "Auto (Low)", "description": "Auto-approves file edits and low-risk actions during the session"},
+                    {"id": "auto-medium", "name": "Auto (Medium)", "description": "Auto-approves medium-risk actions during the session"},
+                    {"id": "auto-high", "name": "Auto (High)", "description": "Auto-approves all actions"}
+                ]
+            },
+            "configOptions": [
+                {
+                    "id": "autonomy_level",
+                    "name": "Autonomy Level",
+                    "description": "Which tool actions the agent may run without confirmation.",
+                    "category": "mode",
+                    "type": "select",
+                    "currentValue": "auto-medium",
+                    "options": [
+                        {"value": "normal", "name": "Auto (Off)"},
+                        {"value": "spec", "name": "Spec"},
+                        {"value": "auto-low", "name": "Auto (Low)"},
+                        {"value": "auto-medium", "name": "Auto (Medium)"},
+                        {"value": "auto-high", "name": "Auto (High)"}
+                    ]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "description": "The model used for this session. Changing this may also change the available Reasoning Effort options.",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "auto",
+                    "options": [{"value": "auto", "name": "Auto Model", "description": "1x Factory token rate"}]
+                }
+            ]
+        })
+    }
 }
 
 #[cfg(test)]

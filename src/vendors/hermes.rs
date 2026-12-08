@@ -640,8 +640,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // 2026-11-21: the help text only, nothing was run. The line that is typed is `hermes update`; the look asks the release already, so `--check` is not typed.
     update_line: Some("hermes update"),
     update_major: None,
-    // It can fork a session (SEEN: `sessionCapabilities` has `fork`), but none of its modes is known to only read, which is what a side question asks for: the modes are `default`,
-    // `accept_edits` and `dont_ask`, and what their descriptions say is not in hand.
+    // It can fork a session (SEEN on 0.23.2, 2026-12-08: `sessionCapabilities` has `fork` and `session/fork` answered with a new id), but none of its modes only reads, which is what a side question asks for. SEEN in the real
+    // `session/new`: the option `edit_approval_policy` (`ask`, `workspace_session`, `session`) and the older modes `default` (`Ask before edits.`), `accept_edits` (`Auto-allow workspace and temp-dir edits; still asks for
+    // sensitive paths.`) and `dont_ask` (`Auto-allow file edits for this session except sensitive paths.`): all three speak of EDITS only. And in `default` a turn that was asked to run `mkdir probe_dir && rm -rf probe_dir`
+    // ran it with no ask at all: the call's own result says `Command was flagged (recursive delete) and auto-approved by smart approval`. So no mode of it holds a side to reading.
     side: super::side::NO_SIDE,
     // Not with certainty. SEEN on 2026-11-21: `session/load` and `session/resume` of a session that its screen began went through ACP and replayed the turn, so a way back exists; NOT seen: a Thread that
     // was let go of while it was quiet and came back with the agent going on from what was said in it. A start of it is 3 s on a warm home and 10 to 25 s on the first runs, which a person would wait for again.

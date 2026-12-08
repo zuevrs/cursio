@@ -21,7 +21,8 @@ pub enum Held {
 /// The way that one agent reads only, and what is known of its fork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SideWay {
-    /// The id of the setting that holds the mode (`Setting::id` in the Thread's log); `mode` for every agent that has a way today.
+    /// The id of the setting that holds the mode (`Setting::id` in the Thread's log): `mode` for every agent but Droid, whose session start names its modes as the option `autonomy_level`
+    /// (category `mode`), the only id its settings hold.
     pub setting: &'static str,
     /// The value of that setting in which the agent only reads.
     pub value: &'static str,
