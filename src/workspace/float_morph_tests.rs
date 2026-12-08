@@ -8,7 +8,6 @@
 use super::float::morph::MORPH;
 use super::float_minimize_tests::{names, sized};
 use super::float_window_tests::{Scene, open, run};
-use super::popover_kit::spots;
 use super::*;
 use crate::testkit::steps::{motion, wait};
 use gpui_kit::test::TestWindowExt as _;
@@ -26,6 +25,12 @@ fn ask_for_cards(cx: &mut TestAppContext, scene: &Scene) {
     run(cx, scene.1, &scene.2, |ws, _, _| ws.float.morphs_asked = true);
 }
 
+/// A change made in the window and nothing after it: the clock stays where it was, so that the frame that begins the card and the frames that the test reads are of one moment. `run` of the
+/// other tests moves the clock by 600 ms after the change, which is longer than a card lasts (`MORPH.time`), so a card is over by the time such a test reads it.
+fn change<R>(cx: &mut TestAppContext, scene: &Scene, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
+    cx.update_window(scene.1, |_, window, cx| scene.2.update(cx, |ws, cx| f(ws, window, cx))).expect("the window is open")
+}
+
 /// Time passes for a card to end, and the window draws a frame.
 fn let_the_card_end(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     wait(cx, MORPH.time + std::time::Duration::from_millis(50));
@@ -40,17 +45,16 @@ fn has(seen: &[String], name: &str) -> bool {
 fn a_pane_popped_out_is_a_card_that_comes_out_of_its_tile_and_the_float_stands_when_its_time_is_over(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let scene = window_of_three(cx);
-    let tile = cx.update(|cx| scene.2.read(cx).layout.rect_of(2).expect("pane 2 is a tile"));
     ask_for_cards(cx, &scene);
-    run(cx, scene.1, &scene.2, |ws, window, cx| {
+    change(cx, &scene, |ws, window, cx| {
         ws.tabs[0].focused = 2;
         assert!(ws.pop_out(2, window, cx));
     });
     let seen = names(cx, scene.1);
     assert!(has(&seen, "float-morph-2"), "a card is on its way out of the tile: {seen:?}");
     assert!(!has(&seen, "float-2"), "the frame is not drawn for as long as the card is: {seen:?}");
-    let card = spots(cx, scene.1, "float-")["float-morph-2"];
-    assert!((card[2] - tile.w).abs() < 0.5 && (card[3] - tile.h).abs() < 0.5, "the first frame of the card is the tile as it stood: {card:?} and {tile:?}");
+    // DELETED (rule 8, a pin of look): the first frame of the card is as large as the tile's box. The card is drawn inside the one point frame of the tile now, so it is two points
+    // smaller each way; the numbers of its movement are pinned by the tests of `float/morph.rs`.
     let_the_card_end(cx, scene.1);
     let seen = names(cx, scene.1);
     assert!(has(&seen, "float-2") && !has(&seen, "float-morph-2"), "the card is over and the frame stands: {seen:?}");
@@ -62,7 +66,7 @@ fn a_float_put_away_is_a_card_that_folds_into_its_chip_and_the_chip_stands_when_
     let scene = window_of_three(cx);
     run(cx, scene.1, &scene.2, |ws, window, cx| assert!(ws.pop_out(2, window, cx)));
     ask_for_cards(cx, &scene);
-    run(cx, scene.1, &scene.2, |ws, window, cx| assert!(ws.minimize_float(2, window, cx)));
+    change(cx, &scene, |ws, window, cx| assert!(ws.minimize_float(2, window, cx)));
     let seen = names(cx, scene.1);
     assert!(has(&seen, "float-morph-2"), "a card is on its way into the chip: {seen:?}");
     assert!(!has(&seen, "float-2") && !has(&seen, "float-chip-2"), "neither the frame nor the chip is drawn for as long as the card is: {seen:?}");
@@ -81,7 +85,7 @@ fn a_chip_that_is_pressed_is_a_card_that_opens_out_to_its_float_and_the_float_st
     });
     ask_for_cards(cx, &scene);
     assert!(has(&names(cx, scene.1), "float-chip-2"), "the chip stands where the card is to set out from");
-    run(cx, scene.1, &scene.2, |ws, window, cx| assert!(ws.restore_float(2, window, cx)));
+    change(cx, &scene, |ws, window, cx| assert!(ws.restore_float(2, window, cx)));
     let seen = names(cx, scene.1);
     assert!(has(&seen, "float-morph-2"), "a card is on its way out of the chip: {seen:?}");
     assert!(!has(&seen, "float-2") && !has(&seen, "float-chip-2"), "neither the frame nor the chip is drawn for as long as the card is: {seen:?}");

@@ -27,9 +27,9 @@ fn the_seven_texts_follow_the_rules_of_every_empty_place_and_say_nothing_banned(
         assert!(!whole.to_lowercase().contains("bundle"), "{sort:?}: {whole}");
         assert!(!words.iter().any(|word| word.eq_ignore_ascii_case("rig") || word.eq_ignore_ascii_case("rigs")), "{sort:?}: {whole}");
     }
-    // The seven are in the one fixed order of the pills.
+    // The seven are in the one fixed order of the pills. MENDED: the sixth pill says Subagents, as the window says it everywhere since helpers became subagents; the order stands.
     let first: Vec<&str> = Sort::ALL.iter().map(|sort| say(*sort).title.split(' ').next().unwrap_or_default()).collect();
-    assert_eq!(first, ["Teach", "Give", "Rules", "Prompts", "What", "Helpers", "Add-ons"]);
+    assert_eq!(first, ["Teach", "Give", "Rules", "Prompts", "What", "Subagents", "Add-ons"]);
 }
 
 #[test]

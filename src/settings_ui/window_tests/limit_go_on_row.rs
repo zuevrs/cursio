@@ -43,10 +43,10 @@ fn the_row_is_on_the_page_with_the_banners_on_or_off_with_its_words_and_named_fo
     for banners in [true, false] {
         let (_guard, handle, view) = settings_window(cx, Page::Notifications, &config(banners, false));
         let boxes = reach(cx, handle, &view, "settings-limit-go-on");
-        for name in ["settings-limit-go-on", "settings-row-go-on-when-a-limit-resets"] {
+        for name in ["settings-limit-go-on", "settings-row-continue-when-a-limit-resets"] {
             assert!(boxes.has(name), "banners {banners}: {name} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
         }
-        let row = boxes.at("settings-row-go-on-when-a-limit-resets");
+        let row = boxes.at("settings-row-continue-when-a-limit-resets");
         let body = boxes.at("settings-body");
         assert!(row.y >= body.y && row.bottom() <= body.bottom() + 1.0, "banners {banners}: the row is in the page's window once the page is taken down to it: {body:?} {row:?}");
         if banners {

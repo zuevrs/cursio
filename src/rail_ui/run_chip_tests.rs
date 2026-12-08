@@ -32,6 +32,9 @@ fn run_of(status: RunStatus) -> Row {
 
 #[test]
 fn the_word_of_a_chip_is_in_warn_for_a_run_that_needs_the_person_in_ok_for_one_that_is_done_and_in_the_colour_of_its_dot_for_the_rest() {
+    // The colour of work asks `moves()`, and a window test that holds the window lock may turn motion off between the two reads of it here: the lock is taken first (`tip_travel_tests.rs`).
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let name = scheme.name;
@@ -54,6 +57,9 @@ fn the_word_of_a_chip_is_in_warn_for_a_run_that_needs_the_person_in_ok_for_one_t
 
 #[test]
 fn the_dot_of_a_chip_is_a_mark_and_keeps_the_colours_of_a_dot() {
+    // The colour of work asks `moves()`, and a window test that holds the window lock may turn motion off between the two reads of it here: the lock is taken first (`tip_travel_tests.rs`).
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let name = scheme.name;
@@ -73,6 +79,9 @@ fn the_dot_of_a_chip_is_a_mark_and_keeps_the_colours_of_a_dot() {
 
 #[test]
 fn the_word_of_a_chip_reads_better_than_its_dot_would_and_as_words_are_read_on_the_fill_of_the_chip_in_every_scheme() {
+    // The colour of work asks `moves()`, and a window test that holds the window lock may turn motion off between the two reads of it here: the lock is taken first (`tip_travel_tests.rs`).
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
     for scheme in schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ground = design::selected(&theme, Tone::Sunken);

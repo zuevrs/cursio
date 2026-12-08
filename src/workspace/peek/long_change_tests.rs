@@ -105,7 +105,8 @@ fn a_file_that_was_renamed_says_the_name_it_had_then_an_arrow_then_the_name_it_h
     assert!(!spots(cx, scene.handle, "peek-renamed-strip-from-name-0").is_empty() && !spots(cx, scene.handle, "peek-renamed-strip-from-rest-0").is_empty(), "the old name and its folders are in it");
 
     // The same file, as a change that has no word of a rename, has nothing before its name.
-    open_change(cx, &scene, Change { path: "lib/new_name.txt".to_string(), mark: files::Mark::Modified, from: None }, Some(gitops::Scope::Staged));
+    // MENDED to the new fact: a scope is read as git says the file stands in it (a rename too), so a change that has no word of a rename is opened on its own, without the scope.
+    open_change(cx, &scene, Change { path: "lib/new_name.txt".to_string(), mark: files::Mark::Modified, from: None }, None);
     assert!(drawn(cx, scene.handle, "peek-renamed-").is_empty(), "no arrow where nothing was renamed: {:?}", drawn(cx, scene.handle, "peek-renamed-"));
     assert!(!told(cx, &scene).contains("renamed from"));
 }

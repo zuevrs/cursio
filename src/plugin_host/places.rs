@@ -147,7 +147,7 @@ pub const BACKGROUND: Place = Place {
     id: PLACE_THREAD_BACKGROUND,
     what: tr_const!("the ground behind an empty Thread"),
     fill: Fill::Manifest("[[backgrounds]]"),
-    shape: "{ id, name, layers = [{ picture, depth }], parallax = { x, y }, reduced_motion }",
+    shape: "{ id, name, layers = [{ picture, depth, opacity?, bleed?, motion? }], parallax = { x, y }, reduced_motion, dark?, twin?, shader? }",
     take: Take::NOTHING,
     rule: tr_const!("A scene is whole or it is left out, and its pictures are files of the plugin's own folder."),
     limits: background_limits,

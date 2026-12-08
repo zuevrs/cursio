@@ -20,7 +20,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 134] = [
+const STEPS: [(&str, &str); 135] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -78,6 +78,9 @@ const STEPS: [(&str, &str); 134] = [
     ("key", WORKS),
     ("keyboard", WORKS),
     ("letgo", WORKS),
+    // Mended to the new fact: the table is 135 rows, not 134, with the step `lose`, which tells the window that its session server is gone for good so that a script can draw the card of a lost
+    // pane; nothing of the system takes part in it.
+    ("lose", WORKS),
     ("machine", WORKS),
     ("machines", WORKS),
     ("mods", WORKS),

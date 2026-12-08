@@ -70,7 +70,7 @@ fn a_line_of_what_it_has_says_the_names_and_how_many_and_what_cursio_put_in_is_o
 
 #[gpui_kit::test]
 fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx: &mut TestAppContext) {
-    let (_guard, handle, view, _home) = the_page(cx, "agent-page-has-kinds", &[]);
+    let (_guard, handle, view, home) = the_page(cx, "agent-page-has-kinds", &[]);
     // Mended to the new fact (the calm More): a row for each kind that has something in it and ONE row, `Nothing yet`, for the kinds that the agent can have and has none of, so that every kind is said
     // once and the same words are not said five times over. Mended again (2026-12-05): Codex's custom agents are read now, so its page counts six kinds that it has, not five.
     for (key, kinds) in [("claude", 7), ("opencode", 6), ("codex", 6)] {
@@ -83,7 +83,12 @@ fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx:
     // one that is empty. Mended to the new fact (2026-12-01): the page says what it is instead, in a line of its own (`agent-page-none-KIND`, `agent-page-unread-KIND`), which the next test pins.
     let boxes = pick_open(cx, handle, &view, "codex");
     assert!(!boxes.has("agent-page-has-plugins"), "Cursio does not read the plugins of Codex: {:?}", names(&boxes));
-    // Mended to the NEW fact (the skill folders of Gemini CLI, `gemini_grok_skills_tests`): Cursio reads its skills now, so its page has the line of them; its extensions are still not read, and are no line.
+    // Mended to the NEW fact (the skill folders of Gemini CLI, `gemini_grok_skills_tests`): Cursio reads its skills now, so a skill in its folder is a line of them (with none laid they are among the kinds
+    // that have nothing in them, in the one row); its extensions are still not read, and are no line.
+    // The skills of an agent are read where it has been: its folder holds a file of its own, which for Gemini CLI is its `settings.json` (`home_marks`).
+    write(&home, ".gemini/settings.json", "{}");
+    write(&home, ".gemini/skills/review/SKILL.md", "---\nname: review\ndescription: Look at a change\n---\nRead the diff.\n");
+    read_again(cx, &view, &home);
     let boxes = pick_open(cx, handle, &view, "gemini");
     assert!(boxes.has("agent-page-has-skills") && !boxes.has("agent-page-has-plugins"), "Cursio reads the skills of Gemini CLI and not its extensions: {:?}", names(&boxes));
 }
@@ -193,11 +198,13 @@ fn a_row_not_read_yet_ends_in_the_link_to_the_agents_own_screen_where_its_card_h
     // Beside the link the words `Not read yet` are the line under the title, as the line of the agent's own rules has them. Mended to the new fact: a kind with no link and no reason is no row (the
     // one quiet line names it), and a row with a reason and no link says the reason under its title and has nothing at the right: `Not read yet` beside a reason that says it is said twice.
     assert!(boxes.has("agent-page-unread-plugins-says") && !boxes.has("agent-page-unread-plugins-value"), "{:?}", names(&boxes));
-    // Mended to the new fact (2026-12-05): Codex's custom agents are read, so the kind with no link and no reason, which is no row and is named in the one quiet line, is Gemini CLI's subagents now.
+    // Mended to the new fact (2026-12-05): Codex's custom agents are read, so the kind with no link and no reason, which is no row and is named in the one quiet line, was Gemini CLI's subagents. Mended again:
+    // Cursio reads those too, so Gemini CLI has no such kind left and the quiet line is not drawn for it; its plugins are the row with a link.
     let boxes = pick_open(cx, handle, &view, "gemini");
-    assert!(!boxes.has("agent-page-unread-subagents") && boxes.has("agent-page-unread"), "{:?}", names(&boxes));
-    let boxes = pick_open(cx, handle, &view, "hermes");
-    assert!(boxes.has("agent-page-unread-skills-says") && !boxes.has("agent-page-unread-skills-value") && !boxes.has("agent-page-unread-skills-manage"), "{:?}", names(&boxes));
+    assert!(!boxes.has("agent-page-unread-subagents") && !boxes.has("agent-page-unread"), "{:?}", names(&boxes));
+    // Mended to the new fact: Cursio reads the skills of Hermes Agent now, so the one kind that a card gives a reason for and its own screen has no word for is the MCP servers of dsh.
+    let boxes = pick_open(cx, handle, &view, "dsh");
+    assert!(boxes.has("agent-page-unread-servers-says") && !boxes.has("agent-page-unread-servers-value") && !boxes.has("agent-page-unread-servers-manage"), "{:?}", names(&boxes));
     pick_open(cx, handle, &view, "codex");
     scrolled_to(cx, handle, &view, "agent-page-unread-plugins-manage");
     click(cx, handle, "agent-page-unread-plugins-manage");

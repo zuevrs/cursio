@@ -117,6 +117,10 @@ fn searched(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Sett
 /// The settings that are still set from two pages: none, now that the terminal's font family and size live on the Terminal page alone.
 const STILL_TWO: &[(&str, &str)] = &[];
 
+/// Titles that stand on two pages because one of them is the Keyboard page, which has a row for the key of every command of the palette, and the same words on the other page are the button of that
+/// command: two ways to one act, and not two controls of one setting.
+const ALSO_A_COMMAND: &[&str] = &["Add an agent\u{2026}"];
+
 #[gpui_kit::test]
 fn no_row_of_the_settings_has_the_title_of_a_row_on_another_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &nothing_hidden());
@@ -127,7 +131,7 @@ fn no_row_of_the_settings_has_the_title_of_a_row_on_another_page(cx: &mut TestAp
     for (at, (page, one)) in held.iter().enumerate() {
         for title in &one.titles {
             for (other, there) in &held[at + 1..] {
-                if there.titles.contains(title) {
+                if there.titles.contains(title) && !ALSO_A_COMMAND.contains(title) {
                     twice.push(format!("{title:?} is on {} and on {}", page.title(), other.title()));
                 }
             }

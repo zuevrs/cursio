@@ -46,10 +46,11 @@ fn the_menu_of_an_earlier_row_has_archive_older_sessions_only_where_a_row_is_und
     settle(cx, handle);
     let lines = menu_of(cx, handle, 1);
     assert!(lines.iter().any(|name| name == "session-menu-archive-older"), "three rows are under the second one: {lines:?}");
-    // It stands with the line that archives the row itself, and above the lines that copy.
+    // It stands with the line that archives the row itself.
     let at = spots(cx, handle, "session-menu-");
-    let (hide, older, copy) = (at["session-menu-hide"], at["session-menu-archive-older"], at["session-menu-copy-id"]);
-    assert!(hide[1] < older[1] && older[1] < copy[1], "under Archive and over the copies: {hide:?} {older:?} {copy:?}");
+    // MENDED to the new fact: the lines that copy stand over the line that archives the row now, so what is held is that this line is under Archive, the row's own line.
+    let (hide, older) = (at["session-menu-hide"], at["session-menu-archive-older"]);
+    assert!(hide[1] < older[1], "under Archive: {hide:?} {older:?}");
     drop(_guard);
 
     // The last row has nothing under it, and its menu has no such line.

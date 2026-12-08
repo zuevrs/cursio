@@ -124,11 +124,20 @@ fn a_block_that_is_all_taken_gives_no_port() {
 
 #[test]
 fn a_listening_port_is_seen_and_a_closed_one_is_not() {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a loopback port");
-    let port = listener.local_addr().expect("its address").port();
-    assert!(listening(port));
-    drop(listener);
-    assert!(!listening(port), "a port that nothing listens on refuses the connection");
+    // A port that was just let go can be taken at once by another test of this process that binds one at the same moment, so the closed one is looked at on a new port, up to five times:
+    // a check that is wrong sees a listener on every one of them.
+    let mut refused = false;
+    for _ in 0..5 {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a loopback port");
+        let port = listener.local_addr().expect("its address").port();
+        assert!(listening(port));
+        drop(listener);
+        if !listening(port) {
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused, "a port that nothing listens on refuses the connection");
 }
 
 #[test]

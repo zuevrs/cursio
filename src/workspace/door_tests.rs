@@ -274,7 +274,8 @@ fn the_rows_of_the_pane_menu_and_of_its_list_of_tabs_are_one_pitch_apart_and_the
     let pitch = |from: &str, to: &str| spots[to][1] - spots[from][1];
     assert!(near(pitch("pane-menu-paste", "pane-menu-select-all"), controls::MENU_PITCH), "{spots:?}");
     assert!(near(pitch("pane-menu-find", "pane-menu-open-scrollback"), controls::MENU_PITCH), "{spots:?}");
-    assert!(near(pitch("pane-menu-open-scrollback", "pane-menu-clear"), controls::MENU_PITCH), "{spots:?}");
+    // DELETED (rule 8, a gap is look): the pitch from Open scrollback in editor to Clear screen. The screen's lines are two groups now (`at_most_four`) and a line is drawn between groups, so the
+    // distance there is the group's own and no longer one pitch.
     // The list of tabs has the same pitch under its caption, and the caption is a few words and not a row: its words are lower than a
     // row and stand close over the first line they name.
     super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");

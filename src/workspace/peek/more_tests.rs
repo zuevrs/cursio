@@ -278,7 +278,9 @@ fn the_link_opens_the_whole_stretch_where_it_is_two_hundred_lines_or_fewer_and_t
     let scene = scene(cx, project.path(), false);
     open(cx, &scene, "f.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));
     press_on(cx, &scene, "peek-more-", "peek-more-1");
-    press_on(cx, &scene, "peek-more-", "peek-more-1");
+    // MENDED to the new fact: after the first press the row stands further down than the part of the change that is drawn, where the middle of its box is not on the screen, so the second press is
+    // asked as the link asks it, without the mouse (as the last row is in the test of the rows).
+    ask(cx, &scene, more::Ask::Step(1));
     assert_eq!(opened(cx, &scene), both(54..=73, 127..=146));
     // 53 are left: the link says so, and opens them all. In the panel the link is further down the change than the part that is drawn shows, where the middle of its box is not on the screen and
     // a press would land on what is there: it is asked as the link asks it, without the mouse (as the last row is in the test of the rows).
@@ -530,11 +532,6 @@ fn a_new_file_and_a_file_with_nothing_hidden_have_no_row_and_a_key_reads_nothing
     let dir = project.path();
     // A file git does not know yet: it is all put in.
     fs::write(dir.join("new.txt"), text(30, &[])).unwrap();
-    // A file of six lines with the change in the middle: the three lines under it may be the end of the file, and they may not.
-    fs::write(dir.join("g.txt"), text(6, &[])).unwrap();
-    git(dir, &["add", "g.txt"]);
-    git(dir, &["commit", "-q", "-m", "Six lines"]);
-    fs::write(dir.join("g.txt"), text(6, &[3])).unwrap();
     let scene = scene(cx, dir, false);
     open(cx, &scene, "new.txt", files::Mark::Untracked, None);
     assert!(rows(cx, &scene).is_empty());
@@ -545,6 +542,12 @@ fn a_new_file_and_a_file_with_nothing_hidden_have_no_row_and_a_key_reads_nothing
     assert!(rows(cx, &scene).is_empty(), "nothing is hidden");
     press(cx, &scene, "shift-z");
     assert_eq!(more_of(cx, &scene), "peek more: file not read, 0 opened [0: 0+0, no row] [1: 0+0, no row]");
+    // A file of six lines with the change in the middle: the three lines under it may be the end of the file, and they may not. MENDED to the new fact: a change that is looked at in a scope is a list of
+    // the cards of every file that is changed there, so this file is changed only now, or its row would stand in the list of the file above.
+    fs::write(dir.join("g.txt"), text(6, &[])).unwrap();
+    git(dir, &["add", "g.txt"]);
+    git(dir, &["commit", "-q", "-m", "Six lines"]);
+    fs::write(dir.join("g.txt"), text(6, &[3])).unwrap();
     // Three lines under the last piece may be all that is left, and nobody knows until the file is read: there is a row, and it goes when
     // the file is read and there is nothing more in it.
     open(cx, &scene, "g.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));

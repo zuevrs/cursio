@@ -1489,9 +1489,11 @@ mod tests {
         }
     }
 
-    /// The groups of the picture, in its order, for a Terminal: the text, the pane, the screen, Close.
-    const TERMINAL_PANE_GROUP: [&str; 5] = ["split-right", "split-down", "float", "zoom", "move"];
-    const TERMINAL_SCREEN_GROUP: [&str; 4] = ["find", "open-scrollback", "clear", "restart"];
+    /// The groups of the picture, in its order, for a Terminal: the text, the pane (how it stands among the others, how it is shown, where it goes), the screen (what is looked for in it, what makes it
+    /// clean or new), Close. MENDED to the new fact: every group of a menu has one to four lines (`at_most_four`), so what was one group of the pane is three and what was one of the screen is two.
+    const SPLITS: [&str; 3] = ["split-right", "split-down", "float"];
+    const SCREEN_FIND: [&str; 2] = ["find", "open-scrollback"];
+    const SCREEN_CLEAN: [&str; 2] = ["clear", "restart"];
 
     #[test]
     fn the_screens_menu_is_the_pictures_list_in_this_windows_words() {
@@ -1499,10 +1501,13 @@ mod tests {
         // Something is selected: Copy and Ask agent | Paste, Select all | the pane (it splits, pops out, zooms, goes to another tab) | its screen
         // (find, read as a file, clear) | Close. The order is Tern's picture, the words are this window's.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(true, seen));
-        assert_eq!(menu.keys(), [vec!["copy", "ask"], vec!["paste", "select-all"], TERMINAL_PANE_GROUP.to_vec(), TERMINAL_SCREEN_GROUP.to_vec(), vec!["close"]]);
+        assert_eq!(
+            menu.keys(),
+            [vec!["copy", "ask"], vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom"], vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
+        );
         // Nothing is: Ask agent is not in the menu at all (it is not a row that is grey and teaches the feature), nor is Copy.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(false, seen));
-        assert_eq!(menu.keys(), [vec!["paste", "select-all"], TERMINAL_PANE_GROUP.to_vec(), TERMINAL_SCREEN_GROUP.to_vec(), vec!["close"]]);
+        assert_eq!(menu.keys(), [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom"], vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]);
         // What only the head has is not in it: no break out, no services, no processes, no manager.
         let all: Vec<&str> = menu.keys().into_iter().flatten().collect();
         for left_out in ["break-out", "services", "processes", "manager-make"] {
@@ -1512,16 +1517,16 @@ mod tests {
         let alone = PaneFacts { tabs: Vec::new(), ..terminal_pane(false, seen) };
         assert_eq!(
             pane_menu_lines(PaneMenuKind::Screen, alone).keys(),
-            [vec!["paste", "select-all"], vec!["split-right", "split-down", "float", "zoom"], TERMINAL_SCREEN_GROUP.to_vec(), vec!["close"]]
+            [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
         );
         // An agent's thread keeps what applies to it: Paste, the pane's lines and Close; it has no screen to select all of, to find in, to read
         // as a file or to clear.
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], TERMINAL_PANE_GROUP.to_vec(), vec!["close"]]);
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], SPLITS.to_vec(), vec!["zoom"], vec!["move"], vec!["close"]]);
         // The only pane of a tab: no zoom (it has all of the tab), Float pane is there, greyed, and Close says that the tab goes with it.
         let lone = pane_menu_lines(PaneMenuKind::Screen, lone_pane());
         assert_eq!(
             lone.keys(),
-            [vec!["paste", "select-all"], vec!["split-right", "split-down", "float", "move"], TERMINAL_SCREEN_GROUP.to_vec(), vec!["close"]]
+            [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
         );
         let line_of = |key: &str| lone.groups.iter().flatten().find(|line| line.key == key).cloned().expect("the line is there");
         let greyed = line_of("float");
@@ -1634,9 +1639,12 @@ mod tests {
             [
                 vec!["copy", "ask"],
                 vec!["paste", "select-all"],
-                TERMINAL_PANE_GROUP.to_vec(),
-                TERMINAL_SCREEN_GROUP.to_vec(),
-                vec!["break-out", "services", "processes"],
+                SPLITS.to_vec(),
+                vec!["zoom"],
+                vec!["move", "break-out"],
+                SCREEN_FIND.to_vec(),
+                SCREEN_CLEAN.to_vec(),
+                vec!["services", "processes"],
                 vec!["manager-make"],
                 vec!["close"]
             ]
@@ -1647,9 +1655,12 @@ mod tests {
             menu.keys(),
             [
                 vec!["paste"],
-                TERMINAL_PANE_GROUP.to_vec(),
-                vec!["break-out", "form-screen", "processes"],
-                vec!["copy-session-id", "fork", "manager-make", "manager-adopt"],
+                SPLITS.to_vec(),
+                vec!["zoom"],
+                vec!["move", "break-out"],
+                vec!["form-screen", "processes"],
+                vec!["fork", "manager-make", "manager-adopt"],
+                vec!["copy-session-id"],
                 vec!["close"]
             ]
         );
@@ -1657,7 +1668,7 @@ mod tests {
         let menu = pane_menu_lines(PaneMenuKind::Head, lone_pane());
         assert_eq!(
             menu.keys(),
-            [vec!["paste", "select-all"], vec!["split-right", "split-down", "float", "move"], TERMINAL_SCREEN_GROUP.to_vec(), vec!["services"], vec!["close"]]
+            [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["services"], vec!["close"]]
         );
     }
 

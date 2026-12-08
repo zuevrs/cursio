@@ -464,7 +464,8 @@ mod tests {
         let names = |query: &str| -> Vec<&str> { order(query, &rows).into_iter().map(|at| rows[at].label).collect() };
         // "chat" is one letter from "changes" (Density), "changed" (Tab details), "what" (Pane text size) and "that" (two rows), and
         // none of them is what the person means: the rows that are about Threads are (Thread has its capital: fix6_thread_capital).
-        assert_eq!(names("chat"), ["Tools for Threads", "Add an agent\u{2026}"]);
+        // Mended to the new fact: the label of the row on the Agents page is the shorter of the two now, and of two rows that score the same the shorter label comes first.
+        assert_eq!(names("chat"), ["Add an agent\u{2026}", "Tools for Threads"]);
         // "hook" is one letter from "hotkey", which six rows keep, and finds the row that is about hooks.
         assert_eq!(names("hook"), ["Agents on this computer"]);
         // "font" finds the row that has the word, and not rows that only have one like it.
@@ -489,11 +490,11 @@ mod tests {
         assert_eq!(grouped.iter().map(|hit| hit.1).collect::<String>(), "acbed");
         assert!(best_page_first(Vec::<(&str, char)>::new(), |hit| hit.0).is_empty());
         // What the rank puts first is the first of the first page, whatever page stands first in the sidebar (Agents does, and the
-        // shorter label of the two that score the same is on Tools; Thread has its capital: fix6_thread_capital).
+        // shorter label of the two that score the same is on Agents now; Thread has its capital: fix6_thread_capital).
         let rows = real_rows();
         let hits = rank("chat", &rows);
         let pages = best_page_first(hits, |hit| rows[hit.index].page);
-        assert_eq!(rows[pages[0].index].label, "Tools for Threads");
+        assert_eq!(rows[pages[0].index].label, "Add an agent\u{2026}");
     }
 
     #[test]

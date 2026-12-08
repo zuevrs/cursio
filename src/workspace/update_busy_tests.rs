@@ -250,6 +250,8 @@ fn a_click_in_the_window_counts_as_the_person_being_at_work(cx: &mut TestAppCont
     let (_guard, handle, _view) = open(cx, "click", "install_updates = true\n", None, false);
     crate::widgets::advance_clock(Duration::from_secs(600));
     assert!(!since_touch().is_some_and(|ago| ago < Duration::from_secs(1)), "nothing was clicked for ten minutes");
-    click_at(cx, handle, 4.0, 4.0);
+    // MENDED: the press is in the middle of the window and not at its corner, where a plain press is also a press on the place that drags the window (`drag_window`: `start_window_move`), which GPUI's
+    // test window cannot do and stops the test for. The window hears a press wherever it is made.
+    click_at(cx, handle, 500.0, 400.0);
     assert!(since_touch().is_some_and(|ago| ago < Duration::from_secs(1)), "a click in the window is heard: {:?}", since_touch());
 }

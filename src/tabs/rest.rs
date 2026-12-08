@@ -26,7 +26,8 @@ const SCROLLS: f32 = 2.0;
 ///
 /// The strip at its end shows the last `view` points of its chips. If the first of them falls inside a chip, that chip shows its tail, which is empty, and the strip begins on it. It is
 /// let go on to the left edge of the next chip instead, and that is what is returned: how far that edge is past the one the end of the chips gave. Where the chips are all cells of one
-/// width that fill the strip, the view begins on a cell by itself and this is nothing, so a strip of plain tabs is laid out as it was.
+/// width that fill the strip, the view begins on a cell by itself and this is nothing, so a strip of plain tabs is laid out as it was. A strip that scrolls by less than that way keeps none
+/// either: the room would be more than the scroll, and with it in the strip it would not scroll at all.
 pub fn free_end(chips: &[Span], view: f32) -> f32 {
     let Some(end) = chips.iter().map(|chip| chip.right).reduce(f32::max) else { return 0.0 };
     if view.is_nan() || view <= 0.0 || end <= view + SCROLLS {
@@ -37,7 +38,9 @@ pub fn free_end(chips: &[Span], view: f32) -> f32 {
         return 0.0;
     }
     let next = chips.iter().map(|chip| chip.left).filter(|left| *left >= begins - 1.0).reduce(f32::min);
-    next.map_or(0.0, |left| (left - begins).floor().max(0.0))
+    let room = next.map_or(0.0, |left| (left - begins).floor().max(0.0));
+    // A room as large as the scroll itself is no room at all: with it in the strip it would not scroll, the room would go, and the strip would scroll again, frame after frame.
+    if room >= begins { 0.0 } else { room }
 }
 
 /// The place to put a strip at when it settles, as how far it is scrolled from its start: the left edge of a chip, the nearest to `at` (where it is now). The end of the strip counts as
@@ -112,6 +115,13 @@ mod tests {
         let (chips, view) = (with_a_chip(), 610.0);
         let free = free_end(&chips, view);
         assert_eq!(1254.0 + free - view, 666.0);
+    }
+
+    #[test]
+    fn a_strip_that_scrolls_by_less_than_the_way_to_the_next_chip_keeps_nothing_free() {
+        // Two chips and a sliver of a third end 3.5 points past a view of 220: the room to the next chip would be 100, far more than the scroll, and with it the strip would not scroll at all.
+        let chips = row(&[(0.0, 100.0), (104.0, 100.0), (208.0, 15.5)]);
+        assert_eq!(free_end(&chips, 220.0), 0.0);
     }
 
     #[test]

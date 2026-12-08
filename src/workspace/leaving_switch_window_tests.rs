@@ -80,7 +80,9 @@ fn a_switch_that_would_end_programs_waits_for_the_card_and_keep_leaves_the_threa
     assert!(!continued_with_codex(&rows), "keeping the agent is not a switch: {rows:?}");
     assert_eq!(who_and_panes(cx, &scene), ("Claude Code".to_string(), 1));
     let seen = controls(cx, &scene);
-    assert!(!seen.contains("chat-leaving-switch:") && seen.contains("chat-tray:"), "the card is gone and the tray is back:\n{seen}");
+    // Mended to the new fact: this Thread is at its limit, so the card of the way out of that failed turn is the one that stands over the field once the card of the leave is gone, and the tray
+    // gives way to it as it gives way to a question (`card_up` in `render.rs`); the tray is there again when that card is shut.
+    assert!(!seen.contains("chat-leaving-switch:") && seen.contains("chat-error-card:"), "the card is gone and the card of the failed turn is back:\n{seen}");
 }
 
 #[gpui_kit::test]
