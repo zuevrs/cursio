@@ -408,6 +408,9 @@ const SIGNED_OUT: &[&str] = &[
     "invalid x-api-key",
     "invalid_api_key",
     "incorrect api key",
+    "no api key",
+    "api key is missing",
+    "missing api key",
     "authentication_error",
     "unauthorized",
     "forbidden",
@@ -996,6 +999,8 @@ mod tests {
         never(INTERNAL_ERROR, "403 Forbidden", Why::SignedOut);
         never(INTERNAL_ERROR, "claude is not signed in: use /login", Why::SignedOut);
         never(INTERNAL_ERROR, "529 overloaded_error: and then your token has expired", Why::SignedOut);
+        // A key that is not there at all (dsh, a home with none): sending the message again finds the same empty home.
+        never(INTERNAL_ERROR, "Internal error: turn failed: llm-deepseek: no API key for provider route \"deepseek-official\"; store DEEPSEEK_API_KEY", Why::SignedOut);
         // A limit of any kind, which is `build50`'s.
         never(INTERNAL_ERROR, "rate_limit_error: 5-hour limit reached \u{b7} resets in 2h", Why::Limit);
         never(INTERNAL_ERROR, "429 Too Many Requests: retry after 90", Why::Limit);

@@ -725,18 +725,18 @@ pub fn clean_error_words(raw: &str) -> &str {
 }
 
 /// Whether `text` is what the engine says when it gives up on an agent that took too long to start (`Engine::tick`: 30 seconds for a program on the disk, 120
-/// for a launcher that fetches what it runs): the words of what it printed first, of a launcher that printed nothing, or of the question that is true of every
-/// agent. The Thread says one sentence of its own for all three (`words::DID_NOT_START`: `Claude Code did not start in time`, build240, his A710) and keeps
+/// for a launcher that fetches what it runs, and what the card of an agent says whose first start is long): the words of what it printed first, of a launcher that printed nothing, of the question that is true of every
+/// agent, or of a slow start (`Engine::slow_start_words`). The Thread says one sentence of its own for all of them (`words::DID_NOT_START`: `Claude Code did not start in time`, build240, his A710) and keeps
 /// what the agent itself printed behind `Details`; what the engine guessed of the cause (a slow network) stays on the screen of the Terminal, where it was said.
 pub(crate) fn is_start_timeout(text: &str) -> bool {
     let text = text.trim();
     text.starts_with("the agent did not answer when Cursio started it") || (text.starts_with('`') && text.contains(" did not start the agent in "))
 }
 
-/// The first thing the agent printed, as the engine's words of a start that was given up on carry it (`the first it printed was: ...`): nothing where
-/// the words say none.
+/// The thing the agent printed, as the engine's words of a start that was given up on carry it: the first line of it (`the first it printed was: ...`), or, for an agent whose card says that its
+/// first start is long and that was still there (`Engine::slow_start_words`), the last (`the last it printed was: ...`); nothing where the words say none.
 pub(crate) fn printed_first_of(said: &str) -> String {
-    said.split_once("the first it printed was: ").map(|(_, first)| first.trim().to_string()).unwrap_or_default()
+    said.split_once("the first it printed was: ").or_else(|| said.split_once("the last it printed was: ")).map(|(_, printed)| printed.trim().to_string()).unwrap_or_default()
 }
 
 /// The sentence of a start that was given up on, with the agent's name in the place of "The agent".

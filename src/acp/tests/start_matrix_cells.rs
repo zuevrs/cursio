@@ -186,7 +186,13 @@ fn a_banner_before_the_first_protocol_line_is_no_failure_and_a_start_that_never_
             talk.later(Duration::from_secs(100));
             talk.ev(Ev::Tick);
             let words = told_in_words(id, "a launcher that says nothing", &talk, Some(1));
-            assert!(words[0].contains(" did not start the agent in "), "{who}: {words:?}");
+            // Mended to the new fact (b5659): dsh's card says that its first start is long, so it is not a launcher and is given up on at its own number with words that say what is true of a slow start, not a launcher's.
+            if id.spec().initialize_within_secs.is_some() && !crate::asked::fetches(&options_of(id, None).command[0]) {
+                assert!(words[0].starts_with("the agent did not answer when Cursio started it, after "), "{who}: {words:?}");
+                assert!(!words[0].contains("does it speak"), "{who}: a slow start is not asked whether it speaks the protocol: {words:?}");
+            } else {
+                assert!(words[0].contains(" did not start the agent in "), "{who}: {words:?}");
+            }
         } else {
             let words = told_in_words(id, "a program that says nothing", &talk, Some(1));
             assert_eq!(words, [own], "{who}: the words of its card where it has them, and the question that is true of every agent where it has none");

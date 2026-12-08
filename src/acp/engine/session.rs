@@ -165,8 +165,9 @@ impl Engine {
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
         self.not_read_said = false;
-        // Nor has its agent said that it is getting itself ready (`preparing_tick`).
+        // Nor has its agent said that it is getting itself ready (`preparing_tick`), nor printed a line that shows it alive (`start_goes_on`).
         self.preparing = None;
+        self.printed_at = None;
         // Nor has it the wakeups and the crons of the program before it: they lived in that program.
         self.wakeups.forget();
         out.push(Out::Agent(request(id, "initialize", initialize_params(self.vendor(), self.opts.interactive, self.serves_terminals()))));

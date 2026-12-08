@@ -194,7 +194,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     draft_frame: None,
     // Named by dsh's own `--help` (`-V, --version`). The look at the agents asks for it, and compares it with the newest that the feed names (`update_feed`).
     version_args: Some(&["--version"]),
-    typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
+    // SEEN with a real dsh 0.2.2-rc.5 on 2026-12-08 (`dsh --profile sdk`, a new private HOME, no Cursio in the way, no model asked): the first start in a HOME answered `initialize` after 60.7 s at a load of 3.8, the second after 2.1 s and the third
+    // after 1.0 s. Its own `initialize` took 46 to 50 s on a loaded Mac (real checks C211 and C212), and `dsh --profile acp` gave none in 150 s at a load of 34 to 39 with the swap full (C210). A minute is what a first start takes on a quiet Mac: it is
+    // the count under which a Thread says that its first start is long (`first_start_words`), and the silence of a start is told after it and not at the 20 s that the others have.
+    typical_start_secs: 60,
     first_session_within_secs: None,
     customize: CUSTOMIZE,
     // Its own `--help` names no flag for the model or how much it thinks (its screen is a profile): nothing is put on its line.
@@ -222,7 +225,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The commands of dsh's own screen, but `/plan`, which the window's own command answers first (`chat_offer::said`). `compact` is here although the window leaves `/compact` to an agent that compacts.
     screen_only: &["compact", "feedback", "goal", "permission", "export"],
     sign_in_route: super::SignInRoute::InThread,
-    initialize_within_secs: None,
+    // The first start in a new home answers `initialize` after 60.7 s on a quiet Mac (above), and 30 s ended every first Thread of a new person with a question about the protocol (b5659). 120 s is twice the longest time that was measured quiet:
+    // it is a bound with room, as Hermes Agent's (`hermes.rs`), multiplied by the factor of a busy computer (`computer_load::start_factor`), and it goes on while dsh prints (`Engine::start_goes_on`).
+    initialize_within_secs: Some(120),
     own_screen: super::own_screen::NOTHING_KNOWN,
     // None: none of the commands of dsh's own screen that were read ends it (`screen_only` above holds the five, and none of them leaves), so a dsh in a terminal is never let go of.
     exit_line: None,

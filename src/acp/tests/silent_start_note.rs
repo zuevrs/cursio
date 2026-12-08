@@ -64,7 +64,16 @@ fn an_agent_whose_card_has_no_note_and_a_program_that_no_card_names_keep_the_que
         let secs = card.initialize_within_secs.map_or(31, |own| own.max(30) + 1);
         let talk = silent_for(command(&[card.tui_binary, "acp"]), secs);
         assert_eq!(talk.exit, Some(1), "{}: {}", card.display_name, talk.plain());
-        assert_eq!(told_wrong(&talk), [QUESTION], "{}", card.display_name);
+        // Mended to the new fact (b5659, b5660): a card that says its first start is long (dsh, Hermes Agent) is asked no question about the protocol when its program is still there and has said nothing: it was slow, and the words say so
+        // (`slow_first_start.rs` holds them whole). The question is the same byte for byte for every card that says nothing of a long start.
+        if card.initialize_within_secs.is_some() {
+            let words = told_wrong(&talk);
+            assert_eq!(words.len(), 1, "{}: {:?}", card.display_name, talk.chat);
+            assert!(words[0].starts_with("the agent did not answer when Cursio started it, after ") && words[0].ends_with("it had printed nothing"), "{}: {words:?}", card.display_name);
+            assert!(!words[0].contains("does it speak"), "{}: {words:?}", card.display_name);
+        } else {
+            assert_eq!(told_wrong(&talk), [QUESTION], "{}", card.display_name);
+        }
     }
     // No card names this program.
     let talk = silent_for(command(&["/opt/fake/agent", "--acp"]), 31);

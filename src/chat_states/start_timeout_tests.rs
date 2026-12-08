@@ -12,10 +12,14 @@ const ID: &str = "00000000-0000-4000-8000-00000000d240";
 const FIRST: &str = "the agent did not answer when Cursio started it; the first it printed was: npm WARN something";
 const SILENT: &str = "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?";
 const LAUNCHER: &str = "`npx` did not start the agent in 2m: a slow or missing network is the usual cause. It asks the npm registry when it starts and downloads a new release first. Try again starts it once more.";
+// The words of a start whose card says that it is long and whose program was still there (`Engine::slow_start_words`): one with a line that the agent last printed, one that was getting itself ready, one that printed nothing.
+const SLOW_LAST: &str = "the agent did not answer when Cursio started it, after 2m: its first start can take minutes, a later one is quick, and it had not finished; the last it printed was: loading the runtime";
+const SLOW_READY: &str = "the agent did not answer when Cursio started it, after 15m: it was still getting itself ready, and starting it again picks up where it stopped; the last it printed was: hermes: preparing dependencies";
+const SLOW_QUIET: &str = "the agent did not answer when Cursio started it, after 2m: its first start can take minutes, a later one is quick, and it had printed nothing";
 
 #[test]
-fn the_three_ways_the_engine_gives_up_on_a_start_are_one_sentence_that_names_no_cause() {
-    for said in [FIRST, SILENT, LAUNCHER] {
+fn the_ways_the_engine_gives_up_on_a_start_are_one_sentence_that_names_no_cause() {
+    for said in [FIRST, SILENT, LAUNCHER, SLOW_LAST, SLOW_READY, SLOW_QUIET] {
         assert!(is_start_timeout(said), "{said}");
         let plain = plain_error(said);
         assert_eq!(plain.line, words::DID_NOT_START, "{said}");
@@ -23,9 +27,13 @@ fn the_three_ways_the_engine_gives_up_on_a_start_are_one_sentence_that_names_no_
         assert!(!plain.line.to_ascii_lowercase().contains("network") && !plain.line.contains("protocol"), "no cause is guessed: {}", plain.line);
     }
     assert_eq!(plain_error(FIRST).details, "npm WARN something", "only what the agent printed is behind Details");
-    for said in [SILENT, LAUNCHER] {
+    for said in [SILENT, LAUNCHER, SLOW_QUIET] {
         assert_eq!(plain_error(said).details, "", "{said}: the engine's own words are not words of the agent's");
     }
+    // The words of a slow start carry the LAST line that the agent printed, and that line is the agent's own: it is behind Details as the first is for every other start, and the engine's own sentence (what it was doing, and that
+    // another start is quick) stays on the screen of the Terminal, where it was said.
+    assert_eq!(plain_error(SLOW_LAST).details, "loading the runtime");
+    assert_eq!(plain_error(SLOW_READY).details, "hermes: preparing dependencies");
 }
 
 #[test]

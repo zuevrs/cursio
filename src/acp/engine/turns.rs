@@ -1368,13 +1368,16 @@ impl Engine {
         self.fetching_tick(out);
         self.preparing_tick(out);
         match self.phase {
-            Phase::Init(_) if self.now.saturating_sub(self.since) > self.start_within() => {
-                // What it printed first says why better than a question does: that it died on a stack trace, say. A launcher that printed
+            // An agent whose card says that its first start is long, and whose program is there and shows signs of life, is not given up on at the card's number (`start_goes_on`).
+            Phase::Init(_) if self.start_given_up() => {
+                // Where the card says that the first start is long and the program is still there, the words say what is true of it: it was getting itself ready, or it was slow (`slow_start_words`), and not that it may not speak the
+                // protocol. Else what it printed first says why better than a question does: that it died on a stack trace, say. A launcher that printed
                 // nothing is told by what it is: the agent has not been run yet, so there is nothing to ask whether it speaks the protocol.
-                let words = match (self.first_printed.first(), self.launcher()) {
-                    (Some(first), _) => format!("the agent did not answer when Cursio started it; the first it printed was: {}", cut(first.trim(), 200)),
-                    (None, Some(program)) => self.launcher_words(program),
-                    (None, None) => self.quiet_start_words(),
+                let words = match (self.slow_start_words(), self.first_printed.first(), self.launcher()) {
+                    (Some(words), _, _) => words,
+                    (None, Some(first), _) => format!("the agent did not answer when Cursio started it; the first it printed was: {}", cut(first.trim(), 200)),
+                    (None, None, Some(program)) => self.launcher_words(program),
+                    (None, None, None) => self.quiet_start_words(),
                 };
                 self.fatal(words, out);
             }
@@ -1385,10 +1388,12 @@ impl Engine {
             Phase::Init(_) if !self.fetching_said && self.start_window(1) > START_WITHIN && self.now.saturating_sub(self.since) > START_WITHIN => {
                 self.fetching_said = true;
                 let name = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
-                let why = if self.launcher().is_some() { "it may be downloading a new release" } else { "a first start can take a minute or two" };
+                let why = if self.launcher().is_some() { "it may be downloading a new release" } else { "a first start can take minutes" };
                 let shown = self.look.dim(&format!("still starting `{name}`: {why}"));
                 self.note(out, &shown);
             }
+            // Past its first minute the same is said once for each minute, with what the agent last printed (`start_minute_tick`): the wait of such an agent may go on for as long as it shows signs of life.
+            Phase::Init(_) if self.start_minute_due() => self.start_minute_tick(out),
             // Nobody is waited for, and the agent is silent: not a person who is choosing a way to sign in, and not an agent that
             // goes on saying things (loading a session tells all of it). The agent's own sign-in (`Phase::Auth`) is waited for
             // by a rule of its own: it may be one that is gone through in a browser.
@@ -1550,6 +1555,81 @@ impl Engine {
         self.preparing = Some((from, Some(secs)));
         let who = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
         self.window(out, chat::Event::Preparing { who, secs });
+    }
+
+    /// Whether the wait for `initialize` is over: the number of the card is past (`start_within`, a busy computer's factor in it) and the start does not go on (`start_goes_on`), or the start of an agent whose card says that
+    /// it is long has gone on for `LONG_START_MOST`, which no factor of a busy computer lengthens.
+    fn start_given_up(&self) -> bool {
+        let waited = self.now.saturating_sub(self.since);
+        (waited > self.start_within() && !self.start_goes_on()) || (self.has_long_start() && waited > LONG_START_MOST)
+    }
+
+    /// Whether the card of this agent says that its first start is long (`VendorSpec::initialize_within_secs`) and a program on the disk starts it (a launcher has the wait of its own, `start_window`).
+    fn has_long_start(&self) -> bool {
+        self.launcher().is_none() && self.vendor().is_some_and(|card| card.initialize_within_secs.is_some())
+    }
+
+    /// Whether the wait for `initialize` goes on past the number of the card (`start_within`): the card says that this agent's first start is long (dsh in a new home, Hermes Agent's launcher syncing the dependencies of a data root
+    /// that has none, which took minutes), the program is still there (the end of one is `gone`, which ends the wait at once) and it shows a sign of life: it said that it is getting itself ready (`preparing`: Hermes prints that
+    /// ONE line and then nothing for minutes), or it printed a line within the last `START_SIGN_OF_LIFE`. It is given up on at `LONG_START_MOST` whatever it prints. An agent whose card says nothing of a long start keeps the
+    /// number that a program on the disk always had, and one that prints nothing is given up on at the card's number.
+    fn start_goes_on(&self) -> bool {
+        if !self.has_long_start() || self.now.saturating_sub(self.since) > LONG_START_MOST {
+            return false;
+        }
+        self.preparing.is_some() || self.printed_at.is_some_and(|at| self.now.saturating_sub(at) <= START_SIGN_OF_LIFE)
+    }
+
+    /// What a start that was given up on is told by where `has_long_start` and the program is still there: that it did not answer in the time that it was given, and what is true of it, not a question about the protocol. It
+    /// was getting itself ready (it said so, and what Hermes Agent's launcher does with a data root that has none is kept where it stopped: a start that is begun again was answered after 151 s when the two before it had been ended at
+    /// 240 s), or its first start takes minutes and it had not finished (dsh answered after 60.7 s the first time in a home and after 2.1 s the second), with the last that it printed where it printed anything. The first words are the ones
+    /// that a Thread reads a start that was given up on by (`thread_states::is_start_timeout`), and what the agent printed is behind `Details` of the card, as for every start. None for a launcher, and for a card that says nothing of a long start.
+    fn slow_start_words(&self) -> Option<String> {
+        if !self.has_long_start() {
+            return None;
+        }
+        let waited = crate::elapsed::took(self.now.saturating_sub(self.since));
+        let last = self.last_printed_line();
+        let how = if self.preparing.is_some() {
+            "it was still getting itself ready, and starting it again picks up where it stopped"
+        } else if last.is_some() {
+            "its first start can take minutes, a later one is quick, and it had not finished"
+        } else {
+            "its first start can take minutes, a later one is quick, and it had printed nothing"
+        };
+        Some(match last {
+            Some(last) => format!("the agent did not answer when Cursio started it, after {waited}: {how}; the last it printed was: {last}"),
+            None => format!("the agent did not answer when Cursio started it, after {waited}: {how}"),
+        })
+    }
+
+    /// The last line that the agent printed, as the terminal's own screen and the words of a start that was given up on say it: cut by whole characters of a person's text to `START_LINE_MOST`, none where it printed none.
+    fn last_printed_line(&self) -> Option<String> {
+        self.log.back().map(|line| cut(line.trim(), START_LINE_MOST)).filter(|line| !line.is_empty())
+    }
+
+    /// Whether the terminal's own screen is due the line of a whole minute of the wait for `initialize` (`start_minute_tick`): from the first minute of an agent whose card says that its first start is long, once for each.
+    fn start_minute_due(&self) -> bool {
+        if !self.has_long_start() {
+            return false;
+        }
+        let minute = self.now.saturating_sub(self.since).as_secs() / 60;
+        minute >= 1 && self.start_told != Some((self.since, minute))
+    }
+
+    /// Says on the terminal's own screen that the start is still going on, for each whole minute of it: how long it has been and the last line that the agent printed. The Thread has the seconds in its own line
+    /// (`Starting NAME... 3m 5s`, and `Getting NAME ready` for Hermes Agent), which is no row of the log and so has no place for a line of the agent's; a pane of a Thread shows this screen with its Terminal.
+    fn start_minute_tick(&mut self, out: &mut Vec<Out>) {
+        let minute = self.now.saturating_sub(self.since).as_secs() / 60;
+        self.start_told = Some((self.since, minute));
+        let name = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
+        let so_far = crate::elapsed::took(Duration::from_secs(minute * 60));
+        let words = match self.last_printed_line() {
+            Some(last) => format!("still starting `{name}`: {so_far} so far; the last it printed was: {last}"),
+            None => format!("still starting `{name}`: {so_far} so far, and it has printed nothing"),
+        };
+        let shown = self.look.dim(&words);
+        self.note(out, &shown);
     }
 
     /// What an agent that was started, printed nothing and never answered is told by (`fix193`, b819): the words of its card where the card knows

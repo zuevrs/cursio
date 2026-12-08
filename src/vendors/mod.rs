@@ -857,7 +857,9 @@ pub struct VendorSpec {
     /// How long this agent may take to answer `initialize`, in seconds, where its start is known to take longer than the 30 s that every program on the disk is given (`acp::engine::START_WITHIN`): a
     /// Thread waits that long before it says that the agent did not answer, and says `still starting` after the 30 s (b3472: the launcher of Hermes Agent syncs its dependencies into every new data
     /// root before it answers, 20 to 26 s on a quiet Mac and 59 to 82 s at a load of 20). A number below 30 changes nothing, and a program that a package runner starts keeps the longer wait that it has. It
-    /// is a bound that the card chose with room and not a time that was measured, and it only lengthens a wait. The engine names no agent: this is how the card says it.
+    /// is a bound that the card chose with room and not a time that was measured, and it only lengthens a wait. The engine names no agent: this is how the card says it. A program that is still running past
+    /// the number and said that it is getting itself ready, or printed a line within the last minute, is not given up on there but at a quarter of an hour (`acp::engine::LONG_START_MOST`), and the words of a start that
+    /// is given up on say that the agent was slow and not that it may not speak the protocol (`Engine::slow_start_words`). A card that gives a number quotes the longest start that was recorded for the agent next to it.
     pub initialize_within_secs: Option<u64>,
     /// How the briefing (`briefing`: where the agent is and how Cursio works) reaches this agent on each surface, or that it cannot (`delivery`, a slice at the END of the list):
     /// in a Thread, the system prompt or the first message; on its own screen, a start hook, the skill, or nothing, with the reason. The words are the same for every agent; this

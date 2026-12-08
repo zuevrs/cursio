@@ -39,8 +39,9 @@ fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives
     assert_eq!(spec.typical_start_secs, 45, "`initialize` took 5 to 12 s and a session 5 to 13 s, so the default wait of 20 s would tell a normal start as silent");
     assert_eq!(spec.first_session_within_secs, Some(300), "the first `session/new` of a new home took over 120 s, which is what every other session is given (b2793)");
     // Mended to the new fact (b3472, a run against the real 0.23.2): the card had no word for the wait for `initialize`, so a start that syncs a new data root (20 to 26 s quiet, 59 to 82 s at a load of 20) was ended at
-    // the 30 s of a program on the disk. It says 120 s now, the wait that a package runner is given.
-    assert_eq!(spec.initialize_within_secs, Some(120), "its launcher syncs a new data root before it answers `initialize`, and 30 s ended that");
+    // the 30 s of a program on the disk. It says 120 s, the wait that a package runner is given. b5660 (probes of 2026-12-08 against 0.23.2 in a new data root: 151 s after two starts ended at 240 s, and 331 s at a load of 10) did not
+    // move it: the sync says that it is getting itself ready, and a start goes on while it says so (`slow_first_start`), where a flat card number of five minutes would have held a silent Hermes, and the Check of it, that long.
+    assert_eq!(spec.initialize_within_secs, Some(120), "its launcher syncs a new data root before it answers `initialize`; a start that says so is waited for past this, up to a quarter of an hour");
 }
 
 #[test]

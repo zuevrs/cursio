@@ -485,7 +485,13 @@ impl RenderOnce for Starting {
         // not silent, and the install's own time is not counted against it (b865). Its wait for a word begins when the install is over.
         if self.preparing.is_some() {
             state.update(cx, |silent, _| *silent = Silent { since: now, looked: Duration::ZERO });
-            return first(starting_words_for(&self.who, self.preparing)).into_any_element();
+            let line = first(starting_words_for(&self.who, self.preparing));
+            // An agent that says it is getting itself ready and whose card knows why its start is long (`slow_start_reason`: Hermes Agent sets up the dependencies of a data root that has none, which took minutes) says it under
+            // that line too, so that the seconds do not read as a hang. The first install of an adapter that Cursio makes (`pi`) has no such card and keeps the line alone.
+            return match long_start_card(&self.who, self.command.as_deref()).and_then(|card| card.acp_quirks.slow_start_reason()) {
+                Some(reason) => stacked(line, under(reason.to_string())),
+                None => line.into_any_element(),
+            };
         }
         let waited = now.saturating_duration_since(state.read(cx).since);
         let after = silent_after(&self.who, self.command.as_deref());

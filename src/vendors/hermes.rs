@@ -231,15 +231,25 @@ impl VendorAcpQuirks for HermesQuirks {
 
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
     /// home shares to start, because none ran (it leaves after ten minutes with no client): its imports, its plugins, then the MCP servers of the person's own Hermes (8.5 s, one of them fetched by `npx`), then its tools. Nothing was downloaded.
+    ///
+    /// Mended to the new fact (b5660, probes of 2026-12-08 against the harness's 0.23.2, each in a new private data root): a data root that is new, and the first run after an update, sets up the agent's own dependencies before it answers, and that
+    /// took minutes (the third start in one new root answered after 151 s at a load of 5 to 9, the two before it ended at 240 s: 10.5 minutes in all; 331 s alone at a load of 10). The Thread tells this line under the count of every start of it
+    /// that goes past six seconds, and under the line that says it is getting itself ready.
     fn slow_start_reason(&self) -> Option<&'static str> {
-        Some("Hermes first starts a background gateway of its own, unless one is already running. That can take up to a minute.")
+        Some("Hermes first starts a background gateway of its own, unless one is already running, and the first start of a new data root sets up its own dependencies. That can take up to a minute, and minutes for a new data root.")
     }
 
     /// The launcher syncs the dependencies of a data root that has none (a new one, and the first run after `hermes update`) before it answers `initialize`, and says so on its error output: `hermes: preparing dependencies for this
     /// data root...` or `... for this update...`, and `hermes: completing source-update dependencies...` or `hermes: finishing an interrupted source update...` for an update that was left half done (SEEN on 0.23.2: 20 to 26 s on a quiet
-    /// Mac and 59 to 82 s at a load of 20; the lines are read in `hermes_cli/venv_sync.py` of 0.23.6).
+    /// Mac and 59 to 82 s at a load of 20; the lines are read in `hermes_cli/venv_sync.py` of 0.23.6). The step itself says `  → Installing Python dependencies…` on the next line, and nothing more until it ends: a start that
+    /// is cut there (no network) prints `  ✗ Installing Python dependencies failed; last 10 lines of output:`, which is the end of the step and not its progress, and exits 1 (SEEN on 0.23.2 with its proxy dead).
     fn says_it_is_preparing(&self, line: &str) -> bool {
-        const OPENINGS: [&str; 3] = ["hermes: preparing dependencies", "hermes: completing source-update dependencies", "hermes: finishing an interrupted source update"];
+        const OPENINGS: [&str; 4] = [
+            "hermes: preparing dependencies",
+            "hermes: completing source-update dependencies",
+            "hermes: finishing an interrupted source update",
+            "\u{2192} Installing Python dependencies",
+        ];
         let line = line.trim_start();
         OPENINGS.iter().any(|opening| line.starts_with(opening))
     }
@@ -776,7 +786,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     sign_in_route: super::SignInRoute::InThread,
     // SEEN by a run against a real Hermes 0.23.2 (b3472): its launcher syncs its dependencies into every NEW data root before it answers `initialize` and says so on its error output (`hermes: preparing
     // dependencies for this data root`): 20 to 26 s on a quiet Mac and 59 to 82 s at a load of 20, past the 30 s that a program on the disk is given. A person who runs `hermes update` or points
-    // `HERMES_HOME` at a new folder met a dead Thread. 120 s is the bound that a package runner is given (`acp::FETCHING_START_WITHIN`); it is a bound with room and no measured time.
+    // `HERMES_HOME` at a new folder met a dead Thread. 120 s is the bound that a package runner is given (`acp::FETCHING_START_WITHIN`), with room and no measured time.
+    // b5660, probes of 2026-12-08 against the harness's Hermes 0.23.2 with no Cursio in the way (`hermes acp` in a NEW private data root, `initialize` and nothing else): the first start did not answer in 240 s, the second in the same root did not
+    // either, and the third answered after 151 s (10.5 minutes of wall time, load 4.8 to 9.3); a second run took 331 s alone at a load of 10. Past 120 s, then, and still the number stays: a new data root says that it is getting itself ready before
+    // the install begins (`hermes: preparing dependencies for this data root...`, then `→ Installing Python dependencies…`: the stderr of a run whose sync was cut), so the wait follows what the agent says it is doing and not a long bound of the card's
+    // own: a start goes on past this number for as long as the launcher says it is preparing or prints a line, to a quarter of an hour (`Engine::start_goes_on`), and one that is silent is given up on here, times the factor of a busy computer.
+    // The words of a start that is given up on say what it was doing (`slow_start_words`).
     initialize_within_secs: Some(120),
     own_screen: super::own_screen::NOTHING_KNOWN,
     // Hermes Agent's screen lists `/quit` and `/exit`, two names of the command that ends the program (`chat_offer::droid_hermes_screen_tests` walks its commands word by word); the card types the first.

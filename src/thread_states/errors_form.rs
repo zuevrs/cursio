@@ -615,6 +615,11 @@ pub(crate) const ROWS: &[Row] = &[
             "invalid_x_api_key",
             "incorrect_api_key",
             "api_key_not_valid",
+            // A key that is not there at all, as dsh says it on a first message from a home with none (`no API key for provider route ...; store DEEPSEEK_API_KEY ...`):
+            // the person has not signed in, and the line is the same sign-in as for a key that is not taken.
+            "no_api_key",
+            "api_key_is_missing",
+            "missing_api_key",
             "token_has_expired",
             "token_expired",
             "invalid_token",

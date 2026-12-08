@@ -791,6 +791,13 @@ pub(crate) const FETCHING_START_WITHIN: Duration = Duration::from_secs(120);
 /// (`chat_ui::start_card`), so a wait that is a live download is no failure and the person ends it when they want to; a program that exits ends the wait at once, as it always did. On
 /// 2026-10-24 a Claude Thread that was still fetching was ended after 30 s with a question about the protocol.
 pub(crate) const FETCHING_ADAPTER_START_WITHIN: Duration = Duration::from_secs(15 * 60);
+/// How long the start of an agent whose card says that it is long (`VendorSpec::initialize_within_secs`) may go on past the number of that card while it shows a sign of life (`Engine::start_goes_on`): a quarter of
+/// an hour, as long as the fetch of an adapter is let to go on, and no more. The launcher of Hermes Agent syncs the dependencies of a data root that has none, which took 10.5 minutes of wall time at a load of 5 to 9.
+const LONG_START_MOST: Duration = Duration::from_secs(15 * 60);
+/// How long ago the agent's last line may be, for a start that goes on past its number, to be a sign of life (`Engine::start_goes_on`).
+const START_SIGN_OF_LIFE: Duration = Duration::from_secs(60);
+/// How many characters of the agent's last line the words of a start that goes on, or was given up on, carry (`Engine::last_printed_line`).
+const START_LINE_MOST: usize = 120;
 /// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
 /// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
 pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
@@ -1068,6 +1075,11 @@ pub struct Engine {
     /// When the agent first said, on its error output in this start, that it is getting itself ready (`VendorAcpQuirks::says_it_is_preparing`: Hermes Agent
     /// syncing the dependencies of a new data root), with the whole second of that wait that the Thread was last told of (`preparing_tick`). `initialize` clears it.
     preparing: Option<(Duration, Option<u32>)>,
+    /// When the agent last printed a line (`Ev::Noise`, `Ev::Log`) since `initialize` was sent: the start of an agent whose card says that it is long goes on past its number for as long as the last line is
+    /// within `START_SIGN_OF_LIFE` (`start_goes_on`). `initialize` clears it.
+    printed_at: Option<Duration>,
+    /// The whole minute of the wait for `initialize` that the terminal's own screen was last told of (`start_minute_tick`), with the clock that wait began at: a start that is begun again counts from its own.
+    start_told: Option<(Duration, u64)>,
     /// Whether the adapter of a card is started through `npx` as it was given, which fetches it when it is not on the computer yet
     /// (`direct::Prepared::by_npx`): its first start is then a wait of its own that `fetching_tick` says, where one that Cursio put on the
     /// computer itself has said its seconds before the agent began (`direct::prepare`).
@@ -1284,6 +1296,8 @@ impl Engine {
             fetching_said: false,
             fetching_told: None,
             preparing: None,
+            printed_at: None,
+            start_told: None,
             by_npx: false,
             swap: None,
             leaf: None,
@@ -1372,6 +1386,8 @@ impl Engine {
                     // saves them, and an agent that fails on its key often prints it. What is looked at is a little more than what is
                     // kept, so that a key that stands at the bound is whole to the redaction before the line is cut.
                     let plain = inert(&line);
+                    // A line is a sign of life of a start that is long (`start_goes_on`).
+                    self.printed_at = Some(now);
                     // An agent that says it is getting itself ready before it answers is not silent: the Thread counts those seconds from its first such line (`preparing_tick`).
                     if self.preparing.is_none() && self.initializing() && self.vendor().is_some_and(|card| card.acp_quirks.says_it_is_preparing(&plain)) {
                         self.preparing = Some((now, None));

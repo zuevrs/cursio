@@ -112,6 +112,55 @@ fn a_first_time_install_shows_its_own_line_with_the_seconds_and_never_the_silent
 }
 
 #[gpui_kit::test]
+fn an_agent_that_says_it_is_getting_itself_ready_is_told_why_under_its_line_where_its_card_knows_and_an_adapter_that_is_installed_is_not(cx: &mut TestAppContext) {
+    // Hermes Agent says on its error output that it is syncing the dependencies of a data root that has none, which took minutes: its card knows why its start is long (`slow_start_reason`), so that is said under the
+    // count. The first install of an adapter that Cursio makes has no card of that kind and has its line alone, as the table above says.
+    for (who, reason) in [("Hermes Agent", true), ("Claude Code", false)] {
+        let (_guard, handle, terminal, _view) = slash_window(cx, vec![Event::Reset, Event::Preparing { who: who.into(), secs: 0 }]);
+        cx.update_window(handle, |_, window, cx| {
+            drawn_with_the_line(window, cx);
+            widgets::advance_clock(Duration::from_secs(30));
+            tell(cx, &terminal, Event::Preparing { who: who.into(), secs: 30 });
+            let boxes = drawn(window, cx);
+            assert!(boxes.contains_key("chat-starting"), "{who}: the line of the wait is there: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert_eq!(boxes.contains_key("chat-starting-silent"), reason && !steady(), "{who}: the reason stands under it where the card has one: {:?}", boxes.keys().collect::<Vec<_>>());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn a_dsh_start_shows_its_count_and_the_minute_it_takes_from_the_sixth_second_and_an_answer_that_comes_late_takes_all_of_it_away(cx: &mut TestAppContext) {
+    // dsh's first start in a new home answered after 60.7 s on a quiet Mac (2026-12-08). What a person sees: nothing for the first six seconds of any start (his A998d), then `Starting dsh... 6s` with the
+    // card's own words under it (a first start takes about a minute), the same through the 30 s that every other program is given and through the minute, where the silent words join them, and no
+    // sentence that says the start failed: that one is the engine's, after the card's 120 s (`acp::tests::slow_first_start`). The answer that comes after the silent words takes the whole card away with no restart.
+    let _home = crate::testkit::vendors::dsh::TestHome::new("start-table-dsh");
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![Event::Reset, Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready: false, session: None }]);
+    cx.update_window(handle, |_, window, cx| {
+        drawn(window, cx);
+        let mut gone = 0;
+        for secs in [1u64, 8, 29, 31, 59, 61, 90] {
+            widgets::advance_clock(Duration::from_secs(secs - gone));
+            gone = secs;
+            let boxes = drawn(window, cx);
+            let line = boxes.contains_key("chat-starting");
+            assert_eq!(line, steady() || secs >= START_AFTER.as_secs(), "{secs} s: nothing for the first six seconds and the line of the start after: {:?}", boxes.keys().collect::<Vec<_>>());
+            let said = view.read(cx).starting_describe(cx).unwrap_or_default();
+            assert!(said.starts_with("Starting ") && said.contains("dsh"), "{secs} s: {said:?}");
+            if !steady() {
+                assert_eq!(boxes.contains_key("chat-starting-silent"), secs >= START_AFTER.as_secs(), "{secs} s: the card's words under the count from its first second, and none before it: {:?}", boxes.keys().collect::<Vec<_>>());
+            }
+        }
+        tell(cx, &terminal, Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) });
+        let up = drawn(window, cx);
+        assert!(!up.contains_key("chat-starting") && !up.contains_key("chat-starting-silent"), "90 s in, the answer came: {:?}", up.keys().collect::<Vec<_>>());
+        assert_eq!(view.read(cx).starting_describe(cx), None, "the Thread is up and was not started again");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn an_agent_that_is_ready_and_a_start_that_failed_show_neither_line_at_any_time(cx: &mut TestAppContext) {
     for ready in [true, false] {
         let (_guard, handle, terminal, view) =

@@ -93,12 +93,17 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
         ("Cursor Agent", WITH_A_DOOR, 20),
         ("omp", WITH_A_DOOR, 45),
         ("Grok", WITH_A_DOOR, 20),
-        ("dsh", WITHOUT_ONE, 20),
+        ("dsh", WITHOUT_ONE, 60),
         ("A program of its own", WITHOUT_ONE, 20),
     ] {
         let (_guard, handle, _terminal, view) = starting(cx, who);
         // Its words are known from the start of the wait, and are the ones that are drawn at the end of it.
         assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(words), "{who}");
+        // Mended to the new fact (b5659): dsh's card names a long first start now, as Hermes Agent's does, so the line under its count says so from the sixth second (`chat_ui::cards::long_start_tests` holds those words and the
+        // frames of that line) and the slot that the silent line has is taken by it at first. The words of its silence are read above, and are drawn after the minute that its card says.
+        if crate::vendors::acp_vendor(&[], who, false).is_some_and(|card| card.initialize_within_secs.is_some()) {
+            continue;
+        }
         cx.update_window(handle, |_, window, cx| {
             let first = drawn_with_the_line(window, cx);
             let (field, line) = (at(&first, "chat-field"), at(&first, "chat-starting"));
@@ -136,10 +141,15 @@ fn the_wait_is_what_the_agents_card_says_unless_a_script_shortens_it() {
         assert_eq!(silent_after_of(Some(odd), forty_five), forty_five, "{odd:?}: not a number of milliseconds, so the wait of the card is");
     }
     // What the cards say: omp 45 s, and Hermes Agent 45 s too (mended to the new fact: its `initialize` took 5 to 12 s and a session 5 to 13 s where it was timed, so a start of 25 s is a
-    // normal one and the default of 20 s would tell it as silent), all the others the default of 20 s.
+    // normal one and the default of 20 s would tell it as silent), all the others the default of 20 s. Mended to the new fact (b5659): dsh's first start in a new home answered `initialize` after 60.7 s
+    // (the second after 2.1 s), so its card says 60 and its silence is told after the minute that a first start takes.
     for &vendor in crate::testkit::vendors::all() {
         let spec = vendor.spec();
-        let want = if spec.display_name == "omp" || spec.display_name == "Hermes Agent" { 45 } else { 20 };
+        let want = match spec.display_name {
+            "omp" | "Hermes Agent" => 45,
+            "dsh" => 60,
+            _ => 20,
+        };
         assert_eq!(spec.typical_start_secs, want, "{}: the seconds that its start may take before its silence is told", spec.display_name);
     }
     assert_eq!(crate::vendors::DEFAULT_TYPICAL_START_SECS, 20);
