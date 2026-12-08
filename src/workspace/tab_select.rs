@@ -187,12 +187,25 @@ impl Workspace {
     }
 }
 
+/// What the cross of a tab says under its name: where what it closes goes. A tab with an agent in it leaves the agent's session behind, and the Sessions list shows it again as a past one, which a
+/// cross that says only `Close tab` does not tell; a tab with none (a shell) leaves nothing to find again. `agents` is how many of its panes run an agent.
+pub(super) fn cross_hint(agents: usize) -> Option<&'static str> {
+    (agents > 0).then(|| tr!("Its session stays in Past sessions"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ids(chosen: &Chosen) -> Vec<u64> {
         chosen.ids().to_vec()
+    }
+
+    #[test]
+    fn the_cross_of_a_tab_says_where_a_session_goes_only_for_a_tab_that_has_an_agent() {
+        assert!(cross_hint(0).is_none(), "a shell leaves no session behind");
+        assert!(cross_hint(1).is_some(), "one agent leaves its session");
+        assert!(cross_hint(3).is_some(), "so do three");
     }
 
     #[test]

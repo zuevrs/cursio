@@ -659,6 +659,13 @@ impl IconButton {
         self.hung(widgets::tip_for_icon(label, shortcut, theme))
     }
 
+    /// `tip`, with a line under the name for a button whose name does not say where its press leaves what it closes (the cross of a tab that holds an agent: the session stays
+    /// in Past sessions). No line where `hint` is none, and then it is the name alone, as `tip` has it (`widgets::tip`).
+    pub fn tip_hint(self, label: &'static str, hint: Option<&'static str>) -> Self {
+        let theme = self.theme;
+        self.hung(widgets::tip(label, hint, None, theme))
+    }
+
     /// Has the tooltip that `build` makes stand beside it, and draws the mark that says where it is.
     fn hung(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
         // A button that waits for `HELD` is not drawn, and the tooltip of a button that is not drawn says what nothing shows (a slip of the hand over it would bring it).

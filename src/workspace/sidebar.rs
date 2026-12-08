@@ -1822,7 +1822,7 @@ impl Workspace {
         let one_line = !state_line && !(with_facts && parts.detail == Detail::Facts) && model_line.is_none() && !parts.moving;
         let close = (under_pointer && !renaming).then(|| {
             div().relative().flex_none().w(px(32.0)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).on(surface).lifted().on_click(cx.listener(
+                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).tip_hint(tr!("Close tab"), super::tab_select::cross_hint(row.agents)).on(surface).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_by_x(ix, window, cx);
