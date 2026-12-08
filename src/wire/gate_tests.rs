@@ -55,6 +55,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Arrange { what: Arrange::Focus { pane: 1 }, from: None, agent: false }, "arrange"),
         (Request::Arranges, "arrange"),
         (Request::ArrangeDone { ticket: 1, outcome: Outcome::Absent }, "arrange"),
+        // A window says that it also carries out the verbs that came after the first seven (`cursio pane park`, `cursio tab pin` ...) at the word that those verbs wait at, so that a server offers them only to a window that said it.
+        (Request::ArrangesMore, "arrange_more"),
         // A closed tab keeps its programs alive for a while: a window asks it only of a server that said `keep`, which an older one would hang up on.
         (Request::Keep { pane: 1, secs: 600 }, "keep"),
         // An agent's ask for an Automation (`cursio automation add|edit|remove`): the server puts it to the person as a card, and one that cannot read it hangs up.
@@ -106,10 +108,8 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
     // `PluginPrompts` and `PluginPromptAnswer` (b2918, the questions that plugins ask) are the same: plugin requests, listed above at `plugins`, that also ask for a word of their own, `plugin_prompts`. The list
     // of words that a server says was a pin of the words that the table above gives; a new request that asks for a word as well as a flag adds its word here, as `plugin_remove` did.
     words.push("plugin_prompts");
-    // Mended to the NEW fact: two more words of the welcome that no kind of request waits at by itself. `Arrange` waits at `arrange`, and the verbs that came after the first seven (`Arrange::is_more`) are read
-    // only by a server that also says `arrange_more`; `Events` waits at `events`, and the kinds that came after the first seven (`EventKind::MORE`) are told only by a server that also says `events_more`.
-    // The words themselves are pinned in `arrange_more_tests.rs`.
-    words.push("arrange_more");
+    // Mended to the NEW fact: `events_more` is a word of the welcome that no kind of request waits at by itself. `Events` waits at `events`, and the kinds that came after the first seven (`EventKind::MORE`) are told
+    // only by a server that also says `events_more`. (`arrange_more` is waited at by `ArrangesMore`, which `later()` lists, so it needs no line here.) The words themselves are pinned in `arrange_more_tests.rs`.
     words.push("events_more");
     words.sort_unstable();
     // Mended to the NEW fact: three requests (`Arrange`, `Arranges`, `ArrangeDone`) wait at the one word `arrange`, so a word may be listed more than once above; the welcome says it once.

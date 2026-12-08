@@ -33,13 +33,19 @@ use crate::mcp::cost::{Served, served_by};
 /// Cursio starts, as `agent_start` does now), so `PANES` and `NEW_THREAD` move by the same bytes.
 /// MOVED from 66,300 to 66,400, on purpose: the answer of `pane_split` is a document, and its text says where the new pane works (`folder`, `worktree`, `shares_folder`, `why`), 74 bytes
 /// more in one pane tool. The 100 buys those words and is no room for another sentence, and `PANES` and `NEW_THREAD` move by the same 100.
-const ALL: usize = 66_400;
+/// MOVED from 66,400 to 69,724, on purpose: the six tools for the arranging verbs that came after the first seven (`pane_equalize`, `pane_park`, `pane_float`, `tab_move`, `tab_pin` and `tab_unpin`: the same
+/// verbs as `cursio pane` and `cursio tab`, for a Manager and its workers) are 3,324 bytes of the JSON of the list, counted from their own texts with the commas between them (the same count gives the 3,141 of
+/// the three Automation tools above). The line moves by exactly those bytes, so the room above the list is what it was: no room for another tool or a sentence. The sizes of the lists themselves were not read by a
+/// run when this was done (the tests cannot be built where it was written), so no line was tightened. `pane focus` with a way and `tab reopen` are a person's own commands and have no tool, and none of the six takes
+/// a `machine`. They are pane tools, so `PANES` and `NEW_THREAD` move by the same bytes.
+const ALL: usize = 69_724;
 /// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
 /// MOVED from 24,000 to 24,500, on purpose, for the same 424 bytes of `helpers`: the list was 23,749 bytes and is 24,173 in 21 tools.
 /// MOVED from 24,500 to 30,600, on purpose, for the same seven tools that arrange the panes of a window, 6,046 bytes (all of them are pane tools).
 /// MOVED from 30,600 to 33,800, on purpose, for the three tools that ask for an Automation, 3,141 bytes (they are pane tools).
 /// MOVED from 33,800 to 33,900, on purpose, for the 74 bytes of the answer of `pane_split` (a pane tool).
-const PANES: usize = 33_900;
+/// MOVED from 33,900 to 37,224, on purpose, for the six tools for the later arranging verbs, 3,324 bytes (they are pane tools).
+const PANES: usize = 37_224;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
 const READ: usize = 17_000;
 
@@ -49,7 +55,8 @@ const READ: usize = 17_000;
 /// MOVED from 42,900 to 49,000, on purpose, for the same seven tools that arrange the panes of a window, 6,046 bytes (a new Thread starts with every group of the usual ones).
 /// MOVED from 49,000 to 52,200, on purpose, for the same three tools that ask for an Automation, 3,141 bytes (a new Thread starts with every group of the usual ones).
 /// MOVED from 52,200 to 52,300, on purpose, for the 74 bytes of the answer of `pane_split` (a new Thread starts with every group of the usual ones).
-const NEW_THREAD: usize = 52_300;
+/// MOVED from 52,300 to 55,624, on purpose, for the same six tools, 3,324 bytes (a new Thread starts with every group of the usual ones).
+const NEW_THREAD: usize = 55_624;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
 const INSTRUCTIONS: usize = 4_500;
 
@@ -86,12 +93,12 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_66400_bytes() {
+fn the_list_of_every_tool_is_not_more_than_69724_bytes() {
     within("all", ALL);
 }
 
 #[test]
-fn the_list_of_the_pane_tools_is_not_more_than_33900_bytes() {
+fn the_list_of_the_pane_tools_is_not_more_than_37224_bytes() {
     within("panes", PANES);
 }
 
@@ -101,7 +108,7 @@ fn the_list_of_the_tools_that_only_read_is_not_more_than_17000_bytes() {
 }
 
 #[test]
-fn the_list_that_a_new_thread_starts_with_is_not_more_than_52300_bytes() {
+fn the_list_that_a_new_thread_starts_with_is_not_more_than_55624_bytes() {
     within_list("`cursio mcp`, as a new Thread starts it,", served_by(&new_thread()), NEW_THREAD);
 }
 

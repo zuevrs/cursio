@@ -1685,7 +1685,7 @@ pub fn pane_tools() -> Vec<Tool> {
             vec![
                 text("name", "The new name."),
                 yes("clear", "True to take the name away."),
-                text("pane", "A pane of the tab, by number or name; left out, the pane you run in."),
+                text("pane", TAB_OF),
             ],
             |params| {
                 let argv = Argv::of(&["tab", "rename"]).option("--pane", params.some("pane")).flag("--clear", params.yes("clear"));
@@ -1755,11 +1755,85 @@ pub fn pane_tools() -> Vec<Tool> {
             },
         )
         .strictly(),
+        // The verbs of arranging that came after the first seven are tools the same way (`cursio pane equalize|park|float`, `cursio tab move|pin|unpin`), put last so that what an agent has kept of the earlier
+        // tools keeps its place. `pane focus` with a way and `tab reopen` are a person's own commands and have no tool: the server refuses them to an agent, and `pane_focus` names the pane.
+        Tool::new(
+            "pane_equalize",
+            "Even out a pane's tab",
+            "Give every pane of the split of the tab that holds a pane an even share of it. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![text("pane", ARRANGED)],
+            |params| Ok(on_pane(Argv::of(&["pane", "equalize"]), params).done(30)),
+        ),
+        Tool::new(
+            "pane_park",
+            "Put a pane aside",
+            "Put a pane aside: it leaves its tab and keeps running among the parked panes, until the person brings it back. Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![text("pane", ARRANGED)],
+            |params| Ok(on_pane(Argv::of(&["pane", "park"]), params).done(30)),
+        ),
+        Tool::new(
+            "pane_float",
+            "Float a pane",
+            "Make a pane float over its tab, or put it back into the split. A tab keeps one pane in its split and at most three floating, and the Browser stays in its tab. \
+             Yours and your workers' panes only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                text("pane", ARRANGED),
+                pick("to", "on floats the pane, off puts it back into the split; left out, the other of what it is now.", &["on", "off"]),
+            ],
+            |params| {
+                let to = params.some("to");
+                let argv = Argv::of(&["pane", "float"]).flag("--on", to == Some("on")).flag("--off", to == Some("off"));
+                Ok(on_pane(argv, params).done(30))
+            },
+        ),
+        Tool::new(
+            "tab_move",
+            "Move a tab",
+            "Move the tab that holds a pane a place toward the start of the tabs or toward their end. A pinned tab stays among the pinned, and a tab at the end of its row stays and the answer says so. \
+             Your own tab and your workers' only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![
+                pick("toward", "left or up goes toward the start of the tabs, right or down toward their end.", &["left", "right", "up", "down"]).must(),
+                text("pane", TAB_OF),
+            ],
+            |params| {
+                let toward = params.some("toward").ok_or("toward is needed: left, right, up or down")?;
+                Ok(Argv::of(&["tab", "move"]).option("--pane", params.some("pane")).word(format!("--{toward}")).done(30))
+            },
+        ),
+        Tool::new(
+            "tab_pin",
+            "Pin a tab",
+            "Pin the tab that holds a pane to the start of the row. Your own tab and your workers' only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![text("pane", TAB_OF)],
+            |params| Ok(Argv::of(&["tab", "pin"]).option("--pane", params.some("pane")).done(30)),
+        ),
+        Tool::new(
+            "tab_unpin",
+            "Unpin a tab",
+            "Take the pin off the tab that holds a pane. Refused where the person asked to be asked first. Your own tab and your workers' only.",
+            Group::Panes,
+            Effect::Acts,
+            vec![text("pane", TAB_OF)],
+            |params| Ok(Argv::of(&["tab", "unpin"]).option("--pane", params.some("pane")).done(30)),
+        ),
     ]
 }
 
 /// What an arranging tool names as the pane to work on: its own when none is said (the command reads `CURSIO_PANE`).
 const ARRANGED: &str = "The pane's number from pane_list, or its name; yours when left out.";
+
+/// What a tool that works on a tab names: a pane of it, the pane the tool runs in when none is said.
+const TAB_OF: &str = "A pane of the tab, by number or name; left out, the pane you run in.";
 
 /// The command of an arranging tool, aimed at the pane that was named. The name goes after `--`, so that one with a dash in front is a name and not an option.
 fn on_pane(argv: Argv, params: &Params) -> Argv {
@@ -4311,6 +4385,7 @@ mod tests {
     mod unknown_names_cut;
     mod object_structured;
     mod automation_words;
+    mod arrange_more_words;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -4561,7 +4636,21 @@ mod tests {
         assert!(named(Effect::Acts).contains(&"pane_name"));
         // What only moves what is on the person's screen and is put back by moving it again is a small thing: it acts.
         let acts = named(Effect::Acts);
-        for tool in ["pane_focus", "pane_zoom", "pane_move", "pane_swap", "pane_resize", "tab_rename"] {
+        // The verbs that came after the first seven are the same kind of thing: parking, floating, pinning and moving a tab are put back by the person with one move.
+        for tool in [
+            "pane_focus",
+            "pane_zoom",
+            "pane_move",
+            "pane_swap",
+            "pane_resize",
+            "tab_rename",
+            "pane_equalize",
+            "pane_park",
+            "pane_float",
+            "tab_move",
+            "tab_pin",
+            "tab_unpin",
+        ] {
             assert!(acts.contains(&tool), "{tool}");
         }
         // And what only looks says so, for a client that lets those through unasked.
@@ -4585,8 +4674,15 @@ mod tests {
         let panes = names(&Options::parse(&words(&["--panes"])).unwrap());
         // Mended in build137 (t2) to the new fact: `run` is a tool of the panes that no prefix names. And in build145 (t7): so is `machines`.
         // And for the one door (`pack_agents_one_briefing`): so is `open`, the folder or the earlier Thread that an agent opens behind the front tab.
+        // And for the Automations that an agent asks the person for (`automation_add`, `automation_edit`, `automation_remove`): `automation_` is a prefix of the panes' tools too.
         assert!(panes.iter().all(|name| {
-            *name == "run" || *name == "machines" || *name == "open" || name.starts_with("pane_") || name.starts_with("agent_") || name.starts_with("tab_")
+            *name == "run"
+                || *name == "machines"
+                || *name == "open"
+                || name.starts_with("pane_")
+                || name.starts_with("agent_")
+                || name.starts_with("tab_")
+                || name.starts_with("automation_")
         }));
         let browser = names(&Options::parse(&words(&["--browser"])).unwrap());
         assert!(browser.iter().all(|name| name.starts_with("browser_")) && !browser.is_empty());
@@ -4775,6 +4871,18 @@ mod tests {
             ("tab_rename", json!({ "name": "Build and test" }), vec!["tab", "rename", "--", "Build and test"]),
             ("tab_rename", json!({ "pane": 4, "name": "--odd" }), vec!["tab", "rename", "--pane", "4", "--", "--odd"]),
             ("tab_rename", json!({ "clear": true }), vec!["tab", "rename", "--clear"]),
+            // The verbs that came after them, the same way: the pane of `pane` is named after `--`, and a tab's pane after `--pane` (a tab command names it by an option).
+            ("pane_equalize", json!({}), vec!["pane", "equalize"]),
+            ("pane_equalize", json!({ "pane": 4 }), vec!["pane", "equalize", "--", "4"]),
+            ("pane_park", json!({ "pane": "build" }), vec!["pane", "park", "--", "build"]),
+            ("pane_float", json!({ "pane": 4 }), vec!["pane", "float", "--", "4"]),
+            ("pane_float", json!({ "to": "on" }), vec!["pane", "float", "--on"]),
+            ("pane_float", json!({ "pane": 4, "to": "OFF" }), vec!["pane", "float", "--off", "--", "4"]),
+            ("tab_move", json!({ "toward": "left" }), vec!["tab", "move", "--left"]),
+            ("tab_move", json!({ "pane": 4, "toward": "DOWN" }), vec!["tab", "move", "--pane", "4", "--down"]),
+            ("tab_pin", json!({}), vec!["tab", "pin"]),
+            ("tab_pin", json!({ "pane": "build" }), vec!["tab", "pin", "--pane", "build"]),
+            ("tab_unpin", json!({ "pane": 4 }), vec!["tab", "unpin", "--pane", "4"]),
         ];
         for (tool, given, expected) in table {
             assert_eq!(argv(tool, given.clone()), words(&expected), "{tool} {given}");

@@ -5526,6 +5526,7 @@ impl Server {
                 client.reply(&reply);
             }
             Request::Arranges => self.arranges_declared(client),
+            Request::ArrangesMore => self.arranges_more_declared(client),
             Request::ArrangeDone { ticket, outcome } => self.arrange_done(client, ticket, outcome),
             // An agent's ask for an Automation is put to the person as a card and written when they say yes (`server_automation`); a person's own command is told that nothing was asked.
             Request::Automation { what, from, agent } => {

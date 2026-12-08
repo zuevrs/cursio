@@ -25,6 +25,8 @@ const ARRANGE_ALL_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct ArrangeBook {
     /// The windows (by `Client::id`) that said `Request::Arranges` on the connection that they have now.
     readers: std::collections::HashSet<u64>,
+    /// Those of them that also said `Request::ArrangesMore`: a window that was opened by a build before the verbs that came after the first seven is never in this set, and is offered none of them.
+    readers_more: std::collections::HashSet<u64>,
     /// The number of the last piece of work that was offered: the next one is the one after.
     last: u64,
     /// The work that a window was offered and has not answered: the window it was offered to, and where its answer goes (the tests of the server look in it for the number of the work that a window waits on).
@@ -63,6 +65,30 @@ impl Arranger {
 /// The words of a refusal for a pane that the caller may not arrange.
 fn not_yours(pane: u32) -> String {
     format!("{REFUSED}pane {pane} is not yours to arrange: an agent arranges its own pane and the workers that it started, and a pane that a person started stays as they put it")
+}
+
+/// The words that name the command of `what`, as a person types it: `cursio pane park`, `cursio tab pin`.
+fn command_of(what: &Arrange) -> String {
+    let verb = what.verb();
+    if verb.starts_with("tab ") { format!("cursio {verb}") } else { format!("cursio pane {verb}") }
+}
+
+/// What a caller is told when the windows that are open arrange panes but were opened by a build before the verb that is asked (`older` of them): they were not offered it, because a window that is sent a
+/// frame it cannot read ends its link. They are not broken, they are old, and the way out is the one for an older server (`control::arrange_verb`), except that the panes are not to be ended: a quit
+/// that leaves them running, and the window that opens again is of the build of the server.
+fn older_windows(what: &Arrange, older: usize) -> String {
+    let who = if older == 1 {
+        "the open window was started by an older Cursio than the session server and does not know"
+    } else {
+        "the open windows were started by an older Cursio than the session server and do not know"
+    };
+    format!("{who} `{}`: quit Cursio (\u{201c}Quit\u{201d}, not \u{201c}Quit and End All Panes\u{201d}: the panes keep running) and open it again", command_of(what))
+}
+
+/// What a caller is told when a window that is new enough was asked and did not have the pane, while `older` windows that are not were passed by: the pane may be in one of those.
+fn and_older_windows(message: String, what: &Arrange, older: usize) -> String {
+    let who = if older == 1 { "one open window was".to_string() } else { format!("{older} open windows were") };
+    format!("{message}; {who} started by an older Cursio than the session server and not asked, for it does not know `{}`: quit Cursio and open it again", command_of(what))
 }
 
 /// What a caller is told when no window that was asked has the pane in a tab, or none answered.
@@ -122,10 +148,18 @@ impl Server {
         lock(&self.arrange_book).readers.insert(client.id);
     }
 
+    /// A window said it carries out the verbs that came after the first seven too (`Request::ArrangesMore`). It is a window that arranges, so saying this says `Arranges` as well.
+    pub(super) fn arranges_more_declared(&self, client: &Arc<Client>) {
+        let mut book = lock(&self.arrange_book);
+        book.readers.insert(client.id);
+        book.readers_more.insert(client.id);
+    }
+
     /// A window's connection ended: it is offered no more work, and what it was offered and had not answered is given up (the caller that waits for it is let go at once).
     pub(super) fn forget_arranger(&self, client: u64) {
         let mut book = lock(&self.arrange_book);
         book.readers.remove(&client);
+        book.readers_more.remove(&client);
         book.waiting.retain(|_, (owner, _)| *owner != client);
     }
 
@@ -143,6 +177,15 @@ impl Server {
     fn arranging_windows(&self) -> Vec<Arc<Client>> {
         let readers = lock(&self.arrange_book).readers.clone();
         lock(&self.clients).iter().filter(|client| readers.contains(&client.id)).cloned().collect()
+    }
+
+    /// Of `windows`, the ones that can carry out the verbs that came after the first seven (they said `Request::ArrangesMore`), and how many were left out for not having said it.
+    fn able_for_more(&self, windows: Vec<Arc<Client>>) -> (Vec<Arc<Client>>, usize) {
+        let able = lock(&self.arrange_book).readers_more.clone();
+        let asked = windows.len();
+        let windows: Vec<Arc<Client>> = windows.into_iter().filter(|window| able.contains(&window.id)).collect();
+        let older = asked - windows.len();
+        (windows, older)
     }
 
     /// Offers `what` to one window and waits up to `within` for its answer. No lock is held while it waits.
@@ -214,6 +257,12 @@ impl Server {
         if windows.is_empty() {
             return Reply::Arranged { windows: 0, pane: None, said: None };
         }
+        // A window that stayed open through an update is older than this server: it arranges, but it does not know the verbs that came after the first seven and would end its link at one, so it is
+        // not offered them, and the caller is told that the window is old rather than that nothing answered.
+        let (windows, older) = if what.is_more() { self.able_for_more(windows) } else { (windows, 0) };
+        if windows.is_empty() {
+            return Reply::Error { pane: None, message: older_windows(&what, older) };
+        }
         match &what {
             Arrange::Split { pane, input, name, cwd, .. } => {
                 // The room is asked for first: the window that has the pane says whether its tab has it, and no pane is started for a split that cannot be placed.
@@ -238,6 +287,8 @@ impl Server {
             }
             _ => match self.first_to_answer(&what, &windows) {
                 Ok((_, said)) => Reply::Arranged { windows: 1, pane: None, said },
+                // A refusal is a rule and stands as it was said; what is left is that no window had the pane, and it may be in one that was passed by.
+                Err(message) if older > 0 && !message.starts_with(REFUSED) => Reply::Error { pane: None, message: and_older_windows(message, &what, older) },
                 Err(message) => Reply::Error { pane: None, message },
             },
         }

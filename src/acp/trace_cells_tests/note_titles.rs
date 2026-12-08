@@ -154,3 +154,45 @@ fn the_summary_is_still_held_when_the_turn_after_a_good_one_was_stopped_before_i
     let page = replayed("a summary after a stopped second turn", &lines);
     assert!(titled(&page).is_empty(), "the summary is the note's whenever it comes: {:?}", titled(&page));
 }
+
+/// The agent gives the start of the note as the name when the turn is already over, and the turn was stopped: no summary comes after a turn that was stopped, so no hold is put up, and the name that the agent
+/// gives in the next exchange is its name of the work, which is told. (Before, such a name put up a hold at once that waited for a summary that could not come and took that name for it.)
+#[test]
+fn a_name_for_the_work_is_told_when_the_note_was_named_after_a_stopped_turn() {
+    let mut lines = recording("hermes/hermes_helper");
+    let note = lines.remove(naming(&lines, NOTE_START));
+    lines.remove(naming(&lines, SUMMARY));
+    let first = ending(&lines, 0);
+    lines[first] = lines[first].replace("\"end_turn\"", "\"cancelled\"");
+    lines.insert(first + 1, note);
+    named_in_the_second_exchange(&mut lines, "Read README with a helper");
+    let page = replayed("the note named after a stopped turn", &lines);
+    assert_eq!(titled(&page), vec!["{\"t\":\"titled\",\"title\":\"Read README with a helper\"}"], "{page:?}");
+}
+
+/// The agent gives the start of the note before any turn of the session has run, and the first turn is stopped. A summary can only follow a turn that ends well, so the hold waits for the end of that turn, which lets it go
+/// as it does for a name given in the middle of the turn, and the name of the next exchange is told.
+#[test]
+fn a_name_for_the_work_is_told_when_the_note_was_named_before_a_first_turn_that_was_stopped() {
+    let mut lines = recording("hermes/hermes_helper");
+    let note = lines.remove(naming(&lines, NOTE_START));
+    lines.remove(naming(&lines, SUMMARY));
+    let first = message(&lines, 0);
+    lines.insert(first, note);
+    let end = ending(&lines, 0);
+    lines[end] = lines[end].replace("\"end_turn\"", "\"cancelled\"");
+    named_in_the_second_exchange(&mut lines, "Read README with a helper");
+    let page = replayed("the note named before the first turn, which was stopped", &lines);
+    assert_eq!(titled(&page), vec!["{\"t\":\"titled\",\"title\":\"Read README with a helper\"}"], "{page:?}");
+}
+
+/// What the hold is for stays: the name that comes after a turn that ended well is the start of the note, whose summary is on its way, and neither is told as a name.
+#[test]
+fn the_start_of_the_note_and_its_summary_are_both_held_when_the_name_comes_after_a_good_end() {
+    let mut lines = recording("hermes/hermes_helper");
+    let note = lines.remove(naming(&lines, NOTE_START));
+    let first = ending(&lines, 0);
+    lines.insert(first + 1, note);
+    let page = replayed("the note named after a good end", &lines);
+    assert!(titled(&page).is_empty(), "the note's start and its summary are the note's, whenever they come: {:?}", titled(&page));
+}

@@ -30,13 +30,20 @@ fn split_of(pane: u32) -> Arrange {
     Arrange::Split { pane, edge: Edge::Right, input: None, name: None, cwd: None, share: None }
 }
 
-/// A window seated at the server, and whether it said it carries out arrangements. What it is sent can be read from the queue.
+/// A window seated at the server, and whether it said it carries out arrangements: a window of this build says all of them (`Arranges` and `ArrangesMore`). What it is sent can be read from the queue.
 fn seat(server: &Server, id: u64, declares: bool) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     let (client, queue) = light_tests::window(id);
     lock(&server.clients).push(client.clone());
     if declares {
-        server.arranges_declared(&client);
+        server.arranges_more_declared(&client);
     }
+    (client, queue)
+}
+
+/// A window of a build from before the verbs that came after the first seven (`Arrange::is_more`): it says `Arranges` and never `ArrangesMore`, which is how a window that stayed open through an update meets a server of this build.
+pub(super) fn older_seat(server: &Server, id: u64) -> (Arc<Client>, mpsc::Receiver<Frame>) {
+    let (client, queue) = seat(server, id, false);
+    server.arranges_declared(&client);
     (client, queue)
 }
 
@@ -53,8 +60,18 @@ impl Seat {
     }
 }
 
-pub(super) fn window_that(server: &Arc<Server>, id: u64, mut decide: impl FnMut(&Arrange, Option<&PaneInfo>) -> Option<Outcome> + Send + 'static) -> Seat {
+pub(super) fn window_that(server: &Arc<Server>, id: u64, decide: impl FnMut(&Arrange, Option<&PaneInfo>) -> Option<Outcome> + Send + 'static) -> Seat {
     let (client, queue) = seat(server, id, true);
+    carried_by(server, client, queue, decide)
+}
+
+/// `window_that` for a window of a build from before the verbs that came after the first seven: it carries out the first seven and is offered no other.
+pub(super) fn older_window_that(server: &Arc<Server>, id: u64, decide: impl FnMut(&Arrange, Option<&PaneInfo>) -> Option<Outcome> + Send + 'static) -> Seat {
+    let (client, queue) = older_seat(server, id);
+    carried_by(server, client, queue, decide)
+}
+
+fn carried_by(server: &Arc<Server>, client: Arc<Client>, queue: mpsc::Receiver<Frame>, mut decide: impl FnMut(&Arrange, Option<&PaneInfo>) -> Option<Outcome> + Send + 'static) -> Seat {
     let stop = Arc::new(AtomicBool::new(false));
     let thread = {
         let (server, stop) = (server.clone(), stop.clone());

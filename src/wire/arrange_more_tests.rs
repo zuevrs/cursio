@@ -98,3 +98,13 @@ fn the_two_words_that_came_with_them_stand_at_the_end_of_the_welcome_and_are_spe
     assert_eq!(tail, ["arrange_more", "events_more"]);
     assert_eq!(words.iter().filter(|word| word.as_str() == "arrange_more").count(), 1, "each word is said once");
 }
+
+#[test]
+fn a_window_that_carries_out_the_new_verbs_says_so_at_the_word_they_wait_at_and_it_is_not_the_word_of_the_first_seven() {
+    let request = Request::ArrangesMore;
+    assert_eq!(request_read_back(&request), request);
+    assert_eq!(serde_json::to_string(&request).unwrap(), r#""ArrangesMore""#, "a word with no fields, as `Arranges` is");
+    assert_eq!(request.needs_read(), Some(READS_ARRANGE_MORE), "a server from before the new verbs never hears it: it would hang up on a word it cannot read");
+    assert!(!request.is_plugin() && !request.needs_manager() && !request.needs_park(), "a word of the welcome and no flag");
+    assert_ne!(request.needs_read(), Request::Arranges.needs_read(), "a window that said only `Arranges` is a window of a build before the new verbs");
+}

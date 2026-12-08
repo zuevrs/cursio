@@ -73,19 +73,19 @@ pub(super) enum Tone {
 /// The room that the buttons of the row of a newer version ask for in a narrow window, enough that they go under the words and not beside them
 /// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
 const NEWER_UNDER: f32 = 260.0;
-/// What the row `Download updates` says: what is downloaded and when, from where, that it is checked, where it is kept and that Cursio never installs it. On a PC the card
-/// of the new version opens the file beside the build that runs when a person presses `Update` on it, and restarts nothing by itself unless `install_updates` is on (`workspace/update_window.rs`), and the
-/// row says that instead.
+/// What the row `Download updates` says: what is downloaded and when, from where, that it is checked, where it is kept and, for a build that cannot put a new version in place of itself, that Cursio never installs it. On a PC the card
+/// of the new version opens the file beside the build that runs when a person presses `Update` on it, and Cursio restarts by itself only through `install_updates` (`workspace/update_window.rs`), which is on unless the file says
+/// `false`: the row says that, and that the switch stays on until the person turns it off, so it does not read as if the person had to turn it on.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL: &str =
     tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself");
 #[cfg(windows)]
 pub(super) const DOWNLOAD_DETAIL: &str =
-    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on");
+    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio restarts by itself only through Install updates automatically, which is on until you turn it off");
 /// The same for a Mac that can put the new Cursio in place of itself (`mac_install`): an app that this person can write to, on the disk of Cursio's own folder.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL_MAC: &str =
-    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio never restarts by itself unless Install updates automatically is on");
+    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio restarts by itself only through Install updates automatically, which is on until you turn it off");
 /// The same, while `Look for updates` is off: the switch is dimmed and says so.
 pub(super) const DOWNLOAD_OFF_DETAIL: &str = tr_const!("Off while Look for updates is off: nothing is asked and nothing is downloaded");
 #[cfg(not(windows))]

@@ -16,9 +16,11 @@ fn argv_of(name: &str, given: Value) -> Vec<String> {
 }
 
 #[test]
-fn the_tools_are_the_last_pane_tools_they_do_something_and_a_level_that_only_looks_has_none() {
+fn the_tools_come_in_their_order_they_do_something_and_a_level_that_only_looks_has_none() {
     let order: Vec<&str> = pane_tools().iter().map(|tool| tool.name).collect();
-    assert_eq!(order[order.len() - 3..], NAMES, "a tool is added at the end of the list: {order:?}");
+    // Mended to the NEW fact: the six tools for the later arranging verbs (`arrange_more_words.rs`) were added after these three, as a tool is added at the end of the list, so these are now the
+    // three before the last six and no longer the last three.
+    assert_eq!(order[order.len() - 9..order.len() - 6], NAMES, "a tool is added at the end of the list: {order:?}");
     for name in NAMES {
         let tool = tool(name);
         assert_eq!((tool.group, tool.effect, tool.strict, tool.web), (Group::Panes, Effect::Does, true, false), "{name}");

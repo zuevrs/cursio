@@ -879,6 +879,8 @@ struct Shared {
     watching: AtomicBool,
     /// Whether this window said that it can carry out the arranging of panes that a command line asks for (`Request::Arranges`): said again on every connection (`resume`), for the server forgets a window with its connection.
     arranges: AtomicBool,
+    /// Whether this window also said that it carries out the arranging verbs that came after the first seven (`Request::ArrangesMore`): said again on every connection, as `arranges` is.
+    arranges_more: AtomicBool,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1156,6 +1158,7 @@ impl Session {
             workflows: Mutex::new(Vec::new()),
             watching: AtomicBool::new(false),
             arranges: AtomicBool::new(false),
+            arranges_more: AtomicBool::new(false),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1376,6 +1379,10 @@ impl Session {
         if matches!(request, Request::Arranges) {
             self.shared.arranges.store(true, Ordering::Release);
         }
+        // And one that carries out the verbs that came after the first seven too (`ArrangesMore`).
+        if matches!(request, Request::ArrangesMore) {
+            self.shared.arranges_more.store(true, Ordering::Release);
+        }
         // A plugin request is for a server that said it hosts plugins; an older one would hang up on it (see `speaks_plugins`).
         if request.is_plugin() && !self.speaks_plugins() {
             return;
@@ -1508,6 +1515,7 @@ impl Session {
                 workflows: Mutex::new(Vec::new()),
                 watching: AtomicBool::new(false),
                 arranges: AtomicBool::new(false),
+                arranges_more: AtomicBool::new(false),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -2545,6 +2553,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // A window that can carry out the arranging of panes that a command line asks for says so again on the new connection, as the server forgot it with the old one: when the server says it reads it.
     if shared.arranges.load(Ordering::Acquire) && lock(&shared.reads).iter().any(|word| word == wire::READS_ARRANGE) {
         let _ = writer.send(wire::control(&Request::Arranges));
+    }
+    // And, to a server that reads the verbs that came after the first seven, that it carries those out too: a server that does not is told nothing of them, and offers a window none.
+    if shared.arranges_more.load(Ordering::Acquire) && lock(&shared.reads).iter().any(|word| word == wire::READS_ARRANGE_MORE) {
+        let _ = writer.send(wire::control(&Request::ArrangesMore));
     }
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.

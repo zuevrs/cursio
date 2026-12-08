@@ -1,5 +1,6 @@
 //! The flags of a command against its words (checks 1 and 7 of the audit): what a usage line names is what the parser takes, read from the
-//! code of the parser itself, and a command that reads its words by hand says an option it has not got instead of dropping it.
+//! code of the parser itself, and a command that reads its words by hand says an option it has not got instead of dropping it. The commands of
+//! the control family are read first (`parsers`); the nine files outside it that also read flags with `Args::read` are read the same way (`others`).
 
 use crate::control::{check_options, unknown_option};
 use crate::usage_of;
@@ -18,6 +19,13 @@ fn without_tests(source: &str) -> &str {
     &source[..source.find("\n#[cfg(test)]").map_or(source.len(), |at| at + 1)]
 }
 
+/// A source up to its tests, for a file that has test-only items among its code (`screen.rs`, `worktree.rs`) and keeps its tests last: in a `mod tests` (a body or a file of its own) or in
+/// files that a `#[path]` names. `without_tests` would stop such a file at its first test-only item and never see the flags that are read after it.
+fn code_before_tests(source: &str) -> &str {
+    let end = ["\n#[cfg(test)]\nmod tests", "\n#[cfg(test)]\n#[path"].iter().filter_map(|marker| source.find(marker)).min();
+    &source[..end.map_or(source.len(), |at| at + 1)]
+}
+
 /// How the verb that a call of `Args::read` reads its flags for is told.
 enum Verb {
     /// The function that holds the call names it: `tab_new` is `tab`, `agent_start` is `agent` (`control.rs`).
@@ -28,29 +36,68 @@ enum Verb {
     ByFunction(&'static [(&'static str, &'static str)]),
 }
 
-/// A file of the control family that reads flags, with the verb or verbs it reads them for. A file that reads flags and is not here is found by
-/// `every_file_of_the_control_family_that_reads_flags_is_in_the_scan`, so that a verb that moves out of `control.rs` is not lost to the test that reads its flags.
+/// A file that reads flags, with the verb or verbs it reads them for. A file of the control family that reads flags and is not in `parsers` is found by
+/// `every_file_of_the_control_family_that_reads_flags_is_in_the_scan`, so that a verb that moves out of `control.rs` is not lost to the test that reads its flags;
+/// a file of the rest of `src/` that is in neither table, by `every_other_file_that_reads_flags_is_in_the_scan`.
 struct Parser {
     /// The path under `src/`.
     file: &'static str,
     text: &'static str,
     verb: Verb,
+    /// The source that holds the `const USAGE` which `cursio VERB --help` prints, when that is a text of its own: the lines of the verb in `cursio --help` send the reader to it
+    /// (`cursio project --help`), so what it names is named. `None` for a verb whose whole usage is in the main help, as the control family's is.
+    own_usage: Option<&'static str>,
 }
 
 fn parsers() -> Vec<Parser> {
     vec![
-        Parser { file: "control.rs", text: control_source(), verb: Verb::OfFunction },
-        Parser { file: "control/arrange_verb.rs", text: without_tests(include_str!("../control/arrange_verb.rs")), verb: Verb::Always("pane") },
-        Parser { file: "control/events_verb.rs", text: without_tests(include_str!("../control/events_verb.rs")), verb: Verb::Always("events") },
-        Parser { file: "control/run_verb.rs", text: without_tests(include_str!("../control/run_verb.rs")), verb: Verb::Always("run") },
-        Parser { file: "control/workflow_verb.rs", text: without_tests(include_str!("../control/workflow_verb.rs")), verb: Verb::Always("workflow") },
+        Parser { file: "control.rs", text: control_source(), verb: Verb::OfFunction, own_usage: None },
+        Parser { file: "control/arrange_verb.rs", text: without_tests(include_str!("../control/arrange_verb.rs")), verb: Verb::Always("pane"), own_usage: None },
+        Parser { file: "control/events_verb.rs", text: without_tests(include_str!("../control/events_verb.rs")), verb: Verb::Always("events"), own_usage: None },
+        Parser { file: "control/run_verb.rs", text: without_tests(include_str!("../control/run_verb.rs")), verb: Verb::Always("run"), own_usage: None },
+        Parser { file: "control/workflow_verb.rs", text: without_tests(include_str!("../control/workflow_verb.rs")), verb: Verb::Always("workflow"), own_usage: None },
         Parser {
             file: "control/open.rs",
             text: without_tests(include_str!("../control/open.rs")),
             verb: Verb::ByFunction(&[("open", "open"), ("run_in_tab", "-e")]),
+            own_usage: None,
         },
     ]
 }
+
+/// The files outside the control family that read flags with `Args::read` (found by `every_other_file_that_reads_flags_is_in_the_scan`), each for its one verb. Their tests stand
+/// last in a `mod tests` or in files of their own, so `code_before_tests` cuts them.
+fn others() -> Vec<Parser> {
+    let (accounts, plugin, project, schedule) =
+        (include_str!("../accounts.rs"), include_str!("../plugin_cmd.rs"), include_str!("../project.rs"), include_str!("../schedule_cmd.rs"));
+    let (screen, sessions) = (include_str!("../screen.rs"), include_str!("../sessions/cli.rs"));
+    vec![
+        // `cursio automation` is `cursio schedule`: its `add` and `edit` read their flags in `schedule_make.rs` and say them in `schedule_cmd.rs`.
+        Parser { file: "schedule_cmd.rs", text: code_before_tests(schedule), verb: Verb::Always("schedule"), own_usage: Some(schedule) },
+        Parser { file: "schedule_make.rs", text: code_before_tests(include_str!("../schedule_make.rs")), verb: Verb::Always("schedule"), own_usage: Some(schedule) },
+        Parser { file: "server_cmd.rs", text: code_before_tests(include_str!("../server_cmd.rs")), verb: Verb::Always("server"), own_usage: None },
+        Parser { file: "accounts.rs", text: code_before_tests(accounts), verb: Verb::Always("account"), own_usage: Some(accounts) },
+        Parser { file: "screen.rs", text: code_before_tests(screen), verb: Verb::Always("screen"), own_usage: Some(screen) },
+        Parser { file: "sessions/cli.rs", text: code_before_tests(sessions), verb: Verb::Always("sessions"), own_usage: Some(sessions) },
+        Parser { file: "project.rs", text: code_before_tests(project), verb: Verb::Always("project"), own_usage: Some(project) },
+        Parser { file: "plugin_cmd.rs", text: code_before_tests(plugin), verb: Verb::Always("plugin"), own_usage: Some(plugin) },
+        // The usage of `cursio worktree` is `worktree::USAGE`, and the main help prints it whole.
+        Parser { file: "worktree.rs", text: code_before_tests(include_str!("../worktree.rs")), verb: Verb::Always("worktree"), own_usage: None },
+    ]
+}
+
+/// A flag that a command outside the control family takes and that no usage text names: the verb, the flag and why. A row goes when the usage names the flag, or the parser
+/// drops it (`the_flags_that_the_other_commands_take_...` finds a row that no longer holds).
+const NOT_NAMED: &[(&str, &str, &str)] = &[
+    ("screen", "--out", "the long spelling of `-o FILE`, which the usage names"),
+    (
+        "worktree",
+        "--cow",
+        "chooses for one task that the carried files and the caches are cloned and not copied, over `worktree_cow` of the config and `cow` of the project; no usage line says so, \
+         and the completions do not offer it either (they are pinned against the usage both ways)",
+    ),
+    ("worktree", "--no-cow", "the same choice the other way: plain copies"),
+];
 
 /// The name of the function that holds the code at the end of `head`: the last line before it that begins a function at the margin.
 fn function_before(head: &str) -> &str {
@@ -85,8 +132,31 @@ fn call_at(source: &str, start: usize) -> &str {
 /// The flags that each command of the control family takes, from the `Args::read(...)` that reads them (`parsers` says where, and how the verb of a call is told),
 /// and every string in the call that begins with a dash is a flag.
 fn parsed_flags() -> BTreeMap<String, BTreeSet<String>> {
+    flags_read(&parsers())
+}
+
+/// The strings that begin with a dash in the lists that a call names and does not spell out: `VALUED` in `Args::read(rest, &["--queue"], VALUED)` is a `const` of the same source.
+fn flags_of_named_lists(source: &str, call: &str) -> Vec<String> {
+    let mut flags = Vec::new();
+    // The words of the call that stand outside its strings: the even pieces of a split at the quotes.
+    for outside in call.split('"').step_by(2) {
+        for name in outside.split(|letter: char| !(letter.is_ascii_alphanumeric() || letter == '_')) {
+            if name.len() < 2 || !name.chars().all(|letter| letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_') {
+                continue;
+            }
+            let Some(at) = source.find(&format!("const {name}: &[&str] = &[")) else { continue };
+            let list = &source[at..];
+            let list = &list[..list.find("];").unwrap_or(list.len())];
+            flags.extend(list.split('"').skip(1).step_by(2).filter(|piece| piece.starts_with('-')).map(str::to_string));
+        }
+    }
+    flags
+}
+
+/// The flags that each verb takes, from the `Args::read(...)` calls in the code of `parsers`.
+fn flags_read(parsers: &[Parser]) -> BTreeMap<String, BTreeSet<String>> {
     let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for parser in parsers() {
+    for parser in parsers {
         let source = parser.text;
         let mut at = 0;
         while let Some(start) = source[at..].find("Args::read(").map(|found| found + at) {
@@ -99,9 +169,10 @@ fn parsed_flags() -> BTreeMap<String, BTreeSet<String>> {
                     panic!("{}: the function {function} reads flags, and `parsers` does not say for which verb", parser.file)
                 }),
             };
-            for piece in call.split('"').skip(1).step_by(2) {
+            let spelled = call.split('"').skip(1).step_by(2).map(str::to_string);
+            for piece in spelled.chain(flags_of_named_lists(source, call)) {
                 if piece.starts_with('-') {
-                    found.entry(verb.to_string()).or_default().insert(piece.to_string());
+                    found.entry(verb.to_string()).or_default().insert(piece);
                 }
             }
             at = start + call.len();
@@ -110,13 +181,15 @@ fn parsed_flags() -> BTreeMap<String, BTreeSet<String>> {
     found
 }
 
-/// The files under `dir` that are not tests, as paths under `src/`.
+/// The files under `dir` that are not tests, as paths under `src/`. The folders of tests hold no command, and their files are not named for it.
 fn sources_under(dir: &std::path::Path, base: &std::path::Path, found: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let path = entry.expect("an entry of the folder").path();
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
         if path.is_dir() {
-            sources_under(&path, base, found);
+            if !(name == "tests" || name == "testkit" || name.ends_with("_tests")) {
+                sources_under(&path, base, found);
+            }
         } else if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
             found.push(path.strip_prefix(base).expect("under src").to_string_lossy().replace('\\', "/"));
         }
@@ -130,6 +203,32 @@ fn options_named(usage: &str) -> BTreeSet<String> {
         .filter(|word| word.starts_with('-') && word.len() > 1 && word.trim_start_matches('-').chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
         .map(str::to_string)
         .collect()
+}
+
+/// The text of the `const USAGE` of a source, up to the quote that closes it (a `\"` inside it does not): what `cursio VERB --help` prints for a verb that has a text of its own.
+fn usage_const(source: &str) -> &str {
+    let from = source.find("const USAGE: &str =").expect("the source has a `const USAGE`");
+    let open = from + source[from..].find('"').expect("and a text after it") + 1;
+    let mut letters = source[open..].char_indices();
+    while let Some((at, letter)) = letters.next() {
+        match letter {
+            '\\' => {
+                letters.next();
+            }
+            '"' => return &source[open..open + at],
+            _ => {}
+        }
+    }
+    panic!("the `const USAGE` does not end");
+}
+
+/// The options that the usage of a verb outside the control family names: its lines in `cursio --help`, and the text of its own `--help` that those lines send the reader to.
+fn usage_named(verb: &str, parsers: &[Parser]) -> BTreeSet<String> {
+    let mut named = usage_of(verb).map(|usage| options_named(&usage)).unwrap_or_default();
+    for source in parsers.iter().filter(|parser| matches!(&parser.verb, Verb::Always(own) if *own == verb)).filter_map(|parser| parser.own_usage) {
+        named.extend(options_named(usage_const(source)));
+    }
+    named
 }
 
 #[test]
@@ -215,6 +314,115 @@ fn a_file_that_reads_flags_and_is_left_out_of_the_table_is_found() {
     let mut known: BTreeSet<&str> = parsers().iter().map(|parser| parser.file).collect();
     assert!(known.remove("control/arrange_verb.rs"), "the table names the file that holds the flags of `cursio pane`");
     assert_eq!(unscanned(&known), vec!["control/arrange_verb.rs".to_string()]);
+}
+
+/// The nine files outside the control family that read flags with `Args::read` were in no check at all: `cursio screen`, `plugin`, `project`, `schedule`, `server`, `sessions`,
+/// `account` and `worktree` could take a flag that their usage forgot, and nothing said so. The three flags that no usage names are in `NOT_NAMED`, with the reason.
+#[test]
+fn the_flags_that_the_other_commands_take_are_all_in_their_usage_but_the_ones_said_not_to_be() {
+    let others = others();
+    let parsed = flags_read(&others);
+    assert!(parsed.len() >= 8, "the scan found only {:?}: the code of the parsers moved", parsed.keys().collect::<Vec<_>>());
+    let (mut missing, mut stale) = (Vec::new(), Vec::new());
+    for (verb, flags) in &parsed {
+        let named = usage_named(verb, &others);
+        for flag in flags {
+            let said = NOT_NAMED.iter().any(|(row_verb, row_flag, _)| *row_verb == verb.as_str() && *row_flag == flag.as_str());
+            match (named.contains(flag), said) {
+                (false, false) => missing.push(format!("cursio {verb} takes {flag}, and its usage does not name it")),
+                (true, true) => stale.push(format!("cursio {verb} {flag} is named by its usage now: take its row out of NOT_NAMED")),
+                _ => {}
+            }
+        }
+    }
+    for (verb, flag, _) in NOT_NAMED {
+        if !parsed.get(*verb).is_some_and(|flags| flags.contains(*flag)) {
+            stale.push(format!("cursio {verb} does not take {flag} any more: take its row out of NOT_NAMED"));
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+    assert!(stale.is_empty(), "{stale:#?}");
+}
+
+/// The scan of `others` sees the flags that a call names in a `const` of its file (`--when` of `cursio schedule add`) and the ones that a file reads after a test-only item at its top
+/// (`worktree.rs`, `screen.rs`).
+#[test]
+fn the_scan_sees_the_flags_of_the_commands_outside_the_control_family() {
+    let parsed = flags_read(&others());
+    let seen: [(&str, &[&str]); 8] = [
+        ("schedule", &["--json", "-n", "--tz", "--queue", "--skip", "--when", "--agent", "--rename"]),
+        ("server", &["--follow", "-n", "--lines"]),
+        ("account", &["--json"]),
+        ("screen", &["--hid", "--only", "--window", "-o", "--depth", "--ask"]),
+        ("sessions", &["--all", "--archived", "--find", "--within"]),
+        ("project", &["--pane", "--tail", "--from"]),
+        ("plugin", &["--call", "--with", "--refresh", "--release"]),
+        ("worktree", &["--on", "--base", "--cow", "--force", "--repo"]),
+    ];
+    for (verb, flags) in seen {
+        for flag in flags {
+            assert!(parsed.get(verb).is_some_and(|read| read.contains(*flag)), "the scan does not see {flag} of cursio {verb}: {:?}", parsed.get(verb));
+        }
+    }
+}
+
+/// The files of `src/` outside the control family that read flags with `Args::read` and are not among `known`: the walk above looks at `control/` alone.
+fn unscanned_elsewhere(known: &BTreeSet<&str>) -> Vec<String> {
+    let src = crate::testkit::tree::root().join("src");
+    let mut files = Vec::new();
+    sources_under(&src, &src, &mut files);
+    assert!(files.len() >= 500, "the tree holds only {} sources: it moved", files.len());
+    files
+        .into_iter()
+        .filter(|file| file.as_str() != "control.rs" && !file.starts_with("control/") && !known.contains(file.as_str()))
+        .filter(|file| code_before_tests(&std::fs::read_to_string(src.join(file)).expect("a source file")).contains("Args::read("))
+        .collect()
+}
+
+/// A command that moves into a file of its own, or a new one, is not lost to the scan: a file of `src/` outside the control family that reads flags with `Args::read` and is in
+/// neither `parsers` nor `others` is a fault of this test.
+#[test]
+fn every_other_file_that_reads_flags_is_in_the_scan() {
+    let known: BTreeSet<&str> = parsers().iter().chain(others().iter()).map(|parser| parser.file).collect();
+    let unread = unscanned_elsewhere(&known);
+    assert!(unread.is_empty(), "{unread:?} read flags with `Args::read`, and neither `parsers` nor `others` of this file scans them");
+}
+
+/// `worktree.rs` has a test-only item at its top (`mod words_tests;`), where `without_tests` would stop: a file like it is read to the end of its code, and found when it is left out.
+#[test]
+fn a_file_outside_the_control_family_that_reads_flags_and_is_left_out_of_the_tables_is_found() {
+    let mut known: BTreeSet<&str> = parsers().iter().chain(others().iter()).map(|parser| parser.file).collect();
+    assert!(known.remove("worktree.rs"), "the table names the file that holds the flags of `cursio worktree`");
+    assert_eq!(unscanned_elsewhere(&known), vec!["worktree.rs".to_string()]);
+}
+
+#[test]
+fn the_code_of_a_file_runs_to_its_test_module_and_not_to_a_test_only_item_among_the_code() {
+    let source = "fn a() {}\n#[cfg(test)]\nmod early_tests;\n\nfn b() { Args::read(x) }\n\n#[cfg(test)]\nmod tests {\n    fn c() { Args::read(y) }\n}\n";
+    let code = code_before_tests(source);
+    assert!(code.contains("fn b()") && !code.contains("fn c()"), "{code}");
+    assert_eq!(code_before_tests("fn a() {}\n#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod x_tests;\n"), "fn a() {}\n");
+    assert_eq!(code_before_tests("fn a() {}\n#[cfg(test)]\nmod tests;\n"), "fn a() {}\n");
+    assert_eq!(code_before_tests("fn a() {}\n"), "fn a() {}\n");
+}
+
+#[test]
+fn the_usage_of_a_file_is_the_text_of_its_const_up_to_the_quote_that_ends_it() {
+    let source = r#"pub(crate) const USAGE: &str = "\
+       cursio x [--a] \"quoted\" [-b]
+";
+const OTHER: &str = "--c";
+"#;
+    let named: Vec<String> = options_named(usage_const(source)).into_iter().collect();
+    assert_eq!(named, ["--a", "-b"], "{:?}", usage_const(source));
+}
+
+#[test]
+fn a_list_that_a_call_names_and_does_not_spell_out_is_read_from_its_const() {
+    let source = "const VALUED: &[&str] = &[\"--when\", \"--agent\", \"plain\"];\nconst OTHER: &[&str] = &[\"--no\"];\n";
+    assert_eq!(flags_of_named_lists(source, "Args::read(rest, &[\"--queue\"], VALUED)"), ["--when", "--agent"]);
+    assert!(flags_of_named_lists(source, "Args::read(rest, &[\"--queue\", \"-N\"], &[\"--VALUED\"])").is_empty());
+    assert!(flags_of_named_lists(source, "Args::read(rest, &[], MISSING)").is_empty());
 }
 
 #[test]

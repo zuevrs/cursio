@@ -88,8 +88,8 @@ fn what_the_read_me_says_of_closing_and_of_quitting_is_what_the_window_does() {
     }
 }
 
-/// The update is said two ways, in this order. From the window comes first: the card's `Update`, then `Downloaded and checked` and `Restart to update`, that nothing restarts
-/// by itself, that the panes keep running, that the old build stays, and what is not replaced that way and what to do when a release says so. By hand is the way for a card that
+/// The update is said two ways, in this order. From the window comes first: the card's `Update`, then `Downloaded and checked` and `Restart to update`, that it restarts
+/// by itself only through `Install updates automatically` (on until the person turns it off), that the panes keep running, that the old build stays, and what is not replaced that way and what to do when a release says so. By hand is the way for a card that
 /// does not come, in four steps that run in an order that writes over nothing that runs: the old build ends its own server before any file is written over (a server of another
 /// version refuses to be ended by a program of this one), the zip is unpacked over the folder, the new build is started, and the folder of the old one goes last.
 ///

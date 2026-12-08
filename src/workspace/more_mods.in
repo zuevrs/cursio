@@ -22,3 +22,4 @@ mod pane_ended_card;
 // The programs of a closed tab that the server keeps alive for a while, and the way back to them (`closed_tab_keep_secs`).
 mod closed_kept;
 #[cfg(all(test, feature = "offscreen"))] mod closed_tab_kept_tests;
+#[cfg(all(test, feature = "offscreen"))] mod arrange_more_window_tests;

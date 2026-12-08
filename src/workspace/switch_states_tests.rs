@@ -62,10 +62,16 @@ fn asked(product: Product) -> bool {
     product.spec().asked_sessions.is_some()
 }
 
+/// How far ahead of the time the stand-in is made it dates the sessions it lists. The lookup of a switch takes the sessions that were written since five seconds before
+/// the screen began (`SWITCH_FOUND_SLACK`), and the walk runs in shards beside other work: a cell that took longer than that between making the stand-in and starting its
+/// screen had sessions that were older than the screen, and the Thread said that it could not find the earlier messages. A cell only needs the sessions to be told apart
+/// (`sessions` of `acp_script`), so they are dated well ahead of any wait, where no wait can reach them.
+const LISTED_AHEAD: u64 = 3_600;
+
 /// The stand-in of an agent that is asked what it has (`session/list`): a program that answers `initialize` and the list, and nothing else. `sessions` are the
-/// sessions it says it has in the folder, each with the seconds after now that it says it was written at, so that two of them are told apart by their times.
+/// sessions it says it has in the folder, each with the seconds after `LISTED_AHEAD` that it says it was written at, so that two of them are told apart by their times.
 fn acp_script(sessions: &[(&str, u64)], root: &Path) -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0) + LISTED_AHEAD;
     let rows: Vec<serde_json::Value> = sessions
         .iter()
         .map(|(id, later)| {

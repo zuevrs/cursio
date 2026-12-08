@@ -15,8 +15,8 @@ pub(super) enum NoteSummary {
     /// The agent has not shown that it names from the note, or its summary has come, or none will: the next name is a name.
     #[default]
     NotDue,
-    /// The agent gave the start of the note as the name of the turn that is at work. Whether a summary follows is known when that turn ends (`note_summary_after_turn`);
-    /// a name that comes before is held, as one that comes after a good end is.
+    /// The agent gave the start of the note as the name of the turn that is at work, or before any turn of this session has ended. Whether a summary follows is known when that turn ends
+    /// (`note_summary_after_turn`); a name that comes before is held, as one that comes after a good end is.
     Naming,
     /// The turn ended well: the summary is on its way, and the next name, whenever it comes, is that and names no work.
     Due,
@@ -974,7 +974,7 @@ impl Engine {
             // the name that the person's own first words gave it. A session that is read again tells the agent's own history, which is its name and not news of a note. The summary is given after a turn that ended well:
             // while the turn is at work it is not known whether one will come (`note_summary_after_turn`), and a hold that is already up is not put up again.
             if !self.is_replaying() && self.note_summary == NoteSummary::NotDue {
-                self.note_summary = if self.at_work() { NoteSummary::Naming } else { NoteSummary::Due };
+                self.note_summary = self.note_hold_for_a_name();
             }
             return;
         }
@@ -1030,10 +1030,22 @@ impl Engine {
         self.titled = title;
     }
 
+    /// Where the hold on the summary of the note begins when the agent gives the start of the note as a name (`learn_title`). In the middle of a turn it is not known whether a summary follows, so the hold waits for the end of that turn
+    /// (`Naming`). After a turn that ended well the summary is on its way (`Due`). After one that was stopped or failed none comes, and a hold would take the next real name for it, so there is none. Where no turn has ended in this session (the
+    /// first has not run, or the name came with the session) a summary can only follow a turn that ends well, so the hold waits for the end of the next one, as one put up in a turn does.
+    fn note_hold_for_a_name(&self) -> NoteSummary {
+        match (self.at_work(), self.last_turn_stopped) {
+            (true, _) | (false, None) => NoteSummary::Naming,
+            (false, Some(false)) => NoteSummary::Due,
+            (false, Some(true)) => NoteSummary::NotDue,
+        }
+    }
+
     /// A turn is over, and `none_comes` where it was stopped or failed. The agent gives the summary of the note after a turn that has an answer, so a hold that was put up in this turn goes on to wait for it; a turn that was stopped
     /// or failed gets none, and the hold is let go, so that the name the agent gives in the next exchange is its name of the work and is told. Any other end waits for the summary: a summary that is told as a name replaces the
     /// person's own words with the note's, which is worse than a name that is held. A hold that is already waiting is for the turn before and stays through a turn that ends badly.
     pub(super) fn note_summary_after_turn(&mut self, none_comes: bool) {
+        self.last_turn_stopped = Some(none_comes);
         self.note_summary = match (self.note_summary, none_comes) {
             (NoteSummary::Naming, false) => NoteSummary::Due,
             (NoteSummary::Naming, true) => NoteSummary::NotDue,

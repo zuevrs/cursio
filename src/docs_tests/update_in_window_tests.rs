@@ -66,11 +66,10 @@ fn the_texts_say_the_update_from_the_window_in_the_words_of_its_card_and_hold_to
         "a page says that Windows downloads nothing, or `docs/WINDOWS.md` does not say what the card does"
     );
     assert!(!read("src/config/windows_template.txt").contains("leave key download_updates"), "the settings file of Windows leaves out the key of the download, which runs there now");
+    // The first half of this pin held the words of the row for Windows, `and Cursio never restarts by itself`. The row says that Cursio restarts by itself only through the switch (on until the person turns it off) since the
+    // switch is on from the start, and a pin of the words of a row is deleted when a change breaks it, so it is gone and the half that still holds stays.
     let about = read("src/settings_ui/about_page.rs");
-    assert!(
-        about.contains("Update on its card opens it beside this version, and Cursio never restarts by itself") && about.contains("Cursio never installs or replaces itself"),
-        "the row `Download updates` of the About page does not say what the card does on Windows, or the Mac's words are gone"
-    );
+    assert!(about.contains("Cursio never installs or replaces itself"), "the words of the row `Download updates` of the About page for a build that cannot install itself are gone");
 
     // His words, not the machinery's: no `Chat` or `Workspace` in what is said of it.
     let mut texts = vec![("section 7 of docs/INSTALL.md", windows.clone()), ("the read-me of the zip", read_me)];

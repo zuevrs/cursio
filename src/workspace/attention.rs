@@ -464,6 +464,8 @@ impl Workspace {
         self.session.request(&crate::wire::Request::Workflow { verb: crate::wire::WorkflowVerb::Watch, pane: None });
         // This window carries out the arranging of panes that a command line asks for (`cursio pane split`, `cursio tab rename`); a server that does not read it is not told, and the session says it again on every connection.
         self.session.request(&crate::wire::Request::Arranges);
+        // And that it knows the verbs that came after the first seven (`cursio pane park`, `cursio tab pin` ...): a server that has the word offers them only to a window that said it, so one that stayed open through an update is told to restart.
+        self.session.request(&crate::wire::Request::ArrangesMore);
         self.luau_listen(window, cx);
         self.start_update_check(cx);
         self.start_clean_merged(cx);

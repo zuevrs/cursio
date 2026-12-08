@@ -860,6 +860,10 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         agent: bool,
     },
+    /// This window can carry out the arranging verbs that came after the first seven (`Arrange::is_more`), as `Arranges` says it can the first seven: from now on, and until the connection ends, the
+    /// server offers it those too. A window from before them never says it, so the server does not offer it a frame that it cannot read (it would end its link at it) and tells the caller that the window is
+    /// older. A window says it once after the welcome, and again when it has mended the connection. Not answered. Only a server that said `arrange_more` in `Welcome::reads` can read it.
+    ArrangesMore,
 }
 
 /// What a `Request::Workflow` asks.
@@ -1047,6 +1051,7 @@ impl Request {
             Request::Arrange { .. } | Request::Arranges | Request::ArrangeDone { .. } => Some(READS_ARRANGE),
             Request::Keep { .. } => Some(READS_KEEP),
             Request::Automation { .. } => Some(READS_AUTOMATION),
+            Request::ArrangesMore => Some(READS_ARRANGE_MORE),
             _ => None,
         }
     }
@@ -1081,7 +1086,8 @@ pub const READS_ARRANGE: &str = "arrange";
 pub const READS_KEEP: &str = "keep";
 /// A server that says this reads `Request::Automation` (`cursio automation add|edit|remove` from an agent): it puts the ask to the person as a card and writes the config when the person says yes.
 pub const READS_AUTOMATION: &str = "automation";
-/// A server that says this reads the arranging verbs that came after the first seven (`Arrange::is_more`: `cursio pane equalize|park|float`, `cursio pane focus --next|--previous|--left|--right|--up|--down`, `cursio tab move|pin|unpin|reopen`).
+/// A server that says this reads the arranging verbs that came after the first seven (`Arrange::is_more`: `cursio pane equalize|park|float`, `cursio pane focus --next|--previous|--left|--right|--up|--down`, `cursio tab move|pin|unpin|reopen`),
+/// and `Request::ArrangesMore`, with which a window says that it carries them out: a server offers them only to the windows that said it.
 pub const READS_ARRANGE_MORE: &str = "arrange_more";
 /// A server that says this tells a listener the kinds of event that came after the first seven (`EventKind::MORE`: a name, a parent, a Manager mark, a tab that opened) and the gap mark of a line that was full.
 pub const READS_EVENTS_MORE: &str = "events_more";
