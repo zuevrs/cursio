@@ -478,6 +478,14 @@ fn hostile_pages() -> Vec<String> {
         "<form><input type=number name=n min=9 max=1 required value=5></form>",
         "<form><input name=a minlength=999999999999 maxlength=0></form>",
         "<form><input name=a pattern='(((((((((('></form>",
+        // The cards of a deck (omp 19.4's `<booldeck>`): never ended, nested, with the controls and pictures that a card drops, and with names that are taken or none.
+        "<booldeck>",
+        "<booldeck><card>",
+        "<booldeck><card name=a><card name=b><booldeck><card name=c></booldeck>",
+        "<form><booldeck yes=\"\" no=\"&#0;\"><card name=a yes=x><pre>\n</pre><svg/><img src=x alt=y><input name=z><fieldset><legend>l</legend><p>p</card></booldeck>",
+        "<card name=a><p>outside a deck</card>",
+        "<form><booldeck><card name=a><p>q</p></card><card name=a><p>again</p></card><card name=\"\"><p>none</p></card></booldeck><input name=a></form>",
+        "<form><booldeck><card name=a><svg><title>t</title></svg></card><card name=b><svg aria-label=\"\"><title>\u{0}</title></svg></card><card name=c><img src=\" \" alt=\"x\"></card></booldeck></form>",
     ]
     .iter()
     .map(|page| page.to_string())
@@ -491,6 +499,8 @@ fn hostile_pages() -> Vec<String> {
     pages.push("<table>".repeat(5_000));
     pages.push(format!("<form>{}</form>", "<input name=a>".repeat(3_000)));
     pages.push(format!("<form>{}</form>", (0..3_000).map(|at| format!("<input name=n{at}>")).collect::<String>()));
+    pages.push(format!("<form><booldeck>{}</booldeck></form>", (0..3_000).map(|at| format!("<card name=k{at}><p>question {at}</p></card>")).collect::<String>()));
+    pages.push(format!("<booldeck>{}", "<card name=a>".repeat(5_000)));
     pages.push(format!("<form><select name=s>{}</select></form>", "<option>o</option>".repeat(3_000)));
     pages.push(format!("<form>{}</form>", "<label><input type=radio name=r value=v> o</label>".repeat(2_000)));
     pages.push(format!("<form>{}</form>", (0..1_500).map(|at| format!("<label><input type=radio name=g{at} value=a> a</label><p>between</p><label><input type=radio name=g{at} value=b> b</label>")).collect::<String>()));
@@ -522,6 +532,8 @@ fn hostile_pages_are_read_to_their_end_and_never_panic() {
         json!({"q0": "0", "q1": ["0", "1", "7", "x", 5, null], "q2": "x", "q0__other": "o", "q1__other": 5}),
         json!({"q0": 5, "q1": "0", "q2": ["a"], "q3": {"a": 1}, "q4": null, "q5": true, "q6": -1.5e300}),
         json!({"q0": "99999999999999999999", "q1": ["-1", "1.5", ""], "q2": "\u{1f600}".repeat(500)}),
+        // The answers of the cards of a deck: its two sides, and what is neither.
+        json!({"c0": "yes", "c1": "no", "c2": "maybe", "c3": ["yes"], "c4": 5, "c5": null, "c999999999999": "yes", "k1": true}),
     ];
     // Both bounds are the thread's own CPU time, not the wall clock: the pages are read on this thread and that is the work that a bound is for. A gate that
     // shares its cores with other runs gave this thread a fraction of one, and the nesting page (`<div>` 20,000 times) took 21 s of the wall clock over a bound of

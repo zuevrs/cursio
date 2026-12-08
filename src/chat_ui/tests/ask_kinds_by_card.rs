@@ -107,6 +107,7 @@ const ASKS_OF_THE_ENGINE: &str = "src/acp/tests/asks.rs";
 const PLAN_BODY: &str = "src/acp/tests/plan_body.rs";
 const DIALECTS: &str = "src/acp/tests/dialects.rs";
 const OMP_FORM_KINDS: &str = "src/acp/tests/omp_form_kinds.rs";
+const OMP_FORM_DECK: &str = "src/acp/tests/omp_form_deck.rs";
 const OMP_MULTI: &str = "src/acp/tests/omp_multi_select_tests.rs";
 const OMP_UI: &str = "src/acp/tests/omp_rpc_ui_dialogs.rs";
 const TOOL_ASK: &str = "src/acp/tests/tool_ask.rs";
@@ -139,6 +140,7 @@ const OMP_TICKS: &[Test] = &[(OMP_MULTI, "the_form_is_an_ask_question_of_many_wi
 const OMP_CONFIRMS: &[Test] = &[
     (OMP_FORM_KINDS, "a_yes_or_no_begins_on_the_answer_that_the_agent_recommends"),
     (ASKS_OF_THE_ENGINE, "a_confirmation_is_a_yes_or_a_no_and_a_line_is_written"),
+    (OMP_FORM_DECK, "a_deck_is_asked_one_card_after_another_and_omp_is_sent_a_boolean_for_each_card_that_was_answered"),
 ];
 const OMP_LINE: &[Test] = &[(OMP_FORM_KINDS, "a_line_of_text_that_has_more_or_fewer_letters_than_the_agent_said_is_asked_again_and_the_words_are_not_in_the_note")];
 const PI_DIALOG: &[Test] = &[(DIALECTS, "opencode_apply_patch_files_diff_task_subagent_and_pi_startup_notify_and_extension_ui_work")];
@@ -218,7 +220,7 @@ static ROWS: [Row; 13] = [
             unseen_but("its plan is a mode that the bridge does not set over rpc (omp_plan_is_no_prompt.rs), and no ask to leave it was seen"),
             tested(OMP_ASKS),
             tested(OMP_TICKS),
-            tested(OMP_CONFIRMS),
+            tested_by(OMP_CONFIRMS, "a confirmation, and a card of a `<booldeck>` (two rows worded by the deck, left alone to skip it)"),
             tested(OMP_LINE),
             unseen_but("omp_form_kinds.rs holds a number to its bounds, but omp is not seen to send one: its dialogs are a choice, some choices, a confirmation and a line"),
             unseen(),

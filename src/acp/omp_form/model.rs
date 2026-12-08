@@ -4,6 +4,10 @@
 //!
 //! Radios and checkboxes of one `type` and `name` are one choice wherever they stand, a `select` is a choice, an unnamed control is no question, and a hidden
 //! input is not asked at all. The text that surrounds a field is its question and its context (`questions`, `contexts`: omp's `fieldQuestions` and `fieldContexts`).
+//!
+//! A `<booldeck>` (omp 19.4: a deck of `<card name>`s that its own window has a person swipe right for a yes, left for a no and up to skip) is read as omp reads it, into the
+//! cards of the form (`DeckCard`) and not into its sections: a card holds the text, lists, code, tables and pictures that stand in it, and a control in it is dropped. What a
+//! card asks and says is `card_question` and `card_context` (omp's `cardQuestion` and `cardContext`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -98,8 +102,9 @@ pub(super) enum Block {
     List { items: Vec<String>, ordered: bool },
     Pre(String),
     Table(Vec<Vec<String>>),
-    /// A picture: it says nothing here, but it ends the text that came before it (a picture between a paragraph and a field makes the paragraph no question).
-    Picture,
+    /// A picture, and the words that it has (the `alt` of an `img`, the `aria-label` or the `title` of an `svg`; none where it has none). It is not drawn here, but it ends the text
+    /// that came before it (a picture between a paragraph and a field makes the paragraph no question), and a card of a deck that has no text is asked by its words.
+    Picture(String),
     /// A field, by its place in `Form::fields`. A group whose later options come after other blocks of its section has `options_end`: the place just after the last of those blocks.
     Field { field: usize, options_end: Option<usize> },
 }
@@ -111,12 +116,42 @@ pub(super) struct Section {
     pub blocks: Vec<Block>,
 }
 
+/// One yes/no question of a `<booldeck>`: a card with the words of its two sides. omp's own window has it swiped right for a yes, left for a no and up to skip; a Thread has no
+/// swipe, so the card is asked as a question with two rows, and one that is left alone is a skipped card: nothing is sent for it.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DeckCard {
+    /// The name that its answer is sent under; none where the card has none (such a card is not asked).
+    pub name: String,
+    /// What the card holds, in the order of the page: text, lists, code, tables and pictures, and never a field.
+    pub blocks: Vec<Block>,
+    /// What the right and the left of the card say: its own `yes` and `no`, else its deck's, else `Yes` and `No`.
+    pub yes: String,
+    pub no: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Form {
     pub sections: Vec<Section>,
     pub fields: Vec<Field>,
     /// The hidden inputs: a name and the value that omp keeps for it.
     pub hidden: Vec<(String, String)>,
+    /// The cards of its `<booldeck>`s, all decks of the page as one, in the order of the page. The sections hold the text around them.
+    pub cards: Vec<DeckCard>,
+}
+
+impl Form {
+    /// The cards of the deck that are asked, by their place in `cards`: one that has a name, the first of each name, and none whose name a control or a hidden input has (omp refuses a
+    /// form that has controls beside its deck, and a page that is read as it comes must not send one name twice).
+    pub fn asked_cards(&self) -> Vec<usize> {
+        let mut seen: HashSet<&str> = self.fields.iter().map(Field::name).filter(|name| !name.is_empty()).chain(self.hidden.iter().map(|(name, _)| name.as_str())).collect();
+        let mut asked = Vec::new();
+        for (place, card) in self.cards.iter().enumerate() {
+            if !card.name.is_empty() && seen.insert(card.name.as_str()) {
+                asked.push(place);
+            }
+        }
+        asked
+    }
 }
 
 /// Elements whose content is no part of the form.
@@ -222,6 +257,10 @@ struct Builder<'a> {
     section: usize,
     inline: String,
     fieldset_depth: usize,
+    /// The cards of the decks that were read.
+    cards: Vec<DeckCard>,
+    /// Inside a `card`: what it holds so far. A card has content only, no controls and no sections, so blocks go here and not into a section.
+    card: Option<Vec<Block>>,
 }
 
 impl<'a> Builder<'a> {
@@ -236,6 +275,8 @@ impl<'a> Builder<'a> {
             section: 0,
             inline: String::new(),
             fieldset_depth: 0,
+            cards: Vec::new(),
+            card: None,
         }
     }
 
@@ -258,7 +299,7 @@ impl<'a> Builder<'a> {
             }
         }
         let sections = self.sections.into_iter().filter(|section| !section.blocks.is_empty() || !section.title.is_empty()).collect();
-        Form { sections, fields: self.fields, hidden: self.hidden }
+        Form { sections, fields: self.fields, hidden: self.hidden, cards: self.cards }
     }
 
     fn children(&mut self, node: usize) {
@@ -269,7 +310,10 @@ impl<'a> Builder<'a> {
     }
 
     fn push(&mut self, block: Block) -> usize {
-        let blocks = &mut self.sections[self.section].blocks;
+        let blocks = match &mut self.card {
+            Some(card) => card,
+            None => &mut self.sections[self.section].blocks,
+        };
         blocks.push(block);
         blocks.len() - 1
     }
@@ -320,6 +364,15 @@ impl<'a> Builder<'a> {
                 self.fieldset(node);
                 return;
             }
+            "booldeck" => {
+                // A deck inside a card is no deck of its own: the card is what is being read.
+                if self.card.is_none() {
+                    self.deck(node);
+                }
+                return;
+            }
+            // A card inside a card is a card of its deck on its own (`deck` finds it there), not part of this one.
+            "card" if self.card.is_some() => return,
             "legend" => {
                 self.flush();
                 self.children(node);
@@ -346,12 +399,12 @@ impl<'a> Builder<'a> {
                     return;
                 }
                 self.flush();
-                self.push(Block::Picture);
+                self.push(Block::Picture(dom.attr(node, "alt").unwrap_or("").trim().to_string()));
                 return;
             }
             "svg" => {
                 self.flush();
-                self.push(Block::Picture);
+                self.push(Block::Picture(svg_title(dom, node)));
                 return;
             }
             _ => {}
@@ -428,6 +481,12 @@ impl<'a> Builder<'a> {
     fn fieldset(&mut self, fieldset: usize) {
         let dom = self.dom;
         self.flush();
+        if self.card.is_some() {
+            // A card has no sections: its fieldset is a plain block and its legend a line of text.
+            self.children(fieldset);
+            self.flush();
+            return;
+        }
         let legend = dom.child_elements(fieldset, &["legend"]).first().copied();
         if self.fieldset_depth > 0 {
             // A fieldset inside another stays in its section; its legend is a heading.
@@ -448,6 +507,26 @@ impl<'a> Builder<'a> {
         self.fieldset_depth -= 1;
         if self.fieldset_depth == 0 {
             self.start_section(String::new());
+        }
+    }
+
+    /// A `<booldeck>`: each `card` below it, a card inside a card too, is a card of the form and no part of its sections; anything else in the deck is dropped (omp's `#deck`).
+    fn deck(&mut self, deck: usize) {
+        let dom = self.dom;
+        self.flush();
+        let yes = side_label(dom, deck, "yes").unwrap_or_else(|| tr!("Yes").to_string());
+        let no = side_label(dom, deck, "no").unwrap_or_else(|| tr!("No").to_string());
+        for card in dom.find(deck, &["card"]) {
+            self.card = Some(Vec::new());
+            self.children(card);
+            self.flush();
+            let blocks = self.card.take().unwrap_or_default();
+            self.cards.push(DeckCard {
+                name: dom.attr(card, "name").unwrap_or("").to_string(),
+                blocks,
+                yes: side_label(dom, card, "yes").unwrap_or_else(|| yes.clone()),
+                no: side_label(dom, card, "no").unwrap_or_else(|| no.clone()),
+            });
         }
     }
 
@@ -550,6 +629,10 @@ impl<'a> Builder<'a> {
     fn control(&mut self, control: usize, wrapping: Option<&str>) {
         let dom = self.dom;
         self.flush();
+        // A card drops its controls: what it holds is content only.
+        if self.card.is_some() {
+            return;
+        }
         let label = match wrapping.filter(|words| !words.is_empty()) {
             Some(words) => words.to_string(),
             None => self.detached_label(control),
@@ -706,7 +789,7 @@ fn block_text(block: &Block) -> Option<String> {
             Some(lines.join("\n"))
         }
         Block::Table(rows) => Some(rows.iter().map(|cells| cells.join(" | ")).collect::<Vec<_>>().join("\n")),
-        Block::Picture | Block::Field { .. } => None,
+        Block::Picture(_) | Block::Field { .. } => None,
     }
 }
 
@@ -763,4 +846,67 @@ pub(super) fn contexts(form: &Form) -> Vec<String> {
         said[field] = own.join("\n\n");
     }
     said
+}
+
+/// The `yes` or the `no` that a deck or a card says for its two sides: the words of the attribute on one line, none where it says none (omp's `sideLabel`).
+fn side_label(dom: &Dom, node: usize, name: &str) -> Option<String> {
+    dom.attr(node, name).map(one_line).filter(|words| !words.is_empty())
+}
+
+/// What an inline picture is called: its `aria-label`, else the text of its `title` (omp's `svgTitle`); none where it has neither.
+fn svg_title(dom: &Dom, svg: usize) -> String {
+    if let Some(label) = dom.attr(svg, "aria-label").filter(|label| !label.is_empty()) {
+        return label.trim().to_string();
+    }
+    dom.child_elements(svg, &["title"]).first().map(|&title| one_line(&dom.text_of(title))).unwrap_or_default()
+}
+
+/// Where a card asks its question: its first block of text.
+fn card_title(card: &DeckCard) -> Option<usize> {
+    card.blocks.iter().position(|block| matches!(block, Block::Text(_)))
+}
+
+/// What a card asks (omp's `cardQuestion`): its first block of text, else the words of its first picture, else its name.
+pub(super) fn card_question(card: &DeckCard) -> String {
+    if let Some(Block::Text(words)) = card_title(card).and_then(|at| card.blocks.get(at)) {
+        return one_line(words);
+    }
+    let pictured = card.blocks.iter().find_map(|block| match block {
+        Block::Picture(words) if !words.is_empty() => Some(one_line(words)),
+        _ => None,
+    });
+    pictured.unwrap_or_else(|| card.name.clone())
+}
+
+/// What a card says besides its question (omp's `cardContext`), apart by an empty line: its other blocks as text. A card is asked where no picture is drawn, so the words that a
+/// picture has stand in its place, but for the picture that is the question already.
+pub(super) fn card_context(card: &DeckCard) -> String {
+    let title = card_title(card);
+    let question_picture = if title.is_none() { card.blocks.iter().position(|block| matches!(block, Block::Picture(words) if !words.is_empty())) } else { None };
+    let parts: Vec<String> = card
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| Some(*at) != title && Some(*at) != question_picture)
+        .filter_map(|(_, block)| match block {
+            Block::Picture(words) => Some(one_line(words)),
+            other => block_text(other),
+        })
+        .filter(|words| !words.trim().is_empty())
+        .collect();
+    parts.join("\n\n")
+}
+
+/// The words of the form that stand outside its fields and its cards, apart by an empty line: the titles of its sections and its blocks of text (omp's `formContext`). A deck has
+/// no field to carry them, so they head the card that asks it.
+pub(super) fn prose(form: &Form) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for section in &form.sections {
+        let title = section.title.trim();
+        if !title.is_empty() {
+            parts.push(title.to_string());
+        }
+        parts.extend(section.blocks.iter().filter_map(block_text).filter(|words| !words.trim().is_empty()));
+    }
+    parts.join("\n\n")
 }

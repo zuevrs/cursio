@@ -5,6 +5,9 @@
 //!
 //! The one rule that cannot be the same is `pattern`: omp compiles it as a JavaScript regular expression, and here it is a Rust one (and only in a build with the window);
 //! a pattern that does not compile here is left unchecked, as omp leaves one that does not compile there.
+//!
+//! A card of a `<booldeck>` (omp 19.4) is a name of the form that takes a true or a false and nothing else, and has no name in the data where it was skipped; the check of it is
+//! Cursio's own reading of omp's wire comment (`rpc-wire.generated.ts`: "a `<booldeck>` card's boolean (skipped cards omitted)"), as the rest of omp's check was not read for 19.4.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -284,8 +287,10 @@ pub(super) struct Problem {
 pub(super) fn check(form: &Form, submitted: &Map<String, Value>) -> Result<Map<String, Value>, Vec<Problem>> {
     let named: Vec<&Field> = form.fields.iter().filter(|field| !field.name().is_empty()).collect();
     let hidden: HashMap<&str, &str> = form.hidden.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+    let cards = form.asked_cards();
     let mut known: HashSet<&str> = named.iter().map(|field| field.name()).collect();
     known.extend(hidden.keys().copied());
+    known.extend(cards.iter().map(|&place| form.cards[place].name.as_str()));
     let mut problems: Vec<Problem> = Vec::new();
     for name in submitted.keys() {
         if !known.contains(name.as_str()) {
@@ -351,6 +356,17 @@ pub(super) fn check(form: &Form, submitted: &Map<String, Value>) -> Result<Map<S
             if carried && let Some(value) = value {
                 data.insert(name.to_string(), value);
             }
+        }
+    }
+    // A card of a deck takes a true or a false and nothing else; no entry is a card that was skipped, and the answer has no name for it.
+    for &place in &cards {
+        let name = form.cards[place].name.as_str();
+        match submitted.get(name) {
+            None => {}
+            Some(Value::Bool(verdict)) => {
+                data.insert(name.to_string(), Value::Bool(*verdict));
+            }
+            Some(_) => problems.push(Problem { name: name.to_string(), words: format!("Form field {} must carry true or false", quoted(name)) }),
         }
     }
     if problems.is_empty() { Ok(data) } else { Err(problems) }

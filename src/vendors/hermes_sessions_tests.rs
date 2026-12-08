@@ -1,7 +1,7 @@
 //! The table of `hermes sessions list --source cli` and what is made of it: read by the columns of its header, never by splitting on spaces. No Hermes runs here: the table is typed from the lines
 //! of `FACTS_2.md` point 5 (`Title  Workspace  Last Active  ID`, the Workspace the BASENAME of the folder, the Last Active in words, the ID whole, a dash for a title that is not made yet), with the
-//! padding that a program of Python gives (`f"{title:<32} {workspace:<20} {active:<13} {id}"`: by characters). Its layout is that description and no saved copy of the real output, so what these
-//! tests pin is that a line that does not read cleanly is left out and counted, and never read wrongly. The programs that are run are scripts of the test's own, in a folder of its own.
+//! padding that a program of Python gives (`f"{title:<32} {workspace:<20} {active:<13} {id}"`: by characters). Its layout is that description, apart from `REAL`, one table that a real Hermes printed and
+//! that is kept word for word, so what these tests pin is that a line that does not read cleanly is left out and counted, and never read wrongly. The programs that are run are scripts of the test's own, in a folder of its own.
 
 use super::hermes_sessions::{Row, Table, parse};
 // What the tests that run a program use: they are for a Unix (a script of `sh`), so on Windows these have no user.
@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 /// A moment to read the Last Active words against: 2026-11-22 12:00:00 UTC.
 const NOW: u64 = 1_795_348_800;
+const MINUTE: u64 = 60;
 const HOUR: u64 = 3600;
 const DAY: u64 = 86_400;
 
@@ -27,6 +28,21 @@ const FIXTURE: &str = concat!(
     "—                                app                  6h ago        local-025e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e\n",
     "Say PING                         scratch              yesterday     local-035e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e\n",
     "Rename it → `rn` | then test     my project           3d ago        local-045e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e\n",
+);
+
+/// A table that a real Hermes Agent 0.23.2 printed (`hermes sessions list --source acp --limit 6`, 2026-11-26), line for line as it came and saved, not typed: the columns are as wide as the widest
+/// cell of that run (29, 19 and 14 characters) and not the fixed 32, 20 and 13 of `FIXTURE`, two sessions have no title yet (`—`), the folders are names, and the last line says that more are not shown.
+/// The ids are those of a scratch home.
+const REAL: &str = concat!(
+    "Title                        Workspace          Last Active   ID\n",
+    "──────────────────────────────────────────────────────────────────────────────────────────────────────────────\n",
+    "Note item 1 colour is red    hermes_compress2   just now      local-d23acf30195d5204e822de7351c79e3edec6e5e944fb0526ca8babe3c2c5d387\n",
+    "Remember code word LIME-7    hermes_compress    3m ago        local-7f2c3db7c57bd68da2e5f2972eeaee64f0f263bd26b8ced498c0153d1e160c14\n",
+    "—                            hermes_compress    4m ago        local-363123dbe725534440b61ed9b420ee70417c03cf240377642475654fefb59d07\n",
+    "PONG reply check             hermes_home        4d ago        local-906d258e7386698ffc040735a7de21987ca77ab0e64019c03ec6e945125c1a01\n",
+    "—                            work_resume        4d ago        local-c458a4019b1148273aeca38321d26d5fdb0a5a86f21c6ce23270dec1a6e9035c\n",
+    "—                            work_resume        4d ago        local-9310d6f4d13cb2cbc5fc2d3d2adfe462467b53d9746af7b58152bbf9304e7d2a\n",
+    "  … more not shown (use --limit 12 to see more)\n",
 );
 
 /// A session id in the shape of a real one, `local-` and 64 hex characters, invented here.
@@ -68,6 +84,32 @@ fn the_table_that_was_typed_from_the_facts_is_read_by_the_columns_of_its_header(
                 row(4, Some("Rename it → `rn` | then test"), "my project", Some(NOW - 3 * DAY)),
             ],
             left_out: 0,
+        }
+    );
+}
+
+#[test]
+fn the_table_that_hermes_really_printed_is_read_row_by_row_and_its_last_line_is_left_out() {
+    let read = parse(REAL, NOW).expect("a table");
+    let real = |id: &str, title: Option<&str>, workspace: &str, at: u64| Row {
+        id: id.to_string(),
+        title: title.map(str::to_string),
+        workspace: workspace.to_string(),
+        at: Some(at),
+    };
+    assert_eq!(
+        read,
+        Table {
+            rows: vec![
+                real("local-d23acf30195d5204e822de7351c79e3edec6e5e944fb0526ca8babe3c2c5d387", Some("Note item 1 colour is red"), "hermes_compress2", NOW),
+                real("local-7f2c3db7c57bd68da2e5f2972eeaee64f0f263bd26b8ced498c0153d1e160c14", Some("Remember code word LIME-7"), "hermes_compress", NOW - 3 * MINUTE),
+                real("local-363123dbe725534440b61ed9b420ee70417c03cf240377642475654fefb59d07", None, "hermes_compress", NOW - 4 * MINUTE),
+                real("local-906d258e7386698ffc040735a7de21987ca77ab0e64019c03ec6e945125c1a01", Some("PONG reply check"), "hermes_home", NOW - 4 * DAY),
+                real("local-c458a4019b1148273aeca38321d26d5fdb0a5a86f21c6ce23270dec1a6e9035c", None, "work_resume", NOW - 4 * DAY),
+                real("local-9310d6f4d13cb2cbc5fc2d3d2adfe462467b53d9746af7b58152bbf9304e7d2a", None, "work_resume", NOW - 4 * DAY),
+            ],
+            // The line that says more sessions are not shown is no session, and it is counted as a line that was left out.
+            left_out: 1,
         }
     );
 }

@@ -42,6 +42,17 @@
 //! - The hooks of a screen run fire inside a background gateway that every screen and every Thread of one home share: none of the `CURSIO_*` that the pane gave the screen is there, `session_id` is the full
 //!   `local-<64 hex>` and `cwd` is Hermes' own install folder. A hook can tell a SESSION and never a PANE; the one link to a pane is the banner's text.
 //!
+//! SEEN on 2026-11-26 (a real 0.23.2 in a private home and a scratch folder, the model `glm-5.3-flash` through a local router, no account of anyone's):
+//! - `hermes sessions list --source acp --limit 6` printed its table with each column as wide as its widest cell (29, 19 and 14 characters that run, not fixed widths), a rule of `─` under the header,
+//!   a `—` for a title that is not made yet, the Workspace as the folder's BASENAME, the Last Active in words (`just now`, `3m ago`, `4d ago`), the whole `local-<64 hex>` and a last line
+//!   `… more not shown (use --limit 12 to see more)`; the newest session comes first. `hermes_sessions_tests.rs` keeps that table word for word and reads every row of it.
+//! - `/compress` over ACP (a slash command that the protocol run answers: `Compressed: 56 → 12 messages` after 45 s, because it asks the model for a summary; with two turns only it says
+//!   `No changes from compression: 4 messages` in 0.2 s) leaves the id of the session as it was: `session/list` held one row for the folder before and after, `hermes sessions export` shows no parent
+//!   session, and a fresh `hermes acp` answers `session/load` and `session/resume` of that id with the transcript that was kept (12 messages, not 56), `compressionDepth` 0 and no parent.
+//!   NOT seen: a compression that Hermes makes by itself at a threshold, and a `/compress` typed on its own screen (that one may split the session into a child).
+//! - A Thread's turn, the switch to the screen (`hermes --resume <the id of the Thread's session>`) and back: the screen showed the same turn and the Thread kept its history (a real window, 2026-11-21).
+//!   NOT seen: a session that the screen began, carried into a Thread by "Show Thread" (the one link there is the banner's `Session: XXXXXXXX` and `hermes sessions list --source cli`).
+//!
 //! The hooks, the servers and the sessions that the screen began are built (2026-11-22) and are told at `hooks`, at `mcp_config_rel` and at `session` and `asked_sessions`, each with what no run has seen yet.
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};

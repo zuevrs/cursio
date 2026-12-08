@@ -8,6 +8,11 @@
 //! it (the property `qN__other`, which the card shows as the row `Other`). The words around a field come with it: the question is the text before it (omp's
 //! `fieldQuestions`) and the rest of the text is the note under it (`fieldContexts`).
 //!
+//! A `<booldeck>` (omp 19.4: yes/no cards that its own window has a person swipe) is asked the same way, one row for each card and no new control: the card is a choice between
+//! the two words that its deck gives its sides (`Yes` and `No` where it gives none), headed by the card's question, with the rest of the card under it and the words that stand
+//! around the deck over all of them. The property is not required, so a card that is left alone is a card that was skipped, and the answer has nothing under its name; omp is sent
+//! `true` or `false` under the name of each card that was answered, as its own window sends them.
+//!
 //! omp THROWS at an answer that breaks a rule of the form (the tool of the agent fails, and the person's turn is lost), so every rule is checked here before an answer is sent
 //! (`answer::check` is omp's own check, kept to the letter). A field that breaks one is asked again, with the rule in words, and only the fields that broke one; what was
 //! answered well is kept. After `MOST_ROUNDS` of that the form is let go of with a line that says why. The names that the answer carries are the form's own by construction:
@@ -22,7 +27,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 
 use answer::{Problem, check, choice_value, text_value};
-use model::{Choice, Field, Form, Text};
+use model::{Choice, DeckCard, Field, Form, Text};
 
 /// How many times a form is asked again for fields that broke a rule before it is let go of.
 const MOST_ROUNDS: u8 = 4;
@@ -66,6 +71,30 @@ pub enum Answered {
 /// The key that a field is asked by in the card's schema: its place in the form, so that no name of the page, hostile or not, is ever a key.
 fn key_of(field: usize) -> String {
     format!("q{field}")
+}
+
+/// The key that a card of the deck is asked by: its place among the cards, so that no name of the page is ever a key here either (and never `qN`).
+fn card_key_of(card: usize) -> String {
+    format!("c{card}")
+}
+
+/// The cards of the deck that a card asks: all that can be asked. A form that is asked again for fields that broke a rule asks no card again: each was answered, or skipped, the first
+/// time, and what was answered is held.
+fn cards_in(form: &Form, retry: Option<&Retry>) -> Vec<usize> {
+    if retry.is_some() { Vec::new() } else { form.asked_cards() }
+}
+
+/// What the card asks for one card of the deck: a choice of one between the words of its two sides, `yes` first, with no default, so that nothing is chosen until the person chooses.
+fn property_of_card(card: &DeckCard, question: &str, note: &str) -> Value {
+    let mut schema = json!({
+        "type": "string",
+        "title": question,
+        "oneOf": [{"const": "yes", "title": cut(&card.yes, MOST_OPTION)}, {"const": "no", "title": cut(&card.no, MOST_OPTION)}],
+    });
+    if !note.is_empty() {
+        schema["description"] = json!(cut(note, MOST_NOTE));
+    }
+    schema
 }
 
 /// The fields that are asked, by their place in the form, in its order: a field that has a name, the first of each name, and a choice that has an option that can be chosen.
@@ -208,7 +237,8 @@ fn property_of(field: &Field, question: &str, note: &str) -> (Value, Option<Valu
 pub fn card(page: &str, retry: Option<&Retry>) -> Option<Card> {
     let form = model::read(page);
     let asked = asked_in(&form, retry);
-    if asked.is_empty() {
+    let deck = cards_in(&form, retry);
+    if asked.is_empty() && deck.is_empty() {
         return None;
     }
     let questions = model::questions(&form);
@@ -233,9 +263,19 @@ pub fn card(page: &str, retry: Option<&Retry>) -> Option<Card> {
             required.push(Value::String(key));
         }
     }
-    let message = match asked.as_slice() {
-        [only] => cut(questions.get(*only).map_or("", String::as_str), MOST_QUESTION),
-        many => format!("Answer {} questions", many.len()),
+    // A card of the deck is a row that the page does not require, so that it can be skipped like any such field.
+    for &place in &deck {
+        let card = &form.cards[place];
+        let question = cut(&model::card_question(card), MOST_QUESTION);
+        properties.insert(card_key_of(place), property_of_card(card, &question, &model::card_context(card)));
+    }
+    // The words around a deck head the card, as they head the form in omp's own window: a deck has no field to carry them (the words around fields are the notes of the fields).
+    let prose = if asked.is_empty() { cut(&model::prose(&form), MOST_QUESTION) } else { String::new() };
+    let message = match (asked.as_slice(), deck.as_slice()) {
+        _ if !prose.is_empty() => prose,
+        ([only], []) => cut(questions.get(*only).map_or("", String::as_str), MOST_QUESTION),
+        ([], [only]) => cut(&model::card_question(&form.cards[*only]), MOST_QUESTION),
+        _ => format!("Answer {} questions", asked.len() + deck.len()),
     };
     Some(Card { message, schema: json!({"type": "object", "properties": properties, "required": required}) })
 }
@@ -309,6 +349,21 @@ pub fn answered(page: &str, retry: Option<&Retry>, result: &Value) -> Answered {
             }
             None => {
                 submitted.remove(&name);
+            }
+        }
+    }
+    // A card of the deck is answered `yes` or `no`, as it was asked, and omp is sent `true` or `false` under its name. One that was left alone was skipped: nothing is sent for it.
+    for place in cards_in(&form, retry) {
+        let name = form.cards[place].name.as_str();
+        match content.get(&card_key_of(place)).and_then(Value::as_str) {
+            Some("yes") => {
+                submitted.insert(name.to_string(), Value::Bool(true));
+            }
+            Some("no") => {
+                submitted.insert(name.to_string(), Value::Bool(false));
+            }
+            _ => {
+                submitted.remove(name);
             }
         }
     }

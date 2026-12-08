@@ -1,8 +1,9 @@
 //! The kinds that the rows of Hermes Agent's mode menu wear, read from the real answer of 0.23.2 to `session/new`: its mode is the option `edit_approval_policy`, so the window finds the kind of a
 //! row under that option's id (`mode_rows::kind_of`), where it looked only under the older list of modes before and drew a dot for every row.
 
-use crate::chat_options::{self, fixtures};
+use crate::chat_options;
 use crate::chat_ui::mode_rows::{kind_of, look_of};
+use crate::testkit::chat_options::fixtures;
 use crate::vendors::ModeKind;
 
 #[test]

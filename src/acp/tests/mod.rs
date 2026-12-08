@@ -1285,3 +1285,5 @@ mod cursor_helper_blocks;
 mod claude_bad_settings;
 // What the Thread draws of the reviews that Codex's Auto review makes of each command (a second call, `Guardian Review`), from the frames of a real adapter 2.13.0: none while awaited and none when approved, the command's row untouched, any other verdict a row; and the mode's words as the adapter said them.
 mod codex_guardian;
+// The yes/no cards of omp 19.4's `<booldeck>`: one row for each card, worded by the deck, and `true` or `false` under the name of each card that was answered, as omp's own window sends them.
+mod omp_form_deck;
