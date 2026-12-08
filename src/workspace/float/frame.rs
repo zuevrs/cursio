@@ -128,7 +128,41 @@ impl Workspace {
         let mut layer = self.render_float_frames(tab, area, &moving, window, cx);
         layer.extend(self.render_float_strip(tab, area, plan, &moving, cx));
         layer.extend(morphs.iter().map(|morph| self.render_float_morph(morph, morph.pane == tab.focused, cx)));
+        layer.extend(self.float_ears(tab, cx));
         layer
+    }
+
+    /// The ears of a resize: a layer that paints nothing and puts two listeners on the whole window, heard before anything below can take the pointer, for as long as the tab in front has a float (the only thing with a
+    /// grip). The frame of a float is opaque to the pointer (`occlude`), and an element hears the pointer only where nothing opaque lies over it, so a pointer that went over the float itself, which is where a grip pulled
+    /// toward the inside of the float goes, never reached the window's own listeners: the float stood still until the pointer came out onto the panes again, and a button let go over the float did not end the resize. The
+    /// ears are there before a grip is pressed and not drawn from a frame that the press asks for, so that the first moves after the press are heard too; while no grip is held each of them answers with nothing.
+    fn float_ears(&self, tab: &Tab, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        self.float.drawn(tab.id).next()?;
+        let this = cx.weak_entity();
+        Some(
+            canvas(
+                |_, _, _| {},
+                move |_, (), window, _| {
+                    let moved = this.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase.capture() {
+                            let _ = moved.update(cx, |workspace, cx| workspace.drag_float(event, window, cx));
+                        }
+                    });
+                    let released = this.clone();
+                    window.on_mouse_event(move |event: &gpui_kit::MouseUpEvent, phase, _, cx| {
+                        if phase.capture() && event.button == MouseButton::Left {
+                            let _ = released.update(cx, |workspace, cx| workspace.let_go_of_float(cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .into_any_element(),
+        )
     }
 
     /// The frames of the floats that are drawn, over the panes: first a ring round the pane that a float with the keyboard floats over, then each

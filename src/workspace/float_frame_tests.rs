@@ -191,6 +191,43 @@ fn the_grips_resize_the_float_within_the_least_and_the_most_and_a_double_press_g
     assert_eq!(size(cx), None, "a double press is the first size again");
 }
 
+/// A grip pulled over the float itself, through the window's input as a person makes it (b5644). The frame of a float is opaque to the pointer, so the window's own listener of the
+/// pointer's moves never heard a drag that went into the float, which is the way a float is made smaller: it stood still while the pointer went in. The ears of the resize
+/// (`float_ears`) hear it, and the button coming up over the float.
+#[gpui_kit::test]
+fn a_grip_pulled_into_the_float_makes_it_narrower_and_the_button_up_over_the_float_lets_go_of_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = with_a_float(cx);
+    // The first size, as a double press on a grip gives it: a width with room to go in and out.
+    run(cx, handle, &view, |ws, _, _| {
+        let tab = ws.tabs[0].id;
+        ws.float.get_mut(tab, 2).expect("pane 2 floats").size = None;
+    });
+    sized(cx, handle, 1000.0);
+    let area = panes_area(cx, handle, &view);
+    let first = float_rect(area, Corner::BottomRight, None);
+    let width = |cx: &mut TestAppContext| cx.update(|cx| model::size_in(area, view.read(cx).float.get(view.read(cx).tabs[0].id, 2).expect("floating").size).0);
+    let (drag, release) = (crate::testkit::steps::drag_to, crate::testkit::steps::release_at);
+    // The float stands in the lower right, so its grip across is its left edge, and the pointer going right is going into the float.
+    let across = spots(cx, handle, "float-grip-")["float-grip-across-2"];
+    let (x, y) = (across[0] + across[2] / 2.0, across[1] + across[3] / 2.0);
+    let at = |x: f32, y: f32| gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    let down = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position: at(x, y), modifiers: Default::default(), click_count: 1, first_mouse: false };
+    let moved = |x: f32, y: f32| gpui_kit::MouseMoveEvent { position: at(x, y), pressed_button: Some(gpui_kit::MouseButton::Left), modifiers: Default::default() };
+    // The press and the first moves come with no frame drawn between them, as a quick pull does: the ears are there before the press.
+    crate::testkit::steps::send(cx, handle, vec![down.to_platform_input(), moved(x + 30.0, y).to_platform_input(), moved(x + 60.0, y).to_platform_input()]);
+    assert!(near(width(cx), first.w - 60.0, 0.5), "the pointer went 60 points into the float and the float is that much narrower: {} from {}", width(cx), first.w);
+    // On, out of the float and over the panes, past where it was pressed: that way was always heard, and the float is held to the pointer, not moved by each hearing of it.
+    drag(cx, handle, (x - 100.0, y));
+    assert!(near(width(cx), first.w + 100.0, 0.5), "{} from {}", width(cx), first.w);
+    // In again, over the float, and the button comes up there: the resize is over, and a move over the panes after it (the window is told the button is still down) does nothing.
+    drag(cx, handle, (x + 60.0, y));
+    release(cx, handle, (x + 60.0, y));
+    let kept = width(cx);
+    assert!(near(kept, first.w - 60.0, 0.5), "{kept} from {}", first.w);
+    drag(cx, handle, (x - 100.0, y));
+    assert!(near(width(cx), kept, 0.5), "the grip was let go of: the float stays as it was left, {} and not {kept}", width(cx));
+}
+
 #[gpui_kit::test]
 fn a_tab_narrower_than_520_points_docks_its_floats_and_gives_them_back_when_it_grows(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_a_float(cx);
