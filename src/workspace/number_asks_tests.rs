@@ -96,8 +96,11 @@ fn the_older_word_of_the_speed_is_the_time_it_always_was_in_the_line(cx: &mut Te
     let said = run(cx, &o);
     assert!(said.contains("query \"800\""), "{said}");
     press(cx, &o, "escape");
-    assert!(!list_is_open(cx, &o), "Esc leaves");
+    // Mended to the new fact: a page that was opened from the list goes back to the list on Esc (`PaletteEvent::Back`), and a second Esc leaves the search.
+    assert!(palette_says(cx, &o).starts_with("palette: everything"), "Esc goes back to the list that opened it: {}", palette_says(cx, &o));
     assert!(o.heard.borrow().is_empty(), "and nothing was written");
+    press(cx, &o, "escape");
+    assert!(!list_is_open(cx, &o), "a second Esc leaves");
 }
 
 #[gpui_kit::test]

@@ -96,7 +96,9 @@ fn the_first_touch_from_the_exact_end_moves_the_rows_by_the_touch_alone_with_the
             Wheel::Notch => 26.0,
         };
         assert!((scan.moved_in_the_frame() - want).abs() <= 1.0, "hand {}: the rows went {} in the frame that heard the touch, and the finger moved {want}", hand.label(), scan.moved_in_the_frame());
-        assert!(scan.moved_afterwards().abs() <= 1.0, "hand {}: and {} after it", hand.label(), scan.moved_afterwards());
+        // Mended to the new fact: a touch of up to four points leaves the Thread within reach of its end, and a quarter of a second later the Thread follows its end again and takes the
+        // rows back by what the touch moved (`Wheel::afterwards`); a longer touch leaves them where it put them.
+        assert!((scan.moved_afterwards() - hand.afterwards()).abs() <= 1.0, "hand {}: and {} after it, where {} was to come", hand.label(), scan.moved_afterwards(), hand.afterwards());
     }
 }
 

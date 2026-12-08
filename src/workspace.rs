@@ -3575,7 +3575,7 @@ impl Render for Workspace {
         let seen = (
             self.strip_room() + self.strip_pass.wobble_now(),
             self.strip_items().len(),
-            self.tab_scroll.max_offset().x > px(2.0),
+            self.tab_scroll.max_offset().x > px(tabs::rest::SCROLLS),
         );
         if (seen.0 - self.strip_seen.0).abs() > 0.5 || seen.1 != self.strip_seen.1 || seen.2 != self.strip_seen.2 {
             self.strip_seen = seen;

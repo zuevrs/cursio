@@ -254,14 +254,15 @@ fn a_light_first_touch_at_the_end_of_a_thread_moves_the_rows_by_the_touch_alone_
     let spot = (list.0 + 6.0, list.1 + list.3 / 2.0);
     let rest = boxes[&last_answer()].1;
     assert!(!is_scrolled_up(cx, &view), "the Thread is at its end");
-    // A finger that begins to go up: a few points at first.
-    packet(cx, handle, spot, 3.0, TouchPhase::Moved);
+    // A finger that begins to go up: a few points at first. Mended to the new fact: a touch of up to four points leaves the Thread within reach of its end and, a quarter of a second
+    // later, the Thread follows its end again by itself (`relatch_tests.rs`), so the first touch of this test is the smallest that stays: twelve points.
+    packet(cx, handle, spot, 12.0, TouchPhase::Moved);
     let moved = settled(cx, handle, &view)[&last_answer()].1 - rest;
     // And the wheel back down, far more than there is to go.
     packet(cx, handle, spot, -400.0, TouchPhase::Moved);
     let back = settled(cx, handle, &view)[&last_answer()].1 - rest;
     let up = is_scrolled_up(cx, &view);
-    eprintln!("build110 t2: a touch of 3 points moved the rows by {moved}; after the wheel back to the end they are {back} from where they were, and scrolled up is {up}");
-    assert!((moved - 3.0).abs() < 1.5, "the touch moved the rows by what it is, 3 points: {moved}");
+    eprintln!("build110 t2: a touch of 12 points moved the rows by {moved}; after the wheel back to the end they are {back} from where they were, and scrolled up is {up}");
+    assert!((moved - 12.0).abs() < 1.5, "the touch moved the rows by what it is, 12 points: {moved}");
     assert!(back.abs() < 1.5 && !up, "the wheel took the reader back to the end, where the list follows: {back}, scrolled up {up}");
 }

@@ -82,6 +82,15 @@ fn alive_after_close(cx: &mut TestAppContext, pane: PaneId, told: Vec<Event>, th
     for _ in 0..4 {
         settle(cx, handle);
     }
+    // The window keeps the input handler of the field that last had the keyboard until another field takes it: one field for the whole window, never one for each pane that was
+    // closed. So the keyboard goes to the search of the palette and back before what is left is counted.
+    with(cx, handle, &workspace, |ws, window, cx| ws.toggle_palette(window, cx));
+    settle(cx, handle);
+    settle(cx, handle);
+    with(cx, handle, &workspace, |ws, window, cx| ws.toggle_palette(window, cx));
+    for _ in 0..2 {
+        settle(cx, handle);
+    }
     made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect()
 }
 

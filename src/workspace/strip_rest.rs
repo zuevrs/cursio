@@ -88,7 +88,7 @@ impl Workspace {
 
     /// The strip is put at the place that `tabs::rest::rest_at` gives, where it scrolls by `most` points in all. A strip that does not scroll is left where it is.
     fn put_strip_at_rest(&self, spans: &[tabs::rest::Span], most: f32, view: f32) {
-        if spans.len() < 2 || most <= 2.0 {
+        if spans.len() < 2 || most <= tabs::rest::SCROLLS {
             return;
         }
         let at = -f32::from(self.tab_scroll.offset().x);

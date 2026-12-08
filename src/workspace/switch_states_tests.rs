@@ -1324,6 +1324,13 @@ fn the_side_after_the_trip(cx: &mut TestAppContext, product: Product, base: Pane
                 }
             }
         }
+        // Mended to the new fact: an agent that cannot fork its session and whose card says that its side may begin in a session of its own with a brief of the Thread
+        // (`SideWay::seeded`, Cursor Agent) is offered a seeded plan: no session of the Thread's to fork and no `--fork` in its line, in the Thread's own folder, and no refusal.
+        (Ok(crate::chat_ui::side::Way::Fork(plan)), None) if !forkable && card.side.is_some_and(|way| way.seeded) => {
+            if !plan.seeded || !plan.session.is_empty() || plan.line.contains("--fork") || !crate::projects::same_folder(&plan.folder, &spec.root) {
+                wrong.push(format!("the seeded side after the trip is for {:?} in {:?} by {:?}", plan.session, plan.folder, plan.line));
+            }
+        }
         (Err(why), Some(said)) if !forkable => {
             let who = product.name();
             if !said.contains(who) {

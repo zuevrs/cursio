@@ -1230,7 +1230,7 @@ impl Workspace {
             self.strip_folded.set(no_room);
             // More tabs than the strip shows: a way to all of them, by name. A strip with tabs and no room for one says them by the chip as
             // well; a lone tab has no scroll of its own to ask (what its chip made of the room would keep the chip there).
-            let hidden = folded_out || (no_room && !strip_items_vec.is_empty()) || (!lone && self.tab_scroll.max_offset().x > px(2.0));
+            let hidden = folded_out || (no_room && !strip_items_vec.is_empty()) || (!lone && self.tab_scroll.max_offset().x > px(tabs::rest::SCROLLS));
             // The next frame measures the room with the list in it, or without, as this one is drawn.
             self.strip_listed.set(hidden);
             // Where the strip goes on past its edge there is a fade into the bar on that side (where the ground covers: `fades`): more tabs, and no button to say so.
@@ -2056,7 +2056,7 @@ impl Workspace {
     /// room would show them there past the fade (and `scroll_to_item` would stand a tab it brings into view in it); a strip with no tab has nothing that casts a shadow.
     /// Whether the tabs fit is read where the strip's own scroll puts it, which does not depend on the room.
     fn shadow_room(&self, no_tabs: bool) -> f32 {
-        if no_tabs || self.tab_scroll.max_offset().x > px(2.0) { 0.0 } else { SHADOW_ROOM }
+        if no_tabs || self.tab_scroll.max_offset().x > px(tabs::rest::SCROLLS) { 0.0 } else { SHADOW_ROOM }
     }
 
     /// How far the strip's box reached past its tabs in the frame that was drawn last, in the window's own points: from the box's edge to where the first tab stands. It is

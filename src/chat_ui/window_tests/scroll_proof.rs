@@ -80,7 +80,9 @@ fn one_event_moves_the_rows_by_what_the_hand_moved_in(cx: &mut TestAppContext, t
                 // in none of them), and nothing after the glide is over (a third of a second).
                 let late: f32 = scan.steps().iter().skip(20).map(|step| step.scroll).sum();
                 let gliding = hand == Wheel::Notch;
-                let fault = if gliding { (scan.total() - want).abs() > 1.0 || scan.largest().abs() > want + 1.0 || late.abs() > 1.0 } else { (by - want).abs() > 1.0 || after.abs() > 1.0 };
+                // Mended to the new fact: a hand of up to four points from the exact end is taken back by the Thread once it has been off for a quarter of a second, so what moves after the
+                // frame that heard it is the hand's own way back (`Wheel::afterwards`), and a longer hand still leaves the rows where it put them.
+                let fault = if gliding { (scan.total() - want).abs() > 1.0 || scan.largest().abs() > want + 1.0 || late.abs() > 1.0 } else { (by - want).abs() > 1.0 || (after - hand.afterwards()).abs() > 1.0 };
                 if fault {
                     faults.push(if gliding {
                         format!(

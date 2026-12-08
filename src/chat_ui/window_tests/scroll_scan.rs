@@ -14,6 +14,7 @@ use super::follow_and_line::{began, hear};
 use super::*;
 use crate::acp::plan::{Phase, Todo, TodoStatus};
 use crate::chat::How;
+use crate::chat_ui::scroller::RETAKE;
 use crate::probe;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -35,6 +36,16 @@ impl Wheel {
         match self {
             Wheel::Pixels(by) => format!("{by}"),
             Wheel::Notch => "notch".to_string(),
+        }
+    }
+
+    /// What the rows do once the frame that heard this hand has drawn it and the hand stays off the list: a precise hand of up to `RETAKE` points from the exact end leaves the Thread within
+    /// `RETAKE` points of its end, and a quarter of a second later the Thread follows its end again, which takes the rows back by what the hand moved
+    /// (`MessageScrollerState::relatch`, pinned in `scroller/relatch_tests.rs`). A longer hand leaves the Thread where it was taken, and the rows do nothing more.
+    pub(super) fn afterwards(self) -> f32 {
+        match self {
+            Wheel::Pixels(by) if by > 0.0 && by <= RETAKE => -by,
+            _ => 0.0,
         }
     }
 
