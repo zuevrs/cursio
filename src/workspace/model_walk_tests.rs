@@ -189,6 +189,7 @@ const THE_REPORT: &str = "looks at the computer (the session server, the agents'
 const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as an unread one and writes the mark to a file of the person's own: what rings is the window's drawing and the file is no part of the model, which arranges tabs and panes";
 const A_PAGE_OF_PANES: &str = "opens a page of the palette that lists the window's projects, tabs and panes as a tree to pick one: the page is no part of the model, and a pick runs what the tab and pane commands run";
 const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the window's projects to pick one: the page is no part of the model, and a pick runs what the two commands beside it run";
+const A_PAGE_OF_TABS: &str = "opens a page of the palette that lists the window's other tabs to pick one for the pane in front, or a name for a new tab: the page is no part of the model, and a pick runs what the line `Move to...` of the pane's menu and `Break pane out to a tab` run";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
 
@@ -228,6 +229,7 @@ fn part_of(command: Command) -> Part {
         KeepWithProject => Part::In(3),
         LetGoOfProject => Part::In(3),
         MoveTabToProject => Part::Out(A_PAGE_OF_PROJECTS),
+        MovePaneToTab => Part::Out(A_PAGE_OF_TABS),
         MoveTabToPreviousProject | MoveTabToNextProject => Part::In(2),
         // The walk from one project to the next or the one before (`project_walk.rs`): it comes to a tab as `Next tab` does, and a project folded away is passed over.
         NextProject | PreviousProject | GoToRecentProject | GoToRecentTabInProject => Part::In(2),
@@ -303,7 +305,7 @@ fn part_of(command: Command) -> Part {
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | OpenSubscriptions | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
-        | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportFromTerminal | NavButtons | ChooseScene
+        | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ChromeOnHover | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportFromTerminal | NavButtons | ChooseScene
         // The panel of the Quick Terminal is the shell's: the window says the word, and the setting that a press changes is written by the shell.
         | ShowQuickTerminal | KeepQuickTerminalOnTop | OpenPermissions => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
@@ -311,7 +313,7 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo | ChangeCursorStyle | ChangeCursorTrailStyle | ChangeAnimationStyle | ChangeScrollbar | ChangeLanguage | ChangeOptionKeyBehavior | ChangeQuickTerminalDisplay | ChangeActivePaneHighlightStrength | ChangeActivePaneHighlightOpacity | ChangeSelectionBackground | ChangeSelectionForeground | ChangeTerminalFont | ChangeFontSize | ChangeCharacterSpacing | ChangeHorizontalPadding | ChangeVerticalPadding | ChangePaddingFill | RenameProject => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | GoToRecentDirectory | OpenScreenLink | NewChatWith | NewThreadOnComputer | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory | ChangeLineHeight | ChangeFontWeight | ChangeSoundVolume | ChangeNoticePosition | ChangeFontStyle | SetUpdateChannel | SetUpdateAutomation | ShowKeyboardShortcuts | MovePutAwayWindows | PinQuickTerminalTo | ChangeCursorStyle | ChangeCursorTrailStyle | ChangeAnimationStyle | ChangeScrollbar | ChangeLanguage | ChangeOptionKeyBehavior | ChangeQuickTerminalDisplay | ChangeActivePaneHighlightStrength | ChangeActivePaneHighlightOpacity | ChangeSelectionBackground | ChangeSelectionForeground | ChangeTerminalFont | ChangeFontSize | ChangeCharacterSpacing | ChangeHorizontalPadding | ChangeVerticalPadding | ChangePaddingFill | ChangeCursorBlinkInterval | RenameProject => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.

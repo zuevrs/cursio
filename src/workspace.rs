@@ -645,6 +645,10 @@ mod tab_to_project;
 mod tab_to_project_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_to_project_window_tests;
+// A pane moved to another tab by words: the page of the other tabs, and the new tab that a typed name makes (b5118).
+mod pane_to_tab;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_to_tab_tests;
 // `Next project`, `Previous project` and `Go to recent project`: a walk from one project to another by words (b5103, b5104, b5105).
 mod project_walk;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1715,6 +1719,9 @@ mod terminal_look_tests;
 // The room round the text of a pane typed in points and the fill of it as a list (`Change horizontal padding...`, `Change vertical padding...`, `Change padding fill...`, b5143, b5144), through the real keys of the palette.
 #[cfg(all(test, feature = "offscreen"))]
 mod padding_commands_tests;
+// The time between the cursor's blinks typed in milliseconds (`Change cursor blink interval...`, b5126), on the same question as the other typed numbers, through the real keys of the palette.
+#[cfg(all(test, feature = "offscreen"))]
+mod number_asks_tests;
 // `Import theme file...`: ONE theme file, picked in the system's panel, read for its colours and worn (b5145); the dialog of a whole other terminal is `Import from another terminal...`.
 mod theme_file_import;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2512,8 +2519,6 @@ pub enum WorkspaceEvent {
     /// The palette's `Change keybinding...` picked a command: Settings opens at the Keyboard page with that command's row recording
     /// (`SettingsView::show_key_recording`). The id is the row's (`keymap::table`).
     ChangeKeybinding(&'static str),
-    /// The settings are to be opened at the row of the cursor's blink interval (the palette's `Change cursor blink interval`).
-    CursorBlinkInterval,
     /// Something happened to a pane that has a tone in the notification grid (`config::grid`), and the window is away: the shell plays it
     /// (`Notifier::tone`), with the banner or without it, each by its own cell.
     Tone(Note),

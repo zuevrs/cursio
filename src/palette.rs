@@ -62,6 +62,8 @@ mod complete;
 // `Insert recent path...` as a place to browse: a path typed in the field is looked into, and the paths that were put into a pane before have a clock and ⌘⌫ takes one out of them.
 mod path_page;
 use path_page::PathPage;
+// `Move pane to tab...` (b5118): the name typed in the list of the other tabs stands last as a row that makes a new tab for the pane.
+mod typed_rows;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -292,6 +294,10 @@ pub enum Command {
     MoveTabToPreviousProject,
     /// The same to the project that stands after it: it stops at the last, where the tabs of no project are (b4266). It has no key of its own.
     MoveTabToNextProject,
+    /// The pane that has the keyboard moved to another tab of this window, picked by words from a page of the other tabs (b5118, Rex Beta's `Move Pane to Tab...`); a name typed there that none of them
+    /// has stands last as a row of its own and breaks the pane out into a new tab of that name (`workspace/pane_to_tab.rs`). It is listed where the window has another tab to go to or the pane has company
+    /// in its tab to leave. It has no key of its own.
+    MovePaneToTab,
     /// Every tab but the one in front is closed, the pinned ones left.
     CloseOtherTabs,
     /// The tabs after the one in front are closed, the pinned ones left.
@@ -517,8 +523,8 @@ pub enum Command {
     /// Which Option key sends Alt and which types the layout's characters (`terminal.option_as_meta`: the row `Option as Meta` of Settings): a list of the five, Alt, Special, Left, Right and Auto, the one in use
     /// ticked, where it took the settings to the row before (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeOptionKeyBehavior,
-    /// The settings, at the row of the time between the cursor's blinks (`terminal.cursor_blink_interval`), the page taken to the row and the row
-    /// lit (`build116`, t5).
+    /// The time between the cursor's blinks (`terminal.cursor_blink_interval`), asked for in milliseconds in the palette itself, on the same question as the other typed numbers (`workspace/terminal_look.rs`, b5126):
+    /// the pick is the one the stepper `Blink interval` of Settings makes, and nothing takes the person to that page. It has no key of its own.
     ChangeCursorBlinkInterval,
     /// Colours 16 to 255 of a program's palette made from the look in use, or xterm's again: the switch of the family of that look, `Extended palette in dark themes` or
     /// `Extended palette in light themes`, of Settings, Terminal (`extended_palette`, build118 t3; `extended_palette_dark` and `_light`, b3499).
@@ -674,7 +680,7 @@ pub enum Command {
     /// same way (`tab_status`, b3179, Rex Beta's `Show Activity in Tabs` and `Hide Activity in Tabs`). It has no key of its own.
     ToggleTabStatus,
     /// What the cursor looks like (`terminal.cursor_shape`), picked from a list of the five shapes with the one in use ticked: Auto, Block, Rounded, Bar or Underline, the words of the row
-    /// `Shape` of Settings (`workspace/setting_lists.rs`). `ChangeCursorBlinkInterval` is the other door to the cursor and still takes Settings to its row.
+    /// `Shape` of Settings (`workspace/setting_lists.rs`). `ChangeCursorBlinkInterval` is the other command for the cursor: it asks for the time between the blinks in milliseconds.
     ChangeCursorStyle,
     /// The files that the screen of the pane in front names, shown in the system's Quick Look panel (`quicklook.rs`, b3544; Command-Y): a Mac's own, so a Windows palette does not list it.
     /// A second press puts the panel away. Web addresses are only counted and said, never fetched.
@@ -981,6 +987,7 @@ impl Command {
         Command::MoveTabToProject,
         Command::MoveTabToPreviousProject,
         Command::MoveTabToNextProject,
+        Command::MovePaneToTab,
         Command::CloseOtherTabs,
         Command::CloseTabsToTheRight,
         Command::ReopenClosedTab,
@@ -1311,6 +1318,7 @@ impl Command {
             Command::MoveTabToProject => tr_const!("Move tab to project\u{2026}"),
             Command::MoveTabToPreviousProject => tr_const!("Move tab to previous project"),
             Command::MoveTabToNextProject => tr_const!("Move tab to next project"),
+            Command::MovePaneToTab => tr_const!("Move pane to tab\u{2026}"),
             Command::CloseOtherTabs => tr_const!("Close other tabs"),
             Command::CloseTabsToTheRight => tr_const!("Close tabs to the right"),
             Command::ReopenClosedTab => tr_const!("Reopen closed tab"),
@@ -1483,7 +1491,7 @@ impl Command {
             Command::CopyVersionInfo => tr_const!("Copy version info"),
             Command::TogglePaneStyle => tr_const!("Use compact pane heads"),
             Command::ChangeOptionKeyBehavior => tr_const!("Change option key behavior"),
-            Command::ChangeCursorBlinkInterval => tr_const!("Change cursor blink interval"),
+            Command::ChangeCursorBlinkInterval => tr_const!("Change cursor blink interval\u{2026}"),
             Command::ToggleExtendedPalette => tr_const!("Enable extended palette"),
             Command::ToggleActivityIdle => tr_const!("Enable idle processes in activity"),
             Command::ToggleEachProcess => tr_const!("Enable each process in tabs"),
@@ -1816,6 +1824,7 @@ impl Command {
             | Command::MoveTabToProject
             | Command::MoveTabToPreviousProject
             | Command::MoveTabToNextProject
+            | Command::MovePaneToTab
             | Command::MuteTab
             | Command::CloseOtherTabs
             | Command::CloseTabsToTheRight
@@ -2137,6 +2146,7 @@ impl Command {
                 | Command::Projects
                 | Command::ReopenClosedTabs
                 | Command::MoveTabToProject
+                | Command::MovePaneToTab
                 | Command::InsertPrompt
                 | Command::InsertRecentPath
                 | Command::GoToRecentDirectory
@@ -2243,6 +2253,7 @@ impl Command {
             Command::MoveTabToProject => tr_const!("move tab project group session send put join change another other transfer drag heading"),
             Command::MoveTabToPreviousProject => tr_const!("move tab project group session send put join change another other above up before back"),
             Command::MoveTabToNextProject => tr_const!("move tab project group session send put join change another other below down after forward"),
+            Command::MovePaneToTab => tr_const!("move pane tab send put join change another other transfer split break out new name type typed beside"),
             Command::CloseOtherTabs => tr_const!("close tabs others rest all but except kill remove end"),
             Command::CloseTabsToTheRight => tr_const!("close tabs after right below following kill remove end"),
             Command::ReopenClosedTab => tr_const!("undo closed tab restore bring back last recent resume session accident"),
@@ -2431,7 +2442,7 @@ impl Command {
             Command::CopyVersionInfo => tr_const!("copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio"),
             Command::TogglePaneStyle => tr_const!("toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller"),
             Command::ChangeOptionKeyBehavior => tr_const!("option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal"),
-            Command::ChangeCursorBlinkInterval => tr_const!("cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal"),
+            Command::ChangeCursorBlinkInterval => tr_const!("cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret number type typed terminal"),
             Command::ToggleExtendedPalette => tr_const!("toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme"),
             Command::ToggleActivityIdle => tr_const!("toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch"),
             Command::ToggleEachProcess => tr_const!("toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch"),
@@ -2753,6 +2764,12 @@ pub enum Choice {
     /// A project of this window, in the list of `Move tab to project...` (b4266): the tab `tab`, with the tabs chosen with it, joins it (`Workspace::move_tab_to_project`). The tab is the one the list was opened
     /// for (the tab in front for the palette's command, the tab that was pressed for the line of a tab's menu). Never found by the one search and never kept among what was picked lately (`key` is none).
     MoveTabTo { tab: u64, root: PathBuf },
+    /// A tab of this window, in the list of `Move pane to tab...` (b5118): the pane `pane`, the one that had the keyboard when the list was opened, goes into it, beside the pane that has the keyboard there, as a drop on
+    /// the tab does (`Workspace::move_pane_picked`). Never found by the one search and never kept among what was picked lately (`key` is none).
+    MovePaneTo { pane: u32, tab: u64 },
+    /// The name typed in the list of `Move pane to tab...`, as a row of its own at the foot of the list (`typed_rows.rs`): the pane is taken out of its tab into a new tab with that name. Never found by the one
+    /// search and never kept among what was picked lately (`key` is none).
+    MovePaneToNewTab { pane: u32, name: String },
     /// Take the computer of this name off the list that Settings, Computers keeps (b5107, Rex Beta's `client.host.remove`), after one question: the entry of the file goes and a connection that is open ends, and
     /// what runs there carries on, as the button of the page and the `Remove` of the computer's menu do it (`Workspace::forget_computer`). Found by the word and by the name as `Disconnect NAME` is, never listed at
     /// rest and never kept among what was picked lately (`key` is none): a computer that was removed is not there to be removed again.
@@ -2807,6 +2824,8 @@ impl Choice {
             | Choice::Pick { .. }
             | Choice::ThreadOn(_)
             | Choice::MoveTabTo { .. }
+            | Choice::MovePaneTo { .. }
+            | Choice::MovePaneToNewTab { .. }
             | Choice::Reconnect(_)
             | Choice::KeyHelp(_) => return None,
         })
@@ -3451,6 +3470,23 @@ impl Entry {
         }
     }
 
+    /// Another tab of this window, as a place to move the pane `pane` to (b5118): the tab's name as the list says it, and quietly what the move does (`detail`: how many panes the tab has, and that the tab the pane
+    /// leaves ends with it when the pane is all that tab has, as the line of the pane's menu says it). It has no words but the tab's name: what is typed in this page is a name, and a word such as `tab` or `pane`
+    /// that every row was found by would hide the row that makes a tab of the name (`typed_rows.rs`).
+    pub fn move_pane_to(pane: u32, tab: u64, name: &str, detail: String) -> Entry {
+        Entry {
+            choice: Choice::MovePaneTo { pane, tab },
+            title: name.to_string(),
+            detail: Some(detail),
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
     /// A session of an agent that can be gone back to: what it was called, and a quiet line of whose it is, where, and how long ago.
     pub fn session(past: &crate::sessions::Past, title: &str, project: &str, ago: &str) -> Entry {
         Entry {
@@ -4016,6 +4052,8 @@ pub struct Palette {
     recent_path_list: bool,
     /// Set when the list of recent paths browses (`Palette::browsing`, `path_page.rs`): what a typed path names, and the paths that were put into a pane before.
     paths: Option<PathPage>,
+    /// Set when the entries are the other tabs of the window, to move a pane to (`Palette::move_pane_to_tab`, `typed_rows.rs`): the pane, and whether a name typed may make a new tab for it.
+    pane_to_tab: Option<typed_rows::PaneToTab>,
     /// Set while a key is recorded for a command of the list, in place (`record_key`).
     key_recording: Option<key_recorder::Recording>,
     /// Set when this page was opened from another one that stays under it (`Workspace::stack_page`): Esc, and Backspace in an empty field, go back to that one and leave this.
@@ -4432,6 +4470,7 @@ impl Palette {
             switcher: false,
             recent_path_list: false,
             paths: None,
+            pane_to_tab: None,
             key_recording: None,
             returns: false,
             shape: Shape::new(),
@@ -4571,6 +4610,8 @@ impl Palette {
                 "prompts"
             } else if self.picking.is_some() {
                 "pick"
+            } else if self.pane_to_tab.is_some() {
+                "pane to tab"
             } else if self.note.is_some() {
                 "projects"
             } else if self.tabs {
@@ -4636,6 +4677,7 @@ impl Palette {
                     | Choice::Words(_)
                     | Choice::Join(_)
                     | Choice::Reconnect(_)
+                    | Choice::MovePaneTo { .. }
                     | Choice::Setting { .. }
                     | Choice::SettingRow { .. },
                     Some(detail),
@@ -4901,6 +4943,8 @@ impl Palette {
                     .collect();
                 // A plugin's list has its ticks, and the rows that take the typed words and end a list of many.
                 self.pick_rows(query);
+                // The list of the other tabs that a pane may go to ends in the row that makes a tab of the typed name.
+                self.typed_rows(query);
             }
         }
         self.remake = true;
@@ -5660,6 +5704,9 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::RecentDirectory(_) => "recent-directory",
         // `ctl palette-move-to-project-0`: the rows of `Move tab to project...`, in the order the headings of the list are in.
         Choice::MoveTabTo { .. } => "move-to-project",
+        // `ctl palette-move-pane-to-0`: the rows of `Move pane to tab...`, the other tabs in the order of the row; `ctl palette-move-pane-to-new` is the row that a typed name makes at the foot of that list.
+        Choice::MovePaneTo { .. } => "move-pane-to",
+        Choice::MovePaneToNewTab { .. } => return "palette-move-pane-to-new".to_string(),
         // `ctl palette-screen-link-0`: the rows of `Open a link on the screen...`, the one nearest the foot of the screen first.
         Choice::ScreenLink(_) => "screen-link",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
@@ -5832,7 +5879,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         // An agent that is known has its own logo.
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
-        Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
+        Choice::Tab(_) | Choice::Pane(_) | Choice::History(_) | Choice::Closed(_) | Choice::MovePaneTo { .. } => assets::PROMPT,
+        Choice::MovePaneToNewTab { .. } => assets::PLUS,
         Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) | Choice::Reconnect(_) => assets::SERVER,
         Choice::Disconnect(_) => assets::PLUG,
         Choice::ForgetComputer(_) => assets::TRASH,
@@ -6124,7 +6172,8 @@ impl Palette {
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
             Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
-            Choice::MoveTabTo { .. } => vec![(ENTER, tr_const!("move here"))],
+            Choice::MoveTabTo { .. } | Choice::MovePaneTo { .. } => vec![(ENTER, tr_const!("move here"))],
+            Choice::MovePaneToNewTab { .. } => vec![(ENTER, tr_const!("new tab"))],
             // The page is for reading: the one key it has is the one that leaves it.
             Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],
             Choice::ScreenLink(_) => vec![(ENTER, tr_const!("open"))],
@@ -7009,8 +7058,10 @@ mod tests {
         // MENDED to the new fact: thirty-nine with `Go to a pane`, which shows the projects, tabs and panes of the window as a tree, to pick one.
         // MENDED to the new fact: forty-five with `Change option key behavior` and `Change quick terminal display`, which were a door to a row of Settings and a press that went round the screens, and with the four that
         // had no command: `Change cursor trail style...`, `Change animation style...`, `Change scrollbar...` and `Change display language...`. Each shows the values of its row, the one in use ticked, to pick one.
-        assert_eq!(lists.len(), 45);
+        // MENDED to the new fact (b5118): forty-six with `Move pane to tab...`, which shows the other tabs of the window, to pick the one to move the pane to.
+        assert_eq!(lists.len(), 46);
         for command in [
+            Command::MovePaneToTab,
             Command::GoToPane,
             Command::ChangeOptionKeyBehavior,
             Command::ChangeQuickTerminalDisplay,
@@ -7966,3 +8017,6 @@ mod complete_tests;
 // The rules of the lists of the one search that keep its place and say what each row is doing, in logic.
 #[cfg(test)]
 mod list_place_tests;
+// `Move pane to tab...` (b5118): the command's words, that it has no key and opens a list, and the row that a typed name makes at the foot of the list.
+#[cfg(test)]
+mod move_pane_to_tab_tests;

@@ -1708,11 +1708,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The Terminal page, taken to the row of the cursor's blink interval and lit (the palette's `Change cursor blink interval`).
-    pub fn show_cursor_blink_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_row(Page::Terminal, tr!("Blink interval"), window, cx);
-    }
-
     /// A row of any page, taken to and lit: what a line of the palette that is a row of the settings does (`rows`, b3180). The row is looked for among what the page lists now, by the title that
     /// the window says it in, so that the one that is lit is the one the page draws; the group of advanced settings that holds it is opened with it (the group that the page says now, or the one the
     /// door had). A row that the page does not list now (a page that draws it only in some state) leaves the page open and lights nothing.

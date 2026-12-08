@@ -1059,6 +1059,8 @@ impl Workspace {
                     Command::MoveTabToProject => front.is_some_and(|tab| self.can_move_to_a_project(tab.id)),
                     Command::MoveTabToPreviousProject => front.is_some_and(|tab| self.neighbour_project(tab.id, tab_to_project::Beside::Before, cx).is_some()),
                     Command::MoveTabToNextProject => front.is_some_and(|tab| self.neighbour_project(tab.id, tab_to_project::Beside::After, cx).is_some()),
+                    // The pane that has the keyboard, where there is another tab to put it in or company in its tab to leave, so that a name typed can make a tab (b5118, `pane_to_tab.rs`).
+                    Command::MovePaneToTab => front.is_some_and(|tab| self.can_move_pane_by_words(tab.focused)),
                     // The lock is of the project the tab in front is grouped under: offered to lock one that is not locked, to unlock one that is.
                     Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
                     Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
@@ -1416,6 +1418,9 @@ impl Workspace {
             Choice::GoToFolder(path) => self.go_to_folder(&path, window, cx),
             // A project of the page that `Move tab to project...` and the line of a tab's menu open: the tab goes there as a drop on its heading does (`tab_to_project.rs`).
             Choice::MoveTabTo { tab, root } => self.move_tab_to_project(tab, &root, cx),
+            // A tab of the page that `Move pane to tab...` opens: the pane goes there as a drop on the tab does; a name typed that no tab has makes a tab of that name for it (`pane_to_tab.rs`, b5118).
+            Choice::MovePaneTo { pane, tab } => self.move_pane_picked(pane, tab, window, cx),
+            Choice::MovePaneToNewTab { pane, name } => self.move_pane_to_new_tab(pane, &name, window, cx),
             Choice::RecentDirectory(path) => self.go_to_recent_directory(&path, window, cx),
             // The link opens as a Command-click on it opens it, in the Terminal that had the keyboard (`screen_link_list.rs`, b3628).
             Choice::ScreenLink(found) => self.open_screen_link(&found, window, cx),

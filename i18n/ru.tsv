@@ -497,6 +497,11 @@ Type the room under the last row of the text in points, from {least} to {most}; 
 Type a number of points	Введите число пунктов
 {typed} is not a number of points	{typed} — не число пунктов
 A padding goes from {least} to {most} points	Отступ меняется от {least} до {most} пунктов
+Type how long the cursor is lit, and then dark, in milliseconds, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.	Введите, сколько курсор горит, а затем не горит, в миллисекундах, от {least} до {most}; обычное значение — {usual}. Enter применяет, Esc отменяет.
+Type a number of milliseconds	Введите число миллисекунд
+{typed} is not a number of milliseconds	{typed} — не число миллисекунд
+A blink interval goes from {least} to {most} milliseconds	Интервал мигания меняется от {least} до {most} миллисекунд
+Cursor blink interval is now {time}	Интервал мигания курсора теперь {time}
 Horizontal padding is now {room}pt	Горизонтальные отступы теперь {room} пт
 Vertical padding is now {room}pt	Вертикальные отступы теперь {room} пт
 Imported the theme {name}	Тема {name} импортирована
@@ -8382,7 +8387,7 @@ Change keybinding…	Изменить сочетание клавиш…
 Copy version info	Скопировать сведения о версии
 Use compact pane heads	Использовать компактные заголовки панелей
 Change option key behavior	Изменить поведение клавиши Option
-Change cursor blink interval	Изменить интервал мигания курсора
+Change cursor blink interval…	Изменить интервал мигания курсора…
 Enable extended palette	Включить расширенную палитру
 Enable idle processes in activity	Включить показ простаивающих процессов в активности
 Enable each process in tabs	Включить показ каждого процесса во вкладках
@@ -8613,7 +8618,7 @@ keybinding keybindings shortcut shortcuts keys key record rebind remap change se
 copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio	скопировать сведения о версии сборка о программе какой коммит система чип проблема баг отчёт вставить буфер обмена
 toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller	переключить стиль панелей компактные просторные заголовок тесно интервал плотно отступ ниже меньше
 option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal	клавиша option alt meta escape специальные символы акценты левая правая сторона авто раскладка клавиатура мёртвые клавиши отправляет набирает терминал
-cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal	курсор мигание интервал скорость миллисекунды медленно быстро свой частота задержка время между миганиями каретка терминал
+cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret number type typed terminal	курсор мигание интервал скорость миллисекунды медленно быстро свой частота задержка время между миганиями каретка число ввести набрать терминал
 toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme	переключить расширенная палитра 256 цветов куб серые ansi сгенерировать терминал вид тема
 toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch	переключить простаивающие процессы активность глаз только что делают агенты вертикальные вкладки список программа работает закончилась тихо оболочка
 toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch	переключить каждый процесс вкладки активность глаз вертикальный список панели занято строка под именем агент программа работает одна строка для каждой панели
@@ -8933,6 +8938,15 @@ No project before this tab's project	Перед проектом этой вкл
 No project after this tab's project	После проекта этой вкладки нет проектов
 Move to project…	Переместить в проект…
 Move {n} tab to project…	Переместить {n} вкладку в проект…	Переместить {n} вкладки в проект…	Переместить {n} вкладок в проект…
+# Moving a pane to another tab by words (b5118): src/workspace/pane_to_tab.rs, src/palette/typed_rows.rs, src/palette.rs
+Move pane to tab…	Переместить панель на вкладку…
+move pane tab send put join change another other transfer split break out new name type typed beside	переместить перенести панель вкладка отправить положить добавить сменить другая другой разделить вынести новая имя ввести набрать рядом
+Move pane to a tab	Переместить панель на вкладку
+Move {pane} to a tab	Переместить «{pane}» на вкладку
+{n} pane	{n} панель	{n} панели	{n} панелей
+No other tab in this window: type a name to make one for the pane	В этом окне нет другой вкладки: введите имя, чтобы создать её для панели
+No other tab in this window to move the pane to	В этом окне нет другой вкладки, куда можно переместить панель
+New tab “{name}”	Новая вкладка «{name}»
 
 # src/mac_install.rs (the update of a Mac: the words of what stopped it)
 the new Cursio names no program that can be started	в новом Cursio не указана программа, которую можно запустить

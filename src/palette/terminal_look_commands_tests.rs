@@ -1,10 +1,10 @@
-//! The commands of the palette for the look of the terminal that Rex Beta's palette sets by words (b5130, b5132, b5134, b5138, b5139, b5141): each is listed once, has no key of its own, is found by the
+//! The commands of the palette for the look of the terminal that Rex Beta's palette sets by words (b5126, b5130, b5132, b5134, b5138, b5139, b5141): each is listed once, has no key of its own, is found by the
 //! words for what it does and first for its own title, and has the chevron only where a list comes next (the typed questions have none, as `Change line height...` has none). Nothing here pins a word of
 //! the window: the queries are the command's own title as it is written, and single words of what it does.
 use super::*;
 
 /// The commands of this file, and whether a list comes after them: the strength and the opacity of the line round the pane in front and the families of the fonts are lists, the others ask.
-const COMMANDS: [(Command, bool); 7] = [
+const COMMANDS: [(Command, bool); 8] = [
     (Command::ChangeActivePaneHighlightStrength, true),
     (Command::ChangeActivePaneHighlightOpacity, true),
     (Command::ChangeSelectionBackground, false),
@@ -12,6 +12,8 @@ const COMMANDS: [(Command, bool); 7] = [
     (Command::ChangeTerminalFont, true),
     (Command::ChangeFontSize, false),
     (Command::ChangeCharacterSpacing, false),
+    // The time between the cursor's blinks in milliseconds (b5126): it took Settings to its row before and asks now, with no chevron.
+    (Command::ChangeCursorBlinkInterval, false),
 ];
 
 fn place(command: Command, query: &str) -> Option<usize> {
@@ -51,6 +53,7 @@ fn each_is_found_by_the_words_for_what_it_does_and_first_for_its_own() {
         (Command::ChangeTerminalFont, ["family", "typeface", "monospace"]),
         (Command::ChangeFontSize, ["points", "zoom", "typed"]),
         (Command::ChangeCharacterSpacing, ["tracking", "kerning", "letter"]),
+        (Command::ChangeCursorBlinkInterval, ["milliseconds", "delay", "typed"]),
     ] {
         for query in words {
             assert!(place(command, query).is_some(), "{command:?} is found by {query:?}");

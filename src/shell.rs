@@ -1245,7 +1245,6 @@ impl Shell {
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
             WorkspaceEvent::AddComputer => self.show_in_settings(window, cx, |settings, window, cx| settings.show_machines(window, cx)),
             WorkspaceEvent::Tools => self.show_in_settings(window, cx, |settings, window, cx| settings.show_tools(window, cx)),
-            WorkspaceEvent::CursorBlinkInterval => self.show_in_settings(window, cx, |settings, window, cx| settings.show_cursor_blink_interval(window, cx)),
             // A line of the palette that is a row of the settings: the row's page, taken to the row, with its group of advanced settings open.
             WorkspaceEvent::SettingRow { page, title, group } => {
                 let (page, title, group) = (*page, *title, *group);

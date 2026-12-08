@@ -96,6 +96,8 @@ impl Workspace {
             Command::KeepWithProject => self.keep_front_tab(cx),
             Command::LetGoOfProject => self.let_go_front_tab(cx),
             Command::MoveTabToProject => self.move_front_tab_to_project(window, cx),
+            // The pane that has the keyboard, to another tab picked by its name or to a new tab that a typed name makes (`pane_to_tab.rs`).
+            Command::MovePaneToTab => self.open_move_front_pane_to_tab(window, cx),
             Command::MoveTabToPreviousProject => self.move_front_tab_beside(super::tab_to_project::Beside::Before, cx),
             Command::MoveTabToNextProject => self.move_front_tab_beside(super::tab_to_project::Beside::After, cx),
             Command::CloseOtherTabs | Command::CloseTabsToTheRight => {
@@ -247,7 +249,6 @@ impl Workspace {
             Command::KeepQuickTerminalOnTop => cx.emit(WorkspaceEvent::Setting(Pick::QuickHideOnBlur(!self.config.quick_terminal.hide_on_blur))),
             Command::CopySettingsPath => self.copy_settings_path(cx),
             Command::CheckForUpdates => self.check_for_updates_now(cx),
-            Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
             Command::ImportThread => self.import_thread(window, cx),
             Command::ExportThread => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
@@ -303,6 +304,7 @@ impl Workspace {
             Command::ChangeCharacterSpacing => self.ask_character_spacing(window, cx),
             Command::ChangeHorizontalPadding => self.ask_padding(terminal_look::PaddingSide::Horizontal, window, cx),
             Command::ChangeVerticalPadding => self.ask_padding(terminal_look::PaddingSide::Vertical, window, cx),
+            Command::ChangeCursorBlinkInterval => self.ask_blink_interval(window, cx),
             Command::FocusFilter => self.focus_filter(window, cx),
             Command::RefreshSessions => self.refresh_sessions(cx),
             Command::CopyDebugInfo => self.copy_debug_info(cx),

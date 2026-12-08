@@ -559,8 +559,6 @@ mod scene_background_rows;
 mod scene_background_alike;
 // The third word `Hidden` of the row `Tab list`, the switch of the window's width and the switch `Only online` of the Computers page: drawn where they belong, and a press picks the key (his A1046a-c).
 mod rex_shape_choices_rows;
-// The palette's `Change cursor style` takes the Terminal page to the row of the cursor's shape and lights it, as `Change cursor blink interval` does for its row.
-mod cursor_style_door;
 // The row `Show app icon` of General (b3176, his A1065a): the Dock, the menu bar or both on a Mac, and the tray switch on a PC; a press picks a word and the page reads it back.
 mod app_icon_row;
 // The card that asks to turn on a plugin of kind `luau` says it runs in the window and has no sentence about a program (b2707).

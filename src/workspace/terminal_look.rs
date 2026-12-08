@@ -1,12 +1,13 @@
 //! The palette's commands for the look of the terminal that are not a short list of words (b5132, b5138, b5139, b5141, b5143; Rex Beta's palette sets them by words where ours opens Settings): the colours of a
 //! selection (`Change selection background colour...`, `Change selection foreground colour...`), the size of the text typed (`Change Terminal font size...`), how far apart the characters are
 //! (`Change character spacing...`), the room round the text of a pane typed in points (`Change horizontal padding...`, `Change vertical padding...`) and the family the text is drawn in
-//! (`Change Terminal font family...`, a list of the monospaced fonts of this computer that is looked for out of the way of the window).
+//! (`Change Terminal font family...`, a list of the monospaced fonts of this computer that is looked for out of the way of the window) and the time between the cursor's blinks in milliseconds
+//! (`Change cursor blink interval...`, b5126: it took Settings to the row of the stepper before, and has no door to it now).
 //!
 //! Each answer is the pick that the control of that setting on the Terminal page makes (`Pick::SelectionBg`, `Pick::SelectionFg`, `Pick::FontSize`, `Pick::FontCellWidth`, `Pick::TerminalPaddingX`,
-//! `Pick::TerminalPaddingY`, `Pick::FontFamily`, handed on as `WorkspaceEvent::Setting`), so the file, a Settings page that is open and the panes follow as they do for a press there; no second place keeps
+//! `Pick::TerminalPaddingY`, `Pick::FontFamily`, `Pick::CursorBlinkInterval`, handed on as `WorkspaceEvent::Setting`), so the file, a Settings page that is open and the panes follow as they do for a press there; no second place keeps
 //! what is typed. A text that cannot be read is asked again with what is wrong with it said where the question was, and a number out of the range is never written: the range is the page's own
-//! (`TEXT_SIZES`, `CELL_WIDTH_PERCENT`, `PADDING_RANGE`).
+//! (`TEXT_SIZES`, `CELL_WIDTH_PERCENT`, `PADDING_RANGE`, `BLINK_INTERVALS`).
 
 use super::setting_lists::Value;
 use super::*;
@@ -23,6 +24,7 @@ pub(super) const FONT_SIZE: &str = "terminal-font-size";
 pub(super) const CHARACTER_SPACING: &str = "character-spacing";
 pub(super) const HORIZONTAL_PADDING: &str = "padding-horizontal";
 pub(super) const VERTICAL_PADDING: &str = "padding-vertical";
+pub(super) const BLINK_INTERVAL: &str = "cursor-blink-interval";
 
 /// The two rooms round the text of a pane, each a number of points of its own: at the two sides (`terminal.padding_x`) and under the last row (`terminal.padding_y`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +124,38 @@ pub(super) fn padding_for(text: &str) -> Result<f32, String> {
 /// The room as the question has it in its line and as the notice says it: `10`, `10.5`.
 pub(super) fn padding_words(room: f32) -> String {
     plain(room)
+}
+
+/// The unit that may stand after a number of milliseconds, taken off: `500ms`, `500 ms`, `500 milliseconds`.
+fn without_millis(typed: &str) -> &str {
+    ["milliseconds", "millisecond", "msec", "ms"].iter().find_map(|unit| typed.strip_suffix(unit)).unwrap_or(typed).trim()
+}
+
+/// What a person typed as the time that a blinking cursor is lit and then dark, in milliseconds: a number with `ms` after it or not, between the least and the most of the stepper on the Terminal page
+/// (`BLINK_INTERVALS`). The file keeps whole milliseconds, so a fraction is rounded to the nearest one. What is none is told in the words that stand over the question when it is asked again.
+pub(super) fn blink_interval_for(text: &str) -> Result<u32, String> {
+    let typed = text.trim().to_lowercase();
+    let number = without_millis(&typed);
+    if number.is_empty() {
+        return Err(tr!("Type a number of milliseconds").to_string());
+    }
+    match number.parse::<f64>() {
+        Ok(ms) if ms.is_finite() => {
+            let (least, most) = crate::config::BLINK_INTERVALS;
+            let ms = ms.round();
+            if (f64::from(least)..=f64::from(most)).contains(&ms) {
+                Ok(ms as u32)
+            } else {
+                Err(tr_f!("A blink interval goes from {least} to {most} milliseconds", least = least, most = most))
+            }
+        }
+        _ => Err(tr_f!("{typed} is not a number of milliseconds", typed = told_back(number))),
+    }
+}
+
+/// The time as the question has it in its line: `530`.
+pub(super) fn blink_words(ms: u32) -> String {
+    ms.to_string()
 }
 
 /// The least and the most that points of spacing may be: the file's own bound (`CellWidth::within`, a dozen).
@@ -269,6 +303,18 @@ impl Workspace {
         self.ask_terminal_look(side.question(), padding_words(now), hint, window, cx);
     }
 
+    /// `Change cursor blink interval...` (b5126): the time now is in the line, with the least, the most and the usual one under it.
+    pub(super) fn ask_blink_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (least, most) = crate::config::BLINK_INTERVALS;
+        let hint = tr_f!(
+            "Type how long the cursor is lit, and then dark, in milliseconds, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.",
+            least = least,
+            most = most,
+            usual = crate::config::BLINK_USUAL_MS
+        );
+        self.ask_terminal_look(BLINK_INTERVAL, blink_words(self.config.terminal.blink_half_ms()), hint, window, cx);
+    }
+
     /// `Change selection background colour...` and `Change selection foreground colour...`: the colour now is in the line, nothing where the look's own is used.
     pub(super) fn ask_selection_colour(&mut self, part: SelectionPart, window: &mut Window, cx: &mut Context<Self>) {
         let (what, now) = match part {
@@ -301,6 +347,14 @@ impl Workspace {
             },
             HORIZONTAL_PADDING => self.padding_answered(PaddingSide::Horizontal, text, window, cx),
             VERTICAL_PADDING => self.padding_answered(PaddingSide::Vertical, text, window, cx),
+            BLINK_INTERVAL => match blink_interval_for(text) {
+                Ok(ms) => {
+                    // The pick that the stepper of the same row on the Terminal page makes: the time alone is written, and the older word of the speed goes out of the file with it.
+                    cx.emit(WorkspaceEvent::Setting(Pick::CursorBlinkInterval(ms)));
+                    self.notice(tr_f!("Cursor blink interval is now {time}", time = crate::elapsed::millis(ms)), false, cx);
+                }
+                Err(why) => self.ask_again(BLINK_INTERVAL, text, why, window, cx),
+            },
             SELECTION_BACKGROUND => self.selection_answered(SelectionPart::Background, text, window, cx),
             SELECTION_FOREGROUND => self.selection_answered(SelectionPart::Foreground, text, window, cx),
             _ => return false,

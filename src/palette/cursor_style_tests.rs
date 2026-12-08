@@ -1,5 +1,5 @@
-//! The palette's `Change cursor style`: the list of the cursor's five shapes (b5133), beside `Change cursor blink interval`, which is the door to the row of the time between the blinks.
-//! Each is found by the words a person would say for it and first for its own and has no key of its own; the style opens a list of values and the blink opens none.
+//! The palette's `Change cursor style`: the list of the cursor's five shapes (b5133), beside `Change cursor blink interval`, which asks for the time between the blinks in milliseconds (b5126).
+//! Each is found by the words a person would say for it and first for its own and has no key of its own; the style opens a list of values and the blink asks for a number and opens none.
 use super::*;
 
 fn place(command: Command, query: &str) -> Option<usize> {
@@ -36,6 +36,8 @@ fn change_cursor_style_is_a_command_with_no_key_and_a_list_of_shapes() {
     assert_eq!(Command::ChangeCursorStyle.key_id(), None);
     assert!(Command::ChangeCursorStyle.opens_a_list());
     assert!(Command::ChangeCursorStyle.values_page().is_some());
-    assert!(!Command::ChangeCursorBlinkInterval.opens_a_list(), "the blink is still the door to its row of Settings");
+    // MENDED to the new fact (b5126): the blink is no door to its row of Settings any more, it asks for the time in milliseconds, so no list comes after it and it has no page of values either.
+    assert!(!Command::ChangeCursorBlinkInterval.opens_a_list(), "the blink asks for a number: no list comes next");
+    assert!(Command::ChangeCursorBlinkInterval.values_page().is_none());
     assert_eq!(Choice::Command(Command::ChangeCursorStyle).key(), Some("cmd:Change cursor style".to_string()));
 }
