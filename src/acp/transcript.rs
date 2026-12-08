@@ -154,6 +154,9 @@ pub struct Tool {
     /// Whether the call writes the plan as a file (`VendorAcpQuirks::plan_in_file`), and whether its row is left out: it is, when the call was known for that from its first telling, and is not
     /// when the agent said its input a little after it (the row was told by then, and it ends as every row does).
     plan_file: Option<PlanFile>,
+    /// Whether the call is the agent's review of one of its own calls and has no row for now: its verdict is awaited, or it approved (`VendorAcpQuirks::review_of`). Nothing of it is told to a window.
+    /// A review that comes to any other verdict is told at that telling as the call it is, a beginning and its end, and is quiet no more.
+    quiet: bool,
 }
 
 /// What is told of a call that writes the plan as a file: the plan is drawn as the agent's words once (`plan_written`), and the row of the file is left out when it can be.
@@ -1721,6 +1724,13 @@ impl Transcript {
             }
             tool.live |= !new;
         }
+        // A review that the agent makes of one of its own calls (`VendorAcpQuirks::review_of`) has no row while its verdict is awaited and none when it approved: nothing of it is told below. One that comes to
+        // any other verdict is told whole at the telling that says it (`began_late`), as a call that begins and ends, and its later tellings are a call's as any other.
+        let review = quirks.map_or(crate::vendors::Review::NotOne, |card| {
+            card.review_of(&crate::vendors::CallReview { id: announced, status: &tool.status, input: tool.input.as_ref(), output: tool.output.as_ref() })
+        });
+        let began_late = tool.quiet && !review.is_quiet();
+        tool.quiet = review.is_quiet();
         if let Some(helper) = child::helper_began_by(update)
             && (self.helper_calls.len() < MOST_TOOLS || self.helper_calls.contains_key(helper))
         {
@@ -1845,8 +1855,8 @@ impl Transcript {
             .told
             .as_ref()
             .is_some_and(|prev| dialect::is_bare_tool_title(&prev.0, tool.name.as_deref()) && prev.0 != facts.0);
-        if new {
-            // What it is called on its first mention is what it is shown as.
+        if new || began_late {
+            // What it is called on its first mention is what it is shown as (a review that was awaited is first mentioned when it is decided).
             tool.told = Some(facts.clone());
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Began { id: id.to_string(), title, kind, parent, agent, args });
@@ -1989,7 +1999,7 @@ impl Transcript {
             }
         }
         // The file that holds the plan has no row, and what the Thread tells of it instead is the plan (`plan_document::plan_written`).
-        if self.tools.get(id).is_some_and(|tool| tool.plan_file == Some(PlanFile::Hidden)) {
+        if self.tools.get(id).is_some_and(|tool| tool.plan_file == Some(PlanFile::Hidden) || tool.quiet) {
             draws.retain(|draw| !plan_document::is_of_call(draw, id));
         }
         if plan_first && let Some(words) = plan_file {
@@ -2259,7 +2269,10 @@ impl Transcript {
             if !tool.ended {
                 tool.status = "cancelled".to_string();
                 tool.ended = true;
-                ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new(), printed: None });
+                // A review that has no row (`Tool::quiet`) was never told of, so no end is told of it.
+                if !tool.quiet {
+                    ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new(), printed: None });
+                }
             }
         }
         ended

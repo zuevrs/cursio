@@ -1,6 +1,6 @@
 //! Vendor specification for Codex.
 
-use super::{FailureCause, McpCliSetup, McpConfigShape, SaidFailure, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{CallReview, FailureCause, McpCliSetup, McpConfigShape, Review, SaidFailure, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{FileFormat, KeyKind, Pick, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
@@ -720,6 +720,34 @@ impl VendorAcpQuirks for CodexQuirks {
     /// The model of Codex has tools of its own to close one of its helpers and to send one a message; the adapter gives the window no button for either, so the person asks in words and the model does it.
     fn helper_asks(&self) -> super::HelperAsks {
         super::HelperAsks::BOTH
+    }
+
+    /// The review that `Auto review` (its default mode) makes of each command, which the adapter says as a call of its own: see `review_call`.
+    fn review_of(&self, call: &CallReview<'_>) -> Review {
+        review_call(call)
+    }
+}
+
+/// The start of the id that Codex's adapter gives the call of a review of a command, then the review's own id: `guardian_assessment:a6eacad6-46be-4e02-9d89-356ce344c1a6` (SEEN on the adapter 2.13.0 on
+/// 2026-12-08, `acp::tests::codex_guardian`).
+const REVIEW_CALL: &str = "guardian_assessment:";
+
+/// How the review that `call` is of stands, by what the adapter says in it (SEEN on 2.13.0: the first frame is a call `in_progress` with `rawInput.review.status` `inProgress`, the last an update
+/// `completed` with `rawOutput.review.status` `approved`). The word that says the verdict is read where the call gave it back, and where it gave nothing yet, where it was given. `approved` is
+/// the one word that says no row is wanted, and `inProgress` on a call that is not over says that the verdict is awaited; every other word (the protocol's `denied`, `timedOut` and `aborted` were never
+/// seen in a real run), a review that says none, one that is over with no verdict and one that `failed` is a review that did not approve, which the Thread shows.
+fn review_call(call: &CallReview<'_>) -> Review {
+    if !call.id.starts_with(REVIEW_CALL) {
+        return Review::NotOne;
+    }
+    if call.status == "failed" {
+        return Review::NotApproved;
+    }
+    let over = call.status == "completed";
+    match super::call_review::review_status(call.output).or_else(|| super::call_review::review_status(call.input)).as_deref() {
+        Some("approved") => Review::Approved,
+        Some("inprogress") if !over => Review::Awaiting,
+        _ => Review::NotApproved,
     }
 }
 

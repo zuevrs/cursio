@@ -478,6 +478,9 @@ pub use settings_sheet::SettingsSheet;
 // How the Thread says a call that its agent worded in a way of its own: a tool of a server as `mcp__server__tool`, a read as `Read` and its file (`VendorAcpQuirks::reword_call`).
 pub mod reword;
 pub use reword::{CallWords, Reworded};
+// An agent's review of one of its own calls, said as a call of its own: an approved one has no row in the Thread (`VendorAcpQuirks::review_of`).
+pub mod call_review;
+pub use call_review::{CallReview, Review};
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.
@@ -1695,6 +1698,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// words as the plan, leaves out the row of a file that nobody opens, and at the end of the turn asks the person to go on with it. `None` for every call that is not such a plan.
     fn plan_in_file(&self, _call: &CallWords<'_>, _name: Option<&str>) -> Option<String> {
         None
+    }
+
+    /// Whether a call is the agent's own review of another of its calls, which it says as a call of its own (Codex's `Auto review` says one for every command: `guardian_assessment:ID`, `Guardian Review`, first in progress and
+    /// then with its verdict in `rawOutput.review.status`), and how it stands (`call_review`). A review that approved says nothing that the row of the command it looked at does not, so the Thread draws none for it, and
+    /// none while its verdict is awaited; any other verdict, or a review that broke, is drawn as any call is. Asked after every telling of every call, with the call as the engine holds it, so it must say `Review::NotOne` of
+    /// a call it does not know to the byte, and say `NotApproved` of a review whose words it has not seen. `Review::NotOne` for every agent whose reviews of its own calls are no calls of their own.
+    fn review_of(&self, _call: &CallReview<'_>) -> Review {
+        Review::NotOne
     }
 
     /// The second way in that this agent has besides ACP, as the start line says it (`SdkRoute`: dsh's `--profile sdk` beside its `--profile acp`): the person's setting `[agent_route]` picks the
