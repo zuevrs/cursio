@@ -19,9 +19,9 @@ const SLACK: f32 = 0.5;
 const SLIVER: f32 = 8.0;
 
 /// How far the strip's chips must pass its view before it scrolls at all, in points: the strip's own measure, which `Workspace::shadow_room`, the list of all tabs and the room kept free
-/// after the last chip all ask. It is more than the gap between two chips (3.5): a row of nine plain tabs in a window of 2200 points measured a scroll of exactly one gap with every tab
-/// in view, and read as two points it put the list of tabs up and took it away again for as long as the window was asked (the last chip's free room made it worse).
-pub const SCROLLS: f32 = 4.0;
+/// after the last chip all ask. The layout rounds each box to a whole point, so a row that fits can measure a point past its view; a gap between two chips (3.5) is a scroll, and nothing in
+/// the strip adds one to a row that fits (the picture of a closed tab takes its gap back from its left edge for that reason: `Workspace::chip_leaving`).
+pub const SCROLLS: f32 = 2.0;
 
 /// The room to leave free after the last chip, in points, so that the strip's end is the left edge of a chip: nothing where the strip does not scroll, and nothing where the view at its
 /// end already begins on a chip, in the gap before one, or over no more than a sliver of the chip before. `chips` is every child of the strip but that room, `view` how wide the strip is.
@@ -130,8 +130,8 @@ mod tests {
     fn a_strip_that_does_not_scroll_keeps_nothing_free() {
         assert_eq!(free_end(&with_a_chip(), 2000.0), 0.0, "all the chips are in the view");
         assert_eq!(free_end(&with_a_chip(), 1254.0), 0.0, "they fill it");
-        assert_eq!(free_end(&with_a_chip(), 1253.0), 0.0, "a point past the view is the strip's own tolerance");
-        assert_eq!(free_end(&with_a_chip(), 1251.0), 0.0, "so is a gap and a half (3.5 points past it): a strip of plain tabs measures that with every tab in view");
+        // The line that followed this one (3.5 points past the view is a tolerance too) is gone with the tolerance it pinned: a row that fits no longer measures a gap.
+        assert_eq!(free_end(&with_a_chip(), 1253.0), 0.0, "a point past the view is the strip's own tolerance (it scrolls from 2)");
     }
 
     #[test]

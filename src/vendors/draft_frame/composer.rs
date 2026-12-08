@@ -72,7 +72,7 @@ fn between_rules<'a>(frame: &DraftFrame, rows: &[&'a str], columns: usize) -> Op
         return Some(found);
     }
     let mut words = Vec::with_capacity(found.rows.len());
-    for row in found.rows.iter().copied() {
+    for row in found.rows.iter() {
         words.push(if row.is_empty() { "" } else { row.strip_prefix(' ')? });
     }
     // Two rules with nothing between them are every program's, and a space before the words is the only mark of this shape: at least one row says something.

@@ -537,6 +537,9 @@ mod fuzz_found_tests;
 mod strip_passes;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_passes_tests;
+// A row of tabs that all fit does not scroll while its last tab goes out.
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_closing_scroll_tests;
 // A window that is drawn for longer than the bound ends its test (`testkit/wall.rs`, `fix139` i6).
 #[cfg(all(test, feature = "offscreen"))]
 mod wall_bound_window_tests;

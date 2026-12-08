@@ -2,7 +2,6 @@
 //! for a word that is not known. How the sentences are spelled is not pinned here; where the line is drawn is `strip::stands`, and the window's side, which run began which pane, is
 //! `runs/started_by_tests.rs`.
 
-use super::*;
 use crate::chat_ui::strip::{Stands, StripItem, stands, started_by_words, started_item};
 use crate::gitops::PrEvent;
 use crate::scheduler::github::why_of;

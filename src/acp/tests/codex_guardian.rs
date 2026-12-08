@@ -15,11 +15,10 @@ const REAL: &str = include_str!("real_asks/codex-2.13.0-guardian.json");
 const COMMAND: &str = "call_9c4fdeec91f84824a86a74e4";
 const REVIEW: &str = "guardian_assessment:a6eacad6-46be-4e02-9d89-356ce344c1a6";
 
-/// Where the frames of the recording stand: the command begins, its review begins, the review is decided, the command ends, the turn ends. The title and the usage frames are between.
+/// Where the frames of the recording stand: the command begins, its review begins and the review is decided. The title and the usage frames are between, and the command and the turn end after.
 const COMMAND_BEGINS: usize = 0;
 const REVIEW_BEGINS: usize = 1;
 const REVIEW_ENDS: usize = 3;
-const COMMAND_ENDS: usize = 4;
 
 fn recording() -> Value {
     serde_json::from_str(REAL).expect("a recording")

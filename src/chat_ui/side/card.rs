@@ -187,6 +187,8 @@ impl SideCard {
         ];
         // However the card goes (closed, or let go of with its Thread), its pane does not stay on the server.
         cx.on_release(|this, cx| this.end_pane(cx)).detach();
+        // Nor does the window keep its field as the place of the keyboard (`keyboard_let_go`).
+        crate::keyboard_let_go::forget_when_let_go(window, cx, |card: &SideCard, window, _| card.field_focus.is_focused(window));
         let wake = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STARTS_WITHIN).await;
             this.update(cx, |this, cx| this.heard(cx)).ok();

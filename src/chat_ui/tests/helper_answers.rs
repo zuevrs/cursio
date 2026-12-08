@@ -2,7 +2,6 @@
 //! spelled here), a chip for each choice of a question that one press answers, and nothing to press for what asks for more than a press; and which helper a question belongs to
 //! (`subagent_card::is_under`), where several of them ask.
 
-use super::*;
 use crate::chat::{Ask, AskKind, Item, Shape, Tool, ToolState};
 use crate::chat_tools::{SUBAGENT, Tree};
 use crate::chat_ui::ask_card::{Act, spec_of};

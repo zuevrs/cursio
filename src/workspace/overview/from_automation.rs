@@ -1,5 +1,5 @@
 //! The Board's filter on its first lane: what waits for the person, kept to what one Automation made. A night of runs leaves many cards under `Needs you`, and the person who wants
-//! to read what the nightly one left says `from this Automation`. It is chips in the header row (`Workspace::from_chips`), one for each Automation that made a card of the lane, and no
+//! to read what the nightly one left says `from this Automation`. It is chips in the header row (`Workspace::automation_chips`), one for each Automation that made a card of the lane, and no
 //! panel of its own. The other lanes are not touched, and neither is the number on the bar's button (`Workspace::board_alerts` lays the Board out with no filter): the filter is a way to
 //! read the lane, and the person is still told how many things wait.
 //!
@@ -81,7 +81,7 @@ impl Workspace {
     /// The chips of the filter, for the header row: the word `From` and one chip for each Automation that made a card of the first lane, the one that is on filled. A press on a chip
     /// that is off keeps the lane to that Automation; a press on the one that is on lets the filter go. Nothing where no Automation made a card of the lane, so that a person who
     /// has none sees no change.
-    pub(super) fn from_chips(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    pub(super) fn automation_chips(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let Some(overview) = self.overview.as_ref() else {
             return Vec::new();
         };

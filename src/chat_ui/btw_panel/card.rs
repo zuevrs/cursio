@@ -170,6 +170,8 @@ impl BtwCard {
         };
         // omp keeps the topics of the session: the ones it has are asked for, so that the card can show them under `Earlier`.
         card.tell(&chat::Input::ReadBtw, cx);
+        // The window is not left holding the card's field as the place of the keyboard when the card goes (`keyboard_let_go`).
+        crate::keyboard_let_go::forget_when_let_go(window, cx, |card: &BtwCard, window, _| card.field_focus.is_focused(window));
         card
     }
 

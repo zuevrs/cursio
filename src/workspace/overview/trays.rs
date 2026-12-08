@@ -1263,7 +1263,7 @@ impl Workspace {
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
                 // The filter of the first lane to what one Automation made: nothing where none made a card of it.
-                .children(self.from_chips(cx))
+                .children(self.automation_chips(cx))
                 .child(div().flex_1().min_w_0())
                 .when(own_close, |line| line.child(div().flex_none().child(self.board_close(cx)))),
         )

@@ -257,6 +257,8 @@ impl PromptBar {
             InputEvent::Blur => this.draft_save_now(cx),
             _ => {}
         });
+        // The bar goes with its pane, and the keyboard may be in its editor then: the window is not left holding the editor as the place of it (`keyboard_let_go`).
+        crate::keyboard_let_go::forget_when_let_go(window, cx, |bar: &PromptBar, window, cx| gpui_kit::Focusable::focus_handle(&bar.editor, cx).is_focused(window));
         let mut bar = PromptBar {
             terminal,
             editor,

@@ -806,7 +806,7 @@ impl WelcomeView {
                 .tooltip(widgets::tip_with(tr!("Only your agents' own settings change").to_string(), tr!("You can undo it any time in Settings, Agents.").to_string(), theme))
                 .child(switch)
                 // The words may take a second line: in a narrow window, and in Russian, and the switch stays where it is.
-                .child(div().flex_1().min_w_0().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(&tr!(plan::SWITCH_WORDS)))),
+                .child(div().flex_1().min_w_0().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(tr!(plan::SWITCH_WORDS)))),
             || "welcome-switch-words".to_string(),
         )
         .into_any_element()

@@ -105,7 +105,7 @@ fn name_of(kind: &str) -> String {
 
 /// Whether a count is one that the log is told at: the first hearing of a name, and then the 10th, the 100th, the 1,000th ...
 fn is_told_at(mut count: u32) -> bool {
-    while count >= 10 && count % 10 == 0 {
+    while count >= 10 && count.is_multiple_of(10) {
         count /= 10;
     }
     count == 1
@@ -134,7 +134,7 @@ impl Unheard {
         let name = if self.counts.contains_key(&name) || self.counts.len() < MOST_NAMES { name } else { OTHERS.to_string() };
         let count = self.counts.entry(name.clone()).or_insert(0);
         *count = count.saturating_add(1);
-        is_told_at(*count).then(|| (name, *count))
+        is_told_at(*count).then_some((name, *count))
     }
 }
 

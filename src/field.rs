@@ -71,6 +71,8 @@ impl Field {
             }
         });
         let caret = cx.observe(&input, |_, _, cx| cx.notify());
+        // A line that is let go while it has the keyboard is not left in the window as the place of it (`keyboard_let_go`): every line of text of the window is covered here.
+        crate::keyboard_let_go::forget_when_let_go(window, cx, |field: &Field, window, _| field.focus.is_focused(window));
         Field {
             focus,
             input,

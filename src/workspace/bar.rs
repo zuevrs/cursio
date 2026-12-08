@@ -355,8 +355,9 @@ impl Workspace {
         let outside = div().h(px(chip)).w(px(width)).flex_none().overflow_hidden().child(inside);
         widgets::eased(true, outside, ("tab-leaves", serial), tabs::CLOSING, move |outside: gpui_kit::Div, done| {
             let (left, _) = tabs::closing_look(done);
-            // The gap before the next chip goes with it, so that nothing jumps when the picture is taken away.
-            outside.w(px(width * left)).mr(px(-tabs::GAP * (1.0 - left)))
+            // The gap before the next chip goes with it, so that nothing jumps when the picture is taken away. It is taken back from the box's own left edge and not from its right margin: the strip's
+            // scroll is measured from where its children's boxes end, margins left out, and a box that ends one gap past the last chip (a margin on its right) made a row that fits scroll by that gap.
+            outside.w(px(width * left)).ml(px(-tabs::GAP * (1.0 - left)))
         })
     }
 

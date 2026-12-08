@@ -379,6 +379,9 @@ mod hud;
 mod import_ui;
 #[cfg(feature = "gui")]
 mod jump_button;
+// What a view does with the keyboard when it is let go while a field of it has it (`Field` and the Thread's views take it from here).
+#[cfg(feature = "gui")]
+mod keyboard_let_go;
 #[cfg(feature = "gui")]
 mod keymap;
 #[cfg(feature = "gui")]
