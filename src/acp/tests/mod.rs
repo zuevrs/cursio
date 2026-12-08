@@ -1207,6 +1207,8 @@ mod opencode_held_helpers;
 mod dsh_helpers_held;
 // The helper that Droid's `Task` call starts and that runs on after the turn (the call is answered `Running in background` and ends later with the helper's report): the roster has it running apart, the parent is done for now and not done while it works, and the end of the call is its end.
 mod droid_helpers_held;
+// An update of a kind that nothing in the program has a name for: counted by name (the window's log says it), and nothing drawn is changed; the kinds that are read, and those real agents send and no row is made of, are not counted.
+mod unheard_kinds;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
 // A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.

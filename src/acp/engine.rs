@@ -67,6 +67,8 @@ mod plan_file;
 mod background;
 // How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
 pub(super) mod ticks;
+// An update of a kind that nothing here has a name for: counted by name and said in the window's own log, where it was dropped with no sign.
+mod unheard;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1139,6 +1141,8 @@ pub struct Engine {
     /// The adapter of Claude Code runs the `claude` that Cursio found for it (`cli::own_program_env`), so the requests that begin a session say that the
     /// program is given its MCP servers and its settings as flags (`session.rs`, `with_argv_delivery`).
     argv_delivery: bool,
+    /// The kinds of update that nothing here reads, counted by name (`unheard.rs`).
+    unheard: unheard::Unheard,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1324,6 +1328,7 @@ impl Engine {
             wakeups: wakeups::Wakeups::default(),
             omp_unsettled: false,
             argv_delivery: false,
+            unheard: unheard::Unheard::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());

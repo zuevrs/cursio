@@ -198,6 +198,8 @@ impl Engine {
         let Some(update) = params.get("update") else {
             return;
         };
+        // A kind of update that nothing here has a name for is dropped below with no sign of it: it is counted by name and told to the window's log (`unheard.rs`).
+        self.kind_heard(update);
         // The conversation that a woken agent tells again is not told again: the window has every row (`asleep.rs`).
         if self.swallows(update) {
             return;
@@ -838,6 +840,8 @@ impl Engine {
                 }
                 return;
             }
+            // Not where a kind that nothing reads is told: this arm is also the way on for the kinds above whose guard was false (`agent_message_chunk` while a session is read back, ...),
+            // which the transcript draws. The kinds that nothing has a name for are counted when an update comes in (`kind_heard`).
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {

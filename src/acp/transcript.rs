@@ -1622,6 +1622,7 @@ impl Transcript {
                 self.sync_subagents(&parent_id, &agents, &mut draws);
                 draws
             }
+            // A kind that no arm here draws, and that the engine counted by name when it came in if nothing in the program has a name for it (`engine/unheard.rs`).
             _ => Vec::new(),
         }
     }
