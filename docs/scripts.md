@@ -47,7 +47,7 @@ A command that fails ends with a code other than 0, and the shortcut stops there
 
 ## Listen to the panes
 
-A script that has to react when something happens in a pane (an agent that waits for you, a bell, a program that ended) can listen instead of asking again and again. `cursio events` connects to the session server and prints one line for each thing that happens, as it happens, until you stop it with Ctrl+C or the session server ends. It tells nothing of what happened before it began: `cursio ps` says what is there now.
+A script that has to react when something happens in a pane (an agent that waits for you, a bell, a program that ended) can listen instead of asking again and again. `cursio events` connects to the session server and prints one line for each thing that happens, as it happens, until you stop it with Ctrl+C, or the session server ends or drops it for not keeping up. It tells nothing of what happened before it began: `cursio ps` says what is there now.
 
 ```sh
 cursio events                                      # pane 3 (build) is waiting: needs a file
@@ -57,7 +57,7 @@ cursio events --json | jq 'select(.kind == "gone") | .pane'     # the number of 
 
 The kinds are `appeared` (a pane is made), `gone` (it is closed), `state` (what an agent says it is doing changed), `bell`, `title` (set, or taken back), `cwd` (the folder of the pane changed) and `exited` (its program ended; the pane stays until it is closed, and `gone` follows then). `--pane` takes the number that `cursio ps` says and `--kind` one of those words; each can be given again or with commas, and a word that is no kind is refused with the list of them.
 
-Every line of `--json` has the same keys, `kind`, `pane`, `name`, `program`, `folder`, `title`, `state`, `message`, `exited` and `parent`, and says the pane as it stands just after what happened: what it has not is `null`. A pane that rings in a loop is one `bell` in each quarter of a second. When the session server ends, the command says so on one line of standard error and ends with 1, so a loop that runs it can start it again.
+Every line of `--json` has the same keys, `kind`, `pane`, `name`, `program`, `folder`, `title`, `state`, `message`, `exited` and `parent`, and says the pane as it stands just after what happened: what it has not is `null`. A pane that rings in a loop is one `bell` in each quarter of a second. When the session server ends, or drops the command because it did not read its lines fast enough (read each line as it comes, and keep fewer with `--pane` and `--kind`), the command says so on one line of standard error and ends with 1, so a loop that runs it can start it again and ask `cursio ps` for what it missed.
 
 ## Drive the window from a file
 

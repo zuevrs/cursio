@@ -117,11 +117,13 @@ fn printed(event: &PaneEvent, json: bool) -> String {
     if json { json_line(event) } else { words_line(event) }
 }
 
-/// The one plain line that says the stream is over because the server ended (it was told to quit, or it went), on the error stream so that the lines of a script stay lines of events.
+/// The one plain line that says the stream is over, on the error stream so that the lines of a script stay lines of events. A stream ends for one of two reasons that the command cannot tell apart from
+/// its end: the server ended (it was told to quit, or it went), or it dropped this listener because its line was full (the server never waits for a listener, `server_events.rs`). The line says both, so that a
+/// program that read too slowly is not told that a healthy server went.
 fn ended_words() -> String {
     match machine() {
-        Some(machine) => format!("the session server of {} ended: no more events", remote::one_line(&machine.name)),
-        None => "the session server ended: no more events".to_string(),
+        Some(machine) => format!("the session server of {} ended, or dropped this listener for not keeping up: no more events", remote::one_line(&machine.name)),
+        None => "the session server ended, or dropped this listener for not keeping up: no more events".to_string(),
     }
 }
 

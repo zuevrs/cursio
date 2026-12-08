@@ -3,7 +3,7 @@
 //! server's side is `server_arrange_tests.rs` and the window's `workspace/arrange_window_tests.rs`.
 
 use super::*;
-use crate::helper_worktree::Why;
+use crate::helper_worktree::{Made, Why};
 use crate::testkit::shapes::conforms;
 use crate::wire::pane_info_for_test;
 
@@ -243,6 +243,34 @@ fn split() -> Arrange {
     Arrange::Split { pane: 1, edge: Edge::Right, input: None, name: None, cwd: None, share: None }
 }
 
+/// How a split was settled, as `told` is given it: the placement, and the folder that the pane starts in where it shares one.
+fn settled(placed: Placed, folder: &str) -> Settled {
+    Settled { placed, folder: folder.to_string() }
+}
+
+/// A Worktree that was made for the new pane, as the placer says it.
+fn a_worktree() -> Made {
+    Made {
+        name: "tests".into(),
+        branch: "cursio/tests".into(),
+        path: "/work/app-worktrees/tests".into(),
+        cwd: "/work/app-worktrees/tests/src".into(),
+        from: "main at abc123456".into(),
+        commit: "abc1234567890".into(),
+        left_behind: Some(2),
+        copied: vec![".env".into()],
+        notes: Vec::new(),
+    }
+}
+
+/// The document that `--json` printed, held to the shape file of the command whatever it says.
+fn document_of(told: Result<Told, String>) -> Value {
+    let document: Value = serde_json::from_str(&told.expect("an answer").out.expect("a document")).expect("it is JSON");
+    let faults = conforms(&shape!("pane-split"), &document);
+    assert!(faults.is_empty(), "cursio pane split --json against shapes/pane-split.json: {faults:#?}\nthe document: {document:#}");
+    document
+}
+
 #[test]
 fn a_split_prints_the_number_of_the_new_pane_alone_and_what_the_window_said_as_a_note() {
     let plain = told(&split(), arranged(1, Some(7), None), false, None).expect("done");
@@ -251,7 +279,7 @@ fn a_split_prints_the_number_of_the_new_pane_alone_and_what_the_window_said_as_a
     assert_eq!(said.out.as_deref(), Some("7"));
     assert_eq!(said.lines, ["note: the tab is zoomed: pane 7 waits behind pane 1"]);
     // Where a worker's Worktree could not be made the notes say why, after the window's own words.
-    let shares = Placed::Shares(Why::NoCommit);
+    let shares = settled(Placed::Shares(Why::NoCommit), "/work/app");
     let noted = told(&split(), arranged(1, Some(7), Some("said")), false, Some(&shares)).expect("done");
     assert_eq!(noted.lines.len(), 2, "{:?}", noted.lines);
     assert_eq!(noted.lines[0], "note: said");
@@ -261,25 +289,90 @@ fn a_split_prints_the_number_of_the_new_pane_alone_and_what_the_window_said_as_a
 }
 
 #[test]
-fn a_split_with_json_prints_one_document_with_the_pane_the_windows_the_words_and_the_notes() {
-    let shares = Placed::Shares(Why::NoCommit);
+fn a_split_with_json_prints_one_document_with_the_pane_the_windows_the_words_where_it_works_and_the_notes() {
+    let shares = settled(Placed::Shares(Why::NoCommit), "/work/app");
     let documents: Vec<Value> = [
         told(&split(), arranged(1, Some(7), None), true, None),
         told(&split(), arranged(2, Some(8), Some("said")), true, Some(&shares)),
         told(&split(), arranged(0, None, None), true, None),
     ]
     .into_iter()
-    .map(|told| serde_json::from_str(&told.expect("an answer").out.expect("a document")).expect("it is JSON"))
+    .map(document_of)
     .collect();
-    for document in &documents {
-        let faults = conforms(&shape!("pane-split"), document);
-        assert!(faults.is_empty(), "cursio pane split --json against shapes/pane-split.json: {faults:#?}\nthe document: {document:#}");
-    }
     assert_eq!((documents[0]["pane"].as_u64(), documents[0]["windows"].as_u64(), documents[0]["said"].as_str()), (Some(7), Some(1), None));
     assert_eq!((documents[1]["pane"].as_u64(), documents[1]["windows"].as_u64(), documents[1]["said"].as_str()), (Some(8), Some(2), Some("said")));
     assert_eq!(documents[1]["notes"].as_array().map(Vec::len), Some(1));
     assert_eq!(documents[0]["notes"], serde_json::json!([]));
     assert_eq!((documents[2]["pane"].is_null(), documents[2]["windows"].as_u64()), (true, Some(0)), "no window: nothing was made");
+}
+
+#[test]
+fn a_split_with_json_says_where_the_pane_works_and_why_in_the_words_that_spawn_uses() {
+    // Every reason that a pane shares the Folder, with the word that a script reads it by.
+    let reasons = [
+        (Why::Person, "person"),
+        (Why::ReadsOnly, "reads_only"),
+        (Why::Asked, "same_folder"),
+        (Why::OtherComputer, "other_computer"),
+        (Why::NoRepository("not a git repository".into()), "no_repository"),
+        (Why::NoCommit, "no_commit"),
+    ];
+    for (why, word) in reasons {
+        let shares = settled(Placed::Shares(why), "/work/app");
+        let document = document_of(told(&split(), arranged(1, Some(7), None), true, Some(&shares)));
+        assert_eq!((document["folder"].as_str(), document["shares_folder"].as_bool(), document["why"].as_str()), (Some("/work/app"), Some(true), Some(word)));
+        assert!(document["worktree"].is_null(), "{word}: no Worktree is made where the Folder is shared");
+        // The same four keys with the same values as `spawn --json` and `agent start --json` give a placement (they are made by the same `Placed::json`).
+        let spawned = shares.placed.json(7, &shares.folder);
+        for key in ["folder", "worktree", "shares_folder", "why"] {
+            assert_eq!(document[key], spawned[key], "{word}: {key}");
+        }
+    }
+    // A Worktree of its own: its folder is where the pane works, its facts are the object, and nothing is shared.
+    let own = settled(Placed::Own(a_worktree()), "/work/app");
+    let document = document_of(told(&split(), arranged(1, Some(7), None), true, Some(&own)));
+    assert_eq!((document["folder"].as_str(), document["shares_folder"].as_bool(), document["why"].is_null()), (Some("/work/app-worktrees/tests/src"), Some(false), true));
+    assert_eq!(document["worktree"]["name"], "tests");
+    assert_eq!(document["worktree"]["branch"], "cursio/tests");
+    assert_eq!(document["worktree"]["path"], "/work/app-worktrees/tests");
+    assert_eq!(document["worktree"]["left_behind"], 2);
+    // The notes are the words of the plain way, one for one, so that what a person is told on the error stream is what a script reads.
+    let notes: Vec<&str> = document["notes"].as_array().expect("the notes").iter().map(|note| note.as_str().expect("a note is words")).collect();
+    assert!(notes[0].starts_with("pane 7 works in a Worktree of its own, tests (branch cursio/tests"), "{notes:?}");
+    let plain = told(&split(), arranged(1, Some(7), None), false, Some(&own)).expect("done");
+    assert_eq!(plain.lines, notes.iter().map(|note| format!("note: {note}")).collect::<Vec<_>>());
+    assert_eq!(plain.out.as_deref(), Some("7"), "the plain way still prints the number alone");
+}
+
+#[test]
+fn a_split_document_has_every_key_and_holds_nothing_where_no_pane_was_made_or_none_was_settled() {
+    let own = settled(Placed::Own(a_worktree()), "/work/app");
+    // No window did it (what was settled is of no use: nothing was made), and a split that names no placement.
+    for told in [told(&split(), arranged(0, None, None), true, Some(&own)), told(&split(), arranged(1, Some(7), None), true, None)] {
+        let document = document_of(told);
+        for key in ["folder", "worktree", "shares_folder", "why"] {
+            assert!(document[key].is_null(), "{key}: {document:#}");
+        }
+    }
+}
+
+// ---- where the new pane works -------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_split_with_no_command_shares_the_folder_of_the_pane_it_is_split_from_as_a_persons_start_does() {
+    let there = PaneInfo { cwd: Some("/work/app".into()), ..pane_info_for_test(2) };
+    let panes = vec![pane_info_for_test(1), there];
+    let bare = |pane: u32, cwd: Option<&str>| Arrange::Split { pane, edge: Edge::Right, input: None, name: None, cwd: cwd.map(str::to_string), share: None };
+    let mut plain = bare(2, None);
+    let said = place_split(&mut plain, false, None, &panes).expect("no command, no placer to ask").expect("a split settles");
+    assert_eq!((said.placed, said.folder.as_str()), (Placed::Shares(Why::Person), "/work/app"));
+    assert_eq!(plain, bare(2, None), "nothing is moved: the server starts the pane in the folder of the pane that is split");
+    // A folder that was said is the folder; a pane that has none says none; and what is no split settles nothing.
+    let mut typed = bare(2, Some("/elsewhere"));
+    assert_eq!(place_split(&mut typed, false, None, &panes).expect("placed").expect("a split settles").folder, "/elsewhere");
+    let mut none = bare(1, None);
+    assert_eq!(place_split(&mut none, false, None, &panes).expect("placed").expect("a split settles").folder, "");
+    assert!(place_split(&mut Arrange::Focus { pane: 2 }, false, None, &panes).expect("nothing to place").is_none());
 }
 
 #[test]

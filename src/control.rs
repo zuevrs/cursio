@@ -58,8 +58,9 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               failed (or --for working, exit, quiet; --state idle,
                               blocked, exited, stalled)
        cursio events [--json] [--pane N]... [--kind NAME]...
-                              print what happens in the panes, a line each, as it happens, until Ctrl-C or the session server ends (one
-                              plain line on standard error, exit 1). Nothing of what happened before: `ps` says what is there. The kinds:
+                              print what happens in the panes, a line each, as it happens, until Ctrl-C or the session server ends or drops
+                              a listener that does not keep up (one plain line on standard error, exit 1). Nothing of what happened before:
+                              `ps` says what is there. The kinds:
                               appeared (a pane is made), gone (it is closed), state (an agent's state or its words changed), bell, title
                               (set or taken back), cwd (its folder changed) and exited (its program ended; the pane stays until it is
                               closed). --pane and --kind keep only those panes and kinds, each as often as you like or with commas; a word
@@ -102,9 +103,12 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio pane split [PANE] [--right|--left|--up|--down] [--run COMMAND] [--name N] [--cwd DIR] [--share PERCENT] [--same-folder] [--json]
                               split a pane of the window: a new pane against the side that is said (--right unless another is) of PANE, or
                               of the pane this runs in, taking half of the room or --share per cent of it (5 to 95). It runs COMMAND where
-                              one is given (else a shell), in --cwd (else the folder of PANE), called N. Prints the new pane's number (--json:
-                              the pane, what the window said and the notes). The window puts it in without moving the keyboard or the tab in
-                              front, and a zoomed tab stays zoomed. A tab with no room for it (each pane keeps 140 points) is told in words
+                              one is given (else a shell), in --cwd (else the folder of PANE), called N. Prints the new pane's number, and
+                              the notes (what the window said, where a worker's Worktree is) as `note:` lines on standard error; --json prints
+                              one document instead: `pane`, `windows` (how many did it), `said`, where the pane works and why (`folder`,
+                              `worktree`, `shares_folder`, `why`, as `spawn --json` says them) and `notes`. The window puts it in without moving
+                              the keyboard or the tab in front, and a zoomed tab stays zoomed. A tab with no room for it (each pane keeps 140
+                              points) is told in words
                               and no pane is made (exit 2). An agent splits its own pane and the panes of its workers, never one that a person
                               started (exit 5, a line that begins `refused:`). A --run that starts a worker with more power than its Manager
                               has is refused whole: exit 5, a line that begins `refused:` and says what it asked for, no pane made; the

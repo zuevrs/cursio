@@ -1,6 +1,18 @@
 {
+  "folder": "null|string",
   "notes": [],
   "pane": "null|number",
   "said": "null|string",
-  "windows": "number"
+  "shares_folder": "null|bool",
+  "why": "null|string",
+  "windows": "number",
+  "worktree": {
+    "branch": "string",
+    "commit": "string",
+    "copied": [],
+    "from": "string",
+    "left_behind": "null|number",
+    "name": "string",
+    "path": "string"
+  }
 }

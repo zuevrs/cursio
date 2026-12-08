@@ -230,10 +230,30 @@ fn resolve(asked: &Asked, panes: &[PaneInfo], own: Option<u32>) -> Result<Arrang
     })
 }
 
-/// What `--json` of `split` prints: the pane that was made (none where no window did it), how many windows carried the work out, what the window said of it, and the notes of
-/// the Worktree that was made for the new pane. The keys never depend on the data.
-fn arranged_json(pane: Option<u32>, windows: u32, said: Option<&str>, notes: &[String]) -> Value {
-    json!({ "pane": pane, "windows": windows, "said": said, "notes": notes })
+/// Where the new pane of a split works, as the command line settled it before a pane was asked for: how it was placed (a Worktree of its own, or the Folder and why) and the folder that
+/// it starts in where it shares one. `--json` says it with the keys of `spawn --json`, so that a script that reads standard output sees why a split went where it went.
+#[derive(Debug)]
+struct Settled {
+    placed: Placed,
+    folder: String,
+}
+
+/// What `--json` of `split` prints: the pane that was made (none where no window did it), how many windows carried the work out, what the window said of it, where the pane works and
+/// why (`folder`, its `worktree` or none, whether it `shares_folder` and `why`: the keys and the words that `spawn --json` and `agent start --json` use, from the same `Placed::json`), and
+/// the notes. The keys never depend on the data: where no pane was made, what says where it works is `null`.
+fn arranged_json(pane: Option<u32>, windows: u32, said: Option<&str>, settled: Option<&Settled>, notes: &[String]) -> Value {
+    let placement = pane.zip(settled).map(|(pane, settled)| settled.placed.json(pane, &settled.folder));
+    let of = |key: &str| placement.as_ref().and_then(|placement| placement.get(key)).cloned().unwrap_or(Value::Null);
+    json!({
+        "pane": pane,
+        "windows": windows,
+        "said": said,
+        "folder": of("folder"),
+        "worktree": of("worktree"),
+        "shares_folder": of("shares_folder"),
+        "why": of("why"),
+        "notes": notes,
+    })
 }
 
 /// What the command says and ends with once the server has answered: the words for standard output, the lines for standard error, and the code.
@@ -245,9 +265,10 @@ struct Told {
 }
 
 /// What the answer of the server comes to. A window that did it says in `said` what it did; a split prints the number of the new pane alone (as `spawn` does) and puts what the
-/// window said, and where the Worktree of a worker is, on the error stream as notes. With no window to arrange in the JSON (when asked for) is printed first, then the way out, and
-/// the code is 3. A refusal is the words of the server or the window, which begin `refused:` when it is a rule.
-fn told(what: &Arrange, reply: Reply, json: bool, placed: Option<&Placed>) -> Result<Told, String> {
+/// window said, and where the Worktree of a worker is, on the error stream as notes, which `--json` says in the document it prints instead (`arranged_json`: the notes and where the pane
+/// works and why). With no window to arrange in the JSON (when asked for) is printed first, then the way out, and the code is 3. A refusal is the words of the server or the window,
+/// which begin `refused:` when it is a rule.
+fn told(what: &Arrange, reply: Reply, json: bool, settled: Option<&Settled>) -> Result<Told, String> {
     let (windows, pane, said) = match reply {
         Reply::Arranged { windows, pane, said } => (windows, pane, said),
         Reply::Error { message, .. } => return Err(message),
@@ -255,13 +276,13 @@ fn told(what: &Arrange, reply: Reply, json: bool, placed: Option<&Placed>) -> Re
     };
     let pretty = |value: Value| serde_json::to_string_pretty(&value).unwrap_or_default();
     if windows == 0 {
-        return Ok(Told { out: json.then(|| pretty(arranged_json(None, 0, None, &[]))), lines: vec![format!("cursio: {NO_WINDOW_FOR_ARRANGE}")], code: 3 });
+        return Ok(Told { out: json.then(|| pretty(arranged_json(None, 0, None, None, &[]))), lines: vec![format!("cursio: {NO_WINDOW_FOR_ARRANGE}")], code: 3 });
     }
-    let notes = |pane: u32| placed.map(|placed| placed.words(pane)).unwrap_or_default();
+    let notes = |pane: u32| settled.map(|settled| settled.placed.words(pane)).unwrap_or_default();
     if let Arrange::Split { .. } = what {
         let made = pane.ok_or("the server told no pane for the split")?;
         if json {
-            return Ok(Told { out: Some(pretty(arranged_json(Some(made), windows, said.as_deref(), &notes(made)))), lines: Vec::new(), code: 0 });
+            return Ok(Told { out: Some(pretty(arranged_json(Some(made), windows, said.as_deref(), settled, &notes(made)))), lines: Vec::new(), code: 0 });
         }
         let lines = said.iter().cloned().chain(notes(made)).map(|note| format!("note: {note}")).collect();
         return Ok(Told { out: Some(made.to_string()), lines, code: 0 });
@@ -273,11 +294,14 @@ fn told(what: &Arrange, reply: Reply, json: bool, placed: Option<&Placed>) -> Re
 
 /// A split whose `--run` starts a worker that may write is placed as `spawn` places it: in a Worktree of its own, from a Manager in a git repository, unless `--same-folder` says the
 /// Folder. The command line judges it here, before a pane is asked for, because it is the one that knows the Folder as the person typed it and can make the Worktree; the server
-/// starts the pane there. A line that is no agent's, or no line, shares the Folder as a shell does. Where the placement moved the start the arrangement is told the folder and the name.
-fn place_split(what: &mut Arrange, same_folder: bool, caller: Option<u32>, panes: &[PaneInfo]) -> Result<Option<Placed>, String> {
-    let Arrange::Split { pane, input: Some(line), name, cwd, .. } = what else { return Ok(None) };
-    let command = line.trim_end_matches('\r').to_string();
+/// starts the pane there. A line that is no agent's, or no line, shares the Folder as a shell does, and `spawn` says it the same way (`Why::Person`). Where the placement moved the start
+/// the arrangement is told the folder and the name. What is not a split settles nothing.
+fn place_split(what: &mut Arrange, same_folder: bool, caller: Option<u32>, panes: &[PaneInfo]) -> Result<Option<Settled>, String> {
+    let Arrange::Split { pane, input, name, cwd, .. } = what else { return Ok(None) };
+    // Where the new pane starts when nothing moves it: the folder that was said, else the folder of the pane that is split.
     let folder = cwd.clone().or_else(|| panes.iter().find(|candidate| candidate.id == *pane).and_then(|target| target.cwd.clone())).unwrap_or_default();
+    let Some(line) = input else { return Ok(Some(Settled { placed: Placed::Shares(helper_worktree::Why::Person), folder })) };
+    let command = line.trim_end_matches('\r').to_string();
     let config = Config::load().0;
     let agent = helper_worktree::agent_word(&command);
     let called = Called { name: name.as_deref(), agent: agent.as_deref(), ..Called::default() };
@@ -286,7 +310,7 @@ fn place_split(what: &mut Arrange, same_folder: bool, caller: Option<u32>, panes
         *cwd = Some(inside.to_string_lossy().into_owned());
         *name = placed.named(name.take());
     }
-    Ok(Some(placed))
+    Ok(Some(Settled { placed, folder }))
 }
 
 /// Asks the server to have the work done, and prints what came of it (`Request::Arrange`). `from` is the pane the command runs in, as the environment says it, and `agent` that the
@@ -305,12 +329,12 @@ fn send(asked: Asked) -> Done {
     let panes = panes_of(&mut line)?;
     let own = mine().filter(|own| panes.iter().any(|pane| pane.id == *own));
     let mut what = resolve(&asked, &panes, own)?;
-    let placed = match &asked.what {
+    let settled = match &asked.what {
         Wants::Split { same_folder, .. } => place_split(&mut what, *same_folder, caller, &panes)?,
         _ => None,
     };
     let agent = std::env::var(CALLER_VARIABLE).is_ok_and(|value| value == CALLER_IS_AGENT);
-    let answered = line.call(&Request::Arrange { what: what.clone(), from: mine(), agent }).map_err(io).and_then(|reply| told(&what, reply, asked.json, placed.as_ref()));
+    let answered = line.call(&Request::Arrange { what: what.clone(), from: mine(), agent }).map_err(io).and_then(|reply| told(&what, reply, asked.json, settled.as_ref()));
     match answered {
         Ok(said) if said.code == 0 => {
             print_told(&said);
@@ -318,8 +342,8 @@ fn send(asked: Asked) -> Done {
         }
         other => {
             // A pane that was not made leaves no Worktree behind.
-            if splits && let Some(placed) = &placed {
-                put_away_placed(std::slice::from_ref(placed));
+            if splits && let Some(settled) = &settled {
+                put_away_placed(std::slice::from_ref(&settled.placed));
             }
             let said = other?;
             print_told(&said);

@@ -324,6 +324,13 @@ fn the_words_that_end_the_stream_say_it_was_the_server_and_that_there_is_no_more
     assert!(said.contains("session server") && said.contains("no more events"), "{said}");
 }
 
+#[test]
+fn the_words_that_end_the_stream_do_not_blame_a_healthy_server_for_a_listener_that_it_dropped() {
+    // A listener whose line is full is dropped by the server (`server_events_tests.rs` holds that), and the command sees only the end of the stream: it says both ways it can have ended.
+    let said = ended_words();
+    assert!(said.contains("ended, or dropped this listener for not keeping up"), "{said}");
+}
+
 // ---- over a line to the server of this build ------------------------------------------------------------------------------------
 
 #[test]
