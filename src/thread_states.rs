@@ -16,6 +16,7 @@ pub use ended::{DeadEnd, DeadEndButton, Ended, ended_reason, install_line_of, NO
 #[allow(unused_imports)]
 pub use ended::state_buttons_of;
 pub(crate) mod errors_form;
+pub(crate) mod reach;
 
 /// How many lines of what the program printed the fold of a failure holds.
 pub(crate) const MOST_DETAILS: usize = 8;
@@ -452,7 +453,8 @@ pub(crate) fn reason_line(who: &str, words: &str) -> String {
     if let Some(line) = grok_build_sign_in_line(who, words) {
         return line;
     }
-    let line = plain_error(words).line;
+    // A failure of the road to the servers of an agent that has servers of its own to name says which servers and whose side it is (`reach`).
+    let line = reach::named_plain(plain_error(words), who.trim()).line;
     let who = who.trim();
     if !who.is_empty() && (line == tr!(words::SESSION_GONE) || line == tr!(words::NOT_LOADED) || line == tr!(words::DID_NOT_START)) {
         return with_agent(who, &line);

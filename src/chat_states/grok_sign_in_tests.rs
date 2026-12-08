@@ -42,10 +42,15 @@ fn the_program_that_was_there_before_and_every_other_agent_and_failure_are_told_
         assert!(!reason_line(who, SAID).contains("Grok Build"), "{who:?}");
     }
     // And it is for a missing sign-in only: a failure of another kind of the same agent keeps its own line.
+    // MENDED to the new fact: a failure of the road to the servers of an agent that has servers of its own is told with them named (`thread_states::reach`), and that is the line that such a
+    // failure keeps; every other failure keeps the line of the table as it was.
     for said in ["no session: Cursor Agent exited with code 1", "no session: rate limit exceeded", "no session: connection refused", ""] {
         assert!(!reason_line("Cursor Agent", said).contains("Grok Build"), "{said:?}");
-        assert_eq!(reason_line("Cursor Agent", said), plain_error(said).line, "{said:?}");
+        let own = crate::thread_states::reach::named_plain(plain_error(said), "Cursor Agent").line;
+        assert_eq!(reason_line("Cursor Agent", said), own, "{said:?}");
     }
+    assert_eq!(reason_line("Cursor Agent", "no session: connection refused"), "Cursio cannot reach Cursor\u{2019}s servers from this network");
+    assert_eq!(reason_line("Cursor Agent", "no session: rate limit exceeded"), plain_error("no session: rate limit exceeded").line, "no road to the servers is in it");
 }
 
 #[test]

@@ -32,6 +32,7 @@ pub(crate) mod say {
     pub const TIMED_OUT: &str = tr_const!("The service did not answer in time");
     pub const NO_ADDRESS: &str = tr_const!("The address of the service was not found");
     pub const NOT_VERIFIED: &str = tr_const!("The certificate of the service was not accepted");
+    pub const REGION: &str = tr_const!("The service is not available from this country or network");
     pub const PROXY_SIGN_IN: &str = tr_const!("The proxy on your network wants a sign-in first");
     pub const PROXY_BLOCKED: &str = tr_const!("The proxy on your network blocked the connection");
     pub const DISK_FULL: &str = tr_const!("The disk is full");
@@ -85,6 +86,9 @@ pub(crate) enum Cause {
     ProxyBlocked,
     /// Nothing is signed in, or what was has run out.
     SignedOut,
+    /// The service does not serve the country or the network that the request came from (`Country, region, or territory not supported`): the account is not refused, and no other model or
+    /// sign in gets round it. It is told apart from `NoAccess`, for it is said as a 403 too and read as an account that may not use the model.
+    Region,
     /// The account may not use it.
     NoAccess,
     /// What was asked is longer than the model takes.
@@ -131,6 +135,7 @@ impl Cause {
             Cause::ProxySignIn => tr!(say::PROXY_SIGN_IN).to_string(),
             Cause::ProxyBlocked => tr!(say::PROXY_BLOCKED).to_string(),
             Cause::SignedOut => tr!(words::NOT_SIGNED_IN).to_string(),
+            Cause::Region => tr!(say::REGION).to_string(),
             Cause::NoAccess => tr!(say::NO_ACCESS).to_string(),
             Cause::TooLong => tr!(say::TOO_LONG).to_string(),
             Cause::DiskFull => crate::io_words::with_next(tr!(say::DISK_FULL), tr!(say::FREE_SPACE)),
@@ -162,6 +167,7 @@ impl Cause {
             | Cause::Limit
             | Cause::ProxySignIn
             | Cause::ProxyBlocked
+            | Cause::Region
             | Cause::DiskFull
             | Cause::InUse
             | Cause::SessionGone
@@ -597,6 +603,32 @@ pub(crate) const ROWS: &[Row] = &[
     // A proxy that speaks comes before the account: its 407 says `authentication` and its 403 says `forbidden`, which are the sign in and the access of the rows below.
     Row { #[cfg(test)] stands_for: "a proxy that wants a sign in of its own", cause: Cause::ProxySignIn, status: &[(407, 407)], check: Some(is_proxy_sign_in), ..NONE },
     Row { #[cfg(test)] stands_for: "a proxy that blocked the connection", cause: Cause::ProxyBlocked, check: Some(is_proxy_block), ..NONE },
+    // A country or a network that the service does not serve says so in the service's own words, with a 403 or a 400 that the rows below read as an account that may not use the model or as a
+    // request that was refused: it comes before them. Only words that name the place are here (`a region` alone is no row: the words of a file or a setting have it).
+    Row {
+        #[cfg(test)]
+        stands_for: "a service that does not serve this country or network",
+        cause: Cause::Region,
+        kinds: &["unsupported_country_region_territory"],
+        words: &[
+            "country_region_or_territory",
+            "unsupported_country",
+            "unsupported_region",
+            "country_not_supported",
+            "region_not_supported",
+            "not_available_in_your_region",
+            "not_available_in_your_country",
+            "not_available_in_your_location",
+            "not_supported_in_your_region",
+            "not_supported_in_your_country",
+            "unavailable_in_your_region",
+            "unavailable_in_your_country",
+            "unavailable_in_region",
+            "user_location_is_not_supported",
+            "location_is_not_supported",
+        ],
+        ..NONE
+    },
     Row {
         #[cfg(test)]
         stands_for: "a login that is missing or has run out",
@@ -748,6 +780,11 @@ pub(crate) const ROWS: &[Row] = &[
             "fetch_failed",
             "stream_disconnected",
             "tls_handshake",
+            // What Claude Code's own program says when it cannot get to the API (`API Error: Unable to connect to API (ConnectionRefused)`): the runtime's code is one word in it.
+            "unable_to_connect",
+            "connectionrefused",
+            "connectionclosed",
+            "failedtoopensocket",
         ],
         ..NONE
     },

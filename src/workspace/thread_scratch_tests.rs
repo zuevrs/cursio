@@ -11,8 +11,9 @@ use crate::testkit::config::OwnWindow;
 use crate::thread_scratch as scratch;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
-/// What the shell found when Claude Code is here (it is fetched by `npx`).
-const CLAUDE_ONLY: &[&str] = &["npx"];
+/// What the shell found when Claude Code is here (its own `claude`, and `npx` for the adapter that its Thread runs through). MENDED to the new fact: the shell found `npx` alone, which made
+/// Claude Code here, and an adapter is no sign of the agent.
+const CLAUDE_ONLY: &[&str] = &["claude", "npx"];
 
 /// A window of two tabs along the side with Claude Code to start, and the switch as the test says it (None: as the window has it unsaid).
 fn window_with(cx: &mut TestAppContext, switch: Option<bool>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {

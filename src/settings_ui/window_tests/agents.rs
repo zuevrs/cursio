@@ -182,10 +182,11 @@ const PAGES_TO_HIT: [(&str, Page); 10] = [
 
 #[gpui_kit::test]
 fn every_named_control_on_a_page_of_the_settings_is_24_points_each_way_to_hit_or_is_not_one_to_press(cx: &mut TestAppContext) {
-    // The Agents page lists the agents that the computer has, and a card of Claude Code is here where `npx` is. A computer with no Node has none, and the page
+    // The Agents page lists the agents that the computer has, and a card of Claude Code is here where its own program is. A computer with none has no rows, and the page
     // then draws the two lines of its empty list in the place of the rows, so that the rule was held to another page than a developer's. The computer is
-    // given a stand-in `npx` that does nothing (`testkit::programs_first`), and the rows are drawn whether or not it has Node.
-    let _here = crate::testkit::programs_first::with(&["npx"]);
+    // given a stand-in `claude` that does nothing (`testkit::programs_first`), and the rows are drawn whether or not it has the agent. MENDED TO THE NEW FACT: the stand-in was `npx`, and
+    // the card was there for the adapter that `npx` runs; an agent is here only where its own program is.
+    let _here = crate::testkit::programs_first::with(&["claude"]);
     let mut misses = String::new();
     for (name, page) in PAGES_TO_HIT {
         let (_guard, handle, _view) = settings_window(cx, page, &Config::default());

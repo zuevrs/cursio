@@ -82,8 +82,9 @@ fn a_model_that_the_agent_no_longer_lists_is_said_so_in_the_row_and_one_that_it_
     let home = home_of("small-job-unlisted");
     let config = Config::parse("[model_stars]\nclaude = [\"sonnet\", \"haiku\"]\n[small_job_model]\nclaude = \"haiku\"\n").unwrap();
     // The page is opened again below (`open_again`), and it then reads the agents from the computer in place of the list that the test gave it: a card of
-    // Claude Code is here where `npx` is, so the computer is given one that does nothing, and the row is there whether or not it has Node.
-    let _here = crate::testkit::programs_first::with(&["npx"]);
+    // Claude Code is here where its own program is, so the computer is given one that does nothing, and the row is there whether or not it has the agent. MENDED TO THE NEW FACT: the
+    // stand-in was `npx`, which made the card appear for the adapter that it runs; an agent is here only where its own program is.
+    let _here = crate::testkit::programs_first::with(&["claude"]);
     let (_guard, handle, view) = the_list(cx, &config, agents(&["Claude Code"]), &home);
     // No Thread of the agent has said what it lists: nothing is claimed.
     crate::testkit::small_jobs::forget("claude");

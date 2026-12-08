@@ -144,6 +144,7 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory.rs",                  Kind::Gate,       2, MEMORY),
     ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
+    ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
 ];
 
 /// One place that says something the engine may not: the file (as `src/...`), the line, the kind and the words of the line.

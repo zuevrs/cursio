@@ -7267,10 +7267,8 @@ mod tests {
         assert_eq!(drawn("Aider"), "Terminal only  \u{b7}  aider");
         // An agent whose other form cannot be started here says the one it has.
         assert_eq!(agent_detail(named(&offered(&["claude"]), "Claude Code")), "Terminal only  \u{b7}  claude");
-        assert_eq!(
-            agent_detail(named(&offered(&["npx"]), "Claude Code")),
-            "Thread only  \u{b7}  npx -y @agentclientprotocol/claude-agent-acp@0.115.1"
-        );
+        // Where only `npx` is the Thread of Claude Code is not offered at all (it was, "Thread only": the adapter was taken for the agent): its own program is what makes it be here.
+        assert!(offered(&["npx"]).iter().all(|agent| agent.name != "Claude Code"));
     }
 
     #[cfg(feature = "offscreen")]

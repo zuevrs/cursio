@@ -281,7 +281,8 @@ impl SideCard {
         // found, the sentence of the first screen), are the reason, and the card does not say only that it ended.
         if seen.over && seen.reason.is_none() {
             let terminal = self.terminal.read(cx);
-            seen.reason = terminal.ended().map(|ended| chat_states::ended_reason(&self.who, &ended, terminal.chat_command()));
+            let command = chat_states::command_for_reason(terminal.chat(), terminal.chat_command());
+            seen.reason = terminal.ended().map(|ended| chat_states::ended_reason(&self.who, &ended, command));
         }
         let refusing = self.terminal.read(cx).chat().and_then(refusal);
         if let Some(input) = refusing

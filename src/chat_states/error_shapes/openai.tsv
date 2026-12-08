@@ -7,4 +7,4 @@ rate_limit	Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4
 busy	503 The engine is currently overloaded, please try again later.
 busy	500 The server had an error while processing your request. Sorry about that!
 refused	{"error":{"message":"Your request was rejected as a result of our safety system.","type":"invalid_request_error","param":null,"code":"content_policy_violation"}}
-no_access	403 Country, region, or territory not supported
+region	403 Country, region, or territory not supported

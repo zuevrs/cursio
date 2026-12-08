@@ -2153,7 +2153,8 @@ mod tests {
         assert_eq!((by("Cursor Agent").kind, by("Cursor Agent").needs.as_str()), (Kind::Acp, "cursor-agent"));
         // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
         assert_eq!(by("Claude Code").command.join(" "), "npx -y @agentclientprotocol/claude-agent-acp@0.115.1");
-        assert_eq!(by("Claude Code").needs, "npx", "an adapter is fetched by npx");
+        // Mended to the new fact: the adapter is fetched by npx and runs the agent's own program, and it is that program that makes the agent be on a computer (it said `npx` for Claude Code and Codex).
+        assert_eq!((by("Claude Code").needs.as_str(), by("Codex").needs.as_str()), ("claude", "codex"));
         assert_eq!(by("pi").needs, "pi", "the adapter of pi is of no use without pi");
         assert_eq!(by("dsh").command.join(" "), "dsh --profile acp");
         // An agent with a screen and no ACP is that, and its command is what runs there.

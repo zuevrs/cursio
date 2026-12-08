@@ -267,6 +267,9 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-has-subagents-says", "the names under a line of what it has: words, and the line takes the press"),
     // MENDED to the new fact: the frames of an agent's own rows stand behind its fold at the width of the page, so the quiet line under the line of what a helper may do and the one under the line of
     // the place in the `+` menu are one line of 17 points where they were two in a column of 360; a line of words is no control, and it is named here as the others are.
+    // MENDED to the new fact: Claude Code and Codex name the program of their own as what they need to be installed (an adapter that `npx` runs is no sign of them), which is not the first
+    // word of their command, so the quiet block under the command says it in a line, and a line of words is no control.
+    ("agent-page-command-needs", "the quiet line under the command that says which program it needs to be installed: words, not a control"),
     ("agent-page-helper-says", "the quiet line under the line of what a helper may do: words, not a control"),
     ("agent-page-helper-value", "the word at the right of the line of what a helper may do: words, and the line holds its own menu"),
     ("agent-page-place-line-says", "the quiet line under the line of the place in the + menu: words, not a control"),

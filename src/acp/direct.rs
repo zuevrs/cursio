@@ -16,12 +16,20 @@ pub(super) struct Prepared {
     pub(super) by_npx: bool,
     /// Set where the adapter could not be put on the computer for a cause that `npx` would meet again: the start ends here (`stopped_events`) and nothing is started.
     pub(super) stopped: Option<adapters::Stopped>,
+    /// The agent's own program, where the line runs it through an adapter and the program is not on this computer (`adapters::missing_program`): the start ends here as one whose program
+    /// is not there ends (exit code 127), and nothing is fetched and nothing is started.
+    pub(super) missing: Option<&'static str>,
 }
 
 /// Makes the adapter of `command` ready. The first time it is installed, and the Thread is told the seconds that go by (`tell`, once for
 /// each second), so that its line says `Getting Codex ready (first time only)` with a number that moves. What is not an adapter from a
 /// package costs nothing. The way the adapter starts is told to the clock of the switch.
 pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> Prepared {
+    // An agent that is not on this computer is not made to be: its adapter is not put on the computer, the package that brings a copy of the program is not fetched, and nothing runs
+    // against the vendor's servers. The Thread ends as any whose program is not there does (`Prepared::missing`).
+    if let Some(program) = adapters::missing_program(&Where::here(), command) {
+        return Prepared { in_use: None, say: None, by_npx: false, stopped: None, missing: Some(program) };
+    }
     // What is about to be fetched is known before the fetch begins (afterwards the folder is there) and said when the wait is long enough to be seen, so that the card of the Thread can say
     // how big it is and offer Stop (`chat_ui::start_card`) and a start that takes two seconds shows no card.
     let mut plan = adapters::fetch_plan(&Where::here(), command);
@@ -42,7 +50,7 @@ pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> 
         crate::switch_timeline::note_how(pane, how);
     }
     let w = Where::here();
-    let none = Prepared { in_use: None, say: None, by_npx: false, stopped: None };
+    let none = Prepared { in_use: None, say: None, by_npx: false, stopped: None, missing: None };
     match ready {
         Ready::Direct(in_use) => Prepared { in_use: Some(in_use), ..none },
         Ready::Npx { why: Some(why) } => {

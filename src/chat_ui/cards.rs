@@ -1870,8 +1870,10 @@ pub(super) fn turn_error_line(
         let line = named(div().w_full().min_h(px(24.0)).flex().items_center().child(actions), move || format!("chat-error-line-{ix}"));
         return div().w_full().flex().flex_col().gap(px(S1)).child(line).into_any_element();
     }
-    // The sentence and what was said do not depend on who could go on with what: that is the card's (`failure_ways`).
-    let plain = chat_states::plain_error_for(words, None, None, crate::limits::now());
+    // The sentence and what was said do not depend on who could go on with what: that is the card's (`failure_ways`). The sentence names the servers of an agent that has some of its
+    // own, as the card's does, and the agent is the one that said the row.
+    let who = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.author_of(ix).to_string())).ok().flatten().unwrap_or_default();
+    let plain = crate::thread_states::reach::named_plain(chat_states::plain_error_for(words, None, None, crate::limits::now()), &who);
     let (icon, danger) = failure_mark(words, theme);
     let more = (!plain.details.is_empty()).then(|| {
         let handle = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-error-more-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());

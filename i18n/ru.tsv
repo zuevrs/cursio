@@ -7772,6 +7772,13 @@ This account has no access to the model	У этого аккаунта нет д
 The service did not answer in time	Сервис не ответил вовремя
 The address of the service was not found	Адрес сервиса не найден
 The certificate of the service was not accepted	Сертификат сервиса не принят
+The service is not available from this country or network	Сервис недоступен из этой страны или сети
+Cursio cannot reach {service}’s servers from this network	Cursio не может связаться с серверами {service} из этой сети
+The connection to {service}’s servers was lost	Соединение с серверами {service} потеряно
+{service}’s servers did not answer in time	Серверы {service} не ответили вовремя
+This network could not find {service}’s servers	Эта сеть не нашла серверы {service}
+The certificate of {service}’s servers was not accepted on this network	Сертификат серверов {service} не принят в этой сети
+{service}’s servers do not serve this country or network	Серверы {service} не обслуживают эту страну или сеть
 The proxy on your network wants a sign-in first	Прокси в вашей сети требует сначала войти
 The proxy on your network blocked the connection	Прокси в вашей сети заблокировал соединение
 The disk is full	Диск заполнен

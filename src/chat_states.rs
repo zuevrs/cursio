@@ -40,7 +40,7 @@ pub use crate::thread_states::*;
 // What only the window asks of the dead ends and of the words of an error, which `thread_states` does not name for a build that has no window.
 pub use crate::thread_states::ended::{
     NotBroughtBack, Why, action_here, plain_here, ended_from_log, end_thread, install_note_of, install_words_of,
-    dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing, who_of_command,
+    command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing, who_of_command,
     ended_details_in,
 };
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
@@ -557,7 +557,8 @@ impl States {
             return line;
         }
         let holder = self.holder_in_window(cx);
-        let command = self.terminal.read(cx).chat_command().map(str::to_string);
+        let terminal = self.terminal.read(cx);
+        let command = command_for_reason(terminal.chat(), terminal.chat_command()).map(str::to_string);
         describe_with_command(&state, &who, holder.as_ref().map(|h| h.tab.as_str()), command.as_deref())
     }
 
@@ -822,7 +823,7 @@ impl States {
             (
                 terminal.session().map(str::to_string),
                 terminal.chat().and_then(refusal_of),
-                terminal.chat_command().map(str::to_string),
+                command_for_reason(terminal.chat(), terminal.chat_command()).map(str::to_string),
             )
         };
         // Where it is Node.js that is not there (the launcher `npx`) and the card says so, the agent's own install line is no way on and is not offered, nor is the page of Agents: the agent
@@ -1135,7 +1136,8 @@ impl Render for States {
             State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total, cx),
             State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
             State::Ended(Ended { why: Why::NotInstalled, code }) => {
-                let command = self.terminal.read(cx).chat_command().map(str::to_string);
+                let terminal = self.terminal.read(cx);
+                let command = command_for_reason(terminal.chat(), terminal.chat_command()).map(str::to_string);
                 let reason = not_installed_reason(&who, code, command.as_deref());
                 let details = self.terminal.read(cx).chat().map(|log| failure_of(log).1).unwrap_or_default();
                 self.failed(DeadEnd::NotInstalled, &who, &reason, &details, cx)
@@ -1979,6 +1981,8 @@ mod dead_ends_tests;
 mod dsh_dead_end_tests;
 #[cfg(test)]
 mod grok_sign_in_tests;
+#[cfg(test)]
+mod reach_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_tests;
 #[cfg(all(test, feature = "offscreen"))]

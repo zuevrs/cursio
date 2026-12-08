@@ -29,12 +29,12 @@ name = \"Odd\"
 agent = \"aider\"
 ";
 
-/// What the shell found when Claude Code is here and Gemini CLI is not: Claude Code is fetched by `npx` (the catalog says `npx` is what it needs), and
-/// Gemini CLI runs its own `gemini`.
-const CLAUDE_ONLY: &[&str] = &["npx"];
+/// What the shell found when Claude Code is here and Gemini CLI is not: Claude Code is here where its own `claude` is, and its Thread runs through the adapter that `npx` starts, and
+/// Gemini CLI runs its own `gemini`. MENDED to the new fact: the shell found `npx` alone, which made Claude Code here, and an adapter is no sign of the agent.
+const CLAUDE_ONLY: &[&str] = &["claude", "npx"];
 
 /// What the shell found when both are here.
-const BOTH: &[&str] = &["npx", "gemini"];
+const BOTH: &[&str] = &["claude", "npx", "gemini"];
 
 /// A window of two tabs with these profiles in its config, and the programs that the person's shell found (whatever else is on the path is not looked at).
 fn with_profiles(cx: &mut TestAppContext, text: &str, found: &[&str]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {

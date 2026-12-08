@@ -33,8 +33,12 @@ name = \"Second opinion\"
 agent = \"codex\"
 ";
 
-/// What the shell found when Claude Code is here (it is fetched by `npx`) and Gemini CLI is not.
-const CLAUDE_ONLY: &[&str] = &["npx"];
+/// What the shell found when Claude Code is here (its own `claude`, and `npx` for the adapter that its Thread runs through) and Gemini CLI is not. MENDED to the new fact: the shell found
+/// `npx` alone, which made Claude Code here, and an adapter is no sign of the agent.
+const CLAUDE_ONLY: &[&str] = &["claude", "npx"];
+
+/// The same where Codex is here too: its own `codex`, and the adapter that its Thread runs through is the `npx` that Claude Code's has. MENDED to the new fact: `npx` alone made both of them here.
+const CLAUDE_AND_CODEX: &[&str] = &["claude", "codex", "npx"];
 
 /// A window of two tabs with these profiles in its config, `default` as the one that New Thread starts with, and the programs that the shell found.
 fn with_default(cx: &mut TestAppContext, default: Option<&str>, found: &[&str]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
@@ -131,7 +135,7 @@ fn the_agent_that_waits_before_the_press_is_the_default_profiles_agent(cx: &mut 
 #[gpui_kit::test]
 fn a_default_profile_wins_over_the_agent_that_was_used_last(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    let (_guard, handle, workspace) = with_default(cx, None, CLAUDE_ONLY);
+    let (_guard, handle, workspace) = with_default(cx, None, CLAUDE_AND_CODEX);
     // Claude Code was the agent of the last Thread, anywhere.
     workspace.update(cx, |ws, _| {
         ws.projects.agents.note(std::path::Path::new("/tmp/cursio-default-profile-test"), "claude-code");

@@ -31,6 +31,8 @@ mod npm_shim_tests;
 // What the page says of the sessions of an agent that keeps no list that Cursio can read.
 #[cfg(test)]
 mod gemini_sessions_tests;
+#[cfg(test)]
+mod absent_adapter_tests;
 
 /// The six things that are told of an agent, in the order they are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -469,6 +471,11 @@ fn adapter(card: &VendorSpec, found: &Found) -> Fact {
     let Some(wanted) = adapter_of(card) else {
         return Fact::new(Kind::Adapter, Grade::Ok, "Not needed: it starts its own program");
     };
+    // An agent that is not on this computer has no Thread to go through an adapter, and none is put on the computer for one: an adapter that an older Cursio left here, or that a window
+    // put ahead for it, is no sign that the agent is, and the row of the agent does not say that it is ready.
+    if !found.here {
+        return not_here(Kind::Adapter);
+    }
     let Some(on) = &found.adapter else { return Fact::new(Kind::Adapter, Grade::Unknown, "Not looked at") };
     match (&on.disk, &on.cached) {
         (OnDisk::Installed { version, trial }, _) => match (&wanted.pin, version) {

@@ -98,7 +98,7 @@ pub(crate) fn card_of(adapter: &Adapter) -> Option<&'static OwnProgram> {
 
 /// Where the person's own program is looked for. In a test only the places of the `Where` count, so that a test never finds (nor runs) an agent that the Mac under it has;
 /// everywhere else the places that every other start of an agent looks in too (`agents::search_dirs`), which is where `acp::cli::own_program_env` finds the program that it names.
-fn own_dirs(w: &Where) -> Vec<PathBuf> {
+pub(super) fn own_dirs(w: &Where) -> Vec<PathBuf> {
     #[allow(unused_mut)]
     let mut dirs = crate::agents::path_dirs(&w.path);
     #[cfg(not(test))]

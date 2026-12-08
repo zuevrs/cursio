@@ -1834,6 +1834,15 @@ fn run(mut options: Options) -> i32 {
         }
     });
     quiet.over(prepared.in_use.is_some(), prepared.say.as_deref());
+    // An agent whose own program is not on this computer ends the start here as any program that is not there does (code 127, the card that says it is not installed), where its adapter
+    // would have fetched a copy of the program and run it against the vendor's servers.
+    if let Some(program) = prepared.missing {
+        drop(raw);
+        let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let (code, technical, events) = spawn_failure_events(&options, program, &error);
+        say_failed_start(&mut std::io::stdout(), &mut std::io::stderr(), key.as_ref(), &events, &technical);
+        return code;
+    }
     // An adapter that could not be put on the computer for a cause that `npx` would meet again ends the start here, at once and with the reason, where `npx` would wait more than
     // a minute to say the same or nothing.
     if let Some(stopped) = &prepared.stopped {

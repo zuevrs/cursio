@@ -1483,18 +1483,26 @@ fn in_place(home: &Path, adapter: &Adapter) -> bool {
     }
 }
 
-/// Whether the person has this agent: its own folder is on this computer (it was run here, as the card says, `current_home`), or its program is on
-/// the way that a program is looked for. A few `stat` calls, so a window asks it as it starts.
+/// Whether the person has this agent: its own program is on the way that a program is looked for (the folders of the PATH named from the root, and in a window the places that tools
+/// of this kind install to: `own::own_dirs`, the same places that `agent start` looks in). A folder of the agent's is no sign of it: one is left by an agent that was taken off,
+/// by a sign-in made on another computer or by a program that only reads another's folder, and an adapter put on the computer ahead of a Thread that could never start is a
+/// download for nothing and, where it ran, a copy of the agent that the person never installed. A few `stat` calls, so a window asks it as it starts.
 pub(crate) fn been_here(w: &Where, adapter: &Adapter) -> bool {
-    let Some(card) = vendors::by_key(adapter.name) else { return false };
-    let spec = card.spec();
-    let folder = spec.current_home();
-    if (folder.exists() && spec.folder_is_its_own(&folder)) || (spec.parent_dir_marks_presence && folder.parent().is_some_and(Path::exists)) {
-        return true;
+    vendors::by_key(adapter.name).is_some_and(|card| crate::agents::find(card.spec().tui_binary, &own::own_dirs(w)).is_some())
+}
+
+/// The program of the agent, when `command` (what follows the `--` of a Thread's line) runs the agent through an adapter and the person's own program of it is on no way that a
+/// program is looked for, and no variable of the person's names one (`own::own_of`): there is nothing for the adapter to run but the copy that its package fetches, and a Thread of
+/// an agent that is not installed must not become one by that (the copy runs against the vendor's servers with a login that the person never made here, and fails with whatever the
+/// network says). None for a line that is no adapter's, for an agent whose program is there, and for a person's own version of the adapter (`adapter_for`).
+pub(crate) fn missing_program(w: &Where, command: &[String]) -> Option<&'static str> {
+    let (adapter, _) = adapter_for(command)?;
+    // The program on the way is the cheap answer, and the common one. A variable of the person's that names one (`CLAUDE_CODE_EXECUTABLE`) is theirs as it is, and so is a program that
+    // the relay of Codex runs: both are `own_of`'s, and it says `Nothing` only where the adapter would be left with its own copy.
+    if been_here(w, &adapter) || own::own_of(w, &adapter) != own::Own::Nothing {
+        return None;
     }
-    // Only the folders named from the root (`agents::path_dirs`): the agent a project's own file puts in a relative folder is not the person's.
-    let dirs = crate::agents::path_dirs(&w.path);
-    !crate::agents::installed(&[spec.tui_binary], &dirs).is_empty()
+    Some(vendors::by_key(adapter.name)?.spec().tui_binary)
 }
 
 /// One agent's adapter, put on this computer the way a start does it (`update` with no `force`: a look for the newest at most once a day, a move to the pin
@@ -1924,3 +1932,7 @@ mod own_tests;
 #[cfg(test)]
 #[path = "adapters_gone_tests.rs"]
 mod gone_tests;
+
+#[cfg(test)]
+#[path = "adapters_present_tests.rs"]
+mod present_tests;

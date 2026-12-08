@@ -596,7 +596,8 @@ impl RequestLine {
 pub fn failure_copy(raw: &str, agent: &str, at: i64) -> String {
     use crate::chat_states::{clean_error_words, extract_request_id, plain_error_with};
     let said = clean_error_words(raw);
-    let plain = plain_error_with(raw, None, at);
+    // What the card said of the failure, which names the servers of an agent that has some of its own (`thread_states::reach`).
+    let plain = crate::thread_states::reach::named_plain(plain_error_with(raw, None, at), agent);
     let mut lines: Vec<String> = Vec::new();
     lines.extend(extract_request_id(said).map(|id| format!("{}: {id}", tr!("Request ID"))));
     if !agent.trim().is_empty() {

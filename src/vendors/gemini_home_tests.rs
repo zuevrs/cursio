@@ -1,6 +1,7 @@
-//! Gemini CLI's home folder is shared: Antigravity keeps its files in `~/.gemini/antigravity-cli`, inside it (b2804). A home that holds only that folder is Antigravity's, and three places took
-//! "the folder is there" for "Gemini CLI has been here": the Library's `here`, the reading of what Gemini CLI's hooks say (`is_installed_in`: `NotHere` is what makes the first screen call it
-//! absent where its program is not found), and the check of an adapter (`been_here`). A folder is Gemini CLI's home where it holds a file of its own, which its card names.
+//! Gemini CLI's home folder is shared: Antigravity keeps its files in `~/.gemini/antigravity-cli`, inside it (b2804). A home that holds only that folder is Antigravity's, and two places took
+//! "the folder is there" for "Gemini CLI has been here": the Library's `here` and the reading of what Gemini CLI's hooks say (`is_installed_in`: `NotHere` is what makes the first screen call
+//! it absent where its program is not found). A folder is Gemini CLI's home where it holds a file of its own, which its card names. The check of an adapter (`been_here`) took it too, until
+//! an agent was counted as present only where its own program is found: it asks for the program now, and no folder or sign-in file that is left behind answers it.
 
 use super::*;
 use crate::install::Hooked;
@@ -66,19 +67,22 @@ fn a_home_that_holds_a_file_of_gemini_clis_own_is_one_where_it_has_been_with_ant
     }
 }
 
+// MENDED TO THE NEW FACT (the pin said that the folder of an agent answers `been_here` where no program is looked for): a folder, even with the agent's own sign-in file in it, is left
+// behind by an agent that was taken off the Mac or that never ran here, and the agent is on the Mac when its program is.
+#[cfg(unix)]
 #[test]
-fn the_check_of_an_adapter_asks_the_same_question_of_the_folder_of_an_agent_that_it_asks_of_a_card_with_no_mark() {
-    // The check reads where the agent's folder is from the process (`GEMINI_CLI_HOME`, else the home): where the person's own variable is set it would look at that folder.
-    if std::env::var_os("GEMINI_CLI_HOME").is_some() {
-        return;
-    }
+fn the_check_of_an_adapter_asks_for_the_program_of_the_agent_and_never_for_a_folder_that_is_left_behind() {
     let scratch = Scratch::new("gemini-home-adapter");
     let home = home_of_antigravity_only(&scratch);
-    let _home = crate::procinfo::pin_home_in_test(home.clone());
-    // No program is looked for anywhere: only the folder can say that the person has this agent. Gemini CLI has no adapter, so the adapter is a stand-in with its name.
-    let w = crate::adapters::Where { home: home.join("adapters"), path: std::ffi::OsString::new() };
-    let adapter = crate::adapters::Adapter { name: gemini().key, display: gemini().display_name, package: String::new(), pin: None };
-    assert!(!crate::adapters::been_here(&w, &adapter), "a folder that only Antigravity made is not a sign that the person has Gemini CLI");
     std::fs::write(its_sign_in_file(&home), "{}").unwrap();
-    assert!(crate::adapters::been_here(&w, &adapter), "its own sign-in file is");
+    let _home = crate::procinfo::pin_home_in_test(home.clone());
+    // Gemini CLI has no adapter, so the adapter is a stand-in with its name.
+    let adapter = crate::adapters::Adapter { name: gemini().key, display: gemini().display_name, package: String::new(), pin: None };
+    let no_program = crate::adapters::Where { home: home.join("adapters"), path: std::ffi::OsString::new() };
+    assert!(!crate::adapters::been_here(&no_program, &adapter), "its own sign-in file is in its folder, and its program is nowhere: the person does not have Gemini CLI");
+    let bin = scratch.create().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    crate::testkit::stage::executable(&bin.join(gemini().tui_binary), "#!/bin/sh\nexit 0\n");
+    let with_program = crate::adapters::Where { home: home.join("adapters"), path: bin.into_os_string() };
+    assert!(crate::adapters::been_here(&with_program, &adapter), "its program is on the path");
 }

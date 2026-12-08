@@ -105,11 +105,39 @@ pub fn ended_reason(agent: &str, ended: &Ended, command: Option<&str>) -> String
     }
 }
 
+/// The name of a program without its folder and without the ending that Windows gives a program: `npx`, `npx.cmd` and `C:\Program Files\nodejs\npx.cmd` are all `npx`.
+fn stem_of(program: &str) -> &str {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    name.rsplit_once('.').filter(|(_, ending)| ["cmd", "exe", "bat"].iter().any(|known| ending.eq_ignore_ascii_case(known))).map_or(name, |(stem, _)| stem)
+}
+
 /// Whether the program of a command is `npx`, as a person writes it and as Windows has it: `npx`, `npx.cmd`, `C:\Program Files\nodejs\npx.cmd`.
 fn is_npx(program: &str) -> bool {
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let stem = name.rsplit_once('.').filter(|(_, ending)| ["cmd", "exe", "bat"].iter().any(|known| ending.eq_ignore_ascii_case(known))).map_or(name, |(stem, _)| stem);
-    stem.eq_ignore_ascii_case("npx")
+    stem_of(program).eq_ignore_ascii_case("npx")
+}
+
+/// The program that the quiet note of `cursio acp` says it could not run (`cursio: acp: cannot run claude: it is not there`), when the Thread's log has that note.
+pub fn not_run_program(log: &ChatLog) -> Option<&str> {
+    log.items.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: false } => {
+            let rest = text.strip_prefix("cursio: acp: cannot run ")?;
+            // The program, a colon and a space, and why: the folder of a program on Windows has a colon of its own, and none that a space follows.
+            rest.split_once(": ").map(|(program, _)| program).filter(|program| !program.trim().is_empty())
+        }
+        _ => None,
+    })
+}
+
+/// The command that the words of a Thread whose program was not found are read from (`not_installed_reason`, `node_is_missing`, the ways on of its card): what the pane was started with,
+/// except where the line runs the agent through the launcher `npx` and the note of `cursio acp` says that what could not be run was another program, the agent's own
+/// (`adapters::missing_program`). `npx` is there then and Node.js is no fault, and a command that begins with it must not make the card say that Node.js was not found. A pane that was
+/// started again with another program is read as it is.
+pub fn command_for_reason<'a>(log: Option<&ChatLog>, command: Option<&'a str>) -> Option<&'a str> {
+    let Some(ran) = log.and_then(not_run_program) else { return command };
+    match command.and_then(crate::agents::acp_command_of).and_then(crate::os_exec::program_of) {
+        Some(launcher) if is_npx(launcher) && !is_npx(ran) => None,
+        _ => command,
+    }
 }
 
 /// What the band says when `Resume Thread` was pressed and nothing was typed: the shell of the pane has something else to do.
@@ -514,7 +542,9 @@ pub fn no_screen_words(who: &str, local: bool) -> Option<String> {
 /// A failure as the Thread of `who` says it where `local` says whether the Thread is on this computer: where it wants a sign-in and the agent has no screen to do it in (`action_here` makes its button the page of the agent in Settings,
 /// or the retry that every line has on another computer), the card carries what to do and why as a note of its own (`no_screen_words`), so that its one button is not left to be guessed at (b4743). The line stays the title it was: a
 /// sentence put on the end of it ran on with no stop and was cut off by the head, which has one line. Every other failure is as it was.
-pub fn plain_here(mut plain: Plain, who: &str, local: bool) -> Plain {
+pub fn plain_here(plain: Plain, who: &str, local: bool) -> Plain {
+    // A failure of the road to the servers of an agent that has servers of its own to name says which servers and whose side it is (`reach`).
+    let mut plain = super::reach::named_plain(plain, who);
     if plain.action == Some(Action::SignIn)
         && let Some(why) = no_screen_words(who, local)
     {
@@ -761,3 +791,5 @@ mod tests {
 
 #[cfg(test)]
 mod failed_wake_tests;
+#[cfg(test)]
+mod not_run_tests;

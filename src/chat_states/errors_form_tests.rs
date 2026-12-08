@@ -51,7 +51,7 @@ fn shapes() -> Vec<Shape> {
 }
 
 /// The names that the fixtures give the causes, and for the two limits which one it is.
-const CAUSES: [(&str, Cause, Option<LimitKind>); 27] = [
+const CAUSES: [(&str, Cause, Option<LimitKind>); 28] = [
     ("no_reason", Cause::NoReason, None),
     ("told", Cause::Told, None),
     ("did_not_start", Cause::DidNotStart, None),
@@ -75,6 +75,7 @@ const CAUSES: [(&str, Cause, Option<LimitKind>); 27] = [
     ("timed_out", Cause::TimedOut, None),
     ("no_address", Cause::NoAddress, None),
     ("not_verified", Cause::NotVerified, None),
+    ("region", Cause::Region, None),
     ("lost", Cause::Lost, None),
     ("busy", Cause::Busy, None),
     ("refused", Cause::Refused, None),
@@ -88,7 +89,7 @@ fn cause_named(name: &str) -> (Cause, Option<LimitKind>) {
 /// What each cause says as its line and as its button, as a person reads them. The line of a limit has a wait or a hint after it, and the line of the
 /// engine's own sentence is that sentence. (`too_long` is not in it: the word of its button was pinned here and is the one that carries the summary now, b3401; the
 /// shapes below check what that cause is told as and what it offers.)
-const SAYS: [(&str, &str, &str); 18] = [
+const SAYS: [(&str, &str, &str); 19] = [
     ("no_reason", "The agent gave no reason", "Try again"),
     ("declined", "The agent declined to answer", "Try again"),
     ("no_model", "This model is not available", "Switch model"),
@@ -102,6 +103,7 @@ const SAYS: [(&str, &str, &str); 18] = [
     ("timed_out", "The service did not answer in time", "Try again"),
     ("no_address", "The address of the service was not found", "Try again"),
     ("not_verified", "The certificate of the service was not accepted", "Try again"),
+    ("region", "The service is not available from this country or network", "Try again"),
     ("lost", "The connection was lost", "Try again"),
     ("busy", "The service is busy", "Try again"),
     ("refused", "The request was refused", "Try again"),
@@ -295,6 +297,7 @@ const NEIGHBOURS: &[(&str, &str, &str)] = &[
     ("a service that did not answer in time", "Request timed out.", "The request was answered in time"),
     ("a name of a service that has no address", "getaddrinfo ENOTFOUND api.example.com", "The address book has no entry"),
     ("a certificate or a key of the other end that was not accepted", "unable to verify the first certificate", "The certification course ended"),
+    ("a service that does not serve this country or network", "403 Country, region, or territory not supported", "The region of the file is not set"),
     ("a connection that was refused dropped or lost", "read ECONNRESET", "The connection string is missing"),
     ("a service that is overloaded or has a fault of its own", "503 Service Unavailable", "The service is not configured"),
     ("a request that was refused as it was made", "400 Bad Request", "The request was accepted"),

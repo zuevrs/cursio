@@ -137,10 +137,10 @@ static KNOWN: crate::vendors::views::Derived<(&'static str, &'static str)> = cra
 /// `acp_agents`, and for omp, which speaks ACP itself, unless `own_screen_agents` says otherwise; in its own screen
 /// for the rest). The entry that is marked ACP is the other form of the one before it: it is the entry's twin,
 /// which Alt-Enter in the palette starts, and which the agent in a pane is switched to. Claude Code, Codex and pi are
-/// chats through the adapters that the registry names (they need `npx`, and use the sign-in the agent already has; pi's
-/// runs the `pi` that is installed, see `ADAPTED`).
+/// chats through the adapters that the registry names (they need `npx` and the agent's own program, and use the sign-in the agent already has: an adapter runs the
+/// program that is installed, see `adapted_program`).
 ///
-/// What is not installed is not offered.
+/// What is not installed is not offered, and an adapter is no sign that its agent is.
 ///
 /// The table is made once from `ROWS` and the cards: the rows of a card are read from it (the cards that were rows of their own say exactly what they said then,
 /// as the table of `known_tests` pins it), the screens come first and then the chats, each form in the order of its rows, and a card that no row names comes last in its form.
@@ -491,27 +491,28 @@ pub fn chat_command_of(name: &str) -> Option<&'static str> {
     known().iter().find(|(known, _)| known.strip_suffix(" (ACP)") == Some(name)).and_then(|(_, command)| acp_command_of(command))
 }
 
-/// The agents whose chat is only an adapter that runs the agent's own program (`pi-acp` runs the `pi` that is
-/// installed, where the adapters of Claude Code and Codex bring theirs): without that program there is nothing for it
-/// to talk to, and `npx`, which is on most computers, is no sign that the agent is. They are offered where their own
-/// program is, in either form.
-const ADAPTED: &[&str] = &["pi"];
-
-/// Whether an agent is one of those that are only an adapter (see `ADAPTED`) and its own program is not among the
-/// programs found: there is then no chat to start, and none to ask about its sessions.
-pub fn lacks_own_program(agent: &Agent, found: &HashSet<String>) -> bool {
-    ADAPTED.contains(&agent.name.as_str()) && !agent.binaries().iter().all(|program| found.contains(*program))
+/// The agent's own program that a chat line runs through an adapter of a package (`npx -y PACKAGE@VERSION`, which the cards of Claude Code, Codex and pi have): `claude`, `codex`, `pi`.
+/// None for any other line, which starts the agent itself. The adapter is Cursio's own copy of a go-between and `npx`, which is on most computers, is no sign that the agent is: the
+/// agent is here where its own program is, and where it is not, a chat through the adapter would fetch the program that the package brings, and run it against the vendor's servers
+/// for a person who never installed it. `command` is a chat line as the table has it (`cursio acp ... -- npx -y ...`) or the words after its `--`.
+pub fn adapted_program(command: &str) -> Option<&'static str> {
+    let words: Vec<String> = acp_command_of(command).unwrap_or(command).split_whitespace().map(str::to_string).collect();
+    let (adapter, _) = crate::adapters::adapter_for(&words)?;
+    Some(crate::vendors::by_key(adapter.name)?.spec().tui_binary)
 }
 
-/// The program that has to be installed for an agent to be started over ACP:
-/// mostly the one of its own screen, and not always (`vibe-acp`).
+/// Whether an agent's chat is only an adapter that runs the agent's own program (`adapted_program`: Claude Code, Codex, pi), and that program is not among the programs found: there
+/// is then no chat to start, no screen to offer for it and none to ask about its sessions, and `npx` being there changes none of it.
+pub fn lacks_own_program(agent: &Agent, found: &HashSet<String>) -> bool {
+    [Some(agent.command.as_str()), agent.twin.as_deref()].into_iter().flatten().filter_map(adapted_program).any(|program| !found.contains(program))
+}
+
+/// The program that has to be installed for an agent to be started over ACP: the agent's own where its chat is an adapter of a package (`adapted_program`), else mostly the one of
+/// its own screen, and not always (`vibe-acp`).
 pub fn needs_over_acp(name: &str) -> Option<&'static str> {
     let name = current_name(name);
-    let own = |name: &str| known().iter().find(|(known, _)| *known == name).and_then(|(_, command)| needs_of(command));
-    if ADAPTED.contains(&name) {
-        return own(name);
-    }
-    own(&format!("{name} (ACP)"))
+    let chat = known().iter().find(|(known, _)| *known == format!("{name} (ACP)")).map(|(_, command)| *command)?;
+    adapted_program(chat).or_else(|| needs_of(chat))
 }
 
 /// Whether an agent is a chat unless it is told otherwise, which the settings say with `own_screen_agents`. The card of the agent says it (`VendorSpec::starts_as_thread`): omp and dsh
@@ -1141,6 +1142,8 @@ mod extra_folders_tests;
 mod node_dirs_tests;
 #[cfg(test)]
 mod same_agent_tests;
+#[cfg(test)]
+mod present_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1328,8 +1331,8 @@ mod tests {
             assert!(resume.contains(&format!("--name \"{name}\"")), "{resume}");
             assert_eq!(product.terminal(None).as_deref(), Some(product.key()));
         }
-        // Where only `npx` is, the chat is what is offered, and where only the agent is, its own screen; where both
-        // are, the form that is asked for, with the other one as the twin.
+        // Where only `npx` is, neither is offered: it was, as a chat, until the adapter stopped counting as the agent (an adapter fetches a copy of the agent's own program and runs it, for a
+        // person who never installed the agent). Where only the agent is, its own screen; where both are, the form that is asked for, with the other one as the twin.
         let only = |programs: &[&str]| -> Vec<(String, String, bool)> {
             let found: HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
             available(&agents, &found, true)
@@ -1337,9 +1340,7 @@ mod tests {
                 .map(|agent| (agent.name.clone(), agent.command.clone(), agent.twin.is_some()))
                 .collect()
         };
-        let chats = only(&["npx"]);
-        assert_eq!(chats.iter().map(|(name, ..)| name.as_str()).collect::<Vec<_>>(), ["Claude Code", "Codex"]);
-        assert!(chats.iter().all(|(_, command, twin)| acp_command_of(command).is_some() && !twin), "{chats:?}");
+        assert_eq!(only(&["npx"]), Vec::<(String, String, bool)>::new());
         let screens = only(&["claude"]);
         assert_eq!(screens, [("Claude Code".to_string(), "claude".to_string(), false)]);
         let both = only(&["claude", "codex", "npx", "omp"]);
@@ -1561,8 +1562,10 @@ mod tests {
         // What has to be installed is what the ACP form runs.
         assert_eq!(needs_over_acp("Gemini CLI"), Some("gemini"));
         assert_eq!(needs_over_acp("Mistral Vibe"), Some("vibe-acp"));
-        assert_eq!(needs_over_acp("Claude Code"), Some("npx"));
-        // The adapter of pi runs pi, which is what there has to be: `npx` says nothing of it.
+        // The adapter of Claude Code, of Codex and of pi runs the agent's own program, which is what there has to be: `npx` says nothing of it (it was `npx` for Claude Code and Codex, so a
+        // computer with Node.js and neither agent was offered both).
+        assert_eq!(needs_over_acp("Claude Code"), Some("claude"));
+        assert_eq!(needs_over_acp("Codex"), Some("codex"));
         assert_eq!(needs_over_acp("pi"), Some("pi"));
         assert!(both_ways().iter().all(|name| needs_over_acp(name).is_some()));
         assert!(starts_as_chat(&Config::parse("acp_agents = [\"Gemini CLI\"]").unwrap(), "gemini cli"));

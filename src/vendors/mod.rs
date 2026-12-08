@@ -29,6 +29,9 @@ pub mod pi;
 // The default road of a Thread of pi, `pi --mode rpc` driven by Cursio itself (the adapter is the other, `pi::Route`): the card of pi with the words of that road.
 pub mod pi_rpc;
 pub mod power;
+// Told only where a window or a test reads it (`thread_states`): no headless build has a Thread to name a company in.
+#[cfg(any(feature = "gui", test))]
+pub(crate) mod service;
 pub mod settings_sheet;
 pub mod update_feed;
 pub mod menu_notes;
