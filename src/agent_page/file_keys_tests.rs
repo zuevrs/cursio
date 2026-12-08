@@ -34,7 +34,7 @@ fn cursor_and_pi_have_the_rows_of_the_keys_that_their_cards_mark_as_written_and_
             assert!(made.is_empty(), "{card:?} has no rows of keys: {made:?}");
         }
     }
-    assert_eq!(rows(VendorId::Cursor, &[], None, true, None).iter().map(|row| row.id).collect::<Vec<_>>(), ["vim", "thinking"]);
+    assert_eq!(rows(VendorId::Cursor, &[], None, true, None).iter().map(|row| row.id).collect::<Vec<_>>(), ["vim", "thinking", "line_numbers"]);
     assert_eq!(rows(VendorId::Pi, &[], None, true, None).iter().map(|row| row.id).collect::<Vec<_>>(), ["theme", "hide_thinking"]);
 }
 
@@ -71,6 +71,8 @@ fn a_switch_that_the_file_does_not_set_is_off_and_the_agents_own_default() {
     // A key that the file holds as null is not set either (the reader says `Unset` for it).
     let vim = row_of(VendorId::Cursor, "vim", &[setting(VendorId::Cursor, "vim", Held::Unset, None)], true, None);
     assert_eq!((vim.control, vim.source), (Control::Switch { on: false }, Source::OwnDefault));
+    let numbers = row_of(VendorId::Cursor, "line_numbers", &[], true, None);
+    assert_eq!((numbers.control, numbers.source), (Control::Switch { on: false }, Source::OwnDefault));
 }
 
 #[test]
@@ -129,7 +131,7 @@ fn a_theme_of_a_persons_own_is_shown_as_the_file_spells_it_lights_no_entry_and_a
 
 #[test]
 fn a_file_that_cannot_be_read_says_unknown_and_why_and_offers_nothing_to_press() {
-    for (card, id) in [(VendorId::Cursor, "vim"), (VendorId::Cursor, "thinking"), (VendorId::Pi, "theme"), (VendorId::Pi, "hide_thinking")] {
+    for (card, id) in [(VendorId::Cursor, "vim"), (VendorId::Cursor, "thinking"), (VendorId::Cursor, "line_numbers"), (VendorId::Pi, "theme"), (VendorId::Pi, "hide_thinking")] {
         // Even where the sheet holds a value from an earlier read, a file that cannot be read now says nothing of it.
         let file = [setting(card, id, Held::Unset, None)];
         let row = row_of(card, id, &file, true, Some("It is not valid JSON"));

@@ -4042,6 +4042,8 @@ Vim keys	Клавиши Vim
 Vim-style keys in the input of {agent}’s own screen	Клавиши в стиле Vim в поле ввода на собственном экране {agent}
 Show thinking	Показывать размышления
 Draws what the model thinks in {agent}’s own screen	Показывает на собственном экране {agent}, о чём думает модель
+Line numbers	Номера строк
+Numbers the lines of code in {agent}’s own screen	Нумерует строки кода на собственном экране {agent}
 The colors of {agent}’s own screen	Цвета собственного экрана {agent}
 Hide thinking	Скрывать размышления
 Leaves what the model thinks out of {agent}’s own screen	Убирает с собственного экрана {agent} то, о чём думает модель

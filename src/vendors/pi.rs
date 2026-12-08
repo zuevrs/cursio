@@ -92,7 +92,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     initial_prompt_flag: Some(""),
     // The variable that names the folder of an account (`accounts::env_var`, which the Accounts page asks before it offers `Sign out` or `Sign in again`): the one pi's own docs name for its folder
     // (`docs/environment-variables.md` line 81 and `docs/configuration.md` line 9 of pi 1.5.2), the same that omp, its fork, has, and the one the list below holds for the fence. Giving it moves
-    // what `src/vendors/pi_account_tests.rs` pins; it does not put pi among the agents the store lists (`accounts::PRODUCTS`, b2978).
+    // what `src/vendors/pi_account_tests.rs` pins: pi is one of the agents the store lists (`accounts::PRODUCTS`), so its accounts have `Sign in again` and `Sign out` on the Accounts page.
     config_env_var: Some("PI_CODING_AGENT_DIR"),
     config_env_vars: &["PI_CODING_AGENT_DIR"],
     default_home_rel: ".pi/agent",

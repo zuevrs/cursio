@@ -53,8 +53,8 @@ fn the_key_is_looked_at_before_the_file_so_a_file_that_may_hold_a_secret_is_neve
 #[test]
 fn only_the_keys_that_a_card_marks_are_written_and_each_agent_refuses_the_keys_of_the_others() {
     // Mended for the settings of the agents that the window changes (b5527): the four keys of Codex's card, and now the keys of pi's (`theme`, `hideThinkingBlock`) and of Cursor Agent's
-    // (`editor.vimMode`, `display.showThinkingBlocks`). His answer `d69_writes` kept the writes to Codex's file; the task of b5527 gives the window the few keys of Cursor Agent's and pi's own
-    // files that are safe to change, one press at a time (`facts.md`).
+    // (`editor.vimMode`, `display.showThinkingBlocks`, and later `display.showLineNumbers`, mended again to the new fact). His answer `d69_writes` kept the writes to Codex's file; the task of b5527 gives
+    // the window the few keys of Cursor Agent's and pi's own files that are safe to change, one press at a time (`facts.md`).
     let mut written: Vec<(VendorId, &str, Vec<String>)> = Vec::new();
     for vendor in VendorId::ALL {
         let Some(sheet) = vendor.spec().settings_sheet else { continue };
@@ -84,6 +84,7 @@ fn only_the_keys_that_a_card_marks_are_written_and_each_agent_refuses_the_keys_o
             (VendorId::Pi, "hide_thinking"),
             (VendorId::Cursor, "vim"),
             (VendorId::Cursor, "thinking"),
+            (VendorId::Cursor, "line_numbers"),
         ]
     );
     // A refusal for every agent that is asked for a key of another's card, with a file of its own named by the card, and the file untouched.

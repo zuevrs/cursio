@@ -116,6 +116,22 @@ fn an_agent_that_signs_out_on_its_own_screen_has_its_program_typed_and_the_word_
     }
 }
 
+#[gpui_kit::test]
+fn an_account_of_pi_has_sign_out_beside_sign_in_again_and_its_program_is_typed_with_the_word_of_its_screen_said(cx: &mut TestAppContext) {
+    let base = kit::folder("accounts-sign-out-pi");
+    accounts::add_in(&base, Product::Pi, "main", crate::limits::now()).unwrap();
+    let (_guard, handle, view) = the_page(cx, &base);
+    let (tabs, _listening) = listen_for_tabs(cx, &view);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("accounts-sign-in-pi-main") && boxes.has("accounts-sign-out-pi-main"), "pi's account is listed, with Sign out and Sign in again both there");
+    click(cx, handle, "accounts-sign-out-pi-main");
+    let folder = accounts::profile_dir_in(&base, Product::Pi, "main").display().to_string();
+    let expected = crate::os_shell::typed_form().with_variable("PI_CODING_AGENT_DIR", &folder, "pi").expect("a folder with no control character");
+    assert_eq!(*tabs.borrow(), [(expected, false)], "pi's own program is typed, for the person to start and sign out on its screen, with the variable that names the account's folder");
+    let said = sign_out_said(cx, &view);
+    assert!(said.iter().any(|line| line.contains("/logout")), "the word of its screen is said: {said:?}");
+}
+
 /// The window is given its turn between looks until `ready` says what the test waits for: the program that was asked runs on another thread, and the time only ends a hang.
 #[cfg(unix)]
 fn until(cx: &mut TestAppContext, mut ready: impl FnMut(&mut TestAppContext) -> bool) {

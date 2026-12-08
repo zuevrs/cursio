@@ -1,8 +1,8 @@
-//! Named account profiles per coding agent (`Claude Code`, `Codex`, `Cursor Agent`, `OpenCode`, `omp`).
+//! Named account profiles per coding agent (`Claude Code`, `Codex`, `Cursor Agent`, `OpenCode`, `omp`, `pi`).
 //!
 //! Each profile has its own config and credential directory under `~/.config/cursio/accounts/<product>/<profile>/`,
 //! mapped to the agent's environment variable override (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`,
-//! `OPENCODE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`). Per-profile rate-limit and quota state (`ok`, `warning`,
+//! `OPENCODE_CONFIG_DIR`, and `PI_CODING_AGENT_DIR` for omp and for pi, the agent that omp is a fork of). Per-profile rate-limit and quota state (`ok`, `warning`,
 //! `exhausted { reset_at }`) is tracked from `limits` windows and agent error messages so Cursio and scripts can
 //! switch to the next available profile when one hits a quota wall.
 
@@ -22,14 +22,16 @@ pub(crate) mod standing;
 
 const STATE_FILE: &str = "accounts.json";
 
-/// The agents that the store lists: the Accounts page, the chips of the Sessions list, the report and `cursio account list` read these five. pi and Gemini CLI have a variable that names their folder too
-/// (`env_var`), so `add_in` takes them where they are named, but they are not listed here (b2978); `vendors::pi_account_tests` pins what that leaves out for pi.
-pub const PRODUCTS: [Product; 5] = [
+/// The agents that the store lists: the Accounts page (where each account has `Sign in again` and `Sign out`), the chips of the Sessions list, the report and `cursio account list` read these six.
+/// Gemini CLI has a variable that names its folder too (`env_var`), so `add_in` takes it where it is named, but it is not listed here. pi is, last, after omp, whose fork it is and whose variable it
+/// shares: its sessions are read in the folder of the account in use as omp's are (`sessions::Homes`), so a Thread that runs on a second pi account is found in the Sessions list.
+pub const PRODUCTS: [Product; 6] = [
     Product::Claude,
     Product::Codex,
     Product::Cursor,
     Product::OpenCode,
     Product::Omp,
+    Product::Pi,
 ];
 
 const USAGE: &str = "\
@@ -38,7 +40,7 @@ usage: cursio account [list|add|use|status] [AGENT] [PROFILE] [--json]
        cursio account add <AGENT> <PROFILE> [--json]
        cursio account use <AGENT> <PROFILE> [--json]
        cursio account status [AGENT] [PROFILE] [--json]
-           named account profiles for Claude Code, Codex, Cursor Agent, OpenCode and omp
+           named account profiles for Claude Code, Codex, Cursor Agent, OpenCode, omp and pi
            list      list profiles and which one is active (all agents, or one)
            add       create ~/.config/cursio/accounts/<agent>/<profile>/
            use       switch the active profile for <agent> to <profile>
@@ -1739,7 +1741,7 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
 
 fn parse_product_arg(word: &str) -> Result<Product, String> {
     product_named(word).ok_or_else(|| {
-        format!("`{word}` is not a supported agent (expected claude, codex, cursor, opencode, or omp)")
+        format!("`{word}` is not a supported agent (expected claude, codex, cursor, opencode, omp, or pi)")
     })
 }
 
@@ -2002,7 +2004,7 @@ mod tests {
         let base = temp_dir("cycle-probe");
         let now = 1_760_000_000;
         let slugs: Vec<&str> = PRODUCTS.into_iter().map(product_slug).collect();
-        assert_eq!(slugs, vec!["claude", "codex", "cursor", "opencode", "omp"]);
+        assert_eq!(slugs, vec!["claude", "codex", "cursor", "opencode", "omp", "pi"]);
 
         // Cycling when no profile is configured creates and activates "default".
         let first = cycle_profile_in(&base, Product::OpenCode, now).unwrap();

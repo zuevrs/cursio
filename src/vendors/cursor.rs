@@ -466,8 +466,10 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode`, `display.showThinkingBlocks` and `permissions` are the keys of its own
 /// `cli-config.json` as its CLI's documentation names them (`study_native_threads`) and as its own settings screen of 2026.12.04 words them; the file also holds account details (`authInfo`) and
-/// caches, which the sheet never reads. The page changes two of them by a press, the two switches `editor.vimMode` and `display.showThinkingBlocks` (both off in its own defaults), and takes a rule
-/// out of the two lists of `permissions`; `approvalMode` is how freely it acts, and is only ever read.
+/// caches, which the sheet never reads. The page changes three of them by a press, the switches `editor.vimMode`, `display.showThinkingBlocks` and `display.showLineNumbers`, all off in the agent's
+/// own defaults (the first two as its default configuration says, read on 2026-12-06; the third from the configuration guide that Cursor ships with its CLI, which explains `cli-config.json` key by
+/// key and gives `false` for it, read on 2026-12-08), and takes a rule out of the two lists of `permissions`. `approvalMode` is how freely it acts, and is only ever read, as is everything else that
+/// guide lists (the sandbox, the network, the attribution of commits, the model and its max mode): none of it is a thing that only changes how its own screen looks.
 const SHEET: SettingsSheet = SettingsSheet {
     door: tr_const!("Cursor Agent settings"),
     file: Some(SettingsFile { names: &["cli-config.json"], format: FileFormat::Json }),
@@ -481,6 +483,7 @@ const SHEET: SettingsSheet = SettingsSheet {
         },
         SettingKey { id: "vim", label: "Vim keys", about: "In Cursor Agent's own screen", paths: &[&["editor", "vimMode"]], kind: KeyKind::Toggle },
         SettingKey { id: "thinking", label: "Show thinking", about: "What the model thinks, in Cursor Agent's own screen", paths: &[&["display", "showThinkingBlocks"]], kind: KeyKind::Toggle },
+        SettingKey { id: "line_numbers", label: "Line numbers", about: "On the code in Cursor Agent's own screen", paths: &[&["display", "showLineNumbers"]], kind: KeyKind::Toggle },
         SettingKey {
             id: "rules",
             label: "Permission rules",

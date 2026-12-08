@@ -3,9 +3,10 @@
 //! counted, which files it reads for rules and where a project lists its servers.
 //!
 //! These are NAMES of keys and of files, never a value: the page reads the files, says what they say of the next Thread and opens them.
-//! It writes only the keys that a card marks `Pick` or `Toggle` (Codex's four, `agent_sheet::write`), one at a time and by the person's press;
-//! every other key of every card is read and never written. A fact that was seen on a real file or in the agent's own words says so beside it;
-//! a fact that is from memory says that.
+//! It writes only the keys that a card marks `Pick` or `Toggle` (`agent_sheet::write`), one at a time and by the person's press: Codex's four, Cursor Agent's switches
+//! (Vim keys, thinking, line numbers), and pi's theme and its hiding of thinking. The one other thing it writes is a rule that a person takes out of Cursor Agent's lists of
+//! permissions (`PermissionRules`, `agent_sheet::rules`), which Undo puts back, and no other rule is ever put in. Every other key of every card is read and never written, and so is every key of a
+//! file that is not strict JSON or TOML (OpenCode's `opencode.jsonc`). A fact that was seen on a real file or in the agent's own words says so beside it; a fact that is from memory says that.
 
 /// How an agent's settings file is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,7 +142,7 @@ pub enum Rule {
     Folder { dir: &'static str },
 }
 
-/// What the settings sheet of one agent reads and says. Only the keys marked `Pick` or `Toggle` are ever written by Cursio, and by the person's press.
+/// What the settings sheet of one agent reads and says. Only the keys marked `Pick` or `Toggle` are ever written by Cursio, and by the person's press, and a rule of `PermissionRules` that is taken out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsSheet {
     /// The words of the door: the pane's `...` menu row, the `/settings` row and the palette row.

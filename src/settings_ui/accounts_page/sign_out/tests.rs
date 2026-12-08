@@ -35,16 +35,16 @@ fn the_agents_that_sign_out_on_their_own_screen_or_with_a_line_are_typed_in_a_ne
     }
 }
 
-/// S09: pi's card names the variable of its folder, so `Sign out` is planned for pi by the same code as for the others: its own screen, behind that variable, with `/logout` typed there. The store lists five
-/// agents (`accounts::PRODUCTS`, b2978) and the Accounts page reads that list, so no account of pi is listed to carry the button: this is the plan of the day the list takes pi, and the line below pins that it
-/// does not yet.
+/// S09: pi's card names the variable of its folder, so `Sign out` is planned for pi by the same code as for the others: its own screen, behind that variable, with `/logout` typed there. The store lists pi
+/// among its agents (`accounts::PRODUCTS`, after omp) and the Accounts page reads that list, so an account of pi is listed to carry the button. Mended to the new fact: this test said that no account of
+/// pi was listed, and the last line of it pinned that the list had no pi.
 #[test]
-fn pi_signs_out_on_its_own_screen_behind_the_variable_of_its_folder_though_no_account_of_pi_is_listed() {
+fn pi_signs_out_on_its_own_screen_behind_the_variable_of_its_folder_and_its_accounts_are_listed_to_carry_the_button() {
     let plan = plan(Product::Pi);
     let Plan::Type(tab) = &plan else { panic!("{plan:?}") };
     assert!(tab.line.contains(accounts::env_var(Product::Pi).expect("a variable")) && tab.line.contains("/profiles/work") && tab.line.trim_end().ends_with(" pi"), "{}", tab.line);
     assert!(tab.then.contains("/logout"), "{}", tab.then);
-    assert!(!accounts::PRODUCTS.contains(&Product::Pi), "the page reads the five of the store, so pi has no row yet");
+    assert!(accounts::PRODUCTS.contains(&Product::Pi), "the page reads the list of the store, so an account of pi has a row to put `Sign out` on");
 }
 
 #[test]

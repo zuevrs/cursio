@@ -1,5 +1,5 @@
 //! What the writer of the settings sheet does with the keys of pi's and Cursor Agent's own JSON files that the page changes (`agent_page::file_keys`): pi's `theme` and `hideThinkingBlock` in
-//! `~/.pi/agent/settings.json`, and Cursor Agent's `display.showThinkingBlocks` beside its `editor.vimMode` (`json_tests`). A throwaway home holds the files, no real agent runs, and the
+//! `~/.pi/agent/settings.json`, and Cursor Agent's `display.showThinkingBlocks` and `display.showLineNumbers` beside its `editor.vimMode` (`json_tests`). A throwaway home holds the files, no real agent runs, and the
 //! fakes that stand where a proxy's password or a sign-in would are in no sentence. The file is changed by its text: a key it has never heard of, the order, the indent and the line ends stay.
 
 use super::json_tests::{CONFIG, TOKEN};
@@ -10,6 +10,7 @@ use crate::agent_sheet::test_home::TestHome;
 const THEME: &[&str] = &["theme"];
 const HIDE: &[&str] = &["hideThinkingBlock"];
 const THINKING: &[&str] = &["display", "showThinkingBlocks"];
+const LINES: &[&str] = &["display", "showLineNumbers"];
 
 /// A fake password in an address that pi's file may hold in a key that is none of the page's.
 const PROXY_PASSWORD: &str = "FAKE-SECRET-VALUE-0003";
@@ -170,6 +171,28 @@ fn the_thinking_of_cursor_agent_makes_its_object_where_there_is_none_and_joins_t
 }
 
 #[test]
+fn the_line_numbers_of_cursor_agent_join_the_display_object_beside_the_thinking_and_each_goes_without_moving_the_other() {
+    let shared = "{\n  \"display\": {\n    \"showThinkingBlocks\": true\n  },\n  \"editor\": {\n    \"vimMode\": true\n  }\n}\n";
+    let bench = Bench::cursor("keys-lines-join", shared);
+    let done = bench.set(LINES, Put::Flag(true)).unwrap();
+    assert_eq!(done, Done { was: Was::Unset, changed: true });
+    let both = "{\n  \"display\": {\n    \"showThinkingBlocks\": true,\n    \"showLineNumbers\": true\n  },\n  \"editor\": {\n    \"vimMode\": true\n  }\n}\n";
+    assert_eq!(bench.text(), both);
+    // Off is a value the person may want as much as on: it is written as `false`, and a second press of the same word writes nothing.
+    let off = bench.set(LINES, Put::Flag(false)).unwrap();
+    assert_eq!(off, Done { was: Was::Value("true".to_string()), changed: true });
+    assert_eq!(bench.text(), both.replacen("\"showLineNumbers\": true", "\"showLineNumbers\": false", 1));
+    assert_eq!(bench.set(LINES, Put::Flag(false)), Ok(Done { was: Was::Value("false".to_string()), changed: false }));
+    // Undo of the first press takes the key out again, and the thinking, the object that holds both and the vim key are the bytes they were.
+    assert!(bench.back(LINES, &done.was).unwrap().changed);
+    assert_eq!(bench.text(), shared);
+    // The thinking set while the line numbers stand is no move of them either.
+    bench.set(LINES, Put::Flag(true)).unwrap();
+    bench.set(THINKING, Put::Flag(false)).unwrap();
+    assert_eq!(bench.text(), both.replacen("\"showThinkingBlocks\": true", "\"showThinkingBlocks\": false", 1));
+}
+
+#[test]
 fn a_value_that_is_a_list_or_an_object_where_a_switch_goes_is_not_written_over() {
     for (at, text) in ["{\"hideThinkingBlock\": [true]}", "{\"hideThinkingBlock\": {\"a\": 1}}"].into_iter().enumerate() {
         let bench = Bench::pi(&format!("keys-over-{at}"), text);
@@ -232,9 +255,11 @@ fn the_keys_of_each_card_are_the_agents_own_and_the_other_agent_is_refused_the_k
     assert_eq!(written_key(VendorId::Pi, THEME).map(|(key, format)| (key.id, format)), Ok(("theme", FileFormat::Json)));
     assert_eq!(written_key(VendorId::Pi, HIDE).map(|(key, format)| (key.id, format)), Ok(("hide_thinking", FileFormat::Json)));
     assert_eq!(written_key(VendorId::Cursor, THINKING).map(|(key, format)| (key.id, format)), Ok(("thinking", FileFormat::Json)));
-    // A theme is not a key of Cursor Agent's, nor the thinking of pi's, and pi's own other keys (the model, the level, the proxy, the packages) are never written.
+    assert_eq!(written_key(VendorId::Cursor, LINES).map(|(key, format)| (key.id, format)), Ok(("line_numbers", FileFormat::Json)));
+    // A theme is not a key of Cursor Agent's, nor the thinking or the line numbers of pi's, and pi's own other keys (the model, the level, the proxy, the packages) are never written.
     assert_eq!(written_key(VendorId::Cursor, THEME), Err(Refusal::NotAKey));
     assert_eq!(written_key(VendorId::Pi, THINKING), Err(Refusal::NotAKey));
+    assert_eq!(written_key(VendorId::Pi, LINES), Err(Refusal::NotAKey));
     for path in [&["defaultModel"][..], &["defaultProvider"], &["defaultThinkingLevel"], &["httpProxy"], &["packages"], &["extensions"], &["compaction", "enabled"]] {
         assert_eq!(written_key(VendorId::Pi, path), Err(Refusal::NotAKey), "{path:?}");
     }

@@ -1,5 +1,5 @@
-//! The keys of an agent's own settings file that the page changes by a press and that are no start row: for Cursor Agent its Vim keys and the thinking that its screen draws, for pi its theme and
-//! whether its screen hides the thinking. Each is a key that the card marks as written (`KeyKind::Toggle`, `KeyKind::Pick`), is read by the sheet as every key is, and is written by the one writer
+//! The keys of an agent's own settings file that the page changes by a press and that are no start row: for Cursor Agent its Vim keys, the thinking that its screen draws and the line numbers that
+//! it puts on code, for pi its theme and whether its screen hides the thinking. Each is a key that the card marks as written (`KeyKind::Toggle`, `KeyKind::Pick`), is read by the sheet as every key is, and is written by the one writer
 //! (`agent_sheet::write`) when a person presses its switch or picks a word, one at a time, with an `Undo`. Nothing here reads a file or draws: it is given what `Data` read, so that each promise
 //! is a test.
 //!
@@ -7,7 +7,7 @@
 //! a card that marks a key that no row draws fails a test (`file_keys_tests`).
 //!
 //! A key that the file does not set is the agent's own default, which is what the control shows (the switches here are all off in the agent's own defaults: Cursor Agent's default
-//! configuration and pi's `docs/settings.md` say so, read on 2026-12-06). A switch writes `true` and `false`; the entry `Default` of a menu takes the key out of the file, so that the agent is
+//! configuration and pi's `docs/settings.md` say so, read on 2026-12-06; the configuration guide that Cursor ships with its CLI says it of the line numbers, read on 2026-12-08). A switch writes `true` and `false`; the entry `Default` of a menu takes the key out of the file, so that the agent is
 //! on its own default again, and a word that the file holds and the card does not list (a theme of a person's own) is shown as the file spells it and kept until a word is picked. A value
 //! that is neither side of a switch is said as the file spells it, and the switch is not offered: a press would write over what the person put there.
 
@@ -58,6 +58,7 @@ fn words(card: VendorId, id: &str, agent: &str) -> Option<(&'static str, String)
     Some(match (card, id) {
         (VendorId::Cursor, "vim") => (tr!("Vim keys"), tr_f!("Vim-style keys in the input of {agent}\u{2019}s own screen", agent = agent)),
         (VendorId::Cursor, "thinking") => (tr!("Show thinking"), tr_f!("Draws what the model thinks in {agent}\u{2019}s own screen", agent = agent)),
+        (VendorId::Cursor, "line_numbers") => (tr!("Line numbers"), tr_f!("Numbers the lines of code in {agent}\u{2019}s own screen", agent = agent)),
         (VendorId::Pi, "theme") => (tr!("Theme"), tr_f!("The colors of {agent}\u{2019}s own screen", agent = agent)),
         (VendorId::Pi, "hide_thinking") => (tr!("Hide thinking"), tr_f!("Leaves what the model thinks out of {agent}\u{2019}s own screen", agent = agent)),
         _ => return None,

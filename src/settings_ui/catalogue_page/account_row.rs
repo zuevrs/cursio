@@ -43,8 +43,8 @@ pub(super) struct Accounts {
     pub(super) base: std::path::PathBuf,
 }
 
-/// The agent of an entry when it has accounts: the five that `accounts::PRODUCTS` names (Claude Code, Codex, Cursor Agent, OpenCode, omp).
-/// `add_in` would also take Gemini CLI, which has a variable too, but the store, its usage text and the rotation list five, and so does the page.
+/// The agent of an entry when it has accounts: the six that `accounts::PRODUCTS` names (Claude Code, Codex, Cursor Agent, OpenCode, omp, pi).
+/// `add_in` would also take Gemini CLI, which has a variable too, but the store, its usage text and the rotation list six, and so does the page.
 pub(in crate::settings_ui) fn product_of(entry: &Entry) -> Option<Product> {
     let product = accounts::product_named(&entry.id).or_else(|| accounts::product_named(&entry.name))?;
     (accounts::PRODUCTS.contains(&product) && accounts::env_var(product).is_some()).then_some(product)

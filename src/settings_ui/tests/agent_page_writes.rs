@@ -1,6 +1,7 @@
 //! What the page of one agent in Settings may do to the files of an agent (`agent_page`, its `starts`): Cursio writes the four keys of Codex's that it always wrote (`approval_policy`,
 //! `sandbox_mode`, `network_access`, `model_reasoning_effort`) and the few keys that a card marks as written besides them, which are the ones that b5527 named (pi's `theme` and
-//! `hideThinkingBlock`, Cursor Agent's `editor.vimMode` and `display.showThinkingBlocks`), and takes a rule out of a permissions list of Cursor Agent's file, each one at a time, by the press of a
+//! `hideThinkingBlock`, Cursor Agent's `editor.vimMode` and `display.showThinkingBlocks`, and its `display.showLineNumbers`, which the configuration guide that Cursor ships with its CLI gives as a
+//! boolean that is off by default), and takes a rule out of a permissions list of Cursor Agent's file, each one at a time, by the press of a
 //! person, through the one writer of the settings sheet (`agent_sheet::write`) and with an Undo; every other value of the rows is a word of Cursio's own table that a start gives the agent.
 //! Mended to the new fact: the answer `d69_writes` (the four keys of Codex's and no other key of any agent) was replaced by the task b5527, which lets the window change the few safe keys of
 //! the agents' own files; the list of the keys below is the list to read before a key is added. These tests read the sources and the cards, so a call, a card or a key that changes that fails
@@ -32,6 +33,7 @@ fn the_cards_let_the_sheet_write_the_four_keys_of_codex_and_the_keys_that_were_n
             (VendorId::Pi, "hide_thinking"),
             (VendorId::Cursor, "vim"),
             (VendorId::Cursor, "thinking"),
+            (VendorId::Cursor, "line_numbers"),
         ],
         "the keys that a card lets the window change: a key is added here when a person has read what it does"
     );

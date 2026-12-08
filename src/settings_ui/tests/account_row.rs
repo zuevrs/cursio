@@ -33,11 +33,11 @@ fn the_row_is_for_the_agents_whose_folder_a_variable_names_and_for_no_other() {
         .collect();
     assert_eq!(
         shown,
-        ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp"],
-        "the store lists five agents (`accounts::PRODUCTS`, b2978): Pi has a variable for its folder since S09, as Gemini CLI has, and neither is listed; Droid, Devin, Grok and Antigravity have no accounts behind the chip"
+        ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp", "Pi"],
+        "the store lists six agents (`accounts::PRODUCTS`): Pi has a variable for its folder, as omp, its fork, has, and so it has the row; Gemini CLI has a variable too and is not listed; Droid, Devin, Grok and Antigravity have no accounts behind the chip"
     );
     for product in accounts::PRODUCTS {
-        assert!(accounts::env_var(product).is_some(), "{product:?} is one of the five");
+        assert!(accounts::env_var(product).is_some(), "{product:?} is one of the six");
     }
 }
 
@@ -73,8 +73,8 @@ fn the_sign_in_line_sets_the_variable_of_that_agent_for_that_one_program_and_quo
     assert!(!omp.runs);
     assert_eq!(made_words("work", &omp), "Account work is made and not switched to. In the new tab press Return, then type /login.");
     assert_eq!(made_words("work", &claude), "Account work is made and not switched to. Sign in as the other account in the new tab.");
-    // Mended to the new fact (S09): pi's card names the variable of its folder now, so its line is made like omp's, the program alone, typed and not run. The Agents page still has no row for it
-    // (`product_of` above: the store lists five agents).
+    // Mended to the new fact (S09): pi's card names the variable of its folder now, so its line is made like omp's, the program alone, typed and not run, and the store lists pi, so the Agents page has
+    // its row (`product_of` above).
     let pi = sign_in_for(&Posix, Product::Pi, plain).unwrap();
     assert_eq!(pi.line, "env PI_CODING_AGENT_DIR=/tmp/a/codex/work pi");
     assert!(!pi.runs);

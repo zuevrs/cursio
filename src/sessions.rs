@@ -778,7 +778,7 @@ impl Homes {
     }
 
     /// The ones of this user, from the environment. omp and pi are told their folder by the same variable
-    /// (`PI_CODING_AGENT_DIR`: omp is a fork of pi), so where it is set they have one folder between them.
+    /// (`PI_CODING_AGENT_DIR`: omp is a fork of pi), so where it is set they have one folder between them; where it is not, each follows the account of its own that is in use.
     pub fn here() -> Option<Homes> {
         Homes::here_for(None)
     }
@@ -799,7 +799,7 @@ impl Homes {
             env_of(&crate::vendors::claude::SPEC).or_else(|| active_home(Product::Claude)),
             env_of(&crate::vendors::codex::SPEC).or_else(|| active_home(Product::Codex)),
             env_of(&crate::vendors::omp::SPEC).or_else(|| active_home(Product::Omp)),
-            env_of(&crate::vendors::pi::SPEC),
+            env_of(&crate::vendors::pi::SPEC).or_else(|| active_home(Product::Pi)),
         ))
     }
 
@@ -824,7 +824,7 @@ impl Homes {
             env_of(&crate::vendors::claude::SPEC).or_else(|| active_home(Product::Claude)),
             env_of(&crate::vendors::codex::SPEC).or_else(|| active_home(Product::Codex)),
             env_of(&crate::vendors::omp::SPEC).or_else(|| active_home(Product::Omp)),
-            env_of(&crate::vendors::pi::SPEC),
+            env_of(&crate::vendors::pi::SPEC).or_else(|| active_home(Product::Pi)),
         )
     }
 }
