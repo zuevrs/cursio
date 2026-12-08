@@ -1,5 +1,6 @@
 //! A reader who is a few points from the end of the Thread is at its end for a row that he opens or shuts (b447, bb's #6253). The list stops
-//! following at the first turn of the wheel upward, and it takes the end back only where it is drawn within a point of it: a row that is shut
+//! following at the first turn of the wheel upward, and it takes the end back only where it is drawn within a point of it (or, once his hand has
+//! been still for a moment, within `RETAKE` points: `MessageScrollerState::relatch`): a row that is shut
 //! in the last screen leaves the reader a little short of the end, with the list not following, and the answer that goes on grows below the bottom
 //! of the list while the Thread stays where the last word was. A reader as near as that took the end back by hand before; now the press on the row
 //! does it, as it is for one who followed the end all the time.

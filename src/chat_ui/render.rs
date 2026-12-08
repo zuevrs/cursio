@@ -685,6 +685,8 @@ impl ChatView {
                 if see_through { cursor::above_foot(cursor::below_stand(row, &foot), &rows_rise) } else { row }
             })
             .jump_button(self.pill_in_this_frame(cx))
+            // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still, unless a sent message's page owns the end (`takes_the_end_back`).
+            .with_idle_relatch(!sent_room)
             .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.

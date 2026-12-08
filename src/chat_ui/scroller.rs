@@ -81,6 +81,8 @@ pub(in crate::chat_ui) mod wheel;
 mod hints_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod press_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod relatch_tests;
 
 use hints::{Hints, Spot};
 use jump::{Pager, Way};
@@ -314,6 +316,12 @@ impl MessageScrollerState {
         f32::from(self.list_state.viewport_bounds().origin.y)
     }
 
+    /// The handle that the wheel handler has for the list as of its last frame (`Padded`), which a test turns the way a pad does: a step of it is a hand's, and lets go of the end.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn wheel_handle(&self) -> impl ScrollbarHandle + use<> {
+        Padded { list: self.list_state.clone(), padding: px(self.padding), hand: self.jumps.hand(), touch: self.touch.clone() }
+    }
+
     /// The scrollbar's own handle for the list as of its last frame, which a test drags the way a hand does (the library's scrollbar calls these).
     #[cfg(test)]
     pub(in crate::chat_ui) fn thumb_handle(&self) -> impl ScrollbarHandle + use<> {
@@ -498,6 +506,24 @@ impl MessageScrollerState {
             self.held = None;
             return false;
         }
+        true
+    }
+
+    /// Before a frame is laid out: a list that does not follow its end but stands within `RETAKE` points of it, and that no hand has touched for `IDLE`, follows it again (`takes_the_end_back`),
+    /// so that what the frame that is being laid out has grown at the end is followed too. `busy` is a move of the wheel or a key that is on its way, which has the list; `allowed` is the
+    /// Thread's word that nothing keeps the end from the list in this frame (a page that owns the end does, `Page::owns_the_end`), and a press that holds the list (`press`) keeps it
+    /// too. True when the end was taken.
+    fn relatch(&mut self, now: Instant, busy: bool, allowed: bool) -> bool {
+        if !allowed || busy || self.held.is_some() || self.list_state.is_following_tail() {
+            return false;
+        }
+        let hand_idle = self.touch.0.get().1.map(|at| now.saturating_duration_since(at));
+        if !takes_the_end_back(self.below(), hand_idle) {
+            return false;
+        }
+        self.list_state.set_follow_mode(FollowMode::Tail);
+        self.list_state.scroll_to_end();
+        self.jumps.excuse();
         true
     }
 
@@ -729,6 +755,19 @@ impl MessageScrollerState {
 /// hand that turns the wheel does not stop on one (`Padded::set_offset`). It is also how near the end the way back to the latest counts the reader as being at it
 /// (`MessageScrollerState::below`, `Page::pill`): the list and the button read the one measure, so that the button is not there where the list would follow the end.
 pub(super) const RETAKE: f32 = 4.0;
+
+/// How long a reader's hand must have been off the list before a list that it left within `RETAKE` points of its end takes the end back by itself: Cursor's window for the reader's own
+/// input (`userInputWindowMs`, 250 ms, `bottom-pin`). Inside it the list is the reader's and nothing is taken.
+const IDLE: Duration = Duration::from_millis(250);
+
+/// Whether a list that does not follow its end takes it back in this frame (`MessageScrollerState::relatch`): it stands short of the end by no more than `RETAKE` points (on the end it is
+/// the library's, which takes it itself) and the reader's hand has been off it for `IDLE`, or has never been on it. Cursor's list does this and calls it being idle at the bottom
+/// (`bottom-pin`: within `nearBottomThresholdPx`, 4, with no input for 250 ms the pin is taken again). The first step of a hand upward lets go of the end however small it is, and the
+/// library takes the end back only within ONE point, so a pad that rests and drifts by two or three points left the Thread standing short of an end that it followed no more, with no way
+/// back to the latest to say so (the way back stays down within `RETAKE`): what the agent wrote or ran after that grew below the box until it was a card away.
+fn takes_the_end_back(below: f32, hand_idle: Option<Duration>) -> bool {
+    below > 0.0 && below <= RETAKE && hand_idle.is_none_or(|idle| idle >= IDLE)
+}
 
 /// How many times the reader's hand has moved the list, and when it did last: a turn of the wheel, a drag of the scroll bar, a page key, a glide that a key or a
 /// button began. What the window itself does to the list (a row that grows, a box that changes, a page that puts its message at its line) is none of these. The way
@@ -1024,6 +1063,8 @@ pub struct MessageScroller {
     slow_kind: Option<super::slow_frames::Kind>,
     /// What a screen reader calls the list (`with_reader_name`); none: the list has no name.
     reader_name: Option<SharedString>,
+    /// Whether a list that stands within `RETAKE` points of its end, with no hand on it for `IDLE`, takes the end back in this frame (`with_idle_relatch`, `MessageScrollerState::relatch`).
+    relatch: bool,
 }
 
 impl MessageScroller {
@@ -1048,7 +1089,15 @@ impl MessageScroller {
             kind: None,
             slow_kind: None,
             reader_name: None,
+            relatch: false,
         }
+    }
+
+    /// Whether the list takes its end back by itself when a hand left it a few points short of it and has been off it for `IDLE` (`takes_the_end_back`): the owner of the list says no for a
+    /// frame in which the end is not the list's to take (a page that a sent message keeps owns it).
+    pub fn with_idle_relatch(mut self, allowed: bool) -> Self {
+        self.relatch = allowed;
+        self
     }
 
     /// What a screen reader calls the list when it comes into it: the list is a log to the reader, and a log that has no name is only a group.
@@ -1132,12 +1181,15 @@ impl RenderOnce for MessageScroller {
         let blank = self.logged_room.max(0.0);
         let kind = self.kind;
         let slow_kind = self.slow_kind;
+        let idle_relatch = self.relatch;
         let (more, sight) = self.state.update(cx, |state, cx| {
             state.padding = padding;
             state.blank = blank;
             let more = state.wheel_frame(crate::widgets::now());
             // A press on a row holds the list off its end while the row moves (`press`), before the list is read: the layout that ended the frame before may have taken the end again.
             let held = state.keep_held(crate::widgets::now());
+            // A list that a hand left a few points short of its end and has not touched since takes the end back before it is laid out, so that what has grown at the end in this frame is followed.
+            state.relatch(crate::widgets::now(), more || held, idle_relatch);
             // The rows in sight as the last frame laid them out, moved by what the hand gave since: a page that jumped is told to the record (`scroll_jumps`), with the kind of its row.
             state.jumps.look(&state.list_state, padding, &root_id, &|row| kind.as_ref().map_or("other", |kind| kind(row, cx)));
             state.keep_fresh(crate::widgets::now());
