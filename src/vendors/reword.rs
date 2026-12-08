@@ -113,4 +113,7 @@ pub enum HelperFrame {
     /// The frame goes on as it came and says, of the helpers that a call launched, which are at work (`at_work`) and which are over (`over`), by their names, as the answer of a list of the agents does. `one_over` is that a
     /// wait on the helpers ended because one of them is over, which it does not name: it ends the helper that is at work when there is only one.
     Heard { at_work: Vec<String>, over: Vec<String>, one_over: bool },
+    /// The frame is the last word of a call that launched helpers, and it goes on as it came: it ends the card of the call with the call's own words (Droid's `Task` says `Running in background` first, and the helper's
+    /// report comes later as the end of the same call). The helpers that this call launched and that still run apart from it are over with it, as done, or as failed where `ok` is false.
+    CallEnded { ok: bool },
 }

@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
+use super::droid_helpers;
 use super::effort_look::DEFAULT_EFFORT_LOOK;
+use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{Counted, FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
 use super::{CallWords, Reworded, SettingsSheet, StoppedCall, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
@@ -169,6 +171,18 @@ impl VendorAcpQuirks for DroidQuirks {
     /// follows come with NO `session/prompt` open. Taken for nothing, they were words that no turn held: no Working, no Stop and no end. Taken for a turn of the agent's own, the part after the helper is Working with
     /// its Stop and ends with its answer, as the first part did.
     fn starts_own_turns(&self, _initialize: &Value) -> bool {
+        true
+    }
+
+    /// SEEN on the same wire: the `Task` call that starts a helper is answered `in_progress` with `Running in background` and ends later, as one call, with the helper's report (`droid_helpers`). The answer is the helper
+    /// at work, so the roster has a row for it and the Manager is told that the agent is done for now and not done while it works, and the end of the call is the helper's end.
+    fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        droid_helpers::launched(update, earlier).or_else(|| droid_helpers::ended(update, earlier))
+    }
+
+    /// A helper whose end never came (the report was lost, or Droid was stopped) is closed by the turns, as the card of an agent that says no end does: the window settles the card of such a call at the end of the turn after it
+    /// the same way (`vendors::helper_answers_in_own_turn`), and the roster must not say that the helper works for ever.
+    fn holds_helpers_by_turn(&self) -> bool {
         true
     }
 

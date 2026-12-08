@@ -1205,6 +1205,8 @@ mod opencode_helpers;
 mod opencode_held_helpers;
 // The helpers that dsh's ACP profile launches and says no more of than three answers (the call `subagent`, `list_agents`, `wait_agent`): the call stays at work, the roster has the helper running apart, a list or a wait ends it, and the turns close what no answer ended.
 mod dsh_helpers_held;
+// The helper that Droid's `Task` call starts and that runs on after the turn (the call is answered `Running in background` and ends later with the helper's report): the roster has it running apart, the parent is done for now and not done while it works, and the end of the call is its end.
+mod droid_helpers_held;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
 // A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.

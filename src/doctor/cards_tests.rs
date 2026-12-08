@@ -414,10 +414,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (the real Droid 1.25.0 of 2026-12-06): a sixth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 5`.
     // Mended to the new fact once more (a command that it put in the background): a sixth, `background_command`, which reads `Background process started (PID: N)` as a command that goes on after its call; the pin said `quirks: 5`.
     // Mended to the new fact once more (the two sixths above were each made on their own and the merge kept both): seven, with `starts_own_turns` and `background_command` together; the pin said `quirks: 6`.
+    // Mended to the new fact once more (a helper that runs on after the turn): two more, `helper_frame` (the answer `Running in background` of a `Task` call and the end of the call) and `holds_helpers_by_turn` (a helper whose report never came is closed by the turns); the pin said `quirks: 7`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 7")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 9")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );

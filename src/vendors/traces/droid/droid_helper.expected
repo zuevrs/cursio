@@ -282,6 +282,8 @@ Working doing="Explorer: Read README.md first line" secs=4
 Assigned id="call_d99e2d956e49e6d3_0" text="Read the file /work/project/README.md and report back its first line, verbatim (exactly as written, preserving capitalization and punctuation). If the file is empty or unreadable, say so explicitly. Output only the first line (or the error explanation)."
 Told state=Working activity="Explorer: Read README.md first line"
 Usage used=12419 size=250000
+Subagents items=[call_d99e2d956e49e6d3_0:explorer:running:desc="Read README.md first line":tool=-:calls=0:tokens=0]
+Told subagent={id="call_d99e2d956e49e6d3_0" name="explorer" task="Read README.md first line" activity="Read README.md first line" done=false}
 Said fresh=true text="The"
 Said fresh=false text=" sub"
 Said fresh=false text="-agent"
@@ -306,8 +308,10 @@ Said fresh=false text=" comes"
 Said fresh=false text=" back."
 Usage used=12693 size=250000
 Done how=fine words="done" secs=7
-Told state=Done message="The sub-agent is reading README.md now. I'll report the first line as soon as its result comes back."
+Told state=Done message="The sub-agent is reading README.md now. I'll report the first line as soon as its result comes back." background=1
+Subagents items=[call_d99e2d956e49e6d3_0:explorer:completed:desc="Read README.md first line":tool=-:calls=0:tokens=0]
 ToolEnded id="call_d99e2d956e49e6d3_0" ok=true title="Explorer: Read README.md first line" details=[out:"`Cursio check folder.`"]
+Told subagent={id="call_d99e2d956e49e6d3_0" name="explorer" task="Explorer: Read README.md first line" activity=- done=true}
 Started
 Thought text="The"
 Told state=Working

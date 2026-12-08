@@ -9,6 +9,7 @@ pub mod codex;
 pub mod cursor;
 pub mod delivery;
 pub mod droid;
+mod droid_helpers;
 pub mod dsh;
 mod dsh_helpers;
 pub mod effort_look;
@@ -459,6 +460,9 @@ mod dsh_helper_rows_tests;
 // What dsh's card reads of its helpers from the three answers that its ACP profile gives (`subagent`, `list_agents`, `wait_agent`): the real frames of `traces/dsh/dsh_first.jsonl` with their words replaced, and the shapes that only look like them.
 #[cfg(test)]
 mod dsh_helpers_tests;
+// What Droid's card reads of a helper from the two frames of its `Task` call that say it (`Running in background` and the report that ends the call): the real frames of `traces/droid/droid_helper.jsonl` and the shapes that look like them.
+#[cfg(test)]
+mod droid_helpers_tests;
 // What Gemini CLI's card makes of the error of a tool of a server that its adapter wraps in the call and the response (`result_without_marks`): the real frame and the wrappers that do not parse.
 #[cfg(test)]
 mod gemini_result_tests;

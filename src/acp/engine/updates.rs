@@ -1227,6 +1227,11 @@ impl Engine {
                 self.helpers_heard(&at_work, &over, one_over, out);
                 Taken::Told(None, None)
             }
+            HelperFrame::CallEnded { ok } => {
+                let call = self.transcript.live_id(id);
+                self.helpers_of_call_over(&call, ok, out);
+                Taken::Told(None, None)
+            }
         }
     }
 
@@ -1281,6 +1286,31 @@ impl Engine {
         }
         if !ended.is_empty() && self.phase == Phase::Idle {
             self.retell_background(out);
+        }
+    }
+
+    /// The call `call` said its own end (`HelperFrame::CallEnded`): the helpers that it launched and that still run apart from it are over with it, as done, or as failed where the call failed. The roster says so and the Manager
+    /// is told each one's end. The card of the call is not drawn here: the frame goes on as it came and ends the card with the call's own words, which are the helper's report. A call that launched no helper changes nothing,
+    /// and the Manager is not told Done again: the agent speaks again at once about what the helper said (`starts_own_turns`), which begins a turn of its own.
+    fn helpers_of_call_over(&mut self, call: &str, ok: bool, out: &mut Vec<Out>) {
+        let ending: Vec<plan::Subagent> =
+            self.chat.roster.agents().iter().filter(|sub| sub.detached && !sub.status.is_over() && sub.parent_call.as_deref() == Some(call)).cloned().collect();
+        if ending.is_empty() {
+            return;
+        }
+        let status = if ok { plan::AgentStatus::Completed } else { plan::AgentStatus::Failed };
+        let told: Vec<plan::Subagent> = ending.iter().map(|sub| plan::Subagent { id: sub.id.clone(), status, ..plan::Subagent::default() }).collect();
+        if self.chat.roster.told_by_task(call, told) {
+            let items = self.chat.roster.agents().to_vec();
+            self.window(out, chat::Event::Subagents { items });
+        }
+        if !self.is_replaying() {
+            let title = self.transcript.tool_title(call).map(str::to_string);
+            for sub in ending {
+                let task = title.clone().unwrap_or_else(|| sub.description.clone());
+                let note = crate::wire::SubagentNote { id: sub.id, name: Some(sub.agent), task: Some(task), activity: None, done: true };
+                self.tell(Told { subagent: Some(note), ..Told::default() }, out);
+            }
         }
     }
 
