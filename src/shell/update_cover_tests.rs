@@ -1,7 +1,7 @@
 //! A sheet of the shell over the window tells the window under it that it is covered, and says when it is gone, so the notice that a newer
 //! Cursio is out waits while one is open (`Workspace::update_covered`, `Shell::render`; what the notice does with it is pinned beside the
 //! notice, in `workspace/update_card_tests.rs`). The shell is GPUI's test platform over a session that is closed; the first screen shows
-//! agents that the test gives, as in `sign_in_back`, so nothing of this Mac is asked. These run in the offscreen shape, which has the
+//! agents that the test gives (`welcome_ui::stand_in_agents`), so nothing of this Mac is asked. These run in the offscreen shape, which has the
 //! kit's test context.
 
 use super::*;

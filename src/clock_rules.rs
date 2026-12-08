@@ -128,7 +128,6 @@ const ON_PURPOSE: &[(&str, &str, &str)] = &[
     ("src/sessions/codex.rs", "run_within(slow, Duration::from_millis(300))", "a program that never answers is given up on after the time it is given, which is the answer the test wants"),
     ("src/sessions/running_tests.rs", "assert!(began <= SystemTime::now() + Duration::from_secs(2)", "a time that the test gives the code (an instant or a mtime to compare with, a limit of its own): the code's, never stretched"),
     ("src/shell/quick_terminal_quit_tests.rs", "says(cx, &o, Instant::now() + Duration::from_secs(1))", "a time that the test gives the code (an instant or a mtime to compare with, a limit of its own): the code's, never stretched"),
-    ("src/shell/sign_in_back/window_tests/ask_again.rs", "began.elapsed() < Duration::from_millis(1200)", "a quiet window: the test keeps its eyes for that long on a file that must not come"),
     // r138: b468 wrote the same reader again in `src/shellint/pane_env_tests.rs` and left the one in `src/shellint.rs` where it was: each file has its two rows.
     ("src/shellint.rs", "last_new.elapsed() > std::time::Duration::from_millis(300)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
     ("src/shellint.rs", "while began.elapsed() < std::time::Duration::from_secs(20)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),

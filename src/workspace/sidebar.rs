@@ -88,7 +88,8 @@ pub(super) struct HeadHolds {
 /// Where the chip of the projects stands in the title row and how much room it has there, for a column `width` design points wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct HeadRoom {
-    /// How far from the column's left edge the chip begins.
+    /// How far from the column's left edge the chip begins: the tests of the row read it, and the menu of the chip hangs from the rows' own left edge (`strip_scope::Hang`) and does not need it.
+    #[cfg(test)]
     pub(super) chip_at: f32,
     /// How wide it may be: what is left of the row between the buttons on either side of it, a gap from each. Under `strip_scope::BARE_ROOM` the row has no room for even the folder.
     pub(super) room: f32,
@@ -107,7 +108,11 @@ pub(super) fn head_room(width: f32, holds: HeadHolds) -> HeadRoom {
     let (before, after) = if holds.turned { (search, group) } else { (group, search) };
     let before = if before > 0.0 { before + gap } else { 0.0 };
     let after = if after > 0.0 { after + gap } else { 0.0 };
-    HeadRoom { chip_at: holds.head_left + before, room: width - holds.head_left - holds.head_right - before - after }
+    HeadRoom {
+        #[cfg(test)]
+        chip_at: holds.head_left + before,
+        room: width - holds.head_left - holds.head_right - before - after,
+    }
 }
 
 /// Whether the bar's one menu has a line for the filter's funnel (design36, his A735 and A762): the funnel is no choice and stands in the foot of the list whenever the
@@ -3155,11 +3160,12 @@ impl Workspace {
             let left = if at_right { f32::from(viewport.width) - width } else { 0.0 };
             let control = design::rhythm::CONTROL;
             if apart {
-                let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(bar_row() + (CHIP_ROW + control) / 2.0 + 2.0));
+                let hangs = strip_scope::Hang { at: gpui_kit::point(px(left + CHIP_SIDE), px(bar_row() + (CHIP_ROW + control) / 2.0 + 2.0)), room: width - 2.0 * CHIP_SIDE };
                 self.scope_chip_in_list(width - 2.0 * CHIP_SIDE, hangs, &self.agents(cx), cx)
             } else {
                 // The buttons stand on the middle of the row's content: `top_pad` is what puts the middle of a row `bar_row()` tall there.
-                let hangs = gpui_kit::point(px(left + head.chip_at), px((bar_row() + top_pad) / 2.0 + control / 2.0 + 2.0));
+                // The menu hangs from the rows' own left edge and not from the chip's: it covers the rows under it whole.
+                let hangs = strip_scope::Hang { at: gpui_kit::point(px(left + CHIP_SIDE), px((bar_row() + top_pad) / 2.0 + control / 2.0 + 2.0)), room: width - 2.0 * CHIP_SIDE };
                 self.scope_chip_in_list(head.room, hangs, &self.agents(cx), cx)
             }
         });

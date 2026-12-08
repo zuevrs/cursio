@@ -2,8 +2,8 @@
 #@ config theme = "dark"
 #@ env PATH={{PATH}}
 # Proof 9: the first-run screen on a PC that has an agent but no Node.js. A program named claude.exe is found on the app's PATH (the stand-in of claude_screen.rs, put there by the
-# runner), and no folder of the PATH holds node: the Thread of Claude Code goes through an npm adapter that is started with node, so the screen must say that Node.js is missing and
-# where it is got, in the line of its own that it has for it. The first-run sheet is opened only in this world (`firstrun`), and its Continue is never pressed.
+# runner), and no folder of the PATH holds node: the screen is one setup screen, a mark and a dot for each agent, one switch and Continue, and it says nothing of Node.js (the Thread of
+# Claude Code says that when the agent starts: its own proof). The first-run sheet is opened only in this world (`firstrun`), and its Continue is never pressed.
 wait 1500
 wait_for dump 20000 project>
 firstrun
@@ -18,7 +18,6 @@ scale {{OUT}}\scale.txt
 quit
 #? match describe_welcome.txt ^\s+Claude Code: ready
 #? match describe_welcome.txt ^\s+Codex: not installed
-#? match describe_welcome.txt ^\s+line: Claude Code is ready
-#? match describe_welcome.txt ^\s+line: Node\.js was not found, and the Thread of Claude Code needs it: get it at https://nodejs\.org, then start Cursio again\.
-#? match describe_welcome.txt ^\s+switch: on \(Let Cursio watch and teach my agents\)
+#? nomatch describe_welcome.txt Node\.js
+#? match describe_welcome.txt ^\s+switch: on \(Set up my agents so Cursio can tell me when one needs me\)
 #? exists 1_welcome@*x.png

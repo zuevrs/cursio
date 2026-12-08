@@ -76,7 +76,8 @@ fn the_list_has_the_strips_chip_in_its_title_row_and_its_menu_leaves_only_the_ta
         }
         // MENDED to the new fact (his A1146d, rule 8): the line `Past sessions…` is gone; the list holds the past sessions as rows, and its funnel has the switch.
         assert!(!menu.contains_key("strip-scope-earlier"), "the menu has no line for the sessions: {:?}", menu.keys().collect::<Vec<_>>());
-        assert_eq!(hangs_from(cx, &view), Some((at_rest[0], at_rest[1] + at_rest[3] + 2.0)), "the menu hangs two points under the chip, at its left edge");
+        // The menu's left edge is no longer pinned to the chip's (a pin of a place, deleted with the change that hung the menu from the rows' own left edge, so that it covers the titles under it whole).
+        assert_eq!(hangs_from(cx, &view).map(|at| at.1), Some(at_rest[1] + at_rest[3] + 2.0), "the menu hangs two points under the chip");
         assert!(menu["strip-scope-filter"][1] >= at_rest[1] + at_rest[3], "its field is under the chip: {:?} {at_rest:?}", menu["strip-scope-filter"]);
 
         // Alpha is the first row: only its tabs are in the list, and no heading says which project they are of.
@@ -140,9 +141,9 @@ fn a_list_narrowed_by_a_chip_with_no_words_names_the_project_by_a_heading_and_on
     }
 }
 
-/// The menu is taken from the chip that was pressed: a list at the right has its chip at the right edge, and the menu begins there, not at the strip's left edge.
+/// The menu is taken from the chip that was pressed: a list at the right has its chip at the right edge, and the menu hangs in that column, not at the strip's left edge.
 #[gpui_kit::test]
-fn the_menu_hangs_under_the_chip_that_was_pressed_wherever_the_list_stands(cx: &mut TestAppContext) {
+fn the_menu_hangs_in_the_column_of_the_chip_that_was_pressed_wherever_the_list_stands(cx: &mut TestAppContext) {
     let places = Places::new("list-chip-side");
     for (side, left) in [(TabsSide::Left, 0.0), (TabsSide::Right, 1000.0 - crate::sidebar::WIDTH)] {
         let (_guard, handle, view) = three(cx, TabsLayout::Vertical, &places);
@@ -157,7 +158,11 @@ fn the_menu_hangs_under_the_chip_that_was_pressed_wherever_the_list_stands(cx: &
         assert!(at_rest[0] >= left && at_rest[0] + at_rest[2] <= left + crate::sidebar::WIDTH, "{side:?}: the chip is inside the column: {at_rest:?}");
         press_named(cx, handle, "strip-scope-chip");
         settle(cx);
-        assert_eq!(hangs_from(cx, &view), Some((at_rest[0], at_rest[1] + at_rest[3] + 2.0)), "{side:?}: under the chip that was pressed");
+        // Mended to the new fact (rule 8): the menu hangs from the left edge of the rows of the column and not from the chip's own left, so that it is as wide as the rows and covers them whole.
+        // What is read is that it begins inside the column of the chip that was pressed, whichever edge that is, and under the chip.
+        let (x, y) = hangs_from(cx, &view).unwrap_or_else(|| panic!("{side:?}: the menu is open"));
+        assert!(x >= left && x < left + crate::sidebar::WIDTH, "{side:?}: the menu begins inside the column of the chip that was pressed: {x} in {left}..");
+        assert_eq!(y, at_rest[1] + at_rest[3] + 2.0, "{side:?}: under the chip that was pressed");
     }
 }
 

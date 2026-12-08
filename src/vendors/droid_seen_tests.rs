@@ -147,10 +147,10 @@ fn the_first_screen_of_droid_is_the_standard_one_and_says_nothing_that_the_sign_
     assert!(check.files.is_empty() && check.vars.is_empty() && check.command.is_none(), "no file and no variable says that Droid is signed in: the key is the person's own");
 }
 
-/// A real window of 2026-11-21 (the first with a real Droid in it): the Welcome screen said `Droid ready`, and the table of `What exactly?` had no row for
-/// Droid, so that Continue gave it no hooks, no skill and no note. The row is the plan's `Gets` of the agent, and the file it names is the one that the card's hooks say they write.
+/// A real window of 2026-11-21 (the first with a real Droid in it): the Welcome screen said `Droid ready`, and the plan had no row for
+/// Droid, so that Continue gave it no hooks, no skill and no note. The row is the plan's `Gets` of the agent.
 #[test]
-fn the_table_of_what_exactly_has_a_row_for_droid_that_names_the_file_of_its_hooks_and_gives_no_skill_for_no_folder_of_skills_is_known() {
+fn the_plan_has_a_row_for_droid_that_gives_it_hooks_and_no_skill_for_no_folder_of_skills_is_linked() {
     use crate::firstrun::{Probe, Row};
     use crate::welcome::plan::{Watching, plan};
     use crate::welcome::{Agent, Standing, standing_of};
@@ -170,20 +170,14 @@ fn the_table_of_what_exactly_has_a_row_for_droid_that_names_the_file_of_its_hook
         program: Some(PathBuf::from("/stand-in")),
         probe: Probe::Answered { version: Some("1.17.0".into()), signed_in: None },
         hooks: standing,
-        place: place.clone(),
     };
     let table = plan(&[row], true);
     assert_eq!(table.gets().len(), 1, "Droid has a row in the table: {:?}", table.gets());
     let gets = &table.gets()[0];
     // Mended to the new fact (2026-12-01): its skills folders are known and read now, and no skill is put in them because no page says that it follows a link out of `skills/`; the pin said that no folder was known.
     assert_eq!((gets.agent, gets.watching, gets.skill, gets.note), (agent, Watching::Writes, false, false), "hooks are written for it; no skill is linked into its folders, so no skill and no note");
-    assert_eq!(gets.place, place, "the table names the file of its hooks, as it does `~/.cursor/hooks.json` for Cursor Agent");
-    // Mended to the NEW fact (b4943): the line that names Droid is ONE line for every agent that is not taught (`Plan::not_taught_line`), and the reason is its row's own in the table (`why_not_taught`); the words are not pinned (a pin of look).
-    assert!(
-        table.not_taught_line().is_some_and(|line| line.contains("Droid")) && gets.why_not_taught().is_some(),
-        "and the screen says that it is given less than the sentence, and why: {:?}",
-        table.not_taught_line()
-    );
+    // And it is given less than the sentence says, for the reason of its card: its folders are read and no skill is linked into them.
+    assert_eq!(gets.less(), [crate::welcome::plan::Less::SkillsNotLinked]);
 }
 
 // ---- item 6: the model of its screen and how it goes back -------------------------------------

@@ -8,7 +8,7 @@
 # the data folder of a person's own Cursio (LOCALAPPDATA\cursio) is the CURSIO_HOME of the scene, and what Continue writes goes to the folders of the world's home and to no other.
 #@ env LOCALAPPDATA={{WORLD}}
 # Proof 10: what the first-run screen's Continue does, in the scratch world and nowhere else. A program named claude.exe is on the app's PATH (the stand-in of claude_screen.rs), so the
-# screen says Claude Code is ready, with its switch Let Cursio watch and teach my agents on, as it is by default. The scratch home has a settings file of Claude Code with two settings
+# screen says Claude Code is ready, with its switch Set up my agents so Cursio can tell me when one needs me on, as it is by default. The scratch home has a settings file of Claude Code with two settings
 # of a person's in it. Continue is pressed. After it the hook lines must be in that file beside the person's two settings, a copy of the file as it was must stand beside it, and
 # `cursio hooks look` must say done for it; and what Continue says on the page that follows it is looked at. The record of the news of a newer version (fixture update) was
 # answered today, so that nothing is asked of the network.
@@ -38,7 +38,7 @@ wait_for dump 30000 OK2
 scale {{OUT}}\scale.txt
 quit
 #? match describe_1_welcome.txt ^\s+Claude Code: ready
-#? match describe_1_welcome.txt ^\s+switch: on \(Let Cursio watch and teach my agents\)
+#? match describe_1_welcome.txt ^\s+switch: on \(Set up my agents so Cursio can tell me when one needs me\)
 #? match m01_look_before.txt ^claude\topen\t
 #? match m02_look_after.txt ^claude\tdone\t
 #? nomatch m02_look_after.txt ^(codex|gemini|cursor-agent|grok)\t(open|done)\t

@@ -123,18 +123,3 @@ fn the_page_is_in_the_integrations_group_after_computers() {
     assert!(at(Page::Permissions) > at(Page::Computers), "it follows Computers, in its group");
     assert_eq!(Page::ALL.iter().filter(|one| **one == Page::Permissions).count(), 1);
 }
-
-#[cfg(feature = "offscreen")]
-#[test]
-fn the_words_that_the_first_card_says_are_the_pages_own_and_a_windows_pc_has_none() {
-    // The flag that has the pages drawn as Windows draws them is shared by the window tests of a run, which hold the window while it is set.
-    let _window = crate::probe::lock_window();
-    let (names, page) = crate::settings_ui::permission_words().expect("a Mac has the page");
-    let listed: Vec<&str> = Permission::ALL.iter().map(|which| which.title()).collect();
-    assert_eq!(names, listed, "the card names what the page lists, in its order");
-    assert_eq!(page, Page::Permissions.title(), "and the page by its own title");
-    crate::settings_ui::mac_only::pretend_windows(true);
-    let on_a_pc = crate::settings_ui::permission_words();
-    crate::settings_ui::mac_only::pretend_windows(false);
-    assert!(on_a_pc.is_none(), "Windows asks for none of the four, and has no page to name");
-}

@@ -44,8 +44,6 @@ pub struct Row {
     pub probe: Probe,
     /// How its hooks stand.
     pub hooks: Standing,
-    /// The file the hooks change, as it is shown.
-    pub place: String,
 }
 
 /// The rows now: where each program is (quick: a few `stat` calls) and how each one's hooks stand (a file read each). What the
@@ -63,7 +61,6 @@ pub fn rows() -> Vec<Row> {
                 program,
                 probe: known.get(&entry.agent).cloned().unwrap_or(Probe::Pending),
                 hooks: entry.standing,
-                place: entry.place,
             }
         })
         .collect();
@@ -276,7 +273,8 @@ fn cache() -> &'static Mutex<HashMap<Agent, Probe>> {
     KNOWN.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Forgets what was found of an agent, so that it is asked again (it was signed in to, or installed, since).
+/// Forgets what was found of an agent, so that it is asked again: the tests of the probes ask twice.
+#[cfg(test)]
 pub fn forget(agent: Agent) {
     if let Ok(mut known) = cache().lock() {
         known.remove(&agent);
@@ -356,15 +354,8 @@ pub fn sign_in_line(agent: Agent) -> String {
     agent.spec().sign_in.to_string()
 }
 
-/// What to tell the person once the sign-in is in a pane. The first screen comes back by itself when the program of that pane ends
-/// (`shell::sign_in_back`), and this says so. For the agents with no command to sign in the program is the agent itself, which goes on
-/// after the person has signed in, so it is when they leave it that the screen comes back.
-pub fn sign_in_note(agent: Agent) -> std::borrow::Cow<'static, str> {
-    own_sign_in_note(agent).unwrap_or_else(|| std::borrow::Cow::Borrowed(tr!("Go through it there: this card comes back when it is done.")))
-}
-
 /// What a person does on the agent's own screen when the card sends a way of the sign-in of its Thread to a terminal (`SignInRoute::AtTerminal` names the ways whose page ends in a code, and a Thread has no
-/// place to paste it; the words are the card's, said under each of those ways and under no other): the instruction, in the words that the three places that offer the sign-in share, which are the note that Welcome announces (`sign_in_note`), the sentence of Settings, Agents
+/// place to paste it; the words are the card's, said under each of those ways and under no other): the instruction, in the words that the two places that offer the sign-in share, which are the sentence of Settings, Agents
 /// (`settings_sign_in_words`) and the line under `Sign in` on the card of the Thread (`thread_sign_in_words`). Each adds what is its own, where the person is afterwards. None for a card whose
 /// Thread signs itself in, and for one that has no line to run.
 pub fn code_words(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
@@ -381,17 +372,6 @@ pub fn code_words(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
         // What its first screen asks with no sign-in, as its card SAW it (`vendors/antigravity.rs`, 1.5.14): `You are currently not signed in`, `Select login method` with Google OAuth and a Google Cloud project.
         VendorId::Antigravity => tr!("answer what it asks (how to sign in: Google OAuth, or a Google Cloud project), paste the code from the browser if it asks"),
         _ => tr!("sign in there, paste the code from the browser if it asks"),
-    })
-}
-
-/// What Welcome announces once the sign-in of an agent whose card sends it to a terminal is in a tab: what to do there (`code_words`), and that the card comes back, when the command ends by itself or
-/// when the person leaves the agent's first screen.
-fn at_terminal_note(spec: &crate::vendors::VendorSpec) -> Option<String> {
-    let (name, what) = (spec.display_name, code_words(spec)?);
-    Some(if spec.sign_in_is_first_screen() {
-        tr_f!("Opens {name}\u{2019}s own screen: {what}, then quit it. This card comes back when it ends.", name = name, what = what)
-    } else {
-        tr_f!("Opens {name}\u{2019}s own screen: {what}. This card comes back when it is done.", name = name, what = what)
     })
 }
 
@@ -433,43 +413,7 @@ pub fn refused_words(spec: &crate::vendors::VendorSpec) -> Vec<String> {
     }
 }
 
-/// The line that a card has of its own for `sign_in_note`: what its card or a saved page says its sign-in does where a person goes through it in a pane, and, where nobody has seen how it
-/// goes, that. None for a card that has no line yet, which `sign_in_note` then gives the general words that are true of any command that ends and say nothing of this one. Every card
-/// of `VendorId::ALL` has one (`a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`). The match has no catch-all arm, so a card that is added does not compile until it is told here, and
-/// one that is told `None` is found by that test unless `NO_NOTE` gives a reason: it does not fall into the general words unseen (until 2026-11-20 seven cards were told by the general words and
-/// four by a rule that read their `sign_in` line, and nothing said that their way had not been looked at).
-fn own_sign_in_note(agent: Agent) -> Option<std::borrow::Cow<'static, str>> {
-    use crate::vendors::VendorId;
-    use std::borrow::Cow;
-    Some(Cow::Borrowed(match agent.id() {
-        // pi and omp sign in inside the program: `/login` lists the providers (pi 1.5.2's own source, omp's own screen). The program goes on after the sign-in, so the person quits it (as Gemini CLI's note says).
-        VendorId::Pi | VendorId::Omp => tr!("Type /login in it, then quit it. This card comes back when it ends."),
-        // dsh and Droid are typed as their program alone, and the program asks on its first screen. SEEN on a real screen with no sign-in (2026-11-21): Droid 1.17.0 (a login wall: `Login`, `Sign in to a
-        // Factory Custom Deployment`, `Exit`); the first screen of dsh was not looked at. The program goes on after the sign-in, so the person quits it, and the card comes back when they leave it.
-        VendorId::Dsh | VendorId::Droid => tr!("It asks how to sign in on its first screen: answer it, then quit it. This card comes back when it ends."),
-        // Gemini CLI, Antigravity, Grok and Devin send the way of their Thread's sign-in whose page may end in a code to paste to a terminal (`SignInRoute::AtTerminal`; a key has no page): the note says
-        // what to do on the agent's own screen in the words that Settings and the Thread's card use (`code_words`). Grok's and Devin's commands end by themselves, which brings the card back; Gemini CLI and Antigravity
-        // are typed as their program alone, which goes on after the sign-in, so the card comes back when the person leaves it (Antigravity says so in its own words: "Authenticate once with an interactive
-        // `agy` session first"). SEEN on a real screen with no sign-in (2026-11-21): Gemini CLI 0.68.0 (after the trust of the folder, `How would you like to authenticate for this project?`, Google or an API key),
-        // Antigravity 1.5.11 (`You are currently not signed in. Select login method`: Google OAuth, or a Google Cloud project), Grok 1.0.89 (`A browser window will open for authentication.`, and a tab opened) and
-        // Devin 3000.14.30821 (`How would you like to log in?`, the browser first). Neither `grok login` nor `devin auth login` was run: a real run of each is owed.
-        VendorId::Gemini | VendorId::Antigravity | VendorId::Grok | VendorId::Devin => return at_terminal_note(agent.spec()).map(Cow::Owned),
-        // `hermes acp --setup` is the terminal way that Hermes Agent's own handshake names: it sets up the provider, and a person whose model comes through a router gives the router's address in it.
-        VendorId::Hermes => tr!("It sets up its provider there: answer what it asks. This card comes back when it is done."),
-        // Claude Code, Codex, Cursor Agent and OpenCode have a command that ends, and nothing says how it asks: no login of them was ever seen in a Thread, only their handshakes (`acp/auth.rs`).
-        VendorId::Claude | VendorId::Codex | VendorId::Cursor | VendorId::OpenCode => {
-            tr!("Go through what it asks there; Cursio has not seen this sign-in yet. This card comes back when it is done.")
-        }
-        // The stand-in card of a test build (`vendors::tenth`) has no line, which is how the test that a card without one is found has a card to find.
-        #[cfg(test)]
-        VendorId::Tenth => return None,
-    }))
-}
-
 // ---- when no agent is here ----------------------------------------------------------------------------------------------
-
-/// The word on the action that goes with the line that says no agent was found: it shows how to get one, and runs nothing.
-pub const SHOW_HOW_TO_INSTALL: &str = tr_const!("Show how to install");
 
 /// The word on the control beside each of those lines, the one that the Agents page and the card of a Thread that is not installed have for the
 /// same lines (`fix164`, t8): it types the line into a new Terminal tab and leaves its Return to the person. Cursio runs nothing. Its name for a
@@ -485,15 +429,14 @@ pub fn and_list(names: &[&str]) -> String {
     }
 }
 
-/// How each agent that has a known way is installed, in the order the rows are in: the lines that `SHOW_HOW_TO_INSTALL` shows, each with the control that
-/// types it. These lines are only ever shown; the person runs one, in a terminal of their own. What the first screen draws is `get_its`, which has
-/// the words of an agent that has none beside them; this is the lines of it, for the tests that press the controls.
+/// How each agent that has a known way is installed, in the order the rows are in. These lines are only ever shown; the person runs one, in a terminal of their own.
+/// The Thread's band of an agent that is not installed shows them with `get_it`, which has the words of an agent that has none beside them; this is the lines of it, for the tests.
 #[cfg(test)]
 pub fn install_lines() -> Vec<(Agent, &'static str)> {
     Agent::all().iter().copied().filter_map(|agent| install_line(agent).map(|line| (agent, line))).collect()
 }
 
-/// What an agent that is not installed is shown in the place of its install line, on the first screen and in the band of its Thread: a line to
+/// What an agent that is not installed is shown in the place of its install line, in the band of its Thread: a line to
 /// copy, or, where its card has no line that is known to be right for the system and says where to look instead, those words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GetIt {
@@ -502,15 +445,6 @@ pub enum GetIt {
     /// A sentence that says where to look: nothing is typed from it. It may quote the line that an agent's own page gives for a system whose shell Cursio does not know (Droid's `irm ... | iex` is
     /// PowerShell's, and the tab that a button opens on a PC is not known to be PowerShell's); a card that has no such line names an address and holds no command.
     Words(&'static str),
-}
-
-impl GetIt {
-    /// What the box shows.
-    pub fn text(self) -> &'static str {
-        match self {
-            GetIt::Line(text) | GetIt::Words(text) => text,
-        }
-    }
 }
 
 /// What an agent is shown to get it on the system `windows` says: its first line, else the words its card has for the system, else nothing.
@@ -546,17 +480,6 @@ pub fn install_note_of_line(agent: Agent, line: &str) -> Option<&'static str> {
     agent.spec().install.iter().find(|way| way.line == line).map(|way| way.note).filter(|note| !note.is_empty())
 }
 
-/// What the first screen shows to get each agent that has a way, or words in the place of one, in the order the rows are in.
-pub fn get_its() -> Vec<(Agent, GetIt)> {
-    Agent::all().iter().copied().filter_map(|agent| get_it(agent).map(|how| (agent, how))).collect()
-}
-
-/// Whether `node` is among the programs that Cursio looks for, by the search that `cursio doctor` uses too (`agents::search_dirs`): the adapters of the Threads
-/// of Claude Code, Codex and pi are started with it (`adapters`), and nothing in the app puts Node.js on a computer.
-pub fn node_is_here() -> bool {
-    agents::find("node", &agents::search_dirs()).is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,7 +492,7 @@ mod tests {
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {
-        let row = |agent: Agent| Row { agent, here: true, program: None, probe: Probe::Pending, hooks: Standing::Done, place: String::new() };
+        let row = |agent: Agent| Row { agent, here: true, program: None, probe: Probe::Pending, hooks: Standing::Done };
         let mut rows = vec![row(Agent::Claude), row(Agent::Cursor), row(Agent::Grok)];
         one_row_for_one_program(&mut rows, false);
         assert_eq!(rows.len(), 3, "two files, two agents");
@@ -603,13 +526,6 @@ mod tests {
     /// The lines of a batch file that waits for half a minute and says nothing, as `sleep 30` does.
     const WAITS_WINDOWS: &str = "ping -n 31 127.0.0.1 >nul";
 
-    /// `node` is found as any program is, by the search of the doctor: a stand-in that the test puts first (`testkit::programs_first`) is found.
-    #[test]
-    fn node_is_here_where_a_program_of_that_name_is_found_by_the_search_of_the_doctor() {
-        let _node = crate::testkit::programs_first::with(&["node"]);
-        assert!(node_is_here());
-    }
-
     #[test]
     fn a_file_or_a_variable_says_signed_in_and_only_the_agents_own_command_says_not() {
         let check = Check { files: &["a/auth.json"], vars: &["AGENT_KEY"], command: Some(&["status"]), ..Check::NOTHING };
@@ -637,7 +553,6 @@ mod tests {
             // Nothing that is looked for is a path out of the home folder, and no file is a folder of the agent's secrets.
             assert!(check.files.iter().all(|file| !file.starts_with('/') && !file.contains("..")), "{agent:?}");
             assert!(sign_in_line(agent).starts_with(agent.word()), "{agent:?}: {}", sign_in_line(agent));
-            assert!(!sign_in_note(agent).is_empty());
             if let Some(line) = install_line(agent) {
                 assert!(line.starts_with("curl ") || line.starts_with("npm ") || line.starts_with("bun "), "{line}");
             }
@@ -661,43 +576,8 @@ mod tests {
         assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), no_line_there);
     }
 
-    /// The cards that are left with the general words of `sign_in_note` on purpose, each with its reason: none is. A card that is added is told in `own_sign_in_note` (the match there has no catch-all
-    /// arm); told `None` it gets the general words, which are true of any command that ends and say nothing of how this one signs in, and `a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note`
-    /// fails for it until it has a line in `own_sign_in_note` or a line here.
-    const NO_NOTE: &[(crate::vendors::VendorId, &str)] = &[];
-
-    /// The cards among `cards` that would be told the general words and have no reason to be.
-    fn left_with_the_general_words(cards: &[crate::vendors::VendorId]) -> Vec<crate::vendors::VendorId> {
-        cards.iter().copied().filter(|&card| own_sign_in_note(Agent::from(card)).is_none() && !NO_NOTE.iter().any(|(listed, _)| *listed == card)).collect()
-    }
-
     #[test]
-    fn a_card_has_a_sign_in_note_of_its_own_or_a_reason_in_no_note() {
-        let without = left_with_the_general_words(&crate::vendors::VendorId::ALL);
-        assert!(
-            without.is_empty(),
-            "{without:?} fall into the general words of `sign_in_note`: give each a line of its own in `own_sign_in_note` (what its card or a saved page says its sign-in does, or that nobody has seen it), or list it in NO_NOTE with the reason"
-        );
-        for (card, why) in NO_NOTE {
-            assert!(own_sign_in_note(Agent::from(*card)).is_none(), "{card:?} has a line of its own now: take it out of NO_NOTE");
-            assert!(why.trim().len() > 20, "{card:?}: a card that keeps the general words says why in words");
-        }
-        // Every card's note says that the card comes back, and none of them sends the person to the palette.
-        for card in crate::vendors::VendorId::ALL {
-            let note = sign_in_note(Agent::from(card));
-            assert!(note.contains("comes back") && !note.contains("palette"), "{card:?}: {note}");
-        }
-    }
-
-    #[test]
-    fn a_card_that_is_added_without_a_note_of_its_own_is_found() {
-        crate::vendors::with_tenth(|| {
-            assert_eq!(left_with_the_general_words(crate::vendors::all()), [crate::vendors::VendorId::Tenth], "the stand-in card has no line of its own, and no other card is without one");
-        });
-    }
-
-    #[test]
-    fn the_three_places_that_offer_a_sign_in_at_the_terminal_say_the_same_words_and_name_the_same_line() {
+    fn the_two_places_that_offer_a_sign_in_at_the_terminal_say_the_same_words_and_name_the_same_line() {
         use crate::vendors::VendorId;
         for card in VendorId::ALL {
             let spec = card.spec();
@@ -710,13 +590,12 @@ mod tests {
                 continue;
             }
             let what = code_words(spec).expect("a card that signs in at the terminal says what to do there");
-            let (note, settings, thread) = (sign_in_note(agent), settings_sign_in_words(spec).expect("Settings says it"), thread_sign_in_words(spec).expect("the Thread's card says it"));
+            let (settings, thread) = (settings_sign_in_words(spec).expect("Settings says it"), thread_sign_in_words(spec).expect("the Thread's card says it"));
             let own = format!("{}\u{2019}s own screen", spec.display_name);
-            for (place, words) in [("Welcome's note", &*note), ("Settings' sentence", settings.as_str()), ("the Thread's card", thread.as_str())] {
-                assert!(words.contains(what) && words.contains(&own), "{card:?}: {place} says what to do on the agent's own screen, as the others do: {words}");
+            for (place, words) in [("Settings' sentence", settings.as_str()), ("the Thread's card", thread.as_str())] {
+                assert!(words.contains(what) && words.contains(&own), "{card:?}: {place} says what to do on the agent's own screen, as the other does: {words}");
             }
-            // The line that Welcome types into a tab, that Settings shows and runs there, and that the Thread runs at the terminal of its pane (`acp/tests/sign_in_route.rs` reads it from `Out::Login`) is the
-            // card's one `sign_in`.
+            // The line that Settings shows and runs there, and that the Thread runs at the terminal of its pane (`acp/tests/sign_in_route.rs` reads it from `Out::Login`) is the card's one `sign_in`.
             assert_eq!(sign_in_line(agent), spec.sign_in, "{card:?}");
             assert!(settings.contains(&format!("({})", spec.sign_in)), "{card:?}: {settings}");
         }
@@ -744,38 +623,6 @@ mod tests {
         for card in [VendorId::Codex, VendorId::Droid, VendorId::Claude, VendorId::Cursor, VendorId::OpenCode, VendorId::Pi, VendorId::Omp, VendorId::Dsh, VendorId::Hermes] {
             assert_eq!(words(card), None, "{card:?} signs in as it did");
         }
-    }
-
-    #[test]
-    fn what_each_way_of_signing_in_says_is_what_the_card_and_its_pages_say() {
-        use crate::vendors::VendorId;
-        let note = |card: VendorId| sign_in_note(Agent::from(card));
-        // A command that ends brings the first screen back by itself, so its card says `done`; a program that goes on after the sign-in says `ends`, for it is when the person leaves it.
-        for card in VendorId::ALL {
-            let ends_by_itself = card.spec().sign_in != card.spec().tui_binary;
-            assert_eq!(note(card).ends_with("when it is done."), ends_by_itself, "{card:?}: {}", note(card));
-            assert_eq!(note(card).ends_with("when it ends."), !ends_by_itself, "{card:?}: {}", note(card));
-        }
-        // MENDED to the new fact: the four whose card sends the sign-in of a Thread to a terminal (`SignInRoute::AtTerminal`, because a page of theirs may end in a code to paste) say what to do on the
-        // agent's own screen, in the words that Settings and the Thread's card use for it (`code_words`). Grok and Devin said what a page says their command does (it opens the browser), and
-        // Gemini CLI and Antigravity that the first screen asks; none of them said where a code goes. Devin's own screen lists a token that is pasted by hand, so its words are its own.
-        // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
-        assert_eq!(note(VendorId::Grok), "Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks. This card comes back when it is done.");
-        assert_eq!(
-            note(VendorId::Devin),
-            "Opens Devin\u{2019}s own screen: choose \"Paste a token manually\" if the browser shows a code, paste it there. This card comes back when it is done."
-        );
-        // The exact notes of Gemini CLI and Antigravity are no longer pinned (a pin of words, deleted when their first screens' questions were put into `code_words`, b4746): that the note says what the card's
-        // `code_words` says is `the_three_places_that_offer_a_sign_in_at_the_terminal_say_the_same_words_and_name_the_same_line`, and that a program that goes on after the sign-in says so is the loop below.
-        for card in VendorId::ALL {
-            assert_eq!(note(card).contains("then quit it"), card.spec().sign_in == card.spec().tui_binary, "{card:?}: a program that goes on after the sign-in says that it is quit, and no other does: {}", note(card));
-        }
-        // The four whose sign-in nobody has seen say so, in words, and are not given the general words.
-        for card in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::OpenCode] {
-            assert!(note(card).contains("has not seen this sign-in yet"), "{card:?}: {}", note(card));
-        }
-        // Hermes Agent's terminal way sets up a provider; it is no browser page and no first screen.
-        assert!(note(VendorId::Hermes).starts_with("It sets up its provider there"), "{}", note(VendorId::Hermes));
     }
 
     #[test]
@@ -966,7 +813,7 @@ mod tests {
         let dir = temp("background");
         let home = temp("background-home");
         let pi = stand_in_for(&dir, "pi", "echo 'pi 0.5'", "echo pi 0.5");
-        let row = Row { agent: Agent::Pi, here: true, program: Some(pi), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
+        let row = Row { agent: Agent::Pi, here: true, program: Some(pi), probe: Probe::Pending, hooks: Standing::Open };
         forget(Agent::Pi);
         let told = asked_in_the_background(&row, &home);
         assert!(told.contains(&Found::Probed(Agent::Pi, Probe::Answered { version: Some("pi 0.5".into()), signed_in: None })), "{told:?}");
@@ -983,7 +830,7 @@ mod tests {
         let dir = temp("background-given");
         let home = temp("background-given-home");
         let opencode = stand_in_for(&dir, "opencode", "echo 'opencode 0.5'", "echo opencode 0.5");
-        let row = Row { agent: Agent::OpenCode, here: true, program: Some(opencode), probe: Probe::Pending, hooks: Standing::Open, place: String::new() };
+        let row = Row { agent: Agent::OpenCode, here: true, program: Some(opencode), probe: Probe::Pending, hooks: Standing::Open };
         let says = |signed_in| Found::Probed(Agent::OpenCode, Probe::Answered { version: Some("opencode 0.5".into()), signed_in });
         // Its file as it is at its first start, `{}`: nobody has signed in.
         put(&home, ".local/share/opencode/auth.json", "{}");
@@ -1032,28 +879,18 @@ mod tests {
     }
 
     #[test]
-    fn show_how_to_install_shows_a_line_for_each_agent_that_has_a_known_way_and_for_no_other() {
+    fn a_line_to_install_is_known_for_each_agent_that_has_a_way_and_for_no_other() {
         let lines = install_lines();
         let known: Vec<Agent> = Agent::all().iter().copied().filter(|agent| install_line(*agent).is_some()).collect();
         assert_eq!(lines.iter().map(|(agent, _)| *agent).collect::<Vec<_>>(), known);
         // Mended to the new fact (`build263b`): on Windows Claude's card names its npm line, for the first line is `curl ... | bash`, which a PowerShell cannot run.
         let claude_line = if cfg!(windows) { "@anthropic-ai/claude-code" } else { "claude.ai/install.sh" };
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains(claude_line)), "{lines:?}");
-        // An agent that has no known way is not given a line made up for it (Grok left this list when its card named the package of the registry's entry, 2026-11-19). Mended to the new fact (the real look of
-        // 2026-11-21, item 4): the last two that were on it have a line, dsh the npm line of its package everywhere and Hermes Agent the installer of its own address where a Unix shell runs it.
+        // An agent that has no known way is not given a line made up for it: dsh has the npm line of its package everywhere and Hermes Agent the installer of its own address where a Unix shell runs it.
         let hermes = Agent::from(crate::vendors::VendorId::Hermes);
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Dsh && *line == "npm install -g @deepseek-ai/dsh"), "{lines:?}");
         assert_eq!(lines.iter().any(|(agent, _)| *agent == hermes), !cfg!(windows), "{lines:?}");
-        // What the first screen draws is `get_its`: those lines, and, beside them in the order of the rows, the words of an agent whose card says where to look in the place of a line
-        // (Cursor Agent, Droid, Hermes Agent, Antigravity and Devin CLI, on Windows, with no control to type anything); never a line for it.
-        let its = get_its();
-        let with_a_line: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Line(_))).map(|(agent, _)| *agent).collect();
-        assert_eq!(with_a_line, known);
-        let with_words: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Words(_))).map(|(agent, _)| *agent).collect();
-        // Mended to the new fact (the card of Droid): its card says where to look on Windows too, as Cursor Agent's does.
-        // Mended to the new fact (the Antigravity pack, item 4): on Windows the twelfth card has words in the place of its line too, and stands after Cursor Agent and Droid in the order of the rows.
-        // Mended to the new fact (the card of Devin CLI): the installer of its page and its cask are for a Unix shell, so on Windows its card has words in the place of its line too, and stands after Antigravity's.
-        // Mended to the new fact (the real look of 2026-11-21, item 4): Hermes Agent's installer refuses Windows, so its card has words there too; the five are told by their cards, in the order of the rows.
+        // An agent whose card says where to look in the place of a line (Cursor Agent, Droid, Hermes Agent, Antigravity and Devin CLI, on Windows) has words and no line, in the order of the rows.
         let words_on_windows: Vec<Agent> = Agent::all().iter().copied().filter(|agent| agent.spec().windows.install_words.is_some()).collect();
         let named: Vec<crate::vendors::VendorId> = words_on_windows.iter().map(|agent| agent.id()).collect();
         assert_eq!(
@@ -1061,8 +898,9 @@ mod tests {
             [crate::vendors::VendorId::Cursor, crate::vendors::VendorId::Droid, crate::vendors::VendorId::Hermes, crate::vendors::VendorId::Antigravity, crate::vendors::VendorId::Devin],
             "the cards that say where to look, in the order of the rows"
         );
-        assert_eq!(with_words, if cfg!(windows) { words_on_windows } else { Vec::new() });
-        assert!(its.iter().any(|(agent, how)| *agent == Agent::Dsh && matches!(how, GetIt::Line(_))), "dsh is shown its npm line on every system: {its:?}");
+        let shown: Vec<Agent> = Agent::all().iter().copied().filter(|agent| matches!(get_it(*agent), Some(GetIt::Words(_)))).collect();
+        assert_eq!(shown, if cfg!(windows) { words_on_windows } else { Vec::new() });
+        assert!(matches!(get_it(Agent::Dsh), Some(GetIt::Line(_))), "dsh is shown its npm line on every system");
     }
 
     #[cfg(unix)]

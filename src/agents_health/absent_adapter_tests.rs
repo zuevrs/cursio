@@ -52,7 +52,6 @@ fn the_first_screen_puts_no_adapter_on_the_computer_for_an_agent_that_is_not_her
         program: None,
         probe: Probe::Answered { version: Some("1.0".into()), signed_in: Some(true) },
         hooks: Standing::Done,
-        place: String::new(),
     };
     let absent: Vec<Row> = Agent::all().iter().copied().map(|agent| row(agent, false)).collect();
     assert!(welcome::plan::plan(&absent, true).adapters().is_empty(), "no agent is here, so Continue has no adapter to put in");

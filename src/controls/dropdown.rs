@@ -123,9 +123,9 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for FramedDropdown<T> {
                     }
                 };
                 let library = gpui_kit::component::Theme::global(cx);
-                let (dark, edge) = (library.mode.is_dark(), design::popover_edge(library.popover, library.popover_foreground));
-                // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1 (`pop_wrapper`).
-                mount(pop_wrapper(dark, edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), || DROPDOWN.to_string())), "dropdown-mount")
+                let edge = design::popover_edge(library.popover, library.popover_foreground);
+                // The library draws its own ring and two thin shadows on its menu and cannot be told not to: they are the menu's one edge, and the wrapper adds only the corner (`pop_wrapper`).
+                mount(pop_wrapper(edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), || DROPDOWN.to_string())), "dropdown-mount")
             })
     }
 }

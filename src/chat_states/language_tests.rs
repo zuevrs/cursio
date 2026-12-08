@@ -107,7 +107,7 @@ fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_th
 /// controls that the pages share, the notifications, the check for updates, and the words of what runs.
 // MENDED to the new fact (the crate cut, item 2): `src/motion_flags.rs` is of the slice, since the flags of motion, and the names of the variables that they read, went there from `widgets.rs`;
 // the words of the dead ends and of an error went from `src/chat_states/` to `src/thread_states/`, and the probe names of the band of a dead end to `chat_states/band.rs`.
-const AREA: [&str; 25] = [
+const AREA: [&str; 24] = [
     "src/chat_states.rs",
     "src/chat_states/band.rs",
     "src/thread_states.rs",
@@ -130,7 +130,6 @@ const AREA: [&str; 25] = [
     "src/welcome/stand.rs",
     "src/welcome_ui.rs",
     "src/welcome_ui/folders_page.rs",
-    "src/welcome_ui/moved_keys.rs",
     "src/widgets.rs",
     "src/words_running.rs",
 ];

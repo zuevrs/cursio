@@ -17,8 +17,7 @@
 //! (`keep_to_scope`), and a scope that has no tab left is every project again.
 
 use super::*;
-use crate::design::{self, Surface, Tone};
-use crate::design::{Form, Shaped};
+use crate::design::{self, Tone};
 
 /// The layer the chip's menu is drawn in, which is also its probe name (the one place that keeps a menu of the bar: `show_tab_menu`).
 pub(super) const LAYER: &str = "strip-scope-menu";
@@ -38,8 +37,10 @@ const CHIP_LEAST: f32 = 56.0;
 const CHIP_BESIDES: f32 = 48.0 + 11.0 + 2.0 * (controls::CAPSULE_ROOM - controls::SM);
 /// How tall the well of the filter is, as the well of the model menu's search is.
 const FIELD: f32 = 28.0;
-/// The menu is at least this wide, and never taller than this: more projects than fit scroll.
+/// The menu of the bar's chip is at least this wide, and no menu is taller than `MENU_MOST`: more projects than fit scroll. The menu of the list's chip is as wide as the rows under it
+/// (`Hang::room`) and never narrower than `MENU_FLOOR`, so that its edges are the rows' own and it does not stand out over the panes.
 const MENU_LEAST: f32 = 264.0;
+const MENU_FLOOR: f32 = 200.0;
 const MENU_MOST: f32 = 424.0;
 
 /// How much of the chip is drawn (`scope_chip_in`): all of it where there is room, less where there is not. The bar's chip is `Words` or `Compact`; the chip of the list's head is `Words`,
@@ -87,8 +88,17 @@ struct Place {
     form: ChipForm,
     /// The most it is wide, in points.
     widest: f32,
-    /// Where its menu hangs from, in points of the window; none is the bar's place (`open_scope_menu`).
-    hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+    /// Where its menu hangs from; none is the bar's place (`open_scope_menu`).
+    hangs: Option<Hang>,
+}
+
+/// Where the list's chip hangs its menu from: `at` is the left edge of the column's rows, in points of the window, two under the head's row, and `room` is the width those rows have
+/// between the column's paddings. The menu begins where the rows begin and is at least as wide as they are, so that it covers the rows under it whole: a menu that began at the
+/// chip's own edge, or ended inside the column, cut the titles it stood on in the middle of a word.
+#[derive(Clone, Copy)]
+pub(super) struct Hang {
+    pub(super) at: gpui_kit::Point<gpui_kit::Pixels>,
+    pub(super) room: f32,
 }
 
 // ---- what the menu says, as data ----------------------------------------------------------------------------------------------
@@ -306,11 +316,12 @@ impl Shown {
     }
 }
 
-/// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is pointed at.
+/// The row of the field: the magnifier and the words with one hairline under them, as the model menu's search is. It has no box of its own: a box inside the menu's outline was a
+/// second outline in a small place. It cannot be chosen and is not lit when it is pointed at.
 fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
     let field = field.clone();
     crate::controls::menu_item(move |_, _| {
-        let well = div()
+        let row = div()
             .w_full()
             .h(px(FIELD))
             .mb(px(controls::XS))
@@ -318,11 +329,11 @@ fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
             .flex()
             .items_center()
             .gap(px(controls::SM - 2.0))
-            .shaped(Form::Chip)
-            .pocket(&theme, false)
+            .border_b_1()
+            .border_color(design::row_rule(&theme, Tone::Floating))
             .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().child(field.clone()));
-        probe::named(well, || "strip-scope-filter".to_string())
+        probe::named(row, || "strip-scope-filter".to_string())
     })
     .disabled(true)
 }
@@ -521,7 +532,7 @@ impl Workspace {
     /// The same chip in the title row of the list's head (`sidebar.rs`, his A983a, and since his A1283i the one row of the head, beside the button that puts the list away): in the form that
     /// the room `room` that the head leaves it holds (`chip_form`), up to what a chip is at most, and its menu hangs under its own left edge, at `hangs`, where the bar's chip's hangs from the
     /// bar's. A chip that is given a row of its own (the head has no room for the folder beside what the person put in it) is given the width of that row and has its words.
-    pub(super) fn scope_chip_in_list(&self, room: f32, hangs: gpui_kit::Point<gpui_kit::Pixels>, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn scope_chip_in_list(&self, room: f32, hangs: Hang, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         self.scope_chip_in(Place { form: chip_form(room), widest: room.clamp(BARE_ROOM, CHIP_MOST), hangs: Some(hangs) }, agents, cx)
     }
 
@@ -560,8 +571,6 @@ impl Workspace {
                 .when(small, |chip| chip.big_icon().chrome())
                 .when(matches!(form, ChipForm::Words | ChipForm::Folder), |chip| chip.chevron())
                 .selected(open)
-                // In the bar the chip stands in a capsule while the strip hides (`strip_capsules.rs`): the capsule's rim is the one line, so an open chip adds none of its own. The chip of the list's head stands on no capsule.
-                .in_plate(hangs.is_none() && self.strip_in_capsules())
                 .bright(scope.is_some())
                 .max_w(px(widest))
                 // With no words between them the folder and the chevron stand 4 apart (two gaps round the empty words), and the folder alone is as square as the head's other buttons.
@@ -598,7 +607,7 @@ impl Workspace {
     }
 
     /// Opens the menu under the chip that was pressed, or puts it away when it is open. `hangs` is where that chip says its menu hangs from; a chip that says none is the bar's.
-    pub(super) fn toggle_scope_menu(&mut self, hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_scope_menu(&mut self, hangs: Option<Hang>, window: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER) {
             self.close_tab_menu(window, cx);
         } else {
@@ -609,15 +618,16 @@ impl Workspace {
     /// The menu, hung from the chip that was pressed: its left edge is where that chip's is and it begins two points under it. The bar's chip is the bar's first thing, after the room
     /// for the window's lights and the clock of the Sessions, when the bar has it (`sessions_clock_room`), and the menu begins under the bar's buttons' row; the list's has its own place to say
     /// (`scope_chip_in_list`), which is not the strip's left edge.
-    pub(super) fn open_scope_menu(&mut self, hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_scope_menu(&mut self, hangs: Option<Hang>, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(crate::scale::viewport(window).width);
-        let at = hangs.unwrap_or_else(|| {
+        let at = hangs.map(|hang| hang.at).unwrap_or_else(|| {
             // The room before the bar's first piece: the window's buttons' along the top (and their capsule, where the bar has one for them), the foot's own lead at the foot (`bar.rs`, `pad_left`).
             let lead = if self.bar_at_foot() { crate::design::top_row().foot_lead } else { self.bar_lead(window) };
             let left = lead + self.strip_control_room() + self.sessions_clock_room(width);
             gpui_kit::point(gpui_kit::px(left), self.bar_menu_y(window))
         });
-        let (popup, field) = self.scope_popup(window, cx);
+        let least = hangs.map_or(MENU_LEAST, |hang| hang.room.max(MENU_FLOOR));
+        let (popup, field) = self.scope_popup(least, window, cx);
         self.show_tab_menu(LAYER, None, at, popup, window, cx);
         if let Some(menu) = self.sidebar.menu.as_mut() {
             menu.field = Some(field);
@@ -665,14 +675,14 @@ impl Workspace {
 
     /// The menu: a field that narrows the rows, then the rows (`rows_into`). The field is a row of the menu itself (as the model menu's search is), the keyboard goes to it once the
     /// menu has taken it for its first row, and the first row that is left is the one that is lit when words are typed, so that Return takes it.
-    fn scope_popup(&self, window: &mut Window, cx: &mut Context<Self>) -> (Entity<PopupMenu>, Entity<Field>) {
+    fn scope_popup(&self, least: f32, window: &mut Window, cx: &mut Context<Self>) -> (Entity<PopupMenu>, Entity<Field>) {
         let facts = Rc::new(self.scope_facts(cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
         // The field is made here, so that the window can hold it while the menu is up: a script's `type` is given to it (`Workspace::type_text`).
         let field = cx.new(|cx| Field::new(tr!("Filter or create\u{2026}"), theme, 12.5, window, cx));
         let held = field.clone();
         let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
-            let menu = menu.min_w(px(MENU_LEAST)).max_h(px(MENU_MOST)).scrollable(true);
+            let menu = menu.min_w(px(least)).max_h(px(MENU_MOST)).scrollable(true);
             let focus = field.read(cx).focus.clone();
             // The field is given to what makes the rows each time, not kept by it: what the field's listener holds lives as long as the field, and a field that held itself would
             // never be let go of when its menu is shut.

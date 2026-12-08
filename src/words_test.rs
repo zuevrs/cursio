@@ -1388,7 +1388,9 @@ mod translations {
         // Nine of the group's texts are there and stay, being no text of a window: the two wire words that a line of the plan is known by (`some {have} {all}`, `trouble {}`), the two marks that the
         // dump of a script has for a button and a tick (` [Sign in]`, ` [ticked]`) and the variables that `widgets` reads (`CURSIO_SCRIPT`, `CURSIO_MOTION` twice, `CURSIO_GOLDEN`, `PATH`).
         // MENDED to the new fact (the crate cut, item 2: the five quoted names of `widgets.rs` that the scan took for English, the variables `CURSIO_MOTION` twice, `CURSIO_SCRIPT`, `CURSIO_GOLDEN` and `PATH`, went with the flags of motion to `motion_flags.rs`, which the scan does not read): 44 to 39.
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 39),
+        // Lowered by 1 with the ` [Sign in]` mark that the dump of the first screen had for a button (`welcome_ui.rs`): the first screen has no button but Continue now, so its dump has no mark
+        // for one (39 to 38, the scanner of this file said so).
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 38),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;

@@ -243,7 +243,7 @@ mod tests {
         // first run has no `Phase` of its own any more, so the four states are the four rows that the first run can find an agent as. The rule they must agree with is the same.
         let answered = |signed_in| Probe::Answered { version: Some("1.0".into()), signed_in: Some(signed_in) };
         for (state, here, probe) in [(State::NotFound, false, Probe::Pending), (State::Found, true, Probe::Pending), (State::NeedsSignIn, true, answered(false)), (State::Ready, true, answered(true))] {
-            let row = Row { agent: Agent::Claude, here, program: None, probe, hooks: Standing::Done, place: String::new() };
+            let row = Row { agent: Agent::Claude, here, program: None, probe, hooks: Standing::Done };
             let (installed, signed_in) = standing_of(&state);
             // Mended to the new fact (b4738): the first screen's dot says `Found` for an agent that is here and has said nothing of being signed in, and `serves` is the old "here and not
             // known to be signed out" that this candidate has always been.

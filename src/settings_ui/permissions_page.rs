@@ -90,15 +90,6 @@ impl Permission {
     }
 }
 
-/// What the first card says of these asks (`welcome_ui`): the names that this page gives what Cursio may ask macOS for, in the order it lists them, and the page's own title, so that the card
-/// and the page never name two sets. None where the page is not listed (Windows asks for none of the four).
-pub(crate) fn asked_words() -> Option<(Vec<&'static str>, &'static str)> {
-    if mac_only::windows_here() {
-        return None;
-    }
-    Some((Permission::ALL.iter().map(|which| which.title()).collect(), Page::Permissions.title()))
-}
-
 /// How macOS stands towards Cursio about one of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Standing {

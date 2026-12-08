@@ -3,13 +3,10 @@
 //! to is the keymap's, which the headless build does not have.
 
 use crate::import::keys_cli::Block;
-use crate::import::{KeyFound, KeyRead, keys_found, read_keys};
+use crate::import::KeyRead;
 use crate::config::KeysConfig;
 use crate::config_edit::{self, Pick};
-use crate::keymap::chord::Chord;
-use crate::keymap::edit::{Token, same_token};
 use crate::keymap::presets::{self, Brought, Fate, Wanted};
-use crate::keymap::table::row_of;
 use std::path::Path;
 
 /// What each key of each file comes to, in the order of the files and of their plans (a fate for a key that has a line, none for a key that has
@@ -59,50 +56,6 @@ pub fn write_in(path: &Path, brought: &Brought) -> Result<crate::install::Wrote,
     config_edit::save_in(path, &changes(brought))
 }
 
-/// A key of another terminal that is in `[keys]` now: how that terminal words it, what Cursio calls the command it runs, and the key as Cursio shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Moved {
-    pub theirs: String,
-    pub command: String,
-    pub glyphs: String,
-}
-
-/// Up to `most` of the keys of `reads` whose lines are in `keys` now, a command once, in the order of the files and of their bindings. A key is in when the
-/// row of its command has the same key, however it is spelled; a key that was left out, or that the person took out again, or that Cursio has already
-/// with no row of its own, is not listed: nothing is listed for a person who moved nothing.
-pub fn moved(reads: &[&KeyRead], keys: &KeysConfig, most: usize) -> Vec<Moved> {
-    let prefix = keys.prefix.as_deref().and_then(Chord::parse);
-    let mut out: Vec<Moved> = Vec::new();
-    for read in reads {
-        for plan in &read.plans {
-            if out.len() >= most {
-                return out;
-            }
-            let (Some(id), Some(word)) = (plan.ours, plan.line.as_deref()) else { continue };
-            let Some(token) = Token::parse(word) else { continue };
-            let held = keys.rows.get(id).is_some_and(|words| words.iter().filter_map(|word| Token::parse(word)).any(|own| same_token(&own) == same_token(&token)));
-            let command = row_of(id).map_or_else(|| id.to_string(), |row| row.words.to_string());
-            if held && !out.iter().any(|seen| seen.command == command) {
-                out.push(Moved { theirs: plan.found.key.clone(), command, glyphs: token.glyphs_after(prefix.as_ref()) });
-            }
-        }
-    }
-    out
-}
-
-/// `moved` for the files that `found` names: each is read as the sheet reads it (a file that cannot be read has no keys here), and nothing is written.
-pub fn moved_in(found: &[KeyFound], keys: &KeysConfig, most: usize) -> Vec<Moved> {
-    let reads: Vec<KeyRead> = found.iter().filter_map(|one| read_keys(one.source, &one.path).ok()).collect();
-    let reads: Vec<&KeyRead> = reads.iter().collect();
-    moved(&reads, keys, most)
-}
-
-/// The same for the other terminals of this person, against the config as it is now. It reads files, and a binary list of iTerm2's runs `plutil`, so it
-/// is asked on a thread of its own.
-pub fn moved_here(most: usize) -> Vec<Moved> {
-    moved_in(&keys_found(), &crate::config::Config::load().0.keys, most)
-}
-
 /// What becomes of each key of `cursio import --keys`, in the words of a row: a key that a person has set already is told in the same words
 /// as the window tells it. The command line has no table of commands, so `main` hands it this (`keys_cli::set_remarks`).
 pub fn remarks(blocks: &[Block]) -> Vec<Vec<Option<String>>> {
@@ -121,6 +74,3 @@ pub fn remarks(blocks: &[Block]) -> Vec<Vec<Option<String>>> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

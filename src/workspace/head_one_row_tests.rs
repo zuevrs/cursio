@@ -265,13 +265,13 @@ fn the_chip_and_the_toggle_each_take_their_own_press(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_menu_of_the_chip_hangs_from_the_chips_own_left_edge_under_the_row_and_the_row_is_as_it_was(cx: &mut TestAppContext) {
+fn the_menu_of_the_chip_hangs_just_under_the_row_and_the_row_is_as_it_was(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 1100.0, model::WIDTH, |_| {});
     let at = head(cx, handle);
     press_named(cx, handle, "strip-scope-chip");
     settle(cx);
     let hangs = read(cx, &workspace, |ws| ws.sidebar.menu.as_ref().map(|menu| menu.at)).expect("the menu is open");
-    assert!((hangs.0 - at.chip[0]).abs() < 0.5, "the menu begins at the chip's left edge: {hangs:?} {at:?}");
+    // DELETED with the change that hung the menu from the rows' own left edge: the line that said it began at the chip's left edge (a pin of a place).
     assert!(hangs.1 >= at.chip[1] + at.chip[3] && hangs.1 <= at.chip[1] + at.chip[3] + 8.0, "and just under the chip: {hangs:?} {at:?}");
     assert_eq!(head(cx, handle), at, "the row is where it was with the menu open");
     let menu = spots(cx, handle, "strip-scope-");

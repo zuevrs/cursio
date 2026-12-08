@@ -10,31 +10,18 @@
 # The Welcome screen, as it is drawn
 Welcome to Cursio	Добро пожаловать в Cursio
 Continue	Продолжить
-What exactly?	Что именно?
 Looking for your agents	Ищем ваших агентов
 No agent found on this Mac	На этом Mac не найден ни один агент
-Let Cursio watch and teach my agents	Разрешить Cursio следить за моими агентами и учить их
-Cursio watches your agents to tell you when one needs you, and teaches them to use it. It changes only their own settings folders, and you can undo it in Settings.	Cursio следит за вашими агентами, чтобы сообщить, когда кому-то из них нужны вы, и учит их им пользоваться. Он меняет только их собственные папки настроек, а отменить это можно в Настройках.
-Once a day Cursio asks GitHub, npm and your agents' download pages what is newest. Settings, General turns that off.	Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые. Отключить это можно в Настройках, на странице «Основные».
+Set up my agents so Cursio can tell me when one needs me	Настроить моих агентов, чтобы Cursio сообщал мне, когда кому-то из них нужна моя помощь
+Only your agents' own settings change	Меняются только собственные настройки агентов
+You can undo it any time in Settings, Agents.	Отменить можно в любой момент в Настройках, на странице «Агенты».
+could not be set up	не удалось настроить
 
-# What the sentence does not say of an agent
-
-# The line under the marks: who is ready (one word for one agent and one for many), who has to sign in, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
-{name} is ready	{name} готов
-{names} are ready	{names} готовы
+# The line under the marks for the one agent that has to sign in, the sentence of an agent that is only found, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
 {name} needs sign-in	{name}: нужно войти
-{name} is found	{name} найден
-Not taught yet: {names}.	Пока не обучены: {names}.
-It has no skills folder that Cursio knows of.	Папка навыков неизвестна.
-Cursio does not read its skills.	Cursio не читает его навыки.
-Cursio has not seen it load a linked skill.	Не замечено, чтобы он подхватывал навык по ссылке.
 Cursio cannot see whether it is signed in. If it is not, its first message will say so.	Cursio не видит, вошёл ли он. Если нет, об этом скажет его первое сообщение.
 Cursio cannot see whether they are signed in. If one is not, its first message will say so.	Cursio не видит, вошли ли они. Если кто-то не вошёл, об этом скажет первое сообщение.
 {first} and {last}	{first} и {last}
-
-# The line under the rows that names the agents that are not here (its action, `Install…`, is the Agents page's, below), and the clause that says where the screen comes back from (src/welcome/plan.rs, src/welcome_ui.rs)
-Not found: {names}	Не найдено: {names}
-This screen comes back when the install ends, or from {command} in the command palette.	Этот экран вернётся, когда установка закончится, или его можно открыть командой «{command}» в палитре команд.
 
 # Node.js, where a Thread needs it
 Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.	Node.js не найден, а Тред для {names} без него не работает: скачайте его на {url} и снова запустите Cursio.
@@ -49,15 +36,12 @@ its settings could not be written	не удалось записать его н
 this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are	это окно хранит свои данные в собственной папке, поэтому не трогает папки агентов
 {n} agent	{n} агент	{n} агента	{n} агентов
 
-# The table that "What exactly?" opens
+# Words of lists that other windows use too
 Agent	Агент
-Watching	Наблюдение
 Skill	Навык
 Note	Заметка
 yes	да
 no	нет
-itself	сам
-Watching tells Cursio when an agent waits. Skill and note teach the agent what Cursio can do. A settings file that is changed is kept as it was, beside it.	Наблюдение сообщает Cursio, когда агент ждёт. Навык и заметка учат агента тому, что умеет Cursio. Изменённый файл настроек сохраняется рядом в прежнем виде.
 
 # The palette and the one search: rows that prove the layer there (a title, the words a row is found by, a name in a sentence, two counted nouns).
 # A row is found by its English title and its English words as well as by these (src/palette/search_words.rs), so a row here never repeats them.
@@ -222,8 +206,6 @@ Can't reach {host}	Не удаётся открыть {host}
 This page could not be opened	Не удалось открыть страницу
 Opens {name}’s own screen: {what}, and you are back here.	Откроется собственный экран {name}: {what}, и вы вернётесь сюда.
 Opens {name}’s own screen: {what}, quit it, and you are back here.	Откроется собственный экран {name}: {what}, закройте его, и вы вернётесь сюда.
-Opens {name}’s own screen: {what}. This card comes back when it is done.	Откроется собственный экран {name}: {what}. Эта карточка вернётся, когда всё будет готово.
-Opens {name}’s own screen: {what}, then quit it. This card comes back when it ends.	Откроется собственный экран {name}: {what}, затем закройте его. Эта карточка вернётся, когда он закроется.
 Sign in opens {name}’s own screen in a tab: {what} ({command}).	Вход откроет собственный экран {name} во вкладке: {what} ({command}).
 sign in there, paste the code from the browser if it asks	войдите там, вставьте код из браузера, если он спросит
 answer what it asks (whether to trust the folder, then how to sign in: Google, a Gemini API key or Vertex AI), paste the code from the browser if it asks	ответьте на его вопросы (доверять ли папке, затем как войти: через Google, ключом Gemini API или через Vertex AI), вставьте код из браузера, если он спросит
@@ -6498,7 +6480,6 @@ A subagent of yours: type its name	Ваш субагент: введите ег�
 not trusted: Codex skips it until /hooks	не доверен: Codex пропускает его, пока вы не откроете /hooks
 1 not trusted: Codex skips it until /hooks	1 не доверен: Codex пропускает его, пока вы не откроете /hooks
 {count} not trusted: Codex skips them until /hooks	{count} не доверены: Codex пропускает их, пока вы не откроете /hooks
-Later macOS may ask to allow {names}. See {page} in Settings.	Позже macOS может спросить разрешение: {names}. Подробнее: {page} в настройках.
 What changed and is not committed, as a patch	Что изменилось и не закоммичено, в виде патча
 All that this branch changed since it left the trunk	Всё, что эта ветка изменила с тех пор, как ушла от основной
 The last 80 lines of the nearest terminal	Последние 80 строк ближайшего терминала
@@ -7809,12 +7790,6 @@ Resets now	Сбрасывается сейчас
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
 Press the sign to ask {name} for what is left of its quotas.	Нажмите на знак, чтобы спросить у {name}, что осталось от его квот.
 Not read here: look in {name}'s own screen (Show Terminal, then {commands}).	Здесь не читается: загляните на собственный экран {name} («Показать Терминал», затем {commands}).
-# src/firstrun.rs
-Go through it there: this card comes back when it is done.	Пройдите это там: эта карточка вернётся, когда всё закончится.
-Type /login in it, then quit it. This card comes back when it ends.	Введите в нём /login, затем закройте его. Эта карточка вернётся, когда это закончится.
-It asks how to sign in on its first screen: answer it, then quit it. This card comes back when it ends.	Он спрашивает, как войти, на первом экране: ответьте ему, затем закройте его. Эта карточка вернётся, когда это закончится.
-It sets up its provider there: answer what it asks. This card comes back when it is done.	Он настраивает своего провайдера там: отвечайте на его вопросы. Эта карточка вернётся, когда всё закончится.
-Go through what it asks there; Cursio has not seen this sign-in yet. This card comes back when it is done.	Пройдите то, что он спрашивает, там; Cursio ещё не видел этот вход. Эта карточка вернётся, когда всё закончится.
 # src/io_words.rs
 it is not text that Cursio can read	это не текст, который Cursio может прочитать
 it is a folder, not a file	это папка, а не файл
@@ -7941,9 +7916,6 @@ Needs sign-in	Нужен вход
 Check failed	Проверка не удалась
 Needs an update	Нужно обновление
 Install…	Установить…
-# src/welcome_ui/moved_keys.rs
-Keys you brought along	Клавиши, которые вы принесли с собой
-The rest are in Settings, Keyboard.	Остальные — в настройках, на странице «Клавиатура».
 # src/words_running.rs
 Processes	Процессы
 Processes in this pane	Процессы в этой панели
@@ -9379,8 +9351,6 @@ Ended sessions, under their project	Завершённые сессии, под 
 Archived ones, dimmed in the list	Архивные, приглушены в списке
 Cursio cannot hear it yet	Cursio пока его не слышит
 Cursio hears only part of it	Cursio слышит его только частично
-The install of {name} did not finish.	Установка {name} не завершилась.
-Show the terminal	Показать терминал
 # the steps and the outcome of putting Cursio on a Computer (`remote_update::Step`, `Outcome`): each a sentence of its own, put one after the other
 Asking what is there…	Спрашиваем, что там…
 Sending Cursio… {sent} of {of}	Отправляем Cursio… {sent} из {of}
@@ -9604,9 +9574,6 @@ Reconnect {name}	Переподключить {name}
 reconnect retry again connection lost dropped computer machine remote ssh server host	переподключить повторить снова связь потеряна оборвалась компьютер машина удалённый ssh сервер хост
 new session create add	новая сессия создать добавить
 reconnect	переподключить
-
-# The keys worth knowing at the end of the Welcome card
-Keys worth knowing	Клавиши, которые стоит знать
 
 # The icon of Cursio to drag into the list of System Settings, on the page of permissions
 Drag into the list in System Settings	Перетащите в список в Системных настройках

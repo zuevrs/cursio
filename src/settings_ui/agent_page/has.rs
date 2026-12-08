@@ -5,7 +5,7 @@
 //! with the kinds named under it (a row for each said `Add one in ~/.codex/skills` five times over, and a list of what the agent does not have is no answer to `what it has`); where each one is
 //! added is on its tip. Every such row is a press that opens Customize, narrowed to that agent (`SettingsEvent::OpenCustomizeFor`). A kind that the card says the agent has none of (`Cell::Not`)
 //! is not drawn: there is nothing to say of a thing that is not there. A kind that Cursio does not read of it yet (`Cell::Unknown`) is said so, with no count, for a list that is not read must
-//! not look like a list that is empty (the first screen says the same of skills, `welcome::plan::Less`): where the card says why, or where the agent's own screen has the kind, it is a row of its
+//! not look like a list that is empty: where the card says why, or where the agent's own screen has the kind, it is a row of its
 //! own (the reason, and the link that starts the agent there); the others are named together in one quiet line under the rows. Those take no press: Customize has nothing to open for them.
 
 use super::*;

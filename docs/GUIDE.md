@@ -21,9 +21,9 @@ How it works, in short: [The window](#the-window), [A Thread](#a-thread), [From 
 
 You get a conversation with a coding agent in your project's folder, drawn as messages and rows instead of a screen of text. Nothing is sent until you write.
 
-1. Open Cursio. The first time, a setup screen shows a mark for each agent it knows: `Ready` where the agent says it is signed in, `Found` where it is here and cannot say, and a quiet `Sign in` on the row of each that is not ready. One line names the agents that are not installed, with `Install…`. Press **Continue**.
-2. One switch on that screen, *Let Cursio watch and teach my agents*, is on. It gives each agent that is ready a few lines in its own settings, so that Cursio can tell when the agent works, waits or asks you, and a short skill that tells the agent how to use Cursio.
-3. Only the agents' own settings folders change. *What exactly?* lists each file, and Settings, Agents undoes it.
+1. Open Cursio. The first time, a setup screen shows a mark for each agent it knows, with a dot that is green where the agent is on your Mac, amber where it said it has to sign in and grey where it is not installed. Press **Continue**.
+2. One switch on that screen, *Set up my agents so Cursio can tell me when one needs me*, is on. It gives each agent that is here a few lines in its own settings, so that Cursio can tell when the agent works, waits or asks you, and a short skill that tells the agent how to use Cursio.
+3. Only the agents' own settings folders change, and Settings, Agents undoes it.
 4. If agents have worked in folders before, a second page, *Pick a folder to start in*, offers up to six of them. Pick one and press **Start**, and a Thread opens in that folder with an agent that is ready.
 5. Write what you want and press Return. Without a folder, the first tab is the page of tiles with the agent that is ready lit: Return starts it, and typing starts it with your words in its field.
 6. While the agent works, one dim line under the last row says what it does now. When it asks, the question is a card over the field: **Allow**, **Reject** or **Always allow**. For a shell command the buttons say **Run**, **Skip** and **Always run**.
@@ -35,7 +35,7 @@ You get a conversation with a coding agent in your project's folder, drawn as me
   <img alt="A Thread with Claude Code at work. A line says it explored 2 files and made 2 searches, a second says it is editing 2 files and has run 2 commands (+13 −1) and opens into the rows, and the last row, Running cargo test, is the one in progress." src="img/thread-at-work-light.png">
 </picture>
 
-Cursio never installs an agent. With none found, *Show how to install* lists the install line of each agent, and *Install in a terminal* beside a line types it into a new Terminal tab and leaves the Return to you. The palette's *Set up agents* shows the setup screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
+Cursio never installs an agent. The Thread of an agent that is not installed has *Show how to install*, which lists the install line of each agent, and *Install in a terminal* beside a line types it into a new Terminal tab and leaves the Return to you. The palette's *Set up agents* shows the setup screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
 
 **Next:** [Run several agents at once](#run-several-agents-at-once).
 

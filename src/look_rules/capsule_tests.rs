@@ -122,6 +122,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/tsp_view.rs", "bar 2", "the progress track and its fill, 4 points"),
     ("src/view.rs", "dot 1", "a gutter mark of a command block, 4 points wide"),
     // MENDED to the new fact: the dot matrix is gone (the mark of work is the creature, drawn as a path), so the file has the round button and the dot.
+    ("src/welcome_ui.rs", "dot 1", "the ring of the page's own colour round the dot at the corner of an agent's mark, so that the dot reads against the tile"),
     ("src/widgets.rs", "icon 1, dot 1", "round_button is round with an icon only, and the dot is a dot"),
     ("src/workspace.rs", "dot 1", "the handle of a split divider, 3 points"),
     ("src/workspace/browser_view.rs", "disc 1", "the ring of a click ripple over the page"),

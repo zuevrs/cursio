@@ -946,8 +946,6 @@ pub struct Chip {
     /// Where it was drawn, for its tooltip, and the words it shows (`widgets::Anchor`); the mark is drawn only when it has one.
     anchor: widgets::Anchor,
     tipped: bool,
-    /// It stands in a plate (a capsule that has its own rim): while it is picked it is filled and has no line of its own along its top (`in_plate`).
-    in_plate: bool,
 }
 
 /// A chip with these words on it.
@@ -982,7 +980,6 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         height: ICON_BUTTON,
         anchor: widgets::Anchor::default(),
         tipped: false,
-        in_plate: false,
     }
 }
 
@@ -1015,12 +1012,6 @@ impl Chip {
     /// Whether what it opens is open.
     pub fn selected(mut self, open: bool) -> Self {
         self.selected = open;
-        self
-    }
-
-    /// It stands in a plate, a capsule that has its own rim (`Surface::plate`): while it is open it is filled and draws no line of its own along its top, which would be a second outline beside the capsule's.
-    pub fn in_plate(mut self, in_plate: bool) -> Self {
-        self.in_plate = in_plate;
         self
     }
 
@@ -1104,11 +1095,8 @@ impl RenderOnce for Chip {
         let el = lit_pressed_on(self.el, self.id, self.selected, self.corner, self.on, self.height, &theme, window, cx);
         let el = if pointed.is_some() { el.group(box_group.clone()) } else { el };
         el.when_some(gate, pressed_gate)
-            .when(self.selected, |el| {
-                let el = el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on });
-                // A chip in a capsule has the capsule's rim: a lighter line along its own top would be a second one (his A1144f).
-                el.children(top_edge(&theme, self.corner).filter(|_| !self.in_plate))
-            })
+            // The fill alone says that a chip is open: the lighter line that Glass drew along its top stood over it as a stray strip, in a capsule and out of one.
+            .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }))
             .children(self.icon.map(|icon| {
                 let picture = if self.big_icon { glyph(icon, ICON, colour) } else { glyph(icon, ICON_SMALL, colour) };
                 match pointed {
@@ -1668,13 +1656,14 @@ fn come_up<E: Styled + IntoElement + 'static>(card: E, id: &'static str, time: D
     })
 }
 
-/// The frame that a menu of the library is given from outside: the corner and the three layers of step 1 (`design::POP`), no fill and no ring. The library's own menu has a fill and
-/// draws a ring and two thin shadows of its own, and there is no way to turn them off from outside (`popover_style` is called by `PopupMenu::render` whatever the theme says, and a
-/// clip would leave a dark wedge at each rounded corner), so a menu in this wrapper shows ITS ring and layers and these three under them. The halo is the tight one of a step and
-/// no longer the far one of a sheet; the stack of the two is what a wrapper cannot take away (`build166_surfaces_halo_menus`, s6 and s7). On Windows the frame also has the
-/// line that a Windows menu has round it (`pop_wrapper_as`); `edge` is the colour of that line and is not read anywhere else.
-pub fn pop_wrapper(dark: bool, edge: Hsla) -> Div {
-    pop_wrapper_as(crate::caption::windows_window(), dark, edge)
+/// The frame that a menu of the library is given from outside: the corner of a `Popup` (`design::POP.form`) and nothing else, no fill, no ring and no shadow. The library's own menu
+/// has a fill and draws a ring (one point, a tenth of the text) and two thin shadows of its own, and there is no way to turn them off from outside (`popover_style` is called by
+/// `PopupMenu::render` whatever the theme says, and a clip would leave a dark wedge at each rounded corner), so that ring and those two shadows ARE the menu's edge: a menu is one
+/// layer, as Rex Beta's popover is (a one-point border and one shadow of black at 12 per cent with a radius of 4 and no offset, `ToolbarCapsuleView`). The wrapper used to cast the
+/// three layers of step 1 under the library's own, and the two stacked read as a heavy double edge on a panel of the same grey. On Windows the frame also has the line that a Windows
+/// menu has round it (`pop_wrapper_as`); `edge` is the colour of that line and is not read anywhere else.
+pub fn pop_wrapper(edge: Hsla) -> Div {
+    pop_wrapper_as(crate::caption::windows_window(), edge)
 }
 
 /// `pop_wrapper` for a window that is a Windows one (`windows`) or is not, so that a test says both.
@@ -1683,10 +1672,10 @@ pub fn pop_wrapper(dark: bool, edge: Hsla) -> Div {
 /// no `Theme` of ours at hand). The library's own ring is ten per cent of the text laid over the shadows and does not read as a line there, so a menu looked like a soft smudge with
 /// no edge. The line is a border of the wrapper: GPUI paints a border after what is inside (`Style::paint`), so it lies over the menu's own edge, in the pixel where the menu's ring
 /// is, and the wrapper takes that pixel of room at each side. Every menu and list that stands in this wrapper has it and none has a line of its own, so there is no second style.
-/// A Mac and a Linux get the frame as it was, byte for byte.
-pub(crate) fn pop_wrapper_as(windows: bool, dark: bool, edge: Hsla) -> Div {
+/// A Mac and a Linux get the corner alone.
+pub(crate) fn pop_wrapper_as(windows: bool, edge: Hsla) -> Div {
     // The corner is the one of the step's form (`design::POP.form`, a `Popup`): `pop_wrapper_tests` holds the two together.
-    let frame = div().shaped(design::POP.form).shadow(design::POP.shadow.cast_in(dark));
+    let frame = div().shaped(design::POP.form);
     if windows { frame.border_1().border_color(edge) } else { frame }
 }
 
@@ -1758,7 +1747,7 @@ impl gpui_kit::Element for PopupCorner {
 pub const MENU_PRIORITY: usize = 2;
 
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
-/// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner and the three layers of step 1 round the library's own frame),
+/// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner round the library's own frame),
 /// comes in as a menu does (`mount`), and is kept inside the window. It is drawn at `MENU_PRIORITY`, over the cards of a Thread's field.
 pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
     popup_layer_from(id, menu, at, gpui_kit::Anchor::TopLeft, away)
@@ -1770,8 +1759,7 @@ pub fn popup_layer_from(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f3
     PopupLayer { id, menu: menu.clone(), at, corner, away }.into_any_element()
 }
 
-/// What `popup_layer` is made of when it is drawn, which is when the family of the window is known (the shadow of what floats
-/// is the deeper on a dark one).
+/// What `popup_layer` is made of when it is drawn, which is when the colours of the library are known (the line of a Windows menu is read from them).
 #[derive(IntoElement)]
 struct PopupLayer {
     id: &'static str,
@@ -1784,7 +1772,6 @@ struct PopupLayer {
 impl RenderOnce for PopupLayer {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let library = gpui_kit::component::Theme::global(cx);
-        let dark = library.mode.is_dark();
         let edge = design::popover_edge(library.popover, library.popover_foreground);
         let (away_left, away_right) = (self.away.clone(), self.away);
         let (id, at, menu, corner) = (self.id, self.at, self.menu, self.corner);
@@ -1800,8 +1787,8 @@ impl RenderOnce for PopupLayer {
                 .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
                 .child(
                     anchored().anchor(corner).position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
-                        // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1.
-                        pop_wrapper(dark, edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), move || id.to_string())),
+                        // The library draws its own ring and two thin shadows on its menu and cannot be told not to: they are the menu's one edge, and the wrapper adds only the corner.
+                        pop_wrapper(edge).child(crate::probe::named(div().child(PopupCorner::new(menu)), move || id.to_string())),
                         id,
                     )),
                 ),

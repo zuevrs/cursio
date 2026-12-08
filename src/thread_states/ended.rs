@@ -76,7 +76,7 @@ pub fn folder_gone_line(folder: &std::path::Path) -> String {
 }
 
 /// The reason that the card of a Thread whose program is not there gives: `ended_line` for the program of the agent, and, where what is not there is the launcher of an npm
-/// adapter (`npx`: Claude Code, Codex and pi go through one), the sentence of the first screen about Node.js (`plan::node_words`), for it is Node.js that is missing and the
+/// adapter (`npx`: Claude Code, Codex and pi go through one), the sentence about Node.js (`plan::node_words`), for it is Node.js that is missing and the
 /// agent may well be installed. `command` is what the pane was started with.
 pub fn not_installed_reason(agent: &str, code: Option<i32>, command: Option<&str>) -> String {
     if node_is_missing(command) {

@@ -9,7 +9,7 @@ use crate::agents_health::{self, Found, Grade, Kind};
 use crate::firstrun::{Probe, Row};
 
 fn row(agent: Agent, here: bool, probe: Probe) -> Row {
-    Row { agent, here, program: None, probe, hooks: Standing::Done, place: String::new() }
+    Row { agent, here, program: None, probe, hooks: Standing::Done }
 }
 
 fn answered(signed_in: Option<bool>) -> Probe {

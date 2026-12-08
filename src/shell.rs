@@ -51,7 +51,6 @@ mod quick_terminal;
 #[cfg(all(test, feature = "offscreen"))]
 mod quick_terminal_tests;
 mod point_words;
-mod sign_in_back;
 mod door;
 pub(crate) mod launch;
 #[cfg(all(test, feature = "offscreen"))]
@@ -172,9 +171,6 @@ mod settings_window_tests;
 // What the actions of the settings window do to the windows: the first window comes forward to show the result and the settings window stays open; from the sheet, the sheet goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_window_actions_tests;
-// The line of the first card that says what macOS may ask for opens the settings on that page, and the card stays.
-#[cfg(all(test, feature = "offscreen"))]
-mod permissions_door_tests;
 // A link to a setting that the system handed over opens the settings at the page and the row it names (b3477).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_link_tests;
@@ -480,8 +476,6 @@ pub struct Shell {
     /// The welcome, while it is open over the window.
     welcome: Option<Entity<WelcomeView>>,
     _welcome_events: Option<Subscription>,
-    /// The sign-ins that the welcome started in a tab and that are not over: each brings the welcome back when its program ends.
-    sign_ins: Vec<sign_in_back::Watch>,
     /// What the config file was when it was last looked at (by the window
     /// itself, when it wrote it, or by the clock).
     config_seen: Option<Stamp>,
@@ -723,7 +717,6 @@ impl Shell {
             settings_memory: None,
             welcome: None,
             _welcome_events: None,
-            sign_ins: Vec::new(),
             config_seen: config_stamp(),
             config_watch: None,
             display_watch: None,
@@ -1414,7 +1407,7 @@ impl Shell {
 
     fn on_welcome(
         &mut self,
-        card: &Entity<WelcomeView>,
+        _card: &Entity<WelcomeView>,
         event: &WelcomeEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1423,38 +1416,6 @@ impl Shell {
             WelcomeEvent::Done => self.close_welcome(window, cx),
             WelcomeEvent::Continued { told, note } => self.welcome_ended(told, *note, None, window, cx),
             WelcomeEvent::Started { folder, told, note } => self.welcome_ended(told, *note, Some(folder.clone()), window, cx),
-            WelcomeEvent::SignIn(agent) => {
-                // What the person set on the card is kept: it comes back by itself when the sign-in's program ends.
-                let left = card.read(cx).leaving();
-                self.close_welcome(window, cx);
-                // The agent's own sign-in, in a tab of its own on this Mac: the person goes through it there.
-                let (home, line) = (crate::procinfo::home(), crate::firstrun::sign_in_line(*agent));
-                let opened = self.local().update(cx, |workspace, cx| workspace.open_tab_running(home, Some(line), window, cx));
-                if let Some((pane, terminal)) = opened {
-                    self.watch_sign_in(*agent, left, pane, false, &terminal, window, cx);
-                }
-                self.notifier.announce(tr!("Cursio"), &crate::firstrun::sign_in_note(*agent), cx);
-            }
-            WelcomeEvent::Install(agent, line) => {
-                // What the same control of Settings, Agents does (`SettingsEvent::TypeInNewTab`): a new shell tab with the line typed and not
-                // run, its Return the person's. The card goes away for it, as it covers the window; what the person had set on it is kept, and it
-                // comes back by itself, as for a sign-in, when the program that is run in that tab ends, with the agent looked for again (b4741): the
-                // person who installs here is not left with a first screen that is closed for good and a Continue that was never pressed.
-                let left = card.read(cx).leaving();
-                self.close_welcome(window, cx);
-                let line = line.clone();
-                let opened = self.local().update(cx, |workspace, cx| workspace.open_tab_typing(line, false, window, cx));
-                if let Some((pane, terminal)) = opened {
-                    self.watch_sign_in(*agent, left, pane, true, &terminal, window, cx);
-                }
-            }
-            WelcomeEvent::ShowInstallTab(pane) => {
-                // The door of an install that did not finish: the card goes away as Skip sends it, and the tab that the install ran in is shown, if it is still open. Nothing is run.
-                self.close_welcome(window, cx);
-                self.local().update(cx, |workspace, cx| workspace.reveal(*pane, window, cx));
-            }
-            // The Settings window opens on the page of what macOS may ask for; the card stays in this window with what the person set on it.
-            WelcomeEvent::OpenPermissions => self.open_permissions(window, cx),
         }
     }
 

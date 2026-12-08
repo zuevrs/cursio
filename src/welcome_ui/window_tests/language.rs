@@ -23,15 +23,7 @@ fn with_english_the_welcome_says_the_words_it_always_said(cx: &mut TestAppContex
     assert_eq!(i18n::lang(), Lang::En);
     let (_guard, _handle, view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
     let said = describe(cx, &view);
-    let (sentence, update) = (format!("  sentence: {}\n", plan::ONE_SENTENCE), format!("  update line: {}\n", plan::UPDATE_LINE));
-    let words: [&str; 5] = [
-        "  footer: [Continue]\n",
-        "  switch: on (Let Cursio watch and teach my agents)\n",
-        "  exactly: closed [What exactly?]\n",
-        &sentence,
-        &update,
-    ];
-    for words in words {
+    for words in ["  footer: [Continue]\n", &format!("  switch: on ({})\n", plan::SWITCH_WORDS)] {
         assert!(said.contains(words), "{words:?} in {said}");
     }
 }
@@ -40,16 +32,10 @@ fn with_english_the_welcome_says_the_words_it_always_said(cx: &mut TestAppContex
 fn with_russian_the_words_that_are_drawn_are_russian_and_the_labels_of_the_description_are_not(cx: &mut TestAppContext) {
     let rows = || vec![ready(Agent::Claude), away(Agent::Codex)];
     let said = said_in(cx, Lang::Ru, rows());
-    for words in [
-        "  footer: [Продолжить]\n",
-        "  switch: on (Разрешить Cursio следить за моими агентами и учить их)\n",
-        "  exactly: closed [Что именно?]\n",
-        "  sentence: Cursio следит за вашими агентами, чтобы сообщить, когда кому-то из них нужны вы",
-        "  update line: Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов",
-    ] {
+    for words in ["  footer: [Продолжить]\n", "  switch: on (Настроить моих агентов, чтобы Cursio сообщал мне, когда кому-то из них нужна моя помощь)\n"] {
         assert!(said.contains(words), "{words:?} in {said}");
     }
-    for old in ["Continue", "What exactly?", "Let Cursio watch", "Cursio watches your agents", "Once a day"] {
+    for old in ["Continue", "Set up my agents"] {
         assert!(!said.contains(old), "{old:?} is still in {said}");
     }
     // The description is the same one in English: the same lines, with the same labels, in the same order.
@@ -61,7 +47,7 @@ fn with_russian_the_words_that_are_drawn_are_russian_and_the_labels_of_the_descr
 fn with_russian_the_welcome_draws_the_same_controls_under_the_same_names(cx: &mut TestAppContext) {
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let (_guard, handle, _view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
-    for name in ["welcome-switch-words", "welcome-update-line", "welcome-exactly", "welcome-next"] {
+    for name in ["welcome-switch-words", "welcome-next"] {
         assert!(is_drawn(cx, handle, name), "{name} in {:?}", drawn(cx, handle));
     }
     // Continue is in the foot whatever the words in it are: the window does not push it out.
@@ -70,34 +56,18 @@ fn with_russian_the_welcome_draws_the_same_controls_under_the_same_names(cx: &mu
     assert!(x >= 0.0 && x + w <= width && y >= 0.0 && y + h <= height, "Continue is in the window: {x} {y} {w} {h}");
 }
 
-/// The line under the marks that says who is ready, and the line of an agent that has to sign in (`plan::ready_line`, `plan::sign_in_line`): they were English in a Russian window.
+/// The one line under the marks, when there is a line (`plan::sign_in_line`, `plan::none_found`): it was English in a Russian window.
 #[gpui_kit::test]
-fn with_russian_the_line_that_says_who_is_ready_and_the_line_to_sign_in_are_russian_and_with_english_they_are_the_old_words(cx: &mut TestAppContext) {
-    let (claude, codex, cursor) = (Agent::Claude.title(), Agent::Codex.title(), Agent::Cursor.title());
-    let rows = || vec![ready(Agent::Claude), ready(Agent::Codex), signed_out(Agent::Cursor)];
-    let said = said_in(cx, Lang::Ru, rows());
-    assert!(said.contains(&format!("  line: {claude} и {codex} готовы\n")), "two are ready, and the word is the one for many: {said}");
-    assert!(said.contains(&format!("  line: {cursor}: нужно войти [Sign in]\n")), "{said}");
-    // The lines under the marks, and only those: the rows above them name each state in English for a script, in any language (`Cursor Agent: needs sign-in [Sign in]`).
-    let lines: Vec<&str> = said.lines().filter(|line| line.starts_with("  line: ")).collect();
-    assert_eq!(lines.len(), 2, "one line for who is ready and one for who has to sign in: {said}");
-    for old in ["are ready", "needs sign-in", " and "] {
-        assert!(lines.iter().all(|line| !line.contains(old)), "{old:?} is still in {lines:?}");
-    }
-    let alone = said_in(cx, Lang::Ru, vec![ready(Agent::Claude)]);
-    assert!(alone.contains(&format!("  line: {claude} готов\n")), "one is ready, and the word is the one for one: {alone}");
-    let three = said_in(cx, Lang::Ru, vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Pi)]);
-    assert!(three.contains(&format!("  line: {claude}, {codex} и {} готовы\n", Agent::Pi.title())), "{three}");
-    let english = said_in(cx, Lang::En, rows());
-    assert!(english.contains(&format!("  line: {claude} and {codex} are ready\n")), "{english}");
-    assert!(english.contains(&format!("  line: {cursor} needs sign-in [Sign in]\n")), "{english}");
-}
-
-#[gpui_kit::test]
-fn the_line_about_no_agent_has_its_russian_words_and_the_english_ones_when_the_language_is_english(cx: &mut TestAppContext) {
+fn with_russian_the_one_line_under_the_marks_is_russian_and_with_english_it_has_the_old_words(cx: &mut TestAppContext) {
+    let claude = Agent::Claude.title();
+    let alone = || vec![signed_out(Agent::Claude), away(Agent::Codex)];
+    let said = said_in(cx, Lang::Ru, alone());
+    assert!(said.contains(&format!("  line: {claude}: нужно войти\n")), "{said}");
+    assert!(!said.contains("needs sign-in\n  switch") && !said.lines().any(|line| line.starts_with("  line: ") && line.contains("needs sign-in")), "{said}");
+    assert!(said_in(cx, Lang::En, alone()).contains(&format!("  line: {claude} needs sign-in\n")));
     let none = said_in(cx, Lang::Ru, vec![away(Agent::Codex)]);
-    assert!(none.contains("  line: На этом Mac не найден ни один агент [Show how to install]\n"), "{none}");
-    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac [Show how to install]\n"));
+    assert!(none.contains("  line: На этом Mac не найден ни один агент\n"), "{none}");
+    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac\n"));
 }
 
 #[test]

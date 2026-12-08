@@ -31,11 +31,11 @@ These are the agents that Cursio has a card for, and what each card says.
 
 *Opens as* is what the palette starts: omp and dsh open as a Thread, and the others open as a Terminal until you pick *Thread* in the *Opens as* choice on the agent's row in Settings, Agents (the sections below say more). The hooks column names the file that `cursio hooks install` writes. Cursio reads the session files of Claude Code, Codex, omp and pi. The others keep their sessions where only they can read them, so Cursio asks each one for the list of its own (`session/list` of the protocol below), in the background, when the Earlier list of the Sessions panel is shown.
 
-Cursio never signs in for you. The last column is the agent's own program, and the first screen and Settings run the same line. For Gemini CLI, Grok Build, Antigravity and Devin the page that the sign-in opens ends in a code that you paste in a terminal, so a Thread's *Sign in* runs that line in a terminal of the pane; for the others the Thread asks the agent to sign in, and the page opens in your browser.
+Cursio never signs in for you. The last column is the agent's own program, and Settings runs the same line. For Gemini CLI, Grok Build, Antigravity and Devin the page that the sign-in opens ends in a code that you paste in a terminal, so a Thread's *Sign in* runs that line in a terminal of the pane; for the others the Thread asks the agent to sign in, and the page opens in your browser.
 
 ## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok Build, Droid, Antigravity, Devin, pi, OpenCode, dsh, Hermes Agent
 
-You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `What exactly?` lists each file first, and `Take Cursio out of it` puts everything back.
+You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `Take Cursio out of it` on that page puts everything back.
 
 These agents can run a command at the start and end of a turn and when they ask for permission. `cursio hooks install` puts such commands in the agent's own settings; each one runs Cursio's own hook command, which turns the agent's report into one word on the pane (`cursio status` says the same word by hand).
 

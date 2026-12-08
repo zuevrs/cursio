@@ -1089,11 +1089,17 @@ impl Workspace {
         let theme = self.theme;
         let card = &self.files.card;
         let field = card.filter.clone();
-        let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
         let typed = !self.session_query(cx).is_empty();
         let has_field = field.is_some();
         let search = probe::named(
-            controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
+            // The place to type is a flat row with its glyph, as the project switcher's and the model menu's are: a well drawn inside the card's own edge is a second edge.
+            div()
+                .h(px(controls::CONTROL))
+                .px(px(controls::MD))
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .text_size(px(12.5))
                 .id("session-filter")
                 .flex_1()
                 .min_w_0()
@@ -1213,19 +1219,20 @@ impl Workspace {
             })
             .filter(|chips| !chips.is_empty())
             .map(|chips| div().flex().flex_wrap().gap(px(design::XS)).children(chips));
-        // The one row is as tall as the well and the air under it, which the head over it (36 points) does not have on its own.
+        // The one row is as tall as the field and the air under it, which the head over it (36 points) does not have on its own; one hairline under it parts it from the rows.
         let row = div()
             .flex_none()
             .w_full()
             .px(px(design::SM))
-            .pb(px(design::SM))
+            .pb(px(design::XS))
             .flex()
             .items_center()
             .gap(px(design::XS))
             .child(search)
             .child(funnel);
         let accounts = accounts.map(|chips| div().px(px(design::SM)).pb(px(design::SM)).child(chips));
-        div().flex_none().w_full().flex().flex_col().child(row).children(accounts).into_any_element()
+        let rule = div().flex_none().mx(px(design::SM)).h(px(1.0)).bg(design::row_rule(&theme, Tone::Floating));
+        div().flex_none().w_full().flex().flex_col().child(row).child(rule).children(accounts).into_any_element()
     }
 
     /// Returns the cached merged, sorted, and arranged sessions list for `root`, rebuilding it only when its inputs change.

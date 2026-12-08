@@ -378,7 +378,7 @@ fn a_long_name_and_a_long_path_leave_the_page_whole_at_both_sizes(cx: &mut TestA
         click(cx, scene.handle, &scene.view, "welcome-next");
         let spots = spots(cx, scene.handle);
         // The card's inside ends one margin from the card's edge: it is worked out from the card, for the spot of a button is its label's, which has a margin of the button at each side.
-        let side = (size.0 + card_width(size.0)) / 2.0 - controls::XL;
+        let side = (size.0 + WIDTH.min(0.94 * size.0)) / 2.0 - controls::XL;
         let mut heights = Vec::new();
         let mut last_bottom = f32::MIN;
         for ix in 0..6 {

@@ -1398,7 +1398,6 @@ impl Render for ModelMenu {
             .and_then(|_| self.view.upgrade())
             .and_then(|view| view.read(cx).open_tall())
             .map(|tall| limit.map_or(tall, |limit| tall.min(limit)));
-        let dark = theme.appearance == crate::theme::Appearance::Dark;
         // The rows have the corner of the rows of every menu (`Form::of_height`) and the wash of the library's own, so that this menu and the lists beside it read as one.
         let wash = design::wash(&theme);
         // The menu stands inside the PANE, which is less than the window where a rail, a panel or another pane is beside it (`inside`). A pane that no
@@ -1527,7 +1526,7 @@ impl Render for ModelMenu {
                     // beside the menu: the menu's left edge where the list stands over the menu), so that where the window has no room the list is
                     // moved to fit by what the window knows of it.
                     // The list is the library's own menu, which draws its fill, its ring and two thin shadows: it stands in the wrapper that every such menu has (`pop_wrapper`) and comes in as a menu does.
-                    let list = named(crate::controls::pop_wrapper(dark, crate::design::edge(&theme, crate::design::Tone::Floating)).id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
+                    let list = named(crate::controls::pop_wrapper(crate::design::edge(&theme, crate::design::Tone::Floating)).id("chat-model-side").occlude().child(list).child(bounds_mark(menu.clone(), true)), || "chat-model-side".to_string());
                     let list = crate::controls::mount(list, "chat-model-side-mount");
                     let (left, held) = match list_place {
                         Place::Beside(anchor, left) => (left, deferred(anchored().anchor(anchor).child(list).snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))))),

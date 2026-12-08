@@ -42,19 +42,19 @@ If you have dragged the app to Applications already, clear the mark on the app i
 
 ## 4. The first screen
 
-  The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each coding agent it knows. A dot on each mark says whether that agent is ready (green), has to sign in first (amber) or is not installed on your Mac (grey). An agent that is installed and has said nothing about being signed in has no dot: its row says `NAME is found` and that its first message will say if it is not signed in, and Continue sets it up as it does a ready one. There is one switch: **Let Cursio watch and teach my agents**. The switch is on.
+The first time, Cursio shows **Welcome to Cursio**. It shows a mark for each coding agent it knows, one switch, and **Continue**. A dot on each mark says whether that agent's program is on your Mac (green), whether it said it has to sign in first (amber), or whether it is not installed (grey). Rest the pointer on a mark and the same is said in words. There is nothing to press on a mark: the screen has no sign-in and no install line, and you sign in to an agent in its own Thread. There is one switch: **Set up my agents so Cursio can tell me when one needs me**. The switch is on, and the pointer resting on it says that only the agents' own settings change and that Settings, Agents undoes it.
 
-When you click **Continue**, Cursio changes only the settings folders of the agents that are ready or found (for Claude Code that is `~/.claude`, for Codex `~/.codex`). An agent that is not installed, or that has to sign in first, gets nothing: Cursio never writes to it. Each of the others gets what its own program can take:
+When you click **Continue**, Cursio changes only the settings folders of the agents that are here and not signed out (for Claude Code that is `~/.claude`, for Codex `~/.codex`). An agent that is not installed, or that has to sign in first, gets nothing: Cursio never writes to it. Each of the others gets what its own program can take:
 
 - Hooks, which tell Cursio when the agent works, waits or asks you. Every agent has them except omp, which tells Cursio by itself.
 - A short skill, which tells the agent how to use Cursio. Every agent has it except Antigravity, Devin, Droid, Gemini CLI, Grok Build and Hermes Agent, which Cursio watches and does not teach.
 - A short note at the start of each session, which tells an agent that runs in a Cursio pane where it is and what it can do. Claude Code, Codex, Cursor Agent and dsh get it. Continue turns the note on; in Settings, on the Agents page, More has a switch for each of its lines.
 
-**What exactly?** lists each file. Turn the switch off to leave your agents alone. Esc and the cross close the screen and set nothing up. Continue also starts putting the adapters of Claude Code, Codex and pi on your Mac, in the background (section 6).
+Turn the switch off to leave your agents alone. Esc closes the screen and sets nothing up. Continue also starts putting the adapters of Claude Code, Codex and pi on your Mac, in the background (section 6).
 
 If the history of your agents on this Mac names folders that are still there, a second page, **Pick a folder to start in**, lists up to six of them, the newest first. Choose one and click **Start** to open it as a tab, or click **Skip**.
 
-If Cursio finds no agent, the first screen has **Show how to install**. It shows the line that installs each agent, and **Install in a terminal** beside a line types it into a new tab and leaves the Return to you. Cursio never installs an agent itself.
+If Cursio finds no agent, the first screen says so. The Thread of an agent that is not installed has **Show how to install**, which shows the line that installs each agent, and **Install in a terminal** beside a line types it into a new tab and leaves the Return to you. Cursio never installs an agent itself.
 
 You can set up an agent later, or take Cursio out of it again, in Settings, on the Agents page: pick the agent in the list and use **Take Cursio out of it**. The palette (⇧⌘P) has **Set up agents** to show the first screen again.
 
