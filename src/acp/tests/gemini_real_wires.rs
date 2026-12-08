@@ -135,6 +135,8 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
     // question tool. The only request of this turn is for a shell call, whose id names another tool, so it is asked of the person as it was (`real_ask` below); `gemini_question_tool` holds the leave.
     // Mended to the new fact again (the wrapper of a failed call of a tool of a server): a seventh word is the card's, `result_without_marks`, which says the one line that such a failed call holds. The read of this turn
     // did not fail, so the card leaves its updates as they came and the rows told below are the same words as before (`gemini_result_tests` holds the wrapper).
+    // Mended to the new fact again (the command that an agent moved to the background): an eighth word is the card's, `background_command`, which says of a call that stopped whether it left a command running
+    // behind it. The read of this turn leaves none, so the rows told below are the same words as before.
     let card = include_str!("../../vendors/gemini.rs");
     assert!(!card.contains("acp_quirks: &super::NO_QUIRKS") && card.contains("acp_quirks: &ACP_QUIRKS"), "the card names the quirks of its replay");
     let overridden: Vec<&str> = card
@@ -148,8 +150,8 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
         .collect();
     assert_eq!(
         overridden,
-        ["is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks"],
-        "no word of how a turn is told is the card's but the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool and the one that says the line of a failed call of a tool of a server"
+        ["background_command", "is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks"],
+        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool and the one that says the line of a failed call of a tool of a server"
     );
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");

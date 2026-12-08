@@ -404,7 +404,7 @@ fn first_goal(goals: &str) -> Option<String> {
     if line.chars().count() <= MOST_GOAL {
         return Some(line.to_string());
     }
-    Some(line.chars().take(MOST_GOAL - 1).chain(std::iter::once('…')).collect())
+    Some(format!("{}…", crate::graphemes::head(line, MOST_GOAL - 1)))
 }
 
 /// The title of the card of a call that handed `count` goals over, the first of which is `first`: the goal, and how many more there are where there are.

@@ -222,6 +222,36 @@ fn a_retry_that_gave_up_fails_the_turn_with_the_last_error() {
     assert_eq!(stop_of(wire.answer(3)), "failed(-32603): 429 rate limit exceeded, try later");
 }
 
+// A pi that says no `agent_settled` is asked whether its run is over when the run ends (`get_state`), and that one answer may say that it is not: it is compacting or waiting to try again. The two tests
+// below hold that such a pi is asked again when what held the run open ends, as nothing else of it would end the turn.
+#[test]
+fn a_compaction_that_ends_the_run_of_a_pi_that_does_not_say_it_settled_ends_the_turn_with_it() {
+    let mut wire = Wire::open();
+    wire.prompts(3, "go");
+    // pi begins to compact as its run ends, so its state says so when it is asked at `agent_end`.
+    wire.pi.compacting = true;
+    wire.play(&[agent_start(), text_delta("done"), agent_end("stop", None), json!({"type": "auto_compaction_start", "reason": "threshold"})]);
+    assert_eq!(wire.answers(3), 0, "pi is compacting: the turn is not over");
+    wire.play(&[json!({"type": "auto_compaction_end", "reason": "threshold", "result": {"summary": "s", "tokensBefore": 100}, "aborted": false, "willRetry": false})]);
+    assert_eq!(stop_of(wire.answer(3)), "end_turn", "pi has nothing left to do, and nothing it says later ends the turn");
+}
+
+#[test]
+fn a_retry_that_gave_up_ends_the_turn_of_a_pi_that_does_not_say_it_settled() {
+    let mut wire = Wire::open();
+    wire.pi.ignores.insert("get_state".into());
+    wire.prompts(3, "go");
+    wire.play(&[
+        agent_start(),
+        agent_end("error", Some("429 rate limit")),
+        json!({"type": "auto_retry_start", "attempt": 1, "maxAttempts": 1, "delayMs": 1000, "errorMessage": "429 rate limit"}),
+    ]);
+    wire.answer_late("get_state");
+    assert_eq!(wire.answers(3), 0);
+    wire.play(&[json!({"type": "auto_retry_end", "success": false, "attempt": 1, "finalError": "429 rate limit exceeded, try later"})]);
+    assert_eq!(stop_of(wire.answer(3)), "failed(-32603): 429 rate limit exceeded, try later");
+}
+
 #[test]
 fn a_prompt_that_pi_refuses_fails_the_turn_at_once_and_the_next_is_sent() {
     let mut wire = Wire::open();

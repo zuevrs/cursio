@@ -292,6 +292,12 @@ mod droid_seen_tests;
 // What the card of Hermes Agent says and what each of its slices stands on (`hermes.rs`), one file of tests for each item of it.
 #[cfg(test)]
 mod hermes_tests;
+// The title that a Hermes Agent delegation takes from its first goal, and where a long goal is cut (`hermes_goal_title_tests.rs`).
+#[cfg(test)]
+mod hermes_goal_title_tests;
+// The fact that Antigravity's card puts on the card of a helper, and where a long workspace is cut (`antigravity_helper_workspace_tests.rs`).
+#[cfg(test)]
+mod antigravity_helper_workspace_tests;
 // Antigravity as a card: its names, how it is started and where it stands in the catalogue (`antigravity.rs`).
 #[cfg(test)]
 mod antigravity_card_tests;

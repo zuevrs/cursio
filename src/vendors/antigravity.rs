@@ -92,7 +92,7 @@ impl VendorAcpQuirks for AntigravityQuirks {
         if place.contains(char::is_control) {
             return None;
         }
-        let place: String = place.chars().take(MOST_WORKSPACE).collect();
+        let place = crate::graphemes::head(place, MOST_WORKSPACE);
         Some(HelperFrame::Said { update: update.clone(), fact: Some(format!("workspace: {place}")) })
     }
 

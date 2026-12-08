@@ -1234,6 +1234,14 @@ impl PiRpcBridge {
         }
     }
 
+    /// A pi that says no `agent_settled` is asked whether its run is over when what held the run open ends: its one answer at `agent_end` may have said that it was compacting or waiting to try again, and no
+    /// later word of its ends the turn, which would then wait for a Stop.
+    fn ask_if_over(&mut self, to: &mut Outs) {
+        if self.ended && !self.settled_seen {
+            self.ask(Asked::State(StateFor::Probe), json!({"type": "get_state"}), to);
+        }
+    }
+
     /// What pi says as it goes.
     fn event(&mut self, kind: &str, record: &Value, to: &mut Outs) {
         let session = self.session_id();
@@ -1331,8 +1339,10 @@ impl PiRpcBridge {
                 if record.get("success").and_then(Value::as_bool).unwrap_or(false) {
                     to.notice(&session, "info", "Retry finished, resuming.");
                 } else if let Some(turn) = self.turn.as_mut() {
-                    // The last try failed: the turn says why when pi settles.
+                    // The last try failed: the turn says why when pi settles. No run follows a try that was given up, so a pi that says no `agent_settled` is asked now; after a try that went well
+                    // the run is yet to begin (it says `agent_start` after this), and a state that says idle then is no end.
                     turn.error = Some(word(record, "finalError").unwrap_or("the model's call failed").to_string());
+                    self.ask_if_over(to);
                 }
             }
             "extension_error" => {
@@ -1403,6 +1413,7 @@ impl PiRpcBridge {
             }
             to.update(session, update);
         }
+        self.ask_if_over(to);
     }
 
     /// A request of pi's extension to the person: a dialog is a question (or a choice, a confirmation, a text) of the Thread, which is answered with `extension_ui_response`; the rest

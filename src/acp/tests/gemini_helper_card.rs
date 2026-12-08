@@ -136,13 +136,17 @@ fn a_refused_helper_is_named_by_the_policys_sentence_and_by_the_threads_word_for
         "Tool execution for \"\" denied by policy.",
         "Tool execution for \"   \" denied by policy.",
         "Tool execution for \"The \"Big\" Agent\" denied by policy.",
-        "Tool execution for \"Bad\u{7}Name\" denied by policy.",
+        "Tool execution for \"Bad\tName\" denied by policy.",
+        "Tool execution for \"Bad\nName\" denied by policy.",
         "A tool call was denied by policy.",
         "denied by policy",
         "",
     ] {
         assert_eq!(title_of_refusal(words), "Subagent", "{words:?} names no helper");
     }
+    // Mended to the new fact: this list had a bell inside the name. What an agent says is made inert before a card reads it (`wire::inert`), so the bell is gone by then and the name is the rest of it,
+    // where a tab or a line break stays and is no name.
+    assert_eq!(title_of_refusal("Tool execution for \"Bad\u{7}Name\" denied by policy."), "BadName");
     // A name that is long is no name: a sentence that holds a paragraph between its quotes is not the shape.
     let long = format!("Tool execution for \"{}\" denied by policy.", "A".repeat(200));
     assert_eq!(title_of_refusal(&long), "Subagent");
