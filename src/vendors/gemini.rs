@@ -427,7 +427,9 @@ impl VendorAcpQuirks for GeminiQuirks {
         }
         let mut frame = update.as_object()?.clone();
         if titled {
-            frame.insert("title".into(), json!(name));
+            // The tool that hands work to a helper has no word of its own for a person (`invoke_agent`): the policy that refused it says the helper's name, and a frame that does not is a helper with no name.
+            let title = if name == HELPER_TOOL { refused_helper(update).unwrap_or(UNNAMED_HELPER) } else { name };
+            frame.insert("title".into(), json!(title));
         }
         if named {
             frame.insert("name".into(), json!(name));
@@ -502,6 +504,20 @@ fn tool_error_line(words: &str) -> Option<String> {
 /// `tool_call`, for the id `invoke_agent__invoke_agent_<digits>`, kind `think`, status `failed`, no title, and the one text `Tool execution for "Generalist Agent" denied by policy.`. A call that was let through
 /// is not seen yet, so it is read as the call of any helper is.
 const HELPER_TOOL: &str = "invoke_agent";
+
+/// What a helper whose call says no name is called: the word that the Thread has for a helper with no name of its own, which the window says in the person's language.
+const UNNAMED_HELPER: &str = "Subagent";
+
+/// The longest name of a helper that a refusal may say for the row to take it for one: a helper's name is a word or two.
+const MOST_HELPER_NAME: usize = 60;
+
+/// The name of the helper in the sentence that tells that the policy refused its call, which is the whole of the update's text and has this one shape: `Tool execution for "NAME" denied by policy.`. A name with a quote
+/// in it, one that is empty or long, one with a control character, and every other sentence (one that only holds the words `denied by policy`, or has more before or after them) say no name, and the row has no name then.
+fn refused_helper(update: &Value) -> Option<&str> {
+    let words = update.get("content")?.as_array()?.iter().find_map(|block| block.pointer("/content/text").or_else(|| block.get("text")).and_then(Value::as_str))?;
+    let name = words.trim().strip_prefix("Tool execution for \"")?.strip_suffix("\" denied by policy.")?.trim();
+    (!name.is_empty() && name.chars().count() <= MOST_HELPER_NAME && !name.contains('"') && !name.chars().any(char::is_control)).then_some(name)
+}
 
 /// The key in the `_meta` of a frame by which `helper_frame` tells `reword_call` that the call is Cursio's own question tool, which only the id of the call says.
 const OWN_QUESTION_MARK: &str = "cursio_own_question";

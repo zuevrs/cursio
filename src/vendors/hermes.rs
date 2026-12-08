@@ -197,6 +197,12 @@ impl VendorAcpQuirks for HermesQuirks {
         if let Some(words) = call.title.trim().strip_prefix("tool_describe: ").map(str::trim).filter(|words| !words.is_empty() && !words.contains(char::is_control)) {
             return Some(Reworded::titled(words));
         }
+        // The call that searches for tools is titled `tool_search: Searching tools · QUERY` (SEEN on 0.23.2, three real calls: kind `other`, the queries in its input): the name of the agent's own tool, then its words and the first
+        // query after a middle dot. It is said as the one other agent that has such a call says it (`Search tools: QUERY`, Droid's own title for the same lookup), the query being what the call looked for. A title with no query
+        // after the dot, one with a line break in it, and one that only looks like this are left as they came.
+        if let Some(query) = call.title.trim().strip_prefix(TOOL_SEARCH).map(str::trim).filter(|query| !query.is_empty() && !query.contains(char::is_control)) {
+            return Some(Reworded::titled(format!("Search tools: {query}")));
+        }
         let (server, tool) = call.title.trim().strip_prefix("mcp__")?.split_once("__")?;
         Reworded::mcp(name_sent_by_the_client(server)?, tool)
     }
@@ -210,12 +216,13 @@ impl VendorAcpQuirks for HermesQuirks {
     }
 
     /// A call that hands work to helpers (`delegate_task`), and the update that says it was dispatched, worded as every agent's helper call is (`delegation_call`, `dispatch_update`). A call of any other title, and an update
-    /// that says anything other than `dispatched`, are left as they came.
+    /// that says anything other than `dispatched`, are left as they came. The first frame of a shell call is read here as well (`terminal_call`), though it is no helper's: its title carries the agent's own count of the
+    /// commands that follow the first, and only the command that the same frame holds can say whether that end is the agent's or the person's, which `reword_call` is not given.
     fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
         // The update that says the helpers were dispatched is read only for a call that was told as a delegation (its input holds the goals), so that words that only look like it, in the result of another call, are left as they are.
         let delegated = earlier.is_some_and(|call| call.input.is_some_and(|input| input.get("prompt").is_some()));
         let dispatched = if delegated { dispatch_update(update) } else { None };
-        dispatched.or_else(|| delegation_call(update)).map(|update| HelperFrame::Said { update, fact: None })
+        dispatched.or_else(|| delegation_call(update)).or_else(|| terminal_call(update)).map(|update| HelperFrame::Said { update, fact: None })
     }
 
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
@@ -444,6 +451,45 @@ fn dispatch_update(update: &Value) -> Option<Value> {
         frame.insert("title".into(), json!(delegation_title(&first, goals.len())));
     }
     frame.insert("content".into(), json!([{ "type": "content", "content": { "type": "text", "text": tr!("dispatched in the background") } }]));
+    Some(Value::Object(frame))
+}
+
+/// How the title of the call that searches for tools begins: the agent's name for the tool, its own words, and a middle dot before the first query (`tool_search: Searching tools · question`).
+const TOOL_SEARCH: &str = "tool_search: Searching tools \u{b7} ";
+
+/// How the title of a shell call begins: the agent's name for the tool and a space (`terminal: ls -la`). It is no part of a command, and the shell is never asked to run it.
+const TERMINAL: &str = "terminal: ";
+
+/// The title of a shell call without the count that the agent adds when the line holds more than one command, and that count where there is one: `ls -la + 2 commands` is `ls -la` and ` + 2 commands`. SEEN on 0.23.2
+/// (three real calls and a fourth in a capture): the first command, then ` + 1 command` or ` + N commands` for the others, the noun in the singular for one and in the plural for any other number. Anything else
+/// (a number that is not made of digits, nothing before the plus, the wrong noun) is no such count and is not cut.
+fn counted_commands(title: &str) -> Option<(&str, &str)> {
+    let (head, tail) = title.rsplit_once(" + ")?;
+    let (number, noun) = tail.split_once(' ')?;
+    let count = number.parse::<u64>().ok().filter(|count| *count > 0 && count.to_string() == number)?;
+    let right = if count == 1 { "command" } else { "commands" };
+    (noun == right && !head.trim().is_empty()).then(|| (head.trim_end(), &title[head.len()..]))
+}
+
+/// The first frame of a shell call, with its title as the Thread says a command: the command alone. Hermes Agent titles it `terminal: ` and the first command, and for a line of several commands ` + N commands`
+/// after it (SEEN on 0.23.2: `terminal: which cursio + 2 commands`, the line itself standing in the content after `$ `), which read as a log line and not as what was run. The name of the agent's own tool is cut
+/// wherever the call is a shell call. The count is cut only where the line that the same frame carries does not itself end with those words: a command that a person typed to end in ` + 1 command` has no count of the
+/// agent's after it, and one whose line is not in the frame cannot be told from one that has, so both keep what they were titled. `None` for any other frame, and for a title with nothing after the name.
+fn terminal_call(update: &Value) -> Option<Value> {
+    if text(update, "sessionUpdate")? != "tool_call" || text(update, "kind")? != "execute" {
+        return None;
+    }
+    let named = text(update, "title")?.trim().strip_prefix(TERMINAL)?.trim();
+    if named.is_empty() || named.contains(char::is_control) {
+        return None;
+    }
+    let line = said_in(update);
+    let title = match counted_commands(named) {
+        Some((command, count)) if line.strip_prefix("$ ").is_some_and(|typed| !typed.trim_end().ends_with(count)) => command,
+        _ => named,
+    };
+    let mut frame = update.as_object()?.clone();
+    frame.insert("title".into(), json!(title));
     Some(Value::Object(frame))
 }
 

@@ -278,6 +278,9 @@ impl Engine {
         self.prompt_in_turn = false;
         self.starts_own_turns = false;
         self.own = None;
+        self.held_apart.clear();
+        // The summary that the process that is left was to give of its first exchange does not come from the one that begins again.
+        self.note_summary_due = false;
         // Nor is what it said of asking its own questions.
         self.asks_itself = false;
         // The process that is left had a door of its own, and the one that comes asks for its own.
@@ -965,6 +968,10 @@ impl Engine {
         }
         // Whether the agent told what was said in the session: it did where it was asked to load it.
         let loaded = std::mem::replace(&mut self.replaying, false);
+        // A helper that a turn of the history launched is not at work now, and nothing in the history says that it ended (`held_helpers.rs`).
+        if loaded {
+            self.close_held_helpers(false, out);
+        }
         self.session = Some(session);
         // What the chips of the session that was left showed (`account.rs`) is what the Thread shows, and the new session says its own: it is asked for again below.
         let shown: Vec<(String, String)> =

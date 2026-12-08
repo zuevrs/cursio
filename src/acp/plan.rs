@@ -718,9 +718,18 @@ impl Roster {
     /// as stopped and never as completed, since nobody said that it was; a word of its own that comes later is still taken. The rows that were closed, as they are now:
     /// nothing for a roster that has no helper of that kind at work.
     pub fn close_apart(&mut self) -> Vec<Subagent> {
+        self.close_apart_where(|_| true)
+    }
+
+    /// The same for the helpers of these ids alone (`Engine::close_held_helpers`: an agent that says no end of a helper has it closed by its turns): the others are left as they are.
+    pub fn close_apart_of(&mut self, ids: &[String]) -> Vec<Subagent> {
+        self.close_apart_where(|agent| ids.contains(&agent.id))
+    }
+
+    fn close_apart_where(&mut self, wanted: impl Fn(&Subagent) -> bool) -> Vec<Subagent> {
         let mut closed = Vec::new();
         for agent in &mut self.agents {
-            if agent.detached && matches!(agent.status, AgentStatus::Pending | AgentStatus::Running) {
+            if agent.detached && matches!(agent.status, AgentStatus::Pending | AgentStatus::Running) && wanted(agent) {
                 agent.status = AgentStatus::Aborted;
                 closed.push(agent.clone());
             }

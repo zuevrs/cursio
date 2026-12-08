@@ -920,6 +920,31 @@ impl Tree {
         self.over.get(at).copied().unwrap_or(false)
     }
 
+    /// The calls named in `carried`, and the steps under them, are at work though a footer stands after them: they go on after the turn that began them (`ChatLog::going_on`), and the window shows
+    /// them so. Each name is the latest call of that id, for an agent may number its calls again in a later turn.
+    pub fn carry(&mut self, items: &[Item], carried: &[String]) {
+        if carried.is_empty() {
+            return;
+        }
+        let mut held = vec![false; items.len()];
+        for id in carried {
+            if let Some(at) = items.iter().rposition(|item| matches!(item, Item::Tool(tool) if tool.id == *id)) {
+                held[at] = true;
+            }
+        }
+        // A step comes after its call, so the one pass has the call's word before the step's.
+        for at in 0..items.len() {
+            if !held[at] && self.parent(at).is_some_and(|call| held.get(call).copied().unwrap_or(false)) {
+                held[at] = true;
+            }
+            if held[at]
+                && let Some(over) = self.over.get_mut(at)
+            {
+                *over = false;
+            }
+        }
+    }
+
     /// The steps of a call that started a child, in the order that they came.
     pub fn steps(&self, at: usize) -> &[usize] {
         self.steps.get(&at).map_or(&[], Vec::as_slice)
@@ -1529,6 +1554,8 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod carry_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
 #[cfg(test)]

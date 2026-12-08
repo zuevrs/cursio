@@ -92,7 +92,7 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let from = built_from(&log.items);
         let heads = heads::of(log);
-        let tree = chat_tools::Tree::of(&log.items);
+        let tree = log.tree();
         let history = log.history;
         let slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, history, &log.items, &heads, &tree, 0, &[], None);
         let sigs = signatures_from_with_tree(log, &slots, from, &tree);

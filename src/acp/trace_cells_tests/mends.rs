@@ -93,8 +93,9 @@ fn a_session_name_that_is_the_start_of_the_note_names_nothing() {
 
 #[test]
 fn hermes_and_devin_keep_the_name_of_the_pane_until_the_agent_names_the_work() {
-    // Hermes Agent says a name later in the same recording (`Understanding Cursio thread environment`, made from the note: it is a name, whatever it names); Devin's recording ends with the name of the note as the only name it gave.
-    for (vendor, trace, names_the_work) in [(VendorId::Hermes, "hermes/hermes_helper", true), (VendorId::Devin, "devin/devin_helper", false)] {
+    // Mended to the new fact (a deliberate change, `note_titles.rs`): Hermes Agent says a second name later in the same recording (`Understanding Cursio thread environment`), but it is a summary of the note, from an agent that has
+    // shown by the start of the note that it names the exchange from it, so the pane keeps the person's own words and no `titled` line is told for it. Devin's recording ends with the name of the note as the only name it gave.
+    for (vendor, trace, names_the_work) in [(VendorId::Hermes, "hermes/hermes_helper", false), (VendorId::Devin, "devin/devin_helper", false)] {
         let lines = replay(vendor, trace).lines;
         let note = lines.iter().filter(|line| line.contains("Cursio, the app this Thread runs in")).collect::<Vec<_>>();
         assert!(note.is_empty(), "[{trace}] no title and no note to the Manager is the start of Cursio's own note: {note:?}");

@@ -137,7 +137,10 @@ pub struct Tool {
     streamed_output: String,
     exit_code: Option<i32>,
     /// Whether the call has said something about what it prints in a telling AFTER its first (`content` or `rawOutput`). What a call says of itself
-    /// when it begins is no print of it (Claude Code's adapter puts a description of the command in `content`), so only what comes later is one.
+    /// when it begins is no print of it (Claude Code's adapter puts a description of the command in `content`), so only what comes later is one. Nor is
+    /// the `content` of a call that has not run: the protocol's status of a call that was given none is `pending`, and a command that waits for leave says
+    /// what it is for in a telling of that kind before the card that asks (Grok Build), so words in `content` count as print only once the call
+    /// has a status that says it began (`Tool::has_begun`).
     live: bool,
     /// The last lines of what the command had printed, as a window was last told them while it was at work (`Draw::Output`), so that it is told
     /// again only when they change (`Tool::tail_to_tell`).
@@ -257,6 +260,12 @@ impl Tool {
             })
             .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
+    }
+
+    /// Whether the call is past `pending`, the status that a call has until its agent says another (the protocol's default): a call that has not been
+    /// given leave to run, or whose input still comes in, has printed nothing, so the words that it carries are what it is for.
+    fn has_begun(&self) -> bool {
+        !matches!(self.status.as_str(), "" | "pending")
     }
 
     /// The last lines of what the command has printed so far, when they are other than the ones that a window was last told (`fix186` t3, b765): a command
@@ -1691,7 +1700,7 @@ impl Transcript {
                 tool.content = content.clone();
                 said_more = true;
             }
-            tool.live |= !new && !content.is_empty();
+            tool.live |= !new && !content.is_empty() && tool.has_begun();
         }
         if let Some(input) = update.get("rawInput").filter(|input| !input.is_null())
             && tool.input.as_ref() != Some(input)

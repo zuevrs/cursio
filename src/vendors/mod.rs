@@ -440,6 +440,12 @@ mod grok_loop_tests;
 // What Hermes Agent's card leaves out of a result that its adapter heads with the tool's name and marks as a bullet (`result_without_marks`): the real frames and the texts that only look like them.
 #[cfg(test)]
 mod hermes_result_tests;
+// What Hermes Agent's card makes of the title of a shell call (the command alone, with the agent's name for the tool and its count of the other commands cut where the frame bears that out) and of its search for tools.
+#[cfg(test)]
+mod hermes_rows_tests;
+// What dsh's card says of its calls `wait_agent` and `list_agents`, and of the `{"timedOut":false}` that a wait gives back: the real frames and the shapes that look like them.
+#[cfg(test)]
+mod dsh_helper_rows_tests;
 // What Gemini CLI's card makes of the error of a tool of a server that its adapter wraps in the call and the response (`result_without_marks`): the real frame and the wrappers that do not parse.
 #[cfg(test)]
 mod gemini_result_tests;
@@ -1701,6 +1707,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn background_command(&self, _call: &StoppedCall<'_>, _update: &serde_json::Value) -> Option<background::BackgroundCommand> {
         None
     }
+
+    /// Whether the helpers that this agent's frames say run apart (`Subagent::detached`) are kept at work by the turn and not by a word of their own: its helper's end is a report that comes as a turn of the agent's
+    /// own (`starts_own_turns`) with no frame that names the helper (OpenCode 2). The roster then keeps such a helper at work through the turn that launched it and the turn after it, and closes it at the end of
+    /// that one, as stopped (nobody said that it ended), and a Stop or the end of the session closes it at once. `false` for every agent whose helpers say their own end.
+    fn holds_helpers_by_turn(&self) -> bool {
+        false
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it
@@ -2428,6 +2441,12 @@ pub const SEND_NOW_NEW_TURN_TIP: &str = "This agent starts the message as a new 
 /// the honest new-turn line when `Send now` stops the turn and starts the message as a new turn.
 pub fn send_now_tip(who: &str) -> Option<&'static str> {
     (!steers_in_turn(who)).then_some(SEND_NOW_NEW_TURN_TIP)
+}
+
+/// Whether the agent named `who` in a Thread's `ChatLog` answers for its helpers in a turn of its own (`VendorAcpQuirks::starts_own_turns`, asked with no `initialize`, so only a card that says it of every
+/// line of its agent: Antigravity, Droid, Grok and Hermes): the call that handed work to a helper is not over when the turn that made it ends, for the helper's word comes in the turn that follows.
+pub fn helper_answers_in_own_turn(who: &str) -> bool {
+    by_name(who).is_some_and(|vendor| vendor.spec().acp_quirks.starts_own_turns(&serde_json::Value::Null))
 }
 
 /// How a Stop is typed into the Terminal pane whose foreground program is `process` and whose agent said it is `agent` (its hooks' word):

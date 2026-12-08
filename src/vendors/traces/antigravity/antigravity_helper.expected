@@ -75,7 +75,7 @@ Said fresh=false text=" Sample"
 Said fresh=false text=" Project"
 Said fresh=false text=" README\n```"
 Done how=fine words="done" secs=12
-Told state=Done message="The subagent read README.md. Its first line is:"
+Told state=Done message="The subagent read README.md. Its first line is: # Sample Project README"
 Person says text="Use invoke_subagent with the workspace branch to read README.md in this folder and tell me its first line; wait for it before you answer."
 User queued=false text="Use invoke_subagent with the workspace branch to read README.md in this folder and tell me its first line; wait for it before you answer."
 Started

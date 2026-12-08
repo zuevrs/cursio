@@ -78,3 +78,41 @@ fn a_call_that_is_no_command_tells_no_tail_however_much_it_prints() {
     goes_on(&mut talk, printed(&["fn main() {}", "// more"]));
     assert!(tails(&talk.heard()).is_empty(), "only a command shows what it prints while it goes on");
 }
+
+/// Grok Build says what a command is for in a telling of its own, with no status, before the card that asks for leave to run it. The status of a call that was given
+/// none is `pending`, and a call that has not run has printed nothing: those words are no tail, and the tail begins with the first telling that says the call runs.
+#[test]
+fn a_command_that_waits_for_leave_tells_no_tail_from_the_words_that_say_what_it_is_for() {
+    let mut talk = at_work();
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "run_terminal_command", "rawInput": {"command": "ls -la"}}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "kind": "execute", "content": printed(&["List workspace contents"])}));
+    assert!(tails(&talk.heard()).is_empty(), "a call with no status has not run, so its words say what it is for");
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "pending", "content": printed(&["List workspace contents, hidden files too"])}));
+    assert!(tails(&talk.heard()).is_empty(), "nor has one that says `pending`");
+    goes_on(&mut talk, printed(&["total 0", "drwxr-xr-x  2 user  wheel  64 ."]));
+    assert_eq!(tails(&talk.heard()), [["total 0", "drwxr-xr-x  2 user  wheel  64 ."]], "what it prints once it runs is the tail");
+}
+
+/// Hostile: what the same words are when the call says it has run, or has nothing to say, or ends at once.
+#[test]
+fn the_words_of_a_command_that_has_begun_are_a_tail_and_those_of_one_that_never_ran_are_not() {
+    // The command's own result in `rawOutput` says it ran, whatever its status says (or does not).
+    let mut talk = at_work();
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "run_terminal_command", "kind": "execute"}));
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "content": printed(&["one", "two"]), "rawOutput": "one\ntwo"}));
+    assert_eq!(tails(&talk.heard()), [["one", "two"]], "a telling with the result is print");
+    // A command whose content is empty says nothing, with a status or without.
+    let mut talk = at_work();
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "run_terminal_command", "kind": "execute"}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "content": []}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "in_progress", "content": []}));
+    assert!(tails(&talk.heard()).is_empty(), "no words are no tail");
+    // A command that fails at once, with its words only, ends the row and tells no tail.
+    let mut talk = at_work();
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "run_terminal_command", "kind": "execute"}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "failed", "content": printed(&["sh: nope: command not found"])}));
+    let told = talk.heard();
+    assert!(tails(&told).is_empty(), "a call that is over tells no tail: {told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: false, .. } if id == "c1")), "{told:?}");
+}

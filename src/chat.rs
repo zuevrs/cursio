@@ -2001,6 +2001,10 @@ pub struct ChatLog {
     /// The subagents that the window stopped because nobody said their end (`stop_subagents`), as the agent last told each of them: a roster that is told
     /// again with one of them as it was is not a word that it goes on, and it stays stopped; a roster that says more of it is taken.
     pub stopped_subagents: Vec<crate::acp::plan::Subagent>,
+    /// The calls that began a helper and are still at work though the turn that began them ended well (`ChatLog::goes_on`): an agent whose helper answers in a turn of its own
+    /// (`vendors::helper_answers_in_own_turn`) ends the turn with the call open, and so does one whose roster says that the helper runs apart. Each ends by its own word, or is settled at the end of
+    /// the next turn, by a Stop or with the program, whichever comes first (`settle_carried`); a window reads the list to show what goes on as at work in a turn that is over (`ChatLog::tree`).
+    pub going_on: Vec<String>,
     /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
     pub goal: Option<Goal>,
     /// Latest composer prefill `(seq, text)` requested by an extension (`Event::EditorText`).
@@ -2979,6 +2983,10 @@ impl ChatLog {
                 self.later.clear();
                 self.early_words = None;
                 let (from, apart) = (self.after_footer(), self.jobs_apart());
+                // What went on through the turn before is settled with this one, whatever it was: the turn after the one that began a helper is the bound of the wait for its word.
+                let before = std::mem::take(&mut self.going_on);
+                // A turn that ended well leaves the call that began a helper at work where the helper's word is still to come (`goes_on`); a turn that was cut or failed leaves nothing.
+                let going = if how == How::Fine { self.goes_on(from) } else { Vec::new() };
                 if how != How::Fine {
                     self.give_up_asks();
                     // A turn that was cut ends what it had at work; one that ended well leaves what the agent says it still runs to its own word.
@@ -2987,7 +2995,9 @@ impl ChatLog {
                 // A child of the turn that nobody said the end of is not at work when the turn is over, whichever way it ended: the agent that says a
                 // roster says its end when it has one, and the call that began a child is all that another agent says (b631).
                 self.stop_subagents(false);
-                self.settle_children(from, &apart);
+                self.settle_children(from, &apart, &going);
+                self.settle_carried(&before, &apart);
+                self.going_on = going;
                 self.add(Item::Footer { how, words, secs });
                 // The notes that stood after this turn come back after its footer: a replay of the last turn has no message after it to come before.
                 self.put_carried_back();
@@ -3044,6 +3054,7 @@ impl ChatLog {
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
                 self.settle_tools(0, &[]);
                 self.stop_subagents(true);
+                self.going_on.clear();
                 if let Some(secs) = cut {
                     self.add(Item::Footer { how: How::Stopped, words: String::new(), secs });
                 }
@@ -3062,6 +3073,7 @@ impl ChatLog {
                     // would say that it ended. Left at work it is a wheel that turns for good in a Thread that stands idle, and the step that the tab list
                     // says the agent is at. A word that comes later (`ToolEnded`) is still taken, and the calls of a turn that is lived here are after this.
                     self.settle_tools(0, &[]);
+                    self.going_on.clear();
                     // A list of to-dos that the replay told is of the last turn it replayed: the agent does not say in which it told it, and the
                     // replay has no footers to say where one turn ends and the next begins (`run_of`).
                     if !self.todos.is_empty() {
@@ -3123,6 +3135,8 @@ impl ChatLog {
                         }
                     }
                 }
+                // A call that went on because its helper ran apart goes with the helper: once the roster says that all of its helpers are over, the call is not at work either.
+                self.settle_calls_of_jobs(&items);
                 self.subagents = items;
             }
             Event::Beat => {}
@@ -3945,8 +3959,8 @@ impl ChatLog {
     /// The calls of the items from `from` on that began a child, and the steps that a child made, and were never told as ended, are not at work once
     /// their turn is over, however it ended: it is the one thing that an agent with no roster says of a child, and a call that is at work for ever is a
     /// wheel that turns for ever in the rail and keeps the agent awake. The ones named in `keep` (the rows of jobs that run on) and the steps of the
-    /// call that began a job are left at work; a word that comes later (`ToolEnded`) is still taken.
-    fn settle_children(&mut self, from: usize, keep: &[String]) {
+    /// call that began a job are left at work; a word that comes later (`ToolEnded`) is still taken. The calls in `going` are the ones that go on (`goes_on`), and what is under them goes on with them.
+    fn settle_children(&mut self, from: usize, keep: &[String], going: &[String]) {
         // The calls that began a job: the steps that name one of them as their call are the job's, and go on with it.
         let of_jobs: Vec<String> = self
             .subagents
@@ -3958,11 +3972,94 @@ impl ChatLog {
             if let Item::Tool(tool) = item
                 && tool.state == ToolState::Running
                 && !keep.contains(&tool.id)
+                && !going.contains(&tool.id)
+                && !tool.parent.as_ref().is_some_and(|call| going.contains(call))
                 && (tool.starts_child() || tool.parent.as_ref().is_some_and(|call| !of_jobs.contains(call)))
             {
                 tool.state = ToolState::Stopped;
             }
         }
+    }
+
+    /// The calls of the items from `from` on that began a helper and are still at work when their turn ends well, and that go on: for an agent whose helper answers in a turn of its own
+    /// (`vendors::helper_answers_in_own_turn`) the call stays open, for the helper's word comes in the turn that follows; and the call whose helper the roster says runs apart is open for as long as the
+    /// roster says so. A step that a helper made is no call that began one. What goes on ends by its own word, or is settled at the end of the next turn (`settle_carried`), whichever comes first.
+    fn goes_on(&self, from: usize) -> Vec<String> {
+        let own_turn = crate::vendors::helper_answers_in_own_turn(&self.who);
+        let jobs: Vec<&str> = self
+            .subagents
+            .iter()
+            .filter(|sub| sub.detached && matches!(sub.status, crate::acp::plan::AgentStatus::Pending | crate::acp::plan::AgentStatus::Running))
+            .filter_map(|sub| sub.parent_call.as_deref())
+            .collect();
+        self.items
+            .iter()
+            .skip(from)
+            .filter_map(|item| match item {
+                Item::Tool(tool) if tool.state == ToolState::Running && tool.starts_child() && (jobs.contains(&tool.id.as_str()) || (own_turn && tool.parent.is_none())) => Some(tool.id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The calls that went on through the turn that has ended, and the steps under them, are not at work now: the turn after the one that began them was all that the wait for their word was
+    /// given, and nobody said it. Each is marked as stopped, never as done, as every call that nobody ended is; one whose own word came meanwhile is as it said. The rows named in `keep` (the
+    /// rows of the jobs that the roster says still run) are left at work, as `settle_children` leaves them.
+    fn settle_carried(&mut self, ids: &[String], keep: &[String]) {
+        for id in ids {
+            let Some(at) = self.items.iter().rposition(|item| matches!(item, Item::Tool(tool) if tool.id == *id)) else { continue };
+            let mut family = vec![id.clone()];
+            for item in self.items.iter_mut().skip(at) {
+                let Item::Tool(tool) = item else { continue };
+                if !(family.contains(&tool.id) || tool.parent.as_ref().is_some_and(|call| family.contains(call))) {
+                    continue;
+                }
+                if !family.contains(&tool.id) {
+                    family.push(tool.id.clone());
+                }
+                if tool.state == ToolState::Running && !keep.contains(&tool.id) {
+                    tool.state = ToolState::Stopped;
+                }
+            }
+        }
+    }
+
+    /// The calls in `going_on` whose helpers the roster says are all over go on no more: each takes the word of its helpers (a helper that failed is a call that failed, one that was stopped is a stopped call,
+    /// else done), and the steps under it that nobody ended are stopped. A call that no helper of the roster names is left, for nothing says what became of it.
+    fn settle_calls_of_jobs(&mut self, roster: &[crate::acp::plan::Subagent]) {
+        use crate::acp::plan::AgentStatus;
+        let mut over: Vec<(String, ToolState)> = Vec::new();
+        for id in &self.going_on {
+            let mine: Vec<&crate::acp::plan::Subagent> = roster.iter().filter(|sub| sub.parent_call.as_deref() == Some(id.as_str())).collect();
+            if mine.is_empty() || mine.iter().any(|sub| !sub.status.is_over()) {
+                continue;
+            }
+            let state = if mine.iter().any(|sub| sub.status == AgentStatus::Failed) {
+                ToolState::Failed
+            } else if mine.iter().any(|sub| sub.status == AgentStatus::Aborted) {
+                ToolState::Stopped
+            } else {
+                ToolState::Done
+            };
+            over.push((id.clone(), state));
+        }
+        for (id, state) in over {
+            self.going_on.retain(|held| *held != id);
+            let Some(at) = self.items.iter().rposition(|item| matches!(item, Item::Tool(tool) if tool.id == id)) else { continue };
+            let was_at_work = matches!(&self.items[at], Item::Tool(tool) if tool.state == ToolState::Running);
+            self.settle_carried(std::slice::from_ref(&id), &[]);
+            if was_at_work && let Item::Tool(tool) = &mut self.items[at] {
+                tool.state = state;
+            }
+        }
+    }
+
+    /// The tree of the calls as a window reads it: what goes on after the turn that began it (`going_on`) is at work, though a footer stands after it.
+    #[cfg(feature = "gui")]
+    pub fn tree(&self) -> crate::chat_tools::Tree {
+        let mut tree = crate::chat_tools::Tree::of(&self.items);
+        tree.carry(&self.items, &self.going_on);
+        tree
     }
 
     /// Brings what `Scans` keeps of the questions up to the items: each item is looked at once, and what `forget` gave back is looked at again.
@@ -4275,6 +4372,9 @@ mod retry_tests;
 
 #[cfg(test)]
 mod settle_tests;
+
+#[cfg(test)]
+mod carried_calls_tests;
 
 #[cfg(test)]
 mod queue_dropped_tests;

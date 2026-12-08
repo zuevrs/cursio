@@ -91,7 +91,9 @@ fn the_call_that_starts_a_helper_of_opencode_2_is_a_helper_row_with_its_agent_an
         told.iter().any(|event| matches!(event, chat::Event::Assigned { id, text } if id == CALL && text.contains("notes.txt"))),
         "the card that rests on its row holds what the helper was sent to do: {told:?}"
     );
-    assert!(ended_ok(&told, CALL), "the call ends at once, as the agent says it: {told:?}");
+    // Mended to the new fact (the real wire says `running` in the result of the call): the call is answered at once but the helper is at work, so the call does not end and the launch note is no output of the row.
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, .. } if id == CALL)), "the call is the helper at work, not its end: {told:?}");
+    assert!(!format!("{told:?}").contains("working in the background"), "the launch note is no output of the row: {told:?}");
     // The helper is in the roster by its own session, with the agent that its input named, though the update that says the session has no input.
     let roster = told.iter().rev().find_map(|event| match event {
         chat::Event::Subagents { items } => Some(items.clone()),
@@ -102,6 +104,7 @@ fn the_call_that_starts_a_helper_of_opencode_2_is_a_helper_row_with_its_agent_an
     assert_eq!(helper.agent, "explore", "{helper:?}");
     assert_eq!(helper.description, "Read first line of notes.txt", "{helper:?}");
     assert_eq!(helper.parent_call.as_deref(), Some(CALL), "{helper:?}");
+    assert!(helper.detached && helper.status == plan::AgentStatus::Running, "the helper runs apart from the turn and is at work: {helper:?}");
 }
 
 #[test]
@@ -180,7 +183,8 @@ fn the_1_line_says_its_helper_as_it_did_and_the_2_line_in_its_own_spelling_and_o
     });
     let found = crate::vendors::extract_task_subagent(&two, two.get("rawOutput")).expect("the 2 line's helper");
     assert_eq!((found[0].id.as_str(), found[0].agent.as_str(), found[0].parent_call.as_deref()), (HELPER, "explore", Some(CALL)));
-    assert_eq!(found[0].status, plan::AgentStatus::Completed, "the row follows the call, which is over: nothing says when the helper is");
+    // Mended to the new fact: the result's own `status` is `running`, so the helper is at work and runs apart from the turn though the call is over (the row used to follow the call and said Completed).
+    assert_eq!((found[0].status, found[0].detached), (plan::AgentStatus::Running, true), "the helper is at work: nothing says when it ends");
     // Hostile: a `sessionID` in the result of a call that names no agent is some other tool's, and no helper.
     let other = json!({
         "sessionUpdate": "tool_call_update", "toolCallId": "call_2", "status": "completed",

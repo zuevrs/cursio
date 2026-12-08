@@ -949,6 +949,16 @@ impl Engine {
         // An agent that names a session after the start of its first prompt names it with the start of Cursio's own note when the note goes with that prompt (Hermes Agent, Devin): no name of the work, and the name stays
         // until the agent says the real one.
         if title.as_deref().is_some_and(crate::acp::system_paragraph::is_start_of_the_note) {
+            // The same agent names the exchange once more when it has the answer, from the whole of the note (Hermes Agent: `Understanding Cursio thread environment`), and such a name shares none of the note's first
+            // words. It comes about two seconds after the end of the turn, so a message that was queued behind the turn has begun by then: the name that follows is held whenever it comes (`note_summary_due`), and the pane keeps
+            // the name that the person's own first words gave it. A session that is read again tells the agent's own history, which is its name and not news of a note.
+            if !self.is_replaying() {
+                self.note_summary_due = true;
+            }
+            return;
+        }
+        if self.note_summary_due && title.is_some() {
+            self.note_summary_due = false;
             return;
         }
         if title == self.titled {

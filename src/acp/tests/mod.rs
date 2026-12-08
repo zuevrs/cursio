@@ -1194,6 +1194,8 @@ mod fork_point;
 mod mandate_note;
 // The helpers of OpenCode 2: the call that starts one says its agent and what it was sent to do, its steps sit under that call, and its own words are not the agent's.
 mod opencode_helpers;
+// The helper that OpenCode 2 launches and says no end of: its call stays at work, the roster keeps it through the turn that launched it and the next, and the turns, a Stop and a replay close it as stopped.
+mod opencode_held_helpers;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
 // A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.

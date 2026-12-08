@@ -195,4 +195,4 @@ Said fresh=false text="."
 Said fresh=false text="**"
 Usage used=13027 size=256000
 Done how=fine words="done" secs=25
-Told state=Done message="The explore sub-agent finished reading the file. The first line of README.md in this folder is:"
+Told state=Done message="The explore sub-agent finished reading the file. The first line of README.md in this folder is: Cursio check folder."

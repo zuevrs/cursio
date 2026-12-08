@@ -24,10 +24,8 @@ Working doing="subagent" secs=7
 Told state=Working activity="subagent"
 ToolBegan id="call_ed5126b116064f0e83b8cfae" kind="subagent" title="Run sleep 97, report done" agent="general"
 Assigned id="call_ed5126b116064f0e83b8cfae" text="Run the shell command `sleep 97` (use the shell tool, and just wait for it to finish). After it completes, reply with exactly: done"
-Subagents items=[ses_db5811740ffe2N6yQRSkXBIVRr:general:completed:desc="Run sleep 97, report done":tool=-:calls=0:tokens=0]
-ToolEnded id="call_ed5126b116064f0e83b8cfae" ok=true title="Run sleep 97, report done" details=[out:"The subagent is working in the background (sessionID: ses_db5811740ffe2N6yQRSkXBIVRr). You will receive a <background-result kind=\"subagent\"> message when it g…", out:"DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.", out:"Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.", out:"To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."]
+Subagents items=[ses_db5811740ffe2N6yQRSkXBIVRr:general:running:desc="Run sleep 97, report done":tool=-:calls=0:tokens=0]
 ToolBegan id="call_ed5126b116064f0e83b8cfae:ses_db5811740ffe2N6yQRSkXBIVRr" kind="subagent" title="Run sleep 97, report done" parent="call_ed5126b116064f0e83b8cfae" agent="general"
-ToolEnded id="call_ed5126b116064f0e83b8cfae:ses_db5811740ffe2N6yQRSkXBIVRr" ok=true title="Run sleep 97, report done" details=[]
 Thought text="The subagent is running. I'll be notified when it goes idle. I should tell the user and end my response."
 Said fresh=true text="Sub-agent launched (session `ses_db5811740ffe2N"
 Said fresh=false text="6yQRSkXBIVRr`) — it's running `sleep 97` and will reply `done` when finished. I'll wait for its completion notification."
@@ -37,5 +35,7 @@ Working doing="The user wants me to run `sleep 97` using the shell tool an…" s
 ToolEnded id="call_ed5126b116064f0e83b8cfae:words-1" ok=true title="The user wants me to run `sleep 97` using the shell tool an…" details=[out:"The user wants me to run `sleep 97` using the shell tool and wait for it to finish, then reply with exactly \"done\". Simple task. The sleep is 97\u{e000}", out:"seconds,"]
 Done how=fine words="done" secs=9
 Told state=Working activity="The user wants me to run `sleep 97` using the shell tool an…"
-Told state=Done message="Sub-agent launched (session ses_db5811740ffe2N6yQRSkXBIVRr) — it's running sleep 97 and will reply done when finished. I'll wait for its completion notification."
+Told state=Done message="Sub-agent launched (session ses_db5811740ffe2N6yQRSkXBIVRr) — it's running sleep 97 and will reply done when finished. I'll wait for its completion notification." background=1
 Person stops
+Subagents items=[ses_db5811740ffe2N6yQRSkXBIVRr:general:aborted:desc="Run sleep 97, report done":tool=-:calls=0:tokens=0]
+Told state=Done message="Sub-agent launched (session ses_db5811740ffe2N6yQRSkXBIVRr) — it's running sleep 97 and will reply done when finished. I'll wait for its completion notification."

@@ -85,4 +85,4 @@ Said fresh=false text=" and"
 Said fresh=false text=" nothing"
 Said fresh=false text=" else.\")"
 Done how=fine words="done" secs=11
-Told state=Done message="The subagent read it. The first line of README.md is:"
+Told state=Done message="The subagent read it. The first line of README.md is: Cursio check folder."

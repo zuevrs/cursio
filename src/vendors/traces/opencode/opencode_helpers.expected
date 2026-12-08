@@ -27,14 +27,10 @@ ToolBegan id="call_2ce6fcbb8d354e38ba5d94d3" kind="subagent" title="Read README.
 Assigned id="call_2ce6fcbb8d354e38ba5d94d3" text="Thoroughness: quick. Read the file /work/project/README.md and report ONLY its first line, exactly as written. If the file does not exist, say so."
 ToolBegan id="call_de07c37202e64bb496acb781" kind="subagent" title="List folder file names" agent="explore"
 Assigned id="call_de07c37202e64bb496acb781" text="Thoroughness: quick. List the file names (names only, not full paths) of the entries in the directory /work/project Report just the list of names."
-Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:completed:desc="List folder file names":tool=-:calls=0:tokens=0]
-ToolEnded id="call_de07c37202e64bb496acb781" ok=true title="List folder file names" details=[out:"The subagent is working in the background (sessionID: ses_db5818010ffdKYXps0rZAzOqkA). You will receive a <background-result kind=\"subagent\"> message when it g…", out:"DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.", out:"Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.", out:"To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."]
+Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:running:desc="List folder file names":tool=-:calls=0:tokens=0]
 ToolBegan id="call_de07c37202e64bb496acb781:ses_db5818010ffdKYXps0rZAzOqkA" kind="subagent" title="List folder file names" parent="call_de07c37202e64bb496acb781" agent="explore"
-ToolEnded id="call_de07c37202e64bb496acb781:ses_db5818010ffdKYXps0rZAzOqkA" ok=true title="List folder file names" details=[]
-Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:completed:desc="List folder file names":tool=-:calls=0:tokens=0, ses_db5818010ffeMOfjMEnvTQUzxQ:explore:completed:desc="Read README.md first line":tool=-:calls=0:tokens=0]
-ToolEnded id="call_2ce6fcbb8d354e38ba5d94d3" ok=true title="Read README.md first line" details=[out:"The subagent is working in the background (sessionID: ses_db5818010ffeMOfjMEnvTQUzxQ). You will receive a <background-result kind=\"subagent\"> message when it g…", out:"DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.", out:"Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.", out:"To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."]
+Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:running:desc="List folder file names":tool=-:calls=0:tokens=0, ses_db5818010ffeMOfjMEnvTQUzxQ:explore:running:desc="Read README.md first line":tool=-:calls=0:tokens=0]
 ToolBegan id="call_2ce6fcbb8d354e38ba5d94d3:ses_db5818010ffeMOfjMEnvTQUzxQ" kind="subagent" title="Read README.md first line" parent="call_2ce6fcbb8d354e38ba5d94d3" agent="explore"
-ToolEnded id="call_2ce6fcbb8d354e38ba5d94d3:ses_db5818010ffeMOfjMEnvTQUzxQ" ok=true title="Read README.md first line" details=[]
 ToolBegan id="call_2ce6fcbb8d354e38ba5d94d3:words-1" kind="helper_thought" title="The user wants me to read a specific file and report only i…" parent="call_2ce6fcbb8d354e38ba5d94d3"
 Working doing="The user wants me to read a specific file and report only i…" secs=8
 ToolEnded id="call_2ce6fcbb8d354e38ba5d94d3:words-1" ok=true title="The user wants me to read a specific file and report only i…" details=[out:"The user wants me to read a specific file and report only its first line. This is a simple, direct task—just one read call needed."]
@@ -58,7 +54,7 @@ Said fresh=true text="Both sub-agents are now running in parallel — one readin
 Said fresh=false text=".md for its first line, the other listing the folder's file names. I'll report back with both answers as soon as they finish."
 Usage used=5785 size=200000 cost=0.0000:USD
 Done how=fine words="done" secs=8
-Told state=Done message="Both sub-agents are now running in parallel — one reading README.md for its first line, the other listing the folder's file names. I'll report back with both answers as soon as they finish."
+Told state=Done message="Both sub-agents are now running in parallel — one reading README.md for its first line, the other listing the folder's file names. I'll report back with both answers as soon as they finish." background=2
 Person says text="Use the task tool to start ONE sub-agent. Tell that sub-agent to use the task tool itself to start another sub-agent that reads README.md and gives its first line. Wait for it and answer in one line."
 User queued=false text="Use the task tool to start ONE sub-agent. Tell that sub-agent to use the task tool itself to start another sub-agent that reads README.md and gives its first line. Wait for it and answer in one line."
 Started
@@ -72,10 +68,8 @@ Working doing="subagent" secs=4
 Told state=Working activity="subagent"
 ToolBegan id="call_cd637ce2349f4d548358a732" kind="subagent" title="Nested sub-agent reads README" agent="general"
 Assigned id="call_cd637ce2349f4d548358a732" text="You must delegate the actual file reading to a nested sub-agent. Use your task/subagent tool to start ONE sub-agent (an \"explore\" agent works well) with this job: read the file /work/project/README.md and report ONLY its first line, exactly as written. If the file does not exist, it should say so. Wait for that nested sub-agent to finish, then report back to me exactly the first line it returned (or its statement that the file does not exist). Do not read the file yourself."
-Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:completed:desc="List folder file names":tool=-:calls=0:tokens=0, ses_db5818010ffeMOfjMEnvTQUzxQ:explore:completed:desc="Read README.md first line":tool=-:calls=0:tokens=0, ses_db581603effe83RG1Z78EN7DQr:general:completed:desc="Nested sub-agent reads README":tool=-:calls=0:tokens=0]
-ToolEnded id="call_cd637ce2349f4d548358a732" ok=true title="Nested sub-agent reads README" details=[out:"The subagent is working in the background (sessionID: ses_db581603effe83RG1Z78EN7DQr). You will receive a <background-result kind=\"subagent\"> message when it g…", out:"DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.", out:"Work on non-overlapping tasks, or briefly tell the user what you launched and end your response.", out:"To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID."]
+Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:running:desc="List folder file names":tool=-:calls=0:tokens=0, ses_db5818010ffeMOfjMEnvTQUzxQ:explore:running:desc="Read README.md first line":tool=-:calls=0:tokens=0, ses_db581603effe83RG1Z78EN7DQr:general:running:desc="Nested sub-agent reads README":tool=-:calls=0:tokens=0]
 ToolBegan id="call_cd637ce2349f4d548358a732:ses_db581603effe83RG1Z78EN7DQr" kind="subagent" title="Nested sub-agent reads README" parent="call_cd637ce2349f4d548358a732" agent="general"
-ToolEnded id="call_cd637ce2349f4d548358a732:ses_db581603effe83RG1Z78EN7DQr" ok=true title="Nested sub-agent reads README" details=[]
 Thought text="These are the results from the two parallel sub-agents from the earlier round. The user's latest request was to start ONE sub-agent that itself starts another sub-agent to read README.md. That"
 Thought text=" sub-agent (ses_db581603effe83RG1Z78EN7DQr) is still running. I should wait for it — not answer prematurely. These background results are"
 ToolBegan id="call_cd637ce2349f4d548358a732:words-1" kind="helper_thought" title="The user wants me to delegate the file reading to a nested …" parent="call_cd637ce2349f4d548358a732"
@@ -90,5 +84,6 @@ Thought text=" from the previous task. I should just briefly acknowledge and wai
 Said fresh=true text="Results from the earlier parallel pair are in (README first line: \"Cursio check folder.\"; folder contains only README.md). Still waiting on the nested sub-agent chain for your latest request — I'll report"
 Said fresh=false text=" its answer as soon as it completes."
 Usage used=6534 size=200000 cost=0.0000:USD
+Subagents items=[ses_db5818010ffdKYXps0rZAzOqkA:explore:aborted:desc="List folder file names":tool=-:calls=0:tokens=0, ses_db5818010ffeMOfjMEnvTQUzxQ:explore:aborted:desc="Read README.md first line":tool=-:calls=0:tokens=0, ses_db581603effe83RG1Z78EN7DQr:general:running:desc="Nested sub-agent reads README":tool=-:calls=0:tokens=0]
 Done how=fine words="done" secs=7
-Told state=Done message="Results from the earlier parallel pair are in (README first line: \"Cursio check folder.\"; folder contains only README.md). Still waiting on the nested sub-agent chain for your latest request — I'll report its answer as soon as it completes."
+Told state=Done message="Results from the earlier parallel pair are in (README first line: \"Cursio check folder.\"; folder contains only README.md). Still waiting on the nested sub-agent chain for your latest request — I'll report its answer as soon as it completes." background=1

@@ -828,6 +828,8 @@ impl ChatView {
             0
         };
         self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
+        // What goes on after the turn that began it is at work in a turn that is over (`ChatLog::going_on`).
+        self.tree.carry(&log.items, &log.going_on);
         let mut slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
         self.history = log.history;
         let prev_last_plan = self.render_summary.last_plan;

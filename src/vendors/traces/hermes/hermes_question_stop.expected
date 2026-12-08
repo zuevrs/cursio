@@ -119,10 +119,10 @@ Thought text="io"
 Thought text=" help"
 Thought text=" first"
 Thought text="."
-ToolBegan id="call_6bf4d0d426a14dc8bb349efc" kind="execute" title="terminal: cursio --help | grep -iA4 'answer\\|ask\\|question'"
-Working doing="terminal: cursio --help | grep -iA4 'answer\\|ask\\|question'" secs=5
-Told state=Working activity="terminal: cursio --help | grep -iA4 'answer\\|ask\\|question'"
-ToolEnded id="call_6bf4d0d426a14dc8bb349efc" ok=false title="terminal: cursio --help | grep -iA4 'answer\\|ask\\|question'" details=[out:"terminal result", out:"- **exit_code:** 1"]
+ToolBegan id="call_6bf4d0d426a14dc8bb349efc" kind="execute" title="cursio --help | grep -iA4 'answer\\|ask\\|question'"
+Working doing="cursio --help | grep -iA4 'answer\\|ask\\|question'" secs=5
+Told state=Working activity="cursio --help | grep -iA4 'answer\\|ask\\|question'"
+ToolEnded id="call_6bf4d0d426a14dc8bb349efc" ok=false title="cursio --help | grep -iA4 'answer\\|ask\\|question'" details=[out:"terminal result", out:"- **exit_code:** 1"]
 Usage used=12115 size=1310720
 Thought text="No"
 Thought text=" match"
@@ -137,21 +137,21 @@ Thought text=" the"
 Thought text=" answer"
 Thought text=" command"
 Thought text="."
-ToolBegan id="call_a671c37474b848b68b4564a7" kind="execute" title="terminal: cursio answer --help"
-Working doing="terminal: cursio answer --help" secs=8
-Told state=Working activity="terminal: cursio answer --help"
-ToolEnded id="call_a671c37474b848b68b4564a7" ok=false title="terminal: cursio answer --help" details=[out:"terminal result", out:"- **output:** /bin/bash: line 6: cursio: command not found", out:"- **exit_code:** 127", out:"- **hint:** `cursio` is not installed or not on PATH. Verify with `which cursio`; install it or use an absolute path instead of retrying the same command."]
+ToolBegan id="call_a671c37474b848b68b4564a7" kind="execute" title="cursio answer --help"
+Working doing="cursio answer --help" secs=8
+Told state=Working activity="cursio answer --help"
+ToolEnded id="call_a671c37474b848b68b4564a7" ok=false title="cursio answer --help" details=[out:"terminal result", out:"- **output:** /bin/bash: line 6: cursio: command not found", out:"- **exit_code:** 127", out:"- **hint:** `cursio` is not installed or not on PATH. Verify with `which cursio`; install it or use an absolute path instead of retrying the same command."]
 Usage used=12322 size=1310720
-ToolBegan id="call_1a45e1c41cd449058974d111" kind="execute" title="terminal: which cursio + 2 commands"
-Working doing="terminal: which cursio + 2 commands" secs=11
-Told state=Working activity="terminal: which cursio + 2 commands"
-ToolEnded id="call_1a45e1c41cd449058974d111" ok=true title="terminal: which cursio + 2 commands" details=[out:"terminal result", out:"- **output:** /Applications/Cursio.app", out:"- **exit_code:** 0"]
+ToolBegan id="call_1a45e1c41cd449058974d111" kind="execute" title="which cursio"
+Working doing="which cursio" secs=11
+Told state=Working activity="which cursio"
+ToolEnded id="call_1a45e1c41cd449058974d111" ok=true title="which cursio" details=[out:"terminal result", out:"- **output:** /Applications/Cursio.app", out:"- **exit_code:** 0"]
 Usage used=12479 size=1310720
-ToolBegan id="call_e55ee35a58b140ae8b9d7338" kind="execute" title="terminal: ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..."
-Working doing="terminal: ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." secs=14
-Told state=Working activity="terminal: ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..."
+ToolBegan id="call_e55ee35a58b140ae8b9d7338" kind="execute" title="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..."
+Working doing="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." secs=14
+Told state=Working activity="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..."
 Person stops
-ToolEnded id="call_e55ee35a58b140ae8b9d7338" ok=false title="terminal: ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." stopped=true details=[]
+ToolEnded id="call_e55ee35a58b140ae8b9d7338" ok=false title="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." stopped=true details=[]
 Working doing="cancelling…" secs=16
 Sent session/cancel {"sessionId":"local-a83acc03183f9ddc0543800c54324bf1a8d955db9c225144d452a9dac8a4b918"}
 Usage used=12692 size=1310720

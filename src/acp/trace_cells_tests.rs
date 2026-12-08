@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod mends;
+mod note_titles;
 
 /// One trace of the corpus: the card that reads it and the file, without the extension.
 struct Cell {

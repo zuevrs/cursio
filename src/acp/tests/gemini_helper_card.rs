@@ -35,7 +35,8 @@ fn a_refusal_that_no_call_began_is_a_failed_helper_card_that_says_the_policys_ow
     assert!(!has_nameless_row(&told), "no row titled `tool call`: {told:?}");
     let found = cards(&told);
     assert_eq!(found.len(), 1, "a helper entry, whatever its kind of frame was: {told:?}");
-    assert_eq!((found[0].id.as_str(), found[0].title.as_str()), (REFUSED, "invoke_agent"), "named by the tool that the id says: {told:?}");
+    // Mended to the new fact: the row was named by the tool that the id says (`invoke_agent`), a word that is no one's for a person; the sentence of the policy names the helper, and the row says that.
+    assert_eq!((found[0].id.as_str(), found[0].title.as_str()), (REFUSED, "Generalist Agent"), "named by the helper that the refusal names: {told:?}");
     assert_eq!(endings(&told, REFUSED), [(false, POLICY.to_string())], "failed, with the agent's own words and nothing else: {told:?}");
     assert_eq!(rows(&told).len(), 1, "{told:?}");
 }
@@ -105,5 +106,58 @@ fn another_agents_id_with_two_underscores_is_read_as_it_was() {
         let title = row(&told, REFUSED).map(|row| row.title);
         assert!(title.as_deref().is_some_and(|title| !title.contains("invoke_agent")), "{vendor:?}: the id is no name of a tool here: {told:?}");
         assert_eq!(title, title_in(VendorId::Claude, REFUSED), "{vendor:?}: the same for every agent whose card says nothing of such a frame: {told:?}");
+    }
+}
+
+/// The title that the row of a refusal whose one text is `words` is given.
+fn title_of_refusal(words: &str) -> String {
+    let mut talk = at_work(VendorId::Gemini);
+    talk.update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": REFUSED, "status": "failed", "kind": "think",
+        "content": [{"type": "content", "content": {"type": "text", "text": words}}],
+    }));
+    let told = talk.heard();
+    let found = cards(&told);
+    assert_eq!(found.len(), 1, "{words:?}: {told:?}");
+    found[0].title.clone()
+}
+
+/// The sentence of the policy names the helper that it refused, and the row says that name; a refusal that does not say it in exactly that shape is a helper with no name, and the Thread has its own word for one.
+#[test]
+fn a_refused_helper_is_named_by_the_policys_sentence_and_by_the_threads_word_for_a_helper_when_it_names_none() {
+    assert_eq!(title_of_refusal(POLICY), "Generalist Agent");
+    assert_eq!(title_of_refusal("  Tool execution for \"Code Reviewer\" denied by policy.\n"), "Code Reviewer", "blanks round the sentence are no part of its shape");
+    assert_eq!(title_of_refusal("Tool execution for \"Team: Reviewer\" denied by policy."), "Team: Reviewer", "a colon is part of a name");
+    for words in [
+        "Tool execution for \"Generalist Agent\" was denied by policy.",
+        "Tool execution for \"Generalist Agent\" denied by policy. Try again.",
+        "The user said: Tool execution for \"Generalist Agent\" denied by policy.",
+        "Tool execution for Generalist Agent denied by policy.",
+        "Tool execution for \"\" denied by policy.",
+        "Tool execution for \"   \" denied by policy.",
+        "Tool execution for \"The \"Big\" Agent\" denied by policy.",
+        "Tool execution for \"Bad\u{7}Name\" denied by policy.",
+        "A tool call was denied by policy.",
+        "denied by policy",
+        "",
+    ] {
+        assert_eq!(title_of_refusal(words), "Subagent", "{words:?} names no helper");
+    }
+    // A name that is long is no name: a sentence that holds a paragraph between its quotes is not the shape.
+    let long = format!("Tool execution for \"{}\" denied by policy.", "A".repeat(200));
+    assert_eq!(title_of_refusal(&long), "Subagent");
+}
+
+/// A refusal that carries no text at all, or whose content is not a list of blocks, is the helper with no name too, and says its end as it did.
+#[test]
+fn a_refusal_with_no_text_is_a_helper_with_no_name_that_failed() {
+    for content in [json!([]), json!(null), json!("denied"), json!([{"type": "diff"}])] {
+        let mut talk = at_work(VendorId::Gemini);
+        talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": REFUSED, "status": "failed", "kind": "think", "content": content}));
+        let told = talk.heard();
+        let found = cards(&told);
+        assert_eq!(found.len(), 1, "{content}: {told:?}");
+        assert_eq!(found[0].title, "Subagent", "{content}: {told:?}");
+        assert!(endings(&told, REFUSED).iter().all(|(ok, _)| !ok), "{content}: failed: {told:?}");
     }
 }

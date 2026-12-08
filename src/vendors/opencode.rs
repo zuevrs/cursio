@@ -3,6 +3,7 @@
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::{CallWords, FailureCause, McpConfigShape, Reworded, SaidFailure, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use super::own_log::{OwnLog, Shape};
+use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file};
 use super::SettingsSheet;
 use crate::acp::plan;
@@ -405,6 +406,29 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         subagent_from_task(update, raw)
     }
 
+    /// OpenCode 2's call that launches a helper is answered at once with the status `completed`, the helper's session and its own status (`metadata.status`, `running`), and a note that says that a report will come as a
+    /// message of its own (SEEN on 2.4.4 and 2.4.5, `traces/opencode/opencode_helpers.jsonl`): the helper is at work, and the call is no more than its start. Read as the end of the call it said Done at launch with that
+    /// note as its output. The frame is read as the call still at work with no output, and what ends it is the helper's end (`holds_helpers_by_turn`). A result that says another status, none or a `metadata` that
+    /// is no object, a call that failed, one that names no agent or no session, and every other frame are left as they came.
+    fn helper_frame(&self, update: &Value, _earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
+        if text(update, "sessionUpdate")? != "tool_call_update" || text(update, "status")? != "completed" {
+            return None;
+        }
+        if !subagent_from_task(update, update.get("rawOutput"))?.iter().any(|helper| helper.detached) {
+            return None;
+        }
+        let mut frame = update.as_object()?.clone();
+        frame.insert("status".into(), serde_json::json!("in_progress"));
+        frame.remove("content");
+        Some(HelperFrame::Said { update: Value::Object(frame), fact: None })
+    }
+
+    /// OpenCode 2 reports the end of a helper that ran in the background as a turn of its own, in a message that quotes the helper's result, and says it in no frame that names the helper: the roster keeps it at
+    /// work for the turn that follows the one that launched it (`Engine::close_held_helpers`).
+    fn holds_helpers_by_turn(&self) -> bool {
+        true
+    }
+
     /// OpenCode 2 titles a call that a helper made by the helper's own title, a colon and the tool (`Read README.md first line: read`, SEEN on 2.4.5; `_meta["opencode/child-session"].title` is the helper's
     /// title), so each row of a helper said what the helper was for and none said what the step did. The row is said as the agent's own calls are: a read by its file, any other call by the name of its tool.
     /// A call that no helper made, and a title that is not the helper's title and the tool, are left as the agent said them.
@@ -482,7 +506,7 @@ static OWN_LOG: OwnLog = OwnLog {
 /// OpenCode `task` tool calls carry a single subagent in `rawInput` (`subagent_type`, `description`, `prompt`)
 /// and `rawOutput.metadata.sessionId`. The 2 line's `subagent` tool says `agent` in the input and `sessionID` in the result, and a `sessionID`
 /// is a helper's only where the input names an agent: another tool's result may carry one. The result also says the helper's own `status`, `running`, since the call only
-/// starts the helper and nothing says when it ends, so the row follows the call (`acp::child::helper_began_by`, `Transcript::filled_in`).
+/// starts the helper: such a helper is told as one that runs apart and is at work, and nothing says when it ends (`holds_helpers_by_turn`; `acp::child::helper_began_by`, `Transcript::filled_in`).
 pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
     let input = update.get("rawInput");
     let named_agent = input.and_then(|inp| some(text(inp, "agent")));
@@ -502,7 +526,10 @@ pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<
         .and_then(|inp| some(text(inp, "prompt")))
         .unwrap_or(description.as_str())
         .to_string();
+    // The 2 line's launch call is over at once, and its result says the helper's own status: `running` is a helper at work, and it runs apart from the turn that launched it.
+    let running = named_agent.is_some() && launched_and_running(update, raw);
     let status = match text(update, "status") {
+        _ if running => plan::AgentStatus::Running,
         Some("completed") => plan::AgentStatus::Completed,
         Some("in_progress" | "pending") => plan::AgentStatus::Running,
         _ => plan::AgentStatus::Completed,
@@ -518,13 +545,19 @@ pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<
         assignment: String::new(),
         session_file: Some(session_id.to_string()),
         parent_call: some(text(update, "toolCallId")).map(str::to_string),
-        detached: false,
+        detached: running,
         glance: None,
         can_stop: false,
         task_type: None,
         stopping: false,
         wakes_nobody: false,
     }])
+}
+
+/// Whether the result of a call says that the helper that it launched is at work: `metadata.status` is `running` (the 2 line's `subagent` tool), and the call did not fail. A status of another word, none, and a `metadata`
+/// that is no object say nothing of the kind.
+fn launched_and_running(update: &Value, raw: Option<&Value>) -> bool {
+    raw.and_then(|raw| raw.get("metadata")).and_then(|metadata| text(metadata, "status")) == Some("running") && text(update, "status") != Some("failed")
 }
 
 impl VendorAskedStore for OpenCodeSessions {

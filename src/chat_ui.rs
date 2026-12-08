@@ -2074,7 +2074,7 @@ impl ChatView {
         // (a reload, a restart, a switch that carried the rows): one rule, `heads::of`.
         let heads = terminal.read(cx).chat().map(heads::of).unwrap_or_default();
         let who = terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-        let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
+        let tree = terminal.read(cx).chat().map(|log| log.tree()).unwrap_or_default();
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
         let thought_rows = Thoughts::of(config_of_the_thread().show_thoughts());
         let calls = calls_of_the_thread();

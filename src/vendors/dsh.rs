@@ -1,6 +1,6 @@
 //! Vendor specification for DeepSeek CLI (`dsh`).
 
-use super::{StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, text};
 use crate::install::{Hooked, backup_path, change_keeping_first, read_for_status, shown};
@@ -437,6 +437,50 @@ impl VendorAcpQuirks for DshQuirks {
     fn helper_asks(&self) -> super::HelperAsks {
         super::HelperAsks::BOTH
     }
+
+    /// The two calls of dsh that are about its helpers and carry the bare name of the tool as their title (SEEN on the real wire of `traces/dsh/dsh_first.jsonl`: `wait_agent` with the input `{"timeout_ms": 120000}` and
+    /// `list_agents` with `{}`, both of the kind `other`): the row said the name, as a call of a tool that nothing is known of is said, and the live line said it too. They are said in the words that the Thread has for
+    /// the same things, `Waiting on subagents` as the line says of a turn that waits on helpers and a listing of agents (the list holds the lead and its helpers). A call of another name or of another kind is left as it came.
+    fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if call.kind != "other" {
+            return None;
+        }
+        match call.title.trim() {
+            WAIT_AGENT => Some(Reworded::titled("Waiting on subagents")),
+            LIST_AGENTS => Some(Reworded::titled("Listing agents")),
+            _ => None,
+        }
+    }
+
+    /// What `wait_agent` gives back is the JSON object `{"timedOut":false}`, the one key and a bool (SEEN on the same wire), which a row showed as it came: a word of the tool's own bookkeeping, no sentence. It is said as
+    /// what it means, that the wait ended because a helper finished or that it ran out of time with a helper still at work (`wait_result`). Only a result whose whole text is that object and nothing else is changed, so
+    /// an answer that has other keys, a key of another type, or other words round it (a command that prints the same braces among other lines) is left as it came.
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        if text(update, "sessionUpdate")? != "tool_call_update" {
+            return None;
+        }
+        let [block] = update.get("content")?.as_array()?.as_slice() else {
+            return None;
+        };
+        let nested = block.get("content");
+        let said = wait_result(nested.unwrap_or(block).get("text")?.as_str()?)?;
+        let mut update = update.clone();
+        let at = if nested.is_some() { "/content/0/content/text" } else { "/content/0/text" };
+        *update.pointer_mut(at)? = Value::String(said.to_string());
+        Some(update)
+    }
+}
+
+/// The names that dsh gives its two calls about helpers (`reword_call`).
+const WAIT_AGENT: &str = "wait_agent";
+const LIST_AGENTS: &str = "list_agents";
+
+/// The sentence for what `wait_agent` gave back, where the whole text is a JSON object with the one key `timedOut` and a bool for it: `false` is a wait that ended because a helper finished, `true` one that ran out of time
+/// with a helper still at work. `None` for any other text (not JSON, not an object, more keys, no `timedOut`, one that is not a bool).
+fn wait_result(words: &str) -> Option<&'static str> {
+    let object: Value = serde_json::from_str(words.trim()).ok()?;
+    let timed_out = object.as_object().filter(|object| object.len() == 1)?.get("timedOut")?.as_bool()?;
+    Some(if timed_out { "Timed out, a subagent is still at work" } else { "A subagent finished" })
 }
 
 /// How the description of a model that is a second spelling of another begins (`is_spelling_of_another`).

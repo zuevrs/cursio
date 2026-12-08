@@ -380,8 +380,9 @@ impl Engine {
                 let answer = compact_note
                     .as_ref()
                     .map(|(note, _)| note.clone())
-                    // The first line of the answer that says words, as a person reads it: not a table, a fence or a rule, and no marks of Markdown.
-                    .or_else(|| Some(crate::facts::plain_line(self.transcript.answer())).filter(|line| !line.is_empty()))
+                    // The first line of the answer that says words, as a person reads it: not a table, a fence or a rule, and no marks of Markdown. An answer
+                    // that leads in with a colon (`The first line is:`) goes on with the line it leads to, for the lead-in alone says nothing of the answer.
+                    .or_else(|| Some(crate::facts::lead_in_line(self.transcript.answer())).filter(|line| !line.is_empty()))
                     .unwrap_or_else(|| "Done".to_string());
                 let words = result
                     .as_ref()
@@ -459,6 +460,8 @@ impl Engine {
         if let Some(steps) = self.plan_hold.ends() {
             self.window(out, chat::Event::Plan { steps });
         }
+        // The helpers that an agent keeps at work apart from its turns and says no end of are closed by the turns (`held_helpers.rs`), before the Thread is told that the turn is over.
+        self.close_held_helpers(how == chat::How::Fine, out);
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         // The row under the turn comes when the files are kept, and what comes next waits for it (`keep_end`).
         self.keep_end(out);
@@ -573,6 +576,10 @@ impl Engine {
             // (`compaction.rs`), or the goal of the agent, which a Stop pauses (`goal.rs`).
             if drop_waiting && self.phase == Phase::Idle && !self.stop_compaction(out) {
                 self.stop_goal(out);
+            }
+            // The helpers that the Thread shows at work, which nothing says the end of, are given up with it (`held_helpers.rs`).
+            if drop_waiting && self.phase == Phase::Idle && self.close_held_helpers(false, out) {
+                self.retell_background(out);
             }
             return;
         };

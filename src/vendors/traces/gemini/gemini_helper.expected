@@ -11,10 +11,10 @@ Started
 Told state=Working task="Use the generalist sub-agent to read README.md in this folder and tell me its first line; wait for it before you answer."
 Sent session/prompt blocks=[text(120)="Use the generalist sub-agent to read README.md i"]
 Usage used=0 size=1048576
-ToolBegan id="invoke_agent__invoke_agent_1796545273858_0" kind="subagent" title="invoke_agent"
-Working doing="invoke_agent" secs=6
-ToolEnded id="invoke_agent__invoke_agent_1796545273858_0" ok=false title="invoke_agent" details=[out:"Tool execution for \"Generalist Agent\" denied by policy."]
-Told state=Working activity="invoke_agent"
+ToolBegan id="invoke_agent__invoke_agent_1796545273858_0" kind="subagent" title="Generalist Agent"
+Working doing="Generalist Agent" secs=6
+ToolEnded id="invoke_agent__invoke_agent_1796545273858_0" ok=false title="Generalist Agent" details=[out:"Tool execution for \"Generalist Agent\" denied by policy."]
+Told state=Working activity="Generalist Agent"
 Said fresh=false text="The"
 Said fresh=false text=" sub"
 Said fresh=false text="-agent"
@@ -56,4 +56,4 @@ Said fresh=false text=" check"
 Said fresh=false text=" folder"
 Said fresh=false text=".\n```"
 Done how=fine words="done" secs=12
-Told state=Done message="The first line of README.md is:"
+Told state=Done message="The first line of README.md is: Cursio check folder."

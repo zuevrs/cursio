@@ -251,6 +251,33 @@ pub fn cut_chars(text: &str, most: usize) -> String {
     cut
 }
 
+/// The most characters that a cut steps back over to leave the word it would fall in: a longer word is cut where `cut_chars` cuts it.
+const MOST_STEPPED_BACK: usize = 20;
+
+/// `text` cut as `cut_chars` cuts it, except that a cut that falls inside a word falls before the word, so that a line told to a Manager does not end in half of one (`cr...`). The comma or colon left at
+/// the end of what is kept goes with the word. A word longer than `MOST_STEPPED_BACK`, a text with no space in the end of what is kept (Chinese, a line of emoji) and a cut between words are cut as `cut_chars` cuts them.
+fn cut_chars_at_word(text: &str, most: usize) -> String {
+    let cut = cut_chars(text, most);
+    if text.chars().count() <= most {
+        return cut;
+    }
+    let Some(kept) = cut.strip_suffix(ELLIPSIS) else {
+        return cut;
+    };
+    let inside_a_word = kept.chars().next_back().is_some_and(char::is_alphanumeric) && text[kept.len()..].chars().next().is_some_and(char::is_alphanumeric);
+    let Some(space) = kept.rfind(char::is_whitespace).filter(|_| inside_a_word) else {
+        return cut;
+    };
+    if kept[space..].chars().count() > MOST_STEPPED_BACK {
+        return cut;
+    }
+    let words = kept[..space].trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ':'));
+    if words.is_empty() {
+        return cut;
+    }
+    format!("{words}{ELLIPSIS}")
+}
+
 /// `text` at most `most` characters long, cut in the middle with a `…`: the end of a branch name (`login-form`) is as
 /// telling as its start (`feature/`), and a cut at the end loses that one. Both pieces are whole clusters (`graphemes`): one that does not
 /// fit in its half is left out, and the room is not given to the other.
@@ -970,20 +997,40 @@ pub fn plain_line(markdown: &str) -> String {
 /// (`wire::tidy_answer`) all take it, so that none of them shows the markup of an answer that began with a table. The lines are read as they
 /// are asked for, so that a long answer costs what the first words of it cost.
 pub fn plain_lines(markdown: &str) -> impl Iterator<Item = String> + '_ {
+    scan(markdown, false).map(|line| line.text)
+}
+
+/// A line of an answer that says words, as `scan` finds it.
+struct Said {
+    /// The words, as a person reads them; the line itself, with its blanks cut, for a line of code.
+    text: String,
+    /// Whether the line is code from inside a fence (`scan` gives those only when asked).
+    code: bool,
+    /// Whether a table, a rule or a fence with nothing in it stood between this line and the one before it: the two are then no one passage.
+    apart: bool,
+}
+
+/// The lines of an answer that say words (`plain_lines`), and with `code` the lines inside a fence too, as they stand.
+fn scan(markdown: &str, code: bool) -> impl Iterator<Item = Said> + '_ {
     let mut lines = markdown.lines().map(str::trim).peekable();
-    // The fence that is open (its mark and how many of it opened it), and whether the line before was a row of a table.
-    let (mut fence, mut table) = (None::<(char, usize)>, false);
+    // The fence that is open (its mark and how many of it opened it), whether the line before was a row of a table, whether the fence that is open has had a
+    // line of code to give, and whether something that says no words stood since the last line given.
+    let (mut fence, mut table, mut filled, mut apart) = (None::<(char, usize)>, false, false, false);
     std::iter::from_fn(move || {
         while let Some(line) = lines.next() {
             // What is inside a fence is code, whatever it looks like; only the line of its marks ends it.
             if let Some((mark, count)) = fence {
                 if closes_fence(line, mark, count) {
                     fence = None;
+                    apart |= !filled;
+                } else if code && !line.is_empty() {
+                    filled = true;
+                    return Some(Said { text: line.to_string(), code: true, apart: std::mem::take(&mut apart) });
                 }
                 continue;
             }
             if let Some(opened) = opens_fence(line) {
-                (fence, table) = (Some(opened), false);
+                (fence, table, filled) = (Some(opened), false, false);
                 continue;
             }
             // A row of a table begins with a pipe, or has one in a table that began with a header (the row of dashes under it tells it, and
@@ -991,15 +1038,36 @@ pub fn plain_lines(markdown: &str) -> impl Iterator<Item = String> + '_ {
             let row = line.starts_with('|') || (line.contains('|') && (table || lines.peek().is_some_and(|next| is_delimiter_row(next))));
             table = row;
             if row || line.is_empty() || line.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | '|' | ':' | ' ')) {
+                apart |= !line.is_empty();
                 continue;
             }
             let plain = plain_words(line);
             if !plain.is_empty() {
-                return Some(plain);
+                return Some(Said { text: plain, code: false, apart: std::mem::take(&mut apart) });
             }
         }
         None
     })
+}
+
+/// The line that tells a finished turn to the one who asked for it: the first line of the answer that says words (`plain_line`) and, when that line breaks off with
+/// a colon so that the sentence goes on in the next (`The first line of README.md is:` and then the line itself, inside a fence, in a list or in a paragraph of its
+/// own), the two as one line, cut at the length that a last message keeps, before the word that the cut would fall in (`cut_chars_at_word`). The next line is read as the first is (no mark of a list, a heading, a quote or
+/// emphasis), except a line of code, which is the words as they stand. A line whose colon is in the middle, a colon that ends the whole answer and one that a
+/// table, a rule or a fence with nothing in it follows are told as they were, for the next line would not be what the colon promised.
+pub fn lead_in_line(markdown: &str) -> String {
+    let mut lines = scan(markdown, true);
+    let Some(first) = lines.by_ref().find(|line| !line.code) else {
+        return String::new();
+    };
+    if !first.text.ends_with([':', '\u{ff1a}']) {
+        return first.text;
+    }
+    let goes_on = lines.next().filter(|next| !next.apart).map(|next| next.text.split_whitespace().collect::<Vec<_>>().join(" "));
+    match goes_on {
+        Some(next) if !next.is_empty() => cut_chars_at_word(&format!("{} {next}", first.text), LAST_MOST),
+        _ => first.text,
+    }
 }
 
 /// The marks and how many of them a line opens a fence with: three or more backticks or tildes, and for backticks no backtick in what
@@ -1596,6 +1664,8 @@ mod home_tests;
 mod family_tests;
 #[cfg(test)]
 mod well_tests;
+#[cfg(test)]
+mod lead_in_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
