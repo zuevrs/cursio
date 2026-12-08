@@ -78,7 +78,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     // Mended in b1703 to the new fact: it gained `tape_at` after that, for the bar under a pane that goes back (`server_tape_at_tests.rs` pins that word on its own).
     // Mended to the new fact: it gained `events` after that, for `cursio events` (`wire/events_tests.rs` and `wire/gate_tests.rs` pin that word on their own).
     // Mended to the NEW fact: it gained `arrange` after that, for the panes that a command line arranges (`wire/arrange_tests.rs` pins that word on its own).
-    // And for a closed tab's programs that stay alive for a while: it gained `keep` last (`server_keep_tests.rs` pins that word on its own).
+    // And for a closed tab's programs that stay alive for a while: it gained `keep` after that (`server_keep_tests.rs` pins that word on its own).
+    // Mended to the NEW fact: it gained `automation` last, for an agent's ask of an Automation (`wire/automation_tests.rs` pins that word on its own).
     assert_eq!(
         wire::reads(),
         vec![
@@ -94,7 +95,10 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
             "tape_at".to_string(),
             "events".to_string(),
             "arrange".to_string(),
-            "keep".to_string()
+            "keep".to_string(),
+            "automation".to_string(),
+            "arrange_more".to_string(),
+            "events_more".to_string()
         ]
     );
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
@@ -115,8 +119,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
         build: None,
     };
     let said = serde_json::to_string(&welcome).unwrap();
-    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` after it (b3716); and `plugin_prompts` after it (b2918); and `read_at` after it (b1704); and `workflow` after it (b2778); and `tape_at` after it (b1703); and `events` after it, for `cursio events`; and `arrange` after it; and, mended to the NEW fact, `keep` last.
-    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"workflow\",\"tape_at\",\"events\",\"arrange\",\"keep\"]"), "{said}");
+    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` after it (b3716); and `plugin_prompts` after it (b2918); and `read_at` after it (b1704); and `workflow` after it (b2778); and `tape_at` after it (b1703); and `events` after it, for `cursio events`; and `arrange` after it; and `keep` after it; and, mended to the NEW fact, `automation` last.
+    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"workflow\",\"tape_at\",\"events\",\"arrange\",\"keep\",\"automation\"]"), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
     // A welcome from before has no `reads`, and reads as a server that says no word.
     let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;

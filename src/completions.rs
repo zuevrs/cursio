@@ -179,8 +179,8 @@ pub const VERBS: &[Verb] = &[
     verb(
         "schedule",
         "runs that start by themselves, on a time or an event",
-        &["list", "run", "history", "enable", "disable", "check"],
-        &["--machine", "--json", "--help"],
+        &["list", "run", "history", "add", "edit", "remove", "enable", "disable", "check"],
+        &["--machine", "--json", "--help", "--when", "--agent", "--prompt", "--command", "--project", "--queue"],
         More::Nothing,
     ),
     verb(
@@ -244,19 +244,19 @@ pub const VERBS: &[Verb] = &[
     verb("events", "print what happens in the panes, a line each, until stopped", &[], &["--json", "--pane", "--kind"], More::Nothing),
     verb(
         "pane",
-        "arrange the panes of a window: split one, give one the keyboard, zoom, move, swap or resize",
-        &["split", "focus", "zoom", "move", "swap", "resize"],
+        "arrange the panes of a window: split one, give one the keyboard, zoom, move, swap, resize, equalize, park or float",
+        &["split", "focus", "zoom", "move", "swap", "resize", "equalize", "park", "float"],
         &[
             "--right", "--left", "--up", "--down", "--run", "--name", "--cwd", "--share", "--same-folder", "--json", "--on", "--off", "--beside", "--edge", "--alone",
-            "--toward", "--steps", "--width", "--height",
+            "--toward", "--steps", "--width", "--height", "--next", "--previous",
         ],
         More::Nothing,
     ),
     verb(
         "tab",
-        "open one tab with a pane for each command, list tab groups, bring one forward, rename one, or end one",
-        &["new", "ls", "go", "rename", "close"],
-        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree", "--focus", "--same-folder", "--pane", "--clear"],
+        "open one tab with a pane for each command, list tab groups, bring one forward, rename, move, pin or reopen one, or end one",
+        &["new", "ls", "go", "rename", "move", "pin", "unpin", "reopen", "close"],
+        &["--name", "--cwd", "--layout", "--ratio", "--idem", "--json", "--subtree", "--focus", "--same-folder", "--pane", "--clear", "--left", "--right", "--up", "--down"],
         More::Paths,
     ),
     verb(

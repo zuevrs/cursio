@@ -3956,7 +3956,7 @@ impl Workspace {
     /// The tab at `ix` goes a place back (`step` -1: left, or up) or forward (1) where the menu's line was pressed, as the keys of `Move tab left` and `Move tab up` move the tab in front: a row of the
     /// list changes places with the row beside it (`swap_tabs`), a chip of the strip with the chip beside it (`move_tab`). The tab that was in front stays in front, and where there is no place
     /// to go nothing moves (the line is not pressed there).
-    fn move_tab_by(&mut self, ix: usize, step: isize, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn move_tab_by(&mut self, ix: usize, step: isize, window: &Window, cx: &mut Context<Self>) {
         if self.listed_tabs(window, cx).is_some() {
             if let Some(with) = self.row_beside(ix, step, cx) {
                 self.swap_tabs(ix, with, cx);

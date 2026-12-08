@@ -1,0 +1,6 @@
+{
+  "pane": "null|number",
+  "said": "null|string",
+  "verb": "string",
+  "windows": "number"
+}

@@ -40,8 +40,8 @@ usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--s
        cursio mcp tools       the tools, and what each is for
        cursio mcp config      the lines for an agent that is set up by hand
 
-  Without options the tools are the panes' (pane_*, agent_*), the browser's
-  (browser_*) and the project's (worktree_*: tasks, each a git worktree; git_status
+  Without options the tools are the panes' (pane_*, agent_*, automation_*), the
+  browser's (browser_*) and the project's (worktree_*: tasks, each a git worktree; git_status
   and git_diff; project_files and project_read, which stay inside the project of
   the pane the agent runs in; thread_read, the last rows of an earlier Thread of
   that project), and the tools that enabled plugins bring (plugin_ID_NAME; --plugins).
@@ -1561,7 +1561,7 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "pane_split",
             "Split a pane",
-            "Split a pane: a new pane on the side of it that `edge` says (right when left out), running `run` or a shell. Says the new pane's number; \
+            "Split a pane: a new pane on the side of it that `edge` says (right when left out), running `run` or a shell. Answers with the new pane's number and where it works (`folder`, `worktree`, `shares_folder`, `why`); \
              the person's view does not move. Yours and your workers' panes only: one the person started is refused. A `run` that starts a worker with \
              more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it \
              by hand. No room, or no window open, makes no pane and says so.",
@@ -1696,6 +1696,65 @@ pub fn pane_tools() -> Vec<Tool> {
                 .done(30))
             },
         ),
+        Tool::new(
+            "automation_add",
+            "Ask for an Automation",
+            "Ask for a new Automation: a run that Cursio starts by itself, on a time or an event. It is not made at once: \
+                the person is shown a card with all that it would send and says yes or no. Refused when an Automation started \
+                you, when it would start more than you may (exit 5, words that begin `refused:`), and when a text is longer \
+                than the card shows.",
+            Group::Panes,
+            Effect::Does,
+            vec![
+                text("name", "What it is called.").must(),
+                text("when", "`daily 09:00`, `every 30m`, `weekdays 18:30`, a cron line, or `on agent_done \"NAME/SEAT\"`.").must(),
+                text("agent", "The agent's start line, such as `claude`. This or command."),
+                text("command", "A program to run in place of an agent (at most 160 characters)."),
+                text("prompt", "What the agent is asked first (at most 220 characters: the card shows it whole)."),
+                text("folder", "The Folder it starts in."),
+                yes("queue", "Yes: a run that is due while the last goes waits. No: it is skipped."),
+            ],
+            |params| automation_call("add", params),
+        )
+        .strictly(),
+        Tool::new(
+            "automation_edit",
+            "Ask to change an Automation",
+            "Ask to change an Automation. Only what you give changes, and a text given empty is taken out. The person sees \
+                the Automation as it would be on a card and says yes or no. Refused as automation_add is. A wrong name is \
+                answered with the names there are.",
+            Group::Panes,
+            Effect::Does,
+            vec![
+                text("name", "Its name now.").must(),
+                text("rename", "A new name."),
+                text("when", "A new time or event."),
+                text("agent", "A new agent line; empty takes it out."),
+                text("command", "A new program; empty takes it out."),
+                text("prompt", "A new first prompt (at most 220 characters); empty takes it out."),
+                text("folder", "A new Folder; empty takes it out."),
+                yes("queue", "Yes: a run that is due while the last goes waits. No: it is skipped."),
+            ],
+            |params| automation_call("edit", params),
+        )
+        .strictly(),
+        Tool::new(
+            "automation_remove",
+            "Ask to take an Automation away",
+            "Ask to take an Automation away. The person is shown a card and says yes or no; what it ran stays in its \
+                history. Refused as automation_add is. A wrong name is answered with the names there are.",
+            Group::Panes,
+            Effect::Does,
+            vec![
+                text("name", "Its name.").must(),
+            ],
+            |params| {
+                let name = params.some("name").ok_or("name is needed: the Automation's name")?;
+                name_of(name, "name", 100)?;
+                Ok(Argv::of(&["automation", "remove"]).word("--").word(name).done(30))
+            },
+        )
+        .strictly(),
     ]
 }
 
@@ -2061,6 +2120,34 @@ fn free_text(word: &str, what: &str, most: usize) -> Result<(), String> {
         return Err(format!("{what} should be text of at most {most} characters"));
     }
     Ok(())
+}
+
+/// The command of `automation_add` and `automation_edit`: what is said is the value of an option, where no word can be taken for one, and the name is the one word after the two dashes.
+/// Nothing here judges the Automation: what is wrong with it is said by `cursio automation` and by the session server that carries the ask to the person, in the words that the tool's answer then holds.
+fn automation_call(verb: &str, params: &Params) -> Result<Call, String> {
+    let name = params.some("name").ok_or("name is needed: the Automation's name")?;
+    name_of(name, "name", 100)?;
+    let mut argv = Argv::of(&["automation", verb]);
+    if let Some(rename) = params.some("rename").filter(|_| verb == "edit") {
+        name_of(rename, "rename", 100)?;
+        argv = argv.word("--rename").word(rename);
+    }
+    // An edit that gives a text empty takes that key out, so an empty text is passed on there; an add leaves out what it does not say.
+    let said = |key: &str| params.text(key).filter(|text| verb == "edit" || !text.trim().is_empty());
+    for (key, option, most) in [("when", "--when", 100), ("agent", "--agent", 100), ("command", "--command", 160), ("folder", "--project", 100)] {
+        if let Some(text) = said(key) {
+            name_of(text, key, most)?;
+            argv = argv.word(option).word(text);
+        }
+    }
+    if let Some(prompt) = said("prompt") {
+        free_text(prompt, "prompt", 2000)?;
+        argv = argv.word("--prompt").word(prompt);
+    }
+    if params.has("queue") {
+        argv = argv.word(if params.yes("queue") { "--queue" } else { "--skip" });
+    }
+    Ok(argv.word("--").word(name).done(30))
 }
 
 /// A branch to start from or to open a pull request against: a name, and never something that could pass for an option.
@@ -4223,6 +4310,7 @@ mod tests {
     mod handshake_fallback;
     mod unknown_names_cut;
     mod object_structured;
+    mod automation_words;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
@@ -4401,7 +4489,9 @@ mod tests {
                     tool.name == "run"
                         || tool.name == "machines"
                         || tool.name == "open"
-                        || ["pane_", "agent_", "tab_"].iter().any(|prefix| tool.name.starts_with(prefix))
+                        // `automation_` is mended in to the new fact: an agent asks the person for an Automation (a run that Cursio starts by itself, as `agent_start` starts one now), the
+                        // last three tools of the group.
+                        || ["pane_", "agent_", "tab_", "automation_"].iter().any(|prefix| tool.name.starts_with(prefix))
                 }
                 Group::Browser => tool.name.starts_with("browser_"),
                 Group::Screen => tool.name.starts_with("screen_"),

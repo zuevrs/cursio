@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// The shape that the contract tests hold `cursio events --json` to (`cli_contract_tests/shapes_tests.rs` says that it has one).
-fn shape() -> Value {
+pub(super) fn shape() -> Value {
     serde_json::from_str(include_str!("../../cli_contract_tests/shapes/events.json")).expect("the shape file of events is JSON")
 }
 
@@ -27,7 +27,7 @@ fn refused_with(line: &str) -> String {
 }
 
 /// An event with everything that one can have, of the kind `kind`.
-fn event(kind: EventKind) -> PaneEvent {
+pub(super) fn event(kind: EventKind) -> PaneEvent {
     PaneEvent {
         kind,
         pane: 3,
@@ -39,12 +39,15 @@ fn event(kind: EventKind) -> PaneEvent {
         message: Some("reading".into()),
         exited: matches!(kind, EventKind::Exited).then_some(3),
         parent: Some(1),
+        manager: false,
+        tab: None,
+        lost: None,
     }
 }
 
 /// An event that says as little as one can.
-fn bare(kind: EventKind) -> PaneEvent {
-    PaneEvent { kind, pane: 9, name: None, program: String::new(), folder: None, title: None, state: None, message: None, exited: None, parent: None }
+pub(super) fn bare(kind: EventKind) -> PaneEvent {
+    PaneEvent { kind, pane: 9, name: None, program: String::new(), folder: None, title: None, state: None, message: None, exited: None, parent: None, manager: false, tab: None, lost: None }
 }
 
 // ---- what a line asks -----------------------------------------------------------------------------------------------------------
@@ -148,7 +151,8 @@ fn a_line_of_words_is_one_line_whatever_the_names_and_titles_hold() {
 #[test]
 fn the_json_of_every_kind_has_the_same_keys_in_the_same_order_and_keeps_its_shape_file() {
     let shape = shape();
-    let order = ["kind", "pane", "name", "program", "folder", "title", "state", "message", "exited", "parent"];
+    // Mended to the new fact: the three keys that the news came with (`manager`, `tab`, `lost`) are in every line, after `parent`.
+    let order = ["kind", "pane", "name", "program", "folder", "title", "state", "message", "exited", "parent", "manager", "tab", "lost"];
     for kind in EventKind::ALL {
         for told in [event(kind), bare(kind)] {
             let line = json_line(&told);
@@ -170,12 +174,12 @@ fn the_json_says_the_pane_as_it_stood_with_the_state_as_a_word_and_what_is_not_t
     let value: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(
         value,
-        json!({ "kind": "state", "pane": 3, "name": "worker", "program": "claude", "folder": "/srv/app", "title": "fix the build", "state": "working", "message": "reading", "exited": null, "parent": 1 })
+        json!({ "kind": "state", "pane": 3, "name": "worker", "program": "claude", "folder": "/srv/app", "title": "fix the build", "state": "working", "message": "reading", "exited": null, "parent": 1, "manager": false, "tab": null, "lost": null })
     );
     let ended: Value = serde_json::from_str(&json_line(&event(EventKind::Exited))).unwrap();
     assert_eq!(ended["exited"], 3);
     let nothing: Value = serde_json::from_str(&json_line(&bare(EventKind::Gone))).unwrap();
-    assert_eq!(nothing, json!({ "kind": "gone", "pane": 9, "name": null, "program": "", "folder": null, "title": null, "state": null, "message": null, "exited": null, "parent": null }));
+    assert_eq!(nothing, json!({ "kind": "gone", "pane": 9, "name": null, "program": "", "folder": null, "title": null, "state": null, "message": null, "exited": null, "parent": null, "manager": false, "tab": null, "lost": null }));
     assert_eq!(printed(&event(EventKind::Bell), true), json_line(&event(EventKind::Bell)));
     assert_eq!(printed(&event(EventKind::Bell), false), words_line(&event(EventKind::Bell)));
 }
@@ -222,7 +226,7 @@ fn the_skill_the_reference_and_the_scripts_page_all_say_how_to_listen() {
 // ---- over a line to a hand-made server ------------------------------------------------------------------------------------------
 
 /// What a hand-made server of these tests does after it has greeted.
-enum Then {
+pub(super) enum Then {
     /// Answers `Ok`, tells `news`, and hangs up: the server ended.
     Tell(Vec<Reply>),
     /// Refuses the request in these words.
@@ -230,7 +234,7 @@ enum Then {
 }
 
 /// A line to a hand-made server that greets with `reads`, reads the first request that comes, and does `then`. What the request was is what the handle gives back.
-fn line_to_a_server(reads: &[&str], then: Then) -> (Line, std::thread::JoinHandle<Option<Request>>) {
+pub(super) fn line_to_a_server(reads: &[&str], then: Then) -> (Line, std::thread::JoinHandle<Option<Request>>) {
     let (client_stream, server_stream) = UnixStream::pair().unwrap();
     let reads: Vec<String> = reads.iter().map(|word| word.to_string()).collect();
     let thread = std::thread::spawn(move || {

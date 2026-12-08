@@ -1,5 +1,5 @@
-//! The panes that a command line or a tool arranges (`Request::Arrange`: `cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`), as the server carries it between the caller
-//! and the windows.
+//! The panes that a command line or a tool arranges (`Request::Arrange`: `cursio pane split|focus|zoom|move|swap|resize|equalize|park|float`, `cursio tab rename|move|pin|unpin|reopen`), as the server
+//! carries it between the caller and the windows.
 //!
 //! The arrangement of panes (tabs, splits, which pane is zoomed) is the window's: it is in the window's layout file, and the server knows panes and not tabs. So the server judges only what it
 //! can (the panes are there; whether the caller may arrange them, which is the agent's own family, `may_arrange`; what a typed command may start, `Server::check_power`) and then OFFERS the work to
@@ -67,6 +67,14 @@ fn not_yours(pane: u32) -> String {
 
 /// What a caller is told when no window that was asked has the pane in a tab, or none answered.
 fn not_arranged(what: &Arrange, silent: bool) -> String {
+    // A tab that was closed is no pane that a window shows, so no pane is named for it.
+    if matches!(what, Arrange::ReopenTab) {
+        return if silent {
+            format!("no window answered within {} seconds, so it is not known whether a tab was brought back", ARRANGE_WITHIN.as_secs())
+        } else {
+            "no open window has a tab that was closed lately to bring back".to_string()
+        };
+    }
     let pane = what.panes().first().copied().unwrap_or_default();
     if silent {
         format!("no window answered within {} seconds, so it is not known whether pane {pane} was arranged", ARRANGE_WITHIN.as_secs())
@@ -192,6 +200,12 @@ impl Server {
         let panes = what.panes();
         if let Some(missing) = panes.iter().find(|pane| self.pane(**pane).is_none()) {
             return Reply::Error { pane: Some(*missing), message: format!("there is no pane {missing} (`cursio ps` lists them)") };
+        }
+        // Two verbs are a person's alone, and one of them names no pane for the family rule below to look at: an agent is told so before any window is asked.
+        if let Some(why) = what.persons_only()
+            && self.arranger(from, agent).by_agent
+        {
+            return Reply::Error { pane: None, message: format!("{REFUSED}{why}") };
         }
         if let Err(message) = self.may_arrange(from, agent, &panes) {
             return Reply::Error { pane: None, message };

@@ -98,7 +98,8 @@ fn focus_and_zoom_name_one_pane_and_zoom_is_on_off_or_the_other_of_what_it_is() 
     assert_eq!(asked("zoom", "3 --on").what, Wants::Zoom(ZoomTo::On));
     assert_eq!(asked("zoom", "--off").what, Wants::Zoom(ZoomTo::Off));
     assert!(refused_with("zoom", "--on --off").contains("not both"));
-    assert!(refused_with("focus", "--json").contains("is not an option of this command"), "focus prints a line, not a document");
+    // Mended to the new fact: every arranging verb takes `--json` for its short document, `focus` too (it printed a line and nothing else before).
+    assert!(asked("focus", "--json").json, "focus prints a document when it is asked for one");
 }
 
 #[test]
@@ -164,7 +165,8 @@ fn a_rename_takes_the_words_as_one_name_or_clears_it_and_names_a_pane_with_dash_
 
 #[test]
 fn a_verb_that_is_not_one_of_them_is_told_what_they_are() {
-    assert!(read("nope", &[]).expect_err("nope").starts_with("pane nope? pane wants one of split, focus, zoom, move, swap or resize"));
+    // Mended to the new fact: `equalize`, `park` and `float` are verbs of `pane` now, and the words say so.
+    assert!(read("nope", &[]).expect_err("nope").starts_with("pane nope? pane wants one of split, focus, zoom, move, swap, resize, equalize, park or float"));
     assert_eq!(pane(&[]).expect_err("no verb"), SUBS);
     assert!(pane(&words("nope 3")).expect_err("nope").starts_with("pane nope? "));
     // `rename` is a word of `tab`, and `pane rename` is no verb.
@@ -386,8 +388,8 @@ fn the_other_verbs_print_what_the_window_said_or_that_it_was_done() {
     assert_eq!(told(&swap, arranged(1, None, None), false, None).expect("done").out.as_deref(), Some("pane 2: swap done"));
     let rename = Arrange::RenameTab { pane: 4, name: None };
     assert_eq!(told(&rename, arranged(1, None, None), false, None).expect("done").out.as_deref(), Some("pane 4: rename done"));
-    // What these have no document for is not asked for: `--json` is the split's alone, and a line that carries it is refused before a server is asked.
-    assert!(refused_with("swap", "--json 1 2").contains("is not an option of this command"));
+    // Mended to the new fact: `--json` is every verb's, and a line that carries it asks for the short document (`done_json`) before any server is asked.
+    assert!(asked("swap", "--json 1 2").json);
 }
 
 #[test]
@@ -428,9 +430,11 @@ fn the_commands_are_pane_verbs_with_lines_of_the_usage_a_bullet_of_the_skill_and
     }
     assert!(USAGE.contains("       cursio tab rename "), "the usage has no line for `tab rename`");
     assert!(SKILL_MARKDOWN.contains("cursio tab rename "), "the skill does not say `tab rename`");
-    assert!(NOTES.contains("`pane` and `tab rename` arrange the tabs and splits of a window"), "the notes do not say that they need a window");
+    // Mended to the new fact: the notes name the verbs of `tab` that came after `rename`.
+    assert!(NOTES.contains("`pane` and `tab rename|move|pin|unpin|reopen` arrange the tabs and splits of a window"), "the notes do not say that they need a window");
     let pane = crate::completions::VERBS.iter().find(|verb| verb.name == "pane").expect("the completions have no row for `pane`");
-    assert_eq!(pane.then, ["split", "focus", "zoom", "move", "swap", "resize"]);
+    // Mended to the new fact: the three verbs that came after the first six are in the completions.
+    assert_eq!(pane.then, ["split", "focus", "zoom", "move", "swap", "resize", "equalize", "park", "float"]);
     let tab_row = crate::completions::VERBS.iter().find(|verb| verb.name == "tab").expect("tab");
     assert!(tab_row.then.contains(&"rename") && tab_row.flags.contains(&"--clear") && tab_row.flags.contains(&"--pane"), "{tab_row:?}");
     // The help of the verb is its lines and the notes that say its exit codes, and `cursio tab` answers a word it has not with all of its own.

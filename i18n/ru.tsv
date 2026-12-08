@@ -9618,3 +9618,20 @@ Files beside {name}	Файлы рядом с {name}
 No files here	Здесь нет файлов
 Showing the first {count} files.	Показаны первые {count} файлов.
 Its session stays in Past sessions	Его сессия остаётся в прежних сессиях
+
+# The card that an agent's ask for an Automation puts before the person (the session server words it, as the window draws it)
+When: {when}	Когда: {when}
+Prompt: {prompt}	Промпт: {prompt}
+Make the automation “{name}”?	Создать автоматизацию «{name}»?
+Make it	Создать
+Change the automation “{name}”?	Изменить автоматизацию «{name}»?
+Change it	Изменить
+Remove the automation “{name}”?	Удалить автоматизацию «{name}»?
+Remove it	Удалить
+Nothing changes	Ничего не изменится
+Was: {was}	Было: {was}
+Called {name} from now on	Теперь называется {name}
+The automation “{name}” is made	Автоматизация «{name}» создана
+The automation “{name}” is changed	Автоматизация «{name}» изменена
+The automation “{name}” is removed	Автоматизация «{name}» удалена
+The automation “{name}” was not changed: {why}	Автоматизация «{name}» не изменена: {why}

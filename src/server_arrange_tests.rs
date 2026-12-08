@@ -6,15 +6,15 @@ use super::*;
 use crate::wire::{Arrange, Edge, Outcome, ZoomTo};
 
 /// A Manager, a helper it started, the helper that one started, another agent, and a person's plain shell. A pane's number is the key of stores that every test of the binary shares, so these are unusual.
-const MANAGER: u32 = 5801;
-const HELPER: u32 = 5802;
-const GRAND: u32 = 5803;
-const OTHER: u32 = 5804;
-const SHELL: u32 = 5805;
+pub(super) const MANAGER: u32 = 5801;
+pub(super) const HELPER: u32 = 5802;
+pub(super) const GRAND: u32 = 5803;
+pub(super) const OTHER: u32 = 5804;
+pub(super) const SHELL: u32 = 5805;
 
-type Kept = Vec<mpsc::Receiver<Vec<u8>>>;
+pub(super) type Kept = Vec<mpsc::Receiver<Vec<u8>>>;
 
-fn family() -> (Arc<Server>, Kept) {
+pub(super) fn family() -> (Arc<Server>, Kept) {
     let server = Server::new_test_server();
     let kept = vec![
         server.add_test_pane(MANAGER, None, "claude", None),
@@ -41,19 +41,19 @@ fn seat(server: &Server, id: u64, declares: bool) -> (Arc<Client>, mpsc::Receive
 }
 
 /// A window that carries out arrangements: a thread reads what it is sent and answers each piece of work as `decide` says (none: it answers nothing). `finish` ends it and gives back what it was sent.
-struct Seat {
+pub(super) struct Seat {
     stop: Arc<AtomicBool>,
     thread: std::thread::JoinHandle<Vec<Reply>>,
 }
 
 impl Seat {
-    fn finish(self) -> Vec<Reply> {
+    pub(super) fn finish(self) -> Vec<Reply> {
         self.stop.store(true, Ordering::Release);
         self.thread.join().expect("the window's thread ended without a panic")
     }
 }
 
-fn window_that(server: &Arc<Server>, id: u64, mut decide: impl FnMut(&Arrange, Option<&PaneInfo>) -> Option<Outcome> + Send + 'static) -> Seat {
+pub(super) fn window_that(server: &Arc<Server>, id: u64, mut decide: impl FnMut(&Arrange, Option<&PaneInfo>) -> Option<Outcome> + Send + 'static) -> Seat {
     let (client, queue) = seat(server, id, true);
     let stop = Arc::new(AtomicBool::new(false));
     let thread = {
@@ -88,20 +88,20 @@ fn window_that(server: &Arc<Server>, id: u64, mut decide: impl FnMut(&Arrange, O
 }
 
 /// What a caller is answered when it asks the server as a command line does (`handle`). Not for a split, which would start a real program.
-fn asked(server: &Arc<Server>, what: Arrange, from: Option<u32>, agent: bool) -> Reply {
+pub(super) fn asked(server: &Arc<Server>, what: Arrange, from: Option<u32>, agent: bool) -> Reply {
     let (caller, queue) = light_tests::window(7_001);
     server.handle(&caller, Request::Arrange { what, from, agent });
     light_tests::heard(&queue).into_iter().next().expect("the caller is answered")
 }
 
-fn arranged(reply: Reply) -> (u32, Option<u32>, Option<String>) {
+pub(super) fn arranged(reply: Reply) -> (u32, Option<u32>, Option<String>) {
     match reply {
         Reply::Arranged { windows, pane, said } => (windows, pane, said),
         other => panic!("the answer is {other:?}"),
     }
 }
 
-fn error_words(reply: Reply) -> String {
+pub(super) fn error_words(reply: Reply) -> String {
     match reply {
         Reply::Error { message, .. } => message,
         other => panic!("the answer is {other:?}"),

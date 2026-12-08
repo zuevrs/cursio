@@ -19,11 +19,18 @@ usage: cursio schedule list [--json]
            start a run now, as if it were due (also one that is off)
        cursio schedule history [NAME] [--json] [-n COUNT]
            what the runs did, newest first (the last 20 by default)
+       cursio schedule add NAME --when TIME --agent LINE [--prompt TEXT] [--project DIR] [--queue]
+       cursio schedule add NAME --when TIME --command LINE [--project DIR] [--queue]
+           make an automation: from a terminal of your own it is written to the config; from an agent it only asks, and the person says yes on a card
+       cursio schedule edit NAME [--rename NEW] [--when TIME] [--agent LINE] [--prompt TEXT] [--command LINE] [--project DIR] [--queue|--skip]
+           change what one says: a word that is left out stays as it is, and an empty one is taken out
+       cursio schedule remove NAME
+           take one out of the config (what it ran stays in the history)
        cursio schedule enable|disable NAME
            switch a schedule on or off in the config, keeping the rest of the file as it is
        cursio schedule check \"SPEC\" [--tz ZONE]
            read a `when`, and say when it would run next (the next five times)
-       any of them: --machine NAME, on another computer
+       any of them: --machine NAME, on another computer (but an agent makes, changes and removes automations from its own pane only)
        (the window calls a schedule an automation, and `cursio automation` is the same command)
 
 A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
@@ -49,6 +56,7 @@ pub fn command(args: &[String]) -> i32 {
         Some("list") => list(&args[1..]),
         Some("run") => run(&args[1..]),
         Some("history") => history(&args[1..]),
+        Some(verb @ ("add" | "edit" | "remove")) => crate::schedule_make::command(verb, &args[1..]),
         Some("enable") => switch(&args[1..], true),
         Some("disable") => switch(&args[1..], false),
         Some("check") => check(&args[1..]),

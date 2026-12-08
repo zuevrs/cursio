@@ -1,4 +1,4 @@
-//! `cursio pane split|focus|zoom|move|swap|resize` and `cursio tab rename`: the panes of a window arranged from a command line, by a script, or by an agent that started them.
+//! `cursio pane split|focus|zoom|move|swap|resize|equalize|park|float` and `cursio tab rename|move|pin|unpin|reopen`: the panes of a window arranged from a command line, by a script, or by an agent that started them.
 //!
 //! The arrangement (which tab a pane is in, how its tab is split, which pane is zoomed) is the window's, so nothing here can do the work: a line asks the session server
 //! (`Request::Arrange`), which looks at who asks, offers the work to the windows (`server_arrange.rs`, `workspace/arrange.rs`) and answers with what the window did or why it
@@ -7,10 +7,10 @@
 //! nothing to move) is plain words and ends 2; a window that is not open to arrange in ends 3.
 
 use super::*;
-use crate::wire::{Arrange, Edge, Goes, READS_ARRANGE, Resizing, ZoomTo};
+use crate::wire::{Arrange, Edge, Goes, READS_ARRANGE, READS_ARRANGE_MORE, Resizing, Toward, ZoomTo};
 
 /// What is said where `pane` is given no verb, or one that it has not.
-const SUBS: &str = "pane wants one of split, focus, zoom, move, swap or resize: cursio pane split [PANE] [--right|--left|--up|--down] [--run COMMAND] (`cursio pane --help` has the rest)";
+const SUBS: &str = "pane wants one of split, focus, zoom, move, swap, resize, equalize, park or float: cursio pane split [PANE] [--right|--left|--up|--down] [--run COMMAND] (`cursio pane --help` has the rest)";
 
 /// The most steps one `resize --toward` takes: a step is a twentieth of the room of the split, so twenty cross all of it.
 const MOST_STEPS: u32 = 20;
@@ -25,6 +25,11 @@ const MOST_PERCENT: u32 = 95;
 const OLDER_SERVER_FOR_ARRANGE: &str = "the session server was started by an older Cursio that does not know how to arrange panes. \
      Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
 
+/// What they say to a server that arranges panes but was started by a build before the verbs that came after the first seven (it said `arrange` and not `arrange_more`): it would hang up on
+/// the word, so it is not sent. Told in words, as the one above: the server is not broken, it is old.
+const OLDER_SERVER_FOR_ARRANGE_MORE: &str = "the session server was started by an older Cursio that does not know this way to arrange panes. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
 /// What they say when no window carried the work out: the tabs and the splits are a window's, and a session server that runs alone has none. It is no success to hide, so the
 /// command ends 3, as `notify` does.
 const NO_WINDOW_FOR_ARRANGE: &str = "no window is open to arrange panes in (the tabs and splits are a window's, and a session server with no window has none: \
@@ -33,13 +38,23 @@ const NO_WINDOW_FOR_ARRANGE: &str = "no window is open to arrange panes in (the 
 /// The four flags that say a side, in the order that a refusal names them.
 const SIDES: [(&str, Edge); 4] = [("--right", Edge::Right), ("--left", Edge::Left), ("--up", Edge::Up), ("--down", Edge::Down)];
 
+/// The flags that say a way for `pane focus`, in the order that a refusal names them: after the pane or before it in the order that the keys step through, or the pane against a side of it.
+const TOWARD: [(&str, Toward); 6] = [
+    ("--next", Toward::Next),
+    ("--previous", Toward::Previous),
+    ("--left", Toward::Side(Edge::Left)),
+    ("--right", Toward::Side(Edge::Right)),
+    ("--up", Toward::Side(Edge::Up)),
+    ("--down", Toward::Side(Edge::Down)),
+];
+
 /// What one line asked, before any pane is looked for: the panes are the words that were typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Asked {
     /// The pane the line is about as it was typed (a number, or a name): none where none was typed and the pane that the command runs in is meant.
     pane: Option<String>,
     what: Wants,
-    /// Whether the answer is printed as JSON (`split` only: it is the one that makes something to name).
+    /// Whether the answer is printed as JSON: the document of a split (`arranged_json`), or the short one of every other verb (`done_json`).
     json: bool,
 }
 
@@ -56,6 +71,20 @@ enum Wants {
     Resize(Resizing),
     /// The new name of the tab, or none to give it its own back.
     Rename { name: Option<String> },
+    /// Every split of the tab that holds the pane is given an even share.
+    Equalize,
+    /// The pane is put aside among the parked panes.
+    Park,
+    /// The pane floats (`Some(true)`), goes back into its split (`Some(false)`), or does the one that it does not now (none).
+    Float(Option<bool>),
+    /// The keyboard goes to the pane that the way says, from the pane named.
+    FocusToward(Toward),
+    /// The tab of the pane goes a place along the tabs: toward the start for left and up, toward the end for right and down.
+    MoveTab(Edge),
+    /// The tab of the pane is pinned (`true`) or has its pin taken off.
+    PinTab(bool),
+    /// The tab that was closed last comes back.
+    ReopenTab,
 }
 
 /// Where `move` puts a pane, with the other pane as it was typed.
@@ -90,9 +119,9 @@ fn side(word: &str) -> Result<Edge, String> {
     Edge::parse(word).ok_or_else(|| format!("{} is no side: left, right, up or down", word.trim()))
 }
 
-/// What the words after the verb ask. `sub` is the verb (`rename` is the one of `tab`).
+/// What the words after the verb ask. `sub` is the verb (`rename`, `tab move`, `tab pin`, `tab unpin` and `tab reopen` are the ones of `tab`).
 fn read(sub: &str, rest: &[String]) -> Result<Asked, String> {
-    let asked = |pane: Option<String>, what: Wants| Ok(Asked { pane, what, json: false });
+    let asked = |pane: Option<String>, what: Wants, json: bool| Ok(Asked { pane, what, json });
     match sub {
         "split" => {
             let args = Args::read(rest, &["--right", "--left", "--up", "--down", "--same-folder", "--json"], &["--run", "--name", "--cwd", "--share"])?;
@@ -113,21 +142,26 @@ fn read(sub: &str, rest: &[String]) -> Result<Asked, String> {
             Ok(Asked { pane: one_pane(sub, &args)?, what, json: args.flag(&["--json"]) })
         }
         "focus" => {
-            let args = Args::read(rest, &[], &[])?;
-            asked(one_pane(sub, &args)?, Wants::Focus)
+            let args = Args::read(rest, &["--next", "--previous", "--left", "--right", "--up", "--down", "--json"], &[])?;
+            let said: Vec<Toward> = TOWARD.iter().filter(|(flag, _)| args.flag(&[*flag])).map(|(_, toward)| *toward).collect();
+            if said.len() > 1 {
+                return Err("focus goes one way: --next, --previous, --left, --right, --up or --down".into());
+            }
+            let what = said.first().map_or(Wants::Focus, |toward| Wants::FocusToward(*toward));
+            asked(one_pane(sub, &args)?, what, args.flag(&["--json"]))
         }
         "zoom" => {
-            let args = Args::read(rest, &["--on", "--off"], &[])?;
+            let args = Args::read(rest, &["--on", "--off", "--json"], &[])?;
             let to = match (args.flag(&["--on"]), args.flag(&["--off"])) {
                 (true, true) => return Err("a pane is zoomed (--on) or put back (--off), not both".into()),
                 (true, false) => ZoomTo::On,
                 (false, true) => ZoomTo::Off,
                 (false, false) => ZoomTo::Toggle,
             };
-            asked(one_pane(sub, &args)?, Wants::Zoom(to))
+            asked(one_pane(sub, &args)?, Wants::Zoom(to), args.flag(&["--json"]))
         }
         "move" => {
-            let args = Args::read(rest, &["--alone"], &["--beside", "--edge"])?;
+            let args = Args::read(rest, &["--alone", "--json"], &["--beside", "--edge"])?;
             let beside = args.option(&["--beside"]).map(str::trim).filter(|word| !word.is_empty());
             let place = match (args.flag(&["--alone"]), beside) {
                 (true, Some(_)) => return Err("a pane goes beside another pane (--beside OTHER) or into a tab of its own (--alone), not both".into()),
@@ -136,18 +170,19 @@ fn read(sub: &str, rest: &[String]) -> Result<Asked, String> {
                 (true, None) => Place::Alone,
                 (false, Some(other)) => Place::Beside { other: other.to_string(), edge: args.option(&["--edge"]).map_or(Ok(Edge::Right), side)? },
             };
-            asked(one_pane(sub, &args)?, Wants::Move(place))
+            asked(one_pane(sub, &args)?, Wants::Move(place), args.flag(&["--json"]))
         }
         "swap" => {
-            let args = Args::read(rest, &[], &[])?;
+            let args = Args::read(rest, &["--json"], &[])?;
+            let json = args.flag(&["--json"]);
             match args.words.as_slice() {
-                [with] => asked(None, Wants::Swap { with: with.clone() }),
-                [pane, with] => asked(Some(pane.clone()), Wants::Swap { with: with.clone() }),
+                [with] => asked(None, Wants::Swap { with: with.clone() }, json),
+                [pane, with] => asked(Some(pane.clone()), Wants::Swap { with: with.clone() }, json),
                 _ => Err("pane swap takes two panes: cursio pane swap [PANE] OTHER (the pane that the command runs in when only one is named)".into()),
             }
         }
         "resize" => {
-            let args = Args::read(rest, &[], &["--toward", "--steps", "--width", "--height"])?;
+            let args = Args::read(rest, &["--json"], &["--toward", "--steps", "--width", "--height"])?;
             let size = match (args.option(&["--toward"]), args.option(&["--width"]), args.option(&["--height"])) {
                 (Some(toward), None, None) => {
                     let steps = match args.option(&["--steps"]) {
@@ -169,11 +204,38 @@ fn read(sub: &str, rest: &[String]) -> Result<Asked, String> {
             if args.option(&["--steps"]).is_some() && !matches!(size, Resizing::Step { .. }) {
                 return Err("--steps counts the steps of --toward, so it goes with --toward".into());
             }
-            asked(one_pane(sub, &args)?, Wants::Resize(size))
+            asked(one_pane(sub, &args)?, Wants::Resize(size), args.flag(&["--json"]))
         }
         "rename" => {
-            let (pane, name) = super::tab_rename_words(rest)?;
-            asked(pane, Wants::Rename { name })
+            let (pane, name, json) = super::tab_rename_words(rest)?;
+            asked(pane, Wants::Rename { name }, json)
+        }
+        "equalize" | "park" => {
+            let args = Args::read(rest, &["--json"], &[])?;
+            let what = if sub == "equalize" { Wants::Equalize } else { Wants::Park };
+            asked(one_pane(sub, &args)?, what, args.flag(&["--json"]))
+        }
+        "float" => {
+            let args = Args::read(rest, &["--on", "--off", "--json"], &[])?;
+            let on = match (args.flag(&["--on"]), args.flag(&["--off"])) {
+                (true, true) => return Err("a pane floats (--on) or goes back into its tab (--off), not both".into()),
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                (false, false) => None,
+            };
+            asked(one_pane(sub, &args)?, Wants::Float(on), args.flag(&["--json"]))
+        }
+        "tab move" => {
+            let (pane, edge, json) = super::tab_move_words(rest)?;
+            asked(pane, Wants::MoveTab(edge), json)
+        }
+        "tab pin" | "tab unpin" => {
+            let (pane, json) = super::tab_pin_words(rest)?;
+            asked(pane, Wants::PinTab(sub == "tab pin"), json)
+        }
+        "tab reopen" => {
+            let json = super::tab_reopen_words(rest)?;
+            asked(None, Wants::ReopenTab, json)
         }
         other => Err(format!("pane {other}? {SUBS}")),
     }
@@ -227,6 +289,13 @@ fn resolve(asked: &Asked, panes: &[PaneInfo], own: Option<u32>) -> Result<Arrang
         }
         Wants::Resize(size) => Arrange::Resize { pane: subject("cursio pane resize PANE ...")?, size: *size },
         Wants::Rename { name } => Arrange::RenameTab { pane: subject("cursio tab rename --pane PANE NAME...")?, name: name.clone() },
+        Wants::Equalize => Arrange::Equalize { pane: subject("cursio pane equalize PANE")? },
+        Wants::Park => Arrange::Park { pane: subject("cursio pane park PANE")? },
+        Wants::Float(on) => Arrange::Float { pane: subject("cursio pane float PANE")?, on: *on },
+        Wants::FocusToward(toward) => Arrange::FocusToward { pane: subject("cursio pane focus PANE --next")?, toward: *toward },
+        Wants::MoveTab(edge) => Arrange::MoveTab { pane: subject("cursio tab move --pane PANE --left")?, edge: *edge },
+        Wants::PinTab(on) => Arrange::PinTab { pane: subject(if *on { "cursio tab pin --pane PANE" } else { "cursio tab unpin --pane PANE" })?, on: *on },
+        Wants::ReopenTab => Arrange::ReopenTab,
     })
 }
 
@@ -256,6 +325,18 @@ fn arranged_json(pane: Option<u32>, windows: u32, said: Option<&str>, settled: O
     })
 }
 
+/// What `--json` of every verb but a split prints: the verb, the pane it was about (the first that it names: none for the tab that comes back), how many windows carried it out and what the
+/// window said of it. The keys never depend on the data: what there is nothing to say of is `null`.
+fn done_json(what: &Arrange, windows: u32, said: Option<&str>) -> Value {
+    let pane = what.panes().first().copied();
+    json!({
+        "verb": what.verb(),
+        "pane": pane,
+        "windows": windows,
+        "said": said,
+    })
+}
+
 /// What the command says and ends with once the server has answered: the words for standard output, the lines for standard error, and the code.
 #[derive(Debug, PartialEq, Eq)]
 struct Told {
@@ -276,7 +357,8 @@ fn told(what: &Arrange, reply: Reply, json: bool, settled: Option<&Settled>) -> 
     };
     let pretty = |value: Value| serde_json::to_string_pretty(&value).unwrap_or_default();
     if windows == 0 {
-        return Ok(Told { out: json.then(|| pretty(arranged_json(None, 0, None, None, &[]))), lines: vec![format!("cursio: {NO_WINDOW_FOR_ARRANGE}")], code: 3 });
+        let document = || if matches!(what, Arrange::Split { .. }) { arranged_json(None, 0, None, None, &[]) } else { done_json(what, 0, None) };
+        return Ok(Told { out: json.then(|| pretty(document())), lines: vec![format!("cursio: {NO_WINDOW_FOR_ARRANGE}")], code: 3 });
     }
     let notes = |pane: u32| settled.map(|settled| settled.placed.words(pane)).unwrap_or_default();
     if let Arrange::Split { .. } = what {
@@ -287,8 +369,14 @@ fn told(what: &Arrange, reply: Reply, json: bool, settled: Option<&Settled>) -> 
         let lines = said.iter().cloned().chain(notes(made)).map(|note| format!("note: {note}")).collect();
         return Ok(Told { out: Some(made.to_string()), lines, code: 0 });
     }
-    let first = what.panes().first().copied().unwrap_or_default();
-    let words = said.unwrap_or_else(|| format!("pane {first}: {} done", what.verb()));
+    if json {
+        return Ok(Told { out: Some(pretty(done_json(what, windows, said.as_deref()))), lines: Vec::new(), code: 0 });
+    }
+    let words = match (said, what.panes().first()) {
+        (Some(said), _) => said,
+        (None, Some(first)) => format!("pane {first}: {} done", what.verb()),
+        (None, None) => format!("{} done", what.verb()),
+    };
     Ok(Told { out: Some(words), lines: Vec::new(), code: 0 })
 }
 
@@ -329,6 +417,9 @@ fn send(asked: Asked) -> Done {
     let panes = panes_of(&mut line)?;
     let own = mine().filter(|own| panes.iter().any(|pane| pane.id == *own));
     let mut what = resolve(&asked, &panes, own)?;
+    if what.is_more() && !line.serves(READS_ARRANGE_MORE) {
+        return Err(OLDER_SERVER_FOR_ARRANGE_MORE.into());
+    }
     let settled = match &asked.what {
         Wants::Split { same_folder, .. } => place_split(&mut what, *same_folder, caller, &panes)?,
         _ => None,
@@ -361,10 +452,10 @@ fn print_told(said: &Told) {
     }
 }
 
-/// `cursio pane split|focus|zoom|move|swap|resize ...`.
+/// `cursio pane split|focus|zoom|move|swap|resize|equalize|park|float ...`.
 pub(super) fn pane(rest: &[String]) -> Done {
     let Some((sub, rest)) = rest.split_first() else { return Err(SUBS.into()) };
-    if !matches!(sub.as_str(), "split" | "focus" | "zoom" | "move" | "swap" | "resize") {
+    if !matches!(sub.as_str(), "split" | "focus" | "zoom" | "move" | "swap" | "resize" | "equalize" | "park" | "float") {
         return Err(format!("pane {sub}? {SUBS}"));
     }
     send(read(sub, rest)?)
@@ -375,5 +466,23 @@ pub(super) fn tab_rename(rest: &[String]) -> Done {
     send(read("rename", rest)?)
 }
 
+/// `cursio tab move [--pane PANE] --left|--right|--up|--down`.
+pub(super) fn tab_move(rest: &[String]) -> Done {
+    send(read("tab move", rest)?)
+}
+
+/// `cursio tab pin [--pane PANE]` (`on`) and `cursio tab unpin [--pane PANE]`.
+pub(super) fn tab_pin(rest: &[String], on: bool) -> Done {
+    send(read(if on { "tab pin" } else { "tab unpin" }, rest)?)
+}
+
+/// `cursio tab reopen`.
+pub(super) fn tab_reopen(rest: &[String]) -> Done {
+    send(read("tab reopen", rest)?)
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod more_tests;

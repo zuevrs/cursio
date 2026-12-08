@@ -745,11 +745,14 @@ usage: cursio                 open the window
                               the files of a project as they were at the start and the
                               end of each turn of an agent, what a turn changed, and
                               a turn's edits taken back (cursio checkpoint --help)
-       cursio schedule list|run|history|enable|disable|check [--machine NAME]
+       cursio schedule list|run|history|add|edit|remove|enable|disable|check [--machine NAME]
                               runs that start by themselves, on a time or an event,
                               kept by the session server (`[[schedule]]` in the
                               config; cursio schedule --help; the window calls
-                              them automations, and `cursio automation` is the same)
+                              them automations, and `cursio automation` is the same).
+                              add and edit take --when, --agent, --prompt, --command,
+                              --project and --queue; from an agent they only ask, and
+                              the person says yes on a card
        cursio library list|show|remove prompt|skill|server [NAME] [--agent NAME] [--json]
        cursio library add prompt|skill|server NAME [--text TEXT] [--file FILE] [--from DIR]
                     [--url ADDRESS] [--command PROGRAM] [--arg WORD] [--env NAME[=VALUE]]
@@ -1172,6 +1175,14 @@ fn far_verb(verb: &str) -> Option<fn(&[String]) -> i32> {
 /// Cursio on that machine runs it, and what it prints is printed here. Says how
 /// it ended; `None` when no machine was named, and the command is for this one.
 fn on_machine(command: &str, rest: &[String]) -> Option<i32> {
+    // An automation is made, changed or removed from a pane on this computer only: on another computer the command would run as a person's, with no pane to look at and no card.
+    if command == "schedule"
+        && let Ok((Some(_), words)) = control::take_machine(rest)
+        && let Some(refusal) = schedule_make::far_refusal_here(&words)
+    {
+        eprintln!("cursio: {refusal}");
+        return Some(control::EXIT_REFUSED);
+    }
     on_machine_with(&remote::program(), &config::Config::load, command, rest, &mut std::io::stderr())
 }
 
@@ -1484,6 +1495,8 @@ mod os_words_pages_tests;
 // Reads of a folder that may stand still (a mount that does not answer), made off the window's thread so that the window keeps drawing and answering keys: the list of the files beside a crumb and the path page.
 #[cfg(feature = "gui")]
 mod read_later;
+// `cursio automation add|edit|remove`: what an agent asks of the person, and what a person's own command writes to the config.
+mod schedule_make;
 
 #[cfg(test)]
 mod tests {

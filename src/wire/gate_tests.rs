@@ -57,6 +57,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::ArrangeDone { ticket: 1, outcome: Outcome::Absent }, "arrange"),
         // A closed tab keeps its programs alive for a while: a window asks it only of a server that said `keep`, which an older one would hang up on.
         (Request::Keep { pane: 1, secs: 600 }, "keep"),
+        // An agent's ask for an Automation (`cursio automation add|edit|remove`): the server puts it to the person as a card, and one that cannot read it hangs up.
+        (Request::Automation { what: Automation::Remove { name: "nightly".into() }, from: None, agent: false }, "automation"),
     ]);
     later
 }

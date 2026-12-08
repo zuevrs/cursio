@@ -2,11 +2,14 @@
   "exited": "null|number",
   "folder": "null|string",
   "kind": "string",
+  "lost": "null|number",
+  "manager": "bool",
   "message": "null|string",
   "name": "null|string",
   "pane": "number",
   "parent": "null|number",
   "program": "string",
   "state": "null|string",
+  "tab": "null|number",
   "title": "null|string"
 }

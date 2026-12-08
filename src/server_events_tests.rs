@@ -14,7 +14,7 @@ const A: u32 = 7201;
 const B: u32 = 7202;
 
 /// A connection of the test server, seated, with the queue of what it is sent; the queue holds `room` frames.
-fn seat(server: &Server, id: u64, room: usize) -> (Arc<Client>, mpsc::Receiver<Frame>) {
+pub(super) fn seat(server: &Server, id: u64, room: usize) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     let (out, queue) = mpsc::sync_channel::<Frame>(room);
     let (stream, _far_end) = UnixStream::pair().expect("a pair of sockets");
     let client = Arc::new(Client { id, out, stream, alive: Arc::new(AtomicBool::new(true)), outside: false, native: false, feeds: AtomicBool::new(false), tabs: false, lag: Arc::new(Lag::default()) });
@@ -23,7 +23,7 @@ fn seat(server: &Server, id: u64, room: usize) -> (Arc<Client>, mpsc::Receiver<F
 }
 
 /// What a client was sent since it was last read, oldest first.
-fn told(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
+pub(super) fn told(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
     std::iter::from_fn(|| queue.try_recv().ok())
         .filter_map(|frame| {
             let mut bytes: &[u8] = &frame;
@@ -60,7 +60,7 @@ pub(super) fn listener(server: &Arc<Server>, id: u64, panes: &[u32], kinds: &[Ev
 }
 
 /// A pane that runs `program`, under `parent`, called `pane-ID` by the test server; the receiver is what the pane would be typed.
-fn pane_of(server: &Server, id: u32, parent: Option<u32>, program: &str) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
+pub(super) fn pane_of(server: &Server, id: u32, parent: Option<u32>, program: &str) -> (Arc<Pane>, mpsc::Receiver<Vec<u8>>) {
     let typed = server.add_test_pane(id, parent, program, None);
     (server.pane(id).expect("the pane"), typed)
 }

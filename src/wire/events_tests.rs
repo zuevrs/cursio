@@ -16,11 +16,14 @@ fn event(kind: EventKind) -> PaneEvent {
         message: Some("needs a file".into()),
         exited: Some(2),
         parent: Some(1),
+        manager: false,
+        tab: None,
+        lost: None,
     }
 }
 
 fn bare(kind: EventKind) -> PaneEvent {
-    PaneEvent { kind, pane: 1, name: None, program: String::new(), folder: None, title: None, state: None, message: None, exited: None, parent: None }
+    PaneEvent { kind, pane: 1, name: None, program: String::new(), folder: None, title: None, state: None, message: None, exited: None, parent: None, manager: false, tab: None, lost: None }
 }
 
 #[test]

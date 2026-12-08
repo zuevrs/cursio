@@ -1566,6 +1566,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
         "schedule" => &[
             ("list", "list configured schedules"),
             ("add", "add a schedule"),
+            ("edit", "change a schedule"),
             ("remove", "remove a schedule"),
             ("run", "run a schedule immediately"),
             ("enable", "enable a schedule"),

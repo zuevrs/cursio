@@ -347,6 +347,7 @@ impl Server {
         // The agent that came back in a pane with a new number is the Manager that the person marked: its session says so, and only that.
         if restored && !pane.manager.swap(true, Ordering::AcqRel) {
             self.tell_everyone(&Reply::Manager { pane: pane.id, on: true });
+            self.tell_event(crate::wire::EventKind::Manager, pane, inner);
         }
         match rows {
             Some(rows) if !same_rows(&rows, &inner.closed) => inner.closed = rows,

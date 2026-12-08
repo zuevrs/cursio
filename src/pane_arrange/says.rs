@@ -160,3 +160,97 @@ pub fn tab_is_called(pane: PaneId, name: &str) -> String {
 pub fn tab_has_its_own_name(pane: PaneId) -> String {
     format!("the tab of pane {pane} has its own name again")
 }
+
+// ---- equalize, park and float ------------------------------------------------------------------------------------------------------
+
+pub fn panes_equalized(pane: PaneId) -> String {
+    format!("the panes of the tab of pane {pane} have even shares now")
+}
+
+pub fn nothing_to_equalize(pane: PaneId) -> String {
+    format!("pane {pane} is the only pane in the split of its tab, so there is nothing to share out")
+}
+
+pub fn is_parked(pane: PaneId) -> String {
+    format!("pane {pane} is parked: it keeps running, out of its tab")
+}
+
+pub fn parked_already(pane: PaneId) -> String {
+    format!("pane {pane} is parked already")
+}
+
+pub fn the_browser_stays_in_its_tab(pane: PaneId) -> String {
+    format!("pane {pane} is the Browser, which stays in its tab: it is neither parked nor floated")
+}
+
+pub fn could_not_park(pane: PaneId) -> String {
+    format!("pane {pane} could not be parked")
+}
+
+pub fn cannot_float(pane: PaneId) -> String {
+    format!("pane {pane} cannot float now: a tab keeps at least one pane in its split and at most three floating ones")
+}
+
+pub fn floats_already(pane: PaneId) -> String {
+    format!("pane {pane} floats already")
+}
+
+pub fn is_tiled_already(pane: PaneId) -> String {
+    format!("pane {pane} is in the split of its tab already")
+}
+
+/// `floats` is what was asked: that the pane floats, or that it goes back into the split.
+pub fn could_not_float(pane: PaneId, floats: bool) -> String {
+    if floats { format!("pane {pane} could not be made to float") } else { format!("pane {pane} could not go back into the split of its tab") }
+}
+
+pub fn is_floating(pane: PaneId) -> String {
+    format!("pane {pane} floats over its tab")
+}
+
+pub fn is_docked(pane: PaneId) -> String {
+    format!("pane {pane} is back in the split of its tab")
+}
+
+// ---- tab move, pin and reopen ------------------------------------------------------------------------------------------------------
+
+/// Which way along the tabs a tab was asked to go: `back` is toward the start of the list.
+fn way_along(back: bool) -> &'static str {
+    if back { "toward the start of the tabs" } else { "toward the end of the tabs" }
+}
+
+pub fn tab_stays(pane: PaneId, back: bool) -> String {
+    format!("the tab of pane {pane} stays: there is no place for it to go {} (a pinned tab stays among the pinned, and one that is not among the rest)", way_along(back))
+}
+
+pub fn tab_moved(pane: PaneId, back: bool) -> String {
+    format!("the tab of pane {pane} moved a place {}", way_along(back))
+}
+
+pub fn pin_is_so_already(pane: PaneId, pinned: bool) -> String {
+    if pinned { format!("the tab of pane {pane} is pinned already") } else { format!("the tab of pane {pane} is not pinned") }
+}
+
+pub const UNPIN_IS_ASKED_FIRST: &str = "the person asked to be asked before a pin is taken off (Settings, General, Ask first), so the pin stays: unpin the tab in the window";
+
+pub fn pin_is_now(pane: PaneId, pinned: bool) -> String {
+    if pinned { format!("the tab of pane {pane} is pinned") } else { format!("the pin of the tab of pane {pane} is off") }
+}
+
+pub const THE_CLOSED_TAB_COMES_BACK: &str = "the tab that was closed last is back, and the tab in front stays in front";
+
+pub const THE_CLOSED_TAB_COULD_NOT_COME_BACK: &str = "the tab that was closed last could not come back (the window shows a note that says why)";
+
+// ---- focus toward a pane -----------------------------------------------------------------------------------------------------------
+
+pub fn not_among_the_panes_to_step_to(pane: PaneId) -> String {
+    format!("pane {pane} is not among the panes that the keys step through (it is put away, or hidden by a zoom)")
+}
+
+pub fn no_other_pane_to_go_to(pane: PaneId) -> String {
+    format!("pane {pane} has no other pane in its tab to give the keyboard to")
+}
+
+pub fn no_pane_lies_there(pane: PaneId, edge: Edge) -> String {
+    format!("no pane lies {} pane {pane}", where_it_stands(edge))
+}

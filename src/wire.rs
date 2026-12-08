@@ -11,7 +11,9 @@ use std::io::{self, Read};
 
 /// What a program asks a window to do with the panes it shows, and what the window answers (`Request::Arrange`, `Reply::Arrange`).
 mod arrange;
-pub use arrange::{Arrange, Edge, Goes, Outcome, REFUSED, Resizing, ZoomTo};
+pub use arrange::{Arrange, Edge, Goes, Outcome, REFUSED, Resizing, Toward, ZoomTo};
+mod automation;
+pub use automation::{Automation, AutomationFields};
 
 /// Bumped whenever the conversation changes, so that a window never talks to a
 /// server that was started by another build.
@@ -813,15 +815,16 @@ pub enum Request {
     },
     /// A script listens (`cursio events`): from now on, and until the connection ends, the server tells this connection what happens in the panes, each thing as a `Reply::Event` (a pane that appeared or is
     /// gone, an agent whose state changed, a bell, a new title or folder, a program that ended). Answered with `Ok` once the connection is among the listeners; nothing is told of what happened before. Only a
-    /// server that said `events` in `Welcome::reads` can read it. `panes` and `kinds` keep the news to those panes (by number) and those kinds; none named is all of them, and saying it again changes what
-    /// the connection is told from then on.
+    /// server that said `events` in `Welcome::reads` can read it. `panes` and `kinds` keep the news to those panes (by number) and those kinds; none named is every pane and the first seven kinds (`EventKind::ALL`),
+    /// and the kinds that came after them (`EventKind::MORE`, told by a server that said `events_more`) only when they are named. A listener that names `gap` is told how many events it missed where its line was full, and
+    /// is kept for half a minute of it; one that does not is closed at the first line that is full. Saying it again changes what the connection is told from then on.
     Events {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         panes: Vec<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         kinds: Vec<EventKind>,
     },
-    /// A command line or a tool asks for panes to be arranged (`cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`): the layout is the windows', so the server offers the work to
+    /// A command line or a tool asks for panes to be arranged (`cursio pane split|focus|zoom|move|swap|resize|equalize|park|float`, `cursio tab rename|move|pin|unpin|reopen`): the layout is the windows', so the server offers the work to
     /// the windows that said `Arranges`, one at a time, and answers with `Arranged` (`windows: 0` where none is open that can: the command says so and ends 3) or `Error` with the words of the
     /// refusal, which begin `refused:` where a rule held it back (an agent may arrange only its own pane and the helpers it started). `from` is the pane the command runs in, and `agent` that it runs
     /// for an agent whatever its pane is (the MCP server says so). Only a server that said `arrange` in `Welcome::reads` can read it.
@@ -846,6 +849,17 @@ pub enum Request {
     /// it is an ordinary pane again and every window is told it `Appeared` once more. A close that comes while it is kept ends it at once. Answered with
     /// `Ok`; `Error` for a pane that is not there. Only a server that said `keep` in `Welcome::reads` can read it.
     Keep { pane: u32, secs: u32 },
+    /// An agent asks for an Automation to be made, changed or taken out (`cursio automation add|edit|remove`, the `automation_*` tools of `cursio mcp`). An agent never writes the config: the server judges the ask
+    /// (who asks, whether that one may make this one, what it would start) and puts it to the person as a card in a window, and the file is written when the person says yes. A person's own command is answered
+    /// `by_person` and writes the file itself. Answered with `Automation`, or `Error` with the words of the refusal, which begin `refused:` where a rule held it back. `from` is the pane the command runs in,
+    /// and `agent` that it runs for an agent whatever its pane is (the MCP server says so). Only a server that said `automation` in `Welcome::reads` can read it.
+    Automation {
+        what: Automation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        agent: bool,
+    },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1032,6 +1046,7 @@ impl Request {
             Request::Events { .. } => Some(READS_EVENTS),
             Request::Arrange { .. } | Request::Arranges | Request::ArrangeDone { .. } => Some(READS_ARRANGE),
             Request::Keep { .. } => Some(READS_KEEP),
+            Request::Automation { .. } => Some(READS_AUTOMATION),
             _ => None,
         }
     }
@@ -1064,6 +1079,12 @@ pub const READS_EVENTS: &str = "events";
 pub const READS_ARRANGE: &str = "arrange";
 /// A server that says this reads `Request::Keep` (a closed tab's programs stay alive for a while, and `Reopen Closed Tab` brings back the same ones).
 pub const READS_KEEP: &str = "keep";
+/// A server that says this reads `Request::Automation` (`cursio automation add|edit|remove` from an agent): it puts the ask to the person as a card and writes the config when the person says yes.
+pub const READS_AUTOMATION: &str = "automation";
+/// A server that says this reads the arranging verbs that came after the first seven (`Arrange::is_more`: `cursio pane equalize|park|float`, `cursio pane focus --next|--previous|--left|--right|--up|--down`, `cursio tab move|pin|unpin|reopen`).
+pub const READS_ARRANGE_MORE: &str = "arrange_more";
+/// A server that says this tells a listener the kinds of event that came after the first seven (`EventKind::MORE`: a name, a parent, a Manager mark, a tab that opened) and the gap mark of a line that was full.
+pub const READS_EVENTS_MORE: &str = "events_more";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1081,6 +1102,9 @@ pub fn reads() -> Vec<String> {
         READS_EVENTS.to_string(),
         READS_ARRANGE.to_string(),
         READS_KEEP.to_string(),
+        READS_AUTOMATION.to_string(),
+        READS_ARRANGE_MORE.to_string(),
+        READS_EVENTS_MORE.to_string(),
     ]
 }
 
@@ -1813,6 +1837,14 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         said: Option<String>,
     },
+    /// The answer to `Request::Automation`, to the caller only: `by_person` says that the caller is no agent and nothing was asked (its command line writes the config itself), else the person was asked and `said` is what the
+    /// agent is told of it.
+    Automation {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_person: bool,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        said: String,
+    },
 }
 
 /// What happened to a pane that a script may listen for (`Request::Events`, `cursio events`): the words are the ones that the command says and takes.
@@ -1833,12 +1865,31 @@ pub enum EventKind {
     Cwd,
     /// The program of the pane ended. The pane stays, with the code, until it is closed.
     Exited,
+    // The kinds after these seven are told only to a listener that names them (`EventKind::MORE`, `is_first`): a command of an older build cannot read their words.
+    /// The pane was given a name, or lost it.
+    Named,
+    /// The pane was made the worker of another pane (or of another than it had).
+    Parent,
+    /// The pane was marked a Manager, or the mark was taken away.
+    Manager,
+    /// A tab was opened (`cursio tab new`) with this pane in front of it; `tab` says which.
+    Tab,
+    /// Events were not told because the line of this listener was full: `lost` says how many. It is about no pane, and comes before the next event that the line can take.
+    Gap,
 }
 
 impl EventKind {
-    /// Every kind, in the order that a person is told them.
+    /// The first seven kinds, in the order that a person is told them: what a listener that names none is told.
     pub const ALL: [EventKind; 7] =
         [EventKind::Appeared, EventKind::Gone, EventKind::State, EventKind::Bell, EventKind::Title, EventKind::Cwd, EventKind::Exited];
+
+    /// The kinds that came after them, in the order that a person is told them. A listener hears one only when it names it.
+    pub const MORE: [EventKind; 5] = [EventKind::Named, EventKind::Parent, EventKind::Manager, EventKind::Tab, EventKind::Gap];
+
+    /// Whether this is one of the first seven (`ALL`).
+    pub fn is_first(self) -> bool {
+        EventKind::ALL.contains(&self)
+    }
 
     /// The word that names it.
     pub fn word(self) -> &'static str {
@@ -1850,13 +1901,18 @@ impl EventKind {
             EventKind::Title => "title",
             EventKind::Cwd => "cwd",
             EventKind::Exited => "exited",
+            EventKind::Named => "named",
+            EventKind::Parent => "parent",
+            EventKind::Manager => "manager",
+            EventKind::Tab => "tab",
+            EventKind::Gap => "gap",
         }
     }
 
     /// The kind that a word names, as typed: whole words only, in any case.
     pub fn parse(word: &str) -> Option<EventKind> {
         let word = word.trim().to_ascii_lowercase();
-        EventKind::ALL.into_iter().find(|kind| kind.word() == word)
+        EventKind::ALL.into_iter().chain(EventKind::MORE).find(|kind| kind.word() == word)
     }
 }
 
@@ -1890,6 +1946,36 @@ pub struct PaneEvent {
     /// The pane that started this one.
     #[serde(default)]
     pub parent: Option<u32>,
+    /// Whether the pane is marked a Manager now.
+    #[serde(default)]
+    pub manager: bool,
+    /// The tab that opened with this pane in front (`EventKind::Tab`), by the number that `cursio tab ls` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<u32>,
+    /// How many events were not told (`EventKind::Gap`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<u32>,
+}
+
+impl PaneEvent {
+    /// The mark that a listener that asked for it is told when its line was full: `lost` events were not told, and this comes before the next that is. It is about no pane (`pane` 0).
+    pub fn gap(lost: u32) -> PaneEvent {
+        PaneEvent {
+            kind: EventKind::Gap,
+            pane: 0,
+            name: None,
+            program: String::new(),
+            folder: None,
+            title: None,
+            state: None,
+            message: None,
+            exited: None,
+            parent: None,
+            manager: false,
+            tab: None,
+            lost: Some(lost),
+        }
+    }
 }
 
 /// The screen of a pane at a time on its tape (`Reply::Tape`): how long before now that was (the time asked for, or the oldest that the tape holds where that was older), the size the screen had, and the escape
@@ -3209,3 +3295,15 @@ mod events_tests;
 /// The words that arrange panes (`Request::Arrange`, `Reply::Arrange`): every verb read back as said, the gate at the word `arrange`, the words for a side, and what a peer leaves out.
 #[cfg(test)]
 mod arrange_tests;
+
+/// The words that ask for an Automation (`Request::Automation`, `Reply::Automation`): each verb read back as said, the gate at the word `automation`, and what a peer leaves out.
+#[cfg(test)]
+mod automation_tests;
+
+/// The arranging verbs that came after the first seven: read back as said, the panes and the word of each, which only a person may ask for, and the two words of the welcome that came with them and with the news.
+#[cfg(test)]
+mod arrange_more_tests;
+
+/// The kinds of event that came after the first seven, the keys that came with them, and the gap mark.
+#[cfg(test)]
+mod events_more_tests;

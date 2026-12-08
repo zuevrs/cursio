@@ -1,12 +1,13 @@
 //! `cursio events [--json] [--pane N]... [--kind NAME]...`: what happens in the panes, a line each, for a script that listens (`server_events`). The session server tells a connection that says `Request::Events`
-//! each pane that appears or goes, each change of an agent's state, each bell, title and folder, and each program that ends, and this prints them as they come until the person stops it (Ctrl-C, or the reader of
+//! each pane that appears or goes, each change of an agent's state, each bell, title and folder, and each program that ends (and, from a server that says `events_more`, each name, parent, Manager mark and new tab, and a gap
+//! mark where a listener that fell behind lost some), and this prints them as they come until the person stops it (Ctrl-C, or the reader of
 //! the pipe goes) or the server ends. `--pane` and `--kind` ask the server for some panes and some kinds only.
 //!
 //! What a line says (`json_line`, `words_line`) is pure, so a test can hold the keys and the words without a server. The JSON of every line has the same keys, whatever happened: the ones that `cursio ps --json` has
 //! for the same things, and `title`, so that a script reads the pane as it stood just after without asking again.
 
 use super::*;
-use crate::wire::{EventKind, PaneEvent, READS_EVENTS};
+use crate::wire::{EventKind, PaneEvent, READS_EVENTS, READS_EVENTS_MORE};
 
 /// What `events` says to a server that was started by a build before it: that server cannot read the word and would hang up (it said no `events` in its welcome). That is told in words, the server is not
 /// broken: it is old.
@@ -45,7 +46,7 @@ fn panes_named(given: &[&str]) -> Result<Vec<u32>, String> {
 
 /// The kinds, as the words that name them, for the line that refuses a word that is none.
 fn kind_list() -> String {
-    EventKind::ALL.iter().map(|kind| kind.word()).collect::<Vec<_>>().join(", ")
+    EventKind::ALL.iter().chain(EventKind::MORE.iter()).map(|kind| kind.word()).collect::<Vec<_>>().join(", ")
 }
 
 /// The kinds that `--kind` named, each once, in the order given: one for each `--kind` or several with commas. A word that names none is refused with the kinds there are.
@@ -73,6 +74,9 @@ fn json_line(event: &PaneEvent) -> String {
         "message": event.message,
         "exited": event.exited,
         "parent": event.parent,
+        "manager": event.manager,
+        "tab": event.tab,
+        "lost": event.lost,
     }))
     .unwrap_or_default()
 }
@@ -109,6 +113,25 @@ fn words_line(event: &PaneEvent) -> String {
             None => format!("{who} is in no folder now"),
         },
         EventKind::Exited => format!("{who} exited {}", event.exited.unwrap_or(0)),
+        EventKind::Named => match said(&event.name) {
+            Some(name) => format!("pane {number} is now called {name}"),
+            None => format!("pane {number} has no name now"),
+        },
+        EventKind::Parent => match event.parent {
+            Some(parent) => format!("{who} now belongs to pane {}", pane_number(u64::from(parent))),
+            None => format!("{who} has no parent now"),
+        },
+        EventKind::Manager if event.manager => format!("{who} is a Manager now"),
+        EventKind::Manager => format!("{who} is no Manager now"),
+        EventKind::Tab => match event.tab {
+            Some(tab) => format!("tab {tab} opened with {who} in front"),
+            None => format!("a tab opened with {who} in front"),
+        },
+        EventKind::Gap => match event.lost {
+            Some(1) => "1 event was lost: this listener did not keep up".to_string(),
+            Some(lost) => format!("{lost} events were lost: this listener did not keep up"),
+            None => "events were lost: this listener did not keep up".to_string(),
+        },
     }
 }
 
@@ -127,6 +150,29 @@ fn ended_words() -> String {
     }
 }
 
+/// The kinds to ask a server for, from the kinds that the line named. A server that says `events_more` tells the first seven when no kind is sent and the news only to a listener that names them, so a line that names
+/// none names all twelve, and one that names some gets the gap mark with them (once, whether or not it said `gap`): a listener that read too slowly is told how many events it lost and is not cut at once. A server
+/// from before the news cannot tell them and would not know the words: a kind of them is refused in words and nothing is sent, and else what was named (none: the first seven) goes as it always did.
+fn kinds_to_ask(newer: bool, named: &[EventKind]) -> Result<Vec<EventKind>, String> {
+    if newer {
+        if named.is_empty() {
+            return Ok(EventKind::ALL.iter().chain(EventKind::MORE.iter()).copied().collect());
+        }
+        let mut kinds = named.to_vec();
+        if !kinds.contains(&EventKind::Gap) {
+            kinds.push(EventKind::Gap);
+        }
+        return Ok(kinds);
+    }
+    match named.iter().find(|kind| !kind.is_first()) {
+        Some(kind) => Err(format!(
+            "the session server was started by an older Cursio that does not know the event `{}`. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again",
+            kind.word()
+        )),
+        None => Ok(named.to_vec()),
+    }
+}
+
 /// The conversation of `events` over a line that is made: a server that did not say `events` is refused in words and sent nothing, and else each event that the server tells, as the text of its line, goes to `out`
 /// until the server ends, which is the code 1 with one plain line on the error stream, or until `out` says that nobody reads any more (the pipe of `cursio events | head -n 1` is shut), which is the code 0 and no
 /// line, for nobody is there to read it. The server's refusal, or a line that breaks, is the error.
@@ -134,8 +180,9 @@ fn listen_on(line: &mut Line, asked: &Asked, mut out: impl FnMut(String) -> bool
     if !line.serves(READS_EVENTS) {
         return Err(OLDER_SERVER_FOR_EVENTS.into());
     }
+    let kinds = kinds_to_ask(line.serves(READS_EVENTS_MORE), &asked.kinds)?;
     let mut read = true;
-    line.listen(&asked.panes, &asked.kinds, |event| {
+    line.listen(&asked.panes, &kinds, |event| {
         read = out(printed(&event, asked.json));
         read
     })
@@ -161,3 +208,6 @@ pub(super) fn events(rest: &[String]) -> Done {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod more_tests;

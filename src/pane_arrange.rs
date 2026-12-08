@@ -133,3 +133,7 @@ pub fn share_of(root: &Node, area: Rect, gap: f32, id: PaneId, wide: bool) -> Op
 #[cfg(test)]
 #[path = "pane_arrange_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pane_arrange_more_tests.rs"]
+mod more_tests;

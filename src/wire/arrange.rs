@@ -1,4 +1,4 @@
-//! What a program asks of a window about the panes it shows (`cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`, and the tools of `cursio mcp`
+//! What a program asks of a window about the panes it shows (`cursio pane split|focus|zoom|move|swap|resize|equalize|park|float`, `cursio tab rename|move|pin|unpin|reopen`, and the tools of `cursio mcp`
 //! over them), and what the window answers.
 //!
 //! The arrangement of panes (the tabs, the splits, which pane is zoomed) is the window's: it is kept in the window's layout file and the session server does not
@@ -53,6 +53,16 @@ pub enum ZoomTo {
     On,
     Off,
     Toggle,
+}
+
+/// Where `cursio pane focus` sends the keyboard when it names a way and not a pane: to the pane after or before the one named in the order that the keys step through its tab (the tiles first, then the
+/// floats), or to the pane that lies against one side of it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Toward {
+    Next,
+    Previous,
+    Side(Edge),
 }
 
 /// How `cursio pane resize` says a pane is made larger or smaller.
@@ -110,16 +120,47 @@ pub enum Arrange {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
+    // The verbs after these seven are read only by a server that says `arrange_more` (`Arrange::is_more`).
+    /// Every split of the tab that holds `pane` is given an even share (what `Equalize panes` does for the tab in front).
+    Equalize { pane: u32 },
+    /// `pane` is put aside: it leaves its tab and keeps running among the parked panes (what `Park pane` does).
+    Park { pane: u32 },
+    /// `pane` floats over its tab (`on` true), goes back into its split (`on` false), or does the one that it does not now where none is said.
+    Float {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
+    /// The tab that holds `pane` goes a place toward the start of the list of tabs (`edge` `Left` or `Up`) or toward its end (`Right` or `Down`).
+    MoveTab { pane: u32, edge: Edge },
+    /// The tab that holds `pane` is pinned (`on` true) or has its pin taken off.
+    PinTab { pane: u32, on: bool },
+    /// The tab that was closed last comes back. Only a person asks for this (`Arrange::persons_only`).
+    ReopenTab,
+    /// The keyboard goes to the pane that `toward` says from `pane`, and its tab comes to the front. Only a person asks for this (`Arrange::persons_only`).
+    FocusToward { pane: u32, toward: Toward },
 }
 
 impl Arrange {
     /// The panes that this is about, the one it is done to first: what the server looks for before any window is asked, and what an agent must have started (itself or its helpers) to be let arrange it.
     pub fn panes(&self) -> Vec<u32> {
         match self {
-            Arrange::Split { pane, .. } | Arrange::Focus { pane } | Arrange::Zoom { pane, .. } | Arrange::Resize { pane, .. } | Arrange::RenameTab { pane, .. } => vec![*pane],
+            Arrange::Split { pane, .. }
+            | Arrange::Focus { pane }
+            | Arrange::Zoom { pane, .. }
+            | Arrange::Resize { pane, .. }
+            | Arrange::RenameTab { pane, .. }
+            | Arrange::Equalize { pane }
+            | Arrange::Park { pane }
+            | Arrange::Float { pane, .. }
+            | Arrange::MoveTab { pane, .. }
+            | Arrange::PinTab { pane, .. }
+            | Arrange::FocusToward { pane, .. } => vec![*pane],
             Arrange::Move { pane, goes: Goes::Beside { pane: other, .. } } => vec![*pane, *other],
             Arrange::Move { pane, goes: Goes::Alone } => vec![*pane],
             Arrange::Swap { pane, with } => vec![*pane, *with],
+            // The tab that was closed is not a pane that is there: nothing is looked for before a window is asked.
+            Arrange::ReopenTab => Vec::new(),
         }
     }
 
@@ -133,6 +174,39 @@ impl Arrange {
             Arrange::Swap { .. } => "swap",
             Arrange::Resize { .. } => "resize",
             Arrange::RenameTab { .. } => "rename",
+            Arrange::Equalize { .. } => "equalize",
+            Arrange::Park { .. } => "park",
+            Arrange::Float { .. } => "float",
+            Arrange::MoveTab { .. } => "tab move",
+            Arrange::PinTab { on: true, .. } => "tab pin",
+            Arrange::PinTab { on: false, .. } => "tab unpin",
+            Arrange::ReopenTab => "tab reopen",
+            Arrange::FocusToward { .. } => "focus",
+        }
+    }
+
+    /// Whether this is one of the verbs that came after the first seven. A server that does not say `arrange_more` cannot read them, and a word that cannot be read ends the conversation with the one who sent it, so the
+    /// command line asks for the word first (`control::arrange_verb`).
+    pub fn is_more(&self) -> bool {
+        matches!(
+            self,
+            Arrange::Equalize { .. }
+                | Arrange::Park { .. }
+                | Arrange::Float { .. }
+                | Arrange::MoveTab { .. }
+                | Arrange::PinTab { .. }
+                | Arrange::ReopenTab
+                | Arrange::FocusToward { .. }
+        )
+    }
+
+    /// Why only a person may ask for this, where that is so: the words that follow `refused:` when an agent does. A tab that was closed was closed by the person, and a relative focus ends where the person is looking, which
+    /// the server cannot judge before a window has said which pane it is (so an agent names the pane to give the keyboard to, and is held to its own family by `pane focus PANE`).
+    pub fn persons_only(&self) -> Option<&'static str> {
+        match self {
+            Arrange::ReopenTab => Some("a tab that was closed was closed by the person, so only the person brings it back"),
+            Arrange::FocusToward { .. } => Some("which pane lies next to another is for the person's eyes: an agent names the pane to give the keyboard to (cursio pane focus PANE)"),
+            _ => None,
         }
     }
 }

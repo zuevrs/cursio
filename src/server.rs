@@ -5130,6 +5130,12 @@ impl Server {
         let reply = self.tab_opened_for(tab_id).ok_or_else(|| "the tab has no panes".to_string())?;
         drop(naming);
         self.tell_everyone(&reply);
+        // A script that listens is told that the tab opened, with the pane that stands first in it.
+        if let Reply::TabOpened { tab, panes, .. } = &reply
+            && let Some(first) = panes.first()
+        {
+            self.tab_opened(*tab, first.id);
+        }
         Ok(reply)
     }
 
@@ -5140,6 +5146,7 @@ impl Server {
         if pane.manager.swap(on, Ordering::AcqRel) != on {
             self.tell_everyone(&Reply::Manager { pane: id, on });
             self.lineage_marked(&pane, on);
+            self.pane_news(wire::EventKind::Manager, &pane);
         }
         Ok(())
     }
@@ -5196,6 +5203,7 @@ impl Server {
         *lock(&pane.parent_pane) = Some(parent);
         self.tell_everyone(&Reply::Parent { pane: id, parent: Some(parent) });
         self.lineage_adopted(&pane, parent);
+        self.pane_news(wire::EventKind::Parent, &pane);
         Ok(())
     }
 
@@ -5272,6 +5280,7 @@ impl Server {
         let _told = lock(&self.named);
         let name = lock(&pane.inner).name.clone();
         self.tell_everyone(&Reply::Named { pane: id, name });
+        self.pane_news(wire::EventKind::Named, &pane);
         Ok(())
     }
 
@@ -5511,6 +5520,11 @@ impl Server {
             }
             Request::Arranges => self.arranges_declared(client),
             Request::ArrangeDone { ticket, outcome } => self.arrange_done(client, ticket, outcome),
+            // An agent's ask for an Automation is put to the person as a card and written when they say yes (`server_automation`); a person's own command is told that nothing was asked.
+            Request::Automation { what, from, agent } => {
+                let reply = self.automation_asked(what, from, agent);
+                client.reply(&reply);
+            }
             Request::Rename { pane, name } => match self.rename(pane, name) {
                 Ok(()) => {
                     client.reply(&Reply::Ok);
@@ -8163,6 +8177,24 @@ mod pane_events_tests;
 #[path = "server_events_real_tests.rs"]
 mod pane_events_real_tests;
 
+/// The Automations that an agent asks for (`Request::Automation`): judged here, put to the person as a card, and written to the config only when the person says yes.
+#[path = "server_automation.rs"]
+mod automation;
+/// That an agent's ask for an Automation is judged at the door (who asks, a run of an Automation, what it would start, what the config would keep), drawn as a card, and written only on a yes.
+#[cfg(test)]
+#[path = "server_automation_tests.rs"]
+mod automation_tests;
+
+/// That the arranging verbs after the first seven are judged at the door: the two that are a person's alone are refused to an agent before a window is asked, the others follow its family, and a tab that no window has closed is told in words.
+#[cfg(test)]
+#[path = "server_arrange_more_tests.rs"]
+mod arranging_more_tests;
+
+/// That a name, a parent, the Manager mark and a new tab are told to a script that names them and to none that does not, and that a listener that asked for the gap mark is kept while its line is full and told how many it missed.
+#[cfg(test)]
+#[path = "server_events_more_tests.rs"]
+mod pane_events_more_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -8342,6 +8374,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Read { .. } | Request::ReadAt { .. }, Reply::Text { .. })
             | (Request::TapeAt { .. }, Reply::Tape { .. })
             | (Request::Arrange { .. }, Reply::Arranged { .. })
+            | (Request::Automation { .. }, Reply::Automation { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
             | (Request::PluginListTools, Reply::PluginTools { .. })
@@ -8456,7 +8489,7 @@ impl Line {
         }
     }
 
-    /// Says `Request::Events` for the `panes` and `kinds` given (none named is all) and hands each event that the server tells to `each`, as it comes, for as long as the server keeps the connection: `each`
+    /// Says `Request::Events` for the `panes` and `kinds` given (none named: every pane, and the first seven kinds) and hands each event that the server tells to `each`, as it comes, for as long as the server keeps the connection: `each`
     /// says whether to go on. The panes are as quiet as they are, so no time is put on the wait for the next one (the line's 15 seconds are for an answer). It ends with `Ok` when the server hangs up,
     /// and with the server's own words when it refuses. The news that every connection is told, and the server's `Ok`, are not events and are let by.
     pub fn listen(&mut self, panes: &[u32], kinds: &[wire::EventKind], mut each: impl FnMut(wire::PaneEvent) -> bool) -> std::io::Result<()> {

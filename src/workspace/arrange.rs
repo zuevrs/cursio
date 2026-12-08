@@ -1,4 +1,4 @@
-//! The window's side of arranging panes from outside: a command line (`cursio pane split|focus|zoom|move|swap|resize`, `cursio tab rename`) or a tool of `cursio mcp` over them. The tabs, the splits, which pane is zoomed and what a tab is called are
+//! The window's side of arranging panes from outside: a command line (`cursio pane split|focus|zoom|move|swap|resize|equalize|park|float`, `cursio tab rename|move|pin|unpin|reopen`) or a tool of `cursio mcp` over them. The tabs, the splits, which pane is zoomed and what a tab is called are
 //! this window's (the server knows panes and not tabs), so the server offers the work to the windows that said they carry it out (`wire::Arrange`, `Session::News::Arrange`, `server_arrange.rs`) and each answers with what it did.
 //!
 //! One rule runs through all of it: arranging panes behind a person's back leaves the person where they are. What a person looks at is the tab in front and the pane that has the keyboard in it (`ArrangeView`); a split puts its new pane in
@@ -9,7 +9,7 @@ use super::*;
 use crate::config::{Focus, focus_for};
 use crate::layout::Place;
 use crate::pane_arrange::{self, axis_of, room_beside, room_for_split, says, share_of_percent, side_of};
-use crate::wire::{Arrange, Edge, Goes, Outcome, REFUSED, Resizing, ZoomTo};
+use crate::wire::{Arrange, Edge, Goes, Outcome, REFUSED, Resizing, Toward, ZoomTo};
 
 /// What the person looks at, kept while panes are arranged: the tab in front, the pane that has the keyboard in it, and the pane that tab has zoomed.
 pub(super) struct ArrangeView {
@@ -60,6 +60,13 @@ impl Workspace {
             (Arrange::Swap { pane, with }, _) => self.arrange_swap(*pane, *with, window, cx),
             (Arrange::Resize { pane, size }, _) => self.arrange_resize(*pane, *size, window, cx),
             (Arrange::RenameTab { pane, name }, _) => self.arrange_rename(*pane, name.as_deref(), cx),
+            (Arrange::Equalize { pane }, _) => self.arrange_equalize(*pane, cx),
+            (Arrange::Park { pane }, _) => self.arrange_park(*pane, window, cx),
+            (Arrange::Float { pane, on }, _) => self.arrange_float(*pane, *on, window, cx),
+            (Arrange::MoveTab { pane, edge }, _) => self.arrange_move_tab(*pane, *edge, window, cx),
+            (Arrange::PinTab { pane, on }, _) => self.arrange_pin(*pane, *on, cx),
+            (Arrange::ReopenTab, _) => self.arrange_reopen(window, cx),
+            (Arrange::FocusToward { pane, toward }, _) => self.arrange_toward(*pane, *toward, window, cx),
         }
     }
 
@@ -326,5 +333,144 @@ impl Workspace {
             Some(name) => says::tab_is_called(pane, &name),
             None => says::tab_has_its_own_name(pane),
         })
+    }
+
+    /// `pane equalize`: every split of the tab that holds the pane is given an even share, as `Equalize panes` does for the tab in front. Floats are in no split, so they stay as they are.
+    fn arrange_equalize(&mut self, pane: PaneId, cx: &mut Context<Self>) -> Outcome {
+        let Some(ix) = self.tab_of_pane(pane) else { return Outcome::Absent };
+        if self.tabs[ix].root.leaves().len() < 2 {
+            return done(says::nothing_to_equalize(pane));
+        }
+        self.tabs[ix].root.balance();
+        self.touch(cx);
+        cx.notify();
+        done(says::panes_equalized(pane))
+    }
+
+    /// `pane park`: the pane leaves its tab and goes among the parked panes, still running (what `Park pane` does). The view is put back as for a move: a pane that was parked while it had the keyboard leaves the keyboard where
+    /// the park put it.
+    fn arrange_park(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        if self.is_parked(pane) {
+            return done(says::parked_already(pane));
+        }
+        if self.tab_of_pane(pane).is_none() {
+            return Outcome::Absent;
+        }
+        if self.is_browser_pane(pane) {
+            return cannot(says::the_browser_stays_in_its_tab(pane));
+        }
+        let view = self.arrange_view();
+        if !self.park_pane(pane, window, cx) {
+            return cannot(says::could_not_park(pane));
+        }
+        self.arrange_view_back(view, window, cx);
+        done(says::is_parked(pane))
+    }
+
+    /// `pane float`: the pane pops out of its tab's split into a corner (`on`), goes back into the split (`on` false), or does the one that it does not now. A tab keeps one pane in its split and three floats at most, and the
+    /// Browser stays in its tab (`float_hand` says it as the window's own line does); the words are the command line's, not the window's.
+    fn arrange_float(&mut self, pane: PaneId, on: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        if self.tab_of_pane(pane).is_none() {
+            return Outcome::Absent;
+        }
+        let hand = self.float_hand(pane);
+        let floats = hand == float::Hand::Return;
+        let want = on.unwrap_or(!floats);
+        if want == floats {
+            return done(if floats { says::floats_already(pane) } else { says::is_tiled_already(pane) });
+        }
+        if let float::Hand::Cannot(_) = hand {
+            return cannot(if self.is_browser_pane(pane) { says::the_browser_stays_in_its_tab(pane) } else { says::cannot_float(pane) });
+        }
+        let view = self.arrange_view();
+        let moved = if want { self.pop_out(pane, window, cx) } else { self.return_to_split(pane, window, cx) };
+        if !moved {
+            return cannot(says::could_not_float(pane, want));
+        }
+        self.arrange_view_back(view, window, cx);
+        done(if want { says::is_floating(pane) } else { says::is_docked(pane) })
+    }
+
+    /// `tab move`: the tab that holds the pane goes a place toward the start of the list of tabs (`Left`, `Up`) or toward its end, as the keys of `Move tab left` do for the tab in front: along the list where the tabs are in the
+    /// list, along the strip else, where a pinned tab stays among the pinned. At the end of its row it stays, and says so.
+    fn arrange_move_tab(&mut self, pane: PaneId, edge: Edge, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        let Some(ix) = self.tab_of_pane(pane) else { return Outcome::Absent };
+        let back = matches!(edge, Edge::Left | Edge::Up);
+        let by_list = self.listed_tabs(window, cx).is_some();
+        let (can_back, can_forward) = self.tab_can_move(ix, by_list, cx);
+        if !(if back { can_back } else { can_forward }) {
+            return done(says::tab_stays(pane, back));
+        }
+        self.move_tab_by(ix, if back { -1 } else { 1 }, window, cx);
+        done(says::tab_moved(pane, back))
+    }
+
+    /// `tab pin` and `tab unpin`: the tab that holds the pane is pinned to the start of the row, or has its pin taken off. Where the person asked to be asked before a pin is taken off, it is a rule that holds the work back, and the
+    /// pin stays: the window does not put a question to the person for a command that was typed.
+    fn arrange_pin(&mut self, pane: PaneId, on: bool, cx: &mut Context<Self>) -> Outcome {
+        let Some(ix) = self.tab_of_pane(pane) else { return Outcome::Absent };
+        let (id, pinned) = (self.tabs[ix].id, self.tabs[ix].pinned);
+        if pinned == on {
+            return done(says::pin_is_so_already(pane, on));
+        }
+        if !on && self.config.ask_before_unpin {
+            return refused(says::UNPIN_IS_ASKED_FIRST);
+        }
+        self.set_pinned(id, on, cx);
+        done(says::pin_is_now(pane, on))
+    }
+
+    /// `tab reopen`: the tab that was closed last comes back, as `Reopen Closed Tab` brings it, behind the tab in front (the view is put back, as for a tab that is opened from outside). A window that closed no tab has nothing to say, and
+    /// the next window is asked.
+    fn arrange_reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        if self.closed.is_empty() {
+            return Outcome::Absent;
+        }
+        let (view, tabs_before) = (self.arrange_view(), self.tabs.len());
+        self.reopen_closed_tab(0, window, cx);
+        // A tab whose folder is gone is not made: the window says why in a note of its own, and no tab came back.
+        if self.tabs.len() <= tabs_before {
+            return cannot(says::THE_CLOSED_TAB_COULD_NOT_COME_BACK);
+        }
+        self.arrange_view_back(view, window, cx);
+        done(says::THE_CLOSED_TAB_COMES_BACK)
+    }
+
+    /// `pane focus` with a way: the keyboard goes to the pane after or before `pane` in the order that the keys step through its tab (the tiles, then the floats over them, none that is put away or hidden by a zoom), or to the
+    /// pane that lies against one side of it, and the tab comes to the front. It is a person's command (the server refuses it for an agent), so it moves the view as `Next pane` does.
+    fn arrange_toward(&mut self, pane: PaneId, toward: Toward, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        let Some(ix) = self.tab_of_pane(pane) else { return Outcome::Absent };
+        let tab = &self.tabs[ix];
+        let next = match toward {
+            Toward::Next | Toward::Previous => {
+                let mut order = self.float.panes(tab);
+                if let Some(zoomed) = tab.zoomed {
+                    order.retain(|other| *other == zoomed || self.float.get(tab.id, *other).is_some());
+                }
+                order.retain(|other| !self.float.is_minimized(tab.id, *other));
+                let Some(at) = order.iter().position(|other| *other == pane) else {
+                    return cannot(says::not_among_the_panes_to_step_to(pane));
+                };
+                let step: isize = if toward == Toward::Next { 1 } else { -1 };
+                order[(at as isize + step).rem_euclid(order.len() as isize) as usize]
+            }
+            Toward::Side(edge) => match self.float.get(tab.id, pane) {
+                // A float is in no tree and has no neighbours: a way that points away from it goes to the pane it floats over.
+                Some(float) => self.float.owner(tab, float),
+                // A tab that is zoomed shows one pane and has no neighbours, as its keys find none.
+                None => match layout::neighbour(&tab.root.layout_zoomed(self.panes_area(window), pane_gap(), tab.zoomed), pane, side_of(edge)) {
+                    Some(next) => next,
+                    None => return cannot(says::no_pane_lies_there(pane, edge)),
+                },
+            },
+        };
+        if next == pane {
+            return cannot(says::no_other_pane_to_go_to(pane));
+        }
+        if ix != self.active {
+            self.select_tab_at(ix, window, cx);
+        }
+        self.focus_pane(next, window, cx);
+        done(says::has_the_keyboard(next))
     }
 }
