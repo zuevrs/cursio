@@ -7216,7 +7216,7 @@ mod tests {
         assert_eq!(agent_detail(named(&offered(&["claude"]), "Claude Code")), "Terminal only  \u{b7}  claude");
         assert_eq!(
             agent_detail(named(&offered(&["npx"]), "Claude Code")),
-            "Thread only  \u{b7}  npx -y @agentclientprotocol/claude-agent-acp@0.113.0"
+            "Thread only  \u{b7}  npx -y @agentclientprotocol/claude-agent-acp@0.115.1"
         );
     }
 

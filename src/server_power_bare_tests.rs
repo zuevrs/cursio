@@ -20,7 +20,7 @@ const THREAD: u32 = 3092;
 
 const ASKS: &[&str] = &["claude", "--permission-mode", "plan"];
 const EDITS: &[&str] = &["codex", "--full-auto"];
-const ADAPTER: &str = "npx -y @agentclientprotocol/claude-agent-acp@0.113.0";
+const ADAPTER: &str = "npx -y @agentclientprotocol/claude-agent-acp@0.115.1";
 
 fn launch(line: &str, parent: Option<u32>) -> Request {
     Request::Launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{line}\r")), parent_pane: parent, idem: None })

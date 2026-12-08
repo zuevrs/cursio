@@ -2,8 +2,8 @@
 //! (fix130, g6, the part of the table of `vendors::real_shapes_tests` that only the window's own code can see: `stops` is private to this folder).
 //!
 //! The four files are the ones that the table of the cards is tied to (`src/vendors/fixtures/`, ids and names only, read from `claude-agent-acp 0.102.0`,
-//! `codex-acp 2.6.0`, `omp 18.13.3` and `dsh 0.1.5-rc.2` with no prompt). pi has no file here: its adapter refused `session/new` on the day it was read (it was not signed
-//! in) and said no level. `real_levels.txt` and the fixtures of `stops.rs` are older captures; they are not touched here, and what they say beside
+//! `codex-acp 2.6.0`, `omp 18.13.3` and `dsh 0.1.5-rc.2` with no prompt). pi has no row here: its file (2026-12-08, signed in) holds the one level `off`, the only
+//! one that the model in force takes, so there is no stop to put a word on. `real_levels.txt` and the fixtures of `stops.rs` are older captures; they are not touched here, and what they say beside
 //! these files is in the report of the pack.
 
 use crate::chat_options;

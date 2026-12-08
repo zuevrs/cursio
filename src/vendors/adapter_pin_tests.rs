@@ -102,13 +102,13 @@ fn the_table_of_agents_starts_each_adapter_at_the_version_its_card_pins() {
 #[test]
 fn a_package_word_that_carries_its_version_still_finds_the_card_of_its_agent() {
     // Helpers, `cursio acp` and the quirks of an adapter find the card by the word of the line that names the program, and that word is now
-    // `claude-agent-acp@0.113.0`.
+    // `claude-agent-acp@0.115.1`.
     for (word, want) in [
-        ("@agentclientprotocol/claude-agent-acp@0.113.0", Some(VendorId::Claude)),
-        ("claude-agent-acp@0.113.0", Some(VendorId::Claude)),
-        ("@agentclientprotocol/codex-acp@2.12.1", Some(VendorId::Codex)),
-        ("pi-acp@0.0.34", Some(VendorId::Pi)),
-        ("\"pi-acp@0.0.34\"", Some(VendorId::Pi)),
+        ("@agentclientprotocol/claude-agent-acp@0.115.1", Some(VendorId::Claude)),
+        ("claude-agent-acp@0.115.1", Some(VendorId::Claude)),
+        ("@agentclientprotocol/codex-acp@2.13.0", Some(VendorId::Codex)),
+        ("pi-acp@0.0.35", Some(VendorId::Pi)),
+        ("\"pi-acp@0.0.35\"", Some(VendorId::Pi)),
         ("@agentclientprotocol/claude-agent-acp", Some(VendorId::Claude)),
         ("pi-acp", Some(VendorId::Pi)),
         // A name that is none of the cards' stays none, with or without a version.

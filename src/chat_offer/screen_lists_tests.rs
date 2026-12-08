@@ -170,7 +170,8 @@ fn every_command_of_claude_codes_screen_is_said_where_it_is_and_none_is_said_to_
 
 #[test]
 fn a_name_that_claude_code_advertises_stays_its_own_though_its_screen_has_it_as_well() {
-    // The handshake that was recorded of Claude Code lists `color`, `focus` and `reload-plugins` among its commands, and its screen has them too.
+    // The handshakes that were recorded of the older adapters of Claude Code (0.99.0, and 0.113.0 of the real one) list `color`, `focus` and `reload-plugins` among its commands, and its
+    // screen has them too; the adapter 0.115.1 does not list them, and the test after the next says what the menu does then.
     let talk = thread_of(Product::Claude.spec(), &["color", "focus", "reload-plugins"]);
     for name in ["color", "focus", "reload-plugins"] {
         assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
@@ -198,6 +199,43 @@ fn the_menu_of_a_claude_thread_has_a_row_for_plugin_where_the_adapter_advertises
     assert!(!bare.iter().any(the_row) && !bare.iter().any(the_door), "a bare slash lists none of it where the adapter does not advertise it: {bare:?}");
     let typed = offers(&plain, &[], "plugin", usize::MAX);
     assert!(!typed.iter().any(the_row) && typed.iter().any(the_door), "typed, it is a door to the screen and no row of the agent's: {typed:?}");
+}
+
+/// The ten names that the adapter 0.113.0 advertised and 0.115.1 does not (both read from the real adapter, on 2026-11-29 and 2026-12-08): four that Claude Code's own screen hides
+/// and the card leaves out of the menu (`__remote-workflow`, `agents`, `heapdump`, `workflow-launch-exec`), four that its screen has and that are doors to it (`color`, `doctor`,
+/// `focus`, `reload-plugins`), `fast`, which the window switches by the session's own option, and `auto-mode-setup`, which no list names.
+const LEFT_THE_MENU: [&str; 10] = ["__remote-workflow", "agents", "auto-mode-setup", "color", "doctor", "fast", "focus", "heapdump", "reload-plugins", "workflow-launch-exec"];
+
+#[test]
+fn a_name_that_claude_codes_adapter_no_longer_advertises_is_no_row_and_the_same_name_advertised_is() {
+    let card = Product::Claude.spec();
+    let rows_named = |rows: &[Offer], name: &str| rows.iter().filter(|row| matches!(row, Offer::Command(command) if command.name == name)).count();
+    let door_named = |rows: &[Offer], name: &str| rows.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == name));
+    let older = thread_of(card, &LEFT_THE_MENU);
+    let newer = thread_of(card, &ADVERTISED);
+    let (bare_older, bare_newer) = (offers(&older, &[], "", usize::MAX), offers(&newer, &[], "", usize::MAX));
+    for name in LEFT_THE_MENU {
+        let hidden = card.acp_quirks.hidden_commands().contains(&name);
+        assert_eq!(rows_named(&bare_older, name), usize::from(!hidden), "/{name}: a row where the adapter advertises it, unless the card leaves it out of the menu");
+        assert_eq!(rows_named(&bare_newer, name), 0, "/{name}: no row where the adapter does not advertise it");
+        // Typed, it is a door to the screen where a list of the screen has it, and is never a row of the agent's: nothing offers a name that the adapter does not say it has.
+        let typed = offers(&newer, &[], name, usize::MAX);
+        let on_a_list = card.screen_only.contains(&name) || TERMINAL_ONLY.contains(&name);
+        assert_eq!(rows_named(&typed, name), 0, "/{name}: typed, no row of the agent's where it is not advertised: {typed:?}");
+        assert_eq!(door_named(&typed, name), on_a_list, "/{name}: a door to the screen where a list has it, and none where no list does: {typed:?}");
+        // Where it is advertised the name is the agent's, so the door is not drawn beside it.
+        assert!(!door_named(&offers(&older, &[], name, usize::MAX), name), "/{name}: advertised, it is the adapter's and no door");
+    }
+    // Fast mode does not wait for the name: the session's own `fast` option is what the window's `/fast` switches, with the adapter saying nothing of the name, and with no such option
+    // (a model without Fast mode) there is no row of it at all.
+    let option = |value: &str, name: &str| crate::chat::Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() };
+    let fast = Setting { id: "fast".into(), name: "Fast mode".into(), category: "speed".into(), current: "false".into(), choices: vec![option("true", "On"), option("false", "Off")], note: String::new() };
+    let with_the_option = Talk { settings: vec![fast], ..thread_of(card, &ADVERTISED) };
+    assert!(fast_switch(&with_the_option.footer()).is_some(), "the session's `fast` option is Fast mode to the window");
+    let rows = offers(&with_the_option, &[], "fast", usize::MAX);
+    assert!(rows.iter().any(|row| matches!(row, Offer::Builtin(own) if own.which == Builtin::Fast)), "/fast is the window's where the session has the option: {rows:?}");
+    assert_eq!(rows_named(&rows, "fast"), 0, "and it is not the agent's row, which the adapter does not advertise");
+    assert!(!offers(&newer, &[], "fast", usize::MAX).iter().any(|row| matches!(row, Offer::Builtin(own) if own.which == Builtin::Fast)), "no option, no row");
 }
 
 /// Codex's own screen (backlog b2388): the 49 entries of its `SlashCommand` enum less the 11 that its adapter answers, as the screen spells them, and less `side` and `btw`, which are

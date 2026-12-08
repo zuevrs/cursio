@@ -17,7 +17,7 @@
 use super::hostile::{ends_turn, thread_of};
 use super::*;
 
-const ADAPTER: [&str; 3] = ["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.113.0"];
+const ADAPTER: [&str; 3] = ["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.115.1"];
 const ID: &str = "compaction-1";
 
 /// A Thread of the agent whose program is `command`, whose first turn has ended: it waits for what is said next, and the next request has the id 4.
@@ -258,7 +258,7 @@ fn a_compaction_that_a_session_tells_again_from_its_past_is_history_and_is_no_wo
 
 #[test]
 fn an_agent_whose_card_does_not_say_so_is_told_nothing_as_work_and_its_stop_has_nothing_to_stop() {
-    for command in [&["/opt/fake/agent", "--acp"][..], &["npx", "-y", "pi-acp"], &["npx", "-y", "@agentclientprotocol/codex-acp@2.12.1"]] {
+    for command in [&["/opt/fake/agent", "--acp"][..], &["npx", "-y", "pi-acp"], &["npx", "-y", "@agentclientprotocol/codex-acp@2.13.0"]] {
         let (mut talk, mut log) = idle_with(command);
         let told_before = talk.told.len();
         for update in [began(), summary("The person asked "), usage()] {

@@ -261,11 +261,11 @@ fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its
         assert!(text.lines().any(|row| row.starts_with(key) && row.contains(&format!("acp: {line}"))), "{key}: {text}");
         said.push((key.to_string(), version.to_string()));
     }
-    let expected = [("claude", "0.113.0"), ("codex", "2.12.1"), ("pi", "0.0.34")];
+    let expected = [("claude", "0.115.1"), ("codex", "2.13.0"), ("pi", "0.0.35")];
     assert_eq!(
         said,
         expected.map(|(key, version)| (key.to_string(), version.to_string())),
-        "the three versions that the cards pin: the frames of Claude's and Codex's were read on 2026-11-29 and pi's on 2026-10-29"
+        "the three versions that the cards pin: the three frames were read on 2026-12-08"
     );
 }
 
@@ -412,10 +412,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact again (a message into the turn that runs): a fifth, `prompt_in_turn_flag`, where its handshake says that it takes a second prompt in the turn; the pin said `quirks: 4`.
     // Mended to the new fact once more (the real Droid 1.25.0 of 2026-12-06): a sixth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 5`.
     // Mended to the new fact once more (a command that it put in the background): a sixth, `background_command`, which reads `Background process started (PID: N)` as a command that goes on after its call; the pin said `quirks: 5`.
+    // Mended to the new fact once more (the two sixths above were each made on their own and the merge kept both): seven, with `starts_own_turns` and `background_command` together; the pin said `quirks: 6`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 6")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 7")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );

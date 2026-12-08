@@ -2535,7 +2535,7 @@ pub fn by_binary(bin: &str) -> Option<VendorId> {
         .and_then(|s| s.to_str())
         .unwrap_or(trimmed);
     let base = without_program_extension(base);
-    // A package that an `npx` line runs carries its version (`claude-agent-acp@0.99.0`, `pi-acp@0.0.34`, fix153 t1): the program is the name before it.
+    // A package that an `npx` line runs carries its version (`claude-agent-acp@0.99.0`, `pi-acp@0.0.35`, fix153 t1): the program is the name before it.
     let base = npm_spec::split(base).0;
     for &vendor in all() {
         let spec = vendor.spec();

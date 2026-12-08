@@ -477,7 +477,7 @@ fn a_row_is_known_by_the_command_of_an_agent_that_starts_the_same_one_whatever_v
     let row = row_of(&["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.100.0"]);
     assert!(row.is_known_by(&known(&["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.99.0"])), "the card pins an older version");
     assert!(row.is_known_by(&known(&["npx", "-y", "@agentclientprotocol/claude-agent-acp"])), "and one with none");
-    assert!(row_of(&["npx", "-y", "pi-acp"]).is_known_by(&known(&["npx", "-y", "pi-acp@0.0.34"])));
+    assert!(row_of(&["npx", "-y", "pi-acp"]).is_known_by(&known(&["npx", "-y", "pi-acp@0.0.35"])));
     // Another package, another program, other words after the package, or another way to start it, is another agent.
     assert!(!row.is_known_by(&known(&["npx", "-y", "@agentclientprotocol/codex-acp@2.3.0"])));
     assert!(!row.is_known_by(&known(&["uvx", "-y", "@agentclientprotocol/claude-agent-acp@0.99.0"])));

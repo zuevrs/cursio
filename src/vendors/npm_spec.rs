@@ -1,6 +1,6 @@
 //! A package as an npm line names it: `NAME` or `NAME@VERSION`, the name scoped (`@scope/name`) or not (fix153, t1).
 //!
-//! The cards of the three agents that speak ACP through an adapter pin it (`npx -y @agentclientprotocol/claude-agent-acp@0.113.0`). What the
+//! The cards of the three agents that speak ACP through an adapter pin it (`npx -y @agentclientprotocol/claude-agent-acp@0.115.1`). What the
 //! card says, what `adapters` installs and what `by_binary` takes a program by must all cut that word at the same place, so the cut is here.
 
 /// The name and the version of a package word. A leading `@` is the scope's and never begins a version: `@scope/name` has none and
@@ -81,9 +81,9 @@ mod tests {
     fn a_version_follows_the_last_at_sign_and_a_scope_is_not_one() {
         for (word, name, version) in [
             ("pi-acp", "pi-acp", None),
-            ("pi-acp@0.0.34", "pi-acp", Some("0.0.34")),
+            ("pi-acp@0.0.35", "pi-acp", Some("0.0.35")),
             ("@agentclientprotocol/codex-acp", "@agentclientprotocol/codex-acp", None),
-            ("@agentclientprotocol/codex-acp@2.12.1", "@agentclientprotocol/codex-acp", Some("2.12.1")),
+            ("@agentclientprotocol/codex-acp@2.13.0", "@agentclientprotocol/codex-acp", Some("2.13.0")),
             ("@agentclientprotocol/codex-acp@latest", "@agentclientprotocol/codex-acp", Some("latest")),
             ("pi-acp@^0.0.30", "pi-acp", Some("^0.0.30")),
             // Nothing after the sign is no version; the name goes on without it.

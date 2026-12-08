@@ -1,15 +1,24 @@
 {
   "_facts": {
     "agent": "pi-acp",
-    "version": "0.0.34",
+    "version": "0.0.35",
     "program": "pi, started through its adapter",
-    "read": "2026-10-29, the canary's zero-token run: initialize and session/new, never a prompt (pi was not signed in on that Mac)",
-    "keeps": "ids and names only. session/new was REFUSED with code -32000 (`Authentication required`) and the way to sign in, so no mode and no option of pi was seen: there is nothing here to compare a card with, and a test must say so and not pass for pi"
+    "read": "2026-12-08, a free ACP probe: initialize and session/new, never a prompt (pi was signed in on that Mac)",
+    "keeps": "ids and names only: no paths, no descriptions, no model name (the one model that pi offered is written model-a; the ids of `models.availableModels` are not kept) and no `skill:` name of its commands. The levels are the ones of the model that was current: pi-acp asks pi for what that model takes, and a model that does not think takes `off` alone"
   },
-  "refused": {
-    "code": -32000,
-    "authMethods": [
-      {"id": "pi_terminal_login", "name": "Launch pi in the terminal"}
+  "sessionId": "session-a",
+  "modes": {
+    "currentModeId": "off",
+    "availableModes": [
+      {"id": "off", "name": "Thinking: off"}
     ]
-  }
+  },
+  "configOptions": [
+    {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "model-a", "options": [
+      {"value": "model-a", "name": "model-a"}
+    ]},
+    {"id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": "off", "options": [
+      {"value": "off", "name": "Thinking: off"}
+    ]}
+  ]
 }

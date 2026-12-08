@@ -105,7 +105,7 @@ fn an_agent_that_printed_nothing_is_offered_no_line_and_no_sentence_of_ours() {
 
 /// Pi as a Thread starts it, from a PATH that has no `pi` (C202 of 2026-12-05): the adapter starts and answers `initialize`, and then cannot start the program that it adapts.
 fn pi_without_its_program(failure: Value, printed: &[&str]) -> Talk {
-    let mut talk = Talk::new(Options { command: vec!["npx".into(), "-y".into(), "pi-acp@0.0.34".into()], chat: true, ..options(true) });
+    let mut talk = Talk::new(Options { command: vec!["npx".into(), "-y".into(), "pi-acp@0.0.35".into()], chat: true, ..options(true) });
     up_with(&mut talk, json!({}));
     assert_eq!(talk.sent[1]["method"], "session/new");
     for line in printed {

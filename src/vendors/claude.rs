@@ -76,11 +76,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "claude",
     binaries: &["claude", "claude-code", "claude-agent-acp", "claude-code-acp"],
     aliases: &["claude-code"],
-    // Pinned to the adapter whose frame was read from the real Claude Code on 2026-11-29 (`fixtures/claude.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    // Pinned to the adapter whose frame was read from the real Claude Code on 2026-12-08 (`fixtures/claude.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
     // Since 0.102.0 a client that says `plan` in `initialize` (this one does, `wants_plan_document` below) is sent the checklist as a typed `plan_update` of the kind
     // `items` with the id `plan`, and `plan_removed` for an empty one; the Thread reads both (`transcript::plan_document`). Since 0.101.0 a session that no mode was
     // asked for starts in `auto`, and a session that has been idle for 54 minutes with 200,000 tokens or more in its context is compacted by the adapter itself.
-    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.113.0"),
+    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.115.1"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),
@@ -259,9 +259,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
     model_list: super::model_list::ModelList::OneShot,
     // The commands of Claude Code's own screen, as it spells them: the common list has `plugins` and `memories`, and its screen says `plugin` and `memory`. A name of this list that
-    // the adapter also advertises is the adapter's: it runs in a Thread and is a row of the `/` menu like any name it advertises (`Talk::has`). So it does for `color`, `focus` and
-    // `reload-plugins`, which it advertised before 0.113.0, and for `plugin`, which it advertises since (it answers `/plugin`, `/plugins` and `/marketplace` itself). Every other name
-    // here is a door to the screen once something is typed. `/btw` is not on the list: the window's own side answers it first (`Builtin::Side`).
+    // the adapter also advertises is the adapter's: it runs in a Thread and is a row of the `/` menu like any name it advertises (`Talk::has`). So it was for `color`, `focus` and
+    // `reload-plugins` (and `doctor` of the common list), which the adapter advertised up to 0.113.0 and no longer does since 0.115.1: they are doors to the screen now, like the rest, and
+    // rows again where an older adapter advertises them. So it is for `plugin`, which it advertises since 0.113.0 (it answers `/plugin`, `/plugins` and `/marketplace` itself). Every other
+    // name here is a door to the screen once something is typed. `/btw` is not on the list: the window's own side answers it first (`Builtin::Side`).
     screen_only: &[
         "artifacts", "autofix-pr", "background", "brief", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
         "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin",
@@ -484,7 +485,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     // What each mode of a Claude Code Thread means (build76). The ids and the words are the adapter's own (`chat_options.rs` fixture `claude_code`,
-    // and since fix130 the frame of the adapter that the canary read: claude-agent-acp 0.102.0 on 2026-11-10, then 0.112.0 on 2026-11-25, then 0.113.0 on 2026-11-29, `src/vendors/fixtures/claude.json`);
+    // and since fix130 the frame of the adapter that the canary read: claude-agent-acp 0.102.0 on 2026-11-10, then 0.112.0 on 2026-11-25, then 0.113.0 on 2026-11-29, then 0.115.1 on 2026-12-08, `src/vendors/fixtures/claude.json`);
     // `--permission-mode` above has the same four that raise, so the two never disagree (`power_mode_tests`). `manual`, which `claude --help` lists
     // and which is the word for `default` (the adapter 0.99.0 names `default` Manual), is no row: a mode that is not named is unknown, and the start
     // words decide.
@@ -513,7 +514,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Edits,
             why: "the adapter 0.99.0 words it \"Claude handles permission decisions\" (the canary's frame of 2026-10-29; the fixture `claude` of `src/vendors/fixtures/` keeps its id and name only): a classifier decides each call, so the person is asked for nothing that it lets through, and it CAN refuse (`claude --help` lists `auto-mode`, \"Inspect or reset auto mode classifier configuration\", line 273 of that help, and Claude Code's hooks page has `PermissionDenied`, \"When auto mode denies a tool call\", line 45 of that page): not `Full`, which is `bypassPermissions` that refuses nothing, and not `Safe`, which would hold a helper under what the mode allows; `Edits` as `acceptEdits` is, and `--permission-mode auto` above says the same (fix130, g1)",
         },
-        // Kept for an older adapter, on purpose (fix130, g1; the card is pinned to 0.113.0 now, which offers `auto` and no `dontAsk`, as 0.112.0, 0.102.0 and 0.99.0 did, and
+        // Kept for an older adapter, on purpose (fix130, g1; the card is pinned to 0.115.1 now, which offers `auto` and no `dontAsk`, as 0.113.0, 0.112.0, 0.102.0 and 0.99.0 did, and
         // starts in `auto` where the adapters before 0.101.0 started in `default`): claude-agent-acp 0.99.0 (read on 2026-10-29) offers `auto` where the adapters of
         // `chat_options.rs` fixture `claude_code` offered `dontAsk`, and Claude Code itself still has the mode (its hooks page lists it). One adapter's
         // list is not a reason to forget the other's; the canary's `known_legacy_modes.json` says the same, so that it is a note there and no drift.
@@ -612,7 +613,9 @@ impl VendorAcpQuirks for ClaudeQuirks {
 
     /// The twelve names that Claude Code's adapter advertises and that Claude Code's own screen hides from a person, so the `/` menu of a Thread does not offer them as rows
     /// (b2387). Two were seen on the wire of the adapter 0.99.0 and the other ten follow the command registry of Claude Code 2.1.325, so the list is written from that and not
-    /// from a capture of its own: a capture of the real adapter's list is still to be made, and a name that proves to be one that Claude Code's screen offers leaves the list.
+    /// from a capture of its own, and a name that proves to be one that Claude Code's screen offers leaves the list. The real adapter's list was read on 2026-11-29 (0.113.0) and on
+    /// 2026-12-08 (0.115.1): 0.113.0 advertised five of the twelve (`__remote-workflow`, `workflow-launch-exec`, `heapdump`, `agents` and `config`) and 0.115.1 only `config`, because it
+    /// hides the other four itself; the remaining seven were advertised by neither. A name that the adapter does not advertise is no row whatever this list says, so the four stay for an older adapter.
     fn hidden_commands(&self) -> &'static [&'static str] {
         &[
             "__remote-workflow",
@@ -707,10 +710,13 @@ impl VendorAcpQuirks for ClaudeQuirks {
         })
     }
 
-    /// The person's own `claude` stands in the place of the copy that the SDK brings (`claude-agent-acp` 0.113.0, `dist/claude-cli.js`: `CLAUDE_CODE_EXECUTABLE` first, then the
+    /// The person's own `claude` stands in the place of the copy that the SDK brings (`claude-agent-acp` 0.115.1, `dist/claude-cli.js`: `CLAUDE_CODE_EXECUTABLE` first, then the
     /// CLI shipped beside it, then the SDK's platform package), so a first Thread fetches the adapter and its libraries (11.6 MB, 114 packages) and not the 174 MB program that
     /// the SDK would run instead; `claude --version` of an older program than 2.0.0 (the Claude Agent SDK begins at Claude Code 2.0) is told to update by the agent's own line. The
-    /// floor is a reading of the SDK's history and no program that was tried (no real agent runs in a test), so it is kept low: a real check of an older `claude` is owed.
+    /// floor is a reading of the SDK's history and no program that was tried (no real agent runs in a test), so it is kept low: a real check of an older `claude` is owed. It is no
+    /// floor of the stdin way that the adapter sends a session's MCP servers and settings by since 0.114.0 (Claude Code 2.1.326 for the servers, 2.1.328 for the settings): where this
+    /// card gives the program, the Thread asks for flags instead (`Engine::delivers_by_argv`), and the adapter lets a client's own word win; a program that the person named in
+    /// `CLAUDE_CODE_EXECUTABLE` is under the adapter's own rule, which refuses one older than 2.1.328 at the start, in words that say so.
     fn own_program(&self) -> Option<&'static super::npm_spec::OwnProgram> {
         static OWN: super::npm_spec::OwnProgram = super::npm_spec::OwnProgram {
             reach: super::npm_spec::Reach::Variable("CLAUDE_CODE_EXECUTABLE"),

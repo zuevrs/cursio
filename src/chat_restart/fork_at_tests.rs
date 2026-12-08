@@ -97,20 +97,20 @@ fn the_point() -> ForkPoint {
     ForkPoint { fingerprint: "a".repeat(64), occurrence: 2 }
 }
 
-const SHELL_LINE: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools standard -- npx -y @agentclientprotocol/claude-agent-acp@0.113.0";
+const SHELL_LINE: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools standard -- npx -y @agentclientprotocol/claude-agent-acp@0.115.1";
 
 #[test]
 fn a_line_that_goes_back_to_a_session_forks_it_at_the_point_and_keeps_its_other_words() {
     let resumed = SHELL_LINE.replace(" --tools", " --resume old-1 --tools");
     let made = line(&resumed, "abc-123", &the_point()).expect("a chat line of Cursio's");
-    assert_eq!(made, format!("\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools standard --fork abc-123 --fork-point {}:2 -- npx -y @agentclientprotocol/claude-agent-acp@0.113.0", "a".repeat(64)));
+    assert_eq!(made, format!("\"$CURSIO_BIN\" acp --name \"Claude Code\" --tools standard --fork abc-123 --fork-point {}:2 -- npx -y @agentclientprotocol/claude-agent-acp@0.115.1", "a".repeat(64)));
 }
 
 #[test]
 fn a_line_that_began_a_new_session_gets_the_fork_before_the_agent_begins() {
     let made = line(SHELL_LINE, "abc-123", &the_point()).expect("a chat line of Cursio's");
     assert!(made.contains(" --tools standard --fork abc-123 --fork-point "), "{made}");
-    assert!(made.ends_with(" -- npx -y @agentclientprotocol/claude-agent-acp@0.113.0"), "the agent's own words are untouched: {made}");
+    assert!(made.ends_with(" -- npx -y @agentclientprotocol/claude-agent-acp@0.115.1"), "the agent's own words are untouched: {made}");
     assert_eq!(made.matches(" -- ").count(), 1, "{made}");
 }
 

@@ -1306,7 +1306,7 @@ mod tests {
         assert_eq!(other.product.resume_pane(&other.id, false, true), Some(("codex resume o1".to_string(), "o1".to_string())));
         let (chat, session) = other.product.resume_pane(&other.id, true, true).unwrap();
         // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
-        assert_eq!(chat, "\"$CURSIO_BIN\" acp --name \"Codex\" --resume o1 -- npx -y @agentclientprotocol/codex-acp@2.12.1");
+        assert_eq!(chat, "\"$CURSIO_BIN\" acp --name \"Codex\" --resume o1 -- npx -y @agentclientprotocol/codex-acp@2.13.0");
         assert_eq!(session, "o1");
         for typed in ["codex resume o1", chat.as_str()] {
             assert!(!typed.contains("--cd") && !typed.contains("cd ") && !typed.contains(PROJECT), "{typed}");

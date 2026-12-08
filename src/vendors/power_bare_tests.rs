@@ -11,7 +11,7 @@ fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }
 
-const ADAPTER: &str = "npx -y @agentclientprotocol/claude-agent-acp@0.113.0";
+const ADAPTER: &str = "npx -y @agentclientprotocol/claude-agent-acp@0.115.1";
 
 fn thread(mode: Option<&str>) -> String {
     let mode = mode.map(|mode| format!(" --mode {mode}")).unwrap_or_default();

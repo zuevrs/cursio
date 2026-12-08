@@ -5,9 +5,9 @@
 //! day lives where the card can be tried against it: the five files of `fixtures/`, one for each agent, IDS AND NAMES ONLY (no path, no
 //! description, no router's model name: the models are `model-a` and `model-b`, so a file holds nothing that is a person's or an account's).
 //!
-//! The facts of three files are from 2026-10-29: `omp 18.13.3`, `dsh 0.1.5-rc.2` (its adapter is `deepseek-harness-acp 0.0.1`) and `pi-acp 0.0.34`. pi was
-//! not signed in, so its adapter REFUSED `session/new` and said no mode and no option: its file is that refusal and nothing more, and the tests below say so
-//! in words instead of passing for pi by comparing nothing. The two files of the adapters that the cards were MOVED to were from 2026-11-10:
+//! The facts of two files are from 2026-10-29: `omp 18.13.3` and `dsh 0.1.5-rc.2` (its adapter is `deepseek-harness-acp 0.0.1`). The third of that day was pi's: pi was
+//! not signed in, so its adapter REFUSED `session/new` and said no mode and no option, its file was that refusal and nothing more, and the tests said so in words
+//! instead of passing for pi by comparing nothing (pi's file was read again on 2026-12-08, below). The two files of the adapters that the cards were MOVED to were from 2026-11-10:
 //! `claude-agent-acp 0.102.0` (Claude Code 2.1.295) and `codex-acp 2.6.0` (codex-cli 0.166.0); the frames that 2026-10-29 read from their older versions
 //! (`claude-agent-acp 0.99.0`, `codex-acp 2.3.0`) are kept where they were recorded (`acp/tests/wires/`). The new frames differed from the old ones in one
 //! thing: Claude's session now starts in `auto`.
@@ -21,8 +21,22 @@
 //! (codex-cli 0.172.0). Each frame is the one of 2026-11-25 key by key: only the `_facts` of the two files changed. What Claude's adapter does differently is
 //! outside the frame: its list of commands has `plugin` as well, which it now answers itself.
 //!
+//! Claude's card moved a fourth time and its file was read again on 2026-12-08: `claude-agent-acp 0.115.1` (Claude Code 2.1.337). The frame is the one of 2026-11-29 key by key
+//! (the same five modes and four options), so only the `_facts` of the file changed. What the adapter does differently is outside the frame: its list of commands is ten names
+//! shorter (`__remote-workflow`, `agents`, `auto-mode-setup`, `color`, `doctor`, `fast`, `focus`, `heapdump`, `reload-plugins` and `workflow-launch-exec`: it leaves out the
+//! commands that Claude Code's own menu hides, and Fast mode is the session's `fast` option, which a model that has Fast mode shows).
+//!
+//! Codex's card moved a fourth time the same day: `codex-acp 2.13.0` (codex-cli 0.174.0). Its frame is the one of 2026-11-29 key by key (the same four modes and five options), so only
+//! the `_facts` of the file changed. What the adapter does differently is outside the frame: it carries the protocol's SDK 2.12, which refuses a tool server with a tag that does not
+//! fit it and a `true` or `false` of an option that is not one, it words the call of an MCP tool as `server: tool` (it was `mcp.server.tool`), and it answers one more request, `_session/read`.
+//!
+//! pi's card moved the same day and its file was read with pi signed in, for the first time: `pi-acp 0.0.35`. It is an answer and no refusal: the options `model` and `thought_level`, and a `modes`
+//! that says the same thinking levels again (pi has no approval step, so its levels are no mode of power). The levels are those of the model that was current, `off` alone for a model that does not
+//! think: the card's own list, `off` to `xhigh`, is pi's `--help`. What the adapter does differently is outside the frame: it names a NEW session from the first 80 characters of its first prompt.
+//!
 //! What is tied: (1) the files hold ids and names only; (2) every mode that an agent offers has a row in its card, and an option that only looks
-//! like a mode is named in `NOT_POWER_MODES` with the reason it is none; (3) every row that a card has and its agent does not offer is named in
+//! like a mode is named in `NOT_POWER_MODES` with the reason it is none (pi's `modes`, which are its thinking levels said twice, are named in
+//! `MODES_THAT_ARE_THINKING_LEVELS`); (3) every row that a card has and its agent does not offer is named in
 //! `KEPT_FOR_OLDER_ADAPTERS`, so a row that nobody offers any more is seen and a new row goes in with its reason; (4) every option of an answer is
 //! shown by the Thread, or its kind is named in `DROPPED_KINDS`. The effort words are tied in the folder of the window's own code, where the
 //! stops are (`chat_ui/effort_card/tests/real_shapes.rs`: `stops` is private to it). A NEW capture (an agent's next version) goes into its file
@@ -48,11 +62,11 @@ struct Real {
 }
 
 const REAL: [Real; 5] = [
-    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.113.0", program_has: "2.1.332", read_on: "2026-11-29" },
-    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.12.1", program_has: "0.172.0", read_on: "2026-11-29" },
+    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.115.1", program_has: "2.1.337", read_on: "2026-12-08" },
+    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.13.0", program_has: "0.174.0", read_on: "2026-12-08" },
     Real { vendor: VendorId::Omp, who: "omp", file: "omp.json", text: include_str!("fixtures/omp.json"), version: "18.13.3", program_has: "18.13.3", read_on: "2026-10-29" },
     Real { vendor: VendorId::Dsh, who: "dsh", file: "dsh.json", text: include_str!("fixtures/dsh.json"), version: "0.0.1", program_has: "0.1.5-rc.2", read_on: "2026-10-29" },
-    Real { vendor: VendorId::Pi, who: "pi", file: "pi.json", text: include_str!("fixtures/pi.json"), version: "0.0.34", program_has: "pi", read_on: "2026-10-29" },
+    Real { vendor: VendorId::Pi, who: "pi", file: "pi.json", text: include_str!("fixtures/pi.json"), version: "0.0.35", program_has: "pi", read_on: "2026-12-08" },
 ];
 
 /// The rows of each card that its agent of 2026-10-29 does NOT offer, each kept on purpose: a person may still run an older adapter, and a row is
@@ -75,6 +89,13 @@ const NOT_POWER_MODES: [(&str, &str, &str); 2] = [
     ),
     ("codex", "fast-mode", "a boolean switch that the Thread gives its own row in the model's menu (`is_fast_mode`): a speed, never read as a mode"),
 ];
+
+/// The agents whose `modes` are their thinking levels said a second time and nothing of what the agent may do: agent, why. The Thread drops such a
+/// block (`modes_repeat_thinking`) and the card has no row for any of its ids.
+const MODES_THAT_ARE_THINKING_LEVELS: [(&str, &str); 1] = [(
+    "pi",
+    "pi-acp makes its `modes` and its option `thought_level` from one list of levels (`getThinkingState`, `Thinking: off`), and pi has no approval step that a mode could narrow",
+)];
 
 /// The kinds of option that the Thread shows: a select is a list of rows, a boolean is one switch (`engine::settings_of`).
 const SHOWN_KINDS: [&str; 2] = ["select", "boolean"];
@@ -159,7 +180,7 @@ fn the_five_files_hold_ids_and_names_and_no_path_no_description_and_no_model_of_
     for real in &REAL {
         let file = parsed(real);
         let at = real.file;
-        only_keys(&file, &["_facts", "sessionId", "modes", "configOptions", "refused"], at);
+        only_keys(&file, &["_facts", "sessionId", "modes", "configOptions"], at);
         only_keys(&file["_facts"], &["agent", "version", "program", "read", "keeps"], &format!("{at} `_facts`"));
         if file.get("modes").is_some() {
             only_keys(&file["modes"], &["currentModeId", "availableModes"], &format!("{at} `modes`"));
@@ -186,12 +207,6 @@ fn the_five_files_hold_ids_and_names_and_no_path_no_description_and_no_model_of_
                 }
             }
         }
-        if file.get("refused").is_some() {
-            only_keys(&file["refused"], &["code", "authMethods"], &format!("{at} `refused`"));
-            for method in file["refused"]["authMethods"].as_array().into_iter().flatten() {
-                only_keys(method, &["id", "name"], &format!("{at} a way to sign in"));
-            }
-        }
         // Nothing but short words: a path, a sentence or a description is longer or has a slash in it. The `_facts` are the file's own notes.
         let mut body = file.clone();
         body.as_object_mut().expect("an object").remove("_facts");
@@ -215,26 +230,38 @@ fn each_file_says_which_adapter_it_came_from_and_on_which_day_it_was_read() {
         assert!(text("program").contains(real.program_has), "{}: the program is `{}`, and {} was expected in it", real.file, text("program"), real.program_has);
         assert!(text("read").starts_with(real.read_on), "{}: read on {}, and {} was expected", real.file, text("read"), real.read_on);
         assert!(text("keeps").contains("ids and names only"), "{}: it says what it keeps", real.file);
-        assert!(file["sessionId"].is_string() || file.get("refused").is_some(), "{}: an answer, or the refusal", real.file);
+        assert!(file["sessionId"].is_string(), "{}: the answer of `session/new` has its session", real.file);
     }
 }
 
 #[test]
 fn every_mode_that_an_agent_offers_has_a_row_in_its_card_and_an_option_that_only_looks_like_a_mode_is_named_as_none() {
     let mut named_and_seen: Vec<(&str, String)> = Vec::new();
-    for real in REAL.iter().filter(|real| real.vendor != VendorId::Pi) {
+    let mut thinking_seen: Vec<&str> = Vec::new();
+    for real in &REAL {
         let file = parsed(real);
         let card = real.vendor.spec();
         let by_block = block_modes(&file);
-        let by_option: Vec<String> = options(&file).iter().filter(|option| is_the_mode(option)).flat_map(values_of).collect();
-        assert_eq!(by_block, by_option, "{}: the `modes` of the answer and its option `mode` say the same ones", real.file);
-        if real.vendor == VendorId::Dsh {
-            assert!(by_block.is_empty(), "dsh {} offers no mode: if it does now, its two rows are no longer for an older package only (fix130, g2)", real.version);
+        if MODES_THAT_ARE_THINKING_LEVELS.iter().any(|(agent, _)| *agent == card.key) {
+            // Its block of `modes` is the values of its level option said again, so it is no mode of power: no row of the card is for any of them.
+            let levels: Vec<String> = options(&file).iter().filter(|option| option["category"] == "thought_level").flat_map(values_of).collect();
+            assert!(!by_block.is_empty() && by_block == levels, "{}: the `modes` of {} are no longer the values of its option `thought_level`: {by_block:?} and {levels:?}", real.file, card.key);
+            assert!(options(&file).iter().all(|option| !is_the_mode(option)), "{}: {} has an option `mode` now, so what it says as modes may be a power and the card has to read it", real.file, card.key);
+            for id in &by_block {
+                assert!(mode_row(card, id).is_none(), "{}: the card of {} has a row for {id:?}, which is a thinking level and no mode of power", real.file, card.key);
+            }
+            thinking_seen.push(card.key);
         } else {
-            assert!(!by_block.is_empty(), "{}: the agent offers modes", real.file);
-        }
-        for id in &by_block {
-            assert!(mode_row(card, id).is_some(), "{}: {} offers the mode {id:?} and the card of {} has no row for it (it would be read by the start words only)", real.file, real.version, card.key);
+            let by_option: Vec<String> = options(&file).iter().filter(|option| is_the_mode(option)).flat_map(values_of).collect();
+            assert_eq!(by_block, by_option, "{}: the `modes` of the answer and its option `mode` say the same ones", real.file);
+            if real.vendor == VendorId::Dsh {
+                assert!(by_block.is_empty(), "dsh {} offers no mode: if it does now, its two rows are no longer for an older package only (fix130, g2)", real.version);
+            } else {
+                assert!(!by_block.is_empty(), "{}: the agent offers modes", real.file);
+            }
+            for id in &by_block {
+                assert!(mode_row(card, id).is_some(), "{}: {} offers the mode {id:?} and the card of {} has no row for it (it would be read by the start words only)", real.file, real.version, card.key);
+            }
         }
         for option in options(&file).iter().filter(|option| says_mode(option) && !is_the_mode(option)) {
             let id = option["id"].as_str().expect("an id");
@@ -250,11 +277,14 @@ fn every_mode_that_an_agent_offers_has_a_row_in_its_card_and_an_option_that_only
     for (agent, id, _) in NOT_POWER_MODES {
         assert!(named_and_seen.iter().any(|(seen_agent, seen_id)| *seen_agent == agent && seen_id == id), "NOT_POWER_MODES names `{id}` of {agent}, and no file has it");
     }
+    for (agent, why) in MODES_THAT_ARE_THINKING_LEVELS {
+        assert!(why.len() > 30 && thinking_seen.contains(&agent), "MODES_THAT_ARE_THINKING_LEVELS names {agent}, and no file of it has its levels as `modes`");
+    }
 }
 
 #[test]
 fn the_rows_of_a_card_that_its_agent_does_not_offer_are_exactly_the_ones_kept_for_an_older_adapter() {
-    for real in REAL.iter().filter(|real| real.vendor != VendorId::Pi) {
+    for real in &REAL {
         let file = parsed(real);
         let card = real.vendor.spec();
         let offered = block_modes(&file);
@@ -275,20 +305,23 @@ fn the_rows_of_a_card_that_its_agent_does_not_offer_are_exactly_the_ones_kept_fo
 }
 
 #[test]
-fn pi_was_refused_so_there_is_no_answer_of_pi_to_compare_and_its_card_names_no_mode() {
+fn pi_answers_with_a_model_and_a_thinking_option_and_no_mode_and_its_card_names_no_mode() {
     let pi = REAL.iter().find(|real| real.vendor == VendorId::Pi).expect("the file of pi");
     let file = parsed(pi);
-    assert!(file.get("modes").is_none() && file.get("configOptions").is_none(), "pi-acp {} refused `session/new`: its file has no mode and no option", pi.version);
-    assert_eq!(file["refused"]["code"], -32000, "the refusal is `Authentication required`");
-    assert!(!file["refused"]["authMethods"].as_array().expect("the ways to sign in").is_empty(), "the way to sign in was told");
-    // A card that has no row cannot disagree with an answer that has no mode. When pi signs in and says its modes, a new file goes here and the
-    // test of the modes above covers it: this one fails the day pi has a row and no file says what it was tied to.
-    assert!(VendorId::Pi.spec().power.mode_power.is_empty(), "pi's card names a mode, and no real answer of pi says it has one");
+    let ids: Vec<String> = options(&file).iter().filter_map(|option| option["id"].as_str()).map(str::to_string).collect();
+    assert_eq!(ids, ["model", "thought_level"], "pi-acp {} says the two options that its source builds (`buildConfigOptions`) and no option `mode`", pi.version);
+    // pi has no approval step: the levels that its `modes` repeat are no mode of power, so its card has no row for a mode, and the day that a
+    // file of pi has an option `mode` the test of the modes says so.
+    assert!(VendorId::Pi.spec().power.mode_power.is_empty(), "pi's card names a mode, and the real answer of pi has none that is one");
+    // The Thread draws its levels once, with the model, and never a second control for the `modes` that repeat them (`modes_repeat_thinking`).
+    let mut learned: Vec<String> = chat_options::fixtures::learned(&file).into_iter().map(|setting| setting.id).collect();
+    learned.sort_unstable();
+    assert_eq!(learned, ["model", "thought_level"], "the Thread learns no `mode` from the levels that pi's `modes` repeat");
 }
 
 #[test]
 fn every_option_of_a_real_answer_is_shown_by_the_thread_or_its_kind_is_named_as_dropped() {
-    for real in REAL.iter().filter(|real| real.vendor != VendorId::Pi) {
+    for real in &REAL {
         let file = parsed(real);
         let said = options(&file);
         assert!(!said.is_empty(), "{}: the agent offers options", real.file);

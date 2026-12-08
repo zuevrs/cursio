@@ -85,8 +85,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "pi",
     binaries: &["pi", "pi-acp"],
     aliases: &[],
-    // Pinned to the adapter that was read on 2026-10-29 (`fixtures/pi.json`, fix153 t1: that frame is a refusal, pi was not signed in, so it holds no mode); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
-    default_acp_command: Some("npx -y pi-acp@0.0.34"),
+    // Pinned to the adapter whose frame was read from the real pi on 2026-12-08 (`fixtures/pi.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    default_acp_command: Some("npx -y pi-acp@0.0.35"),
     starts_as_thread: false,
     requires_base_binary_on_path: true,
     initial_prompt_flag: Some(""),
@@ -146,8 +146,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_major: None,
     // None: its `modes` repeat the thinking levels and it has no approval step at all (`power`: its floor is `Full`), so it has no way to read only.
     side: super::side::NO_SIDE,
-    // Not with certainty: pi-acp does not say it loads a session.
-    wake: super::wake::Wake::Never("pi-acp says `loadSession: false` (traces/pi), and `pi --resume` was never tried on a real pi"),
+    // Not with certainty: its `initialize` says `loadSession: true` (pi-acp 0.0.34 in the trace `pi/pi_first`, and 0.0.35 in the free probe of 2026-12-08; the older trace `pi/pi_todo` says `false`), and its source reads a session back
+    // (`loadSession` and `restoreSession`), but no Thread of pi was seen to come back with what was said in it, and `pi --resume` was never tried on a real pi.
+    wake: super::wake::Wake::Never("pi-acp says `loadSession: true` (traces/pi, 0.0.35), but no Thread of pi was seen to come back with what was said in it, and `pi --resume` was never tried on a real pi"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent", note: tr_const!("pi needs Node.js 22.19 or newer.") }],
@@ -589,7 +590,7 @@ pub fn is_rpc_line(command: &[String]) -> bool {
     command.iter().any(|word| word == "--mode=rpc") || command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "rpc")
 }
 
-/// Whether a command is the card's own adapter line and nothing the person added to it: `npx -y pi-acp@0.0.34`, or `pi-acp` alone. A line with words after the adapter is the
+/// Whether a command is the card's own adapter line and nothing the person added to it: `npx -y pi-acp@0.0.35`, or `pi-acp` alone. A line with words after the adapter is the
 /// person's own and is never rewritten.
 pub fn is_adapter_line(command: &[String]) -> bool {
     let is_adapter = |word: &String| crate::os_paths::last_part(word.trim_matches(['"', '\''])).starts_with("pi-acp");
@@ -723,7 +724,7 @@ mod tests {
 
     #[test]
     fn the_adapters_line_becomes_the_bridges_where_nothing_is_said_and_stays_the_adapters_where_a_word_asks_for_the_adapter() {
-        let adapter = line(&["npx", "-y", "pi-acp@0.0.34"]);
+        let adapter = line(&["npx", "-y", "pi-acp@0.0.35"]);
         let started = |env: Option<&str>, setting: Option<&str>| rpc_start(&adapter, route_chosen(env, setting));
         assert_eq!(started(None, None), Some(line(&RPC_COMMAND)), "no word: the Thread starts pi's own protocol");
         assert_eq!(started(Some("acp"), None), None, "CURSIO_PI_ROUTE=acp: the adapter's line is left as it is");
@@ -732,7 +733,7 @@ mod tests {
         assert_eq!(started(Some("acp"), Some("rpc")), None);
         assert_eq!(started(Some(" ACP\n"), None), None, "case and the spaces round the word do not matter");
         // A line that the person wrote is theirs on every road, the default included.
-        for own in [&["pi"][..], &["npx", "-y", "pi-acp@0.0.34", "--verbose"], &["node", "pi-acp"], &["sh", "-c", "pi-acp"]] {
+        for own in [&["pi"][..], &["npx", "-y", "pi-acp@0.0.35", "--verbose"], &["node", "pi-acp"], &["sh", "-c", "pi-acp"]] {
             assert_eq!(rpc_start(&line(own), route_chosen(None, None)), None, "{own:?}");
         }
     }
@@ -755,7 +756,7 @@ mod tests {
             &["pi", "--mode", "json"],
             &["pi", "--mode"],
             &["omp", "--mode", "rpc"],
-            &["npx", "-y", "pi-acp@0.0.34"],
+            &["npx", "-y", "pi-acp@0.0.35"],
             &["pi-acp", "--mode", "rpc"],
             &["pip", "--mode", "rpc"],
             &["pi", "rpc"],
@@ -766,7 +767,7 @@ mod tests {
 
     #[test]
     fn only_the_cards_own_adapter_line_becomes_the_bridges_and_a_line_the_person_wrote_is_never_rewritten() {
-        for adapter in [&["npx", "-y", "pi-acp@0.0.34"][..], &["pi-acp"], &["npx", "--yes", "pi-acp"], &["bunx", "pi-acp@latest"], &["pnpx", "pi-acp"], &["/opt/bin/pi-acp"]] {
+        for adapter in [&["npx", "-y", "pi-acp@0.0.35"][..], &["pi-acp"], &["npx", "--yes", "pi-acp"], &["bunx", "pi-acp@latest"], &["pnpx", "pi-acp"], &["/opt/bin/pi-acp"]] {
             assert!(is_adapter_line(&line(adapter)), "{adapter:?}");
             assert_eq!(rpc_start(&line(adapter), Route::Rpc), Some(line(&RPC_COMMAND)), "{adapter:?}");
             assert_eq!(rpc_start(&line(adapter), Route::Acp), None, "the adapter's road leaves its line as it is: {adapter:?}");
@@ -775,7 +776,7 @@ mod tests {
             &[][..],
             &["pi"],
             &["pi", "--mode", "rpc"],
-            &["npx", "-y", "pi-acp@0.0.34", "--verbose"],
+            &["npx", "-y", "pi-acp@0.0.35", "--verbose"],
             &["node", "pi-acp"],
             &["sh", "-c", "pi-acp"],
             &["npx", "-y", "other-acp"],
@@ -791,7 +792,7 @@ mod tests {
     fn the_engine_is_given_the_card_of_the_road_that_the_line_is_and_the_two_cards_share_every_fact_but_the_words_of_the_road() {
         use crate::vendors::{SendNow, acp_vendor};
         let on_rpc = acp_vendor(&line(&RPC_COMMAND), "pi", false).expect("a card for the bridge's line");
-        let on_adapter = acp_vendor(&line(&["npx", "-y", "pi-acp@0.0.34"]), "pi", false).expect("a card for the adapter's line");
+        let on_adapter = acp_vendor(&line(&["npx", "-y", "pi-acp@0.0.35"]), "pi", false).expect("a card for the adapter's line");
         assert_eq!((on_rpc.id, on_adapter.id), (VendorId::Pi, VendorId::Pi));
         assert_eq!((on_rpc.send_now(), on_adapter.send_now()), (SendNow::IntoTurnWhenAgentSays, SendNow::StopsAndSends));
         assert_eq!((Route::Rpc.spec().send_now(), Route::Acp.spec().send_now()), (SendNow::IntoTurnWhenAgentSays, SendNow::StopsAndSends));

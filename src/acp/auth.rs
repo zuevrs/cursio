@@ -405,7 +405,7 @@ mod tests {
         // (`--cli auth login --claudeai`, which is the adapter's mode that runs `claude auth login`), and in `_meta["terminal-auth"]` as a command of its own,
         // `node` and the path of the adapter's script in front of the same words, for a client that does not read `type`. The first is the one that is run: the
         // start line is `npx -y ...`, and a script of this computer's `.npm` that the adapter found itself at is no part of it.
-        let start = line_of(&["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.113.0"]);
+        let start = line_of(&["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.115.1"]);
         let ways = auth_methods_of(&recorded_result(include_str!("tests/wires/claude-0.99.0-handshake.jsonl")), &start);
         assert_eq!(ways.iter().map(|way| way.id.as_str()).collect::<Vec<_>>(), ["claude-ai-login", "console-login"]);
         assert_eq!(args_of(&ways[0]), line_of(&["--cli", "auth", "login", "--claudeai"]));
@@ -414,8 +414,8 @@ mod tests {
         assert_eq!(
             how_to_sign_in(&ways, &start),
             "sign in with --auth: claude-ai-login (Claude Subscription), console-login (Anthropic Console); or by hand: \
-             `npx -y @agentclientprotocol/claude-agent-acp@0.113.0 --cli auth login --claudeai`, \
-             `npx -y @agentclientprotocol/claude-agent-acp@0.113.0 --cli auth login --console`"
+             `npx -y @agentclientprotocol/claude-agent-acp@0.115.1 --cli auth login --claudeai`, \
+             `npx -y @agentclientprotocol/claude-agent-acp@0.115.1 --cli auth login --console`"
         );
     }
 

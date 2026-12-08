@@ -105,7 +105,7 @@ impl Machine {
 
 #[cfg(unix)]
 fn line() -> Vec<String> {
-    "npx -y @agentclientprotocol/claude-agent-acp@0.113.0".split_whitespace().map(str::to_string).collect()
+    "npx -y @agentclientprotocol/claude-agent-acp@0.115.1".split_whitespace().map(str::to_string).collect()
 }
 
 #[cfg(unix)]
@@ -136,7 +136,7 @@ fn a_person_who_has_claude_code_fetches_the_small_part_and_one_who_has_not_fetch
     assert_eq!(installs.len(), 1, "{installs:?}");
     assert!(installs[0].contains("--omit=optional"), "the optional packages, which hold the 174 MB program, are left out: {}", installs[0]);
     assert!(installs[0].contains("--prefer-offline"), "what npm already has is taken from its cache first: {}", installs[0]);
-    assert!(installs[0].contains("@agentclientprotocol/claude-agent-acp@0.113.0"), "{}", installs[0]);
+    assert!(installs[0].contains("@agentclientprotocol/claude-agent-acp@0.115.1"), "{}", installs[0]);
     assert_eq!(program_in(&w, &folder), None, "no copy of the program came");
     assert!(usable(&w, &adapter, &folder), "the folder starts the agent, with the person's program in the place of the copy");
     assert!(matches!(start_in(&w, &line()), Start::Direct { .. }));
@@ -370,10 +370,10 @@ fn a_folder_whose_package_says_nothing_of_a_program_is_never_said_to_lack_one() 
     // A stand-in adapter (and an old install) holds no package that names the program: it is whole as it is.
     let root = Scratch::new("adapters-own-nothing");
     root.create();
-    let folder = "claude-0.113.0";
+    let folder = "claude-0.115.1";
     let dir = root.join(folder).join("node_modules/@agentclientprotocol/claude-agent-acp");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("package.json"), r#"{"name":"@agentclientprotocol/claude-agent-acp","version":"0.113.0"}"#).unwrap();
+    fs::write(dir.join("package.json"), r#"{"name":"@agentclientprotocol/claude-agent-acp","version":"0.115.1"}"#).unwrap();
     assert!(!program_is_missing(&root, folder, &claude(), "macos", "aarch64"));
     // The carrier that names the platform's package lacks the program when it is not there, and has it when it is.
     let sdk = root.join(folder).join("node_modules/@anthropic-ai/claude-agent-sdk");

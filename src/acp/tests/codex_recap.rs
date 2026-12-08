@@ -4,7 +4,7 @@
 
 use super::*;
 
-const CODEX: &str = "npx -y @agentclientprotocol/codex-acp@2.12.1";
+const CODEX: &str = "npx -y @agentclientprotocol/codex-acp@2.13.0";
 const CLAUDE: &str = "npx -y @agentclientprotocol/claude-agent-acp";
 
 /// A Thread of `program` that is up with nothing asked yet.
