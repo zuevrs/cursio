@@ -1674,7 +1674,7 @@ pub trait VendorAcpQuirks: Send + Sync {
     }
 
     /// The plan that this call saves as a FILE, in the words of the plan, for an agent that has no plan update to say it in and asks nothing about it (Antigravity's `plan` mode writes the
-    /// plan with `write_file` to a `plan-NAME.md` in its own folder and ends the turn with «You can hit Proceed on the plan»). `name` is what the agent calls the tool by. The Thread then draws the
+    /// plan with `write_file` into its own folder, marked by the agent's own flag that it wants feedback, and ends the turn with «You can hit Proceed on the plan»). `name` is what the agent calls the tool by. The Thread then draws the
     /// words as the plan, leaves out the row of a file that nobody opens, and at the end of the turn asks the person to go on with it. `None` for every call that is not such a plan.
     fn plan_in_file(&self, _call: &CallWords<'_>, _name: Option<&str>) -> Option<String> {
         None

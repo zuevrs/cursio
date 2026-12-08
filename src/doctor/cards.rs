@@ -161,7 +161,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     // Mended to the new fact: `helper_frame` words the call that hands work to a helper as a card named by the helper's role.
-    // Mended to the new fact: its `plan` mode saves the plan as a file (`write_file` to `brain/ID/plan-NAME.md`) and asks nothing, so `plan_in_file` reads that one write and the Thread draws the plan and asks to go on with it.
+    // Mended to the new fact: its `plan` mode saves the plan as a file (`write_file` into `brain/ID/` with `RequestFeedback` true) and asks nothing, so `plan_in_file` reads that one write and the Thread draws the plan and asks to go on with it.
     // Mended to the new fact (the real wire of 2026-12-06): `starts_own_turns` says that the words that follow a helper come with no prompt of ours open (it answers `end_turn` while the helper goes on), and the Thread follows them as a turn of its own.
     (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
@@ -387,7 +387,7 @@ pub fn text(document: &Value) -> String {
             agent["power"]["floor"].as_str().unwrap_or("-"),
             agent["hooks"]["kind"].as_str().unwrap_or("-"),
             route_line(&agent["route"]),
-            send_now_line(&agent["send_now"]),
+            send_now_line(&send_now_of(agent)),
         ));
     }
     out
@@ -401,6 +401,17 @@ fn route_line(route: &Value) -> String {
     }
     let sdk = AgentRoute::Sdk.key();
     format!(" | route: {} ({sdk}: {})", route["on"].as_str().unwrap_or("-"), route["send_now"][sdk]["words"].as_str().unwrap_or("-"))
+}
+
+/// What Send now does for an agent, as the text says it. An agent with more than one road (pi) says it by the road that a Thread begins on, because the card's own `send_now` is the adapter's (its start line is the
+/// adapter's, and the road is chosen when the Thread starts) and a person who reads the line would be told that Steer stops the turn where pi's own protocol steers the message into it. Every other agent says its card's own.
+fn send_now_of(agent: &Value) -> Value {
+    let begun = agent["roads"]["default"].as_str();
+    let road = agent["roads"]["ways"].as_array().and_then(|ways| ways.iter().find(|way| way["key"].as_str() == begun));
+    match road {
+        Some(road) => json!({"way": road["send_now"]["way"], "words": road["send_now"]["words"], "press": agent["send_now"]["press"]}),
+        None => agent["send_now"].clone(),
+    }
 }
 
 /// What a press of Send now does, and in brackets what `Steer` does where it is another thing: the press comes first because it is what a person who has chosen nothing gets.

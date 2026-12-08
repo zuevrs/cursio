@@ -103,7 +103,7 @@ impl VendorAcpQuirks for AntigravityQuirks {
         true
     }
 
-    /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a call that is exactly that file and no other.
+    /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a write that the agent itself marks as wanting feedback and no other.
     fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
         plan_in_file(call, name)
     }
@@ -112,11 +112,12 @@ impl VendorAcpQuirks for AntigravityQuirks {
 /// The tool that Antigravity writes a file with, as it names it in its own frames (SEEN: `read_file` is its read; the plan of its `plan` mode is a call of this one).
 const WRITE_TOOL: &str = "write_file";
 
-/// The plan that a call of Antigravity writes for the person to answer, in the words of the plan. SEEN on a real turn in `plan` mode (the frame itself was not recorded, so its keys are read as that run said them, and
-/// the real turn through the window is owed again, with `Proceed` pressed once): the agent sends NO
-/// plan update and NO permission request. The plan is a `tool_call` of `write_file` to `brain/ID/plan-NAME.md` in the agent's own folder, whose `rawInput` has `ArtifactMetadata` (`RequestFeedback`, `UserFacing`, `Summary`) and
-/// `Content`, the plan in Markdown; its words then say that the person can hit Proceed on the plan, and the turn ends. A call is that plan only when ALL of it is so: the tool is `write_file`, the file is a `plan-*.md`
-/// under a folder named `brain`, `RequestFeedback` is true, and `Content` is words. Any other write (another path, another key, a feedback that is false or is not said) is an ordinary file row.
+/// The plan that a call of Antigravity writes for the person to answer, in the words of the plan. SEEN on real turns in `plan` mode: the agent sends NO plan update and NO permission request. The plan is a
+/// `tool_call` of `write_file` into the agent's own folder (`~/.gemini/antigravity-cli/brain/ID/`), whose `rawInput` has `Path`, `ArtifactMetadata` (`RequestFeedback`, `UserFacing`, `Summary`) and `Content`, the plan in
+/// Markdown; its words then say that the person can hit Proceed on the plan, and the turn ends. What makes the file a plan is the flag that the agent itself puts on it, `RequestFeedback`, and not its name: the same
+/// request for a plan was saved as `plan-hello-txt.md` twice and as `create-hello-plan.md` once (the IDE names its own `implementation_plan.md`), while the walkthrough that the agent writes after the work has the same
+/// metadata with the flag false. A call is that plan when ALL of it is so: the tool is `write_file`, the file is under a folder named `brain`, `RequestFeedback` is true, and `Content` is words. Any other write
+/// (another path, another key, a feedback that is false or is not said) is an ordinary file row.
 fn plan_in_file(call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
     if name? != WRITE_TOOL {
         return None;
@@ -125,20 +126,21 @@ fn plan_in_file(call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
     if input.get("ArtifactMetadata")?.get("RequestFeedback")?.as_bool() != Some(true) {
         return None;
     }
-    // The place is named in `locations` or in the input, and a frame that has neither says it in its title (`File ../home/brain/ID/plan-NAME.md`).
+    // The place is named in `locations` or in the input, and a frame that has neither says it in its title (`File ../home/brain/ID/NAME.md`).
     let path = call.file().or_else(|| call.title.trim().strip_prefix("File "))?;
-    if !is_plan_path(path) {
+    if !is_in_own_folder(path) {
         return None;
     }
     let words = input.get("Content")?.as_str()?.trim();
     (!words.is_empty()).then(|| words.to_string())
 }
 
-/// Whether a path is a plan of Antigravity's own folder: a file `plan-NAME.md` with a folder called `brain` somewhere above it (`~/.gemini/antigravity-cli/brain/ID/plan-NAME.md`). Either slash divides it.
-fn is_plan_path(path: &str) -> bool {
+/// Whether a path is a file of the folder that Antigravity keeps what it writes for the person in: a folder called `brain` somewhere above it (`~/.gemini/antigravity-cli/brain/ID/NAME.md`), whatever the file is
+/// called and whatever its ending. A folder that only starts with the word (`brainy`) is not it, and neither is a file that is itself called `brain`. Either slash divides it.
+fn is_in_own_folder(path: &str) -> bool {
     let parts: Vec<&str> = path.trim().split(['/', '\\']).filter(|part| !part.is_empty()).collect();
     match parts.split_last() {
-        Some((file, folders)) => file.starts_with("plan-") && file.ends_with(".md") && folders.contains(&"brain"),
+        Some((_file, folders)) => folders.contains(&"brain"),
         None => false,
     }
 }

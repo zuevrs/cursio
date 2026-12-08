@@ -134,9 +134,30 @@ fn the_text_of_the_doctor_says_what_a_press_of_send_now_does_for_each_agent_and_
     // The second line of each agent's two.
     for (at, (key, way, words)) in SEND_NOW.iter().enumerate() {
         assert!(lines[at * 2].starts_with(key), "{key}: {}", lines[at * 2]);
-        let steer = if *way == "stops_and_sends" { "Steer does the same".to_string() } else { format!("Steer: {words}") };
+        // Mended to the new fact: the line of pi is said by the road that a Thread of it begins on, its own protocol, which steers the message into the run where pi says it can; it was its card's own line,
+        // which is the adapter's and stops the turn (the card's line in the document is still that one: `each_card_says_in_words_what_send_now_does_with_a_message_that_waits`).
+        let (way, words) = if *key == "pi" { ("into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can") } else { (*way, *words) };
+        let steer = if way == "stops_and_sends" { "Steer does the same".to_string() } else { format!("Steer: {words}") };
         assert!(lines[at * 2 + 1].ends_with(&format!("| send now: {PRESS} ({steer})")), "{key}: {}", lines[at * 2 + 1]);
     }
+}
+
+#[test]
+fn the_text_says_what_steer_does_on_the_road_that_pi_begins_on_where_its_card_keeps_the_adapters_line() {
+    use crate::vendors::{SendNow, pi::DEFAULT_ROUTE};
+    let document = cards::document();
+    let text = cards::text(&document);
+    let line = text.lines().skip_while(|line| !line.starts_with("pi ")).nth(1).expect("pi has a second line");
+    assert!(line.ends_with(&format!("(Steer: {})", DEFAULT_ROUTE.words().send_now.words())), "{line}");
+    assert!(!line.contains("Steer does the same"), "{line}");
+    assert_eq!(DEFAULT_ROUTE.spec().send_now(), SendNow::IntoTurnWhenAgentSays, "the road that is begun on takes the message into the run where pi says it can");
+    // The document's own key is the card's, which the check against the real agent reads; the road that is begun on is in `roads`.
+    let pi = document["agents"].as_array().and_then(|agents| agents.iter().find(|agent| agent["key"] == "pi")).expect("pi is a card");
+    assert_eq!(pi["send_now"]["way"], "stops_and_sends");
+    assert_eq!(pi["roads"]["ways"][1]["send_now"]["way"], DEFAULT_ROUTE.words().send_now.key());
+    // An agent with one road says its card's own line.
+    let opencode = text.lines().skip_while(|line| !line.starts_with("opencode ")).nth(1).expect("opencode has a second line");
+    assert!(opencode.ends_with(&format!("(Steer: {})", SendNow::IntoTurnWhenAgentSays.words())), "{opencode}");
 }
 
 #[test]

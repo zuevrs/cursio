@@ -1,5 +1,5 @@
 //! The plan that Antigravity's `plan` mode writes as a FILE and asks nothing about, through the engine (`VendorAcpQuirks::plan_in_file`, `engine/plan_file.rs`). The frames are the shape that a real run of
-//! its `plan` mode sent: no plan update and no permission, a `write_file` to `brain/ID/plan-NAME.md` whose input has `ArtifactMetadata.RequestFeedback` and `Content`, and words that say that the person can
+//! its `plan` mode sent: no plan update and no permission, a `write_file` into `brain/ID/` whose input has `ArtifactMetadata.RequestFeedback` and `Content`, and words that say that the person can
 //! hit Proceed on the plan. What these scenes ASSUME is what the agent does after `Proceed`: that it builds the plan from the words `Proceed with the plan.`, and whether it needs `session/set_mode` first
 //! (only a real run of the agent can say, and no test starts one).
 
@@ -185,12 +185,37 @@ fn a_turn_that_was_stopped_or_failed_asks_nothing() {
     }
 }
 
+/// Mended to the new fact (the card follows the agent's own flag and folder, not a `plan-*.md` name): a real run saved its plan as `create-hello-plan.md` and the Thread drew an ordinary file row with nothing
+/// to press. A plan under any name in the agent's own folder is the plan's words, with no row for its file and the card of one button.
+#[test]
+fn a_plan_that_the_agent_named_in_another_way_is_asked_about_all_the_same() {
+    for name in ["create-hello-plan.md", "implementation_plan.md", "notes.md"] {
+        let path = format!("/home/someone/.gemini/antigravity-cli/brain/7c1b2d/{name}");
+        let mut talk = signed_in();
+        talk.heard();
+        says(&mut talk, "plan the change");
+        writes(&mut talk, "w1", "write_file", &path, &plan_input(true));
+        talk.update(said(WORDS));
+        ends_with(&mut talk, "end_turn");
+        let told = talk.heard();
+        assert!(!rows_of(told.clone()).contains(&"call"), "{name}: the file has no row of its own: {told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text.contains("1. Make the file"))), "{name}: the plan is told as the agent's words: {told:?}");
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text.contains("brain/") || text.contains(name))), "{name}: no path of the agent's own folder is said: {told:?}");
+        let (_, what, title, offers) = ask_of(&told);
+        assert_eq!((what, title.as_str(), offers), (chat::AskKind::Plan, "Plan: hello.txt", vec!["Proceed".to_string()]), "{name}");
+        assert!(!talk.asks_is_empty(), "{name}: the card waits for the person");
+        nothing_answered_of_the_card(&talk);
+    }
+}
+
 #[test]
 fn every_other_write_is_still_a_row_of_a_file_and_asks_nothing() {
+    // Mended to the new fact: `notes.md` in the agent's own folder was "a file that is not a plan" here, refused for its name, and is a plan now (the test above); the walkthrough that the agent writes
+    // after its work, with the flag false, is the real shape of a write in that folder that is not.
     let shapes = [
         ("a feedback that is false", "write_file", PLAN_FILE, plan_input(false)),
         ("a file that is not in its own folder", "write_file", "/work/project/plan-hello-txt.md", plan_input(true)),
-        ("a file that is not a plan", "write_file", "/home/someone/.gemini/antigravity-cli/brain/7c1b2d/notes.md", plan_input(true)),
+        ("a walkthrough, which is written with the flag false", "write_file", "/home/someone/.gemini/antigravity-cli/brain/7c1b2d/walkthrough.md", plan_input(false)),
         ("another tool", "write_to_file", PLAN_FILE, plan_input(true)),
         ("a write with no metadata", "write_file", PLAN_FILE, json!({"Content": PLAN})),
     ];

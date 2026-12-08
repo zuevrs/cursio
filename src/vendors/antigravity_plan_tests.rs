@@ -1,5 +1,6 @@
 //! The plan that Antigravity's `plan` mode writes as a file (`VendorAcpQuirks::plan_in_file`): the one call that is that plan, and the calls that are near it and are not. What a real run of its `plan` mode
-//! showed: no plan update and no permission, a `write_file` to `brain/ID/plan-NAME.md` in its own folder whose input has `ArtifactMetadata` (`RequestFeedback`, `UserFacing`, `Summary`) and `Content`.
+//! showed: no plan update and no permission, a `write_file` into `brain/ID/` in its own folder whose input has `ArtifactMetadata` (`RequestFeedback`, `UserFacing`, `Summary`) and `Content`. The flag and the
+//! folder make the file a plan and its name does not: real runs saved the same plan as `plan-hello-txt.md` and as `create-hello-plan.md`.
 
 use super::{CallWords, VendorId};
 use serde_json::{Value, json};
@@ -54,6 +55,31 @@ fn a_windows_path_is_read_with_either_slash() {
     assert!(read(Some("write_file"), "File x", &plan_input(), Some(&at)).is_some());
 }
 
+/// Mended to the new fact (the card follows the agent's own flag and folder, not a `plan-*.md` name): a real run of `plan` mode saved its plan as `create-hello-plan.md` and the Thread drew an ordinary file
+/// row, so the person had nothing to press. The names that the old rule refused are plans now, as every name is: the rule has no word about the name or the ending of the file.
+#[test]
+fn a_plan_is_known_by_the_flag_and_the_folder_and_not_by_the_name_of_its_file() {
+    let words = Some("# Plan: hello.txt\n\n1. Make the file\n2. Say so".to_string());
+    let folder = "/Users/someone/.gemini/antigravity-cli/brain/7c1b2d";
+    for name in ["plan-hello-txt.md", "create-hello-plan.md", "implementation_plan.md", "notes.md", "plan.md", "PLAN-HELLO.MD", "plan-hello.txt", "hello", "plan-folder-md/hello.txt"] {
+        let at = places(&format!("{folder}/{name}"));
+        assert_eq!(read(Some("write_file"), "File x", &plan_input(), Some(&at)), words, "{name}");
+    }
+    // The place as a real run says it: the home folder as a tilde in `locations`, and the title's path from the project for a frame that names no place.
+    let at = places("~/.gemini/antigravity-cli/brain/20bab60a-ee61-4211-aa58-572070bc92ba/create-hello-plan.md");
+    assert_eq!(read(Some("write_file"), "File x", &plan_input(), Some(&at)), words, "a tilde");
+    assert_eq!(read(Some("write_file"), "File ../home/.gemini/antigravity-cli/brain/20bab60a/create-hello-plan.md", &plan_input(), None), words, "the title");
+    let at = places(r"C:\Users\someone\.gemini\antigravity-cli\brain\7c1b2d\create-hello-plan.md");
+    assert_eq!(read(Some("write_file"), "File x", &plan_input(), Some(&at)), words, "a Windows path");
+    // The agent's own word is what decides: the same file with the flag false (the walkthrough that follows the work) is not a plan, whatever it is called.
+    let mut walkthrough = plan_input();
+    walkthrough["ArtifactMetadata"]["RequestFeedback"] = json!(false);
+    for name in ["walkthrough.md", "plan-hello-txt.md", "implementation_plan.md"] {
+        let at = places(&format!("{folder}/{name}"));
+        assert_eq!(read(Some("write_file"), "File x", &walkthrough, Some(&at)), None, "{name}");
+    }
+}
+
 #[test]
 fn every_other_write_is_an_ordinary_file_row() {
     let at = places(PATH);
@@ -76,14 +102,13 @@ fn every_other_write_is_an_ordinary_file_row() {
     ] {
         assert!(read(Some("write_file"), "File x", &input, Some(&at)).is_none(), "{input}");
     }
-    // Another path: not a plan, no dash, not Markdown, a folder that only starts with the word, a file of the project's own.
+    // Another path, said with the flag true all the same: a folder that only starts with the word, a file of the project's own, a file that is itself called `brain`, the folder and no file, none at all.
+    // Mended to the new fact: the names `notes.md`, `plan.md`, `plan-hello.txt` and `plan-folder-md/hello.txt` in the agent's own folder were refused here for their names and are plans now (the test above).
     for path in [
-        "/Users/someone/.gemini/antigravity-cli/brain/7c1b2d/notes.md",
-        "/Users/someone/.gemini/antigravity-cli/brain/7c1b2d/plan.md",
-        "/Users/someone/.gemini/antigravity-cli/brain/7c1b2d/plan-hello.txt",
         "/Users/someone/brainy/7c1b2d/plan-hello-txt.md",
         "/Users/someone/work/project/plan-hello-txt.md",
-        "/Users/someone/.gemini/antigravity-cli/brain/7c1b2d/plan-folder-md/hello.txt",
+        "/Users/someone/work/brain",
+        "/Users/someone/.gemini/antigravity-cli/brain/",
         "",
     ] {
         assert!(read(Some("write_file"), "File x", &plan_input(), Some(&places(path))).is_none(), "{path:?}");
