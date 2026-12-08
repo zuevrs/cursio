@@ -12,6 +12,7 @@
 //!   - a release with no signature, which is every release before this one: the download goes on, as it always did, and is told to the person as `Unsigned` (unless the release
 //!     is one that is meant to be signed, see `required_from`);
 //!   - a signature that does not check, a list that does not name the file, or a checksum that is not the listed one: the download is refused and what came is removed.
+//!
 //! A build with no key in it (a build of the source, before a key was put in the repository) asks for no signature at all and behaves as it did before.
 
 mod ed25519;

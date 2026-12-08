@@ -85,7 +85,7 @@ fn two_lines_that_are_longer_than_a_last_message_keeps_are_cut_between_whole_clu
     let family = "\u{1f469}\u{200d}\u{1f4bb}";
     let told = lead_in_line(&format!("Lead:\n\n{}", family.repeat(LAST_MOST)));
     assert!(told.starts_with("Lead: ") && told.ends_with('\u{2026}'), "{told}");
-    assert!(told.trim_end_matches('\u{2026}').trim_start_matches("Lead: ").chars().count() % 3 == 0, "no cluster is torn: {told}");
+    assert!(told.trim_end_matches('\u{2026}').trim_start_matches("Lead: ").chars().count().is_multiple_of(3), "no cluster is torn: {told}");
     // A lead-in that is itself long and has nothing after it is not cut here: that is the one who takes the message's to do.
     let alone = format!("{}:", "word ".repeat(80).trim_end());
     assert_eq!(lead_in_line(&alone), alone);
