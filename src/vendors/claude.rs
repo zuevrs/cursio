@@ -892,8 +892,10 @@ pub const CLAUDE_EVENTS: [&str; 10] = [
 /// the SDK type for it was bundled with, v0.1.26 of claude-agent-sdk-python). Before 2.1.101 Claude Code ignored the WHOLE settings
 /// file for one hook event name it did not know (the changelog of 2.1.101), and a key that it refuses is a person's settings,
 /// permissions and hooks all gone at once. So an event goes in only where the version that runs is read and has reached the
-/// first one here: `claude_events_for`.
-pub const CLAUDE_LATER_EVENTS: [(&str, &str); 2] = [("PostToolUseFailure", "2.1.27"), ("StopFailure", "2.1.78")];
+/// first one here: `claude_events_for`. `Interrupt` is the Escape of a person in Claude Code's own screen: a real 2.1.337 (2026-12-08) sent ONE report of it
+/// (`source` "user", `reason` "stop") in the middle of a streaming answer and no `Stop` for that turn, so a pane that was at work stayed at work until the next
+/// prompt's `Stop`. 2.1.335 is the version that it came with and 2.1.337 the one that was run.
+pub const CLAUDE_LATER_EVENTS: [(&str, &str); 3] = [("PostToolUseFailure", "2.1.27"), ("StopFailure", "2.1.78"), ("Interrupt", "2.1.335")];
 
 /// Whether the Claude Code of `version` takes an event that came with `first`: both are read as versions (`update_version`), and
 /// `version` is not lower. What is not a version has reached nothing, and a version with a pre-release part (`2.1.78-beta.1`) is below its own
@@ -1088,6 +1090,9 @@ pub fn claude(report: &Value) -> Verdict {
             }),
         ),
         "Stop" => Verdict::state(AgentState::Done, text(report, "last_assistant_message").map(str::to_string)),
+        // The person pressed Escape in the program's own screen (`Interrupt`, from 2.1.335): the turn is over and no `Stop` comes after it, as Codex's card has it. It is told whatever `source` says
+        // (the person, the system, another session): a turn that was interrupted has no `Stop` whoever interrupted it, and a pane that was left at work would say so for good.
+        "Interrupt" => Verdict::state(AgentState::Done, Some("Interrupted".to_string())),
         // The turn ended on an API error (`StopFailure`, from 2.1.78, in place of `Stop`). Its `last_assistant_message` is the error text that the
         // conversation shows (`API Error: Rate limit reached`), its `error_details` more of it, and its `error` the kind in a word of
         // the program's own (`rate_limit`): the person's words first, the program's last.
@@ -2081,6 +2086,32 @@ mod tests {
     }
 
     #[test]
+    fn the_escape_of_a_person_in_the_programs_own_screen_ends_the_turn_that_has_no_stop() {
+        // What a real Claude Code 2.1.337 sent on 2026-12-08 when Escape was pressed in the middle of a streaming answer: ONE `Interrupt` report and no `Stop` for that turn, so the pane
+        // that was at work stayed at work until the next prompt's `Stop`. It is told as Codex's card tells its own `Interrupt`: the turn is over.
+        let real = json!({
+            "prompt_id": "78e5c872-abc8-4ac7-816d-f567e3bb7b3e",
+            "permission_mode": "default",
+            "effort": {"level": "max"},
+            "hook_event_name": "Interrupt",
+            "source": "user",
+            "reason": "stop",
+            "via": "terminal",
+        });
+        assert_eq!(said(real), state(AgentState::Done, Some("Interrupted")));
+        // Whoever interrupted it (the person, the system, another session) no `Stop` follows, so what `source` says is not read.
+        for source in [Some("user"), Some("system"), Some("another_session"), Some(""), None] {
+            let mut report = json!({"hook_event_name": "Interrupt", "reason": "stop"});
+            if let Some(source) = source {
+                report["source"] = json!(source);
+            }
+            assert_eq!(said(report), state(AgentState::Done, Some("Interrupted")), "source {source:?}");
+        }
+        // An abort of one tool is still no sign of work and says nothing (`is_interrupt`): it is the `Interrupt` after it that ends the turn.
+        assert_eq!(said(json!({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "is_interrupt": true})), Verdict::Nothing);
+    }
+
+    #[test]
     fn the_context_being_made_smaller_is_work_and_its_hook_prints_nothing() {
         let compacting = json!({"hook_event_name": "PreCompact", "trigger": "auto", "custom_instructions": null});
         assert_eq!(
@@ -2213,7 +2244,7 @@ mod tests {
 
     #[test]
     fn an_event_goes_in_only_for_a_claude_code_that_is_read_and_knows_it() {
-        // A new Claude Code takes both later events with the ones every version takes (twelve), one in between the first of them (eleven), an old
+        // A Claude Code of 2.1.322 takes the first two later events with the ones every version takes (twelve; the third, `Interrupt`, is 2.1.335's and has its own test), one in between the first of them (eleven), an old
         // one and one that is not read only the ones that every version takes (ten).
         assert_eq!(claude_events_for(Some("2.1.322")).len(), CLAUDE_EVENTS.len() + 2);
         assert_eq!(later_than_all(Some("2.1.322")), ["PostToolUseFailure", "StopFailure"]);
@@ -2250,9 +2281,52 @@ mod tests {
     }
 
     #[test]
+    fn the_interrupt_event_is_written_only_for_a_claude_code_that_sends_it_and_is_taken_out_with_the_rest() {
+        // `Interrupt` came with 2.1.335 (a real 2.1.337 sent it). Before 2.1.101 one event name that Claude Code does not know voids the whole settings file, so a version below the first,
+        // one that is not read and what is not a version are never given it.
+        for (version, goes) in [
+            ("2.1.334", false),
+            ("2.1.335", true),
+            ("2.1.337", true),
+            ("v2.1.335", true),
+            ("2.10.0", true),
+            ("3.0.0", true),
+            ("2.1.335-beta.1", false),
+            ("2.1.322", false),
+            ("2.0.45", false),
+            ("1.0.128", false),
+        ] {
+            assert_eq!(claude_events_for(Some(version)).contains(&"Interrupt"), goes, "{version}");
+        }
+        for unread in [None, Some(""), Some("latest"), Some("2.x"), Some("Claude Code 2.1.337")] {
+            assert!(!claude_events_for(unread).contains(&"Interrupt"), "{unread:?}");
+        }
+        assert_eq!(later_than_all(Some("2.1.337")), ["PostToolUseFailure", "StopFailure", "Interrupt"]);
+        // Written for such a Claude Code, found and counted whole by the page and `cursio hooks status`, short in the settings that an install for the one before it left, and taken out with the others.
+        let dir = folder("interrupt");
+        let path = dir.join("settings.json");
+        let (said, problem) = claude_command_at_for(&path, "install", false, Some("2.1.322"));
+        assert!(problem.is_none() && said[0].contains("added"), "{said:?} {problem:?}");
+        let all = CLAUDE_EVENTS.len();
+        assert_eq!(claude_standing(&dir, Some("2.1.322")).0, Hooked::Yes);
+        assert_eq!(claude_standing(&dir, Some("2.1.337")).0, Hooked::Partly(all + 2, all + 3));
+        let (said, problem) = claude_command_at_for(&path, "install", false, Some("2.1.337"));
+        assert!(problem.is_none() && said[0].contains("added"), "{said:?} {problem:?}");
+        let after = events(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(after.len(), all + 3);
+        assert_eq!(&after[all..], ["PostToolUseFailure", "StopFailure", "Interrupt"]);
+        assert_eq!(claude_standing(&dir, Some("2.1.337")).0, Hooked::Yes);
+        let (took, problem) = claude_command_at_for(&path, "uninstall", false, Some("2.0.45"));
+        assert!(problem.is_none() && took[0].contains("took"), "{took:?} {problem:?}");
+        assert!(!path.exists() || std::fs::read_to_string(&path).unwrap().trim() == "{}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_version_comes_out_of_the_line_that_the_program_prints_as_the_update_pass_reads_it() {
         // The reader of the Agents page and of the update pass (`installed_in`), and what the rule makes of what it reads.
         for (printed, later) in [
+            ("2.1.337 (Claude Code)", 3),
             ("2.1.322 (Claude Code)", 2),
             ("2.1.50 (Claude Code)", 1),
             ("2.0.45 (Claude Code)", 0),
@@ -2324,7 +2398,7 @@ mod tests {
         // reads them there again (`is_installed_in`): both go by the version that the last look found, so that a Claude Code that is new is
         // not left half set up by its own Set up (a switch that did nothing, as the person sees it).
         let hooks = ClaudeHooks;
-        for (look, later) in [(None, 0), (Some("2.0.45"), 0), (Some("2.1.50"), 1), (Some("2.1.322"), 2)] {
+        for (look, later) in [(None, 0), (Some("2.0.45"), 0), (Some("2.1.50"), 1), (Some("2.1.322"), 2), (Some("2.1.337"), 3)] {
             let dir = folder("window");
             looked_at_in_tests(look);
             let (said, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
