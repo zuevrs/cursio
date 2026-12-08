@@ -1482,6 +1482,67 @@ pub(crate) mod fixtures {
         })
     }
 
+    /// `hermes acp` 0.23.2 (Hermes Agent), the answer of the real program to `session/new` on 2026-12-08: the mode is the option `edit_approval_policy` (category `mode`; the values `ask`, `workspace_session` and
+    /// `session`), so the engine keeps it under that id and leaves out the older `modes` list of the same answer, whose descriptions speak of edits only (`Ask before edits.`) and so reach no row of the menu. The
+    /// provenance of the session in `_meta` is left out, and the one model is named neutrally (the real one was a model of the test account's own).
+    pub(crate) fn hermes() -> Value {
+        json!({
+            "sessionId": "hermes-s1",
+            "configOptions": [
+                {
+                    "id": "edit_approval_policy",
+                    "name": "Edits",
+                    "category": "mode",
+                    "type": "select",
+                    "currentValue": "ask",
+                    "options": [
+                        {"name": "Default", "value": "ask"},
+                        {"name": "Accept Edits", "value": "workspace_session"},
+                        {"name": "Don't Ask", "value": "session"}
+                    ]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "custom:model-a",
+                    "options": [{"name": "Custom endpoint \u{b7} model-a", "value": "custom:model-a"}]
+                },
+                {
+                    "id": "reasoning_effort",
+                    "name": "Reasoning effort",
+                    "category": "thought_level",
+                    "type": "select",
+                    "currentValue": "default",
+                    "options": [
+                        {"name": "default", "value": "default"},
+                        {"name": "none", "value": "none"},
+                        {"name": "minimal", "value": "minimal"},
+                        {"name": "low", "value": "low"},
+                        {"name": "medium", "value": "medium"},
+                        {"name": "high", "value": "high"},
+                        {"name": "xhigh", "value": "xhigh"},
+                        {"name": "max", "value": "max"},
+                        {"name": "ultra", "value": "ultra"}
+                    ]
+                }
+            ],
+            "models": {
+                "availableModels": [{"modelId": "custom:model-a", "name": "Custom endpoint \u{b7} model-a", "description": "Provider: Custom endpoint \u{2022} current"}],
+                "currentModelId": "custom:model-a"
+            },
+            "modes": {
+                "currentModeId": "default",
+                "availableModes": [
+                    {"id": "default", "name": "Default", "description": "Ask before edits."},
+                    {"id": "accept_edits", "name": "Accept Edits", "description": "Auto-allow workspace and temp-dir edits; still asks for sensitive paths."},
+                    {"id": "dont_ask", "name": "Don't Ask", "description": "Auto-allow file edits for this session except sensitive paths."}
+                ]
+            }
+        })
+    }
+
     /// `droid exec --output-format acp` 1.25.0, the answer of the real program to `session/new` on 2026-12-08, and the same keys that its `session/fork` answers with. The mode is the option
     /// `autonomy_level` (category `mode`, so the engine keeps it under that id and leaves the older `modes` list of the same answer out), whose values carry no words; the words of each value are in
     /// the older list, which says `Build feature specs (read-only)` for `spec`. The models are cut to Factory's own `auto` (the real list had a model of the test account's own), and the option

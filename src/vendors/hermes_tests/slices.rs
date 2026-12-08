@@ -92,11 +92,13 @@ fn its_modes_wear_the_kinds_that_the_agents_own_words_for_them_say_and_dont_ask_
     let look = hermes().mode_look;
     // `default` is "Ask before edits.", `accept_edits` is "Auto-allow workspace and temp-dir edits; still asks for sensitive paths." and `dont_ask` is "Auto-allow file edits for this session except
     // sensitive paths." (all SEEN in `session/new`): the last speaks of edits only, so it is a pencil like the one before it and never the open lock that its name might suggest.
-    assert_eq!(look.mode_kind("default"), Some(ModeKind::AsksFirst));
+    // Mended to the new fact, over the two lines of `default` and `ask`: they said `AsksFirst`, the lock, which says that the agent asks before it runs a command too, and a real run of 0.23.2 in
+    // `default` ran a shell command that deletes a folder with no ask (`mode_kinds.rs`), so the kind is the one that claims nothing.
+    assert_eq!(look.mode_kind("default"), Some(ModeKind::Other));
     assert_eq!(look.mode_kind("accept_edits"), Some(ModeKind::EditsOnly));
     assert_eq!(look.mode_kind("dont_ask"), Some(ModeKind::EditsOnly));
     // The option that says the same (`edit_approval_policy`: `ask` is "Default", `workspace_session` is "Accept Edits", `session` is "Don't Ask") wears the same kinds.
-    assert_eq!(look.other_kind("edit_approval_policy", "ask"), Some(ModeKind::AsksFirst));
+    assert_eq!(look.other_kind("edit_approval_policy", "ask"), Some(ModeKind::Other));
     assert_eq!(look.other_kind("edit_approval_policy", "workspace_session"), Some(ModeKind::EditsOnly));
     assert_eq!(look.other_kind("edit_approval_policy", "session"), Some(ModeKind::EditsOnly));
     // A word that no mode of it has gets no kind, and no mode of it is a plan or an open lock: none of the three says so.

@@ -120,12 +120,16 @@ const SHEET: SettingsSheet = SettingsSheet {
     project_servers: &[],
 };
 
-/// What KIND of mode each of its modes is, by the agent's own words for it (`session/new`, SEEN): the three modes, and the three values of its option `edit_approval_policy` that they are.
+/// What KIND of mode each of its modes is, by the agent's own words for it and by what a real run did (`session/new`, SEEN on 0.23.2, 2026-12-08): the three modes, and the three values of its option
+/// `edit_approval_policy` that they are (the option is the one the Thread holds, so the window reads the second list for it, `chat_ui::mode_rows::kind_of`). `default` is "Ask before edits.", and a real turn in
+/// it that was asked to run `mkdir probe_dir && rm -rf probe_dir` ran it with no ask at all (the result says `Command was flagged (recursive delete) and auto-approved by smart approval`), so it is no `AsksFirst`:
+/// that kind is a lock, which says the agent asks before it runs a command too. No kind says "asks before edits and decides about commands itself", so it is `Other`, which claims nothing and leaves the agent's own
+/// words to say it. The other two speak of edits only, so they are a pencil and `dont_ask` is never the open lock that its name might suggest.
 const MODE_LOOK: super::mode_look::ModeLook = {
     use super::mode_look::ModeKind::*;
     super::mode_look::ModeLook {
-        modes: &[("default", AsksFirst), ("accept_edits", EditsOnly), ("dont_ask", EditsOnly)],
-        others: &[("edit_approval_policy", "ask", AsksFirst), ("edit_approval_policy", "workspace_session", EditsOnly), ("edit_approval_policy", "session", EditsOnly)],
+        modes: &[("default", Other), ("accept_edits", EditsOnly), ("dont_ask", EditsOnly)],
+        others: &[("edit_approval_policy", "ask", Other), ("edit_approval_policy", "workspace_session", EditsOnly), ("edit_approval_policy", "session", EditsOnly)],
     }
 };
 
@@ -746,7 +750,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     running: None,
     // The kinds are the agent's own words for its modes (SEEN in `session/new`): `default` is "Ask before edits.", `accept_edits` is "Auto-allow workspace and temp-dir edits; still asks for
     // sensitive paths." and `dont_ask` is "Auto-allow file edits for this session except sensitive paths." The last is no open lock, whatever its name says: it speaks of edits only, as the option
-    // `edit_approval_policy` does (`ask`, `workspace_session`, `session`).
+    // `edit_approval_policy` does (`ask`, `workspace_session`, `session`). And `default` is no lock either: a real turn ran a shell command in it with no ask (see `MODE_LOOK`).
     mode_look: MODE_LOOK,
     // Nothing says that its screen can join a session that runs: another Hermes on it is the only way that is known.
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Hermes Agent on it" },

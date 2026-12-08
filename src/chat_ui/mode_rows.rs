@@ -24,6 +24,13 @@ pub(super) fn look_for(view: &WeakEntity<ChatView>, cx: &App) -> ModeLook {
     look_of(&who)
 }
 
+/// The kind that the card names for a value of the mode that the Thread holds, as the setting `setting_id` has it. Most agents word the values of their mode as their card lists them (`ModeLook::modes`); an
+/// agent whose mode is an option of its own has its values listed under that option's id (`ModeLook::others`: Hermes Agent's `edit_approval_policy`, whose real values are `ask`, `workspace_session` and `session`,
+/// where its older list of modes says `default`, `accept_edits` and `dont_ask`). None where the card names the value in neither.
+pub(super) fn kind_of(look: ModeLook, setting_id: &str, value: &str) -> Option<ModeKind> {
+    look.mode_kind(value).or_else(|| look.other_kind(setting_id, value))
+}
+
 /// The picture of a kind, none for the kind that a card does not name (that one is a dot).
 pub(super) fn picture_of(kind: ModeKind) -> Option<&'static str> {
     match kind {
@@ -81,7 +88,7 @@ pub(super) fn mode_row_element(id: &str, row: &chat_options::ModeRow, look: Mode
     let slug = crate::probe::slug(&row.value, || "value".to_string());
     let key = format!("chat-setting-{id}-{slug}");
     let stem = format!("chat-menu-{id}-{slug}");
-    let kind = look.mode_kind(&row.value).unwrap_or(ModeKind::Other);
+    let kind = kind_of(look, id, &row.value).unwrap_or(ModeKind::Other);
     let value = row.value.clone();
     let (title, note) = (SharedString::from(row.title.clone()), SharedString::from(row.note.clone()));
     move |_, _| {
@@ -120,7 +127,7 @@ pub(super) fn value_row_element(id: &str, value: &str, title: &str, note: Option
 /// What the chip of the bar wears before its words for the mode that is on: the picture of its kind where the card names one, drawn at the size of the picture beside words
 /// and named `chat-opt-{id}-mark` as the old marker was; where the card names none, what the words say as before (`mode_lead`: nothing, the small marker, or the shield).
 pub(super) fn chip_lead(look: ModeLook, setting_id: &str, value: &str, name: &str, ink: gpui_kit::Hsla, theme: Theme) -> Option<AnyElement> {
-    match look.mode_kind(value).and_then(|kind| picture_of(kind).map(|path| (kind, path))) {
+    match kind_of(look, setting_id, value).and_then(|kind| picture_of(kind).map(|path| (kind, path))) {
         Some((_, path)) => {
             let id = setting_id.to_string();
             Some(named(div().flex_none().child(glyph(path, crate::controls::ICON_SMALL, ink)), move || format!("chat-opt-{id}-mark")).into_any_element())

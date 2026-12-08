@@ -313,3 +313,5 @@ mod vendor_read_rows;
 mod helper_clock;
 // The page and the tray of to-dos: a message that the tray pushes down is where it was, and a message that stands lower than the tray puts it is the reader's move.
 mod page_tray_room;
+// The rows of Hermes Agent's mode menu are found under the id of the option that is its mode, and none of them is the lock.
+mod hermes_mode_kinds;
