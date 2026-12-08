@@ -8,12 +8,16 @@
 //! at 2026-11-06 09:00                                         (one moment, by the clock of the schedule's zone; it runs once)
 //! on file_changed "src/**/*.rs" debounce 30s                  (files changed, and quiet for 30 seconds)
 //! on agent_done "review/builder"                              (the agent in a pane called review/builder is done with its turn)
+//! on github pr_opened                                         (a pull request is opened in the project's repository)
+//! on github review_requested                                  (a review of a pull request is asked of you)
+//! on github checks_failed                                     (the checks of one of your pull requests fail)
 //! ```
 //!
 //! What a spec says is read once into a `Spec`, and `next_after` is the one question asked of it: given the clock, when
 //! is it next. Both are plain functions, the clock and the time zone are arguments, so that a table of dates tests them
 //! all: the ends of months, the 29th of February, the nights the clocks change.
 
+use crate::gitops::PrEvent;
 use crate::zone::{DAY, Unix, Wall, Zone, civil_from_days, days_from_civil, days_in_month, weekday};
 
 /// The days of 400 years of the Gregorian calendar: after them the months, the leap years and the days of the week stand as they stood.
@@ -117,6 +121,8 @@ pub enum Spec {
     /// The agent in a pane called `NAME/SEAT`, or in a run of the Automation called `NAME`, is done with its turn: the first field is the
     /// NAME and the second the SEAT.
     AgentDone { rig: String, seat: String },
+    /// Something happens to the pull requests of the entry's project on GitHub, which is asked through the person's own `gh` about once a minute (`gitops::PrEvent`, `scheduler::github`).
+    Github { event: PrEvent },
 }
 
 /// A word of a spec, and where it begins.
@@ -412,7 +418,7 @@ impl Spec {
                 (Spec::Once { wall: day * DAY + i64::from(hour) * 3600 + i64::from(minute) * 60 }, 3)
             }
             "on" => {
-                let kind = need(&words, 1, spec, "what happens (file_changed, agent_done)")?;
+                let kind = need(&words, 1, spec, "what happens (file_changed, agent_done, github)")?;
                 match kind.text.to_ascii_lowercase().as_str() {
                     "file_changed" => {
                         let glob = need(&words, 2, spec, "the files (a glob, in quotes)")?;
@@ -436,8 +442,15 @@ impl Spec {
                             _ => return fail(seat.at, "a seat is written as NAME/SEAT: a pane called NAME/SEAT, or a run of the Automation NAME"),
                         }
                     }
+                    "github" => {
+                        let what = need(&words, 2, spec, "what happens on GitHub (pr_opened, review_requested, checks_failed)")?;
+                        match PrEvent::from_word(&what.text) {
+                            Some(event) => (Spec::Github { event }, 3),
+                            None => return fail(what.at, format!("`{}` is not a GitHub event: pr_opened, review_requested or checks_failed", what.text)),
+                        }
+                    }
                     other => {
-                        return fail(kind.at, format!("`{other}` is not an event: file_changed or agent_done"));
+                        return fail(kind.at, format!("`{other}` is not an event: file_changed, agent_done or github"));
                     }
                 }
             }
@@ -471,7 +484,7 @@ impl Spec {
 
     /// Whether it is an event, not a time.
     pub fn is_event(&self) -> bool {
-        matches!(self, Spec::FileChanged { .. } | Spec::AgentDone { .. })
+        matches!(self, Spec::FileChanged { .. } | Spec::AgentDone { .. } | Spec::Github { .. })
     }
 
     /// `parse`, and what only the clock knows (the form and `cursio schedule check` ask it): a moment that is behind `now` (a year that has gone
@@ -528,7 +541,7 @@ pub fn next_after(spec: &Spec, now: Unix, zone: &Zone) -> Option<Unix> {
         Spec::Every(seconds) => Some(now + seconds),
         Spec::At(calendar) => calendar.next_after(now, zone),
         Spec::Once { .. } => instant_of(spec, zone).filter(|at| *at > now),
-        Spec::FileChanged { .. } | Spec::AgentDone { .. } => None,
+        Spec::FileChanged { .. } | Spec::AgentDone { .. } | Spec::Github { .. } => None,
     }
 }
 
@@ -633,6 +646,8 @@ mod step_tests;
 mod once_tests;
 #[cfg(test)]
 mod cron_day_tests;
+#[cfg(test)]
+mod github_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

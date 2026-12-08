@@ -65,6 +65,12 @@ pub use merged::{Merged, merged_of, merged_pulls};
 mod pulls;
 #[allow(unused_imports)]
 pub use pulls::{Pull, PullState, project_pulls, pull_of};
+/// What happens to the pull requests of a project on GitHub, for the Automations that wait for it (`on github pr_opened`): asked through `gh` now and then, and what is new since the last look is
+/// the event. The session server asks it as the window asks the two above.
+mod pr_events;
+pub use pr_events::{LookTrouble, PrEvent, Said, Seen, ask_here};
+#[cfg(test)]
+pub use pr_events::said_in_tests;
 /// What `gh` says when the network, GitHub's servers or its rate limit are the cause, told as the kind of trouble it is (fix132 r5).
 mod network;
 #[cfg(test)]

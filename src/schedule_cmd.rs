@@ -28,8 +28,11 @@ usage: cursio schedule list [--json]
 
 A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
 `weekdays 18:30`, `weekly mon 10:00`, a cron line, `on file_changed \"src/**/*.rs\" debounce 30s`,
-`on agent_done \"NAME/SEAT\"`), and what it starts: an `agent` or a `command` with
-a `project`. The session server keeps them: it must be running (it stays up while a schedule
+`on agent_done \"NAME/SEAT\"`, `on github pr_opened`), and what it starts: an `agent` or a
+`command` with a `project`. `on github` also takes `review_requested` and `checks_failed`: the
+session server asks the `gh` you are signed in with, in the `project`, about once a minute, and
+each pull request that is news starts one run (an agent is told its number, and no more).
+The session server keeps them: it must be running (it stays up while a schedule
 is on). `cursio doctor` says what is wrong with the ones that cannot run.
 ";
 

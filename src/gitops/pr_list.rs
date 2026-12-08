@@ -1,9 +1,9 @@
-//! The one reader of `gh pr list`, for the two questions that the window asks GitHub of the pull requests of a project: which of them GitHub merged, for the clean-up of a merged Task's Worktree (`merged.rs`),
-//! and where the pull request of each branch stands, for the list of sessions (`pulls.rs`). The command line, the way what `gh` printed is read, and what a `gh` that is missing, not signed in, or in a folder with
-//! no GitHub remote is told as are here, once: a reader says which pull requests it wants and which fields of each, and makes what it needs of the rows. The window alone asks it, so the headless server (which has no
-//! window for either) does not have it.
+//! The one reader of `gh pr list`, for the questions that are asked GitHub of the pull requests of a project: which of them GitHub merged, for the clean-up of a merged Task's Worktree (`merged.rs`),
+//! where the pull request of each branch stands, for the list of sessions (`pulls.rs`), and which are new, for the Automations that wait on GitHub (`pr_events.rs`, which the session server asks too). The command line,
+//! the way what `gh` printed is read, and what a `gh` that is missing, not signed in, or in a folder with no GitHub remote is told as are here, once: a reader says which pull requests it wants and which fields of each,
+//! and makes what it needs of the rows.
 
-use super::gh::{VIEW, failure, gh};
+use super::gh::{RawCheck, VIEW, failure, gh};
 use super::{Error, Ran};
 use serde::Deserialize;
 use std::path::Path;
@@ -11,11 +11,13 @@ use std::path::Path;
 /// How many of the newest pull requests are read: one that is older than these has nothing said of it.
 const NEWEST: &str = "200";
 
-/// What a reader asks of `gh pr list`: the pull requests in this state (`merged` or `all`) and these fields of each (`--json`).
+/// What a reader asks of `gh pr list`: the pull requests in this state (`open`, `merged` or `all`) and these fields of each (`--json`), narrowed by what `gh` itself understands
+/// (`--author @me`, `--search review-requested:@me`: GitHub says who `@me` is, so nobody's name is read or sent from here), or not narrowed at all (`&[]`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ask {
     pub state: &'static str,
     pub fields: &'static str,
+    pub narrow: &'static [&'static str],
 }
 
 /// How `gh` is run: with the words that come after its name, and what it came to. The `gh` of this machine in the folder of a project is `here`; a test gives another.
@@ -34,6 +36,8 @@ pub(super) struct Row {
     pub is_draft: bool,
     pub is_cross_repository: bool,
     pub url: Option<String>,
+    /// The checks of the commit the pull request stands at, as `gh pr view` lists them too (read by `gh::checks_of`).
+    pub status_check_rollup: Option<Vec<RawCheck>>,
 }
 
 /// The rows that `gh pr list --json` printed. What is not a list is told, not made into none.
@@ -44,7 +48,10 @@ pub(super) fn read(printed: &str) -> Result<Vec<Row>, Error> {
 /// What `gh pr list` printed of the newest pull requests that `ask` says, to be read with `read`: `gh` is run once, and what it says when it cannot answer is
 /// told as it is everywhere (`failure`).
 pub(super) fn printed(ask: Ask, run: RunGh) -> Result<String, Error> {
-    let ran = run(&["pr", "list", "--state", ask.state, "--limit", NEWEST, "--json", ask.fields])?;
+    let mut words = vec!["pr", "list", "--state", ask.state, "--limit", NEWEST];
+    words.extend(ask.narrow);
+    words.extend(["--json", ask.fields]);
+    let ran = run(words.as_slice())?;
     if !ran.ok() {
         return Err(failure(&ran));
     }

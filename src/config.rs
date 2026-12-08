@@ -4237,7 +4237,7 @@ pub(crate) const MOST_SCHEDULE_NAME: usize = 20;
 pub struct ScheduleConfig {
     /// What the history and the panes of its runs call it.
     pub name: String,
-    /// When: `every 30m`, `daily 09:00`, `weekly mon 10:00`, a cron line, `on file_changed "glob"`, `on agent_done "NAME/SEAT"`.
+    /// When: `every 30m`, `daily 09:00`, `weekly mon 10:00`, a cron line, `on file_changed "glob"`, `on agent_done "NAME/SEAT"`, `on github pr_opened`.
     pub when: String,
     /// The time zone of `when`, by its name (`Europe/Moscow`); by default this computer's.
     #[serde(default)]
@@ -4245,7 +4245,7 @@ pub struct ScheduleConfig {
     /// What is typed in a pane: it runs where `project` is, and the pane ends with it.
     #[serde(default)]
     pub command: Option<String>,
-    /// Where a `command` or an `agent` starts; `~` is the home folder.
+    /// Where a `command` or an `agent` starts; `~` is the home folder. What waits for GitHub (`on github ...`) asks the repository of this folder.
     #[serde(default)]
     pub project: Option<String>,
     /// An agent that is started and given `prompt`; it is done when it says so.
@@ -4322,9 +4322,10 @@ impl ScheduleConfig {
 
     /// What is wrong with it, against the machines there are.
     fn mistake(&self, had_rig: bool, machines: &[MachineConfig]) -> Option<String> {
-        if let Err(error) = self.spec() {
-            return Some(format!("when = \"{}\": {error}", self.when));
-        }
+        let spec = match self.spec() {
+            Ok(spec) => spec,
+            Err(error) => return Some(format!("when = \"{}\": {error}", self.when)),
+        };
         let zone = match self.zone() {
             Ok(zone) => zone,
             Err(error) => return Some(format!("tz: {error}")),
@@ -4341,6 +4342,15 @@ impl ScheduleConfig {
                 return Some("this rule starts a rig, and rigs are gone: choose an agent or a command".to_string());
             }
             return Some("starts nothing: say `agent = \"claude\"`, or `command = \"...\"`".to_string());
+        }
+        // What waits for GitHub asks it in the folder of its project on this computer: with no project there is no repository to ask about, and on another computer the folder is not the one that is asked in.
+        if matches!(spec, crate::schedule::Spec::Github { .. }) {
+            if said(&self.project).is_none() {
+                return Some("waits for GitHub, which is asked in a project's folder: say `project = \"~/code/app\"`".to_string());
+            }
+            if said(&self.machine).is_some() {
+                return Some("waits for GitHub on this computer, so it cannot run on another one: leave `machine` out".to_string());
+            }
         }
         if let Some(machine) = said(&self.machine)
             && !machines.iter().any(|one| one.name.trim().eq_ignore_ascii_case(machine))
@@ -8229,7 +8239,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # next, `cursio schedule history` what they did, `cursio schedule check "daily
 # 09:00"` what a time says. The times: every 30m (also 2h, 1d), daily 09:00,
 # weekdays 18:30, weekly mon 10:00, a cron line of five fields, on file_changed
-# "src/**/*.rs" debounce 30s, on agent_done "NAME/SEAT". The time zone is this
+# "src/**/*.rs" debounce 30s, on agent_done "NAME/SEAT", on github pr_opened (also
+# review_requested and checks_failed: it asks the gh you are signed in with, in
+# the project, about once a minute). The time zone is this
 # computer's unless tz says one (Europe/Moscow). What an automation starts is an
 # agent or a command in a project. A run that is due while the one before it
 # goes on is skipped, or with on_overlap set to queue, waits for it. A run is

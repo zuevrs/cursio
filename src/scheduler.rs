@@ -46,6 +46,9 @@ pub(crate) fn unix_now() -> Unix {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
 }
 
+/// The Automations that wait for something on GitHub (`on github pr_opened`): what is asked of the host for them, and what the host keeps between two looks.
+pub(crate) mod github;
+
 // ---- what a run starts ---------------------------------------------------------------------
 
 /// What one run starts: a pane named after the run (`nightly-7/run`).
@@ -205,6 +208,13 @@ pub trait Host {
     fn changed(&mut self, glob: &str) -> bool;
     /// What went wrong after a run began, in what it did in the background: the run, and what to tell.
     fn notes(&mut self) -> Vec<(u64, String)>;
+    /// Asks GitHub what happened in the folders that Automations wait on (`on github ...`), and does not wait for the answer: `watches` is everything that is waited for now, and what is not in it is forgotten.
+    /// What GitHub said comes back through `github_heard`. A host that has no GitHub to ask asks nothing.
+    fn github_ask(&mut self, _watches: &[github::Watch]) {}
+    /// What GitHub said since this was last asked: what is new for each folder and event that was waited for.
+    fn github_heard(&mut self) -> Vec<github::Heard> {
+        Vec::new()
+    }
 }
 
 struct Slot {
@@ -217,6 +227,8 @@ struct Slot {
     queued: Option<String>,
     /// The files that an event waits on changed last at this time, and are not quiet yet.
     changed: Option<Unix>,
+    /// What keeps GitHub from being asked for an event that waits on it, as it was last told in the history (`LookTrouble::kind`): it is told once, and again after a look that went well.
+    github_trouble: Option<&'static str>,
 }
 
 fn same(a: &ScheduleConfig, b: &ScheduleConfig) -> bool {
@@ -336,6 +348,8 @@ pub struct Engine {
     chains: HashMap<u64, Vec<String>>,
     /// The chain that a run which waits for the one before it (`on_overlap = "queue"`) will have, by the name of its Automation.
     queued_chains: HashMap<String, Vec<String>>,
+    /// When GitHub was last asked what the Automations that wait on it need.
+    github_asked: Unix,
 }
 
 impl Engine {
@@ -367,6 +381,7 @@ impl Engine {
             finished: Vec::new(),
             chains: HashMap::new(),
             queued_chains: HashMap::new(),
+            github_asked: now - github::EVERY,
         };
         engine.arm(config, now, true);
         (engine, recovered)
@@ -394,17 +409,17 @@ impl Engine {
                 .slots
                 .iter_mut()
                 .find(|slot| same(&slot.schedule, schedule))
-                .map(|slot| (slot.due, slot.queued.take(), slot.changed.take()));
-            let (due, queued, changed) = match carried {
+                .map(|slot| (slot.due, slot.queued.take(), slot.changed.take(), slot.github_trouble.take()));
+            let (due, queued, changed, github_trouble) = match carried {
                 Some(carried) => carried,
                 None => {
                     if !remember && schedule.enabled {
                         save_armed(&schedule.name, now);
                     }
-                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), None, None)
+                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), None, None, None)
                 }
             };
-            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed });
+            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble });
         }
         self.config = config;
         self.slots = slots;
@@ -421,6 +436,7 @@ impl Engine {
         }
         self.looked = now - LOOK_EVERY;
         self.polled = now - FILES_EVERY;
+        self.github_asked = now - github::EVERY;
     }
 
     /// How many things keep the server from ending when nothing else does: the schedules that are on and have a time to come (a moment that
@@ -517,7 +533,7 @@ impl Engine {
             note: None,
             read: false,
         };
-        match job_for(&schedule, id).and_then(|job| host.start(&job)) {
+        match job_for(&schedule, id).map(|job| github::with_event(job, &schedule, why)).and_then(|job| host.start(&job)) {
             Ok(seats) => {
                 run.seats = seats;
                 self.deadlines.push((now + i64::from(schedule.max_minutes) * 120, id));
@@ -629,6 +645,7 @@ impl Engine {
         }
         self.start_due(now, host);
         self.watch_files(now, host);
+        self.watch_github(now, host);
     }
 
     /// Ends the panes of the runs that are twice as old as they may be.
@@ -780,6 +797,60 @@ impl Engine {
             }
         }
     }
+
+    /// Hears what GitHub said since the last step, and asks it again when it is time: a pull request that is news starts a run of each Automation that waits for that event in that project.
+    fn watch_github(&mut self, now: Unix, host: &mut dyn Host) {
+        for heard in host.github_heard() {
+            self.github_heard(heard, now, host);
+        }
+        if now - self.github_asked < github::EVERY {
+            return;
+        }
+        self.github_asked = now;
+        let mut watches: Vec<github::Watch> = Vec::new();
+        for slot in self.slots.iter().filter(|slot| slot.schedule.enabled) {
+            if let (Spec::Github { event }, Some(folder)) = (&slot.spec, github::folder_of(&slot.schedule)) {
+                let watch = github::Watch { folder, event: *event };
+                if !watches.contains(&watch) {
+                    watches.push(watch);
+                }
+            }
+        }
+        // Also when there is nothing to wait for: the host lets go of what it knew, so that an Automation that is switched on again begins from what GitHub says then.
+        host.github_ask(&watches);
+    }
+
+    /// What GitHub said of one folder and event: a run for each pull request that is news of it, or, once, why it could not be asked.
+    fn github_heard(&mut self, heard: github::Heard, now: Unix, host: &mut dyn Host) {
+        for i in 0..self.slots.len() {
+            let slot = &self.slots[i];
+            let Spec::Github { event } = slot.spec else {
+                continue;
+            };
+            if event != heard.event || !slot.schedule.enabled || github::folder_of(&slot.schedule).as_deref() != Some(heard.folder.as_str()) {
+                continue;
+            }
+            let name = slot.schedule.name.clone();
+            match &heard.outcome {
+                Ok(numbers) => {
+                    self.slots[i].github_trouble = None;
+                    for &number in numbers.iter().take(github::MOST_AT_ONCE) {
+                        self.fire(i, &github::why_of(event, number), now, host);
+                    }
+                    if numbers.len() > github::MOST_AT_ONCE {
+                        let left = numbers.len() - github::MOST_AT_ONCE;
+                        self.skip(&name, "github", now, format!("{left} more pull requests came at the same time, and none of them started a run"));
+                    }
+                }
+                Err(trouble) => {
+                    if self.slots[i].github_trouble != Some(trouble.kind) {
+                        self.slots[i].github_trouble = Some(trouble.kind);
+                        self.skip(&name, "github", now, trouble.words.clone());
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---- the host of the real server -------------------------------------------------------------
@@ -797,6 +868,8 @@ pub struct Live {
     pending: Arc<Mutex<HashSet<u64>>>,
     told: Arc<Mutex<Vec<(u64, String)>>>,
     files: HashMap<String, BTreeMap<String, (u128, u64)>>,
+    /// What GitHub said to the Automations that wait on it, and which folders it is being asked of: the threads that ask (`github_ask`) and this one both use it.
+    github: Arc<Mutex<github::Listening>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -918,6 +991,7 @@ impl Live {
             pending: Arc::new(Mutex::new(HashSet::new())),
             told: Arc::new(Mutex::new(Vec::new())),
             files: HashMap::new(),
+            github: Arc::new(Mutex::new(github::Listening::default())),
         }
     }
 
@@ -1055,6 +1129,25 @@ impl Host for Live {
 
     fn notes(&mut self) -> Vec<(u64, String)> {
         std::mem::take(&mut *lock(&self.told))
+    }
+
+    fn github_ask(&mut self, watches: &[github::Watch]) {
+        let asks = lock(&self.github).begin(watches, unix_now());
+        for (folder, events) in asks {
+            let (shared, looking) = (self.github.clone(), folder.clone());
+            // `gh` may take as long as its own limit to answer, which is long on a bad network, so it is asked from a thread that nothing waits for. The folder is not asked again until it has answered.
+            let spawned = std::thread::Builder::new().name("schedule github".into()).spawn(move || {
+                let said = crate::gitops::ask_here(Path::new(&looking), &events);
+                lock(&shared).end(&looking, said);
+            });
+            if spawned.is_err() {
+                lock(&self.github).abandon(&folder);
+            }
+        }
+    }
+
+    fn github_heard(&mut self) -> Vec<github::Heard> {
+        lock(&self.github).take()
     }
 }
 
@@ -1269,6 +1362,9 @@ mod shells_tests;
 
 #[cfg(test)]
 mod chain_tests;
+
+#[cfg(test)]
+mod github_tests;
 
 #[cfg(test)]
 mod tests {

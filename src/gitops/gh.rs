@@ -397,7 +397,7 @@ struct RawPr {
 /// context and a state.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct RawCheck {
+pub(super) struct RawCheck {
     #[serde(rename = "__typename")]
     typename: Option<String>,
     name: Option<String>,
@@ -448,7 +448,7 @@ fn state_of(raw: &RawCheck) -> CheckState {
 
 /// The checks that GitHub lists, one for each name of a workflow's job: a run that was done again is listed twice, and
 /// the one that began last is the one that counts, so that a failure that was put right is not still a failure.
-fn checks_of(raw: &[RawCheck]) -> Checks {
+pub(super) fn checks_of(raw: &[RawCheck]) -> Checks {
     let mut kept: Vec<(String, (String, String), Check)> = Vec::new();
     for item in raw {
         let name = non_empty(&item.name).or_else(|| non_empty(&item.context)).unwrap_or_else(|| "check".to_string());

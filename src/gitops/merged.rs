@@ -10,7 +10,7 @@ use std::path::Path;
 
 /// What is asked of `gh pr list` for a clean-up: the merged pull requests, the branch of each, the commit it stood at, and when GitHub merged it. The newest
 /// 200 of them are read (`pr_list`): a Task whose pull request is older than these is not cleaned by itself: it stays.
-const ASK: Ask = Ask { state: "merged", fields: "number,headRefName,headRefOid,baseRefName,mergedAt" };
+const ASK: Ask = Ask { state: "merged", fields: "number,headRefName,headRefOid,baseRefName,mergedAt", narrow: &[] };
 
 /// A pull request that GitHub merged, as far as a clean-up needs it (`merged_pulls`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

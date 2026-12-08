@@ -2,6 +2,7 @@
 //! and a line for each run in its history. The page draws them; what they say is decided here, without a window.
 
 use crate::config::ScheduleConfig;
+use crate::gitops::PrEvent;
 use crate::runs::{Run, Status};
 use crate::schedule::{Spec, month_name};
 use crate::elapsed::{ago, span_fine, took_secs};
@@ -99,6 +100,11 @@ pub fn when_words_in(when: &str, year_now: i64) -> String {
         Spec::Every(seconds) => tr_f!("Every {span}", span = long_span(seconds)),
         Spec::FileChanged { glob, debounce } => tr_f!("When files that match {glob} change and are quiet for {span}", glob = glob, span = long_span(debounce)),
         Spec::AgentDone { rig, seat } => tr_f!("When {seat} of {rig} is done", seat = seat, rig = rig),
+        Spec::Github { event } => match event {
+            PrEvent::Opened => tr!("When a pull request is opened").to_string(),
+            PrEvent::ReviewRequested => tr!("When a review of a pull request is asked of you").to_string(),
+            PrEvent::ChecksFailed => tr!("When the checks of one of your pull requests fail").to_string(),
+        },
         Spec::At(_) => {
             let words: Vec<&str> = when.split_whitespace().collect();
             let first = words.first().map(|word| word.to_ascii_lowercase());
@@ -178,15 +184,25 @@ pub fn last_words(history: &[Run], name: &str, now: i64) -> String {
 }
 
 /// What started a run, in words.
-fn why_words(why: &str) -> &str {
-    match why {
+fn why_words(why: &str) -> String {
+    if let Some((event, number)) = crate::scheduler::github::pull_request_of(why) {
+        return match event {
+            PrEvent::Opened => tr_f!("by pull request #{number} being opened", number = number),
+            PrEvent::ReviewRequested => tr_f!("by a review of pull request #{number} being asked of you", number = number),
+            PrEvent::ChecksFailed => tr_f!("by the checks of pull request #{number} failing", number = number),
+        };
+    }
+    let words = match why {
         "schedule" => tr!("on its time"),
         "catch-up" => tr!("late, after the time was missed"),
         "manual" => tr!("by hand"),
         "file_changed" => tr!("by a change in the files"),
         "agent_done" => tr!("by an agent that finished"),
+        // What is told when GitHub could not be asked, or came with more pull requests than start runs (`scheduler::github`).
+        "github" => tr!("asking GitHub"),
         other => other,
-    }
+    };
+    words.to_string()
 }
 
 /// A line of a schedule's history: how it ended, when, how long it took, what started it, and what it said.

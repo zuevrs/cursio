@@ -9,7 +9,7 @@ use std::path::Path;
 /// What is asked of `gh pr list`: the pull requests of any state, with the number, the branch each came from, where it stands, whether it is a draft, whether it
 /// comes from another repository (a fork), and where it is on GitHub (its link, for the line of a session's menu that copies it). The newest 200 are read
 /// (`pr_list`): a branch whose pull request is older than these has no state to show.
-const ASK: Ask = Ask { state: "all", fields: "number,headRefName,state,isDraft,isCrossRepository,url" };
+const ASK: Ask = Ask { state: "all", fields: "number,headRefName,state,isDraft,isCrossRepository,url", narrow: &[] };
 
 /// Where a pull request stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

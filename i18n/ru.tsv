@@ -7876,6 +7876,9 @@ Once, {when}	Один раз, {when}
 Every {span}	Период: {span}
 When files that match {glob} change and are quiet for {span}	Когда изменились файлы по маске {glob} и затем была тишина: {span}
 When {seat} of {rig} is done	Когда закончит {seat} из {rig}
+When a pull request is opened	Когда открыт пулл-реквест
+When a review of a pull request is asked of you	Когда у вас просят ревью пулл-реквеста
+When the checks of one of your pull requests fail	Когда падают проверки вашего пулл-реквеста
 Every day at {time}	Каждый день в {time}
 Every weekday at {time}	Каждый будний день в {time}
 Every {days} at {time}	По дням недели: {days} в {time}
@@ -7902,6 +7905,10 @@ late, after the time was missed	с опозданием, после пропущ
 by hand	вручную
 by a change in the files	по изменению файлов
 by an agent that finished	по завершению агента
+by pull request #{number} being opened	из-за нового пулл-реквеста #{number}
+by a review of pull request #{number} being asked of you	из-за запроса вашего ревью пулл-реквеста #{number}
+by the checks of pull request #{number} failing	из-за упавших проверок пулл-реквеста #{number}
+asking GitHub	при запросе к GitHub
 {status}, {when}, took {took}, {why}{said}	{status}, {when}, заняло {took}, {why}{said}
 in {dir}	в {dir}
 Runs {command}	Запускает {command}

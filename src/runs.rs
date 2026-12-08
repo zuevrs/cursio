@@ -77,7 +77,8 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished: Option<i64>,
     pub status: Status,
-    /// What started it: `schedule`, `catch-up`, `manual`, `file_changed`, `agent_done`.
+    /// What started it: `schedule`, `catch-up`, `manual`, `file_changed`, `agent_done`, or what happened on GitHub to which pull request
+    /// (`github pr_opened #12`, `scheduler::github::why_of`). A run that was not made because GitHub could not be asked says `github`.
     pub why: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seats: Vec<Seat>,
