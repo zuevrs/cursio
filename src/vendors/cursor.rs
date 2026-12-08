@@ -239,10 +239,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         "restore", "auto-run", "sh", "run", "compress", "zen", "name", "title", "lines", "numbers", "thoughts", "thinking-blocks",
         // The unified program's own commands (2.0.9; its two tables of commands, read from its pages): its screen has them and its protocol advertises none of the 31, so a Thread sent each
         // to its model as words, a turn that is billed. Twenty-four are commands and seven are short names of others; the tables do not say which seven, so they are not told apart here.
+        // The page of plan mode names two more aliases of `view-plan` (`show-plan` and `plan-view`: read on 2026-12-08) that the tables do not, so they close the list and make it 33.
         // `shell` stays in the first list: the unified program has `!` for its shell and no `/shell`, so for that program the name should be the window's own, but the card cannot tell the
         // two programs apart yet (`card_screen_only` takes this one list whichever is on the computer).
         "agents", "changelog", "compact-mode", "config-agents", "connectors", "dashboard", "density", "export", "find", "home", "import-claude", "m", "marketplace", "mcps", "mem", "ml",
         "multiline", "personas", "privacy", "queue", "release-notes", "remember", "sessions", "share", "t", "terminal-setup", "timestamps", "transcript", "view-plan", "vim-mode", "workflows",
+        "show-plan", "plan-view",
     ],
     // Its sign-in is its own `cursor-agent login` or the agent's browser page, and no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
@@ -277,7 +279,7 @@ fn cursor_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
 /// help had grown `--auto-review` (Edits, below), and names `-p` and `--add-dir`, which are named and raise nothing.
 ///
 /// The table holds the words of BOTH programs that `cursor-agent` can be (`kind`): Cursor's own (the rows above the line that says so) and the unified Grok CLI (the rows after it, from its
-/// `--help` of 2.0.9). A word of the one that the other program does not know is no start (the program refuses a flag it does not have), so reading it as raising costs nothing, and a table that
+/// `--help` of 2.0.9, and from its page of flags read on 2026-12-08 for the Claude Code names that it accepts as aliases). A word of the one that the other program does not know is no start (the program refuses a flag it does not have), so reading it as raising costs nothing, and a table that
 /// dropped the legacy words on a computer with the unified program would read `cursor-agent --force` as nothing. What the table does with a word it does not hold is to ignore it (the line is read at
 /// the floor, `Safe`): it is not read as full power. So a word of the unified program whose help does not say what it does is held here at `Full` (`--permission-mode dontAsk`, `--no-plan`), the reading
 /// that can refuse a helper that did not need refusing and never lets one start with more than its Manager.
@@ -368,6 +370,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: None,
             level: super::power::Level::Full,
             why: "the unified program's help (2.0.9): `--always-approve` auto-approves tool executions, the word of Grok's card that is Full (`grok.rs`), and the one that replaces `--force`",
+        },
+        super::power::PowerWord {
+            flags: &["--dangerously-skip-permissions"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the unified program's page of flags (read on 2026-12-08): \"Claude Code flag names are accepted as aliases where they overlap\", and `--dangerously-skip-permissions` is the one of them that skips every ask, as `--always-approve` does; held at the floor it let a helper start above its Manager",
         },
         super::power::PowerWord {
             flags: &["--permission-mode"],

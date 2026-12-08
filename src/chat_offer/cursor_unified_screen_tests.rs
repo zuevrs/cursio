@@ -1,18 +1,19 @@
-//! The commands of the unified Cursor Agent's screen that no door named (`VendorSpec::screen_only` of Cursor's card): 31 names that its two tables of commands have, that its protocol does not
-//! advertise and that the window does not answer. Typed in a Thread each went to the model as words, a turn that is billed; now each is said where the screen is, as the older names of the card
-//! are, and none is words for the model. What the program advertises under a name, and a skill of that name, stay the agent's. The older names of the card and its aliases are in
-//! `screen_lists_tests`.
+//! The commands of the unified Cursor Agent's screen that no door named (`VendorSpec::screen_only` of Cursor's card): 33 names, 31 from its two tables of commands and two aliases of `view-plan`
+//! from its page of plan mode, that its protocol does not advertise and that the window does not answer. Typed in a Thread each went to the model as words, a turn that is billed; now each is
+//! said where the screen is, as the older names of the card are, and none is words for the model. What the program advertises under a name, and a skill of that name, stay the agent's. The older
+//! names of the card and its aliases are in `screen_lists_tests`.
 
 use super::screen_lists_tests::{thread_of, typed_forms};
 use super::*;
 
-/// The 31 names, in the order that the card lists them.
-pub(super) const UNIFIED_SCREEN: [&str; 31] = [
+/// The 33 names, in the order that the card lists them: the 31 of the tables, and after them the two aliases of `view-plan` that the page of plan mode names (read on 2026-12-08).
+pub(super) const UNIFIED_SCREEN: [&str; 33] = [
     "agents", "changelog", "compact-mode", "config-agents", "connectors", "dashboard", "density", "export", "find", "home", "import-claude", "m", "marketplace", "mcps", "mem", "ml",
     "multiline", "personas", "privacy", "queue", "release-notes", "remember", "sessions", "share", "t", "terminal-setup", "timestamps", "transcript", "view-plan", "vim-mode", "workflows",
+    "show-plan", "plan-view",
 ];
 
-/// What the program advertised in a recorded turn (2026-12-04), less the skills of the person who recorded it: its own commands, 32 of the 76 names it said. None of the 31 is among them.
+/// What the program advertised in a recorded turn (2026-12-04), less the skills of the person who recorded it: its own commands, 32 of the 76 names it said. None of the 33 is among them.
 const ADVERTISED: [&str; 32] = [
     "compact", "always-approve", "memory", "flush", "dream", "context", "hooks-trust", "hooks-list", "hooks-add", "hooks-remove", "hooks-untrust", "plugins", "reload-plugins",
     "session-info", "feedback", "deep-research", "workflow", "build-with-ai", "builtin:imagine", "builtin:imagine-video", "builtin:loop", "code-review", "create-skill",
@@ -24,7 +25,7 @@ fn skill(name: &str) -> Skill {
 }
 
 #[test]
-fn each_of_the_31_names_is_said_where_the_screen_is_and_none_goes_to_the_model_as_words() {
+fn each_of_the_33_names_is_said_where_the_screen_is_and_none_goes_to_the_model_as_words() {
     let card = Product::Cursor.spec();
     let talk = thread_of(card, &ADVERTISED);
     for name in UNIFIED_SCREEN {
@@ -44,7 +45,7 @@ fn a_name_that_the_program_advertises_and_a_skill_of_the_name_stay_the_agents() 
     for name in ["context", "memory", "goal", "compact", "feedback", "plugins", "builtin:loop"] {
         assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the program says it has");
     }
-    // A name of the 31 that a newer program advertises is its own in the same way, and so is a skill of the name.
+    // A name of the 33 that a newer program advertises is its own in the same way, and so is a skill of the name.
     let newer = thread_of(card, &UNIFIED_SCREEN);
     for name in UNIFIED_SCREEN {
         assert_eq!(said(&newer, &[], &format!("/{name} now")), Said::Agent, "/{name} is what a newer program says it has");

@@ -292,7 +292,7 @@ fn every_command_of_cursor_agents_screen_is_said_where_it_is_and_none_is_said_to
             assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of Cursor Agent's screen, and the Thread has none of it");
         }
     }
-    // Mended to the new fact: the card also lists the 31 names of the unified program's tables, after the aliases (`cursor_unified_screen_tests`).
+    // Mended to the new fact: the card also lists the names of the unified program's tables and of its page of plan mode, after the aliases (`cursor_unified_screen_tests`).
     let unified = super::cursor_unified_screen_tests::UNIFIED_SCREEN.len();
     assert_eq!(card.screen_only.len(), CURSOR_SCREEN.len() + CURSOR_ALIASES.len() + unified, "the card lists these names, the aliases that follow and the unified program's, and no other");
 }

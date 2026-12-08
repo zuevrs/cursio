@@ -243,6 +243,9 @@ fn the_table_reads_the_words_of_both_kinds_whichever_one_is_on_the_computer() {
         ("cursor-agent -p hello", Level::Safe),
         // The unified program's: each word that lifts what it asks before it acts, at the level that its help says it does.
         ("cursor-agent --always-approve", Level::Full),
+        // The Claude Code name that its page of flags says it accepts for the same thing (read on 2026-12-08): alone, and beside words that raise nothing.
+        ("cursor-agent --dangerously-skip-permissions", Level::Full),
+        ("cursor-agent --resume abc --dangerously-skip-permissions --model auto", Level::Full),
         ("cursor-agent --permission-mode bypassPermissions", Level::Full),
         ("cursor-agent --permission-mode=bypassPermissions", Level::Full),
         ("cursor-agent --permission-mode acceptEdits", Level::Edits),
@@ -270,6 +273,7 @@ fn a_word_that_the_table_does_not_know_asks_for_nothing_and_a_word_that_is_not_u
     // What the table does today with a word it does not name: it is not read, so the start is at the floor of the card (`Safe`), and nothing is refused for what is not understood.
     assert_eq!(asked_by("cursor-agent --some-flag-that-is-not-in-any-help"), Level::Safe);
     assert_eq!(asked_by("cursor-agent --permission-mode somethingNew"), Level::Safe, "an id of a mode that the help does not list is not read");
+    assert_eq!(asked_by("cursor-agent --dangerously-skip-permission"), Level::Safe, "a name is read whole: one letter short of the alias is no flag that the program has");
     // The words whose help names them and does not say what they lift are held at the safe reading, which is full power, so a helper is never started with one that its Manager does not have.
     assert_eq!(asked_by("cursor-agent --permission-mode dontAsk"), Level::Full);
     assert_eq!(asked_by("cursor-agent --no-plan"), Level::Full);
@@ -292,6 +296,7 @@ fn a_helper_never_starts_with_more_power_than_its_manager_on_the_unified_words_t
         for manager in [safe, plain] {
             for (helper, what) in [
                 ("cursor-agent --always-approve", "for full access"),
+                ("cursor-agent --dangerously-skip-permissions", "for full access"),
                 ("cursor-agent --permission-mode bypassPermissions", "for full access"),
                 ("cursor-agent --permission-mode dontAsk", "for full access"),
                 ("cursor-agent --no-plan", "for full access"),
@@ -309,7 +314,13 @@ fn a_helper_never_starts_with_more_power_than_its_manager_on_the_unified_words_t
         assert_eq!(refused("cursor-agent --permission-mode acceptEdits", edits), Ok(()), "{kind:?}");
         assert_eq!(refused("cursor-agent --always-approve", edits), Err(refusal("for full access")), "{kind:?}");
         // A Manager with full access may give any of it.
-        for helper in ["cursor-agent --always-approve", "cursor-agent --permission-mode bypassPermissions", "cursor-agent --permission-mode dontAsk", "cursor-agent --no-plan"] {
+        for helper in [
+            "cursor-agent --always-approve",
+            "cursor-agent --dangerously-skip-permissions",
+            "cursor-agent --permission-mode bypassPermissions",
+            "cursor-agent --permission-mode dontAsk",
+            "cursor-agent --no-plan",
+        ] {
             assert_eq!(refused(helper, full), Ok(()), "{kind:?}: {helper}");
         }
         // The words of Cursor's own program are held the same way as before.
@@ -370,4 +381,28 @@ fn the_line_that_the_program_said_is_kept_for_the_file_it_said_it_for_and_looked
     assert_eq!(kept_with(&dir.join("kept_other.json"), &program, || None), None);
     assert_eq!(kept_with(&dir.join("kept_odd.json"), &program, || Some("what is this".to_string())), Some(ProgramKind::Unknown));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- the update ----------------------------------------------------------------------------------------
+
+/// The script that the card's feed reads names Cursor's own program by its day, `2026.12.04-3564be9`; the unified program says `2.0.9` under the same name. They are the versions of two programs and
+/// have no order, but the numbers of a core put 2 before 2026, so a computer with the unified program was shown a newer Cursor Agent for ever. Nothing here starts a program or asks a page.
+#[test]
+fn the_unified_programs_version_is_not_behind_the_day_that_cursors_own_script_names() {
+    use crate::update_check::agents::{Look, installed_in, learn, newer};
+    const NEWEST: &str = "2026.12.04-3564be9";
+    let unified = installed_in(UNIFIED_LINE).expect("the unified line says a version");
+    let legacy = installed_in(LEGACY_LINE).expect("the legacy line says a version");
+    assert_eq!((unified.as_str(), legacy.as_str()), ("2.0.9", LEGACY_LINE));
+    let rows = |installed: &str| {
+        let told = Look::Told { installed: installed.to_string(), newest: NEWEST.to_string() };
+        newer(&learn(crate::update_check::Record::default(), &[(VendorId::Cursor, told)], 1_800_000_000))
+    };
+    // Cursor's own program, as it was: two days behind is a row, and the newest build itself has none.
+    assert_eq!(rows(legacy.as_str()).len(), 1);
+    assert!(rows(NEWEST).is_empty());
+    // The unified program has no row against that day, whatever its version is.
+    for version in [unified.as_str(), "2.0.13", "3000.16.16"] {
+        assert!(rows(version).is_empty(), "{version}");
+    }
 }

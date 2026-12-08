@@ -153,10 +153,15 @@ pub fn short(text: &str) -> &str {
 
 /// Is `newest` a higher version than `installed`? Equal is not newer. A text that is not a version, on either side, is never newer
 /// and has nothing newer than it. Two builds that are named by their day (`dated`) are told by their day alone: the same day with another
-/// hash is one day's second build and not a newer one, and a hash is never read as a pre-release that sorts higher.
+/// hash is one day's second build and not a newer one, and a hash is never read as a pre-release that sorts higher. A build named by its day
+/// and a version that is not are the versions of two programs and have no order between them: the unified program that `cursor-agent` can be
+/// says `2.0.9` where the script of Cursor's own program names a day, and by the numbers of the core 2 is before 2026, which told every computer
+/// with the unified program for ever that a newer build was out.
 pub fn is_newer(installed: &str, newest: &str) -> bool {
-    if let (Some(installed), Some(newest)) = (dated(installed.trim()), dated(newest.trim())) {
-        return installed < newest;
+    match (dated(installed.trim()), dated(newest.trim())) {
+        (Some(installed), Some(newest)) => return installed < newest,
+        (None, None) => {}
+        _ => return false,
     }
     match (read(installed), read(newest)) {
         (Some(installed), Some(newest)) => order(&installed, &newest) == Ordering::Less,
@@ -381,6 +386,19 @@ mod tests {
         assert!(is_dated_build("2026.11.13-eacade1") && is_dated_build("2026.1.3-ABCDEF0") && is_dated_build("2026.11.13-1234567"), "hex of either case, digits too");
         // A day that is not one has no day to tell by: the two are told by semver, and a core with a month of 13 is only a number to it.
         assert!(!is_newer("2026.13.01-eacade1", "2026.13.01-eacade1") && !is_newer("latest", "2026.11.13-eacade1"), "and junk is never newer");
+    }
+
+    /// The unified program that `cursor-agent` can be says `2.0.9` where the script of Cursor's own program names `2026.12.04-3564be9`: the two have no order, whichever is asked of which.
+    #[test]
+    fn a_build_of_a_day_and_a_version_that_is_not_one_have_no_order_between_them() {
+        const DAY: &str = "2026.12.04-3564be9";
+        for numbered in ["2.0.9", "2.0.13", "0.1.0-alpha.2", "1.19.6", "2026.1.1", "2026.12.04", "3000.16.16", "v2.0.9"] {
+            assert!(!is_newer(numbered, DAY), "{DAY} is not newer than {numbered}");
+            assert!(!is_newer(DAY, numbered), "{numbered} is not newer than {DAY}");
+        }
+        // Two of one kind are told as they were: two builds of a day by their day, any others by the numbers of their core.
+        assert!(is_newer("2026.12.02-5c6ebdc", DAY) && !is_newer(DAY, "2026.12.02-5c6ebdc"));
+        assert!(is_newer("2.0.9", "2.0.13") && !is_newer("2.0.13", "2.0.9"));
     }
 
     #[test]
