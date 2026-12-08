@@ -471,17 +471,10 @@ impl SettingsView {
         }
     }
 
-    /// A test's page, told what the status commands said of these agents (by id), and with the commands run at once on the programs that its folder of stand-ins holds
-    /// (`catalogue_ask_status_now`).
+    /// A test's page, told what the status commands said of these agents (by id).
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_told_status(&mut self, said: Vec<(String, Option<bool>)>, cx: &mut Context<Self>) {
         self.catalogue_status_told(said, cx);
-    }
-
-    /// A test's page asks the status commands now, on this window's executor (the folders of stand-in programs are the test's own).
-    #[cfg(all(test, feature = "offscreen"))]
-    pub(super) fn catalogue_ask_status_now(&mut self, cx: &mut Context<Self>) {
-        self.catalogue_spawn_status(true, cx);
     }
 
     /// Whether the agent is the one a new Thread starts with: the project's own choice where `This project` is chosen.

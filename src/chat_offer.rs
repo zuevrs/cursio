@@ -1063,7 +1063,7 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
             }
         }
     }
-    let (near, far): (Vec<(u8, Offer)>, Vec<(u8, Offer)>) = ranked_slash(&theirs, &kept, &typed).into_iter().partition(|(rank, _)| *rank < APART);
+    let (near, far): (Vec<_>, Vec<_>) = ranked_slash(&theirs, &kept, &typed).into_iter().partition(|(rank, _)| *rank < APART);
     rows.extend(near.into_iter().map(|(_, offer)| offer));
     if !typed.is_empty() {
         let (terminal, door) = (talk.screen, door_of(talk));

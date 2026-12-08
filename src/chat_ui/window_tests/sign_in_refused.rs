@@ -52,7 +52,7 @@ fn back_from_the_screen(cx: &mut TestAppContext, who: &str, screen: Vec<u8>) -> 
             let mut spec = view.read(cx).ask_spec(&ask, ix, cx);
             view.read(cx).sign_in_opens(&ask, &mut spec, cx);
             view.read(cx).sign_in_refused_notes(&mut spec, cx);
-            let refused = crate::vendors::by_name(who).is_some_and(|vendor| crate::sign_in_refused::is_refused(vendor));
+            let refused = crate::vendors::by_name(who).is_some_and(crate::sign_in_refused::is_refused);
             (spec.notes.clone(), refused)
         })
         .unwrap()

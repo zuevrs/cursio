@@ -1036,12 +1036,14 @@ impl Walk {
 
     /// Two frames, the last of them looked at for (f) when `look` says so or when the window does not move (no animation is under way
     /// then): a control name that it painted at two places is two controls of one name. A frame in the middle of an animation may hold both
-    /// the layout that goes and the one that comes (the strip of tabs and the sidebar while the tabs change place), as it should.
+    /// the layout that goes and the one that comes (the strip of tabs and the sidebar while the tabs change place), as it should. The first of the two frames is not looked at: a head
+    /// that reads the place that the bar measured in the last frame (`head_row::group_marker`) asks for another frame when that place moved (after a Resize, say), and the window draws it in
+    /// the same call, so the first frame holds the tools of the Files head at the old place and at the new, as no person sees it.
     fn frames_looking(&mut self, look: bool, cx: &mut TestAppContext) {
-        for _ in 0..2 {
+        for turn in 0..2 {
             crate::probe::start_counting_places();
             cx.update_window(self.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-            if look || !crate::widgets::moves() {
+            if turn == 1 && (look || !crate::widgets::moves()) {
                 for twice in crate::probe::names_at_two_places() {
                     if shared_on_purpose(&twice) {
                         self.tally.shared_names += 1;

@@ -2162,6 +2162,7 @@ const NOTE_GAP: f32 = 6.0;
 /// The note of a pane as a card of the column (`notice_card::card`): it comes in over `widgets::FADE`; an error (`say_error`) comes in and stays until it is put away, and a note that goes
 /// by itself is kept, clear, while the pointer is on it (`pointed`) or its message is open; a click on it puts it away (`away`). `width` is how wide the column leaves a card: a sentence that
 /// cannot be told in one line of that room (the refusal of a choice is sixty letters) is cut by its line and has the words that open it (`toggle`), where an error has its cross as well (`close`).
+#[allow(clippy::too_many_arguments)]
 fn pane_note(
     note: &PaneNote,
     theme: Theme,

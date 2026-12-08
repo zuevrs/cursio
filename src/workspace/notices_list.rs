@@ -105,7 +105,7 @@ impl Workspace {
         if words.is_empty() {
             return;
         }
-        let lines = text.trim().contains('\n').then(|| text.trim().to_string()).unwrap_or_default();
+        let lines = if text.trim().contains('\n') { text.trim().to_string() } else { Default::default() };
         let notice = if bad { Notice::problem(words.clone()) } else { Notice::fact(words.clone()) };
         self.tell_notice(notice.with_details(lines).keyed(format!("foot: {words}")), cx);
     }

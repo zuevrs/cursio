@@ -146,7 +146,7 @@ impl Workspace {
                 // A level chosen in the foot of another agent's tab of the first menu: the word that its next Thread starts with, written to the config and told to the Threads.
                 ChatEvent::StartWith { agent, word, value } => this.start_word_changed(agent, *word, value.clone(), cx),
                 // `/upgrade`: the update that the Agents page's `Update` runs, for the agent of this Thread, said in this Thread.
-                ChatEvent::UpdateAgent(key) => this.agent_update_from_thread(id, *key, window, cx),
+                ChatEvent::UpdateAgent(key) => this.agent_update_from_thread(id, key, window, cx),
                 // Control-G: the words of the field go to the person's own editor, in a tab of its own, and come back when it ends.
                 ChatEvent::EditDraft(words) => this.draft_edit_start(id, words.clone(), window, cx),
                 // `Zoom pane` on the card of a Thread that has no room in its pane: the pane is given the whole of its tab.

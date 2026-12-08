@@ -52,7 +52,7 @@ fn the_question_has_the_name_without_the_logo_in_its_line_and_the_answer_is_the_
     type_words(cx, &o, "daily pages");
     press(cx, &o, "enter");
     let pick = Pick::ProjectName(FOLDER.to_string(), Some("daily pages".to_string()));
-    assert_eq!(*o.heard.borrow(), [pick.clone()], "the pick that the field of the page makes, for the folder of the project");
+    assert_eq!(*o.heard.borrow(), std::slice::from_ref(&pick), "the pick that the field of the page makes, for the folder of the project");
     assert!(!list_is_open(cx, &o), "the question is gone");
     assert!(window_says(cx, &o).is_some_and(|said| said.contains("daily pages")), "the window says what it did");
     let text = crate::config_edit::apply(&config, &pick.changes()).unwrap();
@@ -96,7 +96,7 @@ fn nothing_typed_takes_the_name_out_and_the_folders_name_is_used_again(cx: &mut 
     press(cx, &o, "backspace");
     press(cx, &o, "enter");
     let pick = Pick::ProjectName(FOLDER.to_string(), None);
-    assert_eq!(*o.heard.borrow(), [pick.clone()], "the key comes out as the page's `Use the folder's name` takes it");
+    assert_eq!(*o.heard.borrow(), std::slice::from_ref(&pick), "the key comes out as the page's `Use the folder's name` takes it");
     assert!(window_says(cx, &o).is_some(), "the window says what it did");
     let text = crate::config_edit::apply(&config, &pick.changes()).unwrap();
     let about = Config::parse(&text).unwrap().project_about(Path::new(FOLDER));

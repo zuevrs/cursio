@@ -283,6 +283,7 @@ impl ChatView {
 ///   has started; a child that is set to work again in the same card), and a clock that stopped there would stand still under a row that says the helper works.
 /// - A call that ended while the helper kept going (Claude Code's background `Agent` call ends at once, "launched", and the helper's steps come after it) is timed to the end of
 ///   the last step that ended after it, and not to the one second of the launch. An open step is left out, so that a step whose end never came makes no time that grows for ever.
+///
 /// A helper that stands as over keeps the time it had: the end of its turn closed what was open (`view_draft`), and nothing here lets it grow.
 pub(super) fn helper_time(card: &Took, steps: &[Took], at_work: bool, now: Instant) -> Duration {
     #[cfg(feature = "offscreen")]

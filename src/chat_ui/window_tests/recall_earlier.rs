@@ -33,7 +33,7 @@ fn homes_in(base: &Path) -> Homes {
 fn thread_window(who: &str, name: &str, cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>) {
     let events = vec![Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
     let (guard, handle, terminal, _view) = chat_window(cx, true, events);
-    let folder = crate::os_fs::canonical(&a_project(name)).unwrap();
+    let folder = crate::os_fs::canonical(a_project(name)).unwrap();
     terminal.update(cx, |terminal, _| terminal.cwd = Some(folder));
     (guard, handle, terminal)
 }

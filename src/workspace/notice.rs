@@ -509,11 +509,6 @@ impl Workspace {
         self.notice_at(text, Level::Error, cx);
     }
 
-    /// Words that say that something was done (a tick before them), for a moment.
-    pub(super) fn notice_done(&mut self, text: impl AsRef<str>, cx: &mut Context<Self>) {
-        self.notice_at(text, Level::Ok, cx);
-    }
-
     /// The line at the foot says `text` at `level`, and the list of notices keeps it (a refusal and an error are problems there).
     pub(super) fn notice_at(&mut self, text: impl AsRef<str>, level: Level, cx: &mut Context<Self>) {
         self.notice_of_the_foot(text.as_ref(), level.bad(), cx);
@@ -809,6 +804,7 @@ fn ebb_line(notice: &Notice, theme: &Theme) -> Option<gpui_kit::AnyElement> {
 /// The line as it is drawn: the card (`notice_card::card`) with the mark of how it stands, the words, and the button when there is one. A line that goes by itself is told when the pointer is on it
 /// (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand. Its message has the words that open it (`toggle`) where it is longer than its line, and an
 /// error that stays has a cross (`close`). `kept` is the error that stays beside the line that is up: it has its own names.
+#[allow(clippy::too_many_arguments)]
 fn line(
     notice: &Notice,
     kept: bool,

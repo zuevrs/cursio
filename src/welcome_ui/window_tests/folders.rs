@@ -18,7 +18,14 @@ fn folder(name: &str, agent: Product, ago: &str) -> Folder {
 
 #[cfg(unix)]
 fn three() -> Vec<Folder> {
-    vec![folder("alpha", Product::Claude, "1h ago"), folder("beta", Product::Codex, "yesterday"), folder("gamma-api", Product::Pi, "5d ago")]
+    // A row holds its age as words, in the language of the window that made the row (`elapsed::ago_at` says them when the history is read), and the page shows what a row holds: the rows of
+    // a test that speaks Russian are made in Russian, as the read would make them.
+    let day = 86_400;
+    vec![
+        folder("alpha", Product::Claude, &crate::elapsed::ago(3_600)),
+        folder("beta", Product::Codex, &crate::elapsed::ago(day)),
+        folder("gamma-api", Product::Pi, &crate::elapsed::ago(5 * day)),
+    ]
 }
 
 /// What the test gave as the history is taken back when its card is gone, for the thread may run another test.

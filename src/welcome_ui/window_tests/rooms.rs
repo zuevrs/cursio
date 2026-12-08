@@ -46,8 +46,8 @@ fn the_room_that_the_line_in_the_foot_is_balanced_for_is_never_less_than_the_roo
             let spots = spots(cx, handle);
             let [line_x, _, line, high] = spots["welcome-update-line"];
             let [next_x, _, next, _] = spots["welcome-next"];
-            // The line has the foot from its own left edge to the gap in front of Continue.
-            let room = next_x - FOOT_GAP - line_x;
+            // The line has the foot from its own left edge to the gap in front of Continue. The spot of a button is its label's, which has 14 points of the button at each side (as for Skip above).
+            let room = next_x - 14.0 - FOOT_GAP - line_x;
             let worked = cx.update_window(handle, |_, window, _| foot_room(window)).expect("the window is open");
             // Never less than the layout gives (a line that fits would break), and not much more (the balance would not hold).
             assert!(worked >= room - 0.51, "the line is balanced for {worked} and has {room}, Continue is {next} wide ({size:?}, russian {russian})");

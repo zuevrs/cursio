@@ -165,7 +165,7 @@ fn a_press_of_the_command_opens_its_page_and_picks_nothing_and_a_word_finds_a_va
         assert!(lit(&said).contains(&format!("{pick:?}")), "{command:?}: `{word}` finds {pick:?}: {said}");
         press(cx, &o, "enter");
         assert!(!list_is_open(cx, &o), "{command:?}: the page is gone");
-        assert_eq!(*o.heard.borrow(), [pick.clone()], "{command:?}: the pick hands on the value that was found");
+        assert_eq!(*o.heard.borrow(), std::slice::from_ref(&pick), "{command:?}: the pick hands on the value that was found");
         o.heard.borrow_mut().clear();
     }
 }

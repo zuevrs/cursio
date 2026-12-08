@@ -51,17 +51,12 @@ const GROUPS: &[Group] = &[
     Group { name: "Chart", kit: &["chart"], text: &[], shown: Shown::Never },
     Group { name: "Questionnaire", kit: &["questionnaire"], text: &[], shown: Shown::Never },
     Group { name: "Speech", kit: &["speech"], text: &[], shown: Shown::Never },
-    Group {
-        name: "Diff",
-        kit: &["diff"],
-        text: &[],
-        shown: Shown::English("seen: the states of a file, the lines that the patch does not hold or that are folded, the two sides, the lines of a conflict, in the diff of the Changes peek"),
-    },
+    Group { name: "Diff", kit: &["diff"], text: &[], shown: Shown::Never },
 ];
 
 /// How many of the kit's texts a Russian window shows in English: those of the groups that the program makes a component of and that say words (`Shown::English`). It goes to none when the kit
 /// has its Russian, and it is never raised to let a component through: a kit that grows a text for such a group is told by this number.
-const KIT_TEXTS_IN_ENGLISH: usize = 51;
+const KIT_TEXTS_IN_ENGLISH: usize = 15;
 
 /// The kit's own English table: each key (`Diff.NoChanges`) and its text.
 fn kit_english() -> BTreeMap<String, String> {

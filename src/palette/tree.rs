@@ -125,12 +125,12 @@ pub(super) fn forest(items: &[(String, Option<String>)]) -> Vec<(usize, Option<u
     };
     let mut tops: Vec<usize> = Vec::new();
     let mut under: Vec<Vec<usize>> = vec![Vec::new(); items.len()];
-    for at in 0..items.len() {
+    for (at, parent) in up.iter().enumerate() {
         let top = top_of(at);
         if !tops.contains(&top) {
             tops.push(top);
         }
-        if let Some(parent) = up[at] {
+        if let Some(parent) = *parent {
             under[parent].push(at);
         }
     }

@@ -289,7 +289,7 @@ fn a_stop_inside_a_word_shows_the_words_before_it_and_waits_for_the_rest_of_it()
         seen.push(gov.show(t, &text[..18]).chars);
     }
     assert!(seen.iter().all(|&chars| chars <= 15), "half a word was in view during the stop: {seen:?}");
-    assert!(seen.iter().any(|&chars| chars == 15), "the words before the half word came into view: {seen:?}");
+    assert!(seen.contains(&15), "the words before the half word came into view: {seen:?}");
     // The rest of the word comes a moment later: the word is in view whole, and never as half of itself.
     gov.arrive(400, 20);
     for t in (400..700).step_by(16) {

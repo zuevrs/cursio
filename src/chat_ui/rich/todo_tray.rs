@@ -27,7 +27,9 @@ const BODY_FOOT: f32 = 8.0;
 pub(in crate::chat_ui) const SHOWN: usize = 8;
 /// How many rows before the one at work the window keeps in sight.
 const BEFORE: usize = 2;
-/// The tallest the body of the tray can be: eight rows, the two that say what is left out, and a second line for every task that waits.
+/// The tallest the body of the tray can be: eight rows, the two that say what is left out, and a second line for every task that waits. Only the test that holds the body to it reads it:
+/// the page that holds the list reads the height that the tray measured.
+#[cfg(test)]
 pub(in crate::chat_ui) const BODY_MOST: f32 = BODY_TOP + BODY_FOOT + (2 * SHOWN + 2) as f32 * LINE + (SHOWN + 1) as f32 * GAP;
 /// How wide the Thread must be for the head to say in words how many tasks are blocked, besides the colour of its ring: in a narrower one the words would take the room of the task's
 /// own name, which is what the head is for, and the blocked task still has its row, in the warning's colour, when the tray is open.

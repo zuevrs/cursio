@@ -194,9 +194,9 @@ fn around_the_largest_move(frames: &[Frame], from: usize) -> String {
         }
     }
     let mut out = format!("the largest move of an old row, {most:.0} points, is in frame {at}:");
-    for n in at.saturating_sub(3)..(at + 4).min(frames.len()) {
-        let rows: Vec<String> = rows_of(&frames[n]).iter().filter(|row| row.item >= 17).map(|row| format!("{}.{} {:.0}+{:.0}", row.item, row.part, row.top, row.height)).collect();
-        out.push_str(&format!("\n  frame {n} ({} ms): {} [{}]", frames[n].ms, rows.join(" | "), frames[n].note.clone().unwrap_or_default()));
+    for (n, frame) in frames.iter().enumerate().take((at + 4).min(frames.len())).skip(at.saturating_sub(3)) {
+        let rows: Vec<String> = rows_of(frame).iter().filter(|row| row.item >= 17).map(|row| format!("{}.{} {:.0}+{:.0}", row.item, row.part, row.top, row.height)).collect();
+        out.push_str(&format!("\n  frame {n} ({} ms): {} [{}]", frame.ms, rows.join(" | "), frame.note.clone().unwrap_or_default()));
     }
     out
 }

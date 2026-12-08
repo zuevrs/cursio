@@ -27,8 +27,7 @@ fn entry(id: &str) -> catalogue::Entry {
 
 /// A Thread of `who` with `events` told to it, in order.
 fn thread(who: &str, events: Vec<chat::Event>) -> chat::ChatLog {
-    let mut log = chat::ChatLog::default();
-    log.who = who.to_string();
+    let mut log = chat::ChatLog { who: who.to_string(), ..Default::default() };
     for event in events {
         log.apply(event);
     }

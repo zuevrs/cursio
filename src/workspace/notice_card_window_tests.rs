@@ -64,7 +64,7 @@ fn a_refusal_goes_by_itself_and_has_no_cross(cx: &mut TestAppContext) {
 fn words_that_come_after_an_error_stand_beside_it_and_the_error_is_what_stays(cx: &mut TestAppContext) {
     let (_held, handle, ws) = open_with(cx, 1000.0, 1, |_| {});
     edit(cx, &ws, |ws, cx| ws.notice_error("The remote refused the key", cx));
-    edit(cx, &ws, |ws, cx| ws.notice_done("Worktree removed", cx));
+    edit(cx, &ws, |ws, cx| ws.notice_at("Worktree removed", Level::Ok, cx));
     frames(cx, handle);
     let names = spots(cx, handle, "window-notice");
     let (kept, shown) = (names["window-notice-kept"], names["window-notice"]);
@@ -79,7 +79,7 @@ fn words_that_come_after_an_error_stand_beside_it_and_the_error_is_what_stays(cx
 #[gpui_kit::test]
 fn plain_words_are_held_while_the_pointer_is_on_them_and_go_two_seconds_after_it_leaves(cx: &mut TestAppContext) {
     let (_held, handle, ws) = open_with(cx, 1000.0, 1, |_| {});
-    edit(cx, &ws, |ws, cx| ws.notice_done("Worktree removed", cx));
+    edit(cx, &ws, |ws, cx| ws.notice_at("Worktree removed", Level::Ok, cx));
     let line = spot(cx, handle, "window-notice");
     point_at(cx, handle, (line[0] + line[2] / 2.0, line[1] + line[3] / 2.0));
     wait(cx, std::time::Duration::from_secs(20));
@@ -218,7 +218,7 @@ fn the_error_the_words_the_note_of_a_pane_and_a_message_of_a_plugin_stand_in_one
     let (_held, handle, ws) = open_with(cx, 1000.0, 1, |_| {});
     let say = |cx: &mut TestAppContext| {
         edit(cx, &ws, |ws, cx| ws.notice_error("The remote refused the key", cx));
-        edit(cx, &ws, |ws, cx| ws.notice_done("Worktree removed", cx));
+        edit(cx, &ws, |ws, cx| ws.notice_at("Worktree removed", Level::Ok, cx));
         edit(cx, &ws, |ws, cx| ws.say_here_error("The note could not be saved: the folder is read only".to_string(), cx));
         edit(cx, &ws, |ws, cx| ws.plugin_say(("stand", "Stand"), Level::Ok, "Stand is ready", None, None, cx));
         frames(cx, handle);

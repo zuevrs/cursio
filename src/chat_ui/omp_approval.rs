@@ -85,7 +85,7 @@ pub(super) fn pinned_by(command: &str) -> bool {
     command.split_whitespace().any(|word| {
         let word = word.trim_matches(|ch| ch == '"' || ch == '\'');
         let named = |flag: &str| word == flag || word.strip_prefix(flag).is_some_and(|rest| rest.starts_with('='));
-        ["--approval-mode", "--plan-yolo-into"].iter().any(|flag| named(*flag)) || ["--auto-approve", "--yolo", "--plan-yolo"].contains(&word)
+        ["--approval-mode", "--plan-yolo-into"].iter().any(|flag| named(flag)) || ["--auto-approve", "--yolo", "--plan-yolo"].contains(&word)
     })
 }
 

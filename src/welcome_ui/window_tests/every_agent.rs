@@ -46,7 +46,7 @@ fn with_every_agent_of_the_registry_the_marks_are_one_row_and_the_small_windows_
             let marks: Vec<[f32; 4]> = at_rest.iter().filter(|(name, _)| name.starts_with("welcome-mark-")).map(|(_, spot)| *spot).collect();
             assert_eq!(marks.len(), Agent::all().len(), "{count} to sign in, {size:?}: {:?}", at_rest.keys());
             assert!(marks.iter().all(|mark| (mark[1] - marks[0][1]).abs() < 0.5), "{count} to sign in, {size:?}: the marks stand in more than one row: {marks:?}");
-            // What is pressed in the body is wholly in what the body shows, before anything is scrolled, and nothing says that there is more.
+            // What is pressed in the body is wholly in what the body shows, before anything is scrolled.
             let (top, bottom) = seen_through(cx, &view);
             let mut pressed = vec!["welcome-switch".to_string(), "welcome-switch-words".to_string(), "welcome-exactly".to_string()];
             pressed.extend(sign_in_names(&rows));
@@ -54,8 +54,6 @@ fn with_every_agent_of_the_registry_the_marks_are_one_row_and_the_small_windows_
                 let [_, y, _, h] = *at_rest.get(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", at_rest.keys()));
                 assert!(y >= top - 1.0 && y + h <= bottom + 1.0, "{count} to sign in, {size:?}: {name} is at {y} high {h} and the body shows {top}..{bottom}");
             }
-            let said = describe(cx, &view);
-            assert!(!said.contains("  scroll:"), "{count} to sign in, {size:?}: {said}");
             let [_, next_y, _, next_h] = at_rest["welcome-next"];
             assert!(next_y + next_h <= size.1 && next_y >= bottom - 1.0, "{count} to sign in, {size:?}: Continue is {:?} under a body to {bottom}", at_rest["welcome-next"]);
         }

@@ -91,7 +91,7 @@ fn a_file_that_is_not_what_is_expected_is_read_as_nothing_and_mended_by_the_next
     let twice = serde_json::json!({ "paths": [abs, "relative", abs, whole("x\ny")] });
     std::fs::write(&file, twice.to_string()).unwrap();
     let list = Chosen::in_file(file.clone());
-    assert_eq!(list.listed(), [abs.clone()], "a path that is not whole, has a control character or is twice in the file is left out");
+    assert_eq!(list.listed(), std::slice::from_ref(&abs), "a path that is not whole, has a control character or is twice in the file is left out");
     list.choose(&whole("new"));
     assert_eq!(list.listed(), [whole("new"), abs], "what is chosen after is written whole, over the fault");
     let _ = std::fs::remove_dir_all(&folder);

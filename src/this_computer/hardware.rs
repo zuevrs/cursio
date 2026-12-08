@@ -53,7 +53,7 @@ mod system {
                 }
                 let description: CFDictionary<CFString, CFType> = CFDictionary::wrap_under_get_rule(description);
                 // The system's own words for the kind of a source (`Type`, `InternalBattery`, `UPS`): read here, never shown.
-                description.find(&CFString::from_static_string("Type")).and_then(|kind| kind.downcast::<CFString>()).is_some_and(|kind| kind.to_string() == "InternalBattery")
+                description.find(CFString::from_static_string("Type")).and_then(|kind| kind.downcast::<CFString>()).is_some_and(|kind| kind == "InternalBattery")
             })
         }
     }

@@ -118,6 +118,9 @@ pub(super) struct Stage {
     _guard: WindowGuard,
 }
 
+/// How a window of a Thread is made for a `Stage`: the function opens it with the history it is given.
+type OpensWindow = fn(&mut TestAppContext, bool, Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>);
+
 impl Stage {
     /// The Thread has what was said before, is `size` points big and is in front. Nothing is drawn.
     pub(super) fn open(cx: &mut TestAppContext, history: Vec<Event>, size: (f32, f32)) -> Stage {
@@ -133,7 +136,7 @@ impl Stage {
         cx: &mut TestAppContext,
         history: Vec<Event>,
         (width, height): (f32, f32),
-        make: fn(&mut TestAppContext, bool, Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>),
+        make: OpensWindow,
     ) -> Stage {
         let glide = Gliding::on();
         let wanting = Wanting::on();

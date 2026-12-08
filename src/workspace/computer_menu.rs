@@ -238,11 +238,11 @@ impl Workspace {
         });
         self.show_tab_menu("computer-menu", None, at, popup, window, cx);
         // A heading low in a window that has no room for the popover under it would have the window's edge push it up over the heading it explains: it opens over the heading instead, its lower edge there.
-        if height.is_some_and(|height| rises(f32::from(at.y), f32::from(window.viewport_size().height), height)) {
-            if let Some(menu) = self.sidebar.menu.as_mut() {
-                menu.at = (f32::from(at.x), f32::from(at.y) - super::sidebar::WHY_BELOW - WHY_ABOVE);
-                menu.rises = Some(gpui_kit::Anchor::BottomLeft);
-            }
+        if height.is_some_and(|height| rises(f32::from(at.y), f32::from(window.viewport_size().height), height))
+            && let Some(menu) = self.sidebar.menu.as_mut()
+        {
+            menu.at = (f32::from(at.x), f32::from(at.y) - super::sidebar::WHY_BELOW - WHY_ABOVE);
+            menu.rises = Some(gpui_kit::Anchor::BottomLeft);
         }
     }
 
