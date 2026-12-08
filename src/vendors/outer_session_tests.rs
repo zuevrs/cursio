@@ -27,6 +27,14 @@ const LEFT: [&str; 13] = [
     "CLAUDE_AGENT_SDK_VERSION",
 ];
 
+/// What a Gemini CLI leaves for the commands of its shell tool, as its card has it. It is READ from the published source of 0.72.1 (`shellExecutionService.ts` sets it, `config.ts` refuses an
+/// interactive session that starts with it) and was not seen on a run; 0.68.0 set only `GEMINI_CLI=1`, which refuses nothing.
+const GEMINI_LEFT: [&str; 1] = ["GEMINI_CLI_IN_SHELL"];
+
+/// Names of Gemini CLI that stay: the folder it reads for itself, a person's own key, the plain marker that tools read, the switch that the same guard reads and nothing in its source sets, and the two
+/// that its first screen reads (`gemini::SPEC`).
+const GEMINI_STAYS: [&str; 6] = ["GEMINI_CLI_HOME", "GEMINI_API_KEY", "GEMINI_CLI", "GEMINI_CLI_NESTED_SESSION", "GEMINI_CLI_TRUST_WORKSPACE", "GEMINI_CLI_NO_RELAUNCH"];
+
 /// Names that belong to a person or to an agent, and stay.
 const STAYS: [&str; 12] = [
     "CLAUDE_CONFIG_DIR",
@@ -43,17 +51,20 @@ const STAYS: [&str; 12] = [
     "HOME",
 ];
 
+/// The Gemini CLI card joined the Claude one on the word of its published source (0.72.1), which says what its shell tool sets and what its start refuses: no other card lists a name
+/// that no session of its agent was seen to leave or that its source does not set.
 #[test]
-fn the_claude_card_lists_what_an_outer_session_leaves_and_no_other_card_lists_any() {
+fn the_claude_and_gemini_cards_list_what_an_outer_session_leaves_and_no_other_card_lists_any() {
     let card = VendorId::Claude.spec().outer_session_env;
     assert_eq!(card, LEFT, "the list of the Claude card moved: say why in the test that pins it");
+    assert_eq!(VendorId::Gemini.spec().outer_session_env, GEMINI_LEFT, "the list of the Gemini CLI card moved: say why in the test that pins it");
     for vendor in all() {
-        if *vendor != VendorId::Claude {
+        if *vendor != VendorId::Claude && *vendor != VendorId::Gemini {
             assert!(vendor.spec().outer_session_env.is_empty(), "the card of {} lists names that no session of its agent was seen to leave", vendor.spec().key);
         }
     }
     let mut seen = std::collections::BTreeSet::new();
-    for name in card {
+    for name in card.iter().chain(GEMINI_LEFT.iter()) {
         assert!(name.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'), "{name} is not the spelling of a variable");
         assert!(seen.insert(*name), "{name} is listed twice");
     }
@@ -64,6 +75,9 @@ fn every_listed_name_is_one_an_outer_session_leaves() {
     for name in LEFT {
         assert!(is_left_by_an_outer_session(name), "{name} is on the card and is not taken out");
     }
+    for name in GEMINI_LEFT {
+        assert!(is_left_by_an_outer_session(name), "{name} is on the card of Gemini CLI and is not taken out");
+    }
 }
 
 #[test]
@@ -71,6 +85,10 @@ fn what_an_agent_reads_for_itself_and_what_a_person_sets_is_never_taken_out_and_
     for name in STAYS {
         assert!(!is_left_by_an_outer_session(name), "{name} is a person's or an agent's own and was taken out");
         assert!(!LEFT.contains(&name), "{name} is in the pinned list");
+    }
+    for name in GEMINI_STAYS {
+        assert!(!is_left_by_an_outer_session(name), "{name} is a person's or Gemini CLI's own and was taken out");
+        assert!(!GEMINI_LEFT.contains(&name) && !LEFT.contains(&name), "{name} is in a pinned list");
     }
     for vendor in all() {
         let spec = vendor.spec();
@@ -99,6 +117,11 @@ fn a_name_that_only_looks_like_one_stays_whole_spellings_only() {
         "Claude_Pid",
         "",
         " CLAUDECODE",
+        // Gemini CLI's: a name that continues the listed one, one that stops short of it, one in the wrong case, and the guard's other switch.
+        "GEMINI_CLI_IN_SHELL_2",
+        "GEMINI_CLI_IN_SHEL",
+        "gemini_cli_in_shell",
+        "GEMINI_CLI_NESTED_SESSION",
     ] {
         assert!(!is_left_by_an_outer_session(name), "{name:?} is not on a card and was taken out");
     }
@@ -152,4 +175,51 @@ fn only_the_names_that_are_given_are_looked_at_and_one_that_is_not_text_does_not
     let names = names_it_runs_with(&mut command);
     assert!(!names.iter().any(|seen| seen == "CLAUDECODE"), "{names:?}");
     assert!(names.iter().any(|seen| seen == "CLAUDE_PID"), "a name that was not given is not forgotten: {names:?}");
+}
+
+/// What the guard of Gemini CLI 0.72.1 (`config.ts`) does, as a program of its own: it ends with exit 1 at once when `GEMINI_CLI_IN_SHELL` is `1` and starts otherwise. It is a stand-in
+/// for that one check, so that no real agent is started.
+#[cfg(unix)]
+fn the_guard_lets_it_start(command: &mut Command) -> bool {
+    command.args(["-c", "test \"${GEMINI_CLI_IN_SHELL-}\" != 1"]).status().expect("sh runs").success()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_gemini_cli_started_under_a_command_of_another_one_is_refused_and_starts_after_the_forgetting() {
+    // The new shape: 0.72.1 gives the commands of its shell tool the name with the value 1, and a program that starts with it is ended by the guard.
+    let mut refused = Command::new("/bin/sh");
+    refused.env_clear().env("PATH", "/usr/bin:/bin").env("GEMINI_CLI_IN_SHELL", "1");
+    assert!(!the_guard_lets_it_start(&mut refused), "the stand-in must refuse the name with the value 1, or what follows proves nothing");
+    // The same environment, given to a program that Cursio starts: the name is forgotten and the guard lets it start.
+    let mut started = Command::new("/bin/sh");
+    started.env_clear().env("PATH", "/usr/bin:/bin").env("GEMINI_CLI_IN_SHELL", "1");
+    forget_from(&mut started, [OsString::from("GEMINI_CLI_IN_SHELL")]);
+    assert!(the_guard_lets_it_start(&mut started), "a program that is started after the forgetting still has GEMINI_CLI_IN_SHELL");
+    // The old shape: the commands of 0.68.0 had only the plain marker, which the guard does not read, and a person's own shell has neither: both start, with the forgetting and without it.
+    let mut old = Command::new("/bin/sh");
+    old.env_clear().env("PATH", "/usr/bin:/bin").env("GEMINI_CLI", "1");
+    assert!(the_guard_lets_it_start(&mut old), "the plain marker is no reason to refuse");
+    forget_from(&mut old, [OsString::from("GEMINI_CLI")]);
+    assert!(the_guard_lets_it_start(&mut old));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_started_after_the_forgetting_has_not_the_name_of_a_gemini_cli_shell_and_keeps_every_other_one() {
+    let mut command = Command::new("/bin/sh");
+    command.env_clear().env("PATH", "/usr/bin:/bin");
+    let mut given: Vec<OsString> = Vec::new();
+    for name in GEMINI_LEFT.iter().chain(GEMINI_STAYS.iter()).chain(LEFT.iter()) {
+        command.env(name, "a-value-of-the-test");
+        given.push(OsString::from(name));
+    }
+    forget_from(&mut command, given);
+    let names = names_it_runs_with(&mut command);
+    for name in GEMINI_LEFT.iter().chain(LEFT.iter()) {
+        assert!(!names.iter().any(|seen| seen == name), "the program still has {name}");
+    }
+    for name in GEMINI_STAYS {
+        assert!(names.iter().any(|seen| seen == name), "the program lost {name}, which is not a Gemini CLI shell's");
+    }
 }

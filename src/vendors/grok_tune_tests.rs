@@ -253,3 +253,45 @@ fn what_grok_said_when_it_was_asked_is_kept_as_its_own_file_and_listed_as_sessio
     assert_eq!(serde_json::to_string(&Product::Grok).unwrap(), "\"grok\"");
     assert_eq!(serde_json::from_str::<Product>("\"grok\"").unwrap(), Product::Grok);
 }
+
+#[test]
+fn gork_is_a_second_name_of_the_same_program_and_the_first_name_stays_grok() {
+    use super::by_binary;
+    use super::power::{Level, asked_by};
+    // 1.0.106's notes: "`gork` is a command alias that runs the same Grok CLI"; the package puts the name beside `grok` and the program's own installer makes it too. A pane or a Thread line that runs it is Grok's:
+    // the same card, the same folder of accounts and the same words of power. Before, the name was no agent's, so a helper started as `gork --always-approve` was read as the start of no agent.
+    assert_eq!(grok().binaries, ["grok", "gork"], "`grok` stays first: it is what a start line is typed with");
+    assert_eq!(grok().tui_binary, "grok");
+    for program in ["gork", "/usr/local/bin/gork", "gork.cmd", "\"/opt/agents/gork\"", "Gork"] {
+        assert_eq!(by_binary(program), Some(VendorId::Grok), "{program}");
+    }
+    assert!(crate::accounts::product_named("gork").is_some());
+    assert_eq!(crate::accounts::product_named("gork"), crate::accounts::product_named("grok"));
+    // The old shape stands beside the new one: the first name is Grok's still, and a name that only looks like the second is no agent's.
+    assert_eq!(by_binary("grok"), Some(VendorId::Grok));
+    for other in ["gorks", "gork2", "ggork", "gork.py"] {
+        assert_eq!(by_binary(other), None, "{other}");
+    }
+    // The words of power are read under the new name as under the old one.
+    assert_eq!(asked_by("gork --always-approve"), Level::Full);
+    assert_eq!(asked_by("gork --always-approve"), asked_by("grok --always-approve"));
+    assert_eq!(asked_by("gork --no-auto-update agent stdio"), Level::Safe);
+}
+
+#[test]
+fn the_claude_code_name_of_the_widest_word_is_full_access_under_grok_too_and_only_the_whole_word_counts() {
+    use super::power::{Level, asked_by};
+    // Grok's CLI reference ("Common flags") says: "Claude Code flag names are accepted as aliases where they overlap: `--allowedTools`, `--disallowedTools`, `--append-system-prompt`, `--system-prompt`, and
+    // `--dangerously-skip-permissions`". The card named the first and none of the rest that raise a start, so a line that carried this one was read as a plain start and a helper with it was held to nothing.
+    // It means in Claude Code what Grok's own `--always-approve` means (nothing asks), and it is read as that. Mended to the NEW fact: the pins that called it no word of Grok's say so over their lines.
+    for line in ["grok --dangerously-skip-permissions", "grok --no-auto-update --dangerously-skip-permissions agent stdio", "grok --model some-model --dangerously-skip-permissions"] {
+        assert_eq!(asked_by(line), Level::Full, "{line}");
+    }
+    // The old shape stands beside it: Grok's own spellings are Full as before, a plain start and the words that only narrow are Safe, and only a whole word counts.
+    for line in ["grok --always-approve", "grok --yolo"] {
+        assert_eq!(asked_by(line), Level::Full, "{line}");
+    }
+    for line in ["grok", "grok agent stdio", "grok --sandbox off", "grok --allow-dangerously-skip-permissions", "grok -p 'run it with --dangerously-skip-permissions'"] {
+        assert_eq!(asked_by(line), Level::Safe, "{line}");
+    }
+}

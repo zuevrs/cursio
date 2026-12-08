@@ -216,8 +216,9 @@ fn unknown_on_either_side_is_not_refused() {
     // A helper of an agent whose card says nothing (or that has no card), or that names a flag that no card of it has, asks for nothing that
     // is known, whatever its Manager is. `cursor-agent --force` was in this list too and is not any more: it is Full (b191).
     set_test_words(MANAGER, SAFE);
-    // Mended to the NEW fact (pack_grok_real_look_card_m): `grok --yolo` was in this list; `--yolo` is the page's word of Grok for `--always-approve` (Full) now and is refused below. Claude Code's flag is no word of Grok's.
-    for line in ["omp --dangerously-skip-permissions", "opencode --yolo", "grok --dangerously-skip-permissions", "dsh --yolo", "aider --yes-always", "ls"] {
+    // Mended to the NEW fact (pack_grok_real_look_card_m): `grok --yolo` was in this list; `--yolo` is the page's word of Grok for `--always-approve` (Full) now and is refused below.
+    // Mended to the NEW fact (Grok's CLI reference lists Claude Code's `--dangerously-skip-permissions` among the flag names that it accepts as aliases): it was in this list as no word of Grok's and is refused below too.
+    for line in ["omp --dangerously-skip-permissions", "opencode --yolo", "dsh --yolo", "aider --yes-always", "ls"] {
         assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Ok(()), "{line}");
     }
     for (line, asked) in [
@@ -226,6 +227,7 @@ fn unknown_on_either_side_is_not_refused() {
         ("opencode --auto", "for full access"),
         ("omp --plan-yolo", "to change files without asking"),
         ("grok --yolo", "for full access"),
+        ("grok --dangerously-skip-permissions", "for full access"),
         ("grok --permission-mode acceptEdits", "to change files without asking"),
     ] {
         assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Err(refusal(asked)), "{line}");

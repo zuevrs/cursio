@@ -6,6 +6,8 @@
 //! page says that the switch of auto memory cannot be turned on in a session that another one started), which is what a person sees as an agent that
 //! behaves differently inside Cursio than in the terminal they came from. The names are a fact of the agent, so each card lists its own
 //! (`VendorSpec::outer_session_env`); a pane's program (`pty::spawn_shell`) and the child of an agent's adapter (`acp::cli`) both ask this one place.
+//! Gemini CLI has the same fault with one name: its shell tool sets `GEMINI_CLI_IN_SHELL=1` for the commands it runs, and a Gemini CLI that starts with it set
+//! ends (from 0.69.0) with "Starting a nested interactive Gemini CLI session inside Gemini CLI Shell Mode is not supported".
 //!
 //! What is NOT cleared, and a pin says so: the folder an agent reads for itself (`config_env_vars` of every card: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` ...),
 //! any `ANTHROPIC_*` (a person's own provider and key), and any name that looks like one of these but is not on a card's list. A name is cleared by its

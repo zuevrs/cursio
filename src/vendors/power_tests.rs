@@ -211,8 +211,8 @@ fn a_line_that_asks_for_nothing_known_is_unknown_or_safe_and_never_above() {
     // Claude's flag, so the start asks for nothing; Cursor Agent's `--force` is a word of its own help and asks for Full. Grok still says nothing.
     assert_eq!(asks("omp --dangerously-skip-permissions"), Level::Safe, "a flag that the card of omp does not name");
     assert_eq!(asks("cursor-agent --force"), Level::Full);
-    // Mended to the NEW fact (pack_grok_real_look_card_m): Grok has a table now, and this is a flag of Claude Code's that it does not name: it asks for nothing.
-    assert_eq!(asks("grok --dangerously-skip-permissions"), Level::Safe, "a flag that the card of Grok does not name");
+    // Mended to the NEW fact (Grok's CLI reference lists `--dangerously-skip-permissions` among the Claude Code flag names that it accepts as aliases, and the card names it now): it asks for Full.
+    assert_eq!(asks("grok --dangerously-skip-permissions"), Level::Full, "a Claude Code flag that Grok's CLI reference lists as an alias");
     // Mended to the NEW fact (build224): a plain `claude` asked for nothing here (`Safe`); it begins in `auto` now and asks for `Edits` (`PowerTable::bare`).
     assert_eq!(asks("claude"), Level::Edits);
     assert_eq!(asks("claude --permission-mode plan"), Level::Safe);
@@ -380,10 +380,11 @@ fn unknown_on_either_side_is_not_refused_and_a_manager_that_cannot_be_read_is_sa
     // Manager that is held to Safe is the one that was started in `plan`.
     let safe: &[&str] = &["claude", "--permission-mode", "plan"];
     // Mended to the NEW fact (pack_grok_real_look_card_m): `grok --yolo` was in this list, for a card that said nothing; it is the page's word for Full now and is refused below.
-    for line in ["omp --dangerously-skip-permissions", "aider --yes-always", "opencode --yolo", "grok --dangerously-skip-permissions", "dsh --dangerously-skip-permissions"] {
+    // Mended to the NEW fact (Grok's CLI reference lists `--dangerously-skip-permissions` among the Claude Code flag names that it accepts as aliases): `grok --dangerously-skip-permissions` was in this list too and is refused below.
+    for line in ["omp --dangerously-skip-permissions", "aider --yes-always", "opencode --yolo", "dsh --dangerously-skip-permissions"] {
         assert_eq!(refused(line, Some(safe)), Ok(()), "{line}");
     }
-    for (line, what) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking"), ("grok --yolo", "for full access"), ("grok --permission-mode acceptEdits", "to change files without asking")] {
+    for (line, what) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking"), ("grok --yolo", "for full access"), ("grok --dangerously-skip-permissions", "for full access"), ("grok --permission-mode acceptEdits", "to change files without asking")] {
         let said = format!("refused: a worker does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
         assert_eq!(refused(line, Some(safe)), Err(said), "{line}");
     }

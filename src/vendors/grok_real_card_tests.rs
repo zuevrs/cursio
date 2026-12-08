@@ -138,8 +138,9 @@ fn a_plain_start_the_line_of_a_thread_and_the_words_that_only_narrow_ask_for_not
     assert_eq!(level("grok --permission-mode dontAsk"), Level::Full);
     let rule = vec!["grok".to_string(), "--allow".to_string(), "Bash(git status)".to_string()];
     assert_eq!(power_of(&rule, grok()), Level::Safe, "a rule's width is not read");
-    // A word of another agent is not a word of Grok's.
-    assert_eq!(level("grok --dangerously-skip-permissions --full-auto --auto"), Level::Safe);
+    // A word of another agent is not a word of Grok's. Mended to the NEW fact: `--dangerously-skip-permissions` was in this line, and Grok's CLI reference lists it among the Claude Code flag names that it accepts
+    // as aliases, so it is a word of Grok's now (Full: `grok_tune_tests.rs`); `--full-auto` and `--auto` are still words of Codex's and Cursor Agent's that Grok does not have.
+    assert_eq!(level("grok --full-auto --auto"), Level::Safe);
 }
 
 #[test]

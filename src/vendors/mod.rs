@@ -762,8 +762,9 @@ pub struct VendorSpec {
     pub client_terminal: bool,
     /// The names that a SESSION of this agent leaves in the environment of what it runs (`outer_session`, b856), and that a program of Cursio's must not
     /// carry on to a pane or to an agent it starts: Claude Code's `CLAUDECODE` and its session ids, which make a Claude Code started under them
-    /// take itself for a nested session. Exact names only, never a folder an agent reads for itself (`config_env_vars`) and never a person's own
-    /// `ANTHROPIC_*`. Empty where no agent of this card leaves such names that were seen.
+    /// take itself for a nested session; Gemini CLI's `GEMINI_CLI_IN_SHELL`, which its own guard against a nested interactive session reads. Exact
+    /// names only, never a folder an agent reads for itself (`config_env_vars`) and never a person's own `ANTHROPIC_*`. Empty where no agent of this card
+    /// leaves such names that were seen or that its published source sets.
     pub outer_session_env: &'static [&'static str],
     /// How the agent's own screen draws the box that holds what is typed and not sent (`draft_frame::DraftFrame`, `build140` t1): where it starts and ends,
     /// its mark, the rows that are no words (rules, hint lines, a placeholder) and what says the screen is not at its box. The switch to the Thread reads

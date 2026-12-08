@@ -281,7 +281,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // no file access, ran its shell tool by itself (`wc -c notes.txt`, after one `session/request_permission`, and the answer said 17). Whether it would run its commands through the client's terminal if one were offered was
     // not asked (its `initialize` was seen with `terminal: true` offered, and no turn after it): one real turn with a stand-in that offers it would say, and only then may this change.
     client_terminal: false,
-    outer_session_env: &[],
+    // READ from the published source of 0.72.1, not seen on a run: its shell tool (`shellExecutionService.ts`) puts `GEMINI_CLI_IN_SHELL=1` into the environment of every command it runs, and since 0.69.0
+    // `config.ts` ends an interactive session, `--acp` included, that starts with it set ("Starting a nested interactive Gemini CLI session inside Gemini CLI Shell Mode is not supported", exit 1). So a Cursio, or the
+    // server that holds its panes, started from a command of a Gemini CLI session would hand the name to every pane and every adapter, and none of its Gemini CLIs would start. `GEMINI_CLI_NESTED_SESSION` is read by the
+    // same guard, but nothing in that source sets it: it is a person's or a wrapper's switch and stays theirs. The plain marker `GEMINI_CLI` is only read by tools, and refuses nothing.
+    outer_session_env: &["GEMINI_CLI_IN_SHELL"],
     draft_frame: Some(&DRAFT_FRAME),
     // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
     version_args: Some(&["--version"]),

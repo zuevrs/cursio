@@ -189,10 +189,13 @@ fn a_persons_own_start_with_any_of_these_words_is_never_capped_and_a_card_that_s
     }
     // A helper of a card that says nothing is not known to ask for more, and a Manager of one is not known to have less.
     // Mended to the NEW fact (pack_grok_real_look_card_m): `grok --yolo ...` and a plain `grok` Manager were in these two lists, for a card that said nothing. Grok's card has the words of its real help now
-    // (`--yolo` is Full), so the helper line names only the flag of Claude Code that Grok does not have, and the Manager moved to the lines below.
-    for line in ["grok --dangerously-skip-permissions", "dsh --profile web --patch x --yolo", "aider --yes-always"] {
+    // (`--yolo` is Full), so the Manager moved to the lines below.
+    // Mended to the NEW fact (Grok's CLI reference lists Claude Code's `--dangerously-skip-permissions` among the flag names that it accepts as aliases): the helper line of Grok that carried it was here as a flag
+    // that Grok does not have; it is Full now, and the Manager that is a plain `claude` (`Edits`) has less.
+    for line in ["dsh --profile web --patch x --yolo", "aider --yes-always"] {
         assert_eq!(server.check_power(&start(line, Some(MANAGER))), Ok(()), "{line}");
     }
+    assert_eq!(server.check_power(&start("grok --dangerously-skip-permissions", Some(MANAGER))), Err(refusal(FULL)), "a helper of Grok with the Claude Code name of its widest word");
     for manager in [&["dsh", "--profile", "web"][..]] {
         set_test_words(MANAGER, manager);
         for (_, words) in WIDEST {

@@ -585,6 +585,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "`22-permissions-and-safety.md` (and the headless page): `--always-approve` has the alias `--yolo`; not in the help of 1.0.89, which hides it, so this is the page's and was not run",
         },
         super::power::PowerWord {
+            flags: &["--dangerously-skip-permissions"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "the CLI reference (\"Common flags\"): \"Claude Code flag names are accepted as aliases where they overlap: `--allowedTools`, `--disallowedTools`, `--append-system-prompt`, `--system-prompt`, and `--dangerously-skip-permissions`\"; the name means in Claude Code what `--always-approve` means here (nothing asks), so it is read as that and a helper that carries it is held to its Manager; the help of 1.0.89 does not list it and none of it was run",
+        },
+        super::power::PowerWord {
             flags: &["--permission-mode"],
             value: Some("bypassPermissions"),
             level: super::power::Level::Full,
@@ -704,7 +710,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     display_name: "Grok Build",
     chip_label: "Grok",
     tui_binary: "grok",
-    binaries: &["grok"],
+    // `grok` stays first: it is what a start line is typed with and what the screen is. `gork` is the second name of the same program since 1.0.106 (its notes: "`gork` is a command alias that runs the same
+    // Grok CLI"; the package's install step puts it beside `grok` where the name is free, and the program's own installer makes it too), so a pane or a Thread line that runs it is Grok's.
+    binaries: &["grok", "gork"],
     aliases: &["grok-build"],
     // Grok's headless page says that a program which drives it passes `--no-auto-update` (or sets `[cli] auto_update = false` in its config), or a background
     // check for a newer version can stall the start. The flag stands on the Thread's line only: the agent's own screen is the person's own `grok`.
