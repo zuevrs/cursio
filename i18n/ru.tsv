@@ -9525,7 +9525,6 @@ Server log	Журнал сервера
 The last lines that the session server wrote	Последние строки, которые написал сервер сессий
 No server output yet	Сервер пока ничего не написал
 Newest at the bottom	Новые строки внизу
-Cannot read the server log: {why}	Не удаётся прочитать журнал сервера: {why}
 Select option key behavior…	Выберите поведение клавиши Option…
 Select quick terminal display…	Выберите экран быстрого терминала…
 Quick terminal display	Экран быстрого терминала
