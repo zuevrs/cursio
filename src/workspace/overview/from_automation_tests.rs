@@ -1,6 +1,7 @@
 //! The Board's filter `from this Automation` (`from_automation`): which Automations are offered as chips, and what the filter takes out of the first lane and leaves in the others. The tabs
 //! are made up as the Board's layout is given them, so no window is opened.
 
+use super::from_automation::{effective, keep_from, made_by, names_of};
 use super::*;
 use crate::activity::Stand;
 
