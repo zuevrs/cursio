@@ -746,7 +746,7 @@ pub enum Command {
     /// The head of every pane of the tab in front is drawn whole for a few seconds, as it is while a menu of the pane hangs from it, and each is as it was at rest when the time is over
     /// (`workspace/glance.rs`). Its key is Option-Command-Shift-T on a Mac and it has none on Windows.
     GlanceAtHeads,
-    /// The update that waits is installed as soon as no agent of the window is at work (`workspace/update_window.rs`, b3538; Option-Shift-Command-U; Rex's `client.update.accept_when_idle`). Offered only where
+    /// The update that waits is installed at the first quiet moment: nothing runs or asks in any pane of the window and the person has been away a few minutes (`workspace/update_window.rs`, b3538; Option-Shift-Command-U; Rex's `client.update.accept_when_idle`). Offered only where
     /// the window can install an update itself (a Windows build that runs from the folders of the setup) and has one to install; where it cannot, the key says so.
     InstallUpdateWhenIdle,
     /// Closes every other pane of the tab that has the keyboard, the floats among them, and keeps the pane that has it (Rex's `pane.close_others`, b1618); a pane where an agent works or
@@ -1673,6 +1673,8 @@ impl Command {
             Command::ClearBuildOutput => Some(tr!("Takes target and .next out of the task's Worktree")),
             Command::RunTask => Some(tr!("Starts the dev command in the task's Worktree on a port of its own, and opens the Browser on it")),
             Command::CleanUpBranches => Some(tr!("Lists merged branches and those whose upstream is gone, to delete the ticked ones")),
+            // What the one line of the title leaves out: when it goes (`workspace/update_window.rs`, `Busy`), which is the same quiet moment that the switch for the update that goes by itself waits for.
+            Command::InstallUpdateWhenIdle => Some(tr!("Installs the waiting update once nothing is running or waiting for you and you have been away a few minutes")),
             // The ten lines of copy mode: one sentence each, which says what the line does and which key of the mode does the same (b4267).
             Command::CopyModeEnter => Some(tr!("Puts the Terminal pane in front into copy mode: a cursor that the keys move over its screen and history")),
             Command::CopyModeExit => Some(tr!("Leaves copy mode and puts the pane back where it was scrolled to, as q does")),

@@ -1,7 +1,7 @@
 //! What a person is told of the update from the window on Windows (build238, item 5) is what the card says and what the program does. The words of the card are in
 //! `src/workspace/update_window.rs`, a window module, so its text is read, as the other tests of these pages read a source: they run headless too. The places that tell of
 //! the update are section 7 and section 6 of `docs/INSTALL.md`, the `Read me first.txt` of the zip, the page `README.md` and the row `Download updates` of the About page.
-//! They say the card's own words for its buttons and its states, that nothing restarts by itself, that the panes keep running, that the launcher and the small program are not
+//! They say the card's own words for its buttons and its states, that only `Install updates automatically` restarts it by itself, that the panes keep running, that the launcher and the small program are not
 //! replaced from the window and what to do when a release says so, and where the steps by hand are left; and none of them speaks in the words of the machinery.
 
 use super::{root, section};
@@ -38,7 +38,8 @@ fn the_texts_say_the_update_from_the_window_in_the_words_of_its_card_and_hold_to
     let windows = flat(before.split_once("**On Windows** the card does the steps").expect("section 7 has no part for the card of Windows before `By hand`").1);
     let read_me = flat(&read("release/windows/Read me first.txt"));
     for (name, text) in [("section 7 of docs/INSTALL.md", &windows), ("the read-me of the zip", &read_me)] {
-        for said in ["Restart to update", "Downloaded and checked", "never restarts by itself", "keep running", "for a way back", "run the setup again", LAUNCHER, STUB] {
+        // Mended to the new fact (`install_updates` is on unless the file says `false`, so these pages no longer say that nothing restarts by itself unless you turn it on): they say that only that switch restarts it.
+        for said in ["Restart to update", "Downloaded and checked", "restarts by itself only through", "keep running", "for a way back", "run the setup again", LAUNCHER, STUB] {
             assert!(text.contains(said), "{name} does not say `{said}` of the update from the window");
         }
     }

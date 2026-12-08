@@ -1,5 +1,6 @@
 //! The update from the window, on Windows (build238, item 4) and on a Mac (`update_window/mac.rs`): a press of `Update` brings the new build in beside the one that runs, a press of `Restart to update` makes it current,
-//! starts it and ends this window. Nothing restarts by itself unless `install_updates` is on (`Auto`, at the end of this file), and the old build stays in its folder for a way back.
+//! starts it and ends this window. Nothing restarts by itself unless `install_updates` is on, which it is unless the file says `false` (`Auto`, at the end of this file), and then only at a quiet moment
+//! (`Busy`: no turn, no question, no command and no key or click of the person for a few minutes). The old build stays in its folder for a way back.
 //!
 //! The steps, each in the background and each said on the card as it goes (`Phase`): the file (`update_download.rs` fetches it and checks its sum; a press asks for it at once, and a file
 //! that is whole already is looked at again, its sum and, where the build holds the release key, its signed list, before anything is opened), the zip opened into a folder of its own beside
@@ -21,6 +22,7 @@ mod mac;
 #[cfg(test)]
 mod mac_tests;
 
+use super::asleep_watch::{FromLog, from_log};
 use super::update_notice::{Action, Newer, Notice};
 use super::*;
 use crate::update_check::download::Standing;
@@ -172,11 +174,13 @@ pub(super) struct Inside {
     pub(super) phase: Phase,
     /// The step that is in the background: it ends with the window, or when the update is let go of.
     task: Option<Task<()>>,
+    /// The next look for a quiet moment, while the switch waits for one (`update_auto_look_again`): it ends with the update, which is let go of when it starts or stops.
+    look: Option<Task<()>>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None }
+        Inside { version: version.to_string(), phase, task: None, look: None }
     }
 }
 
@@ -395,7 +399,7 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Auto {
     /// Nothing: a step is under way, the update stopped (a stop is the person's to press again), the new build speaks another language than the panes that run (the card asks first), the file is not
-    /// whole yet, or a person can see the window.
+    /// whole yet, or a person can see the window or something holds the start back (`Busy`).
     Wait,
     /// The file is whole and nothing was begun: it is opened beside the build that runs and the new program is asked who it is, as a press of `Update` does.
     Begin,
@@ -414,19 +418,123 @@ pub(super) fn auto_step(phase: Option<&Phase>, whole: bool, in_sight: bool) -> A
 }
 
 /// Whether the update that goes by itself may start the new build now. The switch for it (`install_updates`) lets it go where the window cannot be seen, and `Install update when idle` (`asked`, b3538)
-/// where no agent of the window is at work (`working`), whether the window can be seen or not. Where neither was asked it never goes by itself.
-pub(super) fn may_go(switch: bool, in_sight: bool, asked: bool, working: bool) -> bool {
-    (switch && !in_sight) || (asked && !working)
+/// whether the window can be seen or not; either only while nothing holds it back (`busy`: a turn, a question, a command, a key or a click, see `Busy`), so that a start never cuts something in half.
+/// Where neither was asked it never goes by itself.
+pub(super) fn may_go(switch: bool, in_sight: bool, asked: bool, busy: bool) -> bool {
+    !busy && ((switch && !in_sight) || asked)
 }
 
-/// How often the window looks again for the end of the work that `Install update when idle` waits for.
+/// How often the window looks again for a quiet moment, where something waits for one: the work that `Install update when idle` waits for, and the work of a window that the switch let go of.
 const IDLE_LOOK: Duration = Duration::from_secs(2);
 
+/// How long the person must have left the keys and the mouse alone before the new build is started: a person who pressed a key or clicked in the last minutes is at work in Cursio, even where this
+/// window cannot be seen (another window of Cursio, or a quick terminal over it). `Config::install_updates` and the template say it in words, and `update_busy_tests` holds the two together.
+pub(super) const AWAY_AFTER: Duration = Duration::from_secs(3 * 60);
+
+thread_local! {
+    /// When the person last pressed a key or a button of the mouse in a window of Cursio, on the window's own clock (`widgets::clock_elapsed`): none until the first. The windows of Cursio are drawn from
+    /// one thread, so what one of them hears all of them know.
+    static LAST_TOUCH: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// The person pressed a key or a button of the mouse in a window of Cursio (a key is heard by `hear_the_keys`, a click by `hear_the_clicks`, before anything in the window hears either).
+pub(super) fn touch() {
+    LAST_TOUCH.with(|last| last.set(Some(crate::widgets::clock_elapsed())));
+}
+
+/// An element that draws nothing, takes no room and has no box of its own for the mouse, put in the root of a window: it hears every press of a mouse button in that window, wherever the pointer is. A
+/// listener on the window itself is used and not one on the root's own box, because that one hears nothing where a control above it blocks the mouse (a menu, a card, a button that takes the press).
+/// It only notes the time and never stops a press.
+pub(super) fn hear_the_clicks() -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        |_, (), window, _| {
+            window.on_mouse_event(|_: &gpui_kit::MouseDownEvent, phase, _, _| {
+                if phase.capture() {
+                    touch();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The subscription that hears the keys; kept for as long as the app runs.
+struct Hearing {
+    _keys: gpui_kit::Subscription,
+}
+
+impl gpui_kit::Global for Hearing {}
+
+/// Starts hearing the keys of every window of the app, once. GPUI tells an interceptor of each key before the window acts on it, in whichever window it is typed, whatever has the keyboard and even
+/// where a shortcut takes the key, so a person who only moves between tabs by the keyboard is at the keys too. This one only notes the time and never stops a key.
+fn hear_the_keys(cx: &mut gpui_kit::App) {
+    if cx.has_global::<Hearing>() {
+        return;
+    }
+    let keys = cx.intercept_keystrokes(|_, _, _| touch());
+    cx.set_global(Hearing { _keys: keys });
+}
+
+/// How long ago the person last pressed a key or clicked in a window of Cursio: none where they have not since it began.
+pub(super) fn since_touch() -> Option<Duration> {
+    LAST_TOUCH.with(std::cell::Cell::get).map(|at| crate::widgets::clock_elapsed().saturating_sub(at))
+}
+
+/// Whether a key or a click of `ago` is recent enough to count as the person being at work (`AWAY_AFTER`): none counts for nothing.
+pub(super) fn touched_lately(ago: Option<Duration>) -> bool {
+    ago.is_some_and(|ago| ago < AWAY_AFTER)
+}
+
+/// What holds the update that goes by itself back at one moment. Each is a reason that starting the new build now could cut something in half; `idle` is the moment when none is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Busy {
+    /// An agent's turn runs (a Thread with a turn, or a goal that goes on, or a terminal whose agent says it works), or a message waits in the queue of a Thread for the turn to end.
+    pub(super) working: bool,
+    /// An agent waits for the person's answer: a permission, a question or a plan to accept in a Thread, or a terminal whose agent says it waits.
+    pub(super) asking: bool,
+    /// A command of an agent runs: a tool call of a Thread that has not ended, a helper at work, or a program that the agent started in its pane (a server, a build).
+    pub(super) running: bool,
+    /// The person pressed a key or clicked in the last minutes (`AWAY_AFTER`).
+    pub(super) touched: bool,
+}
+
+impl Busy {
+    /// Nothing holds the update back.
+    pub(super) fn idle(self) -> bool {
+        self == Busy::default()
+    }
+
+    /// What this and `other` hold back together.
+    fn with(self, other: Busy) -> Busy {
+        Busy { working: self.working || other.working, asking: self.asking || other.asking, running: self.running || other.running, touched: self.touched || other.touched }
+    }
+}
+
+/// What one pane that is not over holds back, from what the pane says of itself without a look at its processes: the facts of a Thread's log (`asleep_watch::from_log`: the turn, the question, the
+/// queue, a tool or a helper that runs) and the word that a terminal's agent said (`AgentState`: working is a turn, waiting is a question). The same words that let a Thread sleep are the ones that
+/// hold an update back, so the two never disagree about what is at work.
+pub(super) fn pane_busy(thread: Option<&FromLog>, said: Option<AgentState>) -> Busy {
+    let mut busy = Busy::default();
+    if let Some(thread) = thread {
+        busy.working = thread.working || thread.queued > 0;
+        busy.asking = thread.asking;
+        busy.running = thread.runs_something;
+    }
+    match said {
+        Some(AgentState::Working) => busy.working = true,
+        Some(AgentState::Waiting) => busy.asking = true,
+        _ => {}
+    }
+    busy
+}
+
 impl Workspace {
-    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, off unless the file says `true`, or `Install update when idle` was pressed and waits). It is called
+    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, on unless the file says `false`, or `Install update when idle` was pressed and waits). It is called
     /// where something that it waits for may have come: a look that found a file already whole, a download that ended, the new build that answered, the window that went out of sight, the switch
-    /// that was turned on and, for the wait of `Install update when idle`, every few seconds (`update_idle_watch`). It does nothing where neither is asked, the look is off, this is the window of
-    /// another computer, or the window does not update from folders of its own (the notice has no row for the update from the window).
+    /// that was turned on and, for a wait for a quiet moment, every few seconds (`update_idle_watch`, `update_auto_look_again`). It does nothing where neither is asked, the look is off, this is the
+    /// window of another computer, or the window does not update from folders of its own (the notice has no row for the update from the window).
     pub(super) fn update_auto(&mut self, cx: &mut Context<Self>) {
         // Where the look is off, or this is the window of another computer, nothing is waited for, and what `Install update when idle` waited for is let go of.
         if !self.config.check_updates() || self.machine.is_some() {
@@ -443,16 +551,53 @@ impl Workspace {
         };
         let phase = self.update.inside_of(&row).map(|inside| inside.phase.clone());
         let whole = matches!(self.update.standing, Standing::Whole(_));
-        // The step is told whether the window can be seen: where the person said to go when no agent is at work, it is taken to be out of sight at that moment.
-        let go = may_go(self.config.install_updates, self.update.in_sight, asked, self.any_agent_working(cx));
-        match auto_step(phase.as_ref(), whole, !go) {
+        // Only the start of the new build is held back (`Busy`): opening the file beside the build that runs ends no turn and no pane, so it is looked at only where the start is the next step.
+        let ready = matches!(phase, Some(Phase::Ready(Language::Same)));
+        let busy = if ready { self.update_busy(cx) } else { Busy::default() };
+        // The step is told whether the window can be seen: where the person said to go at a quiet moment, it is taken to be out of sight at that moment.
+        let go = may_go(self.config.install_updates, self.update.in_sight, asked, !busy.idle());
+        let step = auto_step(phase.as_ref(), whole, !go);
+        match step {
             Auto::Wait => {}
             Auto::Begin => self.update_inside_begin(&row, cx),
             Auto::Leave => self.update_inside_leave(false, cx),
         }
+        // The switch alone, with the window out of sight, waits for work to end that nothing tells it of: it looks again soon. What `Install update when idle` waits for has its own watch.
+        if step == Auto::Wait && ready && !asked && !self.update.in_sight && !busy.idle() {
+            self.update_auto_look_again(cx);
+        }
         // What was asked is done once the new build is on its way, and a step that stopped is the person's to press again: nothing looks any more.
         if matches!(self.update.inside_of(&row).map(|inside| &inside.phase), Some(Phase::Leaving | Phase::Failed(_))) {
             self.update.when_idle = None;
+        }
+    }
+
+    /// What holds the update back now (`Busy`): the person's last key or click, and every pane that is not over (a Thread through its log, a terminal through what its agent said). What runs in a Thread's
+    /// processes is looked at last, and only where nothing cheaper has held the update back already, because that look costs; it is the one that sees a server or a build that an agent left running.
+    pub(super) fn update_busy(&self, cx: &gpui_kit::App) -> Busy {
+        let mut busy = Busy { touched: touched_lately(since_touch()), ..Busy::default() };
+        for (id, pane) in &self.panes {
+            let terminal = pane.terminal.read(cx);
+            if terminal.exited.is_some() || terminal.lost {
+                continue;
+            }
+            let thread = terminal.chat().map(from_log);
+            busy = busy.with(pane_busy(thread.as_ref(), terminal.status.as_ref().map(|status| status.state)));
+            if thread.is_some() && busy.idle() && self.runs_for(*id, cx) {
+                busy.running = true;
+            }
+        }
+        busy
+    }
+
+    /// The switch waits for a quiet moment and nothing says when one comes: the window looks again in a few seconds. The task is kept with the update, which lets go of it when the update starts or stops.
+    fn update_auto_look_again(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(IDLE_LOOK).await;
+            let _ = this.update(cx, |this, cx| this.update_auto(cx));
+        });
+        if let Some(inside) = self.update.inside.as_mut() {
+            inside.look = Some(task);
         }
     }
 
@@ -472,9 +617,10 @@ impl Workspace {
         })
     }
 
-    /// `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the update that waits goes on by itself as soon as no agent of the window is at work, with the switch for the update
-    /// that goes by itself off, and whether the window can be seen or not. What a press of `Update` does comes first (the file is asked for, the zip is opened beside the build that runs) because
-    /// none of it ends a pane; the step that starts the new build waits for the end of the work, which the window looks for every few seconds. A line says what it will do, or why it will not.
+    /// `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the update that waits goes on by itself at the first quiet moment (nothing runs or asks in any pane of the window, and
+    /// the person has not pressed a key or clicked for a few minutes: `Busy`), whatever the switch for the update that goes by itself says, and whether the window can be seen or not. What a press of
+    /// `Update` does comes first (the file is asked for, the zip is opened beside the build that runs) because none of it ends a pane; the step that starts the new build waits for the quiet, which the
+    /// window looks for every few seconds. A line says what it will do, or why it will not.
     pub(super) fn install_update_when_idle(&mut self, cx: &mut Context<Self>) {
         let said = self.update_idle_begin(cx);
         cx.emit(WorkspaceEvent::Tell(said.to_string()));
@@ -510,13 +656,13 @@ impl Workspace {
         self.update_idle_watch(cx);
         self.update_auto(cx);
         match self.update.inside_of(&row).map(|inside| inside.phase.clone()) {
-            Some(Phase::Leaving) => tr!("No agent is at work, so the new build is starting"),
+            Some(Phase::Leaving) => tr!("Nothing is running, so the new build is starting"),
             Some(Phase::Failed(_)) => {
                 self.update_inside_show();
                 cx.notify();
                 tr!("The update stopped; the card says why")
             }
-            _ => tr!("The update installs once no agent is at work"),
+            _ => tr!("The update installs once nothing is running and you have been away a few minutes"),
         }
     }
 
@@ -544,6 +690,7 @@ impl Workspace {
         if self.update.sight.is_some() {
             return;
         }
+        hear_the_keys(cx);
         self.update.in_sight = window.is_visible();
         let this = cx.entity().downgrade();
         self.update.sight = Some(window.observe_window_visibility(move |visibility, _, cx| {

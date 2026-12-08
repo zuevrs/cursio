@@ -1,6 +1,7 @@
-//! The update that goes by itself (`install_updates`, b3517; `update_window.rs`, `Auto`): with the switch on, a file that is whole is opened beside the build that runs with no press of `Update`, and a
-//! new build that has answered and speaks the language of the panes that run is made current and started when the window cannot be seen, and not before. A build of another language, an update that
-//! stopped, a step that is under way, the switch off and the look off are left as they are. The windows are GPUI's test platform on folders of the test's own with no zip and no build in them: a step
+//! The update that goes by itself (`install_updates`, b3517; `update_window.rs`, `Auto`): with the switch on, which it is unless the file says `false`, a file that is whole is opened beside the build that
+//! runs with no press of `Update`, and a new build that has answered and speaks the language of the panes that run is made current and started when the window cannot be seen, and not before. A build of
+//! another language, an update that stopped, a step that is under way, the switch off and the look off are left as they are. Mended to the new fact (the switch was off unless the file said `true`): a test
+//! that wants the switch off says `install_updates = false`, and the one that turns it on starts from that. What holds a start back at a busy moment is walked in `update_busy_tests.rs`. The windows are GPUI's test platform on folders of the test's own with no zip and no build in them: a step
 //! that is begun stops at once and says why, so nothing here opens a file of the person who runs the tests or starts a program, and the panes are never ended.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -102,7 +103,7 @@ fn a_new_build_that_is_ready_is_started_when_the_window_cannot_be_seen_and_not_b
 fn the_switch_off_the_look_off_the_other_language_and_an_update_that_stopped_are_left_as_they_are(cx: &mut TestAppContext) {
     let stopped = Phase::Failed("it stopped".to_string());
     let cases = [
-        ("off", "", Phase::Ready(Language::Same)),
+        ("off", "install_updates = false\n", Phase::Ready(Language::Same)),
         ("look-off", "install_updates = true\ncheck_updates = false\n", Phase::Ready(Language::Same)),
         ("another", "install_updates = true\n", another()),
         ("stopped", "install_updates = true\n", stopped),
@@ -119,7 +120,7 @@ fn the_switch_off_the_look_off_the_other_language_and_an_update_that_stopped_are
 #[gpui_kit::test]
 fn a_file_that_is_whole_is_opened_with_no_press_only_with_the_switch_on(cx: &mut TestAppContext) {
     {
-        let (_guard, handle, view) = open(cx, "begin-off", "", None, true);
+        let (_guard, handle, view) = open(cx, "begin-off", "install_updates = false\n", None, true);
         look_again(cx, &view);
         settle(cx, handle);
         assert_eq!(phase(cx, &view), None, "with the switch off nothing is begun by itself");
@@ -145,7 +146,7 @@ fn a_file_that_is_whole_is_opened_with_no_press_only_with_the_switch_on(cx: &mut
 
 #[gpui_kit::test]
 fn turning_the_switch_on_in_settings_goes_on_at_once_where_the_window_cannot_be_seen(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, "turned-on", "", Some(Phase::Ready(Language::Same)), true);
+    let (_guard, handle, view) = open(cx, "turned-on", "install_updates = false\n", Some(Phase::Ready(Language::Same)), true);
     cx.update(|cx| view.update(cx, |ws, _| ws.update.in_sight = false));
     let on = Config::parse("install_updates = true\n").expect("a config");
     cx.update(|cx| view.update(cx, |ws, cx| ws.apply_config(&on, cx)));

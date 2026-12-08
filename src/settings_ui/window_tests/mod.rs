@@ -664,7 +664,7 @@ mod palette_keeps_text_row;
 mod palette_panes_row;
 // The table of the doors of the palette is what the pages list, and a door takes its page to its row and lights it (b3180).
 mod setting_doors;
-// The switch `Install updates automatically` of the About page (b3517): a PC's alone, off until the file says `install_updates = true`, and a press picks the other end.
+// The switch `Install updates automatically` of the About page (b3517): a PC's alone, on until the file says `install_updates = false`, and a press picks the other end.
 mod install_updates_row;
 // The row `Notification position` of the Notifications page (b3506): where the line that says what the window did stands, one of six places, in a list under a chip.
 mod notice_position_row;

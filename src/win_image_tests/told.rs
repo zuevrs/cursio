@@ -111,7 +111,8 @@ fn the_update_in_the_read_me_is_the_card_first_and_four_steps_by_hand_in_the_ord
     // The words are looked for in the order that the card says them, with the line ends of the text taken for spaces: where a line breaks is not what is held.
     let from_the_window = update[window..by_hand].split_whitespace().collect::<Vec<_>>().join(" ");
     let mut last = 0;
-    for said in ["Update", "Downloaded and checked", "Restart to update", "never restarts by itself", "keep running", "for a way back", "cursio.cmd, cursio-launch.exe", "run the setup again"] {
+    // Mended to the new fact (`install_updates` is on unless the file says `false`): the read-me says that only that switch restarts it by itself, no longer that nothing does unless it is turned on.
+    for said in ["Update", "Downloaded and checked", "Restart to update", "restarts by itself only through", "keep running", "for a way back", "cursio.cmd, cursio-launch.exe", "run the setup again"] {
         let found = from_the_window[last..].find(said).unwrap_or_else(|| panic!("the part for the window does not say `{said}` after what it said before: {from_the_window}"));
         last += found + said.len();
     }

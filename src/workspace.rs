@@ -1577,6 +1577,9 @@ mod pane_glass_tests;
 // `Install update when idle` (b3538): the update that waits goes on once no agent of the window is at work.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_idle_window_tests;
+// What holds the update that goes by itself back: a turn, a question, a command, a queued message and the person at the keys.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_busy_tests;
 // What a pane's menu says for the link or the path under the right button: Show in Finder, Preview (b3453).
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_link_tests;
@@ -3852,6 +3855,8 @@ impl Render for Workspace {
             // pointer (the page of a Browser pane) takes the press first and stops it, so that one press is one step.
             .on_mouse_down(MouseButton::Navigate(gpui_kit::NavigationDirection::Back), cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.nav_go(false, window, cx)))
             .on_mouse_down(MouseButton::Navigate(gpui_kit::NavigationDirection::Forward), cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.nav_go(true, window, cx)))
+            // Every press of a mouse button in the window is heard by a child that draws nothing: the update that goes by itself waits until the person has left the keys and the mouse alone for a few minutes (`update_window::hear_the_clicks`).
+            .child(update_window::hear_the_clicks())
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.float_key(cx);

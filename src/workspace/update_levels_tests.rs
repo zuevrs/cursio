@@ -22,9 +22,10 @@ fn a_mac_has_three_steps_and_a_pc_has_a_fourth() {
 
 #[test]
 fn the_settings_stand_on_the_step_that_their_switches_make() {
-    // The file, and the step it stands on for a Mac and for a PC.
+    // The file, and the step it stands on for a Mac and for a PC. Mended to the new fact (`install_updates` is on unless the file says `false`): a file that says nothing stands on the install step
+    // where the build can install itself, and a Mac that cannot has no such step.
     for (file, mac, pc) in [
-        ("", Level::Download, Level::Download),
+        ("", Level::Download, Level::Install),
         ("check_updates = false\n", Level::Off, Level::Off),
         // The download and the install are the look's own: with the look off nothing else counts.
         ("check_updates = false\ndownload_updates = false\ninstall_updates = true\n", Level::Off, Level::Off),

@@ -55,7 +55,7 @@ fn rule_nine_of_the_page_for_windows_says_that_the_shell_of_a_pane_is_the_one_sh
 
 /// Mended to the new fact (the update of a Mac from the window, `mac_install`): the pages used to say that Cursio never installs or replaces itself on a Mac, and that only Windows has the card's
 /// `Update` and `Restart to update`. A Mac that runs from an app it may replace does the steps too (`workspace/update_window/mac.rs`), so the pages say what the two buttons do on a Mac and on Windows,
-/// that nothing restarts by itself, and keep the steps by hand for a Mac that cannot. A page may still say "never installs or replaces itself" of a Mac, and then only of the one that cannot.
+/// that only `Install updates automatically` restarts it by itself, and keep the steps by hand for a Mac that cannot. A page may still say "never installs or replaces itself" of a Mac, and then only of the one that cannot.
 #[test]
 fn the_pages_say_what_the_update_does_on_a_mac_and_on_windows_and_never_that_a_mac_cannot_install() {
     for page in ["README.md", "docs/GUIDE.md"] {
@@ -63,7 +63,8 @@ fn the_pages_say_what_the_update_does_on_a_mac_and_on_windows_and_never_that_a_m
         for word in ["Update", "Restart to update", "Windows", "Mac"] {
             assert!(text.contains(word), "{page} does not say `{word}` of what the update does");
         }
-        assert!(text.contains("nothing restarts by itself"), "{page} does not say that nothing restarts by itself");
+        // Mended to the new fact (`install_updates` is on unless the file says `false`): the pages say that only that switch restarts it by itself, no longer that nothing does unless it is turned on.
+        assert!(text.contains("restarts by itself only through"), "{page} does not say that only `Install updates automatically` restarts it by itself");
         for sentence in text.split(". ").filter(|sentence| sentence.contains("never installs or replaces itself") || sentence.contains("never opens, installs or replaces itself")) {
             assert!(
                 sentence.contains("cannot"),

@@ -1470,7 +1470,7 @@ A fault, a request or a question: the project’s page opens in your browser	О�
 The licenses of the software that Cursio is made of	Лицензии программ, из которых сделан Cursio
 Open	Открыть
 Install updates automatically	Устанавливать обновления автоматически
-When a new version is downloaded and checked, opens it beside this one and starts it while this window cannot be seen; your panes and agents keep running, and a version that would end the panes still asks first	Когда новая версия скачана и проверена, открывает её рядом с этой и запускает, пока это окно не видно; ваши панели и агенты продолжают работать, а версия, которая завершила бы панели, всё равно сначала спрашивает
+On unless you turn it off: a new version that is downloaded and checked starts once this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes. Your panes and agents keep running, and a version that would end the panes still asks first	Включено, пока вы не выключите: новая версия, скачанная и проверенная, запускается, когда это окно не видно, ничего не работает и не ждёт вас, а вы отошли на несколько минут. Ваши панели и агенты продолжают работать, а версия, которая завершила бы панели, всё равно сначала спрашивает
 This server is from another build. Panes keep running; what is new in this build may wait for a new server.	Этот сервер из другой сборки. Панели продолжают работать; то, что нового в этой сборке, может дождаться нового сервера.
 Quit leaves {n} pane running; Quit and End All Panes ends it	Выход оставит {n} панель работающей, а выход с завершением всех панелей завершит её	Выход оставит {n} панели работающими, а выход с завершением всех панелей завершит их	Выход оставит {n} панелей работающими, а выход с завершением всех панелей завершит их
 Quit ({quit}) leaves {n} pane running; Quit and End All Panes ({end}) ends it	Выход ({quit}) оставит {n} панель работающей, а выход с завершением всех панелей ({end}) завершит её	Выход ({quit}) оставит {n} панели работающими, а выход с завершением всех панелей ({end}) завершит их	Выход ({quit}) оставит {n} панелей работающими, а выход с завершением всех панелей ({end}) завершит их
@@ -2330,9 +2330,9 @@ This build cannot install an update by itself	Эта сборка не може�
 No update of Cursio is waiting	Обновлений Cursio нет
 This update ends the panes, so the card asks first	Это обновление завершит панели, поэтому карточка сначала спросит
 The new build is starting	Новая сборка запускается
-No agent is at work, so the new build is starting	Ни один агент не работает, поэтому новая сборка запускается
+Nothing is running, so the new build is starting	Ничего не работает, поэтому новая сборка запускается
 The update stopped; the card says why	Обновление остановилось; причина — на карточке
-The update installs once no agent is at work	Обновление установится, когда ни один агент не будет работать
+The update installs once nothing is running and you have been away a few minutes	Обновление установится, когда ничего не будет работать, а вы отойдёте на несколько минут
 # src/workspace/whats_new.rs
 What changed	Что изменилось
 # src/workspace/zen.rs
@@ -8431,6 +8431,7 @@ Show all floating panes	Показать все плавающие панели
 Hide git blame	Скрыть git blame
 Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back	Сразу убирает значок Cursio из Dock: приложение живёт в строке меню. Повторите, чтобы вернуть
 Removes the task's Worktree	Удаляет Рабочее дерево задачи
+Installs the waiting update once nothing is running or waiting for you and you have been away a few minutes	Устанавливает ожидающее обновление, когда ничего не работает и не ждёт вас, а вы отошли на несколько минут
 Takes target and .next out of the task's Worktree	Убирает target и .next из Рабочего дерева задачи
 Lists merged branches and those whose upstream is gone, to delete the ticked ones	Показывает слитые ветки и те, у которых исчез upstream, чтобы удалить отмеченные
 Select notification position…	Выберите расположение уведомлений…

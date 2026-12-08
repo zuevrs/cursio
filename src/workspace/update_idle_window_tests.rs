@@ -1,5 +1,6 @@
-//! `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the person says that the update that waits may go on as soon as no agent of the window is at work, and the
-//! window does it by itself, with the switch for updates that go by themselves off, and whether the window can be seen or not. A build of another language is never taken this way (the
+//! `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the person says that the update that waits may go on as soon as nothing of the window is at work, asks or runs and the
+//! person has been away a few minutes, and the window does it by itself, with the switch for updates that go by themselves off (each test says `install_updates = false`, since the switch is on
+//! unless the file says so), and whether the window can be seen or not. A build of another language is never taken this way (the
 //! card asks first), a build that cannot install itself and a window with nothing newer say so and wait for nothing, and what stopped is the person's to press again. The windows are
 //! GPUI's test platform on folders of the test's own with no zip and no build in them: a step that is begun stops at once and says why, so nothing here opens a file of the person who
 //! runs the tests or starts a program, and the panes are never ended.
@@ -71,31 +72,34 @@ fn offered(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
     cx.update(|cx| view.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Command::InstallUpdateWhenIdle)))
 }
 
+/// Mended to the new fact (the switch went whenever the window could not be seen, whatever the agents did): the switch and the command both wait for a quiet moment now (`busy`: a turn, a question,
+/// a command or a key or a click of the person, see `Busy`), so an agent at work holds the switch back even where the window cannot be seen.
 #[test]
-fn the_window_goes_when_the_switch_is_on_and_it_cannot_be_seen_or_when_it_was_asked_and_no_agent_is_at_work() {
+fn the_window_goes_when_the_switch_is_on_and_it_cannot_be_seen_or_when_it_was_asked_and_nothing_holds_it_back() {
     // Nothing asked and the switch off: it never goes by itself.
-    for (in_sight, working) in [(true, true), (true, false), (false, true), (false, false)] {
-        assert!(!may_go(false, in_sight, false, working), "in sight {in_sight}, at work {working}");
+    for (in_sight, busy) in [(true, true), (true, false), (false, true), (false, false)] {
+        assert!(!may_go(false, in_sight, false, busy), "in sight {in_sight}, busy {busy}");
     }
-    // The switch on: it goes when the window cannot be seen, whatever the agents do.
-    assert!(may_go(true, false, false, true));
+    // The switch on: it goes when the window cannot be seen and nothing holds it back.
     assert!(may_go(true, false, false, false));
+    assert!(!may_go(true, false, false, true), "an agent at work holds the switch back even where the window cannot be seen");
     assert!(!may_go(true, true, false, true));
-    assert!(!may_go(true, true, false, false), "the switch alone waits for the window to be out of sight, idle or not");
-    // Asked: it goes when no agent is at work, whether the window can be seen or not, and not before.
+    assert!(!may_go(true, true, false, false), "the switch alone waits for the window to be out of sight, quiet or not");
+    // Asked: it goes when nothing holds it back, whether the window can be seen or not, and not before.
     assert!(may_go(false, true, true, false));
     assert!(may_go(false, false, true, false));
     assert!(!may_go(false, true, true, true));
     assert!(!may_go(false, false, true, true), "an agent at work holds it back even where the window cannot be seen");
-    // Both: either lets it go.
-    assert!(may_go(true, false, true, true));
+    // Both: either lets it go, and nothing at all goes while something is busy.
+    assert!(may_go(true, false, true, false));
     assert!(may_go(true, true, true, false));
+    assert!(!may_go(true, false, true, true));
     assert!(!may_go(true, true, true, true));
 }
 
 #[gpui_kit::test]
 fn with_an_agent_at_work_the_ready_build_waits_and_is_started_once_it_has_stopped(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, "idle-wait", "", Some(Phase::Ready(Language::Same)), true);
+    let (_guard, handle, view) = open(cx, "idle-wait", "install_updates = false\n", Some(Phase::Ready(Language::Same)), true);
     working(cx, &view, true);
     let told = told_from_now_on(cx, &view);
     assert!(offered(cx, &view), "the command is in the palette while there is an update to wait for");
@@ -119,7 +123,7 @@ fn with_an_agent_at_work_the_ready_build_waits_and_is_started_once_it_has_stoppe
 
 #[gpui_kit::test]
 fn with_no_agent_at_work_the_ready_build_is_started_at_once(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, "idle-now", "", Some(Phase::Ready(Language::Same)), true);
+    let (_guard, handle, view) = open(cx, "idle-now", "install_updates = false\n", Some(Phase::Ready(Language::Same)), true);
     let told = told_from_now_on(cx, &view);
     press(cx, &view);
     assert_eq!(phase(cx, &view), Some(Phase::Leaving), "nothing is at work: the new build is being made current");
@@ -133,7 +137,7 @@ fn with_no_agent_at_work_the_ready_build_is_started_at_once(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn a_file_that_is_whole_is_opened_by_the_command_with_the_switch_off(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, "idle-begin", "", None, true);
+    let (_guard, handle, view) = open(cx, "idle-begin", "install_updates = false\n", None, true);
     working(cx, &view, true);
     // Deliberate change (a press looks at the file again before it opens anything): the window of the test has no `curl` that starts and no file in the folder of the downloads.
     cx.update(|cx| view.update(cx, |ws, _| ws.update.program = Some("/no/such/curl".into())));
@@ -147,7 +151,7 @@ fn a_file_that_is_whole_is_opened_by_the_command_with_the_switch_off(cx: &mut Te
 
 #[gpui_kit::test]
 fn a_build_that_speaks_another_language_is_never_taken_and_the_card_asks_first(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, "idle-another", "", Some(Phase::Ready(Language::Another { theirs: 99 })), true);
+    let (_guard, handle, view) = open(cx, "idle-another", "install_updates = false\n", Some(Phase::Ready(Language::Another { theirs: 99 })), true);
     let told = told_from_now_on(cx, &view);
     assert!(!offered(cx, &view), "the panes would end: the palette does not offer to do it when it is quiet");
     press(cx, &view);
@@ -163,7 +167,7 @@ fn a_build_that_speaks_another_language_is_never_taken_and_the_card_asks_first(c
 fn a_build_that_cannot_install_itself_and_a_window_with_nothing_newer_say_so_and_wait_for_nothing(cx: &mut TestAppContext) {
     // A newer version that this build cannot bring in by itself (a Mac, a build that does not run from the folders of an install): the row opens the page.
     let cannot = {
-        let (_guard, _handle, view) = open(cx, "idle-page", "", None, true);
+        let (_guard, _handle, view) = open(cx, "idle-page", "install_updates = false\n", None, true);
         cx.update(|cx| {
             view.update(cx, |ws, _| {
                 ws.update.install = None;
@@ -181,7 +185,7 @@ fn a_build_that_cannot_install_itself_and_a_window_with_nothing_newer_say_so_and
         cannot
     };
     // Nothing newer: nothing to wait for, said in other words than the one before.
-    let (_guard, handle, quiet) = open(cx, "idle-none", "", None, false);
+    let (_guard, handle, quiet) = open(cx, "idle-none", "install_updates = false\n", None, false);
     cx.update(|cx| quiet.update(cx, |ws, _| ws.update.learn(Record { answered: update_check::now(), ..Record::default() })));
     let told = told_from_now_on(cx, &quiet);
     assert!(!offered(cx, &quiet), "nothing is newer");
@@ -194,7 +198,7 @@ fn a_build_that_cannot_install_itself_and_a_window_with_nothing_newer_say_so_and
 
 #[gpui_kit::test]
 fn the_look_turned_off_drops_the_wait_and_the_command_then_says_that_updates_are_off(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, "idle-off", "", Some(Phase::Ready(Language::Same)), true);
+    let (_guard, handle, view) = open(cx, "idle-off", "install_updates = false\n", Some(Phase::Ready(Language::Same)), true);
     working(cx, &view, true);
     press(cx, &view);
     assert!(armed(cx, &view));

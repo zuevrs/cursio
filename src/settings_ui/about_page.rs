@@ -113,8 +113,10 @@ fn download_detail() -> &'static str {
     }
     tr!(DOWNLOAD_DETAIL)
 }
+/// What the row says under its title: that it is on unless the person turns it off, and when a start waits (the window cannot be seen, nothing runs or asks, the person has been away a few minutes:
+/// `workspace/update_window.rs`, `Busy`).
 pub(super) const INSTALL_DETAIL: &str =
-    tr_const!("When a new version is downloaded and checked, opens it beside this one and starts it while this window cannot be seen; your panes and agents keep running, and a version that would end the panes still asks first");
+    tr_const!("On unless you turn it off: a new version that is downloaded and checked starts once this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes. Your panes and agents keep running, and a version that would end the panes still asks first");
 pub(super) const INSTALL_WORDS: &str =
     "install updates automatically automatic update restart relaunch new version download background hidden minimized visible window panes keep running card windows setup";
 

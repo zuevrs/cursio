@@ -1,6 +1,7 @@
 //! The switch `Install updates automatically` (b3517; it was About's and is a row of the Software Update card on General now; key `install_updates`, probe `settings-install-updates`): a PC's alone, because only a build that runs from the folders of its
-//! setup can bring a new version in beside itself and start it. The page drawn as a Mac draws it has no row and the search finds none; drawn as Windows draws it the row has its switch, off until the
-//! file says `install_updates = true`, found by a search, and a press picks the other end. What the window does with it is walked in `workspace/update_auto_window_tests.rs`.
+//! setup can bring a new version in beside itself and start it. The page drawn as a Mac draws it has no row and the search finds none; drawn as Windows draws it the row has its switch, on until the
+//! file says `install_updates = false`, found by a search, and a press picks the other end. Mended to the new fact (the key was off until the file said `true`): the test of the switch starts from
+//! the default, which is on, and so asks for off first. What the window does with it is walked in `workspace/update_auto_window_tests.rs`.
 
 use super::mac_only_rows::PretendWindows;
 use super::*;
@@ -22,25 +23,25 @@ fn the_page_drawn_as_a_mac_draws_it_has_no_row_for_it_and_the_search_finds_none(
 }
 
 #[gpui_kit::test]
-fn drawn_as_windows_draws_it_the_row_has_a_switch_that_is_off_until_the_file_says_on(cx: &mut TestAppContext) {
+fn drawn_as_windows_draws_it_the_row_has_a_switch_that_is_on_until_the_file_says_off(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let _windows = PretendWindows::on();
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-install-updates"), "the switch is named for a script: {:?}", boxes.0.keys().filter(|name| name.contains("update")).collect::<Vec<_>>());
-    // The file says nothing: nothing goes on by itself, so a press asks for it.
+    // The file says nothing: an update goes on by itself, so a press asks for the other end.
     click(cx, handle, "settings-install-updates");
-    assert_eq!(*picked.borrow(), [Pick::InstallUpdates(true)]);
-    // The file says it does: a press asks for the other end.
-    let on = Config { install_updates: true, ..Config::default() };
+    assert_eq!(*picked.borrow(), [Pick::InstallUpdates(false)]);
+    // The file says that it does not: a press asks for the other end.
+    let off = Config { install_updates: false, ..Config::default() };
     cx.update(|cx| {
         view.update(cx, |view, cx| {
-            view.config = on;
+            view.config = off;
             cx.notify();
         })
     });
     click(cx, handle, "settings-install-updates");
-    assert_eq!(*picked.borrow(), [Pick::InstallUpdates(true), Pick::InstallUpdates(false)]);
+    assert_eq!(*picked.borrow(), [Pick::InstallUpdates(false), Pick::InstallUpdates(true)]);
 }
 
 #[gpui_kit::test]

@@ -5406,14 +5406,16 @@ pub struct Config {
     pub check_updates: Option<bool>,
     /// Whether a newer Cursio that the check found is downloaded in the background, checked against its checksum and kept in Cursio's own folder for the
     /// person to open (`downloads()` is the answer: on unless this says `false`, and only while `check_updates` is on; the file's own word is kept so that
-    /// a default is not written out). Nothing is opened, installed or replaced by itself (`update_check/download.rs`): on a PC the person's press of `Update` on the card
-    /// opens the file beside the build that runs, and only a press of `Restart to update` starts the new one, unless `install_updates` is on (`workspace/update_window.rs`).
+    /// a default is not written out). The download itself opens, installs and replaces nothing (`update_check/download.rs`): on a PC the person's press of `Update` on the card
+    /// opens the file beside the build that runs, and only a press of `Restart to update` starts the new one, unless `install_updates` is on, which it is unless the file says `false` (`workspace/update_window.rs`).
     pub download_updates: Option<bool>,
-    /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, b3517; Rex Beta's `Install updates automatically`): off unless the file says `true`. Only a build that runs from the
+    /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, b3517; Rex Beta's `Install updates automatically`): on unless the file says `false`. A file that has no such key has it
+    /// on, and a person who wrote `false` keeps it off: the window never writes the key over their word. Only a build that runs from the
     /// folders of its setup (Windows) or from an app it may replace (a Mac, `mac_install`) can bring a new version in and start it; any other build ignores the key and Settings has no row for it there. On, the file that is whole is opened beside the
     /// build that runs and the new program is asked who it is with no press of `Update`, and when the new build speaks the language of the panes that run and the window cannot be seen (minimized, hidden or behind
-    /// every other window), it is made current and started and this window ends as `Quit` ends it, so the panes and the agents in them keep running. A build that would end the panes still asks first, and an
-    /// update that stopped waits for the person's press (`workspace/update_window.rs`, `Auto`). Settings, General has the switch `Install updates automatically`.
+    /// every other window), it is made current and started and this window ends as `Quit` ends it, so the panes and the agents in them keep running. It waits for a quiet moment, so that it never cuts a turn in half:
+    /// while a turn runs, an agent asks for an answer, a command of an agent runs, a message waits in a queue, or the person pressed a key or clicked in the last three minutes, nothing is started (`workspace/update_window.rs`,
+    /// `Busy`). A build that would end the panes still asks first, and an update that stopped waits for the person's press (`Auto`). Settings, General has the switch `Install updates automatically`.
     pub install_updates: bool,
     /// Whether `Update` on the row of an agent presses Return for the person (`agent_update_return()` is the answer: off unless this says `true`; the file's
     /// own word is kept so that a default is not written out). Off, Update only TYPES the agent's own update line into a new tab and the person runs it.
@@ -5933,7 +5935,7 @@ impl Default for Config {
             remote_control: true,
             check_updates: None,
             download_updates: None,
-            install_updates: false,
+            install_updates: true,
             agent_update_return: None,
             update_channel: None,
             reduce_motion: ReduceMotion::Auto,
@@ -8068,7 +8070,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # GitHub keeps the file, then for the file itself, from a host of GitHub's and no other. This happens only
 # while the look is on and never while an agent of the window is at work. The dmg is checked against the
 # checksum before it takes its name, kept in Cursio's own data folder (updates/), and shown to you in
-# Finder when you ask: Cursio never opens, installs or replaces anything by itself. false downloads
+# Finder when you ask. The download alone opens, installs and replaces nothing; the key below does
+# that, and it is on unless the file says false. false downloads
 # nothing and leaves the look as it is; the look turned off turns this off too. A build that holds the
 # release's public key first asks for two small files more, in the same way: the release's signed list
 # of checksums (SHA256SUMS and SHA256SUMS.sig), and keeps a file only when that list vouches for it.
@@ -8077,14 +8080,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # download_updates = true
 
 # Only a build that runs from the folders of its setup (Windows), or from an app that it may replace
-# (a Mac), can do this; any other build ignores the key. true lets an update that was downloaded and
-# checked go on by itself: the new version is opened (beside the one that runs, or on a Mac in Cursio's
-# own folder), and when it speaks the same language as the panes that run and the window cannot be
-# seen (minimized, hidden or behind every other window) it is started (on a Mac put in the place of
-# the app first), and this window closes; the panes and the agents in them keep running. A version
-# that would end the panes still asks first. false leaves each step to the card: Update opens the new
-# version and Restart to update starts it. Settings, General, "Install updates automatically" writes this.
-# install_updates = false
+# (a Mac), can do this; any other build ignores the key. true, which is what a file with no such key
+# gets, lets an update that was downloaded and checked go on by itself: the new version is opened
+# (beside the one that runs, or on a Mac in Cursio's own folder), and when it speaks the same language
+# as the panes that run, the window cannot be seen (minimized, hidden or behind every other window),
+# no agent is at work, asking or running a command, and you have not typed or clicked for three
+# minutes, it is started (on a Mac put in the place of the app first), and this window closes; the
+# panes and the agents in them keep running. A version that would end the panes still asks first.
+# false leaves each step to the card: Update opens the new version and Restart to update starts it.
+# Settings, General, "Install updates automatically" writes this.
+# install_updates = true
 
 # Update on the row of an agent (the mark's list, the Agents page) types the agent's own update line, such as
 # claude update, into a new tab, and the tab is yours: Cursio never runs an installer that nobody looked at.
@@ -12419,7 +12424,7 @@ mod palette_keeps_text_tests;
 #[cfg(test)]
 mod palette_panes_tests;
 
-// `install_updates` (b3517): the update that goes by itself, off unless the file says `true`; the key, what Settings writes, the template and the reference.
+// `install_updates` (b3517): the update that goes by itself, on unless the file says `false`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod install_updates_tests;
 // `trackpad_gestures`: one switch over the pinch of a pane and the swipe of the tab list (b3489).
