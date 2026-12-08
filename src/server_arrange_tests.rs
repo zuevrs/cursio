@@ -61,7 +61,7 @@ fn window_that(server: &Arc<Server>, id: u64, mut decide: impl FnMut(&Arrange, O
         std::thread::spawn(move || {
             let mut told = Vec::new();
             loop {
-                match queue.recv_timeout(Duration::from_millis(20)) {
+                match queue.recv_timeout(crate::testkit::slack_for(Duration::from_millis(20))) {
                     Ok(frame) => {
                         let mut bytes: &[u8] = &frame;
                         let Some(wire::Outgoing::Reply(reply)) = wire::read_raw(&mut bytes).ok().and_then(|raw| raw.into_outgoing().ok()) else { continue };

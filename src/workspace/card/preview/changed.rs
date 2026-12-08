@@ -260,6 +260,7 @@ fn bar(change: Change, line: usize, shade: f32, theme: Theme) -> AnyElement {
     let stripe = div().absolute().left(px(LEFT)).top_0().h_full().w(px(WIDTH));
     let (stripe, kind) = match change {
         Change::Added => (stripe.bg(theme.diff_add().opacity(shade)), "added"),
+        // accent: owed — the stripe of a line that was changed is told in the accent: a state that a later slice moves to a tone
         Change::Modified => (stripe.bg(pattern_slash(theme.accent.opacity(shade), 2.5, 2.5)), "modified"),
     };
     probe::named(stripe, move || format!("file-preview-bar-{kind}-{line}")).into_any_element()

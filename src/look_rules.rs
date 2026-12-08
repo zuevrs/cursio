@@ -466,6 +466,7 @@ const FORM_CALLS: &[&str] = &[".shaped(", ".shaped_in(", ".shaped_top(", ".shape
 /// shape, a quad that is painted at half its animated height) and not a shape of the window, which has a form. A file has one row; a row that says more than its file has fails, and so does a
 /// new call, so the table only gets shorter.
 const CORNER_EXCEPTIONS: &[(&str, usize, &str)] = &[
+    ("src/palette/rows.rs", 1, "the elbow of a line of the palette's tree rounds one corner of a line one point thick, which is a drawing and not a shape of the window"),
     ("src/settings_ui/presets.rs", 1, "the little drawing of a look on its card rounds its parts by that look's own numbers at a smaller scale, so no form of the window holds them"),
     ("src/settings_ui/style_cards.rs", 2, "the miniature of a style draws each part at a fraction of its size, so its corners follow the part that it draws"),
     ("src/tabs.rs", 1, "the chip that follows the pointer while a tab is carried is a capsule at the height of the tab it was, so its corner is half that height"),

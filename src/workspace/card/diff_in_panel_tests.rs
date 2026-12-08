@@ -331,10 +331,10 @@ fn a_change_that_is_gone_says_so_in_the_panel_where_its_diff_would_have_been(cx:
     resize(cx, opened.1, 1280.0, 900.0);
     step(cx, &opened, |ws, window, cx| ws.card_peek(Change { path: "f.txt".to_string(), mark: files::Mark::Modified, from: None }, None, window, cx));
     // The read is git's, on another thread: frames go by until it has answered.
-    for _ in 0..40 {
-        if !opened.2.read_with(cx, |ws, _| ws.files.card.peek.as_ref().is_some_and(|peek| matches!(peek.state, Looked::Reading))) {
-            break;
-        }
+    let began = std::time::Instant::now();
+    while began.elapsed() < crate::testkit::slack_for(Duration::from_secs(1))
+        && opened.2.read_with(cx, |ws, _| ws.files.card.peek.as_ref().is_some_and(|peek| matches!(peek.state, Looked::Reading)))
+    {
         std::thread::sleep(Duration::from_millis(25));
         settle(cx, opened.1);
     }

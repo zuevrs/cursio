@@ -45,7 +45,7 @@ pub(super) fn read_log(path: &Path, home: &str) -> ServerLog {
             ServerLog { open: true, lines: text.lines().map(str::to_string).collect(), ..ServerLog::default() }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => ServerLog { open: true, ..ServerLog::default() },
-        Err(error) => ServerLog { open: true, failed: Some(tr_f!("Cannot read the server log: {why}", why = crate::io_words::why(&error))), ..ServerLog::default() },
+        Err(error) => ServerLog { open: true, failed: Some(tr_f!("The server log could not be read: {why}", why = crate::io_words::why(&error))), ..ServerLog::default() },
     }
 }
 

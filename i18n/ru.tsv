@@ -9566,6 +9566,7 @@ never hidden hide off	никогда скрыта скрыть выключен�
 english en	английский en
 russian russkiy ru	русский russkiy ru
 automatic auto system follow computer	автоматически авто система следовать компьютер
+The server log could not be read: {why}	Не удалось прочитать журнал сервера: {why}
 {n} place back	{n} место назад	{n} места назад	{n} мест назад
 fold	свернуть
 unfold	развернуть
