@@ -12,26 +12,115 @@ fn control_source() -> &'static str {
     &source[..source.find("#[cfg(test)]\nmod tests {").expect("control.rs has its tests at the end")]
 }
 
-/// The flags that each command of the control family takes, from the `Args::read(...)` that reads them: the function that holds the call
-/// names the verb (`tab_new` is `tab`, `agent_start` is `agent`), and every string in the call that begins with a dash is a flag.
-fn parsed_flags() -> BTreeMap<String, BTreeSet<String>> {
-    let source = control_source();
-    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut at = 0;
-    while let Some(start) = source[at..].find("Args::read(").map(|found| found + at) {
-        let end = source[start..].find(")?;").or_else(|| source[start..].find(").map_err")).map(|found| found + start).expect("the call ends");
-        let head = &source[..start];
-        let function = head.rfind("\nfn ").map(|at| &head[at + 4..]).expect("a call is inside a function");
-        let function = function.split('(').next().unwrap();
-        let verb = function.split('_').next().unwrap();
-        for piece in source[start..end].split('"').skip(1).step_by(2) {
-            if piece.starts_with('-') {
-                found.entry(verb.to_string()).or_default().insert(piece.to_string());
+/// A source without its tests: up to the first `#[cfg(test)]` that stands at the start of a line. The files of `control/` keep their tests last (a `mod tests;` or a few `mod ..._tests;`);
+/// `control.rs` has test items among its code and is cut by `control_source`.
+fn without_tests(source: &str) -> &str {
+    &source[..source.find("\n#[cfg(test)]").map_or(source.len(), |at| at + 1)]
+}
+
+/// How the verb that a call of `Args::read` reads its flags for is told.
+enum Verb {
+    /// The function that holds the call names it: `tab_new` is `tab`, `agent_start` is `agent` (`control.rs`).
+    OfFunction,
+    /// The file is of one verb, and its functions are named for what they do and not for the verb (`control/arrange_verb.rs` reads the flags of `pane`, in a function called `read`).
+    Always(&'static str),
+    /// The file is of two or more: the verb by the name of the function that holds the call.
+    ByFunction(&'static [(&'static str, &'static str)]),
+}
+
+/// A file of the control family that reads flags, with the verb or verbs it reads them for. A file that reads flags and is not here is found by
+/// `every_file_of_the_control_family_that_reads_flags_is_in_the_scan`, so that a verb that moves out of `control.rs` is not lost to the test that reads its flags.
+struct Parser {
+    /// The path under `src/`.
+    file: &'static str,
+    text: &'static str,
+    verb: Verb,
+}
+
+fn parsers() -> Vec<Parser> {
+    vec![
+        Parser { file: "control.rs", text: control_source(), verb: Verb::OfFunction },
+        Parser { file: "control/arrange_verb.rs", text: without_tests(include_str!("../control/arrange_verb.rs")), verb: Verb::Always("pane") },
+        Parser { file: "control/events_verb.rs", text: without_tests(include_str!("../control/events_verb.rs")), verb: Verb::Always("events") },
+        Parser { file: "control/run_verb.rs", text: without_tests(include_str!("../control/run_verb.rs")), verb: Verb::Always("run") },
+        Parser { file: "control/workflow_verb.rs", text: without_tests(include_str!("../control/workflow_verb.rs")), verb: Verb::Always("workflow") },
+        Parser {
+            file: "control/open.rs",
+            text: without_tests(include_str!("../control/open.rs")),
+            verb: Verb::ByFunction(&[("open", "open"), ("run_in_tab", "-e")]),
+        },
+    ]
+}
+
+/// The name of the function that holds the code at the end of `head`: the last line before it that begins a function at the margin.
+fn function_before(head: &str) -> &str {
+    head.lines()
+        .rev()
+        .find_map(|line| {
+            let line = ["pub(super) ", "pub(crate) ", "pub "].iter().find_map(|prefix| line.strip_prefix(prefix)).unwrap_or(line);
+            line.strip_prefix("fn ").and_then(|rest| rest.split(['(', '<']).next())
+        })
+        .expect("a call is inside a function")
+}
+
+/// The call that begins at `start`, up to its closing parenthesis: a parenthesis inside a string is no part of the count.
+fn call_at(source: &str, start: usize) -> &str {
+    let (mut depth, mut inside) = (0usize, false);
+    for (at, letter) in source[start..].char_indices() {
+        match letter {
+            '"' => inside = !inside,
+            '(' if !inside => depth += 1,
+            ')' if !inside => {
+                depth -= 1;
+                if depth == 0 {
+                    return &source[start..start + at + 1];
+                }
             }
+            _ => {}
         }
-        at = end;
+    }
+    panic!("the call that begins {:?} does not end", &source[start..(start + 40).min(source.len())]);
+}
+
+/// The flags that each command of the control family takes, from the `Args::read(...)` that reads them (`parsers` says where, and how the verb of a call is told),
+/// and every string in the call that begins with a dash is a flag.
+fn parsed_flags() -> BTreeMap<String, BTreeSet<String>> {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for parser in parsers() {
+        let source = parser.text;
+        let mut at = 0;
+        while let Some(start) = source[at..].find("Args::read(").map(|found| found + at) {
+            let call = call_at(source, start);
+            let function = function_before(&source[..start]);
+            let verb = match &parser.verb {
+                Verb::OfFunction => function.split('_').next().unwrap(),
+                Verb::Always(verb) => *verb,
+                Verb::ByFunction(verbs) => verbs.iter().find(|(name, _)| *name == function).map(|(_, verb)| *verb).unwrap_or_else(|| {
+                    panic!("{}: the function {function} reads flags, and `parsers` does not say for which verb", parser.file)
+                }),
+            };
+            for piece in call.split('"').skip(1).step_by(2) {
+                if piece.starts_with('-') {
+                    found.entry(verb.to_string()).or_default().insert(piece.to_string());
+                }
+            }
+            at = start + call.len();
+        }
     }
     found
+}
+
+/// The files under `dir` that are not tests, as paths under `src/`.
+fn sources_under(dir: &std::path::Path, base: &std::path::Path, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.expect("an entry of the folder").path();
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        if path.is_dir() {
+            sources_under(&path, base, found);
+        } else if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
+            found.push(path.strip_prefix(base).expect("under src").to_string_lossy().replace('\\', "/"));
+        }
+    }
 }
 
 /// The words of a usage text that are options: `--json`, `-n`.
@@ -71,13 +160,61 @@ fn the_usage_of_a_verb_of_the_control_family_names_no_flag_that_its_parser_has_n
     for (verb, flags) in &parsed {
         let Some(usage) = usage_of(verb) else { continue };
         for named in options_named(&usage) {
-            // `--machine` is read before the verb is, and `--help` before the parser.
-            if !flags.contains(&named) && !["--machine", "--help"].contains(&named.as_str()) {
+            // `--machine` is read before the verb is, and `--help` before the parser; `-e` is a verb that is spelled like an option, and its own line names it.
+            if !flags.contains(&named) && named != *verb && !["--machine", "--help"].contains(&named.as_str()) {
                 extra.push(format!("the usage of cursio {verb} names {named}, and its parser does not take it"));
             }
         }
     }
     assert!(extra.is_empty(), "{extra:#?}");
+}
+
+/// The scan read `control.rs` alone, so the flags of `cursio pane`, which `control/arrange_verb.rs` reads, were in no check at all: a flag added there, or one that the usage forgot, went by.
+#[test]
+fn the_scan_sees_the_flags_of_the_verbs_that_have_a_file_of_their_own() {
+    let parsed = parsed_flags();
+    let seen: [(&str, &[&str]); 5] = [
+        ("pane", &["--right", "--same-folder", "--run", "--share", "--on", "--off", "--alone", "--beside", "--edge", "--toward", "--steps", "--width", "--height"]),
+        ("events", &["--json", "--pane", "--kind"]),
+        ("run", &["--timeout", "--cwd", "--same-folder"]),
+        ("workflow", &["--phase", "--id", "--pane"]),
+        ("-e", &["--wait", "--close", "--name", "--timeout"]),
+    ];
+    for (verb, flags) in seen {
+        for flag in flags {
+            assert!(parsed.get(verb).is_some_and(|read| read.contains(*flag)), "the scan does not see {flag} of cursio {verb}: {:?}", parsed.get(verb));
+        }
+    }
+}
+
+/// The files of `control/` that read flags with `Args::read` and are not among `known`.
+fn unscanned(known: &BTreeSet<&str>) -> Vec<String> {
+    let src = crate::testkit::tree::root().join("src");
+    let mut files = Vec::new();
+    sources_under(&src.join("control"), &src, &mut files);
+    assert!(files.len() >= 5, "the folder holds only {files:?}: it moved");
+    files
+        .into_iter()
+        .filter(|file| {
+            let text = std::fs::read_to_string(src.join(file)).expect("a source file");
+            without_tests(&text).contains("Args::read(") && !known.contains(file.as_str())
+        })
+        .collect()
+}
+
+/// A verb that moves into a file of its own is not lost to the scan: a file of `control/` that reads flags with `Args::read` and is not in `parsers` is a fault of this test.
+#[test]
+fn every_file_of_the_control_family_that_reads_flags_is_in_the_scan() {
+    let known: BTreeSet<&str> = parsers().iter().map(|parser| parser.file).collect();
+    let unread = unscanned(&known);
+    assert!(unread.is_empty(), "{unread:?} read flags with `Args::read`, and `parsers` of this file does not scan them");
+}
+
+#[test]
+fn a_file_that_reads_flags_and_is_left_out_of_the_table_is_found() {
+    let mut known: BTreeSet<&str> = parsers().iter().map(|parser| parser.file).collect();
+    assert!(known.remove("control/arrange_verb.rs"), "the table names the file that holds the flags of `cursio pane`");
+    assert_eq!(unscanned(&known), vec!["control/arrange_verb.rs".to_string()]);
 }
 
 #[test]

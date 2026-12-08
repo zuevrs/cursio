@@ -126,10 +126,14 @@ jobs:
       # tests stood 48 minutes, and the runner "lost communication with the server" (the run of the tag v0.1.0-alpha.5): the run was starved, no test
       # had failed. RUST_MIN_STACK is for the one test, a column as deep as the protocol allows, that needs more than the 2 MiB of a test thread
       # at opt-level 0. A bigger runner (CI_RUNS_ON) is the other cure, and it costs minutes.
+      # The compile of the tests holds one rustc at about 7 GB, and the runner of a private repository has 7 GB and a 3 GB swap: when both are gone
+      # the runner is shut down and the job has no log at all. release/runner/memwatch.sh runs the command with a heartbeat of the memory (a line
+      # every 30 seconds in this log, every 2 in a file) and, when what is left is under 250 MB of memory and under 600 MB of swap, stops that
+      # rustc, so that the step fails with its log and the numbers. A runner of 16 GB never gets there, and a Mac has no memory file to read.
       - name: Tests
         env:
           RUST_MIN_STACK: "67108864"
-        run: bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast --config profile.release.package.cursio.opt-level=0 $ALL_PACKAGES $FAST_PACKAGES
+        run: bash release/runner/memwatch.sh bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast --config profile.release.package.cursio.opt-level=0 $ALL_PACKAGES $FAST_PACKAGES
       # What the local gate does for the Linux computers: GitHub's Linux runner builds that target natively and needs neither step.
       - name: Linux target (our own Mac)
         if: runner.environment == 'self-hosted'

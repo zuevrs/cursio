@@ -338,6 +338,8 @@ impl Engine {
             }
             Err(_) => ("error".to_string(), false),
         };
+        // The summary of the note that an agent gives after a turn does not come after a turn that was stopped or failed (`note_summary_after_turn`).
+        self.note_summary_after_turn(matches!(reason.as_str(), "cancelled" | "error"));
         // What the answer says of the prompt cache goes to the window before the turn's end, so that a Thread that sees the turn over has it.
         self.learn_cache(result.as_ref().ok(), out);
         // How full the context is after it, for the card that reads that from the answer (`learn_context`).

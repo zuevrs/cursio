@@ -1268,3 +1268,5 @@ mod grok_helper_meta;
 mod codex_helper_words;
 // `Ask to stop` and `Ask to steer` on a helper that has no stop of its own: the sentence that names it and the way it goes to the agent that holds it.
 mod helper_ask_parent;
+// What the card of a Cursor Agent helper call leaves out of the helper's answer: the two blocks that the program writes after it for its model, where it wrote them (at the end) and nowhere else.
+mod cursor_helper_blocks;

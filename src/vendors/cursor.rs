@@ -1110,19 +1110,34 @@ fn helper_end(word: &str) -> Option<plan::AgentStatus> {
 }
 
 /// A helper's answer without the two blocks that the unified program writes after it for the model: `<subagent_meta>` (its id and numbers) and `<subagent_result>` (how to go on with it).
-/// The whole of each closed block goes, for what is in them is no word of the helper's; an answer that held nothing else is nothing. A text with no such block is given back as it was.
+/// The program writes them AFTER the answer, on lines of their own, one of each kind (the meta block, then the result block, in the recorded runs; either order is read), so only a block that ends the
+/// text goes: the text, trimmed, closes with the block's closing tag, and the last opening of that tag stands at the start of a line with no closing tag between. A block in the middle of the
+/// answer, or one that words follow, is the helper's own (asked what the program writes, it quotes it), and so is a second block of a kind that was taken. What is left is trimmed; an answer that held
+/// nothing else is nothing, and a text with no such block at its end is given back as it was.
 fn without_helper_blocks(words: &str) -> String {
-    let mut kept = words.to_string();
-    let mut left_out = false;
-    for tag in ["subagent_meta", "subagent_result"] {
-        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
-        while let Some(start) = kept.find(&open) {
-            let Some(len) = kept[start..].find(&close) else { break };
-            kept.replace_range(start..start + len + close.len(), "");
-            left_out = true;
-        }
+    const TAGS: [&str; 2] = ["subagent_meta", "subagent_result"];
+    let mut body = words.trim_end();
+    let mut taken = [false; 2];
+    loop {
+        let ending = TAGS.iter().enumerate().find_map(|(at, tag)| {
+            if taken[at] {
+                return None;
+            }
+            let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+            let before_close = body.strip_suffix(close.as_str())?;
+            let start = before_close.rfind(open.as_str())?;
+            let (before, inner) = (&before_close[..start], &before_close[start + open.len()..]);
+            let on_a_line_of_its_own = before.is_empty() || before.ends_with('\n');
+            if !on_a_line_of_its_own || inner.contains(close.as_str()) {
+                return None;
+            }
+            Some((at, before.trim_end()))
+        });
+        let Some((at, rest)) = ending else { break };
+        taken[at] = true;
+        body = rest;
     }
-    if left_out { kept.trim().to_string() } else { words.to_string() }
+    if taken.contains(&true) { body.trim().to_string() } else { words.to_string() }
 }
 
 /// The sentences that Cursor Agent's prompt sends as an agent message when it fails, and what each is (`failure_said_as_answer`). They are

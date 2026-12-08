@@ -957,8 +957,8 @@ pub struct Engine {
     /// The title the agent gave the session, that the pane was called by (see `learn_title`).
     titled: Option<String>,
     /// Whether the agent has shown that it names an exchange from Cursio's own note (it gave the start of the note as a name, live) and its summary of the exchange has not come yet: the next name it gives is a summary
-    /// of the note and names no work (`learn_title`).
-    note_summary_due: bool,
+    /// of the note and names no work (`learn_title`). A turn that ended stopped or failed gets no summary (`note_summary_after_turn`).
+    note_summary: updates::NoteSummary,
     /// The names of the commands (`mcp`, `goal`, without the slash) that the person began a turn with in this Thread, the last few: a title that is only the text of one of
     /// them is the agent's name for a first message that was a command, and not a name (`learn_title`).
     typed_commands: Vec<String>,
@@ -1232,7 +1232,7 @@ impl Engine {
             servers_refused: false,
             signed_in: false,
             titled: None,
-            note_summary_due: false,
+            note_summary: updates::NoteSummary::NotDue,
             typed_commands: Vec::new(),
             turn_command: None,
             turn_args: String::new(),

@@ -9,6 +9,19 @@ enum Taken {
     Spent,
 }
 
+/// Where an agent that names an exchange from Cursio's own note (Hermes Agent, Devin) is with the summary that it gives of the exchange (`learn_title`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum NoteSummary {
+    /// The agent has not shown that it names from the note, or its summary has come, or none will: the next name is a name.
+    #[default]
+    NotDue,
+    /// The agent gave the start of the note as the name of the turn that is at work. Whether a summary follows is known when that turn ends (`note_summary_after_turn`);
+    /// a name that comes before is held, as one that comes after a good end is.
+    Naming,
+    /// The turn ended well: the summary is on its way, and the next name, whenever it comes, is that and names no work.
+    Due,
+}
+
 /// How many of the messages that the agent says it holds behind its turn (omp's `queue_update`) are read from one list and kept in the Thread's queue. A
 /// person has a few waiting; a list of thirty thousand was five seconds of work, each message compared with every one before it, and a Thread of rows that
 /// nobody had written. What is past the bound is left out, as the asks that wait past `MOST_WAITING_ASKS` are.
@@ -950,15 +963,16 @@ impl Engine {
         // until the agent says the real one.
         if title.as_deref().is_some_and(crate::acp::system_paragraph::is_start_of_the_note) {
             // The same agent names the exchange once more when it has the answer, from the whole of the note (Hermes Agent: `Understanding Cursio thread environment`), and such a name shares none of the note's first
-            // words. It comes about two seconds after the end of the turn, so a message that was queued behind the turn has begun by then: the name that follows is held whenever it comes (`note_summary_due`), and the pane keeps
-            // the name that the person's own first words gave it. A session that is read again tells the agent's own history, which is its name and not news of a note.
-            if !self.is_replaying() {
-                self.note_summary_due = true;
+            // words. It comes about two seconds after the end of the turn, so a message that was queued behind the turn has begun by then: the name that follows is held whenever it comes (`note_summary`), and the pane keeps
+            // the name that the person's own first words gave it. A session that is read again tells the agent's own history, which is its name and not news of a note. The summary is given after a turn that ended well:
+            // while the turn is at work it is not known whether one will come (`note_summary_after_turn`), and a hold that is already up is not put up again.
+            if !self.is_replaying() && self.note_summary == NoteSummary::NotDue {
+                self.note_summary = if self.at_work() { NoteSummary::Naming } else { NoteSummary::Due };
             }
             return;
         }
-        if self.note_summary_due && title.is_some() {
-            self.note_summary_due = false;
+        if self.note_summary != NoteSummary::NotDue && title.is_some() {
+            self.note_summary = NoteSummary::NotDue;
             return;
         }
         if title == self.titled {
@@ -1007,6 +1021,17 @@ impl Engine {
             }
         }
         self.titled = title;
+    }
+
+    /// A turn is over, and `none_comes` where it was stopped or failed. The agent gives the summary of the note after a turn that has an answer, so a hold that was put up in this turn goes on to wait for it; a turn that was stopped
+    /// or failed gets none, and the hold is let go, so that the name the agent gives in the next exchange is its name of the work and is told. Any other end waits for the summary: a summary that is told as a name replaces the
+    /// person's own words with the note's, which is worse than a name that is held. A hold that is already waiting is for the turn before and stays through a turn that ends badly.
+    pub(super) fn note_summary_after_turn(&mut self, none_comes: bool) {
+        self.note_summary = match (self.note_summary, none_comes) {
+            (NoteSummary::Naming, false) => NoteSummary::Due,
+            (NoteSummary::Naming, true) => NoteSummary::NotDue,
+            (held, _) => held,
+        };
     }
 
     pub(super) fn show(&mut self, mut draw: Draw, out: &mut Vec<Out>) {

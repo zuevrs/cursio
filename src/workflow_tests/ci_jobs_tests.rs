@@ -92,3 +92,30 @@ fn the_jobs_that_compile_ask_once_whether_the_crate_is_cut_and_every_command_fol
     let dependencies = the_job(&all, "dependencies").steps();
     assert!(dependencies.iter().all(|step| field(step, "name").as_deref() != Some("The crate")), "the dependency check reads the whole lock file and asks nothing of the layout");
 }
+
+/// b4637. The compile of the crate's test target holds one rustc at 7.0 to 7.3 GB, and the runner of a private repository has 7 GB and a 3 GB swap: when both are gone the runner is shut down
+/// ("lost communication") and the job has no log, so about half of its runs ended without a word. The Tests step runs its command through `release/runner/memwatch.sh`, which writes a heartbeat of the
+/// memory and, when what is left is under 250 MB of memory and under 600 MB of swap, kills the rustc under the command, so that the step fails with its log. `release/runner/test_memwatch.sh` proves what the
+/// script does; this holds the step to the script and the script to the numbers of the retest.
+#[test]
+fn the_linux_tests_run_through_the_memory_watch_that_stops_the_compiler_before_the_runner_is_shut_down() {
+    let ci = read(".github/workflows/ci.yml");
+    let all = jobs(&ci);
+    let steps = the_job(&all, "linux").steps();
+    let tests = steps.iter().find(|step| field(step, "name").as_deref() == Some("Tests")).expect("the Linux job has a step called Tests");
+    let run = field(tests, "run").expect("the Tests step runs something");
+    assert!(
+        run.starts_with("bash release/runner/memwatch.sh bash release/runner/retest_alone.sh cargo test"),
+        "the tests go through the watch, which hands them to the rule that runs a failed test again alone: {run}"
+    );
+
+    let script = read("release/runner/memwatch.sh");
+    let code: Vec<&str> = script.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    for number in ["MEMWATCH_BEAT:-2", "MEMWATCH_AVAILABLE_MB:-250", "MEMWATCH_SWAP_MB:-600", "MEMWATCH_MEMINFO:-/proc/meminfo", "MEMWATCH_COMPILER:-rustc"] {
+        assert!(code.iter().any(|line| line.contains(number)), "the watch keeps the numbers of the retest ({number}): {code:?}");
+    }
+    assert!(code.iter().any(|line| line.contains("kill -KILL")), "the watch stops the compiler: {code:?}");
+    // It stops what runs under the command and nothing else: the process is found by its parent, and no name is killed over the whole computer.
+    assert!(code.iter().any(|line| line.contains("pgrep -P")), "the compiler is looked for under the command: {code:?}");
+    assert!(!code.iter().any(|line| line.contains("pkill") || line.contains("killall")), "no process is killed by its name over the whole computer: {code:?}");
+}

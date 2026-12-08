@@ -29,6 +29,18 @@ fn message(lines: &[String], nth: usize) -> usize {
     lines.iter().enumerate().filter(|(_, line)| line.contains("\"person\":\"say\"")).nth(nth).map(|(at, _)| at).expect("the recording has that message")
 }
 
+/// Where in a recording the answer to the person's `nth` message is (the line with the turn's `stopReason`), the first being 0.
+fn ending(lines: &[String], nth: usize) -> usize {
+    lines.iter().enumerate().filter(|(_, line)| line.contains("\"stopReason\"")).nth(nth).map(|(at, _)| at).expect("the recording has that turn's end")
+}
+
+/// The recording with a name for the work given in the second exchange, right after the person's second message: the line that names the session from the note, with these words.
+fn named_in_the_second_exchange(lines: &mut Vec<String>, name: &str) {
+    let frame = lines[naming(lines, NOTE_START)].replace(NOTE_START, name);
+    let second = message(lines, 1);
+    lines.insert(second + 1, frame);
+}
+
 fn replayed(label: &str, lines: &[String]) -> Vec<String> {
     replay_raw(VendorId::Hermes, &format!("[hermes: hermes/hermes_helper, {label}]"), &lines.join("\n"), false).lines
 }
@@ -104,4 +116,41 @@ fn only_one_name_is_held_for_the_note() {
     lines.insert(at + 1, again);
     let page = replayed("two names after the note", &lines);
     assert_eq!(titled(&page), vec!["{\"t\":\"titled\",\"title\":\"Read README twice\"}"], "{page:?}");
+}
+
+/// The turn that the agent named the session from the note in was stopped. The summary of the note is given after a turn that ended well, so none comes, and the name that the agent gives in the next exchange is
+/// its name of the work, which is told. (Before, the hold stayed up for ever and this name was taken for the summary that never came.)
+#[test]
+fn a_name_for_the_work_is_told_when_the_first_turn_was_stopped_and_no_summary_came() {
+    let mut lines = recording("hermes/hermes_helper");
+    lines.remove(naming(&lines, SUMMARY));
+    let first = ending(&lines, 0);
+    lines[first] = lines[first].replace("\"end_turn\"", "\"cancelled\"");
+    named_in_the_second_exchange(&mut lines, "Read README with a helper");
+    let page = replayed("a stopped first turn", &lines);
+    assert_eq!(titled(&page), vec!["{\"t\":\"titled\",\"title\":\"Read README with a helper\"}"], "{page:?}");
+}
+
+/// The same where the first turn failed: the agent answered it with an error.
+#[test]
+fn a_name_for_the_work_is_told_when_the_first_turn_failed_and_no_summary_came() {
+    let mut lines = recording("hermes/hermes_helper");
+    lines.remove(naming(&lines, SUMMARY));
+    let first = ending(&lines, 0);
+    lines[first] = "{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32603,\"message\":\"the model stopped answering\"}}".to_string();
+    named_in_the_second_exchange(&mut lines, "Read README with a helper");
+    let page = replayed("a failed first turn", &lines);
+    assert_eq!(titled(&page), vec!["{\"t\":\"titled\",\"title\":\"Read README with a helper\"}"], "{page:?}");
+}
+
+/// What the hold is for stays: the first turn ended well, so the summary of the note is on its way, and a later turn that was stopped before the summary came does not let it through as a name.
+#[test]
+fn the_summary_is_still_held_when_the_turn_after_a_good_one_was_stopped_before_it_came() {
+    let mut lines = recording("hermes/hermes_helper");
+    let summary = lines.remove(naming(&lines, SUMMARY));
+    let second = ending(&lines, 1);
+    lines[second] = lines[second].replace("\"end_turn\"", "\"cancelled\"");
+    lines.insert(second + 1, summary);
+    let page = replayed("a summary after a stopped second turn", &lines);
+    assert!(titled(&page).is_empty(), "the summary is the note's whenever it comes: {:?}", titled(&page));
 }

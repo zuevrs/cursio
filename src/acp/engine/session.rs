@@ -280,7 +280,7 @@ impl Engine {
         self.own = None;
         self.held_apart.clear();
         // The summary that the process that is left was to give of its first exchange does not come from the one that begins again.
-        self.note_summary_due = false;
+        self.note_summary = super::updates::NoteSummary::NotDue;
         // Nor is what it said of asking its own questions.
         self.asks_itself = false;
         // The process that is left had a door of its own, and the one that comes asks for its own.
