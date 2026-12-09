@@ -19,6 +19,10 @@ pub(super) const SCREENS: f32 = 3.0;
 pub(super) const AT_LEAST: usize = 3;
 /// The most rows of the list; a page with more headings keeps its first ones in it.
 const MOST: usize = 300;
+/// The most chars of a heading's words that are read for its row, which is one line of a narrow column and cuts what does not fit.
+const MOST_TITLE: usize = 1000;
+/// The most links, one inside another, that a heading's words are cleaned of.
+const MOST_INSIDE: usize = 6;
 /// How far under the top of the view a heading is brought to stand: the room the page has over its first line, so that the first heading of a page that
 /// is at its top is where it is.
 pub(super) const AIR: f32 = 18.0;
@@ -133,9 +137,19 @@ fn is_a_paragraph_line(trimmed: &str) -> bool {
 }
 
 /// What a heading says as a reader sees it: the marks of emphasis are not in it, the words of code are what was written in the ticks, a link is its words and
-/// a picture is its text.
+/// a picture is its text. No more than `MOST_TITLE` chars of the words are read, and a link inside a link is cleaned as far as `MOST_INSIDE` of them: the list is made
+/// again with every frame of the page, and a title of nothing but openers took the square of its length and, nested, the square of its memory.
 fn plain(title: &str) -> String {
+    plain_inside(crate::graphemes::head(title, MOST_TITLE), 0)
+}
+
+/// `plain` of words that stand inside `depth` links; what is deeper than `MOST_INSIDE` of them is left as it was written.
+fn plain_inside(title: &str, depth: usize) -> String {
+    if depth > MOST_INSIDE {
+        return title.trim().to_string();
+    }
     let chars: Vec<char> = title.chars().collect();
+    let ends = Ends::of(&chars);
     let mut out = String::with_capacity(title.len());
     let mut at = 0;
     while at < chars.len() {
@@ -154,9 +168,9 @@ fn plain(title: &str) -> String {
                 at += 2;
             }
             '!' if after == Some('[') => at += 1,
-            '[' => match link_in(&chars, at) {
+            '[' => match link_in(&chars, &ends, at) {
                 Some((words, next)) => {
-                    out.push_str(&plain(&words));
+                    out.push_str(&plain_inside(&words, depth + 1));
                     at = next;
                 }
                 None => {
@@ -178,23 +192,51 @@ fn plain(title: &str) -> String {
 }
 
 /// The words of the link that opens at `at` (a `[`), and where the text goes on after it: `[words](where)` and `[words][name]`.
-fn link_in(chars: &[char], at: usize) -> Option<(String, usize)> {
-    let mut depth = 0;
-    let close = (at..chars.len()).find(|&ix| {
-        match chars[ix] {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            _ => {}
-        }
-        depth == 0
-    })?;
+fn link_in(chars: &[char], ends: &Ends, at: usize) -> Option<(String, usize)> {
+    let close = ends.shut.get(at).copied().flatten()?;
     let shut = match chars.get(close + 1)? {
         '(' => ')',
         '[' => ']',
         _ => return None,
     };
-    let end = (close + 2..chars.len()).find(|&ix| chars[ix] == shut)?;
+    let end = ends.next(shut, close + 2)?;
     Some((chars[at + 1..close].iter().collect(), end + 1))
+}
+
+/// Where the `[` of some chars are shut and where the `)` and `]` that end a link stand, found in one pass: a link that looked for its ends by reading to the end of the
+/// title, from each `[`, made a title of openers take the square of its length.
+struct Ends {
+    /// For each char that is a `[` that a `]` shuts (with the `[` and `]` inside it paired), the place of that `]`.
+    shut: Vec<Option<usize>>,
+    parens: Vec<usize>,
+    squares: Vec<usize>,
+}
+
+impl Ends {
+    fn of(chars: &[char]) -> Ends {
+        let mut ends = Ends { shut: vec![None; chars.len()], parens: Vec::new(), squares: Vec::new() };
+        let mut open = Vec::new();
+        for (at, ch) in chars.iter().enumerate() {
+            match ch {
+                '[' => open.push(at),
+                ']' => {
+                    ends.squares.push(at);
+                    if let Some(from) = open.pop() {
+                        ends.shut[from] = Some(at);
+                    }
+                }
+                ')' => ends.parens.push(at),
+                _ => {}
+            }
+        }
+        ends
+    }
+
+    /// The first place at or after `from` where `shut` (a `)` or a `]`) stands.
+    fn next(&self, shut: char, from: usize) -> Option<usize> {
+        let places = if shut == ')' { &self.parens } else { &self.squares };
+        places.get(places.partition_point(|at| *at < from)).copied()
+    }
 }
 
 /// How far a row of the list is moved in for the level of its heading, against the shallowest level that the page has.

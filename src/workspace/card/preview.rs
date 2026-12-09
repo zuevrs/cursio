@@ -107,6 +107,9 @@ mod find_window_tests;
 // The folders and the file of the head are crumbs, and a press on one lists the files beside it.
 #[cfg(all(test, feature = "offscreen"))]
 mod crumbs_window_tests;
+// The words of a heading are read in the time of their length.
+#[cfg(test)]
+mod outline_hostile_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
