@@ -84,7 +84,7 @@ impl ChatView {
         }
         // What he said is read before anything is changed: the cut takes it from the list.
         let user_restore = self.terminal.read(cx).chat().and_then(|log| log.said_at(ix));
-        self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, window, cx| {
+        self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, files_stay, window, cx| {
             this.editing = None;
             if let Some((text, files)) = user_restore {
                 this.prior_draft = Some(this.draft(cx));
@@ -98,15 +98,25 @@ impl ChatView {
             this.cut_to(keep, cx);
             if this.local {
                 cx.emit(ChatEvent::RestartFrom { keep, say: None });
-            } else {
-                let _ = this.terminal.read(cx).send_chat(&chat::Input::Truncate { keep });
+            } else if this.terminal.read(cx).send_chat(&chat::Input::Truncate { keep }) && files_stay {
+                this.say_files_stay(cx);
             }
         });
     }
 
+    /// A Thread on another computer takes its conversation back without the files of the turns it cuts: they are there, and files are put back only where they are on this
+    /// computer (`Undo` is not offered for them, and `reject_hunk` says so in these words). So the Thread says that they stand as the turns left them. The program keeps the line with the
+    /// conversation, after the cut that it makes of its own: a note that the window put in after its own cut is a row that the program's cut takes away again, and a window that is opened later
+    /// would not have it.
+    fn say_files_stay(&mut self, cx: &mut Context<Self>) {
+        let words = tr!("Nothing was put back: the files of this Thread are on another computer");
+        self.tell(&chat::Input::Note { text: words.to_string() }, cx);
+    }
+
     /// The first half of taking the conversation back to the message at `ix`: the files of the turns that are cut go back to how they were
     /// before it (from the checkpoints of the turns; where there are none, from the hunks of what the agent edited), on this computer. Then `then` is
-    /// given the place where the list is cut (`keep`) once the files are done, and the questions are let go of. Where checkpoints are read, git is asked and
+    /// given the place where the list is cut (`keep`) once the files are done, and whether files of the turns that are cut stay as they were left because they are on another
+    /// computer (`files_stay`), and the questions are let go of. Where checkpoints are read, git is asked and
     /// the files are written off the window's thread (b4843: a second press meanwhile does nothing, and `then` comes when they are done); where there are
     /// none the files are the window's own few and `then` follows at once. Where dirty files would be overwritten and `force_overwrite` is not said,
     /// nothing is changed and the pill that asks is shown instead; where the files could not be put back, the conversation is left as it is and the
@@ -117,7 +127,7 @@ impl ChatView {
         force_overwrite: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, usize, bool, &mut Window, &mut Context<Self>) + 'static,
     ) {
         if self.reverting {
             return;
@@ -159,7 +169,7 @@ impl ChatView {
                         Ok(()) => {
                             this.revert_confirm = None;
                             this.revert_ask = None;
-                            then(this, keep, window, cx);
+                            then(this, keep, false, window, cx);
                         }
                         Err(Stopped::Changed(conflicts)) => {
                             this.revert_confirm = Some((ix, keep, conflicts));
@@ -198,9 +208,11 @@ impl ChatView {
             }
         }
 
+        // The files of a Thread on another computer are not here to be put back: `then` is told that those of the turns it cuts stay (`say_files_stay`).
+        let files_stay = !self.local && (!checkpoints.is_empty() || !patch_hunks.is_empty());
         self.revert_confirm = None;
         self.revert_ask = None;
-        then(self, keep, window, cx);
+        then(self, keep, files_stay, window, cx);
     }
 
     /// What is carried over when the pane's chat session is replaced in-place (`switch_agent_in_pane` / `restart_pane_from`).
@@ -659,7 +671,7 @@ impl ChatView {
             if self.reverting {
                 return false;
             }
-            self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, window, cx| {
+            self.revert_files_then(ix, force_overwrite, window, cx, move |this, keep, _files_stay, window, cx| {
                 this.edit_cut(ix, keep, words, files, window, cx);
             });
             return true;
@@ -684,8 +696,13 @@ impl ChatView {
             cx.notify();
             return true;
         }
+        // A Thread on another computer is asked nothing about files (`edit_plan`), and those that the turns of this cut kept stay there: the conversation says so before the words go on.
+        let files_stay = self.terminal.read(cx).chat().is_some_and(|log| !crate::chat_checkpoint::turns_to_undo(&log.items, keep).is_empty());
         if !self.tell(&chat::Input::Truncate { keep }, cx) {
             return false;
+        }
+        if files_stay {
+            self.say_files_stay(cx);
         }
         self.edit_drafts.remove(&ix);
         self.editing = None;

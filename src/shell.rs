@@ -4863,7 +4863,7 @@ impl Shell {
                     .font_family(mono)
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(message)),
+                    .child(SharedString::from(crate::remote::card_words(&message))),
             );
         }
         // ssh asked and the card was put away: the page says that it waits, and has the button that brings the card back.

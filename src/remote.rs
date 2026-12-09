@@ -838,6 +838,16 @@ pub fn told(error: &io::Error) -> String {
     }
 }
 
+/// What the card of a Computer that could not be reached shows, from what `told` made of the failure: the paragraph of advice first and then what ssh said. The card shows the top of
+/// its text in a box that does not grow, and ssh's own lines can fill it (a changed host key is eight of them, from the middle of its warning), so that the advice, which is what the
+/// person is to do, stood below the cut and was never in sight. A failure that has no advice is shown as it is.
+pub fn card_words(told: &str) -> String {
+    match told.split_once("\n\n") {
+        Some((ssh, advice)) => format!("{advice}\n\n{ssh}"),
+        None => told.to_string(),
+    }
+}
+
 /// How the Cursio on another computer is, against this one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Build {
@@ -1792,6 +1802,7 @@ mod tests {
 
     mod hostile_cuts;
     mod told;
+    mod card_words;
     mod far_words;
     mod own_files;
     mod computer_names;

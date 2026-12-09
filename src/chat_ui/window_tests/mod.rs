@@ -194,6 +194,8 @@ mod composer_menu_still;
 mod field_edges;
 mod silent_start;
 mod undo_all_remote;
+// Going back to a message in a Thread whose files are on another computer: the conversation goes back and the person is told that no file was.
+mod revert_on_a_computer;
 mod undo_scopes;
 mod undo_turns;
 mod edits_card_undo;
