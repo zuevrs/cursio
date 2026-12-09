@@ -566,8 +566,9 @@ pub enum Command {
     /// of those two (the new pane's folder, what a zoomed or a floating pane does) are theirs. In a terminal pane it has Command-Return (`split-best-fit` of
     /// `keymap/table.rs`), which the palette does not write beside the row: there Command-Return splits the row that is lit.
     SplitBestFit,
-    /// Puts the path of the settings file (`config::config_path`) on the clipboard, whole and on one line, and says `Copied the settings path`
-    /// (Rex's `Copy Settings Path`; `build132`, b649). The About page of Settings has a button for the same line. It has no key of its own.
+    /// Puts the path of the config file (`config::config_path`) on the clipboard, whole and on one line, and says `Copied the config file path`
+    /// (Rex's `Copy Settings Path`, said with the one word the window has for its file; `build132`, b649). The About page of Settings has a button for the
+    /// same line. It has no key of its own.
     CopySettingsPath,
     /// Looks for a newer Cursio now, whatever day the last answer came: the daily check's own question of the same place, at most once a minute, not
     /// while an agent of the window is at work and not at all while `Look for updates` is off; it says what it found in one sentence and a
@@ -1519,7 +1520,7 @@ impl Command {
             Command::UnarchiveSession => tr_const!("Unarchive session"),
             Command::InstallUpdateWhenIdle => tr_const!("Install update when idle"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
-            Command::CopySettingsPath => tr_const!("Copy settings path"),
+            Command::CopySettingsPath => tr_const!("Copy config file path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
             Command::ToggleListModel => tr_const!("Show model under Threads"),
             Command::ToggleFileIcons => tr_const!("Use color file icons"),
@@ -2477,7 +2478,7 @@ impl Command {
             Command::UnarchiveSession => tr_const!("unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane"),
             Command::InstallUpdateWhenIdle => tr_const!("install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio"),
             Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
-            Command::CopySettingsPath => tr_const!("copy settings path config file toml where is the config folder location clipboard paste edit open find cursio"),
+            Command::CopySettingsPath => tr_const!("copy config file path settings path settings file toml where is the config folder location clipboard paste edit open find cursio"),
             Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),
             Command::ToggleListModel => tr_const!("toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch"),
             Command::ToggleFileIcons => tr_const!("toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance"),
@@ -6346,8 +6347,7 @@ impl Render for Palette {
                             .cursor_pointer()
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
-                            .hover_tone(&theme, Tone::Floating)
-                            .pressed_tone(&theme, Tone::Floating)
+                            .eased_hover_press_tone(&theme, Tone::Floating)
                             // The tooltip says what the chip narrows to and the keys that pick it: Control and its number.
                             .tooltip(crate::widgets::tip_for_icon(prefix_about(narrow), command_key::chip(place), theme))
                             .child(controls::key_cap(mark.to_string(), &theme))

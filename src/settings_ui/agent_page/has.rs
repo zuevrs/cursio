@@ -140,8 +140,7 @@ impl SettingsView {
                 .w_full()
                 .flex_none()
                 .shaped(Form::Control)
-                .hover_tone(&theme, Tone::Card)
-                .pressed_tone(&theme, Tone::Card)
+                .eased_hover_press_tone(&theme, Tone::Card)
                 .when_some(tip, |line, tip| line.tooltip(widgets::tip_of(tip, Some(tr!("Opens in Customize")), theme)))
                 .child(self.row_line(row, false)),
             move || name,

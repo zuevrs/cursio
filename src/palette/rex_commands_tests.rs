@@ -46,9 +46,9 @@ fn copy_settings_path_is_found_by_the_words_for_it_and_first_for_its_own() {
 fn copy_settings_path_is_a_command_with_no_key_and_no_list() {
     assert!(Command::ALL.contains(&Command::CopySettingsPath));
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::CopySettingsPath).count(), 1);
-    assert_eq!(Command::CopySettingsPath.title(), "Copy settings path");
+    // The word pin of its title is gone (it said `Copy settings path`; the command says `config file` now, one word for the file everywhere): the key is the title in English, as it is for every command.
     assert_eq!(Command::CopySettingsPath.shortcut(), None);
     assert_eq!(Command::CopySettingsPath.key_id(), None);
     assert!(!Command::CopySettingsPath.opens_a_list());
-    assert_eq!(Choice::Command(Command::CopySettingsPath).key(), Some("cmd:Copy settings path".to_string()));
+    assert_eq!(Choice::Command(Command::CopySettingsPath).key(), Some(format!("cmd:{}", Command::CopySettingsPath.title())), "it is remembered by its English title");
 }

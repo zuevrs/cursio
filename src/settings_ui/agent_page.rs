@@ -520,7 +520,7 @@ impl SettingsView {
                 .cursor_pointer()
                 .when(picked, |mark| mark.selected_tone(&theme, Tone::Raised))
                 // The mark that stands has no tip: the head under the row says its name, and the tip would lie over the second line of that head.
-                .when(!picked, |mark| mark.hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised).tooltip(widgets::tip_of(label.to_string(), None, theme)))
+                .when(!picked, |mark| mark.eased_hover_press_tone(&theme, Tone::Raised).tooltip(widgets::tip_of(label.to_string(), None, theme)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx)))
                 .child(tile)
                 .when(picked, |mark| mark.child(div().absolute().bottom_0().left(px(6.0)).right(px(6.0)).h(px(2.0)).bg(theme.text))),

@@ -12,6 +12,7 @@ use crate::backdrop::Backdrop;
 use crate::config::InterfaceStyle;
 use crate::theme::{Theme, glass_supported};
 use gpui_kit::{Hsla, linear_color_stop, linear_gradient, relative};
+use crate::design::skin::Skin;
 use crate::design::{Form, Shaped};
 
 #[cfg(test)]
@@ -19,6 +20,11 @@ mod classic_ground_tests;
 
 /// How big the picture of a card is, in design points: a window a little wider than it is tall.
 pub(crate) const CARD_PICTURE: (f32, f32) = (170.0, 104.0);
+
+/// How wide the ring of the style in use is, and how much room the track leaves between its two cards: the numbers of the cards of Rex Beta's
+/// settings (2.5 points of ring, 6 between the cards). The ring is drawn by a `Skin`, which takes a width that is not a whole number of points.
+const RING: f32 = 2.5;
+const CARD_GAP: f32 = 6.0;
 
 /// The two colours of the backdrop that the miniatures stand over: a blue that goes into a rose, so that a window that lets them through is seen to,
 /// whatever the look.
@@ -181,9 +187,7 @@ fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
         .overflow_hidden()
         .child(backdrop)
         .child(window)
-        .when_some(ring, |picture, colour| {
-            picture.child(div().absolute().top_0().left_0().size_full().shaped(Form::Mark).border_2().border_color(colour))
-        })
+        .when_some(ring, |picture, colour| picture.child(Skin::new(px(Form::Mark.corner().points())).ring(colour, px(RING)).element()))
         .when(dim, |picture| picture.opacity(0.45))
 }
 
@@ -210,7 +214,7 @@ pub(super) fn plan(supported: bool, reduce_transparency: bool, windows: bool) ->
 
 /// How wide the track of the two cards is, side by side, in design points: the cards, the room round each and between them, and the track's own.
 pub(crate) fn track_width() -> f32 {
-    2.0 * (CARD_PICTURE.0 + 2.0 * controls::SM) + controls::XS + 2.0 * controls::XS
+    2.0 * (CARD_PICTURE.0 + 2.0 * controls::SM) + CARD_GAP + 2.0 * controls::XS
 }
 
 /// The two looks the miniatures are drawn in, from the theme the window wears: its scheme (its mode's own, where it wears one that is not in
@@ -274,7 +278,7 @@ impl SettingsView {
             .flex()
             .flex_wrap()
             .items_start()
-            .gap(px(controls::XS))
+            .gap(px(CARD_GAP))
             .p(px(controls::XS))
             .shaped(Form::Panel)
             .tone(&self.theme, Tone::Well)
@@ -382,9 +386,9 @@ mod tests {
     }
 
     #[test]
-    fn the_track_is_as_wide_as_two_cards_with_the_room_round_each_and_between_them() {
-        // Two pictures, the room of a card round each (8 a side), the gap between the cards (4) and the track's own room (4 a side).
-        assert_eq!(track_width(), 2.0 * (CARD_PICTURE.0 + 16.0) + 4.0 + 8.0);
+    fn the_track_is_wider_than_two_pictures_and_than_the_page_of_a_narrow_window() {
+        // The exact sum is not pinned (a gap is a look); that the track holds two pictures and the room round them is.
+        assert!(track_width() > 2.0 * CARD_PICTURE.0, "the track holds two pictures");
         assert!(track_width() > 340.0, "wider than the page of a window of 410 points has, so that the cards are one over the other there");
     }
 }

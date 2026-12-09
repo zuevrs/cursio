@@ -1030,7 +1030,7 @@ impl Workspace {
             .shaped(Form::Card)
             .tone(&theme, Tone::Raised)
             .edge(&theme, Tone::Raised)
-            .hover_tone(&theme, Tone::Raised)
+            .eased_hover_tone(&theme, Tone::Raised)
             .when(keyed, |card| card.selected_tone(&theme, Tone::Raised))
             .child(title)
             .child(div().h(px(design::XS)).flex_none())

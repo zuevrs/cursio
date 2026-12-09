@@ -914,7 +914,7 @@ impl Sheet {
                             theme.text_dim
                         })
                         .when(active, |tab| tab.selected_tone(&theme, Tone::Floating))
-                        .when(!active, |tab| tab.hover_tone(&theme, Tone::Floating).pressed_tone(&theme, Tone::Floating))
+                        .when(!active, |tab| tab.eased_hover_press_tone(&theme, Tone::Floating))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_tab(&id, window, cx)))
                         .child(div().min_w_0().truncate().child(SharedString::from(name)))
                         .children(count.map(|count| {
@@ -1158,7 +1158,7 @@ impl Sheet {
                 .when(stack, |line| line.flex_col().gap(px(controls::XS)))
                 .when(!stack, |line| line.items_start().gap(px(controls::XL)))
                 .when(on_cursor, |line| line.selected_tone(&theme, Tone::Floating))
-                .when(!on_cursor, |line| line.hover_tone(&theme, Tone::Floating))
+                .when(!on_cursor, |line| line.eased_hover_tone(&theme, Tone::Floating))
                 .when(on_cursor && keyboard, |line| line.shadow(controls::focus_ring(&theme)))
                 // A press on a row puts the arrow keys on it; the keyboard stays in the field that is being edited.
                 .on_mouse_down(
@@ -1260,7 +1260,7 @@ impl Sheet {
                         .w(px(FIELD_WIDTH))
                         .cursor_pointer()
                         .justify_between()
-                        .hover_tone(&theme, Tone::Sunken)
+                        .eased_hover_tone(&theme, Tone::Sunken)
                         // An open menu is told by the step of tone that the pointer gives; the ring is for a key (`controls::ring_shown`), and a click that opens the menu is not one.
                         .when(open, |well| well.bg(crate::design::hover(&theme, Tone::Sunken)))
                         .when(controls::ring_shown(open, keyboard), |well| well.shadow(controls::focus_ring(&theme)))
@@ -1294,7 +1294,7 @@ impl Sheet {
                         .id(("omp-field", at))
                         .w(px(FIELD_WIDTH))
                         .cursor_text()
-                        .hover_tone(&theme, Tone::Sunken)
+                        .eased_hover_tone(&theme, Tone::Sunken)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.begin_edit(&id, window, cx)))
                         .child(div().min_w_0().truncate().text_color(if text.is_empty() { theme.text_faint } else { theme.text }).child(SharedString::from(shown))),
                     move || format!("omp-set-{key}"),

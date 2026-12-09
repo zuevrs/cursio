@@ -664,7 +664,7 @@ impl SettingsView {
                 .gap(px(controls::SM))
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Well)
+                .eased_hover_tone(&theme, Tone::Well)
                 .child(div().w(px(16.0)).flex_none().children(on.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(label)))
                 .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(note))

@@ -209,8 +209,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .shaped(Form::Control)
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Ground)
-            .pressed_tone(&theme, Tone::Ground)
+            .eased_hover_press_tone(&theme, Tone::Ground)
             .child(div().flex_none().size(px(MARK_BOX)).flex().items_center().justify_center().child(mark))
             .child(
                 div()

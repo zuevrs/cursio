@@ -481,8 +481,7 @@ impl SettingsView {
             .items_center()
             .gap(px(controls::XL))
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Card)
-            .pressed_tone(&theme, Tone::Card)
+            .eased_hover_press_tone(&theme, Tone::Card)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 flip_advanced(&mut this.expanded_advanced, ADVANCED_TOOLS);
                 cx.notify();
@@ -579,7 +578,7 @@ impl SettingsView {
                 .gap(px(controls::MD))
                 .cursor_pointer()
                 .when(on, |row| row.selected_tone(&theme, Tone::Raised))
-                .hover_tone(&theme, Tone::Card)
+                .eased_hover_tone(&theme, Tone::Card)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::Tools(set), cx)))
                 .child(ring)
                 .child(

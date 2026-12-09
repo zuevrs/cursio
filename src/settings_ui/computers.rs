@@ -1311,8 +1311,7 @@ impl SettingsView {
                     .text_color(if disabled { theme.text_faint } else { theme.text })
                     .when(!disabled, |row| {
                         row.cursor_pointer()
-                            .hover_tone(&theme, Tone::Floating)
-                            .pressed_tone(&theme, Tone::Floating)
+                            .eased_hover_press_tone(&theme, Tone::Floating)
                             .when(active, |row| row.selected_tone(&theme, Tone::Floating))
                     })
                     .child(label),

@@ -601,8 +601,7 @@ impl QuickEntryView {
             .items_center()
             .gap(px(6.0))
             .shaped(crate::design::Form::Control)
-            .hover_tone(&theme, Tone::Floating)
-            .pressed_tone(&theme, Tone::Floating)
+            .eased_hover_press_tone(&theme, Tone::Floating)
             .when(self.list.is_some(), |this| this.selected_tone(&theme, Tone::Floating))
             .cursor_pointer()
             .child(self.tile(target, 20.0))
@@ -709,7 +708,7 @@ impl QuickEntryView {
                 .justify_center()
                 .shaped(crate::design::Form::Round)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Floating)
+                .eased_hover_tone(&theme, Tone::Floating)
                 .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_dim))
                 .on_click(cx.listener(move |this, _, _, cx| this.remove_chip(ix, cx))),
             move || format!("quick-entry-chip-remove-{}", ix + 1),
@@ -766,7 +765,7 @@ impl QuickEntryView {
                     .shaped(crate::design::Form::Control)
                     .cursor_pointer()
                     .when(ix == lit, |this| this.selected_tone(&theme, Tone::Floating))
-                    .when(ix != lit, |this| this.hover_tone(&theme, Tone::Floating))
+                    .when(ix != lit, |this| this.eased_hover_tone(&theme, Tone::Floating))
                     .child(self.tile(row, 24.0))
                     .child(div().flex_none().text_size(px(14.0)).text_color(theme.text).child(row.label()));
                 if let Some(place) = row.place() {

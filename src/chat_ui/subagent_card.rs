@@ -662,7 +662,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         .py(px(1.0))
         .shaped(Form::Chip)
         .when(has_body, |this| {
-            let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click(move |_: &ClickEvent, _, cx| {
+            let line = this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click(move |_: &ClickEvent, _, cx| {
                 let (key, seen) = (press_key.clone(), seen_key.clone());
                 toggle
                     .update(cx, |this, cx| {

@@ -55,6 +55,23 @@ pub(super) fn notice_position_about() -> &'static str {
 }
 pub(super) const NOTICE_POSITION_WORDS: &str = "notice position where notices appear toast toasts corner banner position top bottom left right middle center centre line message notifications";
 
+/// The six places the line that says what the window did can stand in, in the order the picker lays them (the top row from the left, then the bottom row), each with the
+/// word that names it: the word is also what a place says when it is rested on and what a screen reader says of it.
+const PLACES: [(config::NoticePosition, &str); 6] = [
+    (config::NoticePosition::TopLeft, tr_const!("Top left")),
+    (config::NoticePosition::TopCenter, tr_const!("Top center")),
+    (config::NoticePosition::TopRight, tr_const!("Top right")),
+    (config::NoticePosition::BottomLeft, tr_const!("Bottom left")),
+    (config::NoticePosition::BottomCenter, tr_const!("Bottom center")),
+    (config::NoticePosition::BottomRight, tr_const!("Bottom right")),
+];
+/// The small screen of the picker and the places in it, in points: Rex Beta's In-App position is a window 112 points wide with the places 28 wide inside it, and a screen is
+/// wider than it is tall, so the height is ours.
+const SCREEN: (f32, f32) = (112.0, 72.0);
+const PLACE: (f32, f32) = (28.0, 16.0);
+/// How far a place stands from the edge of the screen it is nearest.
+const SCREEN_PAD: f32 = 8.0;
+
 /// The width of a column of the grid: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
 /// window of 350 points, which is 280 wide.
 const CELL: f32 = 44.0;
@@ -66,6 +83,22 @@ const ROW: f32 = 40.0;
 const HEAD: f32 = 26.0;
 /// The size of the dot that tells which state a row is.
 const DOT: f32 = 7.0;
+
+/// The picture that stands beside the dot of a state: Rex Beta's four symbols for the same four states (an ellipsis, a raised hand, a triangle with a mark in it, a tick), so that a
+/// state is told by its shape as well as by its colour. It is drawn in the colour of the dot.
+fn state_glyph(state: State) -> &'static str {
+    match state {
+        State::Working => assets::MORE,
+        State::Needs => assets::HAND,
+        State::Error => assets::ALERT,
+        State::Done => assets::CHECK,
+    }
+}
+/// How big the picture of a state is drawn inside its square: the tick takes less of its own square than the other three, so at the same size it reads smaller than they do and is
+/// drawn a quarter larger. The square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
+fn glyph_size(state: State) -> f32 {
+    if matches!(state, State::Done) { controls::ICON_SMALL * 1.25 } else { controls::ICON_SMALL }
+}
 /// How much of its ink a column keeps while the old switch that is its master is off.
 const IDLE: f32 = 0.5;
 
@@ -157,7 +190,7 @@ impl SettingsView {
         named(card, || "notify-grid".to_string())
     }
 
-    /// The row of one state: its dot (in the colour of its mark), its name, and a switch for each way.
+    /// The row of one state: its dot (in the colour of its mark) with the symbol of the state beside it, its name, and a switch for each way.
     fn notify_grid_row(
         &self,
         at: usize,
@@ -206,7 +239,23 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(controls::SM))
-                        .child(div().flex_none().size(px(DOT)).shaped(Form::Round).bg(dot))
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(controls::XS))
+                                .child(div().flex_none().size(px(DOT)).shaped(Form::Round).bg(dot))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .size(px(controls::ICON_SMALL))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(glyph(state_glyph(state), glyph_size(state), dot)),
+                                ),
+                        )
                         .child(
                             div()
                                 .text_size(px(controls::SETTING_TITLE))
@@ -220,6 +269,83 @@ impl SettingsView {
                 .children(cells),
             move || format!("notify-grid-row-{}", state.word()),
         )
+    }
+}
+
+impl SettingsView {
+    /// The control of the row `Notification position`: a small screen with the six places that the line can stand in, the one that stands now lit in the accent and the others
+    /// quiet until the pointer is on them (Rex Beta's In-App position is the same small window of places). One stop of the Tab key for the whole screen, as a row of words is:
+    /// Left and Right go from place to place, Up and Down to the other row, and each goes to a place and chooses it. It writes the one key of the place and nothing else.
+    pub(super) fn notice_places(&self, current: config::NoticePosition, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let values: Vec<config::NoticePosition> = PLACES.iter().map(|(place, _)| *place).collect();
+        let reset = row_reset::of_choice(&values, &current, Pick::NoticePosition);
+        #[cfg(all(test, feature = "offscreen"))]
+        values.iter().for_each(|place| built(Pick::NoticePosition(*place)));
+        let chosen = values.iter().position(|place| *place == current);
+        // Rex lifts a place that is not chosen with white: a twentieth of it on a dark window, half of it on a light one.
+        let quiet = if theme.appearance == crate::theme::Appearance::Dark { gpui_kit::hsla(0.0, 0.0, 1.0, 0.05) } else { gpui_kit::hsla(0.0, 0.0, 1.0, 0.5) };
+        let places = PLACES.iter().enumerate().map(|(at, (place, words))| {
+            let (column, row) = (at % 3, at / 3);
+            let left = match column {
+                0 => SCREEN_PAD,
+                1 => (SCREEN.0 - PLACE.0) / 2.0,
+                _ => SCREEN.0 - SCREEN_PAD - PLACE.0,
+            };
+            let top = if row == 0 { SCREEN_PAD } else { SCREEN.1 - SCREEN_PAD - PLACE.1 };
+            let (on, pick) = (chosen == Some(at), Pick::NoticePosition(*place));
+            let name = format!("notice-position-{}", probe::slug(words, || at.to_string()));
+            let said = tr!(*words);
+            // The place is drawn 16 points high and is found in a box of `HIT` points at the least that stands on it, as every small control of the page is (`controls::hit_box`): the box is
+            // what is pressed, rested on and named, and the drawn place is the fill inside it.
+            let drawn = div()
+                .id(("notice-place-drawn", at))
+                .flex_none()
+                .w(px(PLACE.0))
+                .h(px(PLACE.1))
+                .shaped(Form::Chip)
+                .when(on, |place| place.bg(theme.accent))
+                .when(!on, |place| place.bg(quiet).eased_hover_press_tone(&theme, Tone::Floating));
+            let (found_across, found_down) = (PLACE.0.max(controls::HIT), PLACE.1.max(controls::HIT));
+            let place = div()
+                .id(("notice-place", at))
+                .absolute()
+                .left(px(left - (found_across - PLACE.0) / 2.0))
+                .top(px(top - (found_down - PLACE.1) / 2.0))
+                .w(px(found_across))
+                .h(px(found_down))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .tooltip(widgets::tip(said, None, None, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
+                .child(drawn);
+            named(controls::announce_choice(place, said, on), move || name.clone())
+        });
+        let screen = div().relative().flex_none().w(px(SCREEN.0)).h(px(SCREEN.1)).shaped(Form::Card).tone(&theme, Tone::Well).edge(&theme, Tone::Well).children(places);
+        let keyed = values.clone();
+        let stop = self.stop_of(
+            "notice-position",
+            Form::Card.corner(),
+            move |this, event, _, cx| {
+                let key = event.keystroke.key.as_str();
+                let from = chosen.unwrap_or(0);
+                let to = match key {
+                    // The other row, in the same column; a key that is held stays where it is, so that it does not go back and forth.
+                    "up" | "down" => Some(if event.is_held { from } else { (from + 3) % PLACES.len() }),
+                    _ => keys::choice_key(key, from, keyed.len(), event.is_held),
+                };
+                let Some(to) = to else { return false };
+                if let Some(place) = keyed.get(to).filter(|_| Some(to) != chosen) {
+                    this.pick(Pick::NoticePosition(*place), cx);
+                }
+                true
+            },
+            screen,
+            cx,
+        );
+        self.with_reset("notice-position", div().flex_none().child(stop), reset, cx)
     }
 }
 

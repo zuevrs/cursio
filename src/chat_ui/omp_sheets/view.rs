@@ -799,7 +799,7 @@ impl PickerSheet {
             .when(tells, |row| row.min_h(px(INFO_LINE)).py(px(controls::XS)))
             .when(!tells, |row| row.cursor_pointer())
             .when(lit && !tells, |row| row.bg(design::selected(&theme, Tone::Floating)))
-            .when(!lit && !tells, |row| row.hover_tone(&theme, Tone::Floating))
+            .when(!lit && !tells, |row| row.eased_hover_tone(&theme, Tone::Floating))
             .when(!tells, |row| {
                 row.on_mouse_down(
                     MouseButton::Left,

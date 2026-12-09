@@ -182,7 +182,7 @@ fn suggestion_row(
             .justify_center()
             .shaped(Form::Chip)
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Floating)
+            .eased_hover_tone(&theme, Tone::Floating)
             .on_click(dismiss)
             .tip_beside(widgets::tip(tr!("Dismiss"), None, None, theme))
             .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
@@ -192,7 +192,7 @@ fn suggestion_row(
         },
     );
     named(
-        div().id((id, "row")).min_w_0().h(px(OFFER_ROW)).flex().items_center().shaped(Form::Chip).hover_tone(&theme, Tone::Floating).child(body).child(cross),
+        div().id((id, "row")).min_w_0().h(px(OFFER_ROW)).flex().items_center().shaped(Form::Chip).eased_hover_tone(&theme, Tone::Floating).child(body).child(cross),
         move || name.clone(),
     )
     .into_any_element()
@@ -926,7 +926,7 @@ impl ChatView {
                     .cursor_pointer()
                     .text_size(px(ROW))
                     .text_color(dim(theme))
-                    .hover_tone(&theme, Tone::Floating)
+                    .eased_hover_tone(&theme, Tone::Floating)
                     // The field keeps the keyboard, as it does for a row of the list.
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
@@ -994,7 +994,7 @@ impl ChatView {
                     .shaped(Form::Chip)
                     .cursor_pointer()
                     .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
-                    .hover_tone(&theme, Tone::Floating)
+                    .eased_hover_tone(&theme, Tone::Floating)
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
@@ -1410,8 +1410,7 @@ impl ChatView {
                     .text_size(px(ROW))
                     .text_color(dim)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip_with(tr!("Add all").to_string(), tr!("Add the files to your message \u{b7} not sent until you press Send").to_string(), theme))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         all.update(cx, |this, cx| this.accept_all_suggested(cx)).ok();
@@ -1634,7 +1633,7 @@ impl ChatView {
                     .gap(px(S1))
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Sunken)
+                    .eased_hover_tone(&theme, Tone::Sunken)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         view.update(cx, |this, cx| this.use_path_offer(ix, window, cx)).ok();
                     })

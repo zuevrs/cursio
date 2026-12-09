@@ -278,7 +278,7 @@ fn more_row(name: &'static str, all: bool, more: usize, flag: fn(&mut Subs) -> &
             .cursor_pointer()
             .text_size(px(11.5))
             .text_color(theme.text_faint)
-            .hover_tone(&theme, ON)
+            .eased_hover_tone(&theme, ON)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 let on = flag(&mut this.subs);
                 *on = !*on;

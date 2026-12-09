@@ -148,21 +148,85 @@ pub fn server_call_joint() -> &'static str {
     tr!("in")
 }
 
-/// A call that the agent names by a tool of its own, and whose title is no more than that name (omp's write to the device `xd://agent_start`: the title is `agent_start`, and what the
-/// call is for is beside it), is said as what it does, in words of our own: `Starting a worker` while it goes, `Started a worker` when it did (and when it did not: the row marks that in
-/// its own way, as it does for `Ran`), `Start a worker` when it was stopped before it did. The name is read without its case, its underscores and its spaces. Only a call that a stand-in
-/// or a recorded trace sends under such a name is here; a call of any other name keeps the words it had (`Calling agent_stop`), and so does one of another kind.
-fn call_by_its_name(tool: &Tool, state: ToolState) -> Option<Said> {
-    if tool.kind != "other" {
+/// The calls that an agent names by a tool of its own, and that the Thread says as what they do (`call_by_its_name`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Named {
+    StartWorker,
+    ReadTodos,
+    CheckWorkers,
+    StopWorker,
+    ReadTranscript,
+    ListResources,
+    ReadResource,
+    WriteToShell,
+}
+
+/// The names that the agents give these calls, read without their case, their underscores and their spaces (`agent_stop`, `AgentStop` and `agent stop` are one name). Read in the agents' own
+/// tool lists: Codex's `list_agents`, `close_agent`, `stop_agent`, `list_mcp_resources`, `read_mcp_resource` and `write_stdin` (its tool specs), Claude Code's `ListMcpResourcesTool` and
+/// `ReadMcpResourceTool` (its tools reference), omp's `agent_start`, and `todo_read` of the older Claude Code (the dialect's own list). No agent's list names a tool that reads a transcript or the
+/// todos in so many words: those two names are the plain ones that Cursor's own table calls them by (`readAgentTranscriptToolCall`, `readTodosToolCall`), kept in case one comes.
+const NAMED_CALLS: &[(Named, &[&str])] = &[
+    (Named::StartWorker, &["agentstart"]),
+    (Named::ReadTodos, &["readtodos", "readtodo", "todoread", "gettodos"]),
+    (Named::CheckWorkers, &["agentlist", "listagents", "checkagents", "agentstatus", "getagentstatus"]),
+    (Named::StopWorker, &["agentstop", "stopagent", "closeagent", "killagent"]),
+    (Named::ReadTranscript, &["readtranscript", "gettranscript", "agenttranscript", "readagenttranscript"]),
+    (Named::ListResources, &["listmcpresources", "listresources", "listmcpresourcestool"]),
+    (Named::ReadResource, &["readmcpresource", "readresource", "readmcpresourcetool"]),
+    (Named::WriteToShell, &["writestdin", "writetoshell", "writeshell", "shellwrite"]),
+];
+
+/// What a named call says, by the state it is in: `Starting a worker` while it goes, `Started a worker` when it did (and when it did not: the row marks that in its own way, in the red of a
+/// failed call, as it does for `Ran`), `Start a worker` when it was stopped before it did. A call that ends in the same words whatever came of it (`Read todos`) says them once.
+fn named_words(call: Named, state: ToolState) -> &'static str {
+    use ToolState::{Done, Failed, Running, Stopped};
+    match (call, state) {
+        (Named::StartWorker, Running) => tr!("Starting a worker"),
+        (Named::StartWorker, Stopped) => tr!("Start a worker"),
+        (Named::StartWorker, Done | Failed) => tr!("Started a worker"),
+        (Named::ReadTodos, Running) => tr!("Reading todos"),
+        (Named::ReadTodos, Stopped | Done | Failed) => tr!("Read todos"),
+        (Named::CheckWorkers, Running) => tr!("Checking workers"),
+        (Named::CheckWorkers, Stopped) => tr!("Check workers"),
+        (Named::CheckWorkers, Done | Failed) => tr!("Checked workers"),
+        (Named::StopWorker, Running) => tr!("Stopping a worker"),
+        (Named::StopWorker, Stopped) => tr!("Stop a worker"),
+        (Named::StopWorker, Done | Failed) => tr!("Stopped a worker"),
+        (Named::ReadTranscript, Running) => tr!("Reading transcript"),
+        (Named::ReadTranscript, Stopped | Done | Failed) => tr!("Read transcript"),
+        (Named::ListResources, Running) => tr!("Listing resources"),
+        (Named::ListResources, Stopped) => tr!("List resources"),
+        (Named::ListResources, Done | Failed) => tr!("Listed resources"),
+        (Named::ReadResource, Running) => tr!("Reading resource"),
+        (Named::ReadResource, Stopped | Done | Failed) => tr!("Read resource"),
+        (Named::WriteToShell, Running) => tr!("Writing to shell"),
+        (Named::WriteToShell, Stopped) => tr!("Write to shell"),
+        (Named::WriteToShell, Done | Failed) => tr!("Wrote to shell"),
+    }
+}
+
+/// Which named call a tool is, if its title is no more than the name of one (omp's write to the device `xd://agent_start`: the title is `agent_start`, and what the call is for is beside it).
+/// The kind is `other`, that of a tool that nothing is known of; the writer to the input of a shell is the one name that the dialect puts with the commands (`execute`), and it is a
+/// named call there too, while any other command that happens to carry one of these names is a command and is said as its command.
+fn named_call(tool: &Tool) -> Option<Named> {
+    if !matches!(tool.kind.as_str(), "other" | "execute") {
         return None;
     }
     let name: String = tool.title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-    let words = match (name.as_str(), state) {
-        ("agentstart", ToolState::Running) => tr!("Starting a worker"),
-        ("agentstart", ToolState::Stopped) => tr!("Start a worker"),
-        ("agentstart", ToolState::Done | ToolState::Failed) => tr!("Started a worker"),
-        _ => return None,
-    };
+    let (call, _) = NAMED_CALLS.iter().find(|(_, names)| names.contains(&name.as_str()))?;
+    (tool.kind == "other" || *call == Named::WriteToShell).then_some(*call)
+}
+
+/// Whether the row of a call is said by the table (`call_by_its_name`): what it says is words and never a line of a shell, even where the call is an `execute` (the writer to a shell's input).
+pub fn is_named_call(tool: &Tool) -> bool {
+    named_call(tool).is_some()
+}
+
+/// A call that the agent names by a tool of its own, and whose title is no more than that name, is said as what it does, in words of our own (`named_words`): the verb of the call and what
+/// it was done to, in the words of the window (a helper that a Manager starts is a worker). The name is read without its case, its underscores and its spaces. A call of any other name
+/// keeps the words it had (`Calling something_else`), and so does one of another kind.
+fn call_by_its_name(tool: &Tool, state: ToolState) -> Option<Said> {
+    let words = named_words(named_call(tool)?, state);
     let (verb, object) = words.split_once(' ').unwrap_or((words, ""));
     Some(Said { verb: verb.to_string(), object: object.to_string(), looks: None, raw: None })
 }

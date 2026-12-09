@@ -415,8 +415,7 @@ impl Rows {
                                 .justify_center()
                                 .shaped(crate::design::Form::Chip)
                                 .cursor_pointer()
-                                .hover_tone(&theme, Tone::Floating)
-                                .pressed_tone(&theme, Tone::Floating)
+                                .eased_hover_press_tone(&theme, Tone::Floating)
                                 .tooltip(crate::widgets::tip_of(tr!("Delete this look").to_string(), None, theme))
                                 // The colour is the svg's own: an svg takes no colour from its parent, and one with none draws nothing (the bin was not seen in r146's picture).
                                 .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none().text_color(if chosen { quiet } else { theme.text_faint }))

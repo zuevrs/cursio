@@ -851,6 +851,8 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         _ if described => object_el(&Object::Words(shown), look),
         Some(tools::Looks::Read) => object_el(&object_of(&shown, None), look),
         Some(_) => object_el(&Object::Words(shown), look),
+        // A call of the table that the dialect makes a command (the writer to a shell's input) says words and is no line of a shell.
+        None if tools::is_named_call(tool) => object_el(&Object::Words(shown), look),
         None => shell_el(&shown, look.mono),
     };
     // What it printed when that was bytes and no text (a program, a picture) is ONE quiet line that says so, with no way to more lines: the lines are boxes and replacement

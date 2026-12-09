@@ -348,6 +348,8 @@ pub(super) struct SidebarState {
     pub(super) chrome: super::chrome_pill::Chrome,
     /// The plate under the row in front, as the frame before left it (`model::plate`, `side_plate`). In memory, never saved.
     plate: PlateMemory,
+    /// What the list remembers of its rows between two frames, to light a row once when its agent comes to ask or is done (`tab_flash.rs`). In memory, never saved.
+    pub(super) flashes: super::tab_flash::Flashes,
     /// The glides of the rows between their forms, as the frame before left them (`model::morph`, `row_morph.rs`). In memory, never saved.
     pub(super) morph: super::row_morph::MorphMemory,
     /// What the list keeps of the order of its rows while the pointer is on it, by the computer's place and the number of each tab (`hold_still`, b2855): in memory, never saved.
@@ -520,6 +522,7 @@ impl SidebarState {
             one_row: Default::default(),
             chrome: super::chrome_pill::Chrome::new(),
             plate: PlateMemory::default(),
+            flashes: Default::default(),
             morph: Default::default(),
             hold: Default::default(),
             unfurled: Default::default(),
@@ -1973,7 +1976,9 @@ impl Workspace {
             // (`side_plate`), which glides to it when another tab has come to the front.
             .when(selected && !picked, |this| this.bg(design::selected(&theme, surface)))
             // The colour the person gave the tab lies over the whole row, under what is in it (`tab_wash`): the first child.
-            .when_some(row.wash, |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Control)));
+            .when_some(row.wash, |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Control)))
+            // A row whose agent has just come to ask, or to be done, is lit once and lets the light go (`tab_flash.rs`): only a row of the list itself, and only while it is drawn.
+            .children(super::tab_flash::layer(id, beside.then(|| self.sidebar.flashes.ask(id, status, widgets::now())).flatten(), &theme));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under). The row in front is not
         // lit for it, except while the plate is still on its way to it: the pointer that picked the row is on it, and it keeps the look it had until the plate has come.
         let still = selected || (picked && !self.sidebar.plate.flying());
@@ -2157,8 +2162,7 @@ impl Workspace {
                 .gap(px(9.0))
                 .shaped(Form::Control)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Ground)
-                .pressed_tone(&theme, Tone::Ground)
+                .eased_hover_press_tone(&theme, Tone::Ground)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.machine_heading_pressed(ix, cx)))
                 // A right press on the name of a computer that is not this Mac opens its menu (`computer_menu.rs`, b3339).
                 .when(chip.is_remote(), |this| {

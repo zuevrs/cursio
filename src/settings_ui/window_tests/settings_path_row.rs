@@ -1,5 +1,5 @@
-//! The About page's row `Settings file` (`build132_rex_small_parity` t2, b649): a button that puts the path of the settings file on the clipboard
-//! (the line that the palette's `Copy settings path` copies) and then says `Copied` until the page is opened again; nothing is copied while the
+//! The About page's row `Config file` (`build132_rex_small_parity` t2, b649): a button that puts the path of the config file on the clipboard
+//! (the line that the palette's `Copy config file path` copies) and then says `Copied` until the page is opened again; nothing is copied while the
 //! page is only drawn; and the row is found by the one search.
 
 use super::*;
@@ -57,6 +57,6 @@ fn the_row_is_found_by_the_search_by_the_words_a_person_would_type(cx: &mut Test
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::About && *title == "Settings file"), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::About && *title == tr!("Config file")), "{query:?}: {found:?}");
     }
 }

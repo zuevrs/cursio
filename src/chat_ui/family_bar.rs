@@ -553,8 +553,7 @@ fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEn
         .justify_center()
         .shaped(Form::Chip)
         .cursor_pointer()
-        .hover_tone(&theme, design::Tone::Sunken)
-        .pressed_tone(&theme, design::Tone::Sunken)
+        .eased_hover_press_tone(&theme, design::Tone::Sunken)
         .tab_stop(false)
         .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
         .child(

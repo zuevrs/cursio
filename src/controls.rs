@@ -2228,8 +2228,7 @@ impl RenderOnce for Select {
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(theme.text)
-                .hover_tone(&theme, Tone::Floating)
-                .pressed_tone(&theme, Tone::Floating)
+                .eased_hover_press_tone(&theme, Tone::Floating)
                 .when(ix == cursor, |row| row.selected_tone(&theme, Tone::Floating))
                 // The row the pointer is on is the row the keys are on, so that one row is lit and Return takes the one that is.
                 .on_hover({

@@ -153,7 +153,7 @@ fn fold_button(ix: usize, open: bool, theme: Theme, view: &WeakEntity<ChatView>,
         .justify_center()
         .cursor_pointer()
         .shaped(Form::Chip)
-        .hover_tone(&theme, Tone::Raised)
+        .eased_hover_tone(&theme, Tone::Raised)
         .child(rich::chevron(open, None, ("chat-report-chevron", ix), theme))
         .tooltip(widgets::tip_of(if open { tr!("Show less") } else { tr!("Show all of it") }.to_string(), None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {

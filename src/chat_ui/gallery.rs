@@ -272,7 +272,7 @@ fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Enti
         .gap(px(design::XS))
         .shaped(Form::Tile)
         .cursor_pointer()
-        .hover_tone(&theme, Tone::Floating)
+        .eased_hover_tone(&theme, Tone::Floating)
         .when(lit, |tile| tile.selected_tone(&theme, Tone::Floating))
         .on_click(move |_: &ClickEvent, _, cx| {
             this.update(cx, |this, cx| {

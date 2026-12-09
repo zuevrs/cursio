@@ -208,7 +208,7 @@ impl Workspace {
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .text_color(if now.is_some() { theme.text_dim } else { theme.text_faint })
-                    .hover_tone(&theme, Tone::Floating)
+                    .eased_hover_tone(&theme, Tone::Floating)
                     .child(tr!("No color"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();

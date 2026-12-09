@@ -536,8 +536,7 @@ impl Workspace {
                 .gap(px(9.0))
                 .shaped(Form::Control)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Ground)
-                .pressed_tone(&theme, Tone::Ground)
+                .eased_hover_press_tone(&theme, Tone::Ground)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.sidebar.disconnected_open = !this.sidebar.disconnected_open;
                     cx.notify();

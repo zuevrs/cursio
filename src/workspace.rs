@@ -155,6 +155,8 @@ mod empty_window;
 mod empty_window_bar;
 mod tab_pulse;
 mod tab_wash;
+// A row of the tab list whose agent comes to ask for the person, or is done, is lit once and lets the light go.
+mod tab_flash;
 // The line over the field of a Thread that offers the next step of git and GitHub, from the window's side (`g1`, `build95_git_where_the_thread_is`).
 mod git_bar;
 // The chips of the links to the project's own issues and pull requests in a Thread: what GitHub says of them is read away from the window (`g5`).
@@ -3570,6 +3572,8 @@ impl Render for Workspace {
         crate::frame_log::count("workspace");
         // The rows of the list say, as they are drawn, which of them have a card to stand beside it (`beside_card.rs`).
         self.sidebar.beside.begin_frame();
+        // The rows that the frame before did not draw are forgotten by the list's flashes: a row that comes into sight is seen for the first time (`tab_flash.rs`).
+        self.sidebar.flashes.next_frame();
         // How the panes, the line round the pane in front and the list of tabs move is this window's word (`animation_style`), said before anything of them is laid out.
         crate::design::springs::set_style(self.config.animation_style);
         self.note_full_screen(window, cx);

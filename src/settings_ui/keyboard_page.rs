@@ -370,8 +370,7 @@ impl SettingsView {
             .items_center()
             .shaped(Form::Chip)
             .cursor_pointer()
-            .hover_tone(&theme, Tone::Sunken)
-            .pressed_tone(&theme, Tone::Sunken)
+            .eased_hover_press_tone(&theme, Tone::Sunken)
             .child(self.key_caps(token))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_record(id, Some(at), window, cx)));
         named(chip, move || format!("key-chord-{id}-{at}")).into_any_element()

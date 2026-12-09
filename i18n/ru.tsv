@@ -101,6 +101,24 @@ and {rest} more.	и ещё {rest}.
 Starting a worker	Запускается воркер
 Started a worker	Запущен воркер
 Start a worker	Запустить воркера
+Reading todos	Чтение списка дел
+Read todos	Прочитан список дел
+Checking workers	Проверка воркеров
+Checked workers	Проверены воркеры
+Check workers	Проверить воркеров
+Stopping a worker	Останавливается воркер
+Stopped a worker	Остановлен воркер
+Stop a worker	Остановить воркера
+Reading transcript	Чтение стенограммы
+Read transcript	Прочитана стенограмма
+Listing resources	Просмотр ресурсов
+Listed resources	Перечислены ресурсы
+List resources	Перечислить ресурсы
+Reading resource	Чтение ресурса
+Read resource	Прочитан ресурс
+Writing to shell	Запись в оболочку
+Wrote to shell	Записано в оболочку
+Write to shell	Записать в оболочку
 
 # The heads of the parts of the `/` menu that the agent's screen has and a Thread has not, and the note of such a row (src/chat_offer.rs, b2593)
 In terminal	В терминале
@@ -1213,7 +1231,8 @@ Customize agents…	Настроить агентов…
 Found	Найден
 Not read yet	Ещё не читается
 Open file	Открыть файл
-Settings file	Файл настроек
+Settings file	Файл настроек агента
+Config file	Файл настроек
 Sign in	Войти
 Update	Обновить
 Version	Версия
@@ -1787,7 +1806,7 @@ No listing here	Здесь нет списка
 No JSON here	Здесь нет JSON
 No stack trace here	Здесь нет трассы стека
 Session ID copied	ID сессии скопирован
-The settings file could not be opened: {}	Не удалось открыть файл настроек: {}
+The config file could not be opened: {}	Не удалось открыть файл настроек: {}
 # src/workspace/agent_switch.rs
 {name} is not installed	{name} не установлен
 The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}	Команда установки скопирована: вставьте её в терминал, затем снова выберите {name}: {line}
@@ -4431,14 +4450,14 @@ How a Terminal pane works: copy and paste, scrolling, commands, history, the cur
 The rail of agents at the edge of the window: when it shows, where it sits, and what it tells you.	Боковая полоса агентов у края окна: когда она показывается, где стоит и что она сообщает.
 Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it.	Компьютеры, к которым вы подключаетесь по ssh: добавьте один, проверьте, что там есть Cursio, и открывайте на нём вкладки и агентов.
 Automations start an agent for you at set times, and keep a record of what each run did.	Автоматизации запускают для вас агента в заданное время и хранят запись о том, что сделал каждый запуск.
-The version of Cursio you run, what holds its panes, and where its settings file is.	Версия Cursio, которую вы запускаете, что держит его панели и где лежит его файл настроек.
+The version of Cursio you run, what holds its panes, and where its config file is.	Версия Cursio, которую вы запускаете, что держит его панели и где лежит его файл настроек.
 
 # Settings: src/settings_ui/page_words.rs
 Applies to the next Thread, with the MCP servers that are on; a running Thread keeps what it began with	Применяется к следующему Треду, вместе с включёнными MCP-серверами; уже идущий Тред сохраняет то, с чем начал
 Threads in Cursio and each agent	Треды в Cursio и у каждого агента
 Tools and MCP servers apply to the next Thread, and to an agent when it starts: restart one that is running.	Инструменты и MCP-серверы применяются к следующему Треду и к агенту при его запуске: перезапустите тот, что уже работает.
 user@host, or a name from your ssh config	user@host или имя из вашей конфигурации ssh
-The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it	Список хранится в файле настроек. Cursio подключается к компьютеру, когда вы открываете на нём вкладку, нажимаете «Проверить» или «Повторить» либо включаете для него «Следить»
+The list is kept in the config file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it	Список хранится в файле настроек. Cursio подключается к компьютеру, когда вы открываете на нём вкладку, нажимаете «Проверить» или «Повторить» либо включаете для него «Следить»
 Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
 One banner, with Continue, when a Thread that stopped at its agent’s limit can go on	Один баннер с кнопкой «Продолжить», когда Тред, остановленный лимитом агента, может идти дальше
 A stopped Thread says continue by itself when its limit resets, if the agent said when	Остановленный Тред сам отправляет «continue», когда его лимит сбрасывается, если агент сказал когда
@@ -6059,7 +6078,7 @@ The Thread did not start: select the text and ask again	Тред не запус
 # src/workspace/setting_commands.rs
 {why}: nothing was changed	{why}: ничего не изменено
 # src/workspace/settings_path.rs
-Copied the settings path	Путь к настройкам скопирован
+Copied the config file path	Путь к файлу настроек скопирован
 # src/workspace/ship.rs
 Amending…	Исправляем коммит…
 Committing…	Делаем коммит…
@@ -8432,7 +8451,7 @@ Let the tab list close	Дать списку вкладок закрыться
 Open a link on the screen…	Открыть ссылку на экране…
 Open SSH config file	Открыть файл конфигурации SSH
 Unarchive session	Вернуть сессию из архива
-Copy settings path	Скопировать путь к настройкам
+Copy config file path	Скопировать путь к файлу настроек
 Show model under Threads	Показывать модель под Тредами
 Use color file icons	Использовать цветные значки файлов
 Minimize floating pane	Свернуть плавающую панель
@@ -8669,7 +8688,7 @@ archive session thread agent chat put away hide fold tidy done finished close fi
 unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane	вернуть из архива сессию тред агент чат вернуть восстановить показать развернуть отменить архив список панель сессий текущая открытая панель
 install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio	установить обновление в простое обновления новая версия скачать перезапуск позже тихо агенты работают остановить завершено ждать принять
 split pane divide shape wide tall fit best auto automatic right down	разделить панель форма широкая высокая подходящий лучший авто автоматически вправо вниз
-copy settings path config file toml where is the config folder location clipboard paste edit open find cursio	скопировать путь к настройкам конфигурация файл где папка конфигурации расположение буфер обмена вставить править открыть найти
+copy config file path settings path settings file toml where is the config folder location clipboard paste edit open find cursio	скопировать путь к файлу настроек путь к настройкам конфигурация файл где папка конфигурации расположение буфер обмена вставить править открыть найти
 check for updates update updates newer new version look now latest release github download available upgrade cursio	проверить обновления обновление новая версия посмотреть сейчас последний выпуск скачать доступно
 toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch	переключить показать скрыть модель под тредами строки тредов список вертикальные вкладки панель сессий вторая строка имя агента
 toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance	переключить цветные спокойные значки файлов дерево список изменений оттенок тип язык расширение глиф тихо серый настройки внешний вид

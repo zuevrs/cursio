@@ -608,7 +608,7 @@ impl Render for PromptBar {
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if focused { theme.text } else { theme.text_dim })
-                .hover_tone(&theme, Tone::Sunken)
+                .eased_hover_tone(&theme, Tone::Sunken)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_mode(window, cx);

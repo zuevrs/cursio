@@ -1841,7 +1841,7 @@ fn stack_view(stack: &rail::Stack, pill: &Entity<RailState>, theme: Theme) -> gp
                 .gap(px(anatomy::GAP))
                 .shaped(crate::design::Form::Chip)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Floating)
+                .eased_hover_tone(&theme, Tone::Floating)
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
                 .child(
                     div()
@@ -2059,7 +2059,7 @@ fn kids_view(agent: &Agent, pill: &Entity<RailState>, theme: Theme) -> gpui_kit:
         .flex_none()
         .when_some(opens, |this, to| {
             let pill = pill.clone();
-            this.cursor_pointer().hover_tone(&theme, Tone::Floating).on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
+            this.cursor_pointer().eased_hover_tone(&theme, Tone::Floating).on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(to.clone()), cx))
         });
         crate::probe::named(line, move || format!("rail-kid-{n}"))
     });
@@ -2196,8 +2196,7 @@ impl CardView {
                     .shaped(crate::design::Form::Chip)
                     .when(pinned, |this| this.selected_tone(&theme, Tone::Floating))
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         if pinned { tr!("Unpin") } else { tr!("Pin") },
                         None,
@@ -2230,8 +2229,7 @@ impl CardView {
                     .justify_center()
                     .shaped(crate::design::Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         if muted { tr!("Unmute") } else { tr!("Mute") },
                         Some(tr!("It does not pull the rail open")),
@@ -2281,8 +2279,7 @@ impl CardView {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(tr!("Order of the rail"), Some(mode.about()), None, theme))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         pill.update(cx, |state, cx| {
@@ -2308,8 +2305,7 @@ impl CardView {
                     .justify_center()
                     .shaped(crate::design::Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .tooltip(widgets::tip(
                         tr!("Put rail away"),
                         Some(tr!("Stays away until more agents need you")),

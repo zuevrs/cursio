@@ -81,8 +81,7 @@ impl SettingsView {
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Floating)
-                .pressed_tone(&theme, Tone::Floating)
+                .eased_hover_press_tone(&theme, Tone::Floating)
                 .child(glyph(assets::LINK, controls::ICON, theme.text_dim))
                 .child(tr!("Copy link"))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

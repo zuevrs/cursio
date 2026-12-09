@@ -993,8 +993,7 @@ impl ChatView {
                     .text_size(px(THREAD_ROW))
                     .text_color(theme.text)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         let text = text.clone();
                         view.update(cx, |this, cx| {

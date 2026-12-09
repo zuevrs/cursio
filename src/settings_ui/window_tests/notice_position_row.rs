@@ -1,5 +1,5 @@
 //! Settings, Notifications: the row `Notification position` (`notifications.position`; b3506, Rex Beta has the same choice, where the notices of its window appear). ONE choice of six places, a
-//! list under a chip as every choice of more than three is (`controls::SELECT_FROM`); the chip says the place that stands now; a press on a place picks that place and writes nothing else; the
+//! small screen with a place to press for each (`notify_grid::notice_places`); a press on a place picks that place and writes nothing else; the
 //! line that a script reads says the place by the word of the file; and the search finds the row by the words a person has for it.
 
 use super::cursor_rows::into_view;
@@ -32,8 +32,8 @@ fn the_page_has_one_row_for_the_place_of_the_notice_and_a_press_on_a_place_picks
     let line = said(cx, &view);
     assert!(line.contains("notice position: bottom_center\n"), "the foot of the middle is the place until the file says another: {line}");
     let (picked, _listening) = listen(cx, &view);
-    into_view(cx, handle, &view, "select-notice-position");
-    click(cx, handle, "select-notice-position");
+    // The six places are on the page itself (a small screen with a place to press for each), not behind a chip.
+    into_view(cx, handle, &view, "notice-position-top-right");
     let open = drawn(cx, handle);
     for (word, probe) in PLACES {
         assert!(open.has(&format!("notice-position-{probe}")), "{word} is one of the six places; what is: {:?}", open.0.keys().filter(|name| name.contains("notice-position")).collect::<Vec<_>>());

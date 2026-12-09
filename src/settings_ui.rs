@@ -4628,23 +4628,10 @@ impl SettingsView {
             Pick::SoundVolume,
             cx,
         );
-        // Where the line that says what the window just did stands over the panes (`notifications.position`, b3506): six places, so a list under a chip (`controls::SELECT_FROM`), in
-        // the order a person reads them. One place for the window and not a key that a project may say, so no `differing`; it stands under the volume, with the other two
+        // Where the line that says what the window just did stands over the panes (`notifications.position`, b3506): a small screen with the six places to press, in the order a person
+        // reads them (`notify_grid::notice_places`). One place for the window and not a key that a project may say, so no `differing`; it stands under the volume, with the other two
         // choices of how the window tells.
-        let notice_position = self.segments(
-            "notice-position",
-            &[
-                (tr!("Top left"), config::NoticePosition::TopLeft),
-                (tr!("Top center"), config::NoticePosition::TopCenter),
-                (tr!("Top right"), config::NoticePosition::TopRight),
-                (tr!("Bottom left"), config::NoticePosition::BottomLeft),
-                (tr!("Bottom center"), config::NoticePosition::BottomCenter),
-                (tr!("Bottom right"), config::NoticePosition::BottomRight),
-            ],
-            self.config.notifications.position,
-            Pick::NoticePosition,
-            cx,
-        );
+        let notice_position = self.notice_places(self.config.notifications.position, cx);
         let mut items = vec![
             Item::Heading(notify_grid::FIRST_CARD),
             self.differing(

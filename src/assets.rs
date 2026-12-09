@@ -94,6 +94,8 @@ pub const CHEVRON_LEFT: &str = "cursio/chevron-left.svg";
 pub const SETTINGS: &str = "cursio/settings.svg";
 pub const PENCIL: &str = "cursio/pencil.svg";
 pub const PIN: &str = "cursio/pin.svg";
+/// A raised hand, palm out: the state of an agent that waits for you, in the Notifications grid (`settings_ui::notify_grid`). Drawn on the grid by hand: no file of the free set is a hand.
+pub const HAND: &str = "cursio/hand.svg";
 pub const CHAT: &str = "cursio/chat.svg";
 pub const EYE: &str = "cursio/eye.svg";
 pub const MORE: &str = "cursio/more.svg";
@@ -323,6 +325,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("archive"),
     icon_file!("unarchive"),
     icon_file!("pinned"),
+    icon_file!("hand"),
     icon_file!("pip"),
     icon_file!("pip-back"),
     icon_file!("paste"),

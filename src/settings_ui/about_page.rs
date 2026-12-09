@@ -157,9 +157,10 @@ pub(super) fn version_word(version: &str) -> &str {
 pub(super) const CHECK_LABEL: &str = tr_const!("Check now");
 pub(super) const CHECKING_LABEL: &str = tr_const!("Checking\u{2026}");
 
-/// What the row `Settings file` says under its title, and what a search for it is matched against (`build132_rex_small_parity` t2, b649).
+/// What the row `Config file` says under its title, and what a search for it is matched against (`build132_rex_small_parity` t2, b649). The window says
+/// `config file` for its own file everywhere (the foot of the list of pages, the palette, this row); the words of the old name stay in the search.
 pub(super) const SETTINGS_FILE_DETAIL: &str = tr_const!("The file these settings are kept in; copy where it is to open it in an editor");
-pub(super) const SETTINGS_FILE_WORDS: &str = "settings file path copy config toml location where folder cursio editor open find paste clipboard";
+pub(super) const SETTINGS_FILE_WORDS: &str = "config file settings file path copy config toml location where folder cursio editor open find paste clipboard";
 
 /// What the row `Server` says, offers and asks (`build281_about_server_row`, b2275). An update leaves the session server and its panes running, so a new window meets the server of the build
 /// before it (`docs/INSTALL.md`, section 7). Where the window KNOWS that the server is not of its own build the row says so in one plain line (`SERVER_OLDER` for a server that names no build,
@@ -533,8 +534,8 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_settings_path(cx))),
             || "about-copy-settings-path".to_string(),
         );
-        items.push(self.row(tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
-        // The way out of the app is the last row of the card that says what the app is: Version, Server and the settings file are the facts of this install, and this is what is done with all of it.
+        items.push(self.row(tr!("Config file"), tr!(SETTINGS_FILE_DETAIL), SETTINGS_FILE_WORDS, copy));
+        // The way out of the app is the last row of the card that says what the app is: Version, Server and the config file are the facts of this install, and this is what is done with all of it.
         items.push(self.leave_mac_row(cx));
         // The end of the server's log, in a card of its own under those rows; closed until it is asked for (`about_server_log.rs`).
         items.push(self.server_log_item(cx));
@@ -861,7 +862,7 @@ impl SettingsView {
         let mut entries = vec![(tr!("Version"), tr!(UPDATE_BY_HAND).to_string(), "about version build number cursio release which", None)];
         entries.push((tr!("Server"), self.about.server_words(), SERVER_WORDS, None));
         entries.push((tr!("Official build"), official_says(self.about.official).0.to_string(), OFFICIAL_WORDS, None));
-        entries.push((tr!("Settings file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
+        entries.push((tr!("Config file"), tr!(SETTINGS_FILE_DETAIL).to_string(), SETTINGS_FILE_WORDS, None));
         entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, None));
         // A card is listed by its title alone, as the page's items list it (`searchable`).
         entries.push((tr!(about_server_log::SERVER_LOG_TITLE), String::new(), about_server_log::SERVER_LOG_WORDS, None));

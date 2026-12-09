@@ -267,7 +267,7 @@ impl Workspace {
                     .items_center()
                     .cursor_pointer()
                     .shaped(Form::Control)
-                    .hover_tone(&theme, Tone::Raised)
+                    .eased_hover_tone(&theme, Tone::Raised)
                     .text_size(px(11.5))
                     .text_color(theme.text_faint)
                     // The press is this one's: it must not also open the list that the line it stands in is the press of.
@@ -284,7 +284,7 @@ impl Workspace {
                 .id(SharedString::from(name.clone()))
                 .cursor_pointer()
                 .shaped(Form::Control)
-                .hover_tone(&theme, Tone::Raised)
+                .eased_hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| super::session_rows::ringed_stop(row, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_past_open(&root, cx)))
                 .child(super::fold_row(words, theme).children(archive.map(|button| div().flex_1().min_w_0().flex().justify_end().child(button)))),

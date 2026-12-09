@@ -1253,7 +1253,7 @@ impl Ctx<'_> {
             .shaped(Form::Control)
             .cursor_pointer()
             .when(picked, |row| row.selected_tone(&theme, on))
-            .when(!picked, |row| row.hover_tone(&theme, on))
+            .when(!picked, |row| row.eased_hover_tone(&theme, on))
             .pressed_tone(&theme, on)
             .on_click(move |event: &ClickEvent, _window, cx| {
                 let (view, list, item) = (view.clone(), list.clone(), item.clone());
@@ -1469,7 +1469,7 @@ impl Ctx<'_> {
             look.bg(fills.fill).text_color(fills.ink).hover(move |style| style.bg(fills.hover)).active(move |style| style.bg(fills.pressed))
         } else {
             let ink = button.tone.as_deref().and_then(|word| tone_colour(word, &theme)).unwrap_or(theme.text_dim);
-            look.text_color(ink).hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised)
+            look.text_color(ink).eased_hover_press_tone(&theme, Tone::Raised)
         };
         let look = if button.disabled {
             look.opacity(controls::DISABLED)
@@ -2274,7 +2274,7 @@ impl TspView {
                 .shaped(Form::Control)
                 .cursor_pointer()
                 .when(here, |row| row.selected_tone(&theme, Tone::Floating))
-                .when(!here, |row| row.hover_tone(&theme, Tone::Floating))
+                .when(!here, |row| row.eased_hover_tone(&theme, Tone::Floating))
                 .pressed_tone(&theme, Tone::Floating)
                 .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
                 .child(div().flex_none().w(px(16.0)).text_color(if here { theme.text } else { theme.text_faint }).child(marker))

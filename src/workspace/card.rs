@@ -62,7 +62,6 @@ mod session_drop;
 pub(in crate::workspace) use session_drop::DraggedSession;
 // The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
 mod running_group;
-// A row of the agents at work that comes to ask for the person, or to be done, is lit once (b3422).
 // `Join a session...` (build273): the sessions that run, as a list of their own, and the agent's own screen joined to the one that is picked; and what it says.
 mod join;
 mod join_words;
@@ -2333,8 +2332,7 @@ impl Workspace {
             .when(focused, |line| session_rows::ringed_stop(line, theme))
             .when(!asking, |line| {
                 line.cursor_pointer()
-                    .hover_tone(&theme, Tone::Raised)
-                    .pressed_tone(&theme, Tone::Raised)
+                    .eased_hover_press_tone(&theme, Tone::Raised)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx)))
             });
         probe::named(probe::named(line, move || format!("session-ask-{ix}")), move || format!("sessions-ask-again-{slug}")).into_any_element()

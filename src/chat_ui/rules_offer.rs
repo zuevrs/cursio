@@ -57,8 +57,7 @@ impl ChatView {
                 .text_size(px(THREAD_META))
                 .text_color(theme.text)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Floating)
-                .pressed_tone(&theme, Tone::Floating)
+                .eased_hover_press_tone(&theme, Tone::Floating)
                 .tooltip(widgets::tip_with(
                     create.clone(),
                     tr_f!("Sends {agent} one message that asks for it \u{b7} you can stop it like any message", agent = who),

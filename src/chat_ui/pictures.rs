@@ -195,8 +195,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
         .when(viewable(picture).is_some(), |this| {
             let (on_menu, failed) = (on.clone(), failed.clone());
             this.cursor_pointer()
-                .hover_tone(&theme, Tone::Sunken)
-                .pressed_tone(&theme, Tone::Sunken)
+                .eased_hover_press_tone(&theme, Tone::Sunken)
                 .tooltip(widgets::tip(tr!("Open the picture"), None, None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| on(Act::OpenPicture(at), window, cx))
                 // The menu of the picture opens where the right button is let go (`picture_menu`), but not for a picture that was not drawn.

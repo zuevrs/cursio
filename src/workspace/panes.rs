@@ -1702,7 +1702,7 @@ impl Workspace {
                         .items_center()
                         .gap(px(design::SM))
                         .cursor_pointer()
-                        .hover_tone(&theme, Tone::Floating)
+                        .eased_hover_tone(&theme, Tone::Floating)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -1800,8 +1800,7 @@ impl Workspace {
                     .items_center()
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
+                    .eased_hover_press_tone(&theme, Tone::Floating)
                     .text_size(px(12.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     // accent: press — the label of the button that is the way on

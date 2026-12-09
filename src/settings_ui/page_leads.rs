@@ -34,7 +34,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Computers => tr!("Computers you reach over ssh: add one, check that Cursio is there, and open tabs and agents on it."),
         Page::Schedules => tr!("Automations start an agent for you at set times, and keep a record of what each run did."),
         Page::Plugins => first_sentence(tr!(plugins_page::LEAD)),
-        Page::About => tr!("The version of Cursio you run, what holds its panes, and where its settings file is."),
+        Page::About => tr!("The version of Cursio you run, what holds its panes, and where its config file is."),
         Page::Diagnostics => tr!("What Cursio finds on this computer: agents, session server, logs and plugins, and a report to copy."),
         Page::Customize => "",
         Page::Permissions => tr!("What macOS lets Cursio do, and what stops working where it does not."),

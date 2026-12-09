@@ -2714,8 +2714,7 @@ impl Workspace {
                     .justify_center()
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .hover_tone(&theme, Tone::Raised)
-                    .pressed_tone(&theme, Tone::Raised)
+                    .eased_hover_press_tone(&theme, Tone::Raised)
                     .on_click(on_click);
                 anchor.hang(el.interactivity(), tip);
                 probe::named(
@@ -3058,7 +3057,7 @@ impl Workspace {
                     .cursor_pointer()
                     .text_size(px(11.0))
                     .text_color(theme.text_dim)
-                    .hover_tone(&theme, Tone::Raised)
+                    .eased_hover_tone(&theme, Tone::Raised)
                     .tooltip(widgets::tip(
                         tr!("Take over browser control"),
                         Some(tr!("Pauses the agent's browser actions while you use the page")),
@@ -3086,7 +3085,7 @@ impl Workspace {
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .selected_tone(&theme, Tone::Raised)
-                    .hover_tone(&theme, Tone::Raised)
+                    .eased_hover_tone(&theme, Tone::Raised)
                     .tooltip(widgets::tip(
                         tr!("Hand control back to the agent"),
                         Some(tr!("Lets the agent drive the browser again")),
@@ -3247,7 +3246,7 @@ impl Workspace {
                         .cursor_pointer()
                         // The red is in the words and the dot, not in a tile behind them.
                         .text_color(theme.danger)
-                        .hover_tone(&theme, Tone::Raised)
+                        .eased_hover_tone(&theme, Tone::Raised)
                         .tooltip(widgets::tip(
                             tr!("Add console errors to the prompt"),
                             None,

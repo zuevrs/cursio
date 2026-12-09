@@ -152,7 +152,7 @@ impl ChatView {
                 .gap(px(S1))
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Sunken)
+                .eased_hover_tone(&theme, Tone::Sunken)
                 .tooltip(widgets::tip(tr!("Attach files"), Some(tr!("A picture or a file goes to the agent with your answer")), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     // The button is in the row for words, and a press that is the button's is not the row's.

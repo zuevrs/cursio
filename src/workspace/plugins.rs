@@ -1320,7 +1320,7 @@ impl Workspace {
                         .text_size(px(12.0))
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(theme.text)
-                        .hover_tone(&theme, Tone::Raised)
+                        .eased_hover_tone(&theme, Tone::Raised)
                         .child(SharedString::from(action.label.clone()))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
