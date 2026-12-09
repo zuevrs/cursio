@@ -1820,6 +1820,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn background_given_up_note(&self, _commands: &[&str]) -> Option<String> {
         None
     }
+
+    /// The file that holds the plan, for a call that asks to leave the planning mode and names that file in its TITLE instead of carrying the plan: `title` is the call's title as the agent said it, and the answer is the
+    /// path and the title with no path in it. The Thread takes the plan from what this session's own last write to that file left (the diff that the engine already holds of the call that wrote it, never the disk), and
+    /// draws the ask as the approval of that plan. SEEN on Gemini CLI (the real run of 2026-12-09 in its `plan` mode): the model writes the plan with `write_file` into a `plans` folder of the session, and the call
+    /// `exit_plan_mode` asks to leave in a permission titled `Requesting plan approval for: PATH` that has no content and no input, so the card drew a bare Allow and Reject over the path. `None` for every agent
+    /// whose call carries its plan (Claude Code, Codex) and for every title that is not this one.
+    fn plan_file_of_approval(&self, _title: &str) -> Option<(String, String)> {
+        None
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it

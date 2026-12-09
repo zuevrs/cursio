@@ -65,6 +65,16 @@ pub(super) fn plan_of(tool: &Tool) -> Option<String> {
     Some(cut_plan(plan.trim_end(), MOST_PLAN_CHARS))
 }
 
+/// The plan of a call that asks to leave planning and carries none but names the file that holds it in its title (`VendorAcpQuirks::plan_file_of_approval`; SEEN on Gemini CLI, whose `exit_plan_mode` asks
+/// after a `write_file` of the plan): the words that this session's own last write to that file left, as the transcript holds the call that wrote them and never from the disk, cut as every plan is, and
+/// the call's title with no path in it. None for an agent whose card asks no such thing, a title that names no file, and a file that no call of the session wrote or wrote with no words (the card is then
+/// the ask it was).
+fn plan_in_written_file(transcript: &Transcript, title: &str) -> Option<(String, String)> {
+    let (path, title) = transcript.quirks?.plan_file_of_approval(title)?;
+    let words = transcript.last_written_to(&path)?;
+    (!words.trim().is_empty()).then(|| (cut_plan(words.trim_end(), MOST_PLAN_CHARS), title))
+}
+
 /// A plan of at most `most` characters as it is, and a longer one cut at the end of the last whole line that fits with the cut said (a plan with one
 /// line that is longer than all of it is cut inside it, at a whole grapheme). The one cut of every plan that is told to a window: the card's (`plan_of`)
 /// and the document that an agent sends (`transcript::plan_document`, b747).
@@ -172,6 +182,11 @@ impl Ask {
                 (tool.title.clone(), tool.kind.clone(), cap(details), pictures, path, plan_of(tool))
             }
             None => ("a tool call".to_string(), "other".to_string(), Vec::new(), Vec::new(), None, None),
+        };
+        // A call that carries no plan but names the file that holds it in its title is the approval of what the session wrote to that file, and its title says no path.
+        let (title, plan) = match plan {
+            None => plan_in_written_file(transcript, &title).map_or((title, None), |(plan, clean)| (clean, Some(plan))),
+            Some(plan) => (title, Some(plan)),
         };
         let offers = params
             .get("options")

@@ -484,6 +484,13 @@ impl VendorAcpQuirks for GeminiQuirks {
         }
         mended.then_some(said)
     }
+
+    /// SEEN on Gemini CLI (the real run of 2026-12-09 in its `plan` mode, the model `gemini-3-flash-preview`): the permission to leave plan mode is titled `Requesting plan approval for: PATH`, PATH being the file that
+    /// the model wrote its plan to a call before, and it has no content, no input and the offers `Allow` and `Reject`. A title of any other shape is no such ask, and a path with a line break in it is not one file.
+    fn plan_file_of_approval(&self, title: &str) -> Option<(String, String)> {
+        let path = title.trim().strip_prefix("Requesting plan approval for:")?.trim();
+        (!path.is_empty() && !path.contains('\n')).then(|| (path.to_string(), "Requesting plan approval".to_string()))
+    }
 }
 
 /// The one line that the error of a call of a tool of a server holds, where `words` is the wrapper that Gemini CLI says it in: `MCP tool 'NAME' reported tool error for function call: CALL with response: [{"functionResponse":

@@ -1306,3 +1306,5 @@ mod codex_guardian;
 mod omp_form_deck;
 // The words that omp says when a helper of its has ended and no prompt of ours is open: a turn of the Thread's own, with Working and a second Done; and no turn for a helper's progress or a late end of a call.
 mod omp_own_turns;
+// The plan that Gemini CLI's plan mode asks to approve: the plan that the session wrote to the file the approval names, drawn as the plan of any agent, and the card it was where there is no such write.
+mod gemini_plan_card;

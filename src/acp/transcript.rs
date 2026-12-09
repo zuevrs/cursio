@@ -148,6 +148,9 @@ pub struct Tool {
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
+    /// The place of this call's end among the calls of the transcript that ended in their own telling, the first being 1 (0 while it has not ended, and for a call that was closed by something else's end): it tells which
+    /// of two writes of one file is the last (`Transcript::last_written_to`).
+    ended_at: u64,
     /// Whether the engine called it something of its own (`Transcript::retitle`): what the agent says of its title is then left as it was, so that
     /// the finished row says what the open one did.
     retitled: bool,
@@ -378,6 +381,8 @@ pub struct Transcript {
     /// What each helper of Claude Code reported, by the call that began the helper: the `message` of the helper's `SubagentHandback` call, kept until the helper's card ends, which is told with it where the adapter
     /// wrote only a sentence for the model there (`child::without_model_words`). Bounded as the calls are, and let go with them (`began_turn`).
     handbacks: HashMap<String, String>,
+    /// How many calls of this transcript ended in their own telling, so that each is given its place in the order of the ends (`Tool::ended_at`). The calls of a turn are let go as the next begins, and the count goes on.
+    ended_calls: u64,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -1912,6 +1917,8 @@ impl Transcript {
         let parent_ok = tool.status == "completed";
         if parent_ended {
             tool.ended = true;
+            self.ended_calls += 1;
+            tool.ended_at = self.ended_calls;
             let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
             // The end of a helper's card that Claude Code's adapter worded for the model is the helper's report, or nothing (`child::without_model_words`).
             if is_root_subagent {
@@ -2037,6 +2044,21 @@ impl Transcript {
     pub(super) fn call_words(&self, id: &str) -> Option<(&str, crate::vendors::StoppedCall<'_>)> {
         let tool = self.tools.get(&self.live_id(id))?;
         Some((tool.kind.as_str(), crate::vendors::StoppedCall { title: &tool.title, input: tool.input.as_ref(), results: tool.result_texts() }))
+    }
+
+    /// The words that the LAST call of this transcript to write the file `path` left in it, as the call told them (the added text of its diff, whole): the calls that wrote it are the ones that ended in their own telling, and
+    /// the last is the one that ended last. None where no such call wrote that file (the disk is never asked: a file that this session did not write has no words here), and for a call that is not an edit.
+    pub(super) fn last_written_to(&self, path: &str) -> Option<String> {
+        self.tools
+            .values()
+            .filter(|tool| tool.ended_at > 0 && tool.kind == "edit")
+            .filter_map(|tool| {
+                let shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+                let words = shown.content.iter().find(|block| text(block, "type") == Some("diff") && text(block, "path") == Some(path)).and_then(|block| text(block, "newText"))?;
+                Some((tool.ended_at, words.to_string()))
+            })
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, words)| words)
     }
 
     /// The id under which the call that the agent means by `id` is kept: `id` itself, or `id#2`, `id#3` where the agent began another call under it. A call that is
