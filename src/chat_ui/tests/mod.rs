@@ -59,6 +59,7 @@ mod start_seconds;
 mod start_count_first;
 mod start_line;
 mod start_line_old_words;
+mod start_waits;
 mod live_line;
 mod first_words;
 mod recall_earlier;

@@ -179,6 +179,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             // Mended to the new fact (the real run of 2026-12-09): `compaction_without_frames` names `/compress`, which takes 69 seconds with no frame, and `compaction_amount` reads the amount of its first sentence for the note that ends it.
             "compaction_without_frames",
             "compaction_amount",
+            // Mended to the new fact (the timeline of a window of 2026-12-09): `start_waits_for` says in a few words what a start of it that goes past five seconds waits for (the gateway that its session needs), for the line over the rows of a Thread.
+            "start_waits_for",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

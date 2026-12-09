@@ -88,6 +88,9 @@ const ENTRY_RISE: f32 = 3.0;
 /// a minute) are the exception that his word allowed (b5701): their line comes with the first second of its count (`cards::count_from_of`, `Facts::start_after`), so a person who will wait a minute
 /// is told from the start that it is being counted. This is the quiet of every other card.
 pub(super) const START_AFTER: Duration = Duration::from_secs(6);
+/// From how long into a start the line says what the start waits for, where the card of the agent knows it (`VendorAcpQuirks::start_waits_for`): before it the line says that the agent starts and counts, as it does for
+/// every agent, and a start that is over in a few seconds is not told what it was waiting for.
+pub(super) const START_SAYS_FROM: Duration = Duration::from_secs(5);
 /// The most that the verb and what it is done to may be, in chars cut at a whole cluster (the box cuts a long path with an ellipsis).
 const VERB_MOST: usize = 24;
 const REST_MOST: usize = 200;
@@ -522,6 +525,9 @@ pub(super) struct Facts {
     /// How long into the start its line comes (only of a start): `START_AFTER` for every card but those that name a long first start, whose line comes with the first second of the count
     /// (`cards::count_from_of`), so that the line and its count meet as they do at six seconds. Zero (what `Default` gives) stands for `START_AFTER`: read it by `start_wait`.
     pub start_after: Duration,
+    /// What the start waits for, in the few words that the card of the agent gives (`VendorAcpQuirks::start_waits_for`), none for an agent whose card does not know and for a start whose line says something else (the install
+    /// of its adapter, the reading of a Thread's own words). It is put after the words of the line once the start has gone on for `START_SAYS_FROM` (`began_ago`).
+    pub start_waits: Option<String>,
     /// A Stop of this window has gone unheard for `STOP_WAIT` and the turn goes on (`ChatView::stop_look` is Force stop): the line says that the agent
     /// has not stopped, in the warning ink, and has no other words to add to the verb. Never of a start, which has no Stop.
     pub not_stopped: bool,
@@ -572,6 +578,10 @@ impl Facts {
     pub(super) fn began_ago(mut self, age: Duration) -> Facts {
         if self.start {
             self.began_ago = age;
+            if age >= START_SAYS_FROM && let (Some(words), Some(doing)) = (self.start_waits.take(), self.doing.as_mut()) {
+                doing.push(' ');
+                doing.push_str(&words);
+            }
         }
         self
     }
@@ -670,6 +680,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         waits,
         start: false,
         start_after: START_AFTER,
+        start_waits: None,
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
@@ -692,6 +703,15 @@ fn clock_modes() -> (bool, bool) {
     {
         (false, false)
     }
+}
+
+/// What the start of this Thread's agent waits for, in the words of its card (`VendorAcpQuirks::start_waits_for`): only where the line says that the agent starts, and not where it says that the adapter is put on the computer
+/// (`preparing`, which counts its own seconds) or what the agent does for the Thread's own old words.
+fn start_waits(log: &crate::chat::ChatLog, command: Option<&str>, preparing: Option<u32>) -> Option<String> {
+    if preparing.is_some() || log.preview_is_old() {
+        return None;
+    }
+    card_of(log, command).and_then(|card| card.acp_quirks.start_waits_for()).map(|words| tr!(words).to_string())
 }
 
 /// The facts of a conversation whose agent is on its way up, none where the line may not stand (`Standing::starts`). The words are the ones that the
@@ -718,6 +738,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         waits: false,
         start: true,
         start_after: super::cards::count_from_of(card_of(log, command)),
+        start_waits: start_waits(log, command, preparing),
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,

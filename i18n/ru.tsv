@@ -7792,6 +7792,7 @@ after {took}	спустя {took}
 {agent} is not installed	{agent} не установлен
 {agent} stopped (exit code {code})	{agent} остановился (код {code})
 {agent} stopped	{agent} остановился
+waiting for its background service to start	ждём запуска его фоновой службы
 Its folder is gone: {name}	Его папки больше нет: {name}
 Not resumed: something else is running in this pane.	Не возобновлено: в этой панели уже что-то запущено.
 Not resumed: reconnecting. Try again when it is back.	Не возобновлено: идёт переподключение. Повторите, когда связь вернётся.

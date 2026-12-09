@@ -292,6 +292,12 @@ impl VendorAcpQuirks for HermesQuirks {
         Some("Hermes first starts a background gateway of its own, unless one is already running, and the first start of a new data root sets up its own dependencies. That can take up to a minute, and minutes for a new data root.")
     }
 
+    /// The same fact in the few words that the line over the rows says after five seconds (the timeline of a window of 2026-12-09: 35 s and 46 s between `session/new` sent and the answer after a long idle, 1.6 s a minute
+    /// and a half later, and `initialize` answered in 1.4 s each time, so the wait is the gateway that the session needs and no start of the program).
+    fn start_waits_for(&self) -> Option<&'static str> {
+        Some(tr_const!("waiting for its background service to start"))
+    }
+
     /// The launcher syncs the dependencies of a data root that has none (a new one, and the first run after `hermes update`) before it answers `initialize`, and says so on its error output: `hermes: preparing dependencies for this
     /// data root...` or `... for this update...`, and `hermes: completing source-update dependencies...` or `hermes: finishing an interrupted source update...` for an update that was left half done (SEEN on 0.23.2: 20 to 26 s on a quiet
     /// Mac and 59 to 82 s at a load of 20; the lines are read in `hermes_cli/venv_sync.py` of 0.23.6). The step itself says `  → Installing Python dependencies…` on the next line, and nothing more until it ends: a start that

@@ -1607,6 +1607,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// What a start of this agent that has gone on past a few seconds waits for, in a few words that follow `Starting {name}…` on the line over the rows of a Thread (`live_line::start_facts`): a person who
+    /// switched to the agent, with the rows of the Thread before the switch above, sees that line and not the card of an empty Thread, and a count alone does not say what it counts. Hermes Agent's gateway
+    /// is most of its cold start (`slow_start_reason`). A card that does not know what its start waits for says nothing here, and the line keeps its count alone. The words are asked through `tr!` where they are said.
+    fn start_waits_for(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether a line that the agent printed on its error output while it started says that it is getting itself ready, which is a wait of its own and no silence: the Thread says so with the seconds, as it
     /// does for an adapter that Cursio puts on the computer (`adapters::preparing_line`), until the agent answers `initialize`. No agent that says nothing of the kind has to name one.
     fn says_it_is_preparing(&self, _line: &str) -> bool {
