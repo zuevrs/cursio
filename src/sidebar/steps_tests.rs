@@ -62,3 +62,14 @@ fn the_row_in_front_stands_off_the_list_by_a_step_in_every_scheme_light_ones_inc
     // Both looks are in the table: a table of Dark ones alone would say nothing of Light.
     assert!(table.iter().any(|row| row.look == Appearance::Light) && table.iter().any(|row| row.look == Appearance::Dark));
 }
+
+#[test]
+fn the_step_that_picks_lies_between_the_step_that_points_and_the_step_that_presses_on_both_looks() {
+    // The pick of a light look is softer than a dark look's (his word of 2026-12-09), and on neither is it the pointer's or the press's: the three stay in this order.
+    use crate::theme::{HOVER_STEP, PRESSED_STEP, selected_step};
+    for look in [Appearance::Light, Appearance::Dark] {
+        let step = selected_step(look);
+        assert!(HOVER_STEP < step && step < PRESSED_STEP, "{look:?}: a pick of {step} is not between {HOVER_STEP} and {PRESSED_STEP}");
+    }
+    assert!(selected_step(Appearance::Light) <= selected_step(Appearance::Dark), "a light look is never picked harder than a dark one");
+}

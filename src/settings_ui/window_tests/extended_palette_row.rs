@@ -1,5 +1,5 @@
 //! The two rows for the extended palette (`extended_palette`, build118 t3, and `extended_palette_dark` and `extended_palette_light`, b3499): each a switch that
-//! is off until the file or a press says on, a file that says only `extended_palette` shows both on, the line `describe` says for a script, a press that writes the key of its own
+//! is on until the file or a press says off (MENDED to the new fact when the default was turned on: it was off until one said on), a file that says only `extended_palette` shows both as it says, the line `describe` says for a script, a press that writes the key of its own
 //! family and nothing else, and a search that finds both by the words a person has for them. MENDED to the new fact (b5001, his A1119): the rows stand on the Appearance page, each in the card of
 //! its mode's strip under the looks (`theme_pair.rs`), where they stood on the Terminal page.
 
@@ -14,7 +14,7 @@ fn the_appearance_page_has_a_row_for_each_family_in_the_card_of_its_mode_and_a_p
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let line = said(cx, &view);
-    assert!(line.contains("extended palette dark off light off"), "both are off until one is turned on: {line}");
+    assert!(line.contains("extended palette dark on light on"), "both are on until one is turned off: {line}");
     let boxes = drawn(cx, handle);
     for (switch, title) in ROWS {
         for name in [switch, title] {
@@ -29,20 +29,20 @@ fn the_appearance_page_has_a_row_for_each_family_in_the_card_of_its_mode_and_a_p
     }
     into_view(cx, handle, &view, "extended-palette-dark");
     click(cx, handle, "extended-palette-dark");
-    assert_eq!(*picked.borrow(), [Pick::ExtendedPaletteDark(true)], "a press on the switch of a row that is off turns it on, and writes the key of its own family and nothing else");
+    assert_eq!(*picked.borrow(), [Pick::ExtendedPaletteDark(false)], "a press on the switch of a row that is on turns it off, and writes the key of its own family and nothing else");
     into_view(cx, handle, &view, "extended-palette-light");
     click(cx, handle, "extended-palette-light");
-    assert_eq!(*picked.borrow(), [Pick::ExtendedPaletteDark(true), Pick::ExtendedPaletteLight(true)]);
+    assert_eq!(*picked.borrow(), [Pick::ExtendedPaletteDark(false), Pick::ExtendedPaletteLight(false)]);
     // One window at a time: the lock of the first is let go before the second is opened.
     drop(_guard);
-    let on = Config::parse("[terminal]\nextended_palette = true\n").unwrap();
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &on);
+    let off = Config::parse("[terminal]\nextended_palette = false\n").unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &off);
     let (picked, _listening) = listen(cx, &view);
     let line = said(cx, &view);
-    assert!(line.contains("extended palette dark on light on"), "the old key is the word of both rows: {line}");
+    assert!(line.contains("extended palette dark off light off"), "the old key is the word of both rows, and a saved off stays off: {line}");
     into_view(cx, handle, &view, "extended-palette-light");
     click(cx, handle, "extended-palette-light");
-    assert_eq!(*picked.borrow(), [Pick::ExtendedPaletteLight(false)], "and a press on one of them turns that family off");
+    assert_eq!(*picked.borrow(), [Pick::ExtendedPaletteLight(true)], "and a press on one of them turns that family on");
 }
 
 #[gpui_kit::test]
@@ -52,7 +52,7 @@ fn a_family_that_the_file_says_is_shown_as_it_says_whatever_the_old_key_says(cx:
     let line = said(cx, &view);
     assert!(line.contains("extended palette dark on light off"), "{line}");
     drop(_guard);
-    let alone = Config::parse("[terminal]\nextended_palette_dark = true\n").unwrap();
+    let alone = Config::parse("[terminal]\nextended_palette = false\nextended_palette_dark = true\n").unwrap();
     let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &alone);
     let line = said(cx, &view);
     assert!(line.contains("extended palette dark on light off"), "{line}");

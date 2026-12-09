@@ -3,9 +3,9 @@
 //! does the same: a strip that hides (`tabs_hide`) comes as one capsule of tabs, with the chip of the project and the buttons each in a capsule beside it, and a strip that stays
 //! is flat on the bar as it was. The three have one shape (a pill) and one fill, so that the chips inside keep their corner (`inner_radius`) and the capsules read as one set.
 //!
-//! All three are as thick as the capsules of the row they stand in (`Workspace::capsule_height`: 34 or 32, along the top and at the foot alike): in his screenshot of Rex Beta's bar the capsule of its
-//! one tab and the capsule of its project are the same height. A chip of the tabs is not the capsule: it is the capsule less `CAPSULE_GAP` at each side (`plate_in`: 28 in 34, 26 in 32; the chip of a bar that
-//! stays flat is the capsule's own thickness, 34 and 32), so that what lights in the capsule (the plate of the open tab, the wash of the one pointed at) lies INSIDE its rim with the same gap above, below and at the ends, and its corner is
+//! All three are as thick as the capsules of the row they stand in (`Workspace::capsule_height`: 30 or 28, along the top and at the foot alike): in his screenshot of Rex Beta's bar the capsule of its
+//! one tab and the capsule of its project are the same height. A chip of the tabs is not the capsule: it is the capsule less `CAPSULE_GAP` at each side (`plate_in`: 24 in 30, 22 in 28; the chip of a bar that
+//! stays flat is the capsule's own thickness, 30 and 28), so that what lights in the capsule (the plate of the open tab, the wash of the one pointed at) lies INSIDE its rim with the same gap above, below and at the ends, and its corner is
 //! the capsule's less that gap. The gap is one point more than the track's (`controls::HAIR`), so that the plate reads as a capsule inside a capsule and not as a second line beside the rim (his A1254f). The one chip of the picker is
 //! the capsule and lights as it (`whole_chip`); the only tab wears no plate, its capsule says it is the open one (his A1158a), and what lights under the pointer is its wash, inside the rim like any chip's;
 //! a disc of a button is `rhythm::PLATE_DISC` with the room that is left (`rhythm::room_in`) at its ends and above and below it.
@@ -19,7 +19,7 @@ use crate::design::{Form, Shaped};
 pub(super) const PLATE_GAP: f32 = controls::HAIR;
 
 /// How far a plate lies inside the EDGE of the CAPSULE that holds it, on every side: the capsule's hairline and two points of its own fill, so that the rim and the plate read as two
-/// capsules one inside the other and not as two lines a point apart (a capsule of 34 holds chips of 28, 32 holds 26). One point more than the track's gap: at the ends of the capsule the plate of the
+/// capsules one inside the other and not as two lines a point apart (a capsule of 30 holds chips of 24, 28 holds 22). One point more than the track's gap: at the ends of the capsule the plate of the
 /// open tab stood 1 pt inside the rim and the two edges read as one thick line (his A1254f and A1254g).
 pub(super) const CAPSULE_GAP: f32 = PLATE_GAP + 1.0;
 

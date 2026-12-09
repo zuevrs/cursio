@@ -920,7 +920,7 @@ impl Workspace {
     /// The mark: the chip of the marks of what has a newer version and the words after them (`chip_width`; `shown` says which words), or the dot alone (a narrow window, or a head under it
     /// with no room for the chip). It is a button of the bar's own size and kind, lit when pointed at and while its list is open; its tooltip lists each thing with its two versions (`tip_line`),
     /// and a screen reader is told its words (`mark_word`: `Update`, `3 updates`). `in_bar` says it stands in the bar's row, where the chip is a pill of the row's one thickness
-    /// (`capsule_height`: the capsules and the chips of the tabs beside it) and lights as a pill, and not as the tile of a control (`rhythm::CONTROL`) that stood among them, 28 high in a row of 34; the dot
+    /// (`capsule_height`: the capsules and the chips of the tabs beside it) and lights as a pill, and not as the tile of a control (`rhythm::CONTROL`) that stood among them, 28 high in a row of 30; the dot
     /// alone and the mark in the foot of the list, among rows, are controls as they were.
     pub(super) fn render_update_mark(&self, shown: Shown, in_bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let rows = self.update_rows();

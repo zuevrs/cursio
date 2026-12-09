@@ -3578,6 +3578,8 @@ impl Render for Workspace {
         self.sidebar.beside.begin_frame();
         // The rows that the frame before did not draw are forgotten by the list's flashes: a row that comes into sight is seen for the first time (`tab_flash.rs`).
         self.sidebar.flashes.next_frame();
+        // The boxes that go sideways by themselves say, as they are built, where the swipe of the list must leave the fingers to them (`sideways.rs`).
+        crate::sideways::begin_frame(window);
         // How the panes, the line round the pane in front and the list of tabs move is this window's word (`animation_style`), said before anything of them is laid out.
         crate::design::springs::set_style(self.config.animation_style);
         self.note_full_screen(window, cx);

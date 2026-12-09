@@ -13,36 +13,31 @@ use crate::workspace::sidebar_swipe::{Heard, Verdict, forget_heard, hear_for_tes
 fn the_readout_says_when_how_far_where_and_what_became_of_the_last_gesture(cx: &mut TestAppContext) {
     use super::super::terminal_page::swipe_heard_words;
     use crate::config::TabsSide::{Left, Right};
-    use crate::sidebar::swipe::EDGE;
     use std::time::Duration;
     let _ = cx;
     let at = std::time::Instant::now();
-    let gesture = |verdict, along: f32, from: f32, shown: bool, within: f32| Heard { at, verdict, along, from, shown, within };
+    let gesture = |verdict, along: f32, from: f32, shown: bool| Heard { at, verdict, along, from, shown };
     let said = |heard: Heard, secs: u64, side| swipe_heard_words(heard, at + Duration::from_secs(secs), side);
     let key = crate::os_words::alt_key();
 
-    assert_eq!(said(gesture(Verdict::Shown, 84.0, 12.0, false, EDGE), 2, Left), "Heard 2s ago: 84 pt to the right at 12 pt from the edge: the list was shown");
-    assert_eq!(said(gesture(Verdict::PutAway, -90.0, 120.0, true, 260.0), 3, Left), "Heard 3s ago: 90 pt to the left at 120 pt from the edge: the list was put away");
-    assert_eq!(said(gesture(Verdict::TooShort, 31.0, 6.0, false, EDGE), 5, Left), "Heard 5s ago: 31 pt, too short (44 needed)");
-    assert_eq!(
-        said(gesture(Verdict::FarFromEdge, 90.0, 340.0, false, EDGE), 5, Left),
-        "Heard 5s ago: the pointer was 340 pt from the edge, and a swipe must begin within 28 pt of it"
-    );
-    assert_eq!(said(gesture(Verdict::NotLevel, 80.0, 6.0, false, EDGE), 5, Left), "Heard 5s ago: 80 pt, but too much up or down: keep the fingers level");
-    assert_eq!(said(gesture(Verdict::WrongWay, -90.0, 6.0, false, EDGE), 5, Left), "Heard 5s ago: 90 pt to the left, the wrong way: swipe to the right to show the list");
-    assert_eq!(said(gesture(Verdict::WrongWay, 90.0, 120.0, true, 260.0), 5, Left), "Heard 5s ago: 90 pt to the right, the wrong way: swipe to the left to put the list away");
+    assert_eq!(said(gesture(Verdict::Shown, 84.0, 12.0, false), 2, Left), "Heard 2s ago: 84 pt to the right at 12 pt from the edge: the list was shown");
+    assert_eq!(said(gesture(Verdict::PutAway, -90.0, 120.0, true), 3, Left), "Heard 3s ago: 90 pt to the left at 120 pt from the edge: the list was put away");
+    assert_eq!(said(gesture(Verdict::TooShort, 31.0, 6.0, false), 5, Left), "Heard 5s ago: 31 pt, too short (44 needed)");
+    assert_eq!(said(gesture(Verdict::NotLevel, 80.0, 6.0, false), 5, Left), "Heard 5s ago: 80 pt, but too much up or down: keep the fingers level");
+    assert_eq!(said(gesture(Verdict::WrongWay, -90.0, 6.0, false), 5, Left), "Heard 5s ago: 90 pt to the left, the wrong way: swipe to the right to show the list");
+    assert_eq!(said(gesture(Verdict::WrongWay, 90.0, 120.0, true), 5, Left), "Heard 5s ago: 90 pt to the right, the wrong way: swipe to the left to put the list away");
     // A list at the right is a mirror: it is shown by the fingers going left, and the line says the way the fingers had to go.
-    assert_eq!(said(gesture(Verdict::WrongWay, 90.0, 6.0, false, EDGE), 5, Right), "Heard 5s ago: 90 pt to the right, the wrong way: swipe to the left to show the list");
-    assert_eq!(said(gesture(Verdict::NoOption, 90.0, 6.0, false, EDGE), 5, Left), format!("Heard 5s ago: 90 pt, but {key} was not held"));
+    assert_eq!(said(gesture(Verdict::WrongWay, 90.0, 6.0, false), 5, Right), "Heard 5s ago: 90 pt to the right, the wrong way: swipe to the left to show the list");
+    assert_eq!(said(gesture(Verdict::NoOption, 90.0, 6.0, false), 5, Left), format!("Heard 5s ago: 90 pt, but {key} was not held"));
     assert_eq!(
-        said(gesture(Verdict::InTheWay, 90.0, 6.0, false, EDGE), 5, Left),
-        "Heard 5s ago: 90 pt, but a sheet, a menu or a program that has the mouse was in the way"
+        said(gesture(Verdict::InTheWay, 90.0, 6.0, false), 5, Left),
+        "Heard 5s ago: 90 pt, but a sheet, a menu, a program that has the mouse or a block that scrolls sideways was in the way"
     );
-    assert_eq!(said(gesture(Verdict::TooNarrow, 90.0, 6.0, false, 0.0), 5, Left), "Heard 5s ago: 90 pt, but the window is too narrow for the list");
-    assert_eq!(said(gesture(Verdict::Wheel, 0.0, 6.0, false, EDGE), 5, Left), "Heard 5s ago: a mouse wheel, which never swipes");
+    assert_eq!(said(gesture(Verdict::TooNarrow, 90.0, 6.0, false), 5, Left), "Heard 5s ago: 90 pt, but the window is too narrow for the list");
+    assert_eq!(said(gesture(Verdict::Wheel, 0.0, 6.0, false), 5, Left), "Heard 5s ago: a mouse wheel, which never swipes");
 
     // How long ago: the window's own ladder (`elapsed`), and a gesture that is just over is `just now`.
-    let shown = gesture(Verdict::Shown, 84.0, 12.0, false, EDGE);
+    let shown = gesture(Verdict::Shown, 84.0, 12.0, false);
     for (secs, age) in [(0, "just now"), (1, "1s ago"), (59, "59s ago"), (60, "1m ago"), (3_600, "1h ago")] {
         assert!(said(shown, secs, Left).starts_with(&format!("Heard {age}: ")), "{secs} s: {}", said(shown, secs, Left));
     }
@@ -52,9 +47,8 @@ fn the_readout_says_when_how_far_where_and_what_became_of_the_last_gesture(cx: &
 /// script reads has it as one line, `tabs hide heard: ...`.
 #[gpui_kit::test]
 fn the_row_has_the_readout_only_while_the_list_is_hidden_at_the_edge_and_once_a_swipe_was_heard(cx: &mut TestAppContext) {
-    use crate::sidebar::swipe::EDGE;
-    let (heard, none) = (Some(Heard { at: crate::widgets::now(), verdict: Verdict::Shown, along: 84.0, from: 12.0, shown: false, within: EDGE }), None);
-    let refused = Some(Heard { at: crate::widgets::now(), verdict: Verdict::NoOption, along: 90.0, from: 6.0, shown: false, within: EDGE });
+    let (heard, none) = (Some(Heard { at: crate::widgets::now(), verdict: Verdict::Shown, along: 84.0, from: 12.0, shown: false }), None);
+    let refused = Some(Heard { at: crate::widgets::now(), verdict: Verdict::NoOption, along: 90.0, from: 6.0, shown: false });
     for (file, record, line) in [
         ("tabs = \"vertical\"\ntabs_hide = \"auto\"\n", heard, true),
         // The key of the gesture has no say: the swipe is on at the edge with it off, and with it on.
@@ -92,7 +86,6 @@ fn the_row_has_the_readout_only_while_the_list_is_hidden_at_the_edge_and_once_a_
 /// A gesture that the window beside this one heard comes into the line by the page's own timer, while the page is on the screen and not otherwise.
 #[gpui_kit::test]
 fn the_page_looks_at_the_readout_twice_a_second_only_while_it_is_on_the_screen(cx: &mut TestAppContext) {
-    use crate::sidebar::swipe::EDGE;
     use std::time::Duration;
     let config = Config::parse("tabs = \"vertical\"\ntabs_hide = \"auto\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
@@ -110,7 +103,7 @@ fn the_page_looks_at_the_readout_twice_a_second_only_while_it_is_on_the_screen(c
     assert!(armed(cx), "and goes on looking");
     assert_eq!(seen(cx), "", "with none heard there is nothing to draw");
     // A gesture is heard: the next look draws it, with no press and no frame asked by anything else.
-    hear_for_test(Heard { at: crate::widgets::now(), verdict: Verdict::Shown, along: 84.0, from: 12.0, shown: false, within: EDGE });
+    hear_for_test(Heard { at: crate::widgets::now(), verdict: Verdict::Shown, along: 84.0, from: 12.0, shown: false });
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert_eq!(seen(cx), "Heard just now: 84 pt to the right at 12 pt from the edge: the list was shown");

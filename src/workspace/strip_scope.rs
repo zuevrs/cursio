@@ -555,8 +555,7 @@ impl Workspace {
         // The small forms say in their tip what the words would have said: which project the list is narrowed to.
         let title = if small { widgets::tip_words(&self.scope_label(), 40) } else { tr!("Projects").to_string() };
         let about = scope.clone().or_else(|| self.tab_root_at(self.active));
-        // In the bar the chip is a capsule as thick as the capsules of its row (Rex Beta's chip of the project is the thickness of its lights' capsule, a picture of its bar has both 34 where its tabs
-        // are 30), with the room before its words that a capsule's have (`CAPSULE_ROOM`); the list's head keeps the corner of a control. A strip that hides has the chip in a capsule of its own,
+        // In the bar the chip is a capsule as thick as the capsules of its row (Rex Beta's chip of the project is the thickness of its lights' capsule; the row's one thickness is 30 here, so the chip of a tab is as it was), with the room before its words that a capsule's have (`CAPSULE_ROOM`); the list's head keeps the corner of a control. A strip that hides has the chip in a capsule of its own,
         // which it fills to the rim: it is the whole of the capsule, and lights as it (`strip_capsules::whole_chip`).
         let height = if self.strip_in_capsules() { strip_capsules::whole_chip(self.capsule_height()) } else { self.capsule_height() };
         let shaped = |chip: controls::Chip| {

@@ -85,7 +85,7 @@ pub const ICON_LARGE: f32 = 20.0;
 /// The small one, for a button that sits inside something else (the close of a tab, the clear of a field); its picture is `ICON_SMALL`.
 pub const ICON_BUTTON_SMALL: f32 = 16.0;
 pub const ICON_SMALL: f32 = 12.0;
-/// The room before and after the words of a chip that is a capsule (`Chip::capsule`): the curve of its end is 17 points on a row of 34 and the words clear it from here, between a button's `SM` and a tab's
+/// The room before and after the words of a chip that is a capsule (`Chip::capsule`): the curve of its end is 15 points on a row of 30 and the words clear it from here, between a button's `SM` and a tab's
 /// `MD`. The pill of the project and the chip of helpers stand among tabs that need `tabs::CROWDED_WIDTH` each, and a chip with `MD` took 8 points more than the chip it replaced from a strip that was full.
 pub const CAPSULE_ROOM: f32 = SM + XS / 2.0;
 
@@ -1158,13 +1158,13 @@ fn chosen_fill(theme: &Theme) -> Div {
 }
 
 /// What the page that is open in the list of the Settings window is filled with (`SettingsView::sidebar`), `on` being the tone of the card of the list. A dark look lights it as everything that
-/// is picked is lit (`design::selected`: the tone taken a step towards the text). A light look lays the text's own ink over the card instead, as a wash at the same step (`wash_of`, `SELECTED_STEP`):
+/// is picked is lit (`design::selected`: the tone taken a step towards the text). A light look lays the text's own ink over the card instead, as a wash at the same step (`wash_of`, `SELECTED_STEP_LIGHT`):
 /// the lit tone keeps the alpha of the panel where the Glass lets the desktop show through, and over a desktop that has the shade of that tone the plate and the card came to one grey (1.03 : 1
 /// on Cursio Light in a picture of the window). Ink laid over a card is darker than the card whatever is behind it, so the plate reads the same over every desktop; on the solid card of Classic
 /// the wash and the lit tone are one colour, so nothing changes there.
 pub(crate) fn picked_page_fill(theme: &Theme, on: Tone) -> Hsla {
     match theme.appearance {
-        crate::theme::Appearance::Light => crate::theme::wash_of(theme.text, crate::theme::SELECTED_STEP),
+        crate::theme::Appearance::Light => crate::theme::wash_of(theme.text, crate::theme::SELECTED_STEP_LIGHT),
         crate::theme::Appearance::Dark => design::selected(theme, on),
     }
 }

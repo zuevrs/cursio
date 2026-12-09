@@ -240,6 +240,8 @@ impl Workspace {
         .w_full();
         // The grid is as wide as its columns and no narrower than the card; the area round it goes sideways when it is wider.
         let grid = div().h_full().w(px(metrics.total.max(area_w))).flex().flex_col().children(head).child(div().flex_1().min_h_0().flex().flex_col().py(px(4.0)).child(list));
+        // The swipe of the tab list is not begun over a table that is wider than the card: the fingers are the table's (`sideways`).
+        crate::sideways::offer(window, &preview.across);
         let across = div().id("preview-table-across").size_full().overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&preview.across).child(grid);
         div()
             .flex_1()

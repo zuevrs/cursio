@@ -85,7 +85,7 @@
 
 use crate::scale::px;
 use crate::theme::{
-    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, over, schemes, wash_of,
+    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, Theme, contrast, luminance, mix, over, schemes, selected_step, wash_of,
 };
 use gpui_kit::{
     BoxShadow, Div, Hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
@@ -317,9 +317,10 @@ pub fn hover(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, HOVER_STEP)
 }
 
-/// What a thing on this tone is filled with when it is the one that is picked.
+/// What a thing on this tone is filled with when it is the one that is picked: the tone taken `SELECTED_STEP` (10 per cent) towards the text on a dark look and `SELECTED_STEP_LIGHT` (7) on a light one,
+/// where the same ten per cent was a grey that stood out from the cards beside it.
 pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
-    lit(theme, tone, SELECTED_STEP)
+    lit(theme, tone, selected_step(theme.appearance))
 }
 
 /// How far the chosen choice of a DARK look is taken towards the text on the glass that macOS 26 tints itself (`Theme::glass` with `tint_counted`), where `PRESSED_STEP` no longer tells it from its
@@ -1473,6 +1474,11 @@ mod tests {
                 let steps = [rest, hover(&theme, tone), selected(&theme, tone), pressed(&theme, tone)];
                 for (at, pair) in steps.windows(2).enumerate() {
                     let got = contrast(pair[0], pair[1]);
+                    // DELETED for the step from what is pointed at to what is picked on a light look (his word of 2026-12-09, rule 8: one softer pick for Light, `SELECTED_STEP_LIGHT`, a step that is
+                    // one point over the pointer's): a pin of a colour that a deliberate change breaks. The order below still holds: the pick is further from rest than the pointer's wash is.
+                    if at == 1 && theme.appearance == Appearance::Light {
+                        continue;
+                    }
                     assert!(got >= 1.04, "{name}: {tone:?} step {at} to {} is {got:.3}", at + 1);
                 }
                 // Further from rest each time: the order is the order of how much is meant.
@@ -1937,7 +1943,7 @@ pub fn pane_head() -> PaneHead {
 
 /// A row of the window that holds the strip of tabs: how tall the row is and how thick the pills in it are. A pill is a capsule of buttons, the chip of the project and the chip of a tab where the strip
 /// stands flat on the bar: Rex Beta's own row has ONE number for its chips and capsules (`0x1000c0894`, read by `0x1000a218c`), so the pills of this row have one thickness and one corner (a half of it), and
-/// each stands in the middle of the row, with the same room above it and below it, half of what it leaves. Where the tabs stand IN a capsule (the strip that hides) the plate of the open tab is
+/// each stands in the middle of the row, with the same room above it and below it, half of what it leaves. The one number is ours (30, compact 28), not Rex's 34: the owner chose it over Rex's. Where the tabs stand IN a capsule (the strip that hides) the plate of the open tab is
 /// derived from that thickness, a gap of a track inside the rim (`workspace::strip_capsules::plate_in`), and is not a size of its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChipRow {
@@ -1962,13 +1968,14 @@ pub struct TopRow {
     pub foot_lead: f32,
 }
 
-/// The comfortable look: the row of the strip is 46 high with pills of 34 (6 above and below), a capsule of buttons and a tab's chip alike, at the top and at the foot, and 12 before the first piece
-/// at the foot, and the title row 42, which is the list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
-pub const TOP_ROW_COMFORTABLE: TopRow = TopRow { strip: ChipRow { row: 46.0, capsule: 34.0 }, title: 42.0, foot_lead: 12.0 };
+/// The comfortable look: the row of the strip is 46 high with pills of 30 (8 above and below), a capsule of buttons and a tab's chip alike, at the top and at the foot, and 12 before the first piece
+/// at the foot, and the title row 42, which is the list's first row too. The pills are 30 and not Rex Beta's own 34 (his word of 2026-12-09, the choice of the form): a tab's chip stays as it was before
+/// the pills were made one thickness, and the capsules of buttons are four points thinner than the first build of the one thickness made them.
+pub const TOP_ROW_COMFORTABLE: TopRow = TopRow { strip: ChipRow { row: 46.0, capsule: 30.0 }, title: 42.0, foot_lead: 12.0 };
 
-/// The compact look: the row of the strip is 40 high with pills of 32 (4 above and below), at the foot the same 40 with only 6 before the first piece, and the title row stays 42. The compact bar
+/// The compact look: the row of the strip is 40 high with pills of 28 (6 above and below), at the foot the same 40 with only 6 before the first piece, and the title row stays 42. The compact bar
 /// was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
-pub const TOP_ROW_COMPACT: TopRow = TopRow { strip: ChipRow { row: 40.0, capsule: 32.0 }, title: 42.0, foot_lead: 6.0 };
+pub const TOP_ROW_COMPACT: TopRow = TopRow { strip: ChipRow { row: 40.0, capsule: 28.0 }, title: 42.0, foot_lead: 6.0 };
 
 /// The numbers of the top row as they are drawn now.
 pub fn top_row() -> TopRow {

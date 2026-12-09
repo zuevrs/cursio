@@ -38,7 +38,11 @@ fn told(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
 #[gpui_kit::test]
 fn the_window_wears_the_table_when_the_setting_is_on_and_xterms_colours_when_it_is_off(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = quiet_window(cx);
-    assert_eq!(term_of(cx, &workspace).extended, None, "it is off until it is asked for");
+    // MENDED to the new fact: a window that nothing was said to wears the look's table (the setting is on until the file says off); xterm's colours are what a word of off gives.
+    assert!(term_of(cx, &workspace).extended.is_some(), "it is on until it is told off");
+    assert!(told(cx, &workspace).contains("\n256 colours: made from the look\n"), "{}", told(cx, &workspace));
+    set(cx, handle, &workspace, false);
+    assert_eq!(term_of(cx, &workspace).extended, None, "told off, the window wears xterm's");
     assert!(told(cx, &workspace).contains("\n256 colours: xterm's own\n"), "{}", told(cx, &workspace));
     assert_eq!(term_of(cx, &workspace).indexed(16), Rgb { r: 0, g: 0, b: 0 }, "colour 16 is black, as in xterm");
 
@@ -117,15 +121,16 @@ fn the_command_asks_the_shell_to_write_the_key_and_says_the_state_it_goes_to(cx:
             (entry.title, entry.show)
         })
     };
-    assert_eq!(row(cx, &workspace), ("Enable extended palette".to_string(), Show::Nothing));
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleExtendedPalette, window, cx))).unwrap();
-    cx.run_until_parked();
-    // Mended to the NEW fact (b3499): the command turns the switch of the family of the look in use, and this window wears Cursio's dark one.
-    assert_eq!(*heard.borrow(), [Pick::ExtendedPaletteDark(true)], "the command asks the shell to write the key, it draws nothing itself");
-    assert_eq!(term_of(cx, &workspace).extended, None, "until the file says it");
-    set(cx, handle, &workspace, true);
+    // MENDED to the new fact: a window that nothing was said to has the table on, so the line first offers to disable it and the first press turns it off.
     assert_eq!(row(cx, &workspace), ("Disable extended palette".to_string(), Show::On));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleExtendedPalette, window, cx))).unwrap();
     cx.run_until_parked();
-    assert_eq!(heard.borrow().last(), Some(&Pick::ExtendedPaletteDark(false)));
+    // Mended to the NEW fact (b3499): the command turns the switch of the family of the look in use, and this window wears Cursio's dark one.
+    assert_eq!(*heard.borrow(), [Pick::ExtendedPaletteDark(false)], "the command asks the shell to write the key, it draws nothing itself");
+    assert!(term_of(cx, &workspace).extended.is_some(), "until the file says it");
+    set(cx, handle, &workspace, false);
+    assert_eq!(row(cx, &workspace), ("Enable extended palette".to_string(), Show::Nothing));
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleExtendedPalette, window, cx))).unwrap();
+    cx.run_until_parked();
+    assert_eq!(heard.borrow().last(), Some(&Pick::ExtendedPaletteDark(true)));
 }

@@ -17,7 +17,7 @@
 
 use super::*;
 use crate::controls;
-use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP};
+use crate::theme::{HOVER_STEP, PRESSED_STEP, SELECTED_STEP, selected_step};
 use crate::design::card as anatomy;
 use crate::design::{self, Tone};
 use gpui_kit::component::Disableable as _;
@@ -1538,10 +1538,10 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
         .when(!off, |this| {
             this.cursor_pointer()
-                .hover(move |style| style.bg(lit(theme, if picked { SELECTED_STEP } else { HOVER_STEP })))
+                .hover(move |style| style.bg(lit(theme, if picked { selected_step(theme.appearance) } else { HOVER_STEP })))
                 .active(move |style| style.bg(lit(theme, PRESSED_STEP)))
         })
-        .when(picked, |this| this.bg(lit(theme, SELECTED_STEP)))
+        .when(picked, |this| this.bg(lit(theme, selected_step(theme.appearance))))
         .when(quiet, |this| this.opacity(controls::DISABLED))
         .when(ring, |this| this.shadow(design::focus_ring(&theme)))
         // The tile is two points taller than a line of the words: it stands in the middle of a box that is one line high, so that it takes no room from the row's own padding.

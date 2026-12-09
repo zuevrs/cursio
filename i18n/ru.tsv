@@ -1768,9 +1768,8 @@ left	влево
 {points} pt, but too much up or down: keep the fingers level	{points} пт, но слишком много вверх или вниз: держите пальцы ровно
 {points} pt to the {way}, the wrong way: swipe to the {must} to put the list away	{points} пт {way}, не в ту сторону: чтобы убрать список, смахните {must}
 {points} pt to the {way}, the wrong way: swipe to the {must} to show the list	{points} пт {way}, не в ту сторону: чтобы показать список, смахните {must}
-the pointer was {from} pt from the edge, and a swipe must begin within {within} pt of it	указатель был в {from} пт от края, а свайп должен начинаться не дальше {within} пт от него
 {points} pt, but {key} was not held	{points} пт, но клавиша {key} не была зажата
-{points} pt, but a sheet, a menu or a program that has the mouse was in the way	{points} пт, но помешали лист, меню или программа, которая управляет мышью
+{points} pt, but a sheet, a menu, a program that has the mouse or a block that scrolls sideways was in the way	{points} пт, но помешали лист, меню, программа, которая управляет мышью, или блок, который прокручивается вбок
 {points} pt, but the window is too narrow for the list	{points} пт, но окно слишком узкое для списка
 a mouse wheel, which never swipes	колесо мыши, которое никогда не делает свайп
 Heard {age}: {what}	Услышано {age}: {what}

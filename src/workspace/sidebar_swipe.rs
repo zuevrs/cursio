@@ -2,7 +2,8 @@
 //! `crate::sidebar::swipe`, which reads the gesture. The window hears every scroll event of its trackpad in the capture phase, so that no pane
 //! that scrolls by the pixel or tells the wheel to its program can hide a swipe from it, and it stops none of them: a swipe is an ordinary
 //! scroll to whatever is under the fingers. It tells the reader what it knows of the moment (whether the list is on the screen, a sheet or
-//! a menu over the window, a program under the pointer that has the mouse) and does what the reader answers when the fingers lift.
+//! a menu over the window, a program under the pointer that has the mouse, a box under it that goes sideways by itself: `sideways`) and does what the reader answers when the fingers lift.
+//! A swipe begins anywhere over the window, as Rex's does (his word of 2026-12-09); those are the places it leaves to somebody else.
 //!
 //! The list put away is the window's own memory (`SidebarState::away`): the file's `tabs` key is not changed, a restart has the list back, and
 //! while it is away the window's top is one row (`one_row`) and the corner of its first head has the door that brings the list back, as it has with a list that hides itself
@@ -24,7 +25,7 @@
 
 use super::*;
 use crate::config::SidebarSwipe;
-use crate::sidebar::swipe::{Ask, EDGE, Hand, MOSTLY, Phase, Rules, TRAVEL, fingers_dx};
+use crate::sidebar::swipe::{Ask, Hand, MOSTLY, Phase, Rules, TRAVEL, fingers_dx};
 use crate::sidebar::{self as model};
 use alacritty_terminal::term::TermMode;
 use gpui_kit::{AnyElement, ScrollDelta, ScrollEvent, TouchPhase, canvas};
@@ -62,7 +63,9 @@ impl Workspace {
                         // Heard before anything below can stop it, and let through: the pane under the fingers scrolls as it did.
                         if phase.capture() {
                             let width = f32::from(crate::scale::viewport(window).width);
-                            let _ = this.update(cx, |workspace, cx| workspace.hear_swipe(event, width, cx));
+                            // A box that goes sideways by itself (a block of code, a table) keeps the fingers that come down over it: asked here, where the window is at hand.
+                            let sideways = crate::sideways::under(window, event.position);
+                            let _ = this.update(cx, |workspace, cx| workspace.hear_swipe(event, width, sideways, cx));
                         }
                     });
                 },
@@ -75,8 +78,9 @@ impl Workspace {
         )
     }
 
-    /// One scroll event of the window: the reader hears it with what the window knows now, and the list goes or comes when it says so.
-    fn hear_swipe(&mut self, event: &ScrollEvent, window_width: f32, cx: &mut Context<Self>) {
+    /// One scroll event of the window: the reader hears it with what the window knows now, and the list goes or comes when it says so. `over_sideways` is whether the pointer is over a box that goes
+    /// sideways by itself (`sideways::under`).
+    fn hear_swipe(&mut self, event: &ScrollEvent, window_width: f32, over_sideways: bool, cx: &mut Context<Self>) {
         let mode = self.swipe_mode();
         if mode == SidebarSwipe::Off || !self.vertical() {
             self.sidebar.swipe.forget();
@@ -105,7 +109,7 @@ impl Workspace {
             need_alt: mode == SidebarSwipe::WithOption,
             list_shown: if hides { self.sidebar.hiding.drawer.is_up() } else { !self.sidebar.away && room > 0.0 },
             list_width: room,
-            here: room > 0.0 && !self.something_is_over() && !self.program_has_the_mouse(event.position, cx),
+            here: room > 0.0 && !self.something_is_over() && !self.program_has_the_mouse(event.position, cx) && !over_sideways,
         };
         let design = crate::scale::design;
         // The system says which way the CONTENT went, which is the fingers' way only with natural scrolling: with it off the sign is turned back
@@ -146,7 +150,7 @@ impl Workspace {
     }
 
     /// Whether the pane that is under the pointer shows a program that has asked for the mouse (vim and tmux with `mouse on`, a pager that
-    /// reports the wheel): the wheel is then the program's, and a swipe from the edge over it is read by nobody.
+    /// reports the wheel): the wheel is then the program's, and a swipe that begins over it is read by nobody.
     pub(super) fn program_has_the_mouse(&self, position: gpui_kit::Point<gpui_kit::Pixels>, cx: &gpui_kit::App) -> bool {
         let (x, y) = (crate::scale::design(f32::from(position.x)), crate::scale::design(f32::from(position.y)));
         self.layout
@@ -224,13 +228,11 @@ pub(crate) enum Verdict {
     TooShort,
     /// The fingers went far enough but too much up or down (`MOSTLY`).
     NotLevel,
-    /// Far enough and level, but the other way for what the list was: left at the edge of a list that is away, right over a list that is shown.
+    /// Far enough and level, but the other way for what the list was: left when the list is away, right when it is shown.
     WrongWay,
-    /// The fingers came down too far from the edge of a list that is away, or beside the list that is shown.
-    FarFromEdge,
     /// The gesture needs Option (Alt) and it was not held from the fingers coming down to their lifting.
     NoOption,
-    /// A sheet, a menu, the palette or a program that has the mouse was over the place where the fingers came down.
+    /// A sheet, a menu, the palette, a program that has the mouse or a box that goes sideways by itself was over the place where the fingers came down.
     InTheWay,
     /// The window is too narrow to have a list at all.
     TooNarrow,
@@ -250,8 +252,6 @@ pub(crate) struct Heard {
     pub from: f32,
     /// Whether the list was on the screen when the fingers came down: it is what says which way a swipe had to go.
     pub shown: bool,
-    /// How far from that edge the fingers could have come down, in points: `EDGE` for a list that is away, the list's own width for one that is shown.
-    pub within: f32,
 }
 
 /// A gesture under way, as the record follows it. It is not the reader's own `Under`: it is kept for every gesture that begins, also where the reader
@@ -264,7 +264,6 @@ struct Tally {
     /// How far the fingers went sideways, as they went (not mirrored for a list at the right).
     fingers: f32,
     from: f32,
-    within: f32,
     shown: bool,
     here: bool,
     /// The window is under the width where a list stands at all.
@@ -282,7 +281,6 @@ impl Tally {
             across: hand.dy,
             fingers,
             from: hand.x,
-            within: within(rules),
             shown: rules.list_shown,
             here: rules.here,
             narrow: rules.list_width <= 0.0,
@@ -297,11 +295,6 @@ impl Tally {
         self.fingers += fingers;
         self.alt &= hand.alt;
     }
-}
-
-/// How far from the edge a gesture may begin: the width of the list over it, `EDGE` where it is away (`swipe::begins`).
-fn within(rules: Rules) -> f32 {
-    if rules.list_shown { rules.list_width } else { EDGE }
 }
 
 /// What became of a gesture that is over: `asked` is what the reader answered, and none is no answer. A gesture that was no try at going sideways (it went
@@ -319,7 +312,6 @@ fn judged(tally: &Tally, asked: Option<Ask>) -> Option<Verdict> {
         None if tally.need_alt && !tally.alt => Verdict::NoOption,
         None if tally.narrow => Verdict::TooNarrow,
         None if !tally.here => Verdict::InTheWay,
-        None if tally.from >= tally.within => Verdict::FarFromEdge,
         None if along < TRAVEL => Verdict::TooShort,
         None if along < MOSTLY * across => Verdict::NotLevel,
         // Show is the way into the window for a list that is away, and hide is the way out for one that is shown.
@@ -367,7 +359,7 @@ fn note(hand: Hand, fingers: f32, rules: Rules, asked: Option<Ask>, at: Instant)
         // a mouse is waiting for a word about it; one that goes up and down is nobody's business.
         record.under = None;
         if hand.dx != 0.0 {
-            record.last = Some(Heard { at, verdict: Verdict::Wheel, along: 0.0, from: hand.x, shown: rules.list_shown, within: within(rules) });
+            record.last = Some(Heard { at, verdict: Verdict::Wheel, along: 0.0, from: hand.x, shown: rules.list_shown });
         }
         return;
     }
@@ -382,7 +374,7 @@ fn note(hand: Hand, fingers: f32, rules: Rules, asked: Option<Ask>, at: Instant)
             let Some(mut under) = record.under.take() else { return };
             under.add(hand, fingers);
             if let Some(verdict) = judged(&under, asked) {
-                record.last = Some(Heard { at, verdict, along: under.fingers, from: under.from, shown: under.shown, within: under.within });
+                record.last = Some(Heard { at, verdict, along: under.fingers, from: under.from, shown: under.shown });
             }
         }
     }
@@ -435,14 +427,11 @@ mod tests {
         assert_eq!(said(HIDDEN, 6.0, 80.0, 60.0, false), Some(Verdict::NotLevel), "80 across and 60 up is a diagonal");
         assert_eq!(said(HIDDEN, 6.0, -90.0, 0.0, false), Some(Verdict::WrongWay), "left at the edge of a list that is away");
         assert_eq!(said(SHOWN, 120.0, 90.0, 0.0, false), Some(Verdict::WrongWay), "right over a list that is shown");
-        assert_eq!(said(HIDDEN, 340.0, 90.0, 0.0, false), Some(Verdict::FarFromEdge), "340 points from the edge of a list that is away");
-        assert_eq!(said(SHOWN, 340.0, -90.0, 0.0, false), Some(Verdict::FarFromEdge), "beside the list that is shown");
         assert_eq!(said(needs_option, 6.0, 90.0, 0.0, false), Some(Verdict::NoOption), "Option is needed from the fingers coming down to their lifting");
         assert_eq!(said(Rules { here: false, ..HIDDEN }, 6.0, 90.0, 0.0, false), Some(Verdict::InTheWay), "a sheet, a menu or a program that has the mouse");
         assert_eq!(said(Rules { here: false, list_width: 0.0, ..HIDDEN }, 6.0, 90.0, 0.0, false), Some(Verdict::TooNarrow), "a window with no room for a list");
-        // The first of the reasons tells it: a gesture that is short and far from the edge is told by the edge, as the reader reads the place before the travel.
-        assert_eq!(said(HIDDEN, 340.0, 31.0, 0.0, false), Some(Verdict::FarFromEdge));
-        assert_eq!(said(needs_option, 340.0, 31.0, 0.0, false), Some(Verdict::NoOption), "and Option before any of them");
+        // The first of the reasons tells it: a gesture that is short and had no Option is told by the Option, which the reader reads before the travel.
+        assert_eq!(said(needs_option, 340.0, 31.0, 0.0, false), Some(Verdict::NoOption), "Option before any of them");
     }
 
     #[test]
@@ -468,9 +457,9 @@ mod tests {
         let mut mirrored = Tally::begin(hand(Phase::Started, 0.0, 0.0, 12.0, false), 0.0, HIDDEN);
         mirrored.add(hand(Phase::Moved, -84.0, 2.0, 12.0, false), 84.0);
         assert_eq!((mirrored.along, mirrored.fingers, mirrored.from), (-84.0, 84.0, 12.0), "a list at the right: the fingers went right, the mirror says left");
-        assert_eq!((mirrored.within, mirrored.shown), (EDGE, false), "the place a gesture may begin at is the edge's band for a list that is away");
+        assert!(!mirrored.shown, "the list was away when these fingers came down");
         let over = Tally::begin(hand(Phase::Started, 0.0, 0.0, 120.0, false), 0.0, SHOWN);
-        assert_eq!((over.within, over.shown), (260.0, true), "and the list's own width for one that is shown");
+        assert!(over.shown, "and shown when these did");
     }
 
     /// Every gesture of a grid is read by the reader and by the record, and the record's word is the reader's: when the reader acted the record says so, and when it
@@ -504,7 +493,7 @@ mod tests {
             }
         }
         // The grid is a wide one: it came to every word that does not need a sheet or a narrow window.
-        for verdict in [Verdict::Shown, Verdict::PutAway, Verdict::TooShort, Verdict::NotLevel, Verdict::WrongWay, Verdict::FarFromEdge, Verdict::NoOption] {
+        for verdict in [Verdict::Shown, Verdict::PutAway, Verdict::TooShort, Verdict::NotLevel, Verdict::WrongWay, Verdict::NoOption] {
             assert!(seen.contains(&verdict), "{verdict:?} never came out of the grid: {seen:?}");
         }
     }

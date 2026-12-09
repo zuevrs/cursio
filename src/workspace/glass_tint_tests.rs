@@ -66,6 +66,8 @@ fn a_scheme_or_a_mode_put_on_while_the_glass_is_on_keeps_the_glass_and_has_the_n
 fn classic_keeps_no_glass_through_the_same_changes_and_a_style_put_on_after_one_is_the_looks_own(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
     let theme = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).theme);
+    // MENDED to the new fact: a window that nothing was said to wears the look's table of colours 16 to 255, which is no part of the scheme as it always was; this walk is about the glass, so it begins in xterm's.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_extended_palettes(false, false, window, cx))).unwrap();
     for id in ["dark", "light", "nord", "dark"] {
         put_on(cx, handle, &workspace, id);
         let worn = theme(cx);

@@ -365,7 +365,7 @@ fn heard_since(secs: u64) -> String {
 pub(super) fn swipe_heard_words(heard: Heard, now: std::time::Instant, side: config::TabsSide) -> String {
     let age = heard_since(now.saturating_duration_since(heard.at).as_secs());
     // Points, whole; the fingers' way as they went (right is positive), never the mirror's.
-    let (points, from, within) = (heard.along.abs().round() as u32, heard.from.round() as u32, heard.within.round() as u32);
+    let (points, from) = (heard.along.abs().round() as u32, heard.from.round() as u32);
     let way = if heard.along >= 0.0 { tr!("right") } else { tr!("left") };
     let needed = crate::sidebar::swipe::TRAVEL.round() as u32;
     // Which way the fingers had to go for what the list was: into the window from the edge for a list that was away, out of it for one that was shown.
@@ -379,11 +379,8 @@ pub(super) fn swipe_heard_words(heard: Heard, now: std::time::Instant, side: con
             tr_f!("{points} pt to the {way}, the wrong way: swipe to the {must} to put the list away", points = points, way = way, must = must)
         }
         Verdict::WrongWay => tr_f!("{points} pt to the {way}, the wrong way: swipe to the {must} to show the list", points = points, way = way, must = must),
-        Verdict::FarFromEdge => {
-            tr_f!("the pointer was {from} pt from the edge, and a swipe must begin within {within} pt of it", from = from, within = within)
-        }
         Verdict::NoOption => tr_f!("{points} pt, but {key} was not held", points = points, key = crate::os_words::alt_key()),
-        Verdict::InTheWay => tr_f!("{points} pt, but a sheet, a menu or a program that has the mouse was in the way", points = points),
+        Verdict::InTheWay => tr_f!("{points} pt, but a sheet, a menu, a program that has the mouse or a block that scrolls sideways was in the way", points = points),
         Verdict::TooNarrow => tr_f!("{points} pt, but the window is too narrow for the list", points = points),
         Verdict::Wheel => tr!("a mouse wheel, which never swipes").to_string(),
     };

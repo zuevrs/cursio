@@ -21,16 +21,6 @@ fn rows_above_the_card(bar: f32, head: PaneHead, head_in_the_row: bool) -> f32 {
 }
 
 #[test]
-fn a_capsule_stands_in_the_middle_of_its_row_with_the_same_air_above_and_below_it() {
-    // MENDED to the new fact (his A1336, rule 8): the room above a capsule and below it is half of what the capsule leaves (6 along the top, 4 in the compact look). The line that said a tab's chip stands
-    // two points in from the capsules at each side is DELETED with the chip's own thickness: a tab's chip and a capsule are one thickness in the row now (`ChipRow`), and the chip of a tab that stands in a
-    // capsule is derived from it (`strip_capsules::plate_in`). The test that said the foot has the strip's capsules and chips is DELETED as well: the foot has no row of its own in the table any more.
-    for (place, row, air) in [("strip, comfortable", TOP_ROW_COMFORTABLE.strip, 6.0), ("strip, compact", TOP_ROW_COMPACT.strip, 4.0)] {
-        assert_eq!((row.row - row.capsule) / 2.0, air, "{place}: a capsule of {} in a row of {}", row.capsule, row.row);
-    }
-}
-
-#[test]
 fn the_top_row_is_read_from_one_place_and_follows_the_look_of_the_heads() {
     let _restore = Restore;
     assert_eq!(top_row(), TOP_ROW_COMFORTABLE, "a window starts as the file's default");

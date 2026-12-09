@@ -10,7 +10,6 @@ use super::*;
 use crate::config::{SidebarSwipe, TabsLayout};
 use crate::palette::Choice;
 use crate::sidebar as model;
-use crate::sidebar::swipe::EDGE;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase};
 use std::cell::RefCell;
@@ -108,7 +107,7 @@ fn swipe(cx: &mut TestAppContext, handle: AnyWindowHandle, at: f32, total: f32, 
     draw(cx, handle);
 }
 
-/// A point over the list (it is 240 points wide at rest) and a point inside the band at the window's left edge.
+/// A point over the list (it is 240 points wide at rest) and a point at the window's left edge.
 const OVER_THE_LIST: f32 = 120.0;
 const AT_THE_EDGE: f32 = 6.0;
 
@@ -248,17 +247,19 @@ fn a_swipe_that_does_not_go_far_enough_or_the_wrong_way_or_not_across_changes_no
     assert!(away(cx, &workspace));
 }
 
+// Mended to the new fact (his word of 2026-12-09, rule 8): the swipe that brought the list back had to begin in a band of 28 points at the edge, and it begins anywhere over the panes now, as Rex's does.
 #[gpui_kit::test]
-fn a_swipe_that_brings_the_list_back_must_begin_at_the_edge(cx: &mut TestAppContext) {
+fn a_swipe_that_brings_the_list_back_may_begin_anywhere_over_the_window(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Always);
-    swipe(cx, handle, OVER_THE_LIST, -150.0, false);
-    assert!(away(cx, &workspace));
-    swipe(cx, handle, 400.0, 150.0, false);
-    assert!(away(cx, &workspace), "in the middle of a pane a swipe is the pane's");
-    swipe(cx, handle, EDGE + 1.0, 150.0, false);
-    assert!(away(cx, &workspace), "the edge is {EDGE} points of the window");
-    swipe(cx, handle, EDGE - 1.0, 150.0, false);
-    assert!(!away(cx, &workspace));
+    for from in [AT_THE_EDGE, 29.0, 400.0, 800.0] {
+        swipe(cx, handle, OVER_THE_LIST, -150.0, false);
+        assert!(away(cx, &workspace), "the list was put away");
+        swipe(cx, handle, from, 150.0, false);
+        assert!(!away(cx, &workspace), "a swipe to the right from {from} points brings it back");
+    }
+    // And one to the left from the middle of a pane puts it away, where it had to begin over the list.
+    swipe(cx, handle, 600.0, -150.0, false);
+    assert!(away(cx, &workspace), "a swipe to the left from beside the list puts it away");
 }
 
 #[gpui_kit::test]
@@ -318,19 +319,18 @@ fn a_window_under_the_least_that_has_a_column_ignores_the_swipe_and_keeps_its_st
 }
 
 #[gpui_kit::test]
-fn a_program_that_has_the_mouse_keeps_the_edge_of_its_pane(cx: &mut TestAppContext) {
+fn a_program_that_has_the_mouse_keeps_its_pane(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Always);
     swipe(cx, handle, OVER_THE_LIST, -150.0, false);
     assert!(away(cx, &workspace));
-    // The pointer is inside the pane at the edge (the pane has a little room round it), where the band is.
+    // The pointer is inside the pane, a point in from its left side.
     let inside = cx.update(|cx| workspace.read(cx).layout.panes.first().map(|(_, rect)| rect.x + 1.0)).expect("a pane is laid out");
-    assert!(inside < EDGE, "the pane begins inside the band: {inside}");
     feed(cx, &workspace, "\x1b[?1000h");
     swipe(cx, handle, inside, 150.0, false);
     assert!(away(cx, &workspace), "vim or tmux with the mouse on asked for the wheel: the pane's");
     feed(cx, &workspace, "\x1b[?1000l");
     swipe(cx, handle, inside, 150.0, false);
-    assert!(!away(cx, &workspace), "the program let the mouse go: the edge is the window's again");
+    assert!(!away(cx, &workspace), "the program let the mouse go: the pane is the window's again");
 }
 
 #[gpui_kit::test]
@@ -593,7 +593,9 @@ fn the_window_keeps_what_became_of_the_last_gesture_that_went_sideways_and_says_
     swipe(cx, handle, OVER_THE_LIST, 150.0, false);
     assert_eq!(told(), Some((Verdict::WrongWay, 150, 120)), "right over a list that is shown");
     swipe(cx, handle, 600.0, -150.0, false);
-    assert_eq!(told(), Some((Verdict::FarFromEdge, -150, 600)), "600 points from the edge, beside the list");
+    assert_eq!(told(), Some((Verdict::PutAway, -150, 600)), "begun 600 points from the edge, beside the list: a swipe is heard anywhere over the window");
+    swipe(cx, handle, AT_THE_EDGE, 150.0, false);
+    assert_eq!(told(), Some((Verdict::Shown, 150, 6)), "and the list is brought back, as it was");
     gesture(cx, handle, OVER_THE_LIST, -90.0, 80.0, false);
     assert_eq!(told(), Some((Verdict::NotLevel, -90, 120)), "90 across and 80 up is a diagonal");
     // A scroll down a page is no try at a swipe, and a few points of drift are not one: the last word stands.

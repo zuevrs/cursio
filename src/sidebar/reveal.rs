@@ -80,7 +80,7 @@ impl LightsSize {
         self.pad_in(CAPSULE)
     }
 
-    /// `pad` for a capsule that is `thick` across: the capsule of the bar's row along the top is the row's own, 34 or 32, thicker than the pill's (`thick` is taken for real points as `CAPSULE` is).
+    /// `pad` for a capsule that is `thick` across: the capsule of the bar's row along the top is the row's own, 30 or 28, thicker than the pill's (`thick` is taken for real points as `CAPSULE` is).
     pub fn pad_in(self, thick: f32) -> f32 {
         ((thick - self.diameter) / 2.0).max(0.0)
     }

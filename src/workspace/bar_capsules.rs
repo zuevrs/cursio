@@ -18,8 +18,8 @@ impl Workspace {
     }
 
     /// How thick the pills of this window's bar are: the groups of buttons, the chip of the project, the capsule of the tabs and, where the strip stands flat on the bar, the chip of a tab. The strip has a
-    /// row of its own with ONE thickness for all of them, 34 or 32, along the top and at the foot alike (`design::top_row().strip.capsule`, Rex Beta's own number for the chips and capsules of its row:
-    /// 0x1000c0894, read by 0x1000a218c; the foot is the bar along the top turned over, his A1176b), and every other row is a plate's (`design::rhythm::PLATE`, 26: 0x1000c0740, 0x1000c0894): the title row
+    /// row of its own with ONE thickness for all of them, 30 or 28, along the top and at the foot alike (`design::top_row().strip.capsule`; Rex Beta's one number for the chips and capsules of its row is 34
+    /// (0x1000c0894, read by 0x1000a218c) and the owner took 30; the foot is the bar along the top turned over, his A1176b), and every other row is a plate's (`design::rhythm::PLATE`, 26: 0x1000c0740, 0x1000c0894): the title row
     /// of a window with the list beside it or away. Where the strip floats the chip of the open tab is the plate in the capsule (`strip_capsules::plate_in`: a track's gap inside the rim), derived from this.
     pub(super) fn capsule_height(&self) -> f32 {
         if self.vertical() { design::rhythm::PLATE } else { design::top_row().strip.capsule }

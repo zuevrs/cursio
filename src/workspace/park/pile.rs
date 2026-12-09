@@ -116,6 +116,8 @@ impl Workspace {
         }
         // The chip that came last is where the person looks: a row that is longer than the foot is taken along to it once for each chip that comes.
         let scroll = window.use_keyed_state("park-row-scroll", cx, |_, _| gpui_kit::ScrollHandle::new()).read(cx).clone();
+        // The swipe of the tab list is not begun over a row of parked panes that is wider than its band: the fingers are the row's (`sideways`).
+        crate::sideways::offer(window, &scroll);
         let newest = self.parked_panes.last().and_then(|id| self.park.arrived.get(id)).map(|(_, serial)| *serial);
         memory.update(cx, |memory, _| {
             if newest.is_some() && memory.revealed != newest {

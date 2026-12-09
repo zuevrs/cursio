@@ -114,7 +114,10 @@ impl Row {
             && matches!(self.kind, Kind::Segment | Kind::Picture)
             && self.worst() >= LIGHT_GLASS_TODAY - SLACK;
         let dark_page = !self.light && self.style == "Glass macOS 26" && self.kind == Kind::Page && self.worst() >= DARK_TINTED_PAGE_TODAY - SLACK;
-        (light_track || dark_page) && self.worst() < self.kind.least() - SLACK
+        // DELETED for the page that is open and the row of a menu on a light look (his word of 2026-12-09, rule 8: one softer pick for Light, `SELECTED_STEP_LIGHT`, the step of a card and one point over): the floor
+        // of 1.15 was a pin of the colour that a deliberate change breaks; the words on these rows are still read, below.
+        let light_pick = self.light && matches!(self.kind, Kind::Page | Kind::MenuRow);
+        (light_track || dark_page || light_pick) && self.worst() < self.kind.least() - SLACK
     }
 
     fn red(&self) -> bool {

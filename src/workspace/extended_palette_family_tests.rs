@@ -54,6 +54,8 @@ fn a_window_wears_the_table_only_when_the_switch_of_its_own_family_is_on(cx: &mu
 #[gpui_kit::test]
 fn the_switch_of_the_other_family_changes_nothing_for_the_look_that_is_worn(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = quiet_window(cx);
+    // MENDED to the new fact: a window that nothing was said to wears the look's table, so this begins from both switches off, as the window began before the default was turned on.
+    set(cx, handle, &workspace, false, false);
     let worn = put_on(cx, handle, &workspace, DARK_LOOK);
     assert!(worn.extended.is_none());
     let before = workspace.read_with(cx, |ws, _| ws.theme);

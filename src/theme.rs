@@ -993,6 +993,20 @@ pub const HOVER_STEP: f32 = 0.06;
 pub const SELECTED_STEP: f32 = 0.10;
 pub const PRESSED_STEP: f32 = 0.15;
 
+/// How far a tone is taken towards the text to be picked on a LIGHT look: 7 per cent, one point over the step of a card (`HOVER_STEP`, which `Tone::Card` is made with) and no more, so that a picked row
+/// and a picked tile are as quiet as the cards beside them and still a step over the row that is only pointed at (`sidebar::steps_tests`). A picked row was 10 per cent of ink, #dddddd on #f1f2f5, 1.21 : 1 over
+/// its list and a picked tile 1.20 over a resting one, where the card of a user is 1.09 and Rex Beta's own picked row a hair over 1 in a picture of it (his word of 2026-12-09: one softer pick for Light). A dark look keeps
+/// `SELECTED_STEP`: on the dark ground ten per cent is what tells a choice from its track (`design::chosen`). Read through `selected_step`, never by the look's name.
+pub const SELECTED_STEP_LIGHT: f32 = 0.07;
+
+/// The step a picked thing is lit by on a look of this kind (`design::selected`, `controls::picked_page_fill`).
+pub fn selected_step(appearance: Appearance) -> f32 {
+    match appearance {
+        Appearance::Light => SELECTED_STEP_LIGHT,
+        Appearance::Dark => SELECTED_STEP,
+    }
+}
+
 /// A wash: `ink` at `step` of an alpha, to be laid over whatever a thing stands on (`design::wash`, `design::press`). It is the
 /// recipe of what is pointed at and what is pressed, made once: a tone worked out for the surface a thing was thought to stand on is the
 /// wrong grey where it stands on another (the icons of a pane head on a paper scheme were washed with white over a grey: no wash at

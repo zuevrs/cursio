@@ -47,7 +47,7 @@ fn with_the_gestures_off_the_row_of_the_tab_list_waits_for_no_swipe(cx: &mut Tes
     let on = Config::parse("tabs = \"vertical\"\ntabs_hide = \"auto\"\n").expect("a file of the test");
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &on);
     forget_heard();
-    hear_for_test(Heard { at: crate::widgets::now(), verdict: Verdict::Shown, along: 84.0, from: 12.0, shown: false, within: crate::sidebar::swipe::EDGE });
+    hear_for_test(Heard { at: crate::widgets::now(), verdict: Verdict::Shown, along: 84.0, from: 12.0, shown: false });
     assert!(cx.update(|cx| view.read(cx).swipe_readout()).is_some(), "with the gestures on, a swipe that was heard is told on the row of the tab list");
     let off = Config::parse("tabs = \"vertical\"\ntabs_hide = \"auto\"\ntrackpad_gestures = false\n").expect("a file of the test");
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx))).expect("the window is open");

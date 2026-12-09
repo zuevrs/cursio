@@ -733,7 +733,7 @@ use super::*;
             // What is written on the card of a question, on a row of it that is picked, and on the key that is its letter; and on the
             // chips under the field.
             let card = over(ask_card::ground(theme), ground);
-            let picked = over(ask_card::lit(theme, crate::theme::SELECTED_STEP), ground);
+            let picked = over(ask_card::lit(theme, crate::theme::selected_step(theme.appearance)), ground);
             check("text on the card that asks", theme.text, card, READABLE);
             check("quiet words on the card that asks", dim(theme), card, READABLE);
             check("text on a picked row of the card", theme.text, picked, READABLE);

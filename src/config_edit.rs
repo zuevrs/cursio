@@ -607,7 +607,7 @@ pub enum Pick {
     /// What goes along when a Thread is switched to another agent (`switch_carries`: `everything` unless the file says otherwise; the row `When I switch agent, carry`
     /// of the Agents page).
     SwitchCarries(config::SwitchCarries),
-    /// Whether colours 16 to 255 are made from the look (`terminal.extended_palette`: off unless the file says on).
+    /// Whether colours 16 to 255 are made from the look (`terminal.extended_palette`: on unless the file says off).
     ExtendedPalette(bool),
     /// The same for the dark looks alone (`terminal.extended_palette_dark`, b3499: not in the file until a press says it, and then it wins over `extended_palette` for them).
     ExtendedPaletteDark(bool),

@@ -284,16 +284,53 @@ pub(super) fn card(theme: &Theme, name: &'static str, id: impl Into<ElementId>, 
         .children(body)
 }
 
-/// A card as it comes and goes: it comes in over `widgets::FADE`, and one that goes by itself (`lasts`) fades out over `Motion::SLOW` before it does, where motion is wanted (`on`); one that stays
-/// comes in and does not go. `held` is a card that the pointer is on or that is open: it is clear whatever its time says, and is not faded from under the hand. It is drawn so that the
-/// element keeps its place on GPUI's stack (`widgets::eased`, which puts no id of its own on it), and a pointer that is on the card when it comes or goes is not lost to its hover.
+/// Rex Beta's six numbers for the way a notice comes and goes, read from its code for his word of 2026-12-09 (`FloatingNotice.Configuration`, the initializer at 0x1000df67c): `transitionDuration` 0.24 s is
+/// the spring that settles a notice to its size and the whole that two more are fractions of; `insertionDelayFraction` 0.2 of it is how long a notice that comes is not seen at all, 48 ms; `insertionFraction` 0.55 of it
+/// is how long it then takes to fade in, 132 ms, easing out; `removalFraction` 0.25 of it is how long the fade of a notice that goes takes, 60 ms; `removalDuration` 0.12 s is how long its going takes, and the
+/// window waits that long before it lets the place go; `hiddenScale` 0.9 is the size it comes from and goes back to. Each is multiplied by the speed of the window's animations, which is 1 here.
+const SETTLE: Duration = Duration::from_millis(240);
+const WAIT_IN: Duration = Duration::from_millis(48);
+const FADE_IN: Duration = Duration::from_millis(132);
+const FADE_OUT: Duration = Duration::from_millis(60);
+/// How long the going of a notice that goes by itself takes, the last of its time (`removalDuration`).
+pub(super) const GO: Duration = Duration::from_millis(120);
+const HIDDEN: f32 = 0.9;
+
+/// How far along its way a spring is that has the period `response` and no overshoot (Rex's `spring(response:, dampingFraction: 1)`: the rate is a turn over the period, and the spring is critically damped),
+/// `at` seconds after it began: 0 at the start, never more than 1, and 1 for good a little after the period.
+fn spring(at: f32, response: f32) -> f32 {
+    let rate = std::f32::consts::TAU / response;
+    1.0 - (1.0 + rate * at) * (-rate * at).exp()
+}
+
+/// How clear a notice is and how big (1 is its own size), `at` after it came, when it is let go after `lasts` (none: it stays). It comes in as Rex's does: unseen for `WAIT_IN`, then clear over `FADE_IN` easing out, while
+/// its size goes from `HIDDEN` to the whole on the spring of `SETTLE`. It goes in the last `GO` of its time: clear in `FADE_OUT` and back to `HIDDEN` over `GO`, both easing out. A life too short for both is
+/// seen as the smaller of the two at each moment.
+pub(super) fn look_at(at: Duration, lasts: Option<Duration>) -> (f32, f32) {
+    let at = at.as_secs_f32();
+    let clear_in = widgets::Curve::EASE_OUT.at(((at - WAIT_IN.as_secs_f32()) / FADE_IN.as_secs_f32()).clamp(0.0, 1.0));
+    // The spring comes within a hair of its end and never to it, so a card that has settled is let be exactly whole: a card that stays (an error) keeps its words at their own size for good, not at 0.9986 of it.
+    let way = spring(at, SETTLE.as_secs_f32());
+    let size_in = if way > 0.9999 { 1.0 } else { HIDDEN + (1.0 - HIDDEN) * way };
+    let Some(lasts) = lasts else { return (clear_in, size_in) };
+    // Seconds since the going began: below nothing until the last `GO` of the life.
+    let gone = at - (lasts.as_secs_f32() - GO.as_secs_f32());
+    let clear_out = 1.0 - widgets::Curve::EASE_OUT.at((gone / FADE_OUT.as_secs_f32()).clamp(0.0, 1.0));
+    let size_out = 1.0 - (1.0 - HIDDEN) * widgets::Curve::EASE_OUT.at((gone / GO.as_secs_f32()).clamp(0.0, 1.0));
+    (clear_in.min(clear_out), size_in.min(size_out))
+}
+
+/// A card as it comes and goes, as Rex's notices do (`look_at`), where motion is wanted (`on`): it waits a moment, fades in and settles to its size; one that goes by itself (`lasts`) goes in the last of its time,
+/// quickly; one that stays comes in and does not go. GPUI has no scale for a box, so the size is the card's words (and with them its width) going from nine tenths to the whole: the height of the card, its mark and its
+/// room keep theirs. `held` is a card that the pointer is on or that is open: it is clear and whole whatever its time says, and is not faded from under the hand. It is drawn so that the element keeps its place on GPUI's
+/// stack (`widgets::eased`, which puts no id of its own on it), and a pointer that is on the card when it comes or goes is not lost to its hover.
 pub(super) fn come(on: bool, card: gpui_kit::Stateful<gpui_kit::Div>, key: impl Into<ElementId>, lasts: Option<Duration>, held: bool) -> gpui_kit::AnyElement {
-    match lasts {
-        Some(lasts) => widgets::eased(on, card, key, lasts, move |card, done| {
-            card.opacity(if held { 1.0 } else { widgets::Motion::clear(done, lasts, widgets::FADE, widgets::Motion::SLOW) })
-        }),
-        None => widgets::eased(on, card, key, widgets::FADE, |card, done| card.opacity(widgets::settle(done))),
-    }
+    // A card that stays is eased in over twice the spring's time, which is long enough for the spring to end (`look_at` then says whole), and let alone; one that goes by itself runs the whole of its life, so that its going is the last of it.
+    let time = lasts.unwrap_or(SETTLE * 2);
+    widgets::eased(on, card, key, time, move |card, done| {
+        let (clear, size) = if held { (1.0, 1.0) } else { look_at(time.mul_f32(done), lasts) };
+        card.opacity(clear).text_size(px(super::pill::WORDS * size))
+    })
 }
 
 /// Where the cards stand: the panes they are over, how much higher than their own `FOOT` they are raised at the foot, and the place in the panes that the person asked for.
@@ -363,6 +400,67 @@ mod tests {
         assert_eq!(width_of(2000.0), WIDTH_MOST);
         assert_eq!(width_of(500.0), 500.0 - 2.0 * design::MD);
         assert_eq!(width_of(10.0), 0.0, "an area that is narrower than its two edges has no room: the card is no wider than that");
+    }
+
+    #[test]
+    fn the_spring_that_settles_a_notice_never_passes_its_end() {
+        let mut last = 0.0;
+        for step in 0..=1000 {
+            let way = spring(step as f32 / 1000.0, SETTLE.as_secs_f32());
+            assert!((0.0..=1.0).contains(&way), "{step}: {way}");
+            assert!(way >= last, "{step}: {way} is behind {last}");
+            last = way;
+        }
+        assert_eq!(spring(0.0, SETTLE.as_secs_f32()), 0.0);
+        assert!(spring(SETTLE.as_secs_f32() * 2.0, SETTLE.as_secs_f32()) > 0.999, "twice its period it is there");
+    }
+
+    #[test]
+    fn a_notice_that_comes_is_unseen_for_its_wait_and_whole_once_it_has_settled() {
+        let ms = Duration::from_millis;
+        assert_eq!(look_at(ms(0), None), (0.0, HIDDEN), "it begins unseen and small");
+        assert_eq!(look_at(WAIT_IN, None).0, 0.0, "and is still unseen when the wait is over");
+        let (clear, size) = look_at(WAIT_IN + FADE_IN + ms(1), None);
+        assert_eq!(clear, 1.0, "it is clear when its fade has gone");
+        assert!(size < 1.0, "while it is still on its way to its size");
+        let (clear, size) = look_at(SETTLE * 3, None);
+        assert_eq!((clear, size > 0.9999), (1.0, true), "and whole after that");
+        assert_eq!(look_at(SETTLE * 2, None), (1.0, 1.0), "a card that stays is drawn for twice the spring's time, and its last frame is exactly whole, not 0.9986 of its size");
+        let mut last = (0.0, 0.0);
+        for step in 0..=300 {
+            let now = look_at(ms(step), None);
+            assert!(now.0 >= last.0 && now.1 >= last.1, "{step} ms: {now:?} went back from {last:?}");
+            last = now;
+        }
+    }
+
+    #[test]
+    fn a_notice_that_goes_by_itself_goes_in_the_last_of_its_time_and_is_clear_before_the_end_of_it() {
+        let (lasts, ms) = (Duration::from_millis(2600), Duration::from_millis);
+        assert_eq!(look_at(lasts - GO - ms(1), Some(lasts)).0, 1.0, "it is clear until its going begins");
+        let going = lasts - GO;
+        assert!(look_at(going, Some(lasts)).0 > 0.999, "and the first moment of its going is whole");
+        assert_eq!(look_at(going + FADE_OUT + ms(1), Some(lasts)).0, 0.0, "it is not seen when the fade is done, with the rest of the going still to come");
+        let (clear, size) = look_at(lasts, Some(lasts));
+        assert!(clear == 0.0 && (size - HIDDEN).abs() < 1e-4, "and at the end it is gone and back at its hidden size: {clear}, {size}");
+        let mut last = (1.0, 1.0);
+        for step in 0..=120 {
+            let now = look_at(going + ms(step), Some(lasts));
+            assert!(now.0 <= last.0 && now.1 <= last.1, "{step} ms into its going: {now:?} came back from {last:?}");
+            last = now;
+        }
+    }
+
+    #[test]
+    fn a_life_shorter_than_its_coming_and_going_is_never_more_than_either_of_them_gives() {
+        let lasts = Duration::from_millis(100);
+        for step in 0..=100 {
+            let at = Duration::from_millis(step);
+            let (clear, size) = look_at(at, Some(lasts));
+            let coming = look_at(at, None);
+            assert!(clear <= coming.0 && size <= coming.1, "{step} ms: {clear} and {size} are over what coming alone gives, {coming:?}");
+            assert!((0.0..=1.0).contains(&clear) && (HIDDEN..=1.0).contains(&size), "{step} ms: {clear}, {size}");
+        }
     }
 
     #[test]

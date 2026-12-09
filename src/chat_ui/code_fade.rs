@@ -71,6 +71,8 @@ impl RenderOnce for SideScroll {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         let scroll = window.use_keyed_state(ElementId::from(("code-scroll", id)), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        // The swipe of the tab list is not begun over a block that goes sideways: the fingers are the block's (`sideways`).
+        crate::sideways::offer(window, &scroll);
         // The scroller is a flex row: a box that is not one gives its child the width of the pane, so a line that is longer was cut at the edge and nothing could
         // be moved. The lines are one box that is as wide as the longest of them and at least as wide as the pane, and the wheel and the swipe move it.
         let scroller = div().id(("code-lines", id)).w_full().flex().overflow_x_scroll().track_scroll(&scroll).child(self.lines);

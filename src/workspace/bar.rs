@@ -22,8 +22,8 @@ const RENAMING_MOST: f32 = 260.0;
 /// The x of a tab stands right after its title, whatever the title is (`build129`, t2, b507: it was 5 points from the last letter of a long title
 /// and 19 or 35 from a short one, whose chip is wider than its words): the room from the end of the title to the face of the x, and the room after
 /// the face. The face is 16 points with a 12-point picture in it, and the cross is the middle half of the picture, so the cross stands 5 points inside
-/// the face: with a gap of 1 it is 6 from the last letter. The face stands where a plate that lights it is concentric with the end of the chip: its middle is half the chip's height from the end (17 in the
-/// comfortable look, 16 in the compact one, along the top and at the foot alike), as the middle of the mark's tile is at the other end, and the room after the face (`close_after_in`) is what that makes (his A1151b: it stood 13 from the end of a chip
+/// the face: with a gap of 1 it is 6 from the last letter. The face stands where a plate that lights it is concentric with the end of the chip: its middle is half the chip's height from the end (15 in the
+/// comfortable look, 14 in the compact one, along the top and at the foot alike), as the middle of the mark's tile is at the other end, and the room after the face (`close_after_in`) is what that makes (his A1151b: it stood 13 from the end of a chip
 /// of 34 and the lit disc of a pointed-at x was not round the chip's end). A chip with no x keeps the same room for its words.
 pub(super) const CLOSE_GAP: f32 = 1.0;
 pub(super) fn close_after_in(chip: f32) -> f32 {
@@ -867,7 +867,7 @@ impl Workspace {
                     // its x at its edge (the title's row below).
                     .when(cell.is_none() && !compact && !held_alone, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
-                    // A pill, half the chip's height (17 on the row's chip of 34, 16 on the compact look's 32, along the top and at the foot alike): the reference window's tab surface is a pill too, 16.5 on its 34.
+                    // A pill, half the chip's height (15 on the row's chip of 30, 14 on the compact look's 28, along the top and at the foot alike): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .shaped(Form::Press)
                     .cursor_pointer()
                     .when((selected || (active && !plated)) && !held_alone, |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill_at(&theme, self.row_edge()) })

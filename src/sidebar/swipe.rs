@@ -2,7 +2,7 @@
 //! trackpad sends while the fingers are on it.
 //!
 //! GPUI 0.3.9 on the Mac does know a swipe (`NSEventTypeSwipe`, `gpui-pre-macos/src/events.rs`), but it makes it a Back or Forward mouse button
-//! that comes once, when the fingers are up, with no travel and no place: no use for a swipe that has to begin at an edge and go a way. So the
+//! that comes once, when the fingers are up, with no travel and no place: no use for a swipe that has to go a way and far enough. So the
 //! swipe is read here from the scroll events themselves, which carry a phase (the fingers came down, move, lifted) and the pointer's place.
 //!
 //! Which way is which follows the FINGERS: the fingers going right is a positive `dx`, and that opens the list from the left edge; fingers going left
@@ -12,7 +12,8 @@
 //!
 //! Nothing here reads a clock, a window or the system: a gesture is a run of `Hand`s and what the window knows about the moment is the `Rules`, so
 //! each of the ways it can go wrong is a test of numbers. `TRAVEL` and `MOSTLY` are the numbers of Rex's own swipe (44 points, level within 1.6 to 1: his A1044a-b of 2026-11-21, read
-//! from its code); `EDGE` is ours (Rex lets the swipe begin anywhere over the panes, which needs to know which of them scroll sideways: a proposal, not built).
+//! from its code), and so is the place it begins: anywhere, since the one thing its begin test asks is that the fingers come down inside the content (his word of 2026-12-09). What a swipe
+//! leaves alone is the window's to say (`Rules::here`): a program that has the mouse, a sheet, and a box that goes sideways by itself (`crate::sideways`), which is Rex's one guard.
 
 /// How far the fingers went sideways, from how far the system says the content went. With natural scrolling the content follows the fingers and the
 /// two are one number; with it off the content goes the other way and the sign is turned, so that a swipe that shows the list is the fingers going
@@ -59,7 +60,7 @@ pub struct Rules {
     pub list_shown: bool,
     /// How wide the list is when it is shown, in points.
     pub list_width: f32,
-    /// Whether a gesture may begin here: false over a program that has the mouse, with a sheet or the palette open, and the like.
+    /// Whether a gesture may begin where the fingers are: false over a program that has the mouse, over a box that goes sideways by itself (a block of code, a table), with a sheet or the palette open, and the like.
     pub here: bool,
 }
 
@@ -67,9 +68,6 @@ pub struct Rules {
 pub const TRAVEL: f32 = 44.0;
 /// How much more the fingers must go along the way than across it: 1.6 is within about 32 degrees of the level, as Rex's swipe takes it (it was 2, within about 27).
 pub const MOSTLY: f32 = 1.6;
-/// How near the window's left edge a gesture that shows the list must begin, in points.
-pub const EDGE: f32 = 28.0;
-
 /// A gesture under way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Under {
@@ -130,13 +128,10 @@ impl Swipe {
     }
 }
 
-/// The gesture that begins with this event, if it may: over the list when it is shown (to hide it), and at the left edge when it is not (to show it).
+/// The gesture that begins with this event, if it may: anywhere the window lets it (`Rules::here`), to put the list away when it is shown and to bring it back when it is not. The place of the hand
+/// says nothing more: it was the list's own width when the list was shown and a band of 28 points at the left edge when it was not, and Rex's begin test asks only that the fingers are inside the content.
 fn begins(hand: Hand, rules: Rules) -> Option<Under> {
-    if !rules.here {
-        return None;
-    }
-    let place = if rules.list_shown { hand.x < rules.list_width } else { hand.x < EDGE };
-    place.then_some(Under { along: hand.dx, across: hand.dy, shown: rules.list_shown })
+    rules.here.then_some(Under { along: hand.dx, across: hand.dy, shown: rules.list_shown })
 }
 
 /// Whether the fingers went far enough, level enough and the right way for what the list was.
@@ -207,17 +202,15 @@ mod tests {
         assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 6.0, 80.0, -40.0, 8), Some(Ask::Show), "up or down makes no difference");
     }
 
+    // Mended to the new fact (his word of 2026-12-09, rule 8): the swipe was read only from a band of 28 points at the edge to show the list and over the list to put it away, and it begins anywhere now, as Rex's does.
     #[test]
-    fn a_swipe_that_shows_the_list_must_begin_at_its_edge() {
-        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, EDGE - 0.5, 90.0, 0.0, 6), Some(Ask::Show));
-        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, EDGE, 90.0, 0.0, 6), None, "the edge is a place of {EDGE} points");
-        assert_eq!(swipe(&mut Swipe::default(), HIDDEN, 400.0, 90.0, 0.0, 6), None, "in the middle of a pane it is the pane's");
-    }
-
-    #[test]
-    fn a_swipe_that_hides_the_list_must_begin_over_it() {
-        assert_eq!(swipe(&mut Swipe::default(), SHOWN, 259.0, -90.0, 0.0, 6), Some(Ask::Hide));
-        assert_eq!(swipe(&mut Swipe::default(), SHOWN, 260.0, -90.0, 0.0, 6), None, "beside the list it is the pane's");
+    fn a_swipe_begins_anywhere_over_the_window_to_show_the_list_and_to_put_it_away() {
+        for from in [0.0, 6.0, 28.0, 400.0, 1200.0] {
+            assert_eq!(swipe(&mut Swipe::default(), HIDDEN, from, 90.0, 0.0, 6), Some(Ask::Show), "from {from} points, to the right, with the list away");
+        }
+        for from in [0.0, 120.0, 259.0, 260.0, 400.0, 1200.0] {
+            assert_eq!(swipe(&mut Swipe::default(), SHOWN, from, -90.0, 0.0, 6), Some(Ask::Hide), "from {from} points, to the left, with the list shown");
+        }
     }
 
     #[test]

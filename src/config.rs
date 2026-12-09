@@ -1571,7 +1571,8 @@ pub struct TerminalConfig {
     pub force_palette: bool,
     /// Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, in place of xterm's fixed cube and greys
     /// (`extended_palette`, build118 t3; as Ghostty's `palette-generate`). The sixteen of ANSI and a program's 24-bit colours are never changed. This one switch is for every
-    /// look, light and dark, unless one of the next two says otherwise for its family (b3499). Off, the colours are xterm's, as they have always been.
+    /// look, light and dark, unless one of the next two says otherwise for its family (b3499). On unless the file says off, as Rex Beta's own rows (`Use extended theme palette`)
+    /// are on when nothing was saved: a window with no word about it shows the look's own colours 16 to 255, and a file that says `false` keeps xterm's fixed ones.
     pub extended_palette: bool,
     /// The same for the dark looks alone (`extended_palette_dark`, b3499; Rex Beta's own switches are one for each family): what the file says of them, or nothing, and then
     /// `extended_palette` is their word. Read through `extended_palette_for`.
@@ -1775,7 +1776,7 @@ impl Default for TerminalConfig {
             web_links: WebLinks::System,
             tab_title: TabTitle::Shell,
             force_palette: false,
-            extended_palette: false,
+            extended_palette: true,
             extended_palette_dark: None,
             extended_palette_light: None,
             recent_paths: true,
@@ -6932,9 +6933,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # diff_colours = "standard"
 
 # "off", "option" or "always": a swipe of two fingers across the trackpad puts the list of the vertical tabs
-# away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
+# away (to the left) and brings it back (to the right), beginning anywhere over the window.
 # With "option" it counts only while Option is held from the first touch to the lift. It never begins over a
-# program that has the mouse or while a sheet or a menu is open, and it does nothing with the tabs along the
+# program that has the mouse, over a block of code or a table that goes sideways by itself, or while a sheet or a menu is open, and it does nothing with the tabs along the
 # top. It does not change `tabs`: the list that was put away is back when Cursio opens again. Settings has no row for
 # this key: while `tabs_hide` is "auto" the swipe is on whatever this says, and with "never" it is what it has always been.
 # sidebar_swipe = "off"
@@ -7536,12 +7537,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # selection_reverse = false
 # Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, as Ghostty's
 # palette-generate makes them: the cube is a blend of the look's ground, its six colours and its text, and the
-# greys go from the ground to the text. Off keeps xterm's fixed colours. The sixteen of ANSI and a program's
-# 24-bit colours are never changed. This switch is for every look; the next two say it for the dark looks and for the
-# light ones alone, and a family that has a key of its own goes by that key.
-# extended_palette = false
-# extended_palette_dark = false
-# extended_palette_light = false
+# greys go from the ground to the text. On unless the file says false; false keeps xterm's fixed colours. The sixteen
+# of ANSI and a program's 24-bit colours are never changed. This switch is for every look; the next two say it for the
+# dark looks and for the light ones alone, and a family that has a key of its own goes by that key.
+# extended_palette = true
+# extended_palette_dark = true
+# extended_palette_light = true
 # Whether Insert recent path… lists the paths that the commands you ran named (`cd ~/work/app`, `vim src/main.rs`), after
 # the folders your panes are in. Off, it lists the folders of the panes only.
 # recent_paths = true
