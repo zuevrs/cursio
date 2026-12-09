@@ -17,25 +17,25 @@ impl Workspace {
         self.head_under_the_buttons().is_none()
     }
 
-    /// How thick the capsules of this window's bar are: the groups of buttons, the chip of the project and the capsule of the tabs. The strip has a row of capsules of its own, 34 or 32, along the top
-    /// (`design::top_row().strip.capsule`, Rex Beta's own: 0x1000a218c) and at the foot (`foot.capsule`, the same numbers: the foot is the bar along the top turned over, his A1176b), and every other
-    /// row is a plate's (`design::rhythm::PLATE`, 26: 0x1000c0740, 0x1000c0894): the title row of a window with the list beside it or away.
+    /// How thick the pills of this window's bar are: the groups of buttons, the chip of the project, the capsule of the tabs and, where the strip stands flat on the bar, the chip of a tab. The strip has a
+    /// row of its own with ONE thickness for all of them, 34 or 32, along the top and at the foot alike (`design::top_row().strip.capsule`, Rex Beta's own number for the chips and capsules of its row:
+    /// 0x1000c0894, read by 0x1000a218c; the foot is the bar along the top turned over, his A1176b), and every other row is a plate's (`design::rhythm::PLATE`, 26: 0x1000c0740, 0x1000c0894): the title row
+    /// of a window with the list beside it or away. Where the strip floats the chip of the open tab is the plate in the capsule (`strip_capsules::plate_in`: a track's gap inside the rim), derived from this.
     pub(super) fn capsule_height(&self) -> f32 {
-        if self.vertical() {
-            design::rhythm::PLATE
-        } else if self.bar_at_foot() {
-            design::top_row().foot.capsule
-        } else {
-            design::top_row().strip.capsule
-        }
+        if self.vertical() { design::rhythm::PLATE } else { design::top_row().strip.capsule }
     }
 
-    /// How thick a tab's chip is where the strip stands flat on the bar (`tabs_hide = "never"`): a chip's own thickness (`design::top_row`), which along the top is less than the capsules of the buttons
-    /// beside it (30 where they are 34). Where the strip floats the chip is the plate in the capsule (`strip_capsules::plate_in`: 3 inside the rim, so 28 in 34), and the capsule of the tabs is as thick as the others
-    /// (`capsule_height`); the table's chip is for the strip that stays flat.
-    pub(super) fn chip_thickness(&self) -> f32 {
-        let rows = design::top_row();
-        if self.bar_at_foot() { rows.foot.chip } else { rows.strip.chip }
+    /// How much room the row of the bar leaves above and below a capsule, which is also what its right end keeps clear for the capsule's shadow. The row that holds the two groups clips (it hides the group
+    /// that does not fit), and a clip exactly as tall as the capsules cut their shadow off at the capsule's own edge, above and below it, at the top and at the foot alike: the capsules had a shadow in the code
+    /// and none on the screen. The row's spare room is given to the capsules as a margin instead (`bar_group`), so the clip is the row and not the capsule.
+    pub(super) fn capsule_room(&self) -> f32 {
+        let row = if self.bar_at_foot() { foot_row() } else { self.row_of_the_bar() };
+        ((row - self.capsule_height()) / 2.0).max(0.0)
+    }
+
+    /// Which edge of the window the bar stands at, for what it casts (`design::RowEdge`): the pills of the row are drawn by the same functions at both edges and only their shadows fall the other way.
+    pub(super) fn row_edge(&self) -> design::RowEdge {
+        design::RowEdge::of(self.bar_at_foot())
     }
 
     /// One group of the bar's right end: its buttons side by side, held as `holding` says. A part that is not drawn is `None`; a group of none is not there at all.
@@ -50,7 +50,7 @@ impl Workspace {
             Holding::Shared => Some(group.into_any_element()),
             Holding::Capsule => {
                 let thick = self.capsule_height();
-                let plate = group.px(px(design::rhythm::room_in(thick, design::rhythm::PLATE_DISC))).plate(&self.theme).h(px(thick)).shaped(Form::Plate);
+                let plate = group.px(px(design::rhythm::room_in(thick, design::rhythm::PLATE_DISC))).plate_at(&self.theme, self.row_edge()).h(px(thick)).my(px(self.capsule_room())).shaped(Form::Plate);
                 Some(probe::named(plate, move || name.to_string()).into_any_element())
             }
         }

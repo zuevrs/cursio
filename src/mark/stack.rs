@@ -130,7 +130,7 @@ impl Slot {
 /// and has the corner that a mark of its side has everywhere else (`Form::of_side`).
 fn corner_of(shape: Shape) -> crate::design::Corner {
     if shape == STRIP {
-        let chip = crate::design::top_row().strip.chip;
+        let chip = crate::design::top_row().strip.capsule;
         crate::design::Form::Mark.within_capsule(chip, (chip - shape.h) / 2.0)
     } else {
         crate::design::Form::of_side(shape.h).corner()

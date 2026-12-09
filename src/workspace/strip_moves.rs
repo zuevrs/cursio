@@ -190,7 +190,7 @@ impl Workspace {
     /// (`Surface::picked_pill_in_plate`); the plates of the families never have a line, in a capsule or out of it.
     pub(super) fn strip_plate(&self, in_capsule: bool) -> gpui_kit::AnyElement {
         let moves = &self.strip_moves;
-        let (front, theme, scroll) = (moves.front.get(), self.theme, self.tab_scroll.clone());
+        let (front, theme, scroll, edge) = (moves.front.get(), self.theme, self.tab_scroll.clone(), self.row_edge());
         let (forget, draw) = (moves.clone(), moves.clone());
         canvas(
             move |_, _, _| {
@@ -199,7 +199,7 @@ impl Workspace {
             },
             move |_, (), window, _| {
                 draw.paint_groups(&scroll, &theme, window);
-                draw.paint_plate(front, &scroll, &theme, in_capsule, window);
+                draw.paint_plate(front, &scroll, &theme, in_capsule, edge, window);
             },
         )
         .absolute()
@@ -237,8 +237,8 @@ impl StripMoves {
     /// The plate of this frame: told where the chip in front stands, it follows (`Plate::follow`), and is ONE flat fill (`design::picked_fill`) with the corner of the chip's own half height, so
     /// that it runs with the end of the chip that it lies under. Where nothing holds it (the tabs stand flat on the bar and the chip is in no family) it carries the one hairline of what floats
     /// (`design::edge`) round the fill; held by the capsule of the tabs (`in_capsule`) or by the hairline of a family, the holder's line is the one line and the plate has none: a ring inside a ring
-    /// was what stood there (his A1151b).
-    fn paint_plate(&self, front: Option<u64>, scroll: &ScrollHandle, theme: &Theme, in_capsule: bool, window: &mut Window) {
+    /// was what stood there (his A1151b). The shadow of a plate on the bar falls from the row's `edge` toward the panes (`design::RowEdge`): down from the strip along the top and up from the strip at the foot.
+    fn paint_plate(&self, front: Option<u64>, scroll: &ScrollHandle, theme: &Theme, in_capsule: bool, edge: design::RowEdge, window: &mut Window) {
         let (view, slid) = (scroll.bounds(), scroll.offset().x);
         let chip = self.picked.get();
         // The chip's place in points from where the strip's row begins: what a scroll does not change, so that a strip that is scrolled moves the plate with its chips and
@@ -267,11 +267,11 @@ impl StripMoves {
         crate::probe::note("tab-plate-clip", clip);
         window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
             // A plate that stands on the bar itself is lifted off it by the shadow of `picked_look`, the one the pill of a picked tab has everywhere else (the sidebar's rows, a chip that is chosen with others),
-            // and it is the same at the top and at the foot because this is the one place that paints it. A plate held by a capsule or a family casts none: the holder has the rim and the shadow, and a
-            // second shadow inside it was a dark line beside the rim (his A1144f, A1151b).
+            // and it is the same at the top and at the foot because this is the one place that paints it, told which way the row casts. A plate held by a capsule or a family casts none: the holder has the
+            // rim and the shadow, and a second shadow inside it was a dark line beside the rim (his A1144f, A1151b).
             if !held {
                 let (above, below) = (bounds.origin.y - view.origin.y, view.origin.y + view.size.height - (bounds.origin.y + bounds.size.height));
-                window.paint_drop_shadows(bounds, corners, &[fitted_shadow(design::picked_look(theme).shadow, above, below)]);
+                window.paint_drop_shadows(bounds, corners, &[fitted_shadow(edge.cast(design::picked_look(theme).shadow), above, below)]);
             }
             window.paint_quad(gpui_kit::PaintQuad { corner_radii: corners, ..fill(bounds, design::picked_fill(theme, in_capsule)) });
             if !held {

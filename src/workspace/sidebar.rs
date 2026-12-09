@@ -3248,7 +3248,7 @@ impl Workspace {
         // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
         // too narrow for it (`update_notice::foot_shown`: the word `Update (3)` where the column has the room for it, else the count). The card (once for each version) and the list that the mark opens stay where they were.
         let update_shown = update_notice::foot_shown(self.update_mark_count(), width, board_count);
-        let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, window, cx) } else { None };
+        let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, false, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let limits = self.list_limits_strip(&limit_lines, cx);

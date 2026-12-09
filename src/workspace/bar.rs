@@ -9,8 +9,8 @@ use crate::design::Form;
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
 type Names = Vec<(String, Option<String>)>;
 
-/// The room before the mark in a tab's chip of `chip` points: the mark is `tabs::DISC`, so the chip has `(chip - DISC) / 2` above and under the mark (7 in the strip in the bar, 6 in the
-/// compact look, 3 at the foot), and the room at its left is the same: the gap round the mark is even. The picture of a tab that is closing (`chip_leaving`) has the same room, or the chip
+/// The room before the mark in a tab's chip of `chip` points: the mark is `tabs::DISC`, so the chip has `(chip - DISC) / 2` above and under the mark (7 in the comfortable look, 6 in the
+/// compact look, along the top and at the foot alike), and the room at its left is the same: the gap round the mark is even. The picture of a tab that is closing (`chip_leaving`) has the same room, or the chip
 /// would jump when it is swapped for it.
 pub(super) fn mark_room_in(chip: f32) -> f32 {
     (chip - tabs::DISC) / 2.0
@@ -23,7 +23,7 @@ const RENAMING_MOST: f32 = 260.0;
 /// and 19 or 35 from a short one, whose chip is wider than its words): the room from the end of the title to the face of the x, and the room after
 /// the face. The face is 16 points with a 12-point picture in it, and the cross is the middle half of the picture, so the cross stands 5 points inside
 /// the face: with a gap of 1 it is 6 from the last letter. The face stands where a plate that lights it is concentric with the end of the chip: its middle is half the chip's height from the end (17 in the
-/// strip in the bar, 13 at the foot), as the middle of the mark's tile is at the other end, and the room after the face (`close_after_in`) is what that makes (his A1151b: it stood 13 from the end of a chip
+/// comfortable look, 16 in the compact one, along the top and at the foot alike), as the middle of the mark's tile is at the other end, and the room after the face (`close_after_in`) is what that makes (his A1151b: it stood 13 from the end of a chip
 /// of 34 and the lit disc of a pointed-at x was not round the chip's end). A chip with no x keeps the same room for its words.
 pub(super) const CLOSE_GAP: f32 = 1.0;
 pub(super) fn close_after_in(chip: f32) -> f32 {
@@ -336,7 +336,7 @@ impl Workspace {
             .gap(px(controls::SM))
             .pl(px(mark_room_in(chip)))
             .shaped(Form::Press)
-            .when(own_pill, |this| if self.strip_in_capsules() { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
+            .when(own_pill, |this| if self.strip_in_capsules() { this.picked_pill_in_plate(&theme) } else { this.picked_pill_at(&theme, self.row_edge()) })
             .when(own_pill, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-leaves-pill-{serial}"))))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
@@ -618,7 +618,7 @@ impl Workspace {
             if !capsules {
                 return chip;
             }
-            probe::named(strip_capsules::capsule(&theme, capsule_h, strip_capsules::whole_chip(capsule_h)).flex_none().child(chip), || "strip-capsule-picker".to_string()).into_any_element()
+            probe::named(strip_capsules::capsule(&theme, capsule_h, strip_capsules::whole_chip(capsule_h), self.row_edge()).flex_none().child(chip), || "strip-capsule-picker".to_string()).into_any_element()
         });
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after, lone_tab) = if build_strip {
             // No chip wears the plate of the picked tab until one says so as it is made (`strip_moves.rs`).
@@ -864,10 +864,10 @@ impl Workspace {
                     // its x at its edge (the title's row below).
                     .when(cell.is_none() && !compact && !held_alone, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
-                    // A pill, half the chip's height (15 on the row's chip of 30, 14 on the compact look's 28, along the top and at the foot): the reference window's tab surface is a pill too, 16.5 on its 34.
+                    // A pill, half the chip's height (17 on the row's chip of 34, 16 on the compact look's 32, along the top and at the foot alike): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .shaped(Form::Press)
                     .cursor_pointer()
-                    .when((selected || (active && !plated)) && !held_alone, |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill(&theme) })
+                    .when((selected || (active && !plated)) && !held_alone, |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill_at(&theme, self.row_edge()) })
                     // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
                     .when(self.close_ask_tab() == Some(tab.id), |this| this.opacity(super::close_ask::DIM))
                     // The colour the person gave the tab lies over the whole pill, under what is in it (`tab_wash`): the first child.
@@ -1532,7 +1532,7 @@ impl Workspace {
             };
             // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
             let this = if capsules && build_strip {
-                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h, self.chip_height()).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
+                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h, self.chip_height(), self.row_edge()).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
                 this.child(probe::named(tabs, || "strip-capsule-tabs".to_string()))
             } else {
                 tabs_part(this, cx)
@@ -1679,7 +1679,7 @@ impl Workspace {
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(draws.project, |this| this.child(self.render_project_chip(cx)))
             // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar (in the foot of the list while the list is in the layout).
-            .children(if mark_in_the_foot { None } else { self.render_update_mark(mark_shown, window, cx) })
+            .children(if mark_in_the_foot { None } else { self.render_update_mark(mark_shown, true, window, cx) })
             // A key mode is on (`keymap::modes`): its name stands there too, quietly, and a press on it turns the mode off.
             .children(self.render_key_mode_chip(window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
@@ -1734,11 +1734,16 @@ impl Workspace {
                     // last item of the row is a box of no size that is never seen: it is the one that goes to the second line, and the gap before it is the room that a hair of shrink takes
                     // from. The margin at the left takes that room back from the bar's own count, so that the row stands where a row with no such box stood.
                     let some = window_group.is_some() || actions.is_some();
+                    // The row is the bar's row and not the capsule's height: each capsule keeps the room above and below it that the row has (`capsule_room`), and the last keeps it at its right, so that the row's
+                    // clip does not cut the shadow of a capsule at its own edge. The room at the right is taken back by a negative margin, so that nothing else in the bar moves.
+                    let room = self.capsule_room();
                     let mut row = groups
                         .flex_row_reverse()
                         .flex_wrap()
                         .content_start()
-                        .h(px(self.capsule_height()))
+                        .h(px(self.capsule_height() + 2.0 * room))
+                        .pr(px(room))
+                        .mr(px(-room))
                         .min_w(px(0.0))
                         .overflow_hidden()
                         .children(window_group)
@@ -1750,7 +1755,7 @@ impl Workspace {
                     groups.flex_none().children(actions).children(window_group)
                 };
                 if capsules {
-                    probe::named(strip_capsules::capsule(&theme, capsule_h, design::rhythm::PLATE_DISC).flex_none().child(groups), || "strip-capsule-buttons".to_string()).into_any_element()
+                    probe::named(strip_capsules::capsule(&theme, capsule_h, design::rhythm::PLATE_DISC, self.row_edge()).flex_none().child(groups), || "strip-capsule-buttons".to_string()).into_any_element()
                 } else {
                     groups.into_any_element()
                 }
@@ -2226,14 +2231,14 @@ impl Workspace {
         if self.vertical() || self.bar_at_foot() { bar_row() } else { strip_row() }
     }
 
-    /// How tall a tab's chip is where the strip of this window stands: the foot's (`design::top_row().foot`) or the bar's (`strip`) own, which in a strip that floats is the capsule's thickness less
-    /// the plate's gap at each side (`strip_capsules::plate_in`), so that the chip that lights lies inside the capsule's rim with that gap all round. Everything else pressed in a row, a button or
-    /// the project's chip, stays a control's height (`rhythm::CONTROL`) or a disc's in a plate (`rhythm::PLATE_DISC`), and stands on the same centre line as the chips.
+    /// How tall a tab's chip is where the strip of this window stands: the row's one thickness (`design::top_row().strip.capsule`, the capsules' too, along the top and at the foot alike), which in a
+    /// strip that floats is the capsule's thickness less the plate's gap at each side (`strip_capsules::plate_in`), so that the chip that lights lies inside the capsule's rim with that gap all round.
+    /// Everything else pressed in a row, a button or the project's chip, stays a control's height (`rhythm::CONTROL`) or a disc's in a plate (`rhythm::PLATE_DISC`), and stands on the same centre line as the chips.
     pub(super) fn chip_height(&self) -> f32 {
         if self.strip_in_capsules() {
             return strip_capsules::plate_in(self.capsule_height()).thick;
         }
-        self.chip_thickness()
+        design::top_row().strip.capsule
     }
 }
 

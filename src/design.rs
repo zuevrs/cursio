@@ -402,6 +402,36 @@ pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
     shadow_in(theme.appearance == Appearance::Dark, tone)
 }
 
+/// Which edge of the window a row of pills stands at. A row along the top casts onto what lies below it; the row at the foot is the same row turned over, so what it casts falls UP onto what lies above
+/// it. `cast` turns the fall of a shadow over at the foot and moves nothing else of it (the blur, the spread and the colour are the shadow's own at either edge), and `cast_all` keeps the order of the
+/// layers. It is what tells the two places apart in what the row draws, so a capsule (`Surface::plate_at`), the plate of the open tab (`StripMoves::paint_plate`) and the pill of a chosen tab
+/// (`Surface::picked_pill_at`) are each drawn by ONE function that is told the edge, and the foot has no drawing of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowEdge {
+    Top,
+    Foot,
+}
+
+impl RowEdge {
+    /// The edge a bar stands at: the foot where it stands there (`Workspace::bar_at_foot`).
+    pub fn of(at_foot: bool) -> RowEdge {
+        if at_foot { RowEdge::Foot } else { RowEdge::Top }
+    }
+
+    /// One shadow as a row at this edge casts it.
+    pub fn cast(self, shadow: BoxShadow) -> BoxShadow {
+        match self {
+            RowEdge::Top => shadow,
+            RowEdge::Foot => BoxShadow { offset: point(shadow.offset.x, -shadow.offset.y), ..shadow },
+        }
+    }
+
+    /// The layers of a shadow as a row at this edge casts them, in the order they were given.
+    pub fn cast_all(self, shadows: Vec<BoxShadow>) -> Vec<BoxShadow> {
+        shadows.into_iter().map(|shadow| self.cast(shadow)).collect()
+    }
+}
+
 /// The same for a place that knows only whether the window is dark (the library's menus).
 pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
     match tone {
@@ -545,8 +575,13 @@ pub trait Surface: Styled + Sized {
     /// scheme a neighbour under the pointer is already lighter than the pane's own tone, so the pill goes further and stays the
     /// strongest thing in its row.
     fn picked_pill(self, theme: &Theme) -> Self {
+        self.picked_pill_at(theme, RowEdge::Top)
+    }
+
+    /// The same for a pill that stands in a row at `edge`: what lifts it off the bar falls toward the panes, down from a row along the top and up from the row at the foot.
+    fn picked_pill_at(self, theme: &Theme, edge: RowEdge) -> Self {
         let look = picked_look(theme);
-        self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![look.shadow])
+        self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![edge.cast(look.shadow)])
     }
 
     /// A pill that stands IN a plate (the open tab in the capsule of the tabs): the fill of `picked_look` at its middle, ONE flat colour, and nothing else. The capsule round it has its rim already; a pill
@@ -562,12 +597,17 @@ pub trait Surface: Styled + Sized {
     /// of a border here and not the ring of `edge`: the plate's own room is what its buttons are laid out in, and a ring would give each of them a point back. Its width is the caller's (`rhythm::plate_width`), and so is where it stands.
     /// It used to cast what a menu casts (`SHADOW_POP`: three tight layers, the first a point below the box), and on the Glass that stood as a dark line outside the light rim: a double outline (his A1144f).
     fn plate(self, theme: &Theme) -> Self {
+        self.plate_at(theme, RowEdge::Top)
+    }
+
+    /// A plate in a row at `edge`: the same capsule, its shadow cast toward the panes (`RowEdge::cast_all`), which is down from a row along the top and up from the row at the foot.
+    fn plate_at(self, theme: &Theme, row: RowEdge) -> Self {
         self.h(px(rhythm::PLATE))
             .shaped(Form::Plate)
             .bg(Hsla { a: 1.0, ..fill(theme, Tone::Floating) })
             .border_1()
             .border_color(edge(theme, Tone::Floating))
-            .shadow(SHADOW_PLATE.of(theme))
+            .shadow(row.cast_all(SHADOW_PLATE.of(theme)))
     }
 }
 
@@ -892,10 +932,13 @@ pub const SHADOW_POP: Shadow = Shadow {
     light: &[Layer { down: 1.0, blur: 0.5, alpha: 0.04 }, Layer { down: 3.0, blur: 4.5, alpha: 0.04 }, Layer { down: 6.0, blur: 9.0, alpha: 0.02 }],
 };
 
-/// What a capsule that SITS on the bar casts (`Surface::plate`: the chip of the project, the tabs, the buttons, the pill of the window's own buttons): one soft layer all round, with no fall, which is Rex's own
-/// capsule (`ToolbarCapsuleView`: black at 12 per cent, a radius of 4 and no offset, in the build of 2077; a light scheme takes about half of that, as `SHADOW_POP`'s does). Nothing here is tight, so no dark line
-/// stands outside the rim; `SHADOW_POP` is what floats OVER content (a menu, a card) and keeps its three tight layers.
-pub const SHADOW_PLATE: Shadow = Shadow { dark: &[Layer { down: 0.0, blur: 4.0, alpha: 0.12 }], light: &[Layer { down: 0.0, blur: 4.0, alpha: 0.07 }] };
+/// What a capsule that SITS on the bar casts (`Surface::plate_at`: the chip of the project, the tabs, the buttons, the pill of the window's own buttons): one soft layer all round and a point of fall toward the panes
+/// (`RowEdge::cast_all`: down from the bar along the top, up from the bar at the foot, the same layer turned over). It is Rex's own capsule (`ToolbarCapsuleView`: black, a radius of 4, no offset, in the build of
+/// 2077) with the two things that its material gives it and our flat ground does not: Rex lays 12 per cent on a glass that is lighter than our ground, where on a dark scheme the ground is 18 to 20 of 255 and
+/// 12 per cent of that is a level at the rim (a layer has half its strength there), so the dark layer is 70 per cent, which is five to seven levels at the rim and gone in six points (a light scheme takes
+/// Rex's own 12 per cent: ten to sixteen levels of 241 at the rim, by the side), and a point of fall so that the layer has a side to fall to. Nothing here is tight, so no dark line stands outside the rim; `SHADOW_POP` is
+/// what floats OVER content (a menu, a card) and keeps its three tight layers.
+pub const SHADOW_PLATE: Shadow = Shadow { dark: &[Layer { down: 1.0, blur: 4.0, alpha: 0.70 }], light: &[Layer { down: 1.0, blur: 4.0, alpha: 0.12 }] };
 
 /// How much of the text's colour the ring of a floating frame is, plain: 12 per cent. In the version of Cursor that he looks at (3.24.18) the line of a floating menu reads
 /// 1.42 : 1 over its fill (`#3a3a3a` on `#212121`, three pictures; the token alone, 9.4 per cent, would give 1.27), where `EDGE_STEP`, 7 per cent, reads 1.20 : 1 on Cursio
@@ -1892,18 +1935,16 @@ pub fn pane_head() -> PaneHead {
 
 // ---- the top row of the window ----------------------------------------------------------------------------------------
 
-/// A row of the window that holds the strip of tabs: how tall the row is, how thick the capsules in it are (the buttons' groups, the project's chip) and how thick a tab's chip is. Both stand in the
-/// middle of their row, so the room above one and below it is the same, half of what it leaves.
+/// A row of the window that holds the strip of tabs: how tall the row is and how thick the pills in it are. A pill is a capsule of buttons, the chip of the project and the chip of a tab where the strip
+/// stands flat on the bar: Rex Beta's own row has ONE number for its chips and capsules (`0x1000c0894`, read by `0x1000a218c`), so the pills of this row have one thickness and one corner (a half of it), and
+/// each stands in the middle of the row, with the same room above it and below it, half of what it leaves. Where the tabs stand IN a capsule (the strip that hides) the plate of the open tab is
+/// derived from that thickness, a gap of a track inside the rim (`workspace::strip_capsules::plate_in`), and is not a size of its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChipRow {
     /// How tall the row is.
     pub row: f32,
-    /// How thick a capsule of the row is: the groups of buttons and the chip of the project.
+    /// How thick a pill of the row is: a group of buttons, the chip of the project and a tab's chip.
     pub capsule: f32,
-    /// How thick a tab's chip is in it: two points less at each side than the capsules beside it, which is the plate of the open tab lying inside its capsule with the gap of a track
-    /// (`workspace::strip_capsules::plate_in`, `controls::HAIR`), along the top and at the foot alike (his A1176b: the foot had chips as thick as its capsules and a quarter of the room round
-    /// a tile that the top has).
-    pub chip: f32,
 }
 
 /// The numbers of the window's rows of tabs in each of the two looks (`pane_style`), in one table with a name for each PLACE a row can be in. Nothing else in the frame spells them
@@ -1911,35 +1952,23 @@ pub struct ChipRow {
 /// With the tabs in a list the head of a pane may stand IN the title row (the bar's buttons at its right end: `workspace/head_row.rs`), so the row is also what a Thread gives up above its card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TopRow {
-    /// The bar when the strip of tabs stands in it (the tabs along the top, `strip_at = "top"`), and the chips that stand in it.
+    /// The row that holds the strip of tabs, along the top (`strip_at = "top"`) or at the foot (`"bottom"`): ONE row, the same at both edges, since the bar at the foot is the bar along the top
+    /// turned over and not a second drawing. What differs at the foot is only where it stands and which way it casts (`RowEdge`).
     pub strip: ChipRow,
     /// The row that holds no strip: the bar of a window with the list of the vertical tabs or with the strip at the foot, and the first row of the list beside it, which is the same row so that
     /// the traffic lights and the head of the list line up. Its buttons (28, `rhythm::CONTROL`) are in the middle.
     pub title: f32,
-    /// The row at the window's foot that holds the strip (`strip_at = "bottom"`), and the chips that stand in it.
-    pub foot: ChipRow,
-    /// How much room the row at the foot keeps before its first piece.
+    /// How much room the row at the foot keeps before its first piece (the top keeps the window's own buttons clear, the foot has none).
     pub foot_lead: f32,
 }
 
-/// The comfortable look: the strip in the bar is 46 high with capsules of 34 (6 above and below) and chips of 30 (the chip of a bar that stays flat; in a capsule the plate of a tab lies 3 inside it, `strip_capsules::plate_in`), the foot's row the same 46 with the
-/// same capsules and chips (the foot is the bar along the top turned over, his A1176b: it had a row of 42 with capsules and chips of 26) and 12 before the first piece, and the title row 42, which is the
-/// list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
-pub const TOP_ROW_COMFORTABLE: TopRow = TopRow {
-    strip: ChipRow { row: 46.0, capsule: 34.0, chip: 30.0 },
-    title: 42.0,
-    foot: ChipRow { row: 46.0, capsule: 34.0, chip: 30.0 },
-    foot_lead: 12.0,
-};
+/// The comfortable look: the row of the strip is 46 high with pills of 34 (6 above and below), a capsule of buttons and a tab's chip alike, at the top and at the foot, and 12 before the first piece
+/// at the foot, and the title row 42, which is the list's first row too. The bar of the window was 44 for every place, with chips of 28, before the places had each a height of their own.
+pub const TOP_ROW_COMFORTABLE: TopRow = TopRow { strip: ChipRow { row: 46.0, capsule: 34.0 }, title: 42.0, foot_lead: 12.0 };
 
-/// The compact look: the strip in the bar is 40 high with capsules of 32 (4 above and below) and chips of 28, the foot's row the same 40 with the same capsules and chips and only 6 before the first
-/// piece, and the title row stays 42. The compact bar was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
-pub const TOP_ROW_COMPACT: TopRow = TopRow {
-    strip: ChipRow { row: 40.0, capsule: 32.0, chip: 28.0 },
-    title: 42.0,
-    foot: ChipRow { row: 40.0, capsule: 32.0, chip: 28.0 },
-    foot_lead: 6.0,
-};
+/// The compact look: the row of the strip is 40 high with pills of 32 (4 above and below), at the foot the same 40 with only 6 before the first piece, and the title row stays 42. The compact bar
+/// was 38 for every place before; the head that stands in the title row is still lower than the row (`PANE_HEAD_COMPACT`).
+pub const TOP_ROW_COMPACT: TopRow = TopRow { strip: ChipRow { row: 40.0, capsule: 32.0 }, title: 42.0, foot_lead: 6.0 };
 
 /// The numbers of the top row as they are drawn now.
 pub fn top_row() -> TopRow {
@@ -1976,6 +2005,8 @@ mod springs_tests;
 mod pane_head_tests;
 #[cfg(test)]
 mod elevation_tests;
+#[cfg(test)]
+mod row_edge_tests;
 #[cfg(test)]
 mod halo_tests;
 #[cfg(test)]

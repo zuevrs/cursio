@@ -2010,9 +2010,9 @@ pub(crate) fn bar_row() -> f32 {
 pub(crate) fn strip_row() -> f32 {
     crate::design::top_row().strip.row
 }
-/// The strip's own row at the window's foot in the look now (`strip_bottom.rs`).
+/// The strip's own row at the window's foot in the look now (`strip_bottom.rs`): the very row of the strip along the top, which the foot is turned over.
 pub(crate) fn foot_row() -> f32 {
-    crate::design::top_row().foot.row
+    crate::design::top_row().strip.row
 }
 /// Where the window's three buttons go and how wide the capsule behind them is (the pill of `chrome_pill.rs`), as `(first button's left edge, top of the buttons, capsule's width)`, all in real
 /// points, for a row whose middle is `middle` real points down from the window's top edge and buttons of the system's own `size`. The system draws them, does not scale them, puts a

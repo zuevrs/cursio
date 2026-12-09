@@ -39,7 +39,7 @@ fn everything_that_is_pressed_in_the_bar_is_one_height_on_one_centre_line(cx: &m
             assert!(drawn.contains_key(least), "at {width} the bar draws {least}: {:?}", drawn.keys().collect::<Vec<_>>());
         }
         // MENDED to the new fact (the strip stands in the bar and has a row of its own, 46 points in the comfortable look: `design::top_row().strip`): the bar's centre line is the middle of THAT row,
-        // not of the 44 that every place had, and a tab is a chip of the strip's height (30) where the buttons are `CONTROL` high (28); they all stand on the one centre line.
+        // not of the 44 that every place had, and a tab is a chip of the row's one thickness (`strip.capsule`, his A1336: the capsules' too) where the buttons are `CONTROL` high (28); they all stand on the one centre line.
         let rows = crate::design::top_row();
         let centre = rows.strip.row / 2.0;
         // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): the buttons of the right end stand in capsules, where each is a disc of the plate (`rhythm::PLATE_DISC`) and not a
@@ -49,7 +49,7 @@ fn everything_that_is_pressed_in_the_bar_is_one_height_on_one_centre_line(cx: &m
             // DELETED (rule 8, a pin of look; `pack_horizontal_bar_like_rex_1127`, his A1146c/g: one chip shape in the bar): the height of the project pill and of the chip of the list of tabs. They are capsules
             // of the strip's chip, as the tabs are, and no longer buttons of `CONTROL`; what stays for them is the centre line below.
             let height = if name.starts_with("tab-") {
-                Some(rows.strip.chip)
+                Some(rows.strip.capsule)
             } else if matches!(*name, "strip-scope-chip" | "tabs-all") {
                 None
             } else if in_plate && *name != "sessions" {

@@ -144,7 +144,7 @@ impl Workspace {
                     .w(px(rect.w))
                     .h(px(rect.h))
                     .child(coat(div().tone(&theme, Tone::Floating), 1.0 - fill))
-                    .child(coat(if self.strip_in_capsules() { div().picked_pill_in_plate(&theme) } else { div().picked_pill(&theme) }, fill)),
+                    .child(coat(if self.strip_in_capsules() { div().picked_pill_in_plate(&theme) } else { div().picked_pill_at(&theme, self.row_edge()) }, fill)),
                 || "strip-landing".to_string(),
             )
             .into_any_element(),

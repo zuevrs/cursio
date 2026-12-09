@@ -6,8 +6,8 @@
 //! away (`one_row.rs`, `OneRow::bare`), so a window that has its bar at the foot has no second bar over its cards. A window of Windows keeps its bar at the top whatever the key says: its three buttons of the caption
 //! stand in that row (`one_row::one_row_allowed`), and the place of the bar there is the Windows chrome's to decide.
 //!
-//! The row is `foot_row()` tall (its own place in `design::top_row`: its own height and its own room before the first piece; its capsules and its chips are the strip's, since the foot is the bar along the
-//! top turned over and not a second drawing, his A1176b) and takes that much of the cards' height (`strip_foot`: the three places that lay the
+//! The row is `foot_row()` tall (the strip's own row in `design::top_row`, the very height it has along the top, with its own room before the first piece, `foot_lead`; its capsules and its chips are the strip's,
+//! since the foot is the bar along the top turned over and not a second drawing, his A1176b and A1336: what is turned is only the way its shapes cast, `design::RowEdge`) and takes that much of the cards' height (`strip_foot`: the three places that lay the
 //! cards out, `render`, `card_room` and `focus_areas`, are given the window less this much, so there is ONE sum of the room and the notices, the pill and the panels that stand over the foot of the panes follow it by
 //! themselves). With `tabs_hide = "auto"` the row is not in the layout: it comes over the panes (`strip_hide.rs`). With `tabs = "vertical"` the key does nothing, as `tabs_side` does nothing with the strip.
 //! What hangs from one of the bar's buttons (a menu, the card of the Sessions, the eye's card) rises from it at the foot, where at the top it hangs under it (`menu_rises_from`, `card_rises_from`).

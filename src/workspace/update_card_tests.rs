@@ -152,7 +152,8 @@ fn the_card_is_under_the_bar_at_the_right_and_is_kept_as_shown_the_first_time_it
     // The mark is in the bar, before its buttons, on the bar's line.
     let (mark, search, more) = (all["update-mark"], all["palette"], all["bar-more"]);
     assert!(mark[0] + mark[2] <= search[0], "the mark is before the buttons: {mark:?} {search:?}");
-    assert!(mark[1] + mark[3] <= BAR_HEIGHT && near(mark[3], controls::CONTROL), "{mark:?}");
+    // The half of this line that said the chip is a control's 28 high is DELETED (his A1336, rule 8): in the bar it is a pill of the row's one thickness now, and what stays is that it is in the row.
+    assert!(mark[1] + mark[3] <= BAR_HEIGHT, "{mark:?}");
     assert!(mark[2] > controls::CONTROL, "a dot and a word in a window this wide: {mark:?}");
     assert!(more[0] + more[2] <= 1440.0, "{more:?}");
     // The first frame that drew it kept the version as shown, in memory and in the file.

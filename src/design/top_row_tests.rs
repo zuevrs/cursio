@@ -21,25 +21,12 @@ fn rows_above_the_card(bar: f32, head: PaneHead, head_in_the_row: bool) -> f32 {
 }
 
 #[test]
-fn a_capsule_stands_in_the_middle_of_its_row_with_the_same_air_above_and_below_it_and_a_chip_in_the_middle_of_that() {
-    // MENDED to the new fact (the capsule-size pack, his A1163b, rule 8): the room above a capsule and below it is half of what the capsule leaves (6 along the top, 4 in the compact look), and a
-    // tab's chip stands in the middle of the same row, two points in from the capsules at each side. The two lines of the foot (8 above and below its capsules, a chip as thick as the capsule) are DELETED
-    // by the one-plate pack (his A1176b, rule 8: a pin of a size that a deliberate change breaks): the foot has the strip's capsules and chips now, which the next test reads as what they are
-    // (the same), and the room of its row is read by `strip_bottom_tests` from where the row stands, never as a number.
-    for (place, row, air, inset) in [("strip, comfortable", TOP_ROW_COMFORTABLE.strip, 6.0, 2.0), ("strip, compact", TOP_ROW_COMPACT.strip, 4.0, 2.0)] {
+fn a_capsule_stands_in_the_middle_of_its_row_with_the_same_air_above_and_below_it() {
+    // MENDED to the new fact (his A1336, rule 8): the room above a capsule and below it is half of what the capsule leaves (6 along the top, 4 in the compact look). The line that said a tab's chip stands
+    // two points in from the capsules at each side is DELETED with the chip's own thickness: a tab's chip and a capsule are one thickness in the row now (`ChipRow`), and the chip of a tab that stands in a
+    // capsule is derived from it (`strip_capsules::plate_in`). The test that said the foot has the strip's capsules and chips is DELETED as well: the foot has no row of its own in the table any more.
+    for (place, row, air) in [("strip, comfortable", TOP_ROW_COMFORTABLE.strip, 6.0), ("strip, compact", TOP_ROW_COMPACT.strip, 4.0)] {
         assert_eq!((row.row - row.capsule) / 2.0, air, "{place}: a capsule of {} in a row of {}", row.capsule, row.row);
-        assert_eq!((row.capsule - row.chip) / 2.0, inset, "{place}: a chip of {} in a capsule of {}", row.chip, row.capsule);
-    }
-}
-
-#[test]
-fn the_foot_is_the_bar_along_the_top_turned_over_so_it_has_the_capsules_and_the_chips_of_the_strip() {
-    // His A1176b, «в боттом строке не очень выглядит. не как у верхнего»: the foot had capsules of 26 and chips of 24 beside the strip's 34 and 28, so the same tile and the same close stood in a chip with
-    // a fifth of the room they have along the top. A relation and no number: whatever the strip's capsule and chip are, the foot's are those, in both looks; what the row at the foot has of its own is its
-    // height and the room before its first piece (`foot_lead`: the top keeps the window's buttons clear, the foot has none), and each of those is said with its reason in the table.
-    for (look, rows, _) in DENSITY_METRICS {
-        assert_eq!((rows.foot.capsule, rows.foot.chip), (rows.strip.capsule, rows.strip.chip), "{look:?}: the foot's capsules and chips are the strip's");
-        assert!(rows.foot.row > rows.foot.capsule, "{look:?}: a row at the foot holds its capsule");
     }
 }
 

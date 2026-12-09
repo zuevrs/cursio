@@ -4,19 +4,10 @@
 use super::rhythm::{PLATE, PLATE_DISC, RIM, plate_width, room_in};
 use super::*;
 
-/// Every thickness a plate has: the plain one, and the capsules and the chips of each row of tabs in each look (a floating strip's capsule of tabs is as thick as its chips).
-fn thicknesses() -> [(&'static str, f32); 9] {
-    [
-        ("plain", PLATE),
-        ("strip capsules, comfortable", TOP_ROW_COMFORTABLE.strip.capsule),
-        ("strip capsules, compact", TOP_ROW_COMPACT.strip.capsule),
-        ("strip chips, comfortable", TOP_ROW_COMFORTABLE.strip.chip),
-        ("strip chips, compact", TOP_ROW_COMPACT.strip.chip),
-        ("foot capsules, comfortable", TOP_ROW_COMFORTABLE.foot.capsule),
-        ("foot capsules, compact", TOP_ROW_COMPACT.foot.capsule),
-        ("foot chips, comfortable", TOP_ROW_COMFORTABLE.foot.chip),
-        ("foot chips, compact", TOP_ROW_COMPACT.foot.chip),
-    ]
+/// Every thickness a plate has: the plain one, and the pills of the row of tabs in each look (the capsules, the chip of the project and the chip of a tab that stands flat are one thickness, along the top
+/// and at the foot alike). MENDED (his A1336, rule 8): it listed the chips and the foot as rows of their own, which the table no longer has.
+fn thicknesses() -> [(&'static str, f32); 3] {
+    [("plain", PLATE), ("strip pills, comfortable", TOP_ROW_COMFORTABLE.strip.capsule), ("strip pills, compact", TOP_ROW_COMPACT.strip.capsule)]
 }
 
 #[test]
@@ -48,14 +39,8 @@ fn no_plate_is_thicker_than_the_capsules_of_its_row_and_the_plain_one_is_the_lea
     for (place, thick) in thicknesses() {
         assert!(thick >= PLATE, "{place}: {thick} is under the plain plate");
     }
-    for (place, row) in [
-        ("strip, comfortable", TOP_ROW_COMFORTABLE.strip),
-        ("strip, compact", TOP_ROW_COMPACT.strip),
-        ("foot, comfortable", TOP_ROW_COMFORTABLE.foot),
-        ("foot, compact", TOP_ROW_COMPACT.foot),
-    ] {
-        assert!(PLATE <= row.chip, "{place}: a chip of {} is under the plain plate of {PLATE}, which would stand taller than the chips of its row", row.chip);
-        assert!(row.chip <= row.capsule, "{place}: a chip of {} is thicker than the capsules of its row, {}", row.chip, row.capsule);
+    for (place, row) in [("strip, comfortable", TOP_ROW_COMFORTABLE.strip), ("strip, compact", TOP_ROW_COMPACT.strip)] {
+        assert!(PLATE <= row.capsule, "{place}: a pill of {} is under the plain plate of {PLATE}, which would stand taller than the pills of its row", row.capsule);
         assert!(row.capsule < row.row, "{place}: a capsule of {} fills a row of {}", row.capsule, row.row);
     }
 }

@@ -53,8 +53,8 @@ fn one_agent_is_its_mark_and_the_words_and_the_chip_is_as_wide_as_they_are_and_n
     let all = boxes(cx, handle);
     let (chip, claude, word) = (all["update-mark"], all["update-mark-claude"], all["update-mark-word"]);
     assert_eq!(parts(&all), ["claude", "word"], "the mark and the words, and no `+N`, no arrow: {:?}", all.keys().collect::<Vec<_>>());
-    // The chip is a button of the bar's own height, and as wide as its padding, the mark, the step to the words and the room of the words.
-    assert!(near(chip[3], CONTROL), "{chip:?}");
+    // The chip is as wide as its padding, the mark, the step to the words and the room of the words. The line that said it is a control's 28 high is DELETED (his A1336, rule 8: a pin of a size that a
+    // deliberate change breaks): in the bar it is a pill of the row's one thickness now, as the capsules and the chips of the tabs beside it are (`capsule_height`).
     assert!(near(chip[2], update_notice::chip_width(1, Shown::Word)), "{chip:?} against {}", update_notice::chip_width(1, Shown::Word));
     assert!(near(claude[2], MARK_SIZE) && near(claude[3], MARK_SIZE), "a mark's box is 20 across: {claude:?}");
     assert!(near(claude[0], chip[0] + CHIP_PAD), "the mark stands after the padding: {claude:?} {chip:?}");
@@ -95,7 +95,7 @@ fn five_agents_are_three_marks_and_the_words_and_the_marks_after_the_third_are_n
     assert!(!drawn(&all, "update-mark-more") && !drawn(&all, "update-mark-arrow"), "no `+2` and no arrow: the words say how many");
     let (chip, gemini, word) = (all["update-mark"], all["update-mark-gemini"], all["update-mark-word"]);
     assert!(word[0] >= gemini[0] + gemini[2], "the words stand after the third mark: {gemini:?} {word:?}");
-    assert!(near(chip[2], update_notice::chip_width(5, Shown::Word)) && near(chip[3], CONTROL), "{chip:?}");
+    assert!(near(chip[2], update_notice::chip_width(5, Shown::Word)), "{chip:?}");
     // The list that it opens has the five rows, which the chip does not draw.
     click(cx, handle, "", "update-mark");
     let all = boxes(cx, handle);

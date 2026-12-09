@@ -186,13 +186,7 @@ fn stack_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> Div {
 fn tab_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> AnyElement {
     let list = look.is_list();
     let rows = design::top_row();
-    let height = if list {
-        crate::scale::row_height(crate::scale::Row::Tab)
-    } else if look.place == TabsPlace::Bottom {
-        rows.foot.chip
-    } else {
-        rows.strip.chip
-    };
+    let height = if list { crate::scale::row_height(crate::scale::Row::Tab) } else { rows.strip.capsule };
     // A chip of the strip is a pill, half its height; a row of the list has the corners of a control.
     let form = if list { Form::Control } else { Form::Press };
     let ink = if sample.front { theme.text } else { theme.text_dim };

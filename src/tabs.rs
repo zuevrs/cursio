@@ -1396,13 +1396,13 @@ mod tests {
         // The bar has air above and below them, and a tab has some round its tile.
         assert!(crate::workspace::BAR_HEIGHT >= HEIGHT.max(crate::controls::ICON_BUTTON) + 12.0);
         const { assert!(HEIGHT - DISC >= 8.0, "a tile has no air in its tab") };
-        // A tab's chip is the row's own (`design::top_row`: 30 and 28, in the bar's strip and at the foot alike), and not `HEIGHT`: the floor of a thing to click holds for each of them, a row leaves at
-        // least 4 points above and below its chip, and the tile keeps 3 round it in the least chip (it kept 4 in the 28 of the chip that was the same everywhere).
+        // A tab's chip is the row's own (`design::top_row`: the one thickness of the strip's pills, in the bar's strip and at the foot alike), and not `HEIGHT`: the floor of a thing to click holds for it, a
+        // row leaves at least 4 points above and below its chip, and the tile keeps 3 round it in the least chip.
         for (look, rows, _) in crate::design::DENSITY_METRICS {
-            for (place, row) in [("strip in the bar", rows.strip), ("foot", rows.foot)] {
-                assert!(row.chip >= 24.0, "{look:?}, {place}: a chip of {} is under the floor of a thing to click", row.chip);
-                assert!((row.row - row.chip) / 2.0 >= 4.0, "{look:?}, {place}: the chip has {} above and below it in a row of {}", (row.row - row.chip) / 2.0, row.row);
-                assert!((row.chip - DISC) / 2.0 >= 3.0, "{look:?}, {place}: the tile has {} round it in a chip of {}", (row.chip - DISC) / 2.0, row.chip);
+            for (place, row) in [("strip in the bar and at the foot", rows.strip)] {
+                assert!(row.capsule >= 24.0, "{look:?}, {place}: a chip of {} is under the floor of a thing to click", row.capsule);
+                assert!((row.row - row.capsule) / 2.0 >= 4.0, "{look:?}, {place}: the chip has {} above and below it in a row of {}", (row.row - row.capsule) / 2.0, row.row);
+                assert!((row.capsule - DISC) / 2.0 >= 3.0, "{look:?}, {place}: the tile has {} round it in a chip of {}", (row.capsule - DISC) / 2.0, row.capsule);
             }
             assert!(rows.title >= HEIGHT.max(crate::controls::ICON_BUTTON) + 12.0, "{look:?}: a control of the bar keeps 6 above and below it in the title row of {}", rows.title);
         }

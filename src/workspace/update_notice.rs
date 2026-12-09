@@ -914,14 +914,18 @@ impl Workspace {
 
     /// The mark: the chip of the marks of what has a newer version and the words after them (`chip_width`; `shown` says which words), or the dot alone (a narrow window, or a head under it
     /// with no room for the chip). It is a button of the bar's own size and kind, lit when pointed at and while its list is open; its tooltip lists each thing with its two versions (`tip_line`),
-    /// and a screen reader is told its words (`mark_word`: `Update`, `3 updates`).
-    pub(super) fn render_update_mark(&self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// and a screen reader is told its words (`mark_word`: `Update`, `3 updates`). `in_bar` says it stands in the bar's row, where the chip is a pill of the row's one thickness
+    /// (`capsule_height`: the capsules and the chips of the tabs beside it) and lights as a pill, and not as the tile of a control (`rhythm::CONTROL`) that stood among them, 28 high in a row of 34; the dot
+    /// alone and the mark in the foot of the list, among rows, are controls as they were.
+    pub(super) fn render_update_mark(&self, shown: Shown, in_bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let rows = self.update_rows();
         if rows.is_empty() {
             return None;
         }
         let theme = self.theme;
         let alone = shown == Shown::Dot;
+        let pill = in_bar && !alone;
+        let (height, form) = if pill { (self.capsule_height(), Form::Press) } else { (crate::design::rhythm::CONTROL, Form::Tile) };
         let open = self.update.list;
         let count = rows.len();
         let tip = widgets::tip_rows_of(mark_tip_rows(rows, shown), None, theme);
@@ -929,17 +933,17 @@ impl Workspace {
             .id("update-mark")
             .role(gpui_kit::Role::Button)
             .aria_label(SharedString::from(mark_word(count)))
-            .h(px(crate::design::rhythm::CONTROL))
+            .h(px(height))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .shaped(Form::Tile)
+            .shaped(form)
             .cursor_pointer()
             .when(alone, |this| this.w(px(crate::design::rhythm::CONTROL)))
             .when(!alone, |this| this.px(px(CHIP_PAD)))
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
-        let button = controls::lit_on(button, ElementId::from("update-mark"), open, Form::Control.corner(), Tone::Ground, &theme, window, cx);
+        let button = controls::lit_on(button, ElementId::from("update-mark"), open, if pill { form.corner() } else { Form::Control.corner() }, Tone::Ground, &theme, window, cx);
         // The dot is how it stands, as the dots of the rail are: the quiet green of news that is good. It is the whole of the mark where there is no room for the chip.
         let button = if alone {
             button.child(widgets::dot(theme.done, 8.0))

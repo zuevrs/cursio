@@ -3,9 +3,9 @@
 //! does the same: a strip that hides (`tabs_hide`) comes as one capsule of tabs, with the chip of the project and the buttons each in a capsule beside it, and a strip that stays
 //! is flat on the bar as it was. The three have one shape (a pill) and one fill, so that the chips inside keep their corner (`inner_radius`) and the capsules read as one set.
 //!
-//! All three are as thick as the capsules of the row they stand in (`Workspace::capsule_height`: 34 or 32 along the top, the table's own for the foot): in his screenshot of Rex Beta's bar the capsule of its
-//! one tab and the capsule of its project are the same height. A chip of the tabs is not the capsule: it is the capsule less `CAPSULE_GAP` at each side (`plate_in`: 28 in 34, 26 in 32; the table's chip, 30 and 28, is the chip of a bar that
-//! stays flat), so that what lights in the capsule (the plate of the open tab, the wash of the one pointed at) lies INSIDE its rim with the same gap above, below and at the ends, and its corner is
+//! All three are as thick as the capsules of the row they stand in (`Workspace::capsule_height`: 34 or 32, along the top and at the foot alike): in his screenshot of Rex Beta's bar the capsule of its
+//! one tab and the capsule of its project are the same height. A chip of the tabs is not the capsule: it is the capsule less `CAPSULE_GAP` at each side (`plate_in`: 28 in 34, 26 in 32; the chip of a bar that
+//! stays flat is the capsule's own thickness, 34 and 32), so that what lights in the capsule (the plate of the open tab, the wash of the one pointed at) lies INSIDE its rim with the same gap above, below and at the ends, and its corner is
 //! the capsule's less that gap. The gap is one point more than the track's (`controls::HAIR`), so that the plate reads as a capsule inside a capsule and not as a second line beside the rim (his A1254f). The one chip of the picker is
 //! the capsule and lights as it (`whole_chip`); the only tab wears no plate, its capsule says it is the open one (his A1158a), and what lights under the pointer is its wash, inside the rim like any chip's;
 //! a disc of a button is `rhythm::PLATE_DISC` with the room that is left (`rhythm::room_in`) at its ends and above and below it.
@@ -79,15 +79,15 @@ pub(super) fn disc_ground(theme: &Theme, lit: bool) -> Hsla {
     if lit { crate::theme::over(design::picked_fill(theme, true), capsule) } else { capsule }
 }
 
-/// A capsule `thick` across that holds a group of things of the bar, the thickest `inside` across: what floats (`Surface::plate`: its fill, its rim and its shadow), as thick as the caller says
-/// and a pill whatever that is. Its width is what it holds, and where it stands is the caller's.
-pub(super) fn capsule(theme: &Theme, thick: f32, inside: f32) -> gpui_kit::Div {
-    div().plate(theme).h(px(thick)).shaped(Form::Plate).flex().items_center().px(px(rhythm::room_in(thick, inside)))
+/// A capsule `thick` across that holds a group of things of the bar, the thickest `inside` across: what floats (`Surface::plate_at`: its fill, its rim and its shadow, cast toward the panes from the row's
+/// `edge`), as thick as the caller says and a pill whatever that is. Its width is what it holds, and where it stands is the caller's.
+pub(super) fn capsule(theme: &Theme, thick: f32, inside: f32, edge: design::RowEdge) -> gpui_kit::Div {
+    div().plate_at(theme, edge).h(px(thick)).shaped(Form::Plate).flex().items_center().px(px(rhythm::room_in(thick, inside)))
 }
 
 /// The capsule of the row of the tabs: the same as the other two, and made to give way when the room is short, as the strip inside it does. It has the fill of the others and not a tint of its own
 /// (it was a twentieth of the text's colour over the ground, a grey well among two white plates on a Light look, and with ONE tab in it the chip stood four points of luminance over the ground
 /// where the capsules beside it stood a half, his A1158a): what lights in it is the plate of the open tab and the tile of its mark.
-pub(super) fn tabs_capsule(theme: &Theme, thick: f32, inside: f32) -> gpui_kit::Div {
-    capsule(theme, thick, inside).min_w_0()
+pub(super) fn tabs_capsule(theme: &Theme, thick: f32, inside: f32, edge: design::RowEdge) -> gpui_kit::Div {
+    capsule(theme, thick, inside, edge).min_w_0()
 }
