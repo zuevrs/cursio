@@ -1320,13 +1320,21 @@ impl Engine {
         blocks.extend(reviews.iter().map(|(_, text)| json!({"type": "text", "text": text})));
         // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
         let mut pictures = dialect::PictureBudget::default();
+        let mut gone: Vec<&str> = Vec::new();
         for path in message.files.iter().filter(|path| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path)) {
-            blocks.extend(self.file_block(path, takes, &mut pictures));
+            let block = self.file_block(path, takes, &mut pictures);
+            // A file that is not there any more (taken away while the message waited) leaves no block: where the words are not blank the agent is told which file it was (`gone_files`).
+            if block.is_none() && !Path::new(path).is_file() {
+                gone.push(path);
+            }
+            blocks.extend(block);
         }
         if blocks.is_empty() {
             // The words are blank and every file is gone by now (taken away while the message waited). The prompt is not sent empty: the agent is told which
             // files the person meant, in the words that an agent whose links lose their address is given, and can say that they are not there.
             blocks.extend(message.files.iter().map(|path| json!({"type": "text", "text": format!("Attached file: {path}")})));
+        } else if let Some(note) = super::gone_files::gone_note(&gone) {
+            blocks.push(note);
         }
         // The person's own instructions come first, in a block of their own: the first turn of an agent that was not told them in its system prompt.
         if !message.note.is_empty() {

@@ -79,6 +79,8 @@ mod mode_notes;
 mod close_cancel;
 // A permission that the agent went on without (its call ended while the question stood): the card goes.
 mod overtaken;
+// What the agent is told of files that were attached and are gone by the time the message is sent: one block of words that names them.
+mod gone_files;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
