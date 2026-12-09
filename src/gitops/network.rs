@@ -147,6 +147,8 @@ fn transport(line: &str) -> Option<Unreachable> {
             if let Some(end) = line[at..].find("\": ") {
                 return cause(&line[at + end + 3..]);
             }
+            // None after this one is none after the ones that follow it: the rest of the line is not read again for each of them, which took the square of a line of requests.
+            break;
         }
     }
     ["dial tcp", "read tcp", "write tcp"].iter().find_map(|op| {
@@ -229,3 +231,5 @@ fn git_transport(line: &str) -> Option<Unreachable> {
 
 #[cfg(test)]
 mod huge_waits_tests;
+#[cfg(test)]
+mod linear_tests;
