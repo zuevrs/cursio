@@ -137,6 +137,42 @@ fn an_agent_with_no_such_bridge_is_told_nothing_of_them_and_its_request_is_what_
 }
 
 #[test]
+fn only_codex_is_told_that_the_thread_takes_the_output_of_a_command_as_it_is_printed() {
+    // SEEN on `codex-acp` 2.12.1 and 2.13.0 (the adapter alone, one `echo`): told the AIR extensions and not this key, it sends the row of a command with no output anywhere.
+    let said = |program: &str| started(program).sent[0]["params"]["clientCapabilities"]["_meta"]["terminal_output_delta"].clone();
+    assert_eq!(said(CODEX), json!(true), "Codex's adapter has no other channel for the output of a command");
+    // Claude Code's rows carry their output already and its list is as it was; no other card says the key either, so every request but Codex's is what it was.
+    assert_eq!(said(CLAUDE), Value::Null, "Claude Code is told nothing more");
+    for card in crate::vendors::all().iter().map(|id| id.spec()).filter(|card| card.key != "codex") {
+        assert_eq!(said(card.binaries[0]), Value::Null, "{}: a key that was not said before", card.display_name);
+    }
+}
+
+#[test]
+fn a_command_of_codex_whose_update_holds_only_the_streamed_output_and_the_exit_is_a_finished_row_with_its_text() {
+    // The wire of `codex-acp` 2.13.0 when told that the client takes the output (one `echo`): the call opens with the id of its terminal and no output, and its one update says completed with the
+    // output and the exit together, each in an object that names the terminal. No `content` and no `rawOutput` anywhere in it.
+    let mut talk = bridge(CODEX, codex_air());
+    talk.update(json!({
+        "sessionUpdate": "tool_call", "toolCallId": "call_x", "title": "echo HELLO-ROW-OUT", "kind": "execute", "status": "in_progress",
+        "content": [{"type": "terminal", "terminalId": "call_x"}],
+        "_meta": {"terminal_info": {"cwd": "/work/project", "terminal_id": "call_x"}}
+    }));
+    talk.update(json!({
+        "sessionUpdate": "tool_call_update", "toolCallId": "call_x", "status": "completed",
+        "_meta": {
+            "terminal_output_delta": {"data": "HELLO-ROW-OUT\n", "terminal_id": "call_x"},
+            "terminal_exit": {"exit_code": 0, "signal": null, "terminal_id": "call_x"}
+        }
+    }));
+    let events = talk.heard();
+    assert!(
+        events.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, details, .. } if id == "call_x" && details.contains(&Detail::Output("HELLO-ROW-OUT".into())))),
+        "the row of the command ends with its output: {events:?}"
+    );
+}
+
+#[test]
 fn what_the_agent_says_of_its_goal_is_kept_for_the_session_and_only_what_cursio_speaks() {
     let talk = bridge(CLAUDE, claude_air());
     assert_eq!(talk.engine.air.capabilities, ["sessionFailure", "recommendedValue", "contextCompaction"]);

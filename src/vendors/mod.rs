@@ -1422,6 +1422,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         true
     }
 
+    /// Whether a Thread says in `initialize` that the client takes the output of a command as it is printed (`_meta.terminal_output_delta`). False for every agent but the one whose card says it:
+    /// Codex's adapter has no other channel for the output of a command once a client names its extensions and not this key (SEEN on `codex-acp` 2.12.1 and 2.13.0, the adapter alone with the key and without it),
+    /// so a row of a command had no output at all. An adapter whose rows carry their output already (Claude Code's) is told nothing more, and the engine reads the key wherever it comes (`acp::wire`).
+    fn says_terminal_output_delta(&self) -> bool {
+        false
+    }
+
     /// What the agent's own `usage_update` says of the person's allowance, the 5-hour window or the week, for the chip over the field; `None` where
     /// it says none (most do not) and for an agent whose card knows no such word. Claude Code's adapter sends the SDK's rate-limit info with each
     /// turn in `_meta["_claude/rateLimit"]` (`fix185` t3, b742), and what the card reads is the figure that its status line hook would have told.

@@ -131,6 +131,9 @@ impl Cassette {
         if card.is_some_and(|card| !card.air.is_empty()) {
             stated_since.extend(AIR);
         }
+        if card.is_some_and(|card| card.acp_quirks.says_terminal_output_delta()) {
+            stated_since.extend(TERMINAL_OUTPUT);
+        }
         let mut player = Player { bridge: self.is_rpc().then(OmpRpcBridge::new), kept_back, stated_since, ..Player::default() };
         talk.ev(Ev::Start);
         player.settle(talk);
@@ -189,6 +192,11 @@ const PLAN: &[&str] = &["plan"];
 /// the pin is mended to the new one, as for `PLAN`: the engine says the wire's keys and this subtree; a wire that has it itself (a recording made since) is compared with it as it is.
 /// What the engine says there, to the letter, is pinned by `air.rs` (`the_two_bridges_are_told_which_extensions_the_thread_takes`).
 const AIR: &[&str] = &["_meta.jetbrains"];
+
+/// What the card of Codex says in `initialize` now and its recording, made before, does not have: `_meta.terminal_output_delta`, the client that takes the output of a command as it is printed
+/// (`VendorAcpQuirks::says_terminal_output_delta`). The recorded fact stays as it was recorded and the pin is mended to the new one, as for `PLAN`: the engine says the wire's keys and this one; a wire that has
+/// the key itself (a recording made since) is compared with it as it is. What the engine says there is pinned by `air.rs` (`only_codex_is_told_that_the_thread_takes_the_output_of_a_command_as_it_is_printed`).
+const TERMINAL_OUTPUT: &[&str] = &["_meta.terminal_output_delta"];
 
 /// The value with the key at this path (`_meta.subagents`) taken out of it, when it has one.
 fn without(value: &mut Value, path: &str) {

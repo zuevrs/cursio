@@ -593,6 +593,12 @@ const RECAP_ABOUT: &str = "Recap this session in a few lines";
 const RECAP_WORDS: &str = "Recap this session so far in a few short lines: what we set out to do, what has been done, and what comes next. Answer in words only and run no tool.";
 
 impl VendorAcpQuirks for CodexQuirks {
+    /// Told that the client takes the output of a command as it is printed. SEEN on `codex-acp` 2.12.1 and 2.13.0 (the adapter run alone, one `echo`): told only the AIR extensions it sends the command's `tool_call`
+    /// and its `tool_call_update` with `terminal_exit` and no output anywhere; told `_meta.terminal_output_delta` as well, the same update carries `terminal_output_delta {data, terminal_id}`.
+    fn says_terminal_output_delta(&self) -> bool {
+        true
+    }
+
     /// The `/recap` of Codex's screen is offered in the menu of a Thread and asked of the model in words (`typed_as_words`), where the adapter has no command of the name.
     fn learn_vendor_commands(&self, items: &mut Vec<crate::chat::Command>) {
         if !items.is_empty() && !items.iter().any(|command| command.name == RECAP) {

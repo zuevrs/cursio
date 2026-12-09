@@ -34,6 +34,11 @@ fn capabilities_for(card: Option<&'static crate::vendors::VendorSpec>, interacti
     if let Some(card) = card.filter(|card| !card.air.is_empty()) {
         capabilities["_meta"]["jetbrains"] = air::client_meta(card.air);
     }
+    // The output of a command as it is printed (`_meta.terminal_output_delta`), said only to an agent whose card asks for it (`VendorAcpQuirks::says_terminal_output_delta`): an adapter that is told the
+    // extensions above and not this key sends the output of a command nowhere, and the row of the command has nothing to show.
+    if card.is_some_and(|card| card.acp_quirks.says_terminal_output_delta()) {
+        capabilities["_meta"]["terminal_output_delta"] = json!(true);
+    }
     if interactive {
         // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
         capabilities["elicitation"] = json!({"form": {}, "url": {}});
