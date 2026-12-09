@@ -471,7 +471,8 @@ struct Starting {
     already: Duration,
     /// The shell that starts the agent was slow (`SLOW_SHELL`): the line under the first says so as soon as that is known, and it is no state of the agent.
     slow_shell: bool,
-    /// The line that the agent's program printed last (`ChatLog::printing`): said under the count once the count begins, so that a start that is quiet shows that something goes on.
+    /// The line that the agent's program printed last (`ChatLog::printing`): said under the count once the count begins, and under the line of a first-time install (Hermes Agent's dependency
+    /// sync), so that a start that is quiet shows that something goes on.
     printed: Option<String>,
 }
 
@@ -510,7 +511,7 @@ impl RenderOnce for Starting {
         let stacked = |line: Div, under: Div| div().flex().flex_col().gap(px(S1)).child(line).child(under).into_any_element();
         // What the agent printed last goes at the foot of the lines of the wait, from the moment the count begins (`printed_words`); it is told of the agent and not of the time that went by, so a picture that takes no count has none of it.
         let from = count_from_for(&self.who, self.command.as_deref());
-        let printed = |waited: Duration, element: AnyElement| match self.printed.as_deref().filter(|line| waited >= from && !line.trim().is_empty()) {
+        let printed_under = |element: AnyElement| match self.printed.as_deref().filter(|line| !line.trim().is_empty()) {
             Some(line) => div()
                 .flex()
                 .flex_col()
@@ -523,6 +524,7 @@ impl RenderOnce for Starting {
                 .into_any_element(),
             None => element,
         };
+        let printed = |waited: Duration, element: AnyElement| if waited >= from { printed_under(element) } else { element };
         // A slow shell is a fact of the start and not of the time that went by: a picture that takes no count and no silent line has it.
         let slow = self.slow_shell && self.preparing.is_none();
         if steady() {
@@ -539,10 +541,11 @@ impl RenderOnce for Starting {
             let line = first(starting_words_for(&self.who, self.preparing));
             // An agent that says it is getting itself ready and whose card knows why its start is long (`slow_start_reason`: Hermes Agent sets up the dependencies of a data root that has none, which took minutes) says it under
             // that line too, so that the seconds do not read as a hang. The first install of an adapter that Cursio makes (`pi`) has no such card and keeps the line alone.
-            return match long_start_card(&self.who, self.command.as_deref()).and_then(|card| card.acp_quirks.slow_start_reason()) {
+            // What the agent printed last stands under both: a dependency sync that goes on for minutes is the start that most needs the one sign of life (`Event::Printing` is told while the install lasts too).
+            return printed_under(match long_start_card(&self.who, self.command.as_deref()).and_then(|card| card.acp_quirks.slow_start_reason()) {
                 Some(reason) => stacked(line, under(reason.to_string())),
                 None => line.into_any_element(),
-            };
+            });
         }
         let waited = now.saturating_duration_since(state.read(cx).since);
         let after = silent_after(&self.who, self.command.as_deref());

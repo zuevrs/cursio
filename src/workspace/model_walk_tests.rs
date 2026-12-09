@@ -167,6 +167,7 @@ const NEEDS_AN_UNDO: &str = "puts away again an archive of the Sessions list tha
 const NEEDS_AN_UPDATE: &str = "needs a newer version and a window that installs updates itself (a Windows build that runs from the folders of the setup); the walk's window has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 const TO_THE_OTHER_SIDE: &str = "is Split Right or Split Down with the new pane taken to the other side of the pane, which the walk's model has no sides for (the two it is made of are drawn)";
+const THE_PANE_ARROWS: &str = "goes to a side of the pane that has the keyboard by the rectangles that the last frame drew (`layout::neighbour`), and the walk gives a frame first only to the steps that are made for it (`divider`, a drop); the keys of these twelve are pinned in `pane_keys_tests`";
 const THE_TRAIL: &str = "takes the keyboard to a pane that had it before, by the order the panes had it in, which is the window's own memory of the frames and no part of the model";
 const A_PANE_NAME: &str = "asks the pane that has the keyboard for a name, in a card with a field that a person types in: the name is the window's own word for the pane and no part of the model's arrangement";
 const A_SCREEN_RESET: &str = "makes the terminal of the pane in front new, with its screen, the lines above it, its modes and its scrolling region: the emulator's own state, nothing that the model arranges";
@@ -205,6 +206,7 @@ fn part_of(command: Command) -> Part {
         SplitDown => Part::In(44),
         SplitBestFit => Part::Out(BY_THE_SHAPE),
         SplitLeft | SplitUp => Part::Out(TO_THE_OTHER_SIDE),
+        Command::FocusPaneLeft | Command::FocusPaneRight | Command::FocusPaneUp | Command::FocusPaneDown | Command::ResizePaneLeft | Command::ResizePaneRight | Command::ResizePaneUp | Command::ResizePaneDown | Command::MovePaneLeft | Command::MovePaneRight | Command::MovePaneUp | Command::MovePaneDown => Part::Out(THE_PANE_ARROWS),
         RevealPaneHead => Part::Out(A_HEAD),
         GoToRecentPane | GoToRecentPaneInTab | FocusBackInWindow | FocusBackInTab | FocusBackInProject => Part::Out(THE_TRAIL),
         RenamePane => Part::Out(A_PANE_NAME),

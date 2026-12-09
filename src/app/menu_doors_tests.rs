@@ -110,10 +110,13 @@ fn each_submenu_of_choices_is_listed_with_its_door_on_windows_and_is_made_of_way
         assert_eq!(Command::ALL.iter().filter(|row| row.title() == title).count(), 1, "{name}: the palette has one row, `{title}`");
     }
     // A submenu that is not listed would have its lines counted as lone ones by the test above; one that is gone from the menu is taken out of the list.
+    // MENDED to the new fact (b5152): a submenu whose every line has a row of the key table (Focus Pane, Resize Pane and Move Pane of the Shell menu) has no line that the test above
+    // would count, and each of its lines has its key on Windows in the table, so it needs no entry here; one that has a line with no row still does.
     for menu in &menus {
         for item in &menu.items {
             if let OwnedMenuItem::Submenu(sub) = item {
-                assert!(CHOICES.iter().any(|(name, _, _)| sub.name.as_ref() == *name), "{} > {}: a submenu that no list accounts for", menu.name, sub.name);
+                let keyed = sub.items.iter().all(|line| matches!(line, OwnedMenuItem::Action { action, .. } if ROWS.iter().any(|row| (row.make)().partial_eq(action.as_ref()))));
+                assert!(CHOICES.iter().any(|(name, _, _)| sub.name.as_ref() == *name) || keyed, "{} > {}: a submenu that no list accounts for", menu.name, sub.name);
             }
         }
     }

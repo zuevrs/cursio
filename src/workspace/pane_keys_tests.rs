@@ -177,3 +177,113 @@ fn a_zoomed_pane_has_no_neighbour_to_pass_and_no_divider_to_move(cx: &mut TestAp
     let after = cx.update(|cx| workspace.read(cx).tabs[0].root.clone());
     assert_eq!(format!("{before:?}"), format!("{after:?}"), "nothing moved while a pane fills the tab");
 }
+
+// The same twelve arrows asked for by words (b5152): the palette's commands, and the three submenus of the Shell menu.
+
+use crate::palette::{Choice, Command};
+
+const ARROWS: [(Command, &str, &str); 12] = [
+    (Command::FocusPaneLeft, "Focus pane left", "focus-pane-left"),
+    (Command::FocusPaneRight, "Focus pane right", "focus-pane-right"),
+    (Command::FocusPaneUp, "Focus pane up", "focus-pane-up"),
+    (Command::FocusPaneDown, "Focus pane down", "focus-pane-down"),
+    (Command::ResizePaneLeft, "Resize pane left", "resize-pane-left"),
+    (Command::ResizePaneRight, "Resize pane right", "resize-pane-right"),
+    (Command::ResizePaneUp, "Resize pane up", "resize-pane-up"),
+    (Command::ResizePaneDown, "Resize pane down", "resize-pane-down"),
+    (Command::MovePaneLeft, "Move pane left", "move-pane-left"),
+    (Command::MovePaneRight, "Move pane right", "move-pane-right"),
+    (Command::MovePaneUp, "Move pane up", "move-pane-up"),
+    (Command::MovePaneDown, "Move pane down", "move-pane-down"),
+];
+
+/// The command, run the way the palette runs it.
+fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, command: Command) {
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(command, window, cx))).expect("the window is open");
+    settle(cx, handle);
+}
+
+fn in_front(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> PaneId {
+    cx.update(|cx| workspace.read(cx).tabs[0].focused)
+}
+
+#[test]
+fn the_twelve_arrows_are_rows_of_the_palette_that_show_the_keys_of_the_rows_of_the_table() {
+    for (command, title, id) in ARROWS {
+        assert!(Command::ALL.contains(&command), "{title} is listed by the palette");
+        assert_eq!(command.title(), title);
+        assert_eq!(command.bind_id(), Some(id), "{title} shows the key of the row {id}");
+        assert!(crate::keymap::table::row_of(id).is_some(), "the table has the row {id}");
+        assert!(!command.opens_a_list(), "{title} runs at once");
+    }
+}
+
+#[gpui_kit::test]
+fn the_arrows_asked_for_by_words_do_what_the_keys_do(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, &[1, 2], 1);
+    run(cx, handle, &workspace, Command::FocusPaneRight);
+    assert_eq!(in_front(cx, &workspace), 2, "the keyboard goes to the pane on the right");
+    run(cx, handle, &workspace, Command::FocusPaneLeft);
+    assert_eq!(in_front(cx, &workspace), 1, "and back");
+    run(cx, handle, &workspace, Command::FocusPaneUp);
+    assert_eq!(in_front(cx, &workspace), 1, "no pane lies above: the keyboard stays where it is");
+
+    let start = divider_at(cx, &workspace);
+    let step = step_of(cx, &workspace);
+    run(cx, handle, &workspace, Command::ResizePaneRight);
+    let right = divider_at(cx, &workspace);
+    assert!((right - start - step).abs() <= 1.0, "a step to the right: {start} -> {right}, a step is {step}");
+    run(cx, handle, &workspace, Command::ResizePaneLeft);
+    assert!((divider_at(cx, &workspace) - start).abs() <= 1.0, "and a step back");
+
+    run(cx, handle, &workspace, Command::MovePaneRight);
+    assert_eq!(leaves(cx, &workspace), [2, 1], "the pane passes its neighbour on the right");
+    assert_eq!(in_front(cx, &workspace), 1, "and keeps the keyboard");
+    run(cx, handle, &workspace, Command::MovePaneLeft);
+    assert_eq!(leaves(cx, &workspace), [1, 2], "and passes it again the other way");
+}
+
+#[gpui_kit::test]
+fn the_palette_lists_the_arrows_where_the_tab_has_another_pane_and_not_where_it_has_none(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = open(cx, &[1, 2], 1);
+    let listed = |cx: &mut TestAppContext, command: Command| cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(command)));
+    for (command, title, _) in ARROWS {
+        assert!(listed(cx, command), "{title}: the tab has two panes");
+    }
+    // The pane that is the only one of its tab has no side to go to.
+    cx.update(|cx| workspace.update(cx, |ws, cx| {
+        ws.tabs[0].root = crate::layout::Node::Leaf(1);
+        ws.tabs[0].focused = 1;
+        cx.notify();
+    }));
+    for (command, title, _) in ARROWS {
+        assert!(!listed(cx, command), "{title}: the tab has one pane");
+    }
+}
+
+#[gpui_kit::test]
+fn the_shell_menu_has_the_arrows_as_three_submenus_of_four_lines_that_run_the_actions_of_the_keys(cx: &mut TestAppContext) {
+    use gpui_kit::OwnedMenuItem;
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::app::set_menus(cx);
+    });
+    let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+    let shell = menus.iter().find(|menu| menu.name.as_ref() == "Shell").expect("the Shell menu");
+    for (title, kind) in [("Focus Pane", "FocusPane"), ("Resize Pane", "ResizePane"), ("Move Pane", "MovePane")] {
+        let found = shell.items.iter().find_map(|item| match item {
+            OwnedMenuItem::Submenu(menu) if menu.name.as_ref() == title => Some(menu),
+            _ => None,
+        });
+        let submenu = found.unwrap_or_else(|| panic!("{title} is a submenu of the Shell menu"));
+        let said: Vec<String> = submenu
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                OwnedMenuItem::Action { action, .. } => Some(action.name().rsplit("::").next().unwrap_or_default().to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, [format!("{kind}Left"), format!("{kind}Right"), format!("{kind}Up"), format!("{kind}Down")], "{title}");
+    }
+}

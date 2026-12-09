@@ -39,6 +39,16 @@ fn turns(from: usize, count: usize) -> Vec<Event> {
     said
 }
 
+/// `count` answers of the agent as a window hears them from the turn `from` on, with no message of the person: a short answer and the end of its turn.
+fn answers(from: usize, count: usize) -> Vec<Event> {
+    let mut said = Vec::new();
+    for n in from..from + count {
+        said.push(Event::Said { text: format!("Answer {n}: what was found in the files, in a few words."), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    said
+}
+
 /// A window of two tabs: the first has the Thread (twenty turns, sixty items, at its end), the second a pane of its own. The first is in front.
 fn scene(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, workspace) = window(cx, |window, cx| {
@@ -125,8 +135,16 @@ fn go_to_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entit
     assert_eq!(drawn(cx, handle), ix == 0, "the Thread is in the window when its tab is in front, and only then (tab {ix})");
 }
 
+/// What the agent says while the Thread is not drawn, as the pane takes it in: the batch is heard and the pane says once that it has news (`Terminal::handle_events` does), which is what
+/// the Thread's list is told by. A batch that is heard and never said (what `Terminal::hears` does alone) leaves the list as it was: the rows that came are not in it, whether the tab
+/// is hidden or not, and a test that told it so asked nothing of the follow (b5040).
 fn tell(cx: &mut TestAppContext, workspace: &Entity<Workspace>, said: Vec<Event>) {
-    cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.clone().update(cx, |terminal, cx| terminal.hears(&said, cx)));
+    cx.update(|cx| {
+        workspace.read(cx).panes[&THREAD].terminal.clone().update(cx, |terminal, cx| {
+            terminal.hears(&said, cx);
+            cx.notify();
+        })
+    });
 }
 
 /// Reads the Thread away from its end and says which item it is read at.
@@ -147,8 +165,9 @@ fn a_thread_read_away_from_its_end_is_read_at_the_same_item_after_another_tab_wa
     let item = read_away(cx, handle, &workspace);
 
     go_to_tab(cx, handle, &workspace, 1);
-    // What the agent says while its tab is hidden: three turns.
-    tell(cx, &workspace, turns(20, 3));
+    // What the agent says while its tab is hidden: three answers, each with the end of its turn. (A message of the person among them is a turn of his own, which takes the reader to the end:
+    // the test below.)
+    tell(cx, &workspace, answers(20, 3));
     settle(cx, handle);
     go_to_tab(cx, handle, &workspace, 0);
 
@@ -161,9 +180,9 @@ fn a_thread_read_away_from_its_end_is_read_at_the_same_item_after_another_tab_wa
         wheel(cx, handle, -3000.0);
     }
     assert_eq!(place(cx, &workspace), None, "the reader who goes down to the end is at the end");
-    // NOT asked here, because it does not hold yet (b5040): `end_in_sight` is false at this point, for the window still draws the answer that was the last before the trip (the highest answer drawn is
-    // the old one) and none of the three that came while the tab was hidden, though the list says that it is at its end. The place of the first half is what this test keeps; whoever mends the
-    // follow of a Thread over a hidden tab puts the question back, here and in the test below.
+    // The question that was held back (b5040): the reader who goes down to the end sees the newest answer. It was held back because the window drew the answer that was the last before the trip and
+    // none of the three that came while the tab was hidden; `tell` did not say that the pane had news, so the list was never given the rows (the fault was the test's, not the Thread's).
+    assert!(end_in_sight(cx, handle, &workspace), "the reader who went down to the end is shown the newest answer, which came while the tab was hidden");
 }
 
 #[gpui_kit::test]
@@ -183,9 +202,9 @@ fn a_thread_read_away_from_its_end_is_read_at_the_same_item_after_several_trips_
     let (_guard, handle, workspace) = scene(cx);
     let item = read_away(cx, handle, &workspace);
 
-    // The agent is asked something from another window (the turn begins), answers in pieces while the tab is hidden, and ends it.
+    // A turn begins on its own (what woke the agent is no message of the person), the agent answers in pieces while the tab is hidden, and ends it.
     go_to_tab(cx, handle, &workspace, 1);
-    tell(cx, &workspace, vec![Event::User { text: "one more".into(), queued: false, files: Vec::new() }, Event::Started]);
+    tell(cx, &workspace, vec![Event::Started]);
     settle(cx, handle);
     go_to_tab(cx, handle, &workspace, 0);
     go_to_tab(cx, handle, &workspace, 1);
@@ -206,11 +225,27 @@ fn a_thread_at_its_end_is_at_its_end_after_another_tab_was_shown_and_rows_came(c
     assert!(end_in_sight(cx, handle, &workspace), "a Thread begins at its end: its last answer is in the window");
 
     go_to_tab(cx, handle, &workspace, 1);
-    tell(cx, &workspace, turns(20, 3));
+    tell(cx, &workspace, answers(20, 3));
     settle(cx, handle);
     go_to_tab(cx, handle, &workspace, 0);
 
     assert_eq!(place(cx, &workspace), None, "read at the end, it is at the end of what came");
-    // `None` is also what a list says that has laid out nothing, and here it says it of a list that draws the OLD end: the newest answer is not in the window after the trip (b5040: the
-    // highest answer drawn is the one that was the last before it), so `end_in_sight` is not asked of it yet, as in the test above, where the same fault stands.
+    // `None` is also what a list says that has laid out nothing, so the rows that the window draws are asked too (b5040): the newest answer, which came while the tab was hidden, is in the window.
+    assert!(end_in_sight(cx, handle, &workspace), "a reader at the end of the Thread is shown its newest answer when the tab comes back");
+}
+
+#[gpui_kit::test]
+fn a_message_of_the_person_that_came_while_the_tab_was_hidden_is_a_turn_of_his_own_and_takes_the_reader_to_the_end(cx: &mut TestAppContext) {
+    // The rule of `motion::goes_to_end`: what the agent does leaves a reader where he reads, a turn that the person sent (`Came::You`) is one he wants to see go, wherever he was. The window
+    // cannot tell that a message came from another window, so a Thread that is shown again with such a message in it is at its end.
+    let (_guard, handle, workspace) = scene(cx);
+    read_away(cx, handle, &workspace);
+
+    go_to_tab(cx, handle, &workspace, 1);
+    tell(cx, &workspace, turns(20, 1));
+    settle(cx, handle);
+    go_to_tab(cx, handle, &workspace, 0);
+
+    assert_eq!(place(cx, &workspace), None, "a turn of the person is followed to its end");
+    assert!(end_in_sight(cx, handle, &workspace), "and its answer is in the window");
 }

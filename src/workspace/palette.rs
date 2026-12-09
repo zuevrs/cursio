@@ -1067,6 +1067,8 @@ impl Workspace {
                     Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
                     // The panes of the tab in front, the floats counted: there is another to close when it has more than the one that has the keyboard (b1618).
                     Command::CloseOtherPanes => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
+                    // The twelve that go to a side of the pane that has the keyboard (`pane_keys.rs`): there is a side to go to only where the tab has another pane.
+                    Command::FocusPaneLeft | Command::FocusPaneRight | Command::FocusPaneUp | Command::FocusPaneDown | Command::ResizePaneLeft | Command::ResizePaneRight | Command::ResizePaneUp | Command::ResizePaneDown | Command::MovePaneLeft | Command::MovePaneRight | Command::MovePaneUp | Command::MovePaneDown => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     // The tab that was in front before this one, when it is still there (`tab_history.rs`): the same question as closing the tab in front asks.
                     Command::GoToRecentTab => self.tab_to_return_to(self.active).is_some(),
                     // Another project of the list that is not folded away to walk to (`project_walk.rs`): a window with one project, or with the others folded, has none.

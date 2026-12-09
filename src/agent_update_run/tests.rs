@@ -373,3 +373,112 @@ fn the_way_a_test_has_by_default_reaches_no_program_of_the_machine() {
     }
     assert_eq!(update(&way, "claude update", Some("1"), unread), State::NeedsTerminal(Needs::Program));
 }
+
+// A copy that Homebrew put on the computer is not given the card's npm line.
+
+#[test]
+fn only_an_npm_install_line_is_told_from_the_agents_own_update() {
+    assert!(is_npm_line("npm install -g @google/gemini-cli") && is_npm_line("  npm install -g @deepseek-ai/dsh"));
+    assert!(!is_npm_line("claude update") && !is_npm_line("brew upgrade gemini-cli") && !is_npm_line("npm view @google/gemini-cli version"));
+    for vendor in crate::testkit::vendors::all() {
+        let Some(line) = vendor.spec().update_line else { continue };
+        assert_eq!(is_npm_line(line), line.starts_with("npm "), "{}: only a line of npm is held back for a copy of brew's", vendor.spec().key);
+    }
+}
+
+/// The places of a throw-away computer: a Cellar with a program, an npm folder with one, a folder `bin` that links the one of the Cellar (as brew does), and a folder of stand-ins first on the PATH.
+#[cfg(unix)]
+struct Places {
+    _scratch: crate::testkit::scratch::Scratch,
+    root: PathBuf,
+}
+
+#[cfg(unix)]
+impl Places {
+    fn new(name: &str) -> Places {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let scratch = crate::testkit::scratch::Scratch::new(name);
+        let root = scratch.create().to_path_buf();
+        let (cellar, npm) = (root.join("Cellar/gemini-cli/0.72.1/bin"), root.join("nvm/node/lib/node_modules/@google/gemini-cli/bin"));
+        for dir in [cellar.clone(), npm.clone(), root.join("bin"), root.join("standins")] {
+            std::fs::create_dir_all(dir).expect("a folder of the throw-away computer");
+        }
+        std::fs::write(cellar.join("gemini"), "#!/bin/sh\n").expect("a program of the Cellar");
+        std::fs::write(npm.join("gemini"), "#!/bin/sh\n").expect("a program of npm");
+        symlink(cellar.join("gemini"), root.join("bin/gemini")).expect("brew's link");
+        // The stand-ins leave a mark when they are run: `npm` and an agent's own `agent-update`.
+        for name in ["npm", "agent-update"] {
+            let program = root.join("standins").join(name);
+            std::fs::write(&program, format!("#!/bin/sh\ntouch \"{}/ran-{name}\"\n", root.display())).expect("a stand-in");
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("made to run");
+        }
+        Places { _scratch: scratch, root }
+    }
+
+    fn way(&self) -> Way {
+        sh(AMPLE).with_path(&self.root.join("standins"))
+    }
+
+    fn ran(&self, name: &str) -> bool {
+        self.root.join(format!("ran-{name}")).exists()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_is_from_brew_when_its_place_with_every_link_followed_is_in_a_cellar() {
+    let places = Places::new("brewed-place");
+    assert!(is_from_brew(&places.root.join("bin/gemini")), "the link in `bin` leads into the Cellar");
+    assert!(is_from_brew(&places.root.join("Cellar/gemini-cli/0.72.1/bin/gemini")));
+    assert!(!is_from_brew(&places.root.join("nvm/node/lib/node_modules/@google/gemini-cli/bin/gemini")), "a copy that npm put somewhere is not one of brew's");
+    assert!(!is_from_brew(&places.root.join("bin/not-there")), "a program that cannot be looked at is not taken for one");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_npm_line_is_not_run_for_a_copy_that_came_with_brew_and_the_row_names_the_line_that_updates_it() {
+    let places = Places::new("brewed-update");
+    let line = "npm install -g @google/gemini-cli";
+    let install = crate::vendors::VendorId::Gemini.spec().install;
+    let came = update_of(&places.way(), line, Some(&places.root.join("bin/gemini")), install, Some("0.72.1"), || panic!("no version is read after a line that was not run"));
+    let State::Failed { why } = came else { panic!("a copy of brew's is no update by npm: {came:?}") };
+    assert!(why.contains("brew upgrade gemini-cli"), "the card's own brew way gives the line that updates it: {why}");
+    assert!(!places.ran("npm"), "nothing was run: a second copy under npm is what the row would have come to");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_npm_line_is_run_for_any_other_copy_and_a_line_that_is_not_npm_is_run_for_every_copy() {
+    let places = Places::new("npm-update");
+    let line = "npm install -g @google/gemini-cli";
+    let install = crate::vendors::VendorId::Gemini.spec().install;
+    // A copy that npm put there, and a program that the shell does not find: the line runs and the version read again says what it came to.
+    for program in [Some(places.root.join("nvm/node/lib/node_modules/@google/gemini-cli/bin/gemini")), None] {
+        let came = update_of(&places.way(), line, program.as_deref(), install, Some("0.72.1"), || Ok("0.73.0".to_string()));
+        assert_eq!(came, State::Done { now: "0.73.0".to_string() }, "{program:?}");
+        assert!(places.ran("npm"), "{program:?}: the line ran");
+        std::fs::remove_file(places.root.join("ran-npm")).expect("the mark of the run");
+    }
+    // The agent's own update changes the copy that runs, whichever way it came: it is never held back.
+    let came = update_of(&places.way(), "agent-update", Some(&places.root.join("bin/gemini")), install, Some("0.72.1"), || Ok("0.73.0".to_string()));
+    assert_eq!(came, State::Done { now: "0.73.0".to_string() });
+    assert!(places.ran("agent-update") && !places.ran("npm"));
+}
+
+#[test]
+fn the_row_of_a_brewed_copy_names_the_line_of_the_cards_own_brew_way_and_says_brew_where_the_way_is_not_that_line() {
+    assert!(brewed_words("brew install gemini-cli").contains("brew upgrade gemini-cli"));
+    assert!(brewed_words("brew install --cask some-cli").contains("brew upgrade --cask some-cli"));
+    let said = brewed_words("some other way of brew's");
+    assert!(said.contains("brew") && !said.contains("upgrade"), "no line is made up where the card's way is not `brew install NAME`: {said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_card_with_no_way_of_its_own_with_brew_keeps_its_npm_line_for_a_copy_in_a_cellar() {
+    let places = Places::new("no-brew-way");
+    // dsh's card has an npm line and no way with brew, and the dsh of Homebrew is another program: its line is run as it was.
+    let came = update_of(&places.way(), "npm install -g @deepseek-ai/dsh", Some(&places.root.join("bin/gemini")), &[], Some("0.1.5"), || Ok("0.2.0".to_string()));
+    assert_eq!(came, State::Done { now: "0.2.0".to_string() });
+    assert!(places.ran("npm"), "the line ran: nothing can be said of how to update a program of that name from Homebrew");
+}

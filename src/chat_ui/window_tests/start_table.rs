@@ -132,6 +132,38 @@ fn an_agent_that_says_it_is_getting_itself_ready_is_told_why_under_its_line_wher
     }
 }
 
+#[gpui_kit::test]
+fn the_last_line_an_agent_printed_stands_under_the_line_of_its_first_time_install_as_under_the_count_of_any_start(cx: &mut TestAppContext) {
+    // Hermes Agent syncs its dependencies for minutes and prints while it does (b5660): the line says it is getting itself ready, and what it printed last is the one sign that it goes on. Before this the
+    // line was dropped in this state and kept for every other, so the person who most needed it did not have it. A start that is told nothing of what was printed has no such line.
+    for who in ["Hermes Agent", "Claude Code"] {
+        let (_guard, handle, terminal, _view) = slash_window(cx, vec![Event::Reset, Event::Preparing { who: who.into(), secs: 0 }]);
+        cx.update_window(handle, |_, window, cx| {
+            drawn_with_the_line(window, cx);
+            widgets::advance_clock(Duration::from_secs(30));
+            tell(cx, &terminal, Event::Preparing { who: who.into(), secs: 30 });
+            let quiet = drawn(window, cx);
+            assert!(!quiet.contains_key("chat-starting-printed"), "{who}: nothing was printed, so nothing is said of it: {:?}", quiet.keys().collect::<Vec<_>>());
+
+            tell(cx, &terminal, Event::Printing { line: Some("Resolved 31 packages in 1.2s".into()) });
+            let told = drawn(window, cx);
+            let (first, printed) = (told["chat-starting"], told.get("chat-starting-printed"));
+            assert_eq!(printed.is_some(), !steady(), "{who}: the line that the agent printed stands in the install's state too: {:?}", told.keys().collect::<Vec<_>>());
+            if let Some(printed) = printed {
+                assert!(printed.1 >= first.1 + first.3 - 0.5, "{who}: it stands under the first line, and under the reason where the card has one: {printed:?} {first:?}");
+                if let Some(reason) = told.get("chat-starting-silent") {
+                    assert!(printed.1 >= reason.1 + reason.3 - 0.5, "{who}: and under the reason: {printed:?} {reason:?}");
+                }
+            }
+
+            // A line that came and was taken back (a blank one) is no line.
+            tell(cx, &terminal, Event::Printing { line: None });
+            assert!(!drawn(window, cx).contains_key("chat-starting-printed"), "{who}: a start that is told no line has none");
+        })
+        .unwrap();
+    }
+}
+
 /// Mended to the new fact (b5701): the card of dsh names a long first start, so its line and its count come with the first second and no longer with the sixth (the quiet six seconds are every other card's
 /// and `a_start_that_is_started_shows_nothing_for_six_seconds...` keeps them); the pin said `secs >= START_AFTER` for the line and for the card's words under it.
 #[gpui_kit::test]

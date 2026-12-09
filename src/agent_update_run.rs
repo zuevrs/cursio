@@ -421,6 +421,48 @@ pub fn update(way: &Way, line: &str, before: Option<&str>, read: impl FnOnce() -
     came_to(way.run(line), before, read)
 }
 
+/// Whether `line` is a card's npm way of getting an agent (`npm install -g PACKAGE`): the one kind of line that puts a copy of its own on the computer beside the one that runs, where the
+/// agent's own `update` would have changed the copy that runs.
+pub fn is_npm_line(line: &str) -> bool {
+    line.trim_start().starts_with("npm install -g ")
+}
+
+/// Whether `program` is a copy that Homebrew put on the computer: the place it stands in, with every link followed, is in a `Cellar` or a `Caskroom`. A program that cannot be looked at is not taken for one.
+pub fn is_from_brew(program: &Path) -> bool {
+    std::fs::canonicalize(program).is_ok_and(|place| place.components().any(|part| matches!(part.as_os_str().to_str(), Some("Cellar" | "Caskroom"))))
+}
+
+/// What a row says of an agent whose copy came with Homebrew and whose card has only an npm line for an update: the line that would be run puts a second copy of the agent under npm and leaves
+/// the first as it was, so the version does not change and the row would say that the update failed. `brew` is the card's own way of getting it with brew (`brew install NAME`), and the person
+/// is told the line that updates what that put there.
+pub fn brewed_words(brew: &str) -> String {
+    match brew.strip_prefix("brew install ") {
+        Some(rest) => tr_f!("it came with Homebrew, which an npm line would not update: run `brew upgrade {}`", rest),
+        None => tr!("it came with Homebrew, which an npm line would not update: update it with brew").to_string(),
+    }
+}
+
+/// `update` for the agent whose card is `install`ed in the ways it names, with its program at `program` (where the shell finds it, if it does): a copy from Homebrew is not given the card's npm line,
+/// which would put a second copy of it under npm (`is_from_brew`, `brewed_words`), and nothing is run for it. Any other line, and any other copy, is `update`. A card with no way of its own
+/// with brew is not asked: a program of its name in a Cellar may be another program altogether (the `dsh` of Homebrew is a shell), and nothing can be said of how to update it.
+pub fn update_of(
+    way: &Way,
+    line: &str,
+    program: Option<&Path>,
+    install: &[crate::vendors::first_hour::InstallWay],
+    before: Option<&str>,
+    read: impl FnOnce() -> Result<String, String>,
+) -> State {
+    let brew = install.iter().find(|way| way.label == "brew").map(|way| way.line);
+    if let Some(brew) = brew
+        && is_npm_line(line)
+        && program.is_some_and(is_from_brew)
+    {
+        return State::Failed { why: brewed_words(brew) };
+    }
+    update(way, line, before, read)
+}
+
 /// Whether the end of what a line said asks the person for something, and what: a question that wants an answer, a password, a permission.
 fn asks_of(tail: &str) -> Option<Needs> {
     let text = plain(tail).to_lowercase();

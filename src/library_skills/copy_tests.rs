@@ -93,6 +93,70 @@ fn a_copy_of_the_skill_is_told_from_the_persons_own_folder_and_from_a_copy_the_l
 }
 
 #[test]
+fn a_file_the_person_changed_in_a_copy_makes_it_theirs_and_neither_set_up_nor_take_out_touches_it() {
+    let root = Scratch::new("copy-edited");
+    root.create();
+    let library = Library::at(root.join("lib"));
+    library.add_skill("pdf", "Make a PDF", "Step one", false).unwrap();
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    let folders = Folders::under(root.path());
+    let skills = folders.skills_dir(Agent::Claude).unwrap();
+    std::fs::create_dir_all(&skills).unwrap();
+    let (target, link) = (library.skill_dir("pdf"), skills.join("pdf"));
+    place_skill(&target, &link, true, &refused).unwrap();
+    assert!(link.join(WRITTEN).is_file(), "the copy says what it was written with");
+    assert_eq!(copied(&link, &target), Copied::Same, "and that file is none of the skill's");
+
+    // The person mends the skill where the agent reads it, and the library's own skill moves on meanwhile.
+    let as_written = std::fs::read(link.join("SKILL.md")).unwrap();
+    std::fs::write(link.join("SKILL.md"), "Step one, as I like it").unwrap();
+    library.add_skill("pdf", "Make a PDF", "Step one, and a new step two", true).unwrap();
+    assert_eq!(copied(&link, &target), Copied::NotOurs, "a change of theirs makes the copy theirs");
+    assert!(matches!(state_in(&library, &skills, "pdf"), State::Different(why) if why.contains("a folder of its own")));
+    for remove in [false, true] {
+        let plan = skills_plan(&library, Agent::Claude, &folders, &["pdf".to_string()], remove);
+        assert!(matches!(&plan.steps[0], Step::Refuse { .. }), "remove {remove}: {:?}", plan.steps);
+        apply(&plan);
+        assert_eq!(std::fs::read_to_string(link.join("SKILL.md")).unwrap(), "Step one, as I like it", "remove {remove}: their change is still there");
+    }
+
+    // A file put back as it was written is no change: the library's skill has moved on from the copy, and the copy is put right as it was.
+    std::fs::write(link.join("SKILL.md"), &as_written).unwrap();
+    assert_eq!(copied(&link, &target), Copied::Stale, "nothing of theirs is left in it");
+    // A copy that is the library's skill file for file is the same, whoever brought it there.
+    std::fs::write(link.join("SKILL.md"), std::fs::read(target.join("SKILL.md")).unwrap()).unwrap();
+    assert_eq!(copied(&link, &target), Copied::Same);
+}
+
+#[test]
+fn a_copy_left_as_written_is_stale_when_the_library_moves_on_and_one_made_before_the_record_is_told_by_the_library_alone() {
+    let (root, library, skills) = world("copy-no-record");
+    let (target, link) = (library.skill_dir("pdf"), skills.join("pdf"));
+    place_skill(&target, &link, true, &refused).unwrap();
+    // A touch that writes the same bytes is no change.
+    std::fs::write(link.join("SKILL.md"), std::fs::read(link.join("SKILL.md")).unwrap()).unwrap();
+    library.add_skill("pdf", "Make a PDF", "Step one, and a new step two", true).unwrap();
+    assert_eq!(copied(&link, &target), Copied::Stale, "nobody changed the copy: the library did");
+
+    std::fs::remove_file(link.join(WRITTEN)).unwrap();
+    std::fs::write(link.join("SKILL.md"), "mine").unwrap();
+    assert_eq!(copied(&link, &target), Copied::Stale, "a copy with no record has nothing to tell its owner's change by, and is put right as it always was");
+
+    // A skill with no mark of its own, as a plugin's has none, is given one that says where it came from, and the record covers that file as well.
+    let plugin = root.join("plugin").join("deploy");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(plugin.join("SKILL.md"), "Deploy").unwrap();
+    let copy = skills.join("deploy");
+    place_skill(&plugin, &copy, true, &refused).unwrap();
+    assert_eq!(copied(&copy, &plugin), Copied::Same);
+    std::fs::write(copy.join("SKILL.md"), "Deploy my way").unwrap();
+    std::fs::write(plugin.join("SKILL.md"), "Deploy, new").unwrap();
+    assert_eq!(copied(&copy, &plugin), Copied::NotOurs, "their change to a plugin's copy is theirs");
+    std::fs::write(copy.join("SKILL.md"), "Deploy").unwrap();
+    assert_eq!(copied(&copy, &plugin), Copied::Stale, "put back as it was written, it is a copy that the plugin has moved on from");
+}
+
+#[test]
 fn set_up_again_puts_a_stale_copy_right_and_take_out_removes_a_copy_that_cursio_made_and_nothing_else() {
     let root = Scratch::new("copy-plans");
     root.create();

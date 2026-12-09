@@ -966,6 +966,30 @@ pub enum Command {
     /// The settings are opened on the Automations page with the empty form of a new Automation in sight, as the bar's `New automation` does: an agent that stands ready and starts by itself at the
     /// times it is given, asked for in the words that a person has for it. It has no key of its own.
     NewStandingAgent,
+    /// The keyboard goes to the pane that lies on the left of the one that has it, as the arrow key does (`move_focus`). It is listed while the tab has another pane. Its key is Option-Command-Left.
+    FocusPaneLeft,
+    /// The keyboard goes to the pane that lies on the right of the one that has it, as the arrow key does (`move_focus`). It is listed while the tab has another pane. Its key is Option-Command-Right.
+    FocusPaneRight,
+    /// The keyboard goes to the pane that lies above the one that has it, as the arrow key does (`move_focus`). It is listed while the tab has another pane. Its key is Option-Command-Up.
+    FocusPaneUp,
+    /// The keyboard goes to the pane that lies below the one that has it, as the arrow key does (`move_focus`). It is listed while the tab has another pane. Its key is Option-Command-Down.
+    FocusPaneDown,
+    /// The divider along the edge of the pane that has the keyboard goes one step to the left, as the arrow key does (`resize_by_key`). It is listed while the tab has another pane. Its key is Control-Command-Left.
+    ResizePaneLeft,
+    /// The divider along the edge of the pane that has the keyboard goes one step to the right, as the arrow key does (`resize_by_key`). It is listed while the tab has another pane. Its key is Control-Command-Right.
+    ResizePaneRight,
+    /// The divider along the edge of the pane that has the keyboard goes one step up, as the arrow key does (`resize_by_key`). It is listed while the tab has another pane. Its key is Control-Command-Up.
+    ResizePaneUp,
+    /// The divider along the edge of the pane that has the keyboard goes one step down, as the arrow key does (`resize_by_key`). It is listed while the tab has another pane. Its key is Control-Command-Down.
+    ResizePaneDown,
+    /// The pane that has the keyboard passes the pane that lies on its left and keeps the keyboard, as the arrow key does (`move_by_key`). It is listed while the tab has another pane. Its key is Option-Shift-Command-Left.
+    MovePaneLeft,
+    /// The pane that has the keyboard passes the pane that lies on its right and keeps the keyboard, as the arrow key does (`move_by_key`). It is listed while the tab has another pane. Its key is Option-Shift-Command-Right.
+    MovePaneRight,
+    /// The pane that has the keyboard passes the pane that lies above it and keeps the keyboard, as the arrow key does (`move_by_key`). It is listed while the tab has another pane. Its key is Option-Shift-Command-Up.
+    MovePaneUp,
+    /// The pane that has the keyboard passes the pane that lies below it and keeps the keyboard, as the arrow key does (`move_by_key`). It is listed while the tab has another pane. Its key is Option-Shift-Command-Down.
+    MovePaneDown,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1298,6 +1322,18 @@ impl Command {
         Command::RenameProject,
         Command::MoveFloatingPaneToNextCorner,
         Command::NewStandingAgent,
+        Command::FocusPaneLeft,
+        Command::FocusPaneRight,
+        Command::FocusPaneUp,
+        Command::FocusPaneDown,
+        Command::ResizePaneLeft,
+        Command::ResizePaneRight,
+        Command::ResizePaneUp,
+        Command::ResizePaneDown,
+        Command::MovePaneLeft,
+        Command::MovePaneRight,
+        Command::MovePaneUp,
+        Command::MovePaneDown,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1630,6 +1666,18 @@ impl Command {
             Command::GoToRecentTabInProject => tr_const!("Go to recent tab in project"),
             Command::FocusBackInProject => tr_const!("Focus back in project"),
             Command::RenameProject => tr_const!("Rename project\u{2026}"),
+            Command::FocusPaneLeft => tr_const!("Focus pane left"),
+            Command::FocusPaneRight => tr_const!("Focus pane right"),
+            Command::FocusPaneUp => tr_const!("Focus pane up"),
+            Command::FocusPaneDown => tr_const!("Focus pane down"),
+            Command::ResizePaneLeft => tr_const!("Resize pane left"),
+            Command::ResizePaneRight => tr_const!("Resize pane right"),
+            Command::ResizePaneUp => tr_const!("Resize pane up"),
+            Command::ResizePaneDown => tr_const!("Resize pane down"),
+            Command::MovePaneLeft => tr_const!("Move pane left"),
+            Command::MovePaneRight => tr_const!("Move pane right"),
+            Command::MovePaneUp => tr_const!("Move pane up"),
+            Command::MovePaneDown => tr_const!("Move pane down"),
         }
     }
 
@@ -2081,6 +2129,18 @@ impl Command {
             Command::RecentTabs => "recent-tabs",
             Command::RecentTabsOldest => "recent-tabs-oldest",
             Command::GoToRecentTab => "go-to-recent-tab",
+            Command::FocusPaneLeft => "focus-pane-left",
+            Command::FocusPaneRight => "focus-pane-right",
+            Command::FocusPaneUp => "focus-pane-up",
+            Command::FocusPaneDown => "focus-pane-down",
+            Command::ResizePaneLeft => "resize-pane-left",
+            Command::ResizePaneRight => "resize-pane-right",
+            Command::ResizePaneUp => "resize-pane-up",
+            Command::ResizePaneDown => "resize-pane-down",
+            Command::MovePaneLeft => "move-pane-left",
+            Command::MovePaneRight => "move-pane-right",
+            Command::MovePaneUp => "move-pane-up",
+            Command::MovePaneDown => "move-pane-down",
             Command::ToggleDensity => return None,
         })
     }
@@ -2590,6 +2650,18 @@ impl Command {
             Command::GoToRecentTabInProject => tr_const!("recent last previous toggle alternate swap switch tab this project folder group session only inside within"),
             Command::FocusBackInProject => tr_const!("focus back history walk step undo previous earlier older pane this project folder group session only inside within"),
             Command::RenameProject => tr_const!("rename project name call called title label folder group session logo change give"),
+            Command::FocusPaneLeft => tr_const!("focus pane left west go move keyboard neighbour next beside switch cursor split window"),
+            Command::FocusPaneRight => tr_const!("focus pane right east go move keyboard neighbour next beside switch cursor split window"),
+            Command::FocusPaneUp => tr_const!("focus pane up north go move keyboard neighbour next beside switch cursor split window"),
+            Command::FocusPaneDown => tr_const!("focus pane down south go move keyboard neighbour next beside switch cursor split window"),
+            Command::ResizePaneLeft => tr_const!("resize pane left west divider split size wider narrower smaller bigger edge step grow shrink"),
+            Command::ResizePaneRight => tr_const!("resize pane right east divider split size wider narrower smaller bigger edge step grow shrink"),
+            Command::ResizePaneUp => tr_const!("resize pane up north divider split size wider narrower smaller bigger edge step grow shrink"),
+            Command::ResizePaneDown => tr_const!("resize pane down south divider split size wider narrower smaller bigger edge step grow shrink"),
+            Command::MovePaneLeft => tr_const!("move pane left west swap shift side place arrange reorder pass beside split window"),
+            Command::MovePaneRight => tr_const!("move pane right east swap shift side place arrange reorder pass beside split window"),
+            Command::MovePaneUp => tr_const!("move pane up north swap shift side place arrange reorder pass beside split window"),
+            Command::MovePaneDown => tr_const!("move pane down south swap shift side place arrange reorder pass beside split window"),
         }
     }
 }

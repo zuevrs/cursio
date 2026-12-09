@@ -821,6 +821,25 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Zoom Pane"), ZoomPane),
             // The pane that has the keyboard leaves the split and floats over it (b5152, Rex Beta's pane lines); the key is its row's.
             MenuItem::action(tr!("Pop Out Pane"), PopOutPane),
+            // The arrows of the pane that has the keyboard, each a submenu of the four sides: the keys are rows of the key table, and the palette has a row for each of the twelve (b5152).
+            MenuItem::submenu(Menu::new(tr!("Focus Pane")).items([
+                MenuItem::action(tr!("On the Left"), FocusPaneLeft),
+                MenuItem::action(tr!("On the Right"), FocusPaneRight),
+                MenuItem::action(tr!("Above"), FocusPaneUp),
+                MenuItem::action(tr!("Below"), FocusPaneDown),
+            ])),
+            MenuItem::submenu(Menu::new(tr!("Resize Pane")).items([
+                MenuItem::action(tr!("To the Left"), ResizePaneLeft),
+                MenuItem::action(tr!("To the Right"), ResizePaneRight),
+                MenuItem::action(tr!("Upward"), ResizePaneUp),
+                MenuItem::action(tr!("Downward"), ResizePaneDown),
+            ])),
+            MenuItem::submenu(Menu::new(tr!("Move Pane")).items([
+                MenuItem::action(tr!("To the Left"), MovePaneLeft),
+                MenuItem::action(tr!("To the Right"), MovePaneRight),
+                MenuItem::action(tr!("Upward"), MovePaneUp),
+                MenuItem::action(tr!("Downward"), MovePaneDown),
+            ])),
             MenuItem::separator(),
             MenuItem::action(tr!("Close Pane"), ClosePane),
             // Close other panes has no row of its own in the key table (the palette made one, with no key until a person gives it one): the line asks for that row, and shows the key that row has.

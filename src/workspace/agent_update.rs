@@ -159,7 +159,11 @@ impl Workspace {
         let task = cx.spawn(async move |this, cx| {
             let came = cx
                 .background_executor()
-                .spawn(async move { run::update(&way, line, asked.as_deref(), || crate::update_check::agents::read_again(vendor, &dirs)) })
+                .spawn(async move {
+                    // Where the shell finds the agent: an npm line is not run for a copy that came with Homebrew (`update_of`), and the places are looked at here and not on the window's thread.
+                    let program = crate::agents::find(vendor.spec().tui_binary, &dirs);
+                    run::update_of(&way, line, program.as_deref(), vendor.spec().install, asked.as_deref(), || crate::update_check::agents::read_again(vendor, &dirs))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
         });

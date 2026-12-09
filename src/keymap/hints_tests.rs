@@ -140,11 +140,36 @@ fn the_palette_says_the_keys_it_said_before() {
     }
 }
 
+/// The commands that came after the list above, each with the key of a row that was in the table already: the twelve arrows of the pane that has the keyboard, which the keys ran
+/// before the palette had a line for each of them.
+const SINCE: [(Command, &str); 12] = [
+    (Command::FocusPaneLeft, "⌥⌘←"),
+    (Command::FocusPaneRight, "⌥⌘→"),
+    (Command::FocusPaneUp, "⌥⌘↑"),
+    (Command::FocusPaneDown, "⌥⌘↓"),
+    (Command::ResizePaneLeft, "⌃⌘←"),
+    (Command::ResizePaneRight, "⌃⌘→"),
+    (Command::ResizePaneUp, "⌃⌘↑"),
+    (Command::ResizePaneDown, "⌃⌘↓"),
+    (Command::MovePaneLeft, "⌥⇧⌘←"),
+    (Command::MovePaneRight, "⌥⇧⌘→"),
+    (Command::MovePaneUp, "⌥⇧⌘↑"),
+    (Command::MovePaneDown, "⌥⇧⌘↓"),
+];
+
+// MENDED to the new fact (b5152): the twelve of `SINCE` have keys, so they are not among the commands that had none.
 #[test]
 fn a_command_that_had_no_keys_still_has_none() {
-    let said: Vec<Command> = OLD.iter().map(|(command, _)| *command).collect();
+    let said: Vec<Command> = OLD.iter().map(|(command, _)| *command).chain(SINCE.iter().map(|(command, _)| *command)).collect();
     for command in Command::ALL.iter().filter(|command| !said.contains(command)) {
         assert_eq!(command.shortcut(), None, "{}", command.title());
+    }
+}
+
+#[test]
+fn the_commands_that_came_with_the_key_of_a_row_that_was_there_say_it() {
+    for &(command, keys) in &SINCE {
+        assert_eq!(command.shortcut(), Some(keys), "{}", command.title());
     }
 }
 

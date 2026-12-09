@@ -13,6 +13,7 @@
 //!
 //! Nothing is done by `skills_plan`: it says what would be, which is what a dry run prints. `apply` does it.
 
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -154,7 +155,8 @@ enum Placed {
 /// What a folder that stands where the link to a skill would stand is, when it may be a copy that Cursio made (`Placed::Copied`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Copied {
-    /// No copy of this skill of the library's, or one that has something in it that the library's has not, or one with no mark of Cursio's or a `.git`: it is the person's own.
+    /// No copy of this skill of the library's, or one that has something in it that the library's has not, or one that the person changed after Cursio wrote it (`WRITTEN`), or one with no mark of
+    /// Cursio's or a `.git`: it is the person's own.
     NotOurs,
     /// The library's folder, file for file, with the mark of a copy that Cursio made in it (for a skill that has no mark of its own, the one that its copy was given) and no `.git` in it.
     Same,
@@ -224,6 +226,10 @@ fn copied(link: &Path, target: &Path) -> Copied {
         return Copied::NotOurs;
     }
     let (Some(mut mine), Some(library)) = (tree_of(link), tree_of(target)) else { return Copied::NotOurs };
+    // What the copy was when Cursio wrote it, where it said (`WRITTEN`, which is not one of the skill's files). A copy that holds other bytes than those, with the library's skill the same or
+    // not, was changed by the person after it was made, and a change of theirs is not put right by writing the library's skill over it. A copy made before the record has none: it is told by the library's skill alone.
+    let written = mine.remove(Path::new(WRITTEN)).and_then(|bytes| String::from_utf8(bytes).ok());
+    let edited = written.is_some_and(|sum| sum.trim() != sum_of(&mine));
     // A skill with no mark of its own (a plugin's) has none to take along: the copy of it was given one that says where it was made from (`mark_copy`), and that file is not one of the skill's.
     let given = mark(target).is_none() && made == copy_mark(target).as_bytes();
     if given {
@@ -231,6 +237,9 @@ fn copied(link: &Path, target: &Path) -> Copied {
     }
     if mine == library {
         return Copied::Same;
+    }
+    if edited {
+        return Copied::NotOurs;
     }
     if (given || Some(&made) == mark(target).as_ref()) && mine.keys().all(|path| library.contains_key(path)) {
         return Copied::Stale;
@@ -264,6 +273,30 @@ fn mark_copy(target: &Path, link: &Path) -> Result<(), String> {
     crate::atomic_file::write(&file, copy_mark(target).as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", shown(&file), &error))
 }
 
+/// What a copy of a skill is given besides its mark: the sum of the files that were written into it (`sum_of` of `tree_of`, the mark in, this file out). With it a file that the person changed in the
+/// copy is told from a copy that the library's skill has been changed since, and the person's change is never written over (`copied`).
+const WRITTEN: &str = ".cursio-written";
+
+/// A sum of a tree of files: each path and each file's bytes, with their lengths, in the order of the paths, so that no two trees that differ in a name or a byte have one.
+fn sum_of(tree: &BTreeMap<PathBuf, Vec<u8>>) -> String {
+    let mut sha = Sha256::new();
+    for (path, bytes) in tree {
+        let name = path.to_string_lossy();
+        sha.update((name.len() as u64).to_le_bytes());
+        sha.update(name.as_bytes());
+        sha.update((bytes.len() as u64).to_le_bytes());
+        sha.update(bytes);
+    }
+    sha.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Writes into the copy at `link` the sum of what it holds now (`WRITTEN`). A copy that is too large to be read as a tree is not one that `copied` could tell, so it gets none.
+fn record_written(link: &Path) -> Result<(), String> {
+    let Some(tree) = tree_of(link) else { return Ok(()) };
+    let file = link.join(WRITTEN);
+    crate::atomic_file::write(&file, sum_of(&tree).as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::cannot("write", shown(&file), &error))
+}
+
 /// Puts the library's skill at `target` where an agent reads it, `link`: a link to it, made by `link_with`, and where that is refused and
 /// `copy_instead` is asked for (Windows, where the refusal is for want of a right that the account does not have) a copy of the folder. A
 /// copy that cannot be made leaves nothing behind and is told with the refusal that came first, which says what the person can do about it.
@@ -282,7 +315,7 @@ fn place_skill(
     if !copy_instead || !target.is_dir() || std::fs::symlink_metadata(link).is_ok() {
         return Err(refused);
     }
-    match crate::library::copy_tree(target, link).and_then(|()| mark_copy(target, link)) {
+    match crate::library::copy_tree(target, link).and_then(|()| mark_copy(target, link)).and_then(|()| record_written(link)) {
         Ok(()) => Ok(Placed::Copied),
         Err(why) => {
             let _ = std::fs::remove_dir_all(link);
