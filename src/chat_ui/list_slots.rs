@@ -94,7 +94,7 @@ pub(super) struct Slot {
     /// For the end of a turn that failed and was tried again: how it is folded into the line that counts the tries (`chat::Fold`).
     pub(super) fold: chat::Fold,
     /// For an answer: its copy line keeps no room of its own under the answer (`message_strip`), because the answer is no longer where the
-    /// eye rests (`row_after_answer`): it hangs in the step above the next row. It is part of what the height of the row is, so the row's
+    /// eye rests (`row_after_answer`): it hangs in the step above the next row, and that row has a whole step above it (`mark_strips_over`). It is part of what the height of the row is, so the row's
     /// signature holds it: a row that gains or loses the room is measured again.
     /// For the end of a turn (`Item::Footer`) it says that a row with a place of its own comes after it: the line that it draws (the background tasks that
     /// ended, the card of the files, a turn that said nothing) keeps the room of a copy line under it while none does (`footer_row`): the last row of a
@@ -208,16 +208,18 @@ pub(super) fn work_follows(items: &[Item], history: usize, slots: &[Slot], at: u
 }
 
 /// Says in each slot from the last answer before `from` on whether its answer's copy line has no room of its own (`row_after_answer`): it hangs over the step above
-/// the row after it. That row has no more above it than any row has: a step. The end of a turn is the one row that has none (`gap_above` sets it flush against what it ends),
-/// and a visible end under an answer has a step like every other row, since the line that stood between them has gone. What is before that answer looks no further than it,
-/// and has what it had.
+/// the row after it, and that row is given a whole step to hang over. Most rows have one anyway; the two that have less are the end of a turn (`gap_above` sets it flush
+/// against what it ends) and a note (a `NOTE` from the row it is about), and the line, whose icon stands in the middle of the step above the row, was drawn over the words of
+/// either (the caption `Continued with ...` of a Thread that went on with another agent had the copy icon of the answer above it on top of its words). A row under an
+/// answer is a step from it, whatever it is. What is before that answer looks no further than it, and has what it had.
 pub(super) fn mark_strips_over(items: &[Item], history: usize, slots: &mut [Slot], from: usize) {
     // A blank has no row and is no answer: the answer that its copy line is about is the one before it.
     let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(text) if !is_blank(text))).unwrap_or(0);
     for at in first..items.len() {
         let after = row_after_answer(items, history, slots, at);
         slots[at].over = after.is_some();
-        if let Some(next) = after.filter(|&next| kind_of(&items[next]) == Kind::End) {
+        // A row inside a run (`Shown::Inside`) keeps the tight room of the run.
+        if let Some(next) = after.filter(|&next| slots[next].gap < STEP && !matches!(slots[next].shown, Shown::Inside(_))) {
             slots[next].gap = STEP;
         }
         // The line that ends the last turn is the last thing of the Thread, and the strip over the field reaches 4 points over the 24 that the list keeps under its
@@ -268,14 +270,16 @@ pub(super) fn is_one_row(first: usize, end: usize, has_row: impl Fn(usize) -> bo
 /// The room between the things of a turn, Cursor's numbers (measured from Cursor itself): every step is 14 points, round what the user said (it was
 /// 16 under it and 24 over the next) and between an answer and the work before it (12). The numbers of this file that are a room between rows
 /// (`STEP`, `NOTE` and the S1 of `gap_above`) are the set `ROW_GAPS` of `tests/thread_set.rs`, which a test there reads
-/// `gap_above` against: a room that is new has a row there with its reason. No row has another room above it because of what hangs over it: the copy line of an
-/// older answer lies over the step (`STRIP_HANG`) and asks for none.
+/// `gap_above` against: a room that is new has a row there with its reason. No row has more room above it because of what hangs over it: the copy line of an
+/// older answer lies over the step (`STRIP_HANG`) and asks for none. It asks for the step, though: a row that `gap_above` sets nearer than that (a note, the end of
+/// a turn) has a step under an answer (`mark_strips_over`).
 pub(super) const STEP: f32 = 14.0;
 /// The room round a note, a line of the window's own words: a little less than a step (it was 8).
 pub(super) const NOTE: f32 = 6.0;
 
 /// The room above a row: a step, but for what the agent did, which is a tight list (4 between calls: a row of a call is 24 in the list, its box
-/// of 26 stands a point out of it on each side, so calls are 28 apart; Cursor's are 26), a note, which is nearer, and the end of a turn, which is close to what it ends. `starts`: it is the first row of the
+/// of 26 stands a point out of it on each side, so calls are 28 apart; Cursor's are 26), a note, which is nearer, and the end of a turn, which is close to what it ends
+/// (under an answer whose copy line hangs over the step, either has the whole step: `mark_strips_over`). `starts`: it is the first row of the
 /// agent's turn.
 pub(super) fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
     match (before, kind) {

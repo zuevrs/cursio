@@ -91,6 +91,34 @@ fn a_visible_end_of_a_turn_is_a_row_that_follows_its_answer_and_stands_a_step_fr
     assert!(overs(&nothing)[2], "an end of no height is passed over to the row after it");
 }
 
+/// One row of every kind that can come under an answer (`list_slots::kind_of`): his message, another answer, a call, a note and a red one, what a helper reported, the line of a turn
+/// that failed, the checkpoint of a turn that changed files and what an undo said.
+fn rows_that_can_follow_an_answer() -> Vec<(&'static str, Item)> {
+    vec![
+        ("his next message", user()),
+        ("another answer", said("two")),
+        ("a call", tool(ToolState::Running, Vec::new())),
+        ("a note", note()),
+        ("a red note", Item::Note { text: "it said no".into(), bad: true }),
+        ("what a helper reported", Item::Report { pane: 3, name: "omp".into(), state: crate::wire::AgentState::Done, said: "all done".into() }),
+        ("the line of a turn that failed", footer(How::Failed)),
+        ("the checkpoint of a turn that changed files", kept(2)),
+        ("what an undo said", Item::Undone { turn: 1, scope: "s".into(), again: false, words: "Undone".into(), root: "/r".into(), around: None }),
+    ]
+}
+
+/// The copy line of an older answer hangs over the step between the answer and the row after it, and its icon stands in the middle of that step. So the row has the whole step above it,
+/// whatever it is: a note stood a `NOTE` from the answer and the end of a turn flush against it (`gap_above`), and the icon was drawn over their words (the caption `Continued with ...`
+/// of a Thread that went on with another agent had the copy icon of the answer above it on top of it).
+#[test]
+fn whatever_row_comes_under_an_older_answer_is_a_step_from_it() {
+    for (what, row) in rows_that_can_follow_an_answer() {
+        let set = slots(&[user(), said("older"), row], &[]);
+        assert!(set[1].over, "{what}: the answer has a row after it, so its copy line hangs over the step above that row");
+        assert!(set[2].gap >= STEP, "{what} stands {} under the answer: the step above it is what the copy line hangs over", set[2].gap);
+    }
+}
+
 #[test]
 fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_the_row_is_measured_again() {
     // The room goes when the next row comes, which is a row that comes new, and not when the turn that row begins ends, which would move
@@ -124,7 +152,8 @@ fn the_row_after_an_older_answer_has_no_room_for_the_line_and_no_other_row_chang
     // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
     let two = slots(&[a_turn("one"), a_turn("two")].concat(), &[]);
     // DELETED (rule 8, pins of look, b4720): `two[3].gap == STRIP_GAP` and the line's `STRIP_HANG + STRIP_AIR` and `STRIP_HANG == STRIP`, the room above the row after an older answer for its copy
-    // line, and the same for a note after it and for the second of two answers in one turn; no row has more above it than a step (a note, its own) because of the line now: it hangs over the step.
+    // line, and the same for a note after it and for the second of two answers in one turn; no row has more above it than a step because of the line now: it hangs over the step, and a row that
+    // has less than a step (a note, the end of a turn) is given the step (`whatever_row_comes_under_an_older_answer_is_a_step_from_it`).
     assert_eq!((two[1].gap, two[5].gap), (STEP, 0.0), "the answer has what it had, and so has the end of a turn");
     assert!(two[1].over, "and its line hangs over the step above the row that follows it");
     let two_answers = slots(&[user(), said("one"), said("two"), footer(How::Fine)], &[]);

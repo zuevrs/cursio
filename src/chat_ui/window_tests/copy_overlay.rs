@@ -218,6 +218,36 @@ fn the_line_of_the_last_answer_stands_still_when(cx: &mut TestAppContext, arriva
     assert_eq!(at(&after, "msg-strip-1"), at(&before, "msg-strip-1"), "and the line did not move on the window");
 }
 
+/// The Thread of a conversation that went on with another agent (the owner's picture of one carried from Droid to Hermes Agent): under the last answer of the first agent stand the
+/// caption `Continued with Hermes Agent ...` and, under that, the card of what the second was handed. The copy icon of that older answer hangs over the room between the answer and the
+/// caption, and was drawn on the caption: a note stood its own `NOTE` from the answer, where every other row stands a step. The caption stands the room that his next message stands
+/// under an older answer, and the middle of the copy button, where a press lands, is above its words.
+#[gpui_kit::test]
+fn the_caption_of_a_thread_carried_on_from_another_agent_has_the_copy_icon_of_the_answer_above_it_and_not_on_it(cx: &mut TestAppContext) {
+    // What a row stands under an older answer: his next message, in a Thread whose turns are over.
+    let room = {
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, two_turns());
+        size_to(cx, handle, 860.0, 760.0);
+        let found = boxes(cx, handle);
+        at(&found, "msg-box-3").1 - bottom(at(&found, "chat-said-1"))
+    };
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![user("first"), said(&answer("older")), end()]);
+    let pointer = crate::handoff::first_prompt("Droid", "/w", crate::handoff::Where::File(std::path::Path::new("/data/handoffs/brief.md")));
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.chat_put(Item::Note { text: "Continued with Hermes Agent \u{b7} Everything".into(), bad: false }, cx);
+            terminal.hears(&[user(&pointer)], cx);
+        });
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    size_to(cx, handle, 860.0, 760.0);
+    let found = boxes(cx, handle);
+    // 0 the user, 1 the older answer, 2 its end (no height), 3 the caption, 4 the card of what the second agent was handed.
+    let (older, copy, caption) = (at(&found, "chat-said-1"), at(&found, "msg-copy-1"), at(&found, "chat-note-3"));
+    assert!((caption.1 - bottom(older) - room).abs() <= 1.0, "the caption stands {} under the older answer, where his next message stands {room}: {caption:?} under {older:?}", caption.1 - bottom(older));
+    assert!(copy.1 + copy.3 / 2.0 < caption.1, "the middle of the copy button of the older answer is over the words of the caption under it: {copy:?} {caption:?}");
+}
+
 #[gpui_kit::test]
 fn the_line_of_the_last_answer_does_not_jump_when_the_next_message_comes(cx: &mut TestAppContext) {
     the_line_of_the_last_answer_stands_still_when(cx, vec![user("second")]);
