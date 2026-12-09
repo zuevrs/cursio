@@ -1367,6 +1367,7 @@ impl Engine {
         }
         self.fetching_tick(out);
         self.preparing_tick(out);
+        self.printing_tick(out);
         self.restart_tick(out);
         match self.phase {
             // An agent whose card says that its first start is long, and whose program is there and shows signs of life, is not given up on at the card's number (`start_goes_on`).
@@ -1575,6 +1576,28 @@ impl Engine {
         self.preparing = Some((from, Some(secs)));
         let who = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
         self.window(out, chat::Event::Preparing { who, secs });
+    }
+
+    /// Tells the Thread's line of the start the line that the agent's program printed last, as the start goes on (`chat::Event::Printing`): the seconds that the line counts say nothing of whether the agent
+    /// is at work, and what a program that is quiet for half a minute prints (Hermes Agent's launcher, dsh in a new home, Antigravity) is the one sign of it. Told once the wait has gone on for
+    /// `PRINTING_FROM`, so that a start that is quick tells nothing, and again only when the line changes, at the first tick after it came. The wait is the first one of the Thread: for `initialize`, or for the
+    /// session that opens the Thread (a session that replaces one in a Thread that is up is no start, and nothing here is shown for it). It is no row, and the first `Hello` takes it away.
+    fn printing_tick(&mut self, out: &mut Vec<Out>) {
+        let starting = self.chat.on && (self.initializing() || (matches!(self.phase, Phase::Session(_)) && self.session.is_none() && self.swap.is_none()));
+        if !starting {
+            // The start is over, and the window's `Hello` ended the line.
+            self.printing_told = None;
+            return;
+        }
+        if self.now.saturating_sub(self.since) < PRINTING_FROM {
+            return;
+        }
+        let line = self.last_printed_line();
+        if line.is_none() || line == self.printing_told {
+            return;
+        }
+        self.printing_told = line.clone();
+        self.window(out, chat::Event::Printing { line });
     }
 
     /// Whether the wait for `initialize` is over: the number of the card is past (`start_within`, a busy computer's factor in it) and the start does not go on (`start_goes_on`), or the start of an agent whose card says that

@@ -111,7 +111,13 @@ fn a_card_that_signs_in_at_the_terminal_runs_its_own_line_there_and_never_asks_t
         assert!(!told.iter().any(|event| matches!(event, chat::Event::SignInByAgent { on: true, .. })), "{name}: {told:?}");
         // What to do there stands on the screen, over what the program prints: a first screen is left, a command ends.
         let screen = talk.plain();
-        assert!(screen.contains("Signing in at the terminal of this pane: paste the code from the browser if it asks"), "{name}: {screen}");
+        // Mended to the new fact: `grok login` of 1.0.106 is a device flow (a real run of 2026-12-08), so Grok's line says to confirm the code that is printed; the others' still say to paste one.
+        let words = if at.card == VendorId::Grok {
+            "Signing in at the terminal of this pane: open the page it shows and confirm the code it prints"
+        } else {
+            "Signing in at the terminal of this pane: paste the code from the browser if it asks"
+        };
+        assert!(screen.contains(words), "{name}: {screen}");
         assert_eq!(screen.contains("then quit it to come back"), at.first_screen, "{name}: {screen}");
     }
 }

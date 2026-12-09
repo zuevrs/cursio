@@ -1211,6 +1211,9 @@ mod droid_helpers_held;
 mod unheard_kinds;
 // The cold first boot of dsh over its SDK: waited for as long as a start of its card is, with the load of the computer in it, and told as a start that was given up on where it goes past that.
 mod sdk_first_boot;
+mod printing_start;
+mod mode_notes;
+mod refused_calls_loaded;
 // What a helper of OpenCode 2 says and thinks, from the updates of the turn that carry its mark: rows of its card.
 mod helper_words_opencode;
 // A Stop of ONE helper of the unified Cursor Agent: the program is asked about the helper's own session, and the row says `Stopping` until the program says the end.

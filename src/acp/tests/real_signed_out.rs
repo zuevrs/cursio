@@ -1,9 +1,9 @@
-//! What the Thread does with an agent that is signed out, from the frames that ten real programs sent on 2026-12-08 (`real_signed_out/*.json`). Each program was started in an empty home with
+//! What the Thread does with an agent that is signed out, from the frames that eleven real programs sent on 2026-12-08 and 2026-12-09 (`real_signed_out/*.json`). Each program was started in an empty home with
 //! nothing that signs it in, and asked over ACP by a bare client: `initialize`, `session/new` and, where that was answered, one first message. A file holds what the client asked and what the
 //! program sent, in order, and says what was scrubbed or left out; nothing else is changed. What is read off the frames is the Thread's side and never a look:
 //!  - the seven that refuse `session/new` (Gemini CLI, Grok, Droid, Antigravity, the adapters of Codex and of pi, Hermes Agent): the card that asks to sign in, with its question, the ways in the
 //!    agent's own names, what each of them does (`Shape::ways`) and the agent's own words under it, and where a way goes to the terminal what choosing it runs;
-//!  - the three that answer `session/new` and refuse the first message (Devin on two versions, the adapter of Claude Code): a Thread that opens ready and asks nobody anything, and a first
+//!  - the four that answer `session/new` and refuse the first message (Devin on two versions, the adapter of Claude Code, omp): a Thread that opens ready and asks nobody anything, and a first
 //!    message that ends as `not signed in` and carries the action that signs in.
 //!
 //! The probe was a bare client. It did not say what a Thread says (that it takes a sign-in at a terminal), so what a program lists only for such a client is not in these files: the card
@@ -25,9 +25,10 @@ const HERMES: &str = include_str!("real_signed_out/hermes-0.23.2.json");
 const DEVIN_OLDER: &str = include_str!("real_signed_out/devin-3000.14.30821.json");
 const DEVIN_NEWER: &str = include_str!("real_signed_out/devin-3000.16.16.json");
 const CLAUDE: &str = include_str!("real_signed_out/claude-adapter-0.115.1.json");
+const OMP: &str = include_str!("real_signed_out/omp-19.4.9.json");
 
 /// Every recording, with the card of the agent it is of.
-const ALL: [(&str, VendorId); 10] = [
+const ALL: [(&str, VendorId); 11] = [
     (GEMINI, VendorId::Gemini),
     (GROK, VendorId::Grok),
     (DROID, VendorId::Droid),
@@ -38,6 +39,7 @@ const ALL: [(&str, VendorId); 10] = [
     (DEVIN_OLDER, VendorId::Devin),
     (DEVIN_NEWER, VendorId::Devin),
     (CLAUDE, VendorId::Claude),
+    (OMP, VendorId::Omp),
 ];
 
 /// One recording: the frames in order, each with whether the program sent it (the others are what the probe asked).
@@ -324,4 +326,21 @@ fn a_signed_out_claude_adapter_opens_ready_and_its_first_message_ends_as_not_sig
     let plain = plain_error(&said);
     assert_eq!((plain.line.as_str(), plain.action.clone()), (words::NOT_SIGNED_IN, Some(Action::SignIn)), "{plain:?}");
     assert_eq!(talk.exit, None);
+}
+
+#[test]
+fn a_signed_out_omp_opens_ready_and_its_first_message_ends_as_not_signed_in_with_the_action_that_signs_in() {
+    let real = Real::of(VendorId::Omp, OMP);
+    let (talk, opened, ended) = first_message(&real);
+    // omp listed one way in (the credentials already under its folder) and answered the session with its two modes and no model: the Thread is ready and asks nobody.
+    assert!(ready(&opened), "{opened:?}");
+    assert!(!opened.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "nobody is asked before a message: {opened:?}");
+    // The first message is refused as an internal error whose details say that no model is chosen, and the turn ends as a want of sign-in in the one plain line of omp's card, not in omp's own words.
+    let (how, said) = the_end(&ended);
+    assert_eq!(how, chat::How::Failed, "{said}");
+    assert_eq!(said, "omp is not signed in: start omp in a pane and use /login, or set the provider's key");
+    assert!(!said.contains("Internal error") && !said.contains("No model selected"), "{said}");
+    let plain = plain_error(&said);
+    assert_eq!((plain.line.as_str(), plain.action.clone()), (words::NOT_SIGNED_IN, Some(Action::SignIn)), "{plain:?}");
+    assert_eq!(talk.exit, None, "the Thread stays, for a person to sign in");
 }

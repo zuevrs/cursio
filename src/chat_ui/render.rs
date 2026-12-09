@@ -1417,6 +1417,7 @@ impl ChatView {
                     preparing,
                     self.silent_bad.words(),
                     cards::SoFar { already: terminal.start_age(), slow_shell: terminal.slow_shell() },
+                    terminal.chat().and_then(|log| log.printing.clone()),
                 )
             })
         };

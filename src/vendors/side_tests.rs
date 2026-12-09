@@ -69,13 +69,9 @@ fn what_a_card_says_of_the_read_only_mode_is_what_the_agent_says_of_itself() {
                 .iter()
                 .find(|choice| choice.value == way.value)
                 .unwrap_or_else(|| panic!("{}: `{}` is not among the values of `{}`: {:?}", card.key, way.value, way.setting, setting.choices));
+            // Droid's option `autonomy_level` lists its values with no words of its own, and the engine gives each row the line that the older `modes` list of the same answer has for it (`acp::engine::mode_notes`), so the
+            // agent's words for the value are the option's own note, as they are for every other agent.
             said.push(choice.note.clone());
-            // Mended to the new fact, over the line: Droid's option `autonomy_level` lists its values with no words, and its older `modes` list, which the engine leaves out where an option of the category
-            // `mode` is there, words each of them. Those are the agent's own words for the value, said in the same session start, so they count where the option has none.
-            let older = start.pointer("/modes/availableModes").and_then(serde_json::Value::as_array);
-            if let Some(words) = older.and_then(|modes| modes.iter().find(|mode| mode["id"] == way.value)).and_then(|mode| mode["description"].as_str()) {
-                said.push(words.to_string());
-            }
         }
         assert!(said.iter().any(|note| note == way.words), "{}: the card says the agent's own words for `{}`; the agent says {said:?}", card.key, way.value);
     }

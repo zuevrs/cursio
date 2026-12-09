@@ -1349,6 +1349,8 @@ fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime
     // does not put in again what did not start, and nor does a press: it says so).
     let in_place = || pin_is_in(&w.home, adapter, &wanted) || read_folder(&w.home, adapter.name, "skip").as_deref() == Some(wanted.as_str());
     if in_place() {
+        // The folder of an older version that a move left beside the pin goes when its day is over, by the start that finds nothing to install.
+        sweep_at(&w.home, adapter, now);
         return Ok(Looked::UpToDate);
     }
     if !force && failed_lately(&w.home, adapter, now) {
@@ -1596,6 +1598,14 @@ fn tidy(home: &Path, adapter: &Adapter) {
 
 pub(crate) fn tidy_at(home: &Path, adapter: &Adapter, now: SystemTime) {
     tidy_cache_at(home, now, COMPILE_CACHE_MOST);
+    sweep_at(home, adapter, now);
+}
+
+/// The folders of this adapter that are no longer wanted: what an install that crashed left, and the folder of an older version once its day is over (it is not the one that starts and not
+/// the one on trial). A few reads of the adapters' folder and nothing else, so a start that has nothing to install does it too (`put_the_pin_in_place`): the move to a newer pin puts the
+/// new folder beside the old, and the old one used to stay until some later install tidied it, which on a computer that moves seldom was never (the 100 MB that a person found in the
+/// support files of Cursio).
+fn sweep_at(home: &Path, adapter: &Adapter, now: SystemTime) {
     let Ok(entries) = fs::read_dir(home) else { return };
     let (current, next) = (read_folder(home, adapter.name, "current"), read_folder(home, adapter.name, "next"));
     let age = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|at| now.duration_since(at).ok()).unwrap_or_default();

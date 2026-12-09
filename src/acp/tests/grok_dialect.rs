@@ -136,8 +136,9 @@ fn a_stop_in_a_thread_of_grok_is_session_cancel_before_the_answer_to_the_open_as
 }
 
 // MENDED to the new fact (the route of Grok's card, `SignInRoute::AtTerminal`): this pinned `authenticate` with `{"methodId": "grok.com"}` and nothing else, and it still is what the
-// agent is sent when the card's route is the agent's own (`sign_in_route.rs`). The page that Grok's `authenticate` opens ends in a code to paste (the owner's own sign-in, 2026-11-21) and a
-// Thread has no place for a code, so the one way that Grok lists is run as the card's own line at the terminal of the pane, where the code goes in, and Grok is never asked to `authenticate`.
+// agent is sent when the card's route is the agent's own (`sign_in_route.rs`). The page that Grok's `authenticate` opened ended in a code to paste (the owner's own sign-in, 2026-11-21, on 1.0.89) and a
+// Thread has no place for a code, so the one way that Grok lists is run as the card's own line at the terminal of the pane and Grok is never asked to `authenticate`. (`grok login` of 1.0.106 is a device flow:
+// the code is printed there and confirmed on the page, nothing is pasted; a real run of 2026-12-08.)
 #[test]
 fn a_signed_out_grok_is_offered_the_one_way_it_lists_and_signs_in_by_its_own_line_at_the_terminal_of_the_pane_and_never_by_authenticate() {
     let mut talk = Talk::new(grok());

@@ -315,6 +315,8 @@ mod helper_clock;
 mod page_tray_room;
 // The rows of Hermes Agent's mode menu are found under the id of the option that is its mode, and none of them is the lock.
 mod hermes_mode_kinds;
+// The key that steps the mode passes over the mode that asks nothing, found in both lists of the card (the `Mode` setting's values and an option's).
+mod key_steps_option_modes;
 // The one line that says what started a Thread that an Automation's run made: a sentence for each trigger, none for a start by hand.
 mod started_by_words;
 // What the row of a helper that waits carries to answer it: Deny and Allow once, or a chip for each choice, and which helper a question is.

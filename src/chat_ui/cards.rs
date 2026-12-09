@@ -72,8 +72,9 @@ pub(super) fn short(value: &str, most: usize) -> String {
 /// (`starting_words_at`: `Starting omp… 14s`). When the agent has said nothing for `silent_after` (what its card calls a typical start), one more quiet
 /// line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes with the first word of the agent, as the
 /// first line does. It is not a state of the Thread: nothing in it gives up on the agent.
-pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>, so_far: SoFar) -> AnyElement {
-    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad, already: so_far.already, slow_shell: so_far.slow_shell }.into_any_element()
+#[allow(clippy::too_many_arguments)]
+pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>, so_far: SoFar, printed: Option<String>) -> AnyElement {
+    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad, already: so_far.already, slow_shell: so_far.slow_shell, printed }.into_any_element()
 }
 
 /// What the start has gone through before this frame: how long it has gone on (`Terminal::start_age`) and whether the shell that starts the agent was slow
@@ -437,6 +438,8 @@ struct Starting {
     already: Duration,
     /// The shell that starts the agent was slow (`SLOW_SHELL`): the line under the first says so as soon as that is known, and it is no state of the agent.
     slow_shell: bool,
+    /// The line that the agent's program printed last (`ChatLog::printing`): said under the count once the count begins, so that a start that is quiet shows that something goes on.
+    printed: Option<String>,
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
@@ -472,6 +475,20 @@ impl RenderOnce for Starting {
             )
         };
         let stacked = |line: Div, under: Div| div().flex().flex_col().gap(px(S1)).child(line).child(under).into_any_element();
+        // What the agent printed last goes at the foot of the lines of the wait, from the moment the count begins (`printed_words`); it is told of the agent and not of the time that went by, so a picture that takes no count has none of it.
+        let printed = |waited: Duration, element: AnyElement| match self.printed.as_deref().filter(|line| waited >= COUNT_FROM && !line.trim().is_empty()) {
+            Some(line) => div()
+                .flex()
+                .flex_col()
+                .gap(px(S1))
+                .child(element)
+                .child(named(
+                    div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(printed_words(line))),
+                    || "chat-starting-printed".to_string(),
+                ))
+                .into_any_element(),
+            None => element,
+        };
         // A slow shell is a fact of the start and not of the time that went by: a picture that takes no count and no silent line has it.
         let slow = self.slow_shell && self.preparing.is_none();
         if steady() {
@@ -517,18 +534,21 @@ impl RenderOnce for Starting {
             .filter(|_| waited >= COUNT_FROM)
             .and_then(|card| long_start_line(card, || says_long_first_start(card.key, window.current_view(), cx)));
         if waited < after {
-            return match (slow, long) {
-                (true, _) => stacked(line, under(tr!(SLOW_SHELL).to_string())),
-                (false, Some(long)) => stacked(line, under(long)),
-                (false, None) => line.into_any_element(),
-            };
+            return printed(
+                waited,
+                match (slow, long) {
+                    (true, _) => stacked(line, under(tr!(SLOW_SHELL).to_string())),
+                    (false, Some(long)) => stacked(line, under(long)),
+                    (false, None) => line.into_any_element(),
+                },
+            );
         }
         let silent = silent_words_for(&self.who, self.command.as_deref(), self.local, self.bad);
         let silent = match long {
             Some(long) => format!("{long} {silent}"),
             None => silent,
         };
-        stacked(line, under(under_starting(slow, silent)))
+        printed(waited, stacked(line, under(under_starting(slow, silent))))
     }
 }
 
@@ -536,6 +556,11 @@ impl RenderOnce for Starting {
 /// shell gave up with its echo still on): the line that starts the agent is read by the shell only once it has got through its startup files, so the agent
 /// starts late whatever it does. It is a fact of the start from the moment it is known, before the wait for the agent's first word is over.
 pub(super) const SLOW_SHELL: &str = tr_const!("Your shell is slow to start, so the agent starts late.");
+
+/// What the line of the start says of the last line that the agent's program printed (`Event::Printing`): the program's own words, which are not translated.
+pub(super) fn printed_words(line: &str) -> String {
+    tr_f!("It last printed: {line}", line = line.trim())
+}
 
 /// The words under `Starting` once the wait for the agent's first word is over (`silent`, from `silent_words_for`): with a slow shell what is known of why the
 /// start takes long goes first, since the agent has not been started at all while the shell is not through, and the agent's own silence follows it.

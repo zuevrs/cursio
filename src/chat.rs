@@ -783,6 +783,14 @@ pub enum Event {
     /// is at work and none waits, and the agent will begin one by itself. A state of the Thread and no part of the conversation: told when it changes, and again to a window that
     /// comes later. A window that does not know it lets it go, and the Thread looks as it did before.
     NextRun { on: bool },
+    /// The line that the agent's program printed last while it starts: the first start of Hermes Agent, dsh or Antigravity is quiet for ten to sixty seconds, and what the program prints
+    /// is the one sign that it is going on. Told once the start has gone on for a few seconds, and again only when the line changes; the line of the start shows it under the seconds
+    /// (`ChatLog::printing`), and the first `Hello` takes it away. The line is the program's own, with its control codes and keys taken out and cut short. No part of the conversation, and
+    /// not kept for a window that comes later. A window that does not know it lets it go (an event it cannot read is dropped), and the line of the start is what it was.
+    Printing {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<String>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1490,7 +1498,7 @@ impl Hearing {
         // waits for the program to begin again (it asked, and the program is busy with the install) takes nothing, as it takes nothing else.
         // The preview of a session (`Event::Preview`, build89) is told before the agent has started, and may come after its first word: it is
         // a part of no conversation either, and what it does when it is late is the log's to say (`ChatLog::preview_with`).
-        if matches!(event, Event::Preparing { .. } | Event::Fetching { .. } | Event::Preview { .. } | Event::PreviewKept) && !self.waits {
+        if matches!(event, Event::Preparing { .. } | Event::Fetching { .. } | Event::Printing { .. } | Event::Preview { .. } | Event::PreviewKept) && !self.waits {
             return Next::Take;
         }
         if self.waits {
@@ -2119,6 +2127,8 @@ pub struct ChatLog {
     pub preparing: Option<(String, u32)>,
     /// What that first start is about to fetch (`Event::Fetching`): about how many megabytes, and whether the agent's own program is among them. The first `Hello` ends it too.
     pub fetching: Option<(u32, bool)>,
+    /// The line that the agent's program printed last while it starts (`Event::Printing`), for the line of the start to show under its seconds. The first `Hello` ends it.
+    pub printing: Option<String>,
     /// The turn that is at work failed in a way that may pass and is sent again by itself (`Event::Retrying`): the working line says which
     /// try of how many and how long is left. The next thing the agent says or does clears it, as it does omp's notice above.
     pub retrying: Option<Retrying>,
@@ -2582,6 +2592,7 @@ impl ChatLog {
                 self.preparing = Some((who, secs));
             }
             Event::Fetching { mb, whole } => self.fetching = Some((mb, whole)),
+            Event::Printing { line } => self.printing = line.filter(|line| !line.trim().is_empty()),
             Event::Quiet { key, quiet } => {
                 self.quiet.retain(|(held, _)| *held != key);
                 if let Some(quiet) = quiet {
@@ -2681,6 +2692,7 @@ impl ChatLog {
                 self.ready = ready;
                 self.preparing = None;
                 self.fetching = None;
+                self.printing = None;
                 if ready {
                     self.loading_total = None;
                     self.waking = false;
@@ -4544,6 +4556,10 @@ mod over_footer_tests;
 /// The finding of Codex's review told twice is read once.
 #[cfg(test)]
 mod said_twice_tests;
+
+/// The line that the agent printed last while it starts is held for the line of the start.
+#[cfg(test)]
+mod printing_tests;
 
 #[cfg(test)]
 mod tests {

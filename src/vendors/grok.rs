@@ -927,9 +927,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         "preferences", "prefs", "timestamps", "find", "jump", "timeline", "expand", "auto-review", "connectors", "create-workflow", "density", "queue", "resume-claude",
         "resume-codex", "share", "transcript",
     ],
-    // The page that Grok opens in the browser ends in a code to paste (the owner's words, 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»), and a Thread has no
-    // place for it: `Sign in` with `grok.com` runs `grok login` at the terminal of the pane, where the code goes in. Its other way, `xai.api_key`, is a key of the person's own (`XAI_API_KEY`
-    // or the config file) and has no page, so it stays with the agent.
+    // The page that Grok opened in the browser on 1.0.89 ended in a code to paste (the owner's words, 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»), and a Thread has no
+    // place for it: `Sign in` with `grok.com` runs `grok login` at the terminal of the pane. On 1.0.106 that line is a device flow (SEEN, a real run of 2026-12-08, an empty home): it prints a link and
+    // `Confirm this code in your browser: XXXX-XXXX` and waits for the page, so nothing is pasted; the code that the person confirms is printed at the terminal, which is where the route keeps it, and
+    // the words that say it are `firstrun::code_words`. Its other way, `xai.api_key`, is a key of the person's own (`XAI_API_KEY` or the config file) and has no page, so it stays with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["grok.com"]),
     initialize_within_secs: None,
     own_screen: OWN_SCREEN,

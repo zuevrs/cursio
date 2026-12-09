@@ -168,6 +168,10 @@ impl Engine {
         // Nor has its agent said that it is getting itself ready (`preparing_tick`), nor printed a line that shows it alive (`start_goes_on`).
         self.preparing = None;
         self.printed_at = None;
+        // A line of the program before it, which the line of the start still shows, is taken away: this one has printed none.
+        if self.printing_told.take().is_some() {
+            self.window(out, chat::Event::Printing { line: None });
+        }
         // Nor has it the wakeups and the crons of the program before it: they lived in that program.
         self.wakeups.forget();
         out.push(Out::Agent(request(id, "initialize", initialize_params(self.vendor(), self.opts.interactive, self.serves_terminals()))));
@@ -507,8 +511,7 @@ impl Engine {
         // The way was chosen a moment ago: its name (which may be a command, `Launch pi in the terminal`) is not said again.
         let said = match (by_card, first_screen) {
             (false, _) => tr!("Signing in at the terminal of this pane (Ctrl-C there gives it up)").to_string(),
-            (true, false) => SIGNING_IN_HERE.to_string(),
-            (true, true) => SIGNING_IN_ON_ITS_SCREEN.to_string(),
+            (true, _) => signing_in_here(self.vendor(), first_screen).to_string(),
         };
         self.window(out, chat::Event::Note { text: said.clone(), bad: false });
         if by_card {
@@ -1302,6 +1305,12 @@ impl Engine {
                 settings.insert(0, prev);
                 older.push(("mode".to_string(), "session/set_mode"));
             }
+        } else {
+            // A mode that is an option and is also listed in the older way keeps the older list's lines for its rows (`mode_notes`): the list comes with the session, the option with every change.
+            if let Some(lines) = mode_notes::listed(said) {
+                self.mode_lines = lines;
+            }
+            mode_notes::borrow_lines(&mut settings, &self.mode_lines);
         }
         if !settings.iter().any(|s| s.id == "model" || s.category == "model") {
             if let Some(models) = said.get("models") {

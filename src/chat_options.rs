@@ -1483,8 +1483,8 @@ pub(crate) mod fixtures {
     }
 
     /// `hermes acp` 0.23.2 (Hermes Agent), the answer of the real program to `session/new` on 2026-12-08: the mode is the option `edit_approval_policy` (category `mode`; the values `ask`, `workspace_session` and
-    /// `session`), so the engine keeps it under that id and leaves out the older `modes` list of the same answer, whose descriptions speak of edits only (`Ask before edits.`) and so reach no row of the menu. The
-    /// provenance of the session in `_meta` is left out, and the one model is named neutrally (the real one was a model of the test account's own).
+    /// `session`), so the engine keeps it under that id and not as a second setting from the older `modes` list of the same answer, whose descriptions speak of edits only (`Ask before edits.`): the option's
+    /// rows take those lines for their own (`acp::engine::mode_notes`). The provenance of the session in `_meta` is left out, and the one model is named neutrally (the real one was a model of the test account's own).
     pub(crate) fn hermes() -> Value {
         json!({
             "sessionId": "hermes-s1",
@@ -1544,8 +1544,8 @@ pub(crate) mod fixtures {
     }
 
     /// `droid exec --output-format acp` 1.25.0, the answer of the real program to `session/new` on 2026-12-08, and the same keys that its `session/fork` answers with. The mode is the option
-    /// `autonomy_level` (category `mode`, so the engine keeps it under that id and leaves the older `modes` list of the same answer out), whose values carry no words; the words of each value are in
-    /// the older list, which says `Build feature specs (read-only)` for `spec`. The models are cut to Factory's own `auto` (the real list had a model of the test account's own), and the option
+    /// `autonomy_level` (category `mode`, so the engine keeps it under that id and not as a second setting from the older `modes` list of the same answer), whose values carry no words; the words of each value are in
+    /// the older list, which says `Build feature specs (read-only)` for `spec`, and the option's rows take them (`acp::engine::mode_notes`). The models are cut to Factory's own `auto` (the real list had a model of the test account's own), and the option
     /// for the effort, which belongs to that model, is left out.
     pub(crate) fn droid() -> Value {
         json!({

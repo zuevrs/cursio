@@ -71,6 +71,8 @@ pub(super) mod ticks;
 mod unheard;
 // The second start of dsh over its SDK after a Stop: said when it begins, and said again when it takes longer than a first start is waited for.
 mod second_start;
+// The lines that a mode that is an option has only in the agent's older list of modes: given to the option's rows.
+mod mode_notes;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -804,6 +806,9 @@ const LONG_START_MOST: Duration = Duration::from_secs(15 * 60);
 const START_SIGN_OF_LIFE: Duration = Duration::from_secs(60);
 /// How many characters of the agent's last line the words of a start that goes on, or was given up on, carry (`Engine::last_printed_line`).
 const START_LINE_MOST: usize = 120;
+/// How long the wait of a start goes on before the Thread's line of it is told the last line that the agent printed (`Engine::printing_tick`): the line of the start counts its seconds from the sixth, and a start that is
+/// quicker than that has no use for it.
+const PRINTING_FROM: Duration = Duration::from_secs(6);
 /// How long an agent that is asked for a session (`session/new`, `session/load`, `session/resume`) may say nothing before it is
 /// given up on: Ctrl-C leaves at any time, but a chat that waits for ever on one that never answers says nothing of why.
 pub(super) const SESSION_WITHIN: Duration = Duration::from_secs(120);
@@ -906,6 +911,8 @@ pub struct Engine {
     commands: Vec<chat::Command>,
     /// Which of them the agent has a method of its own for (the older way to say modes and models), by id.
     older: Vec<(String, &'static str)>,
+    /// The modes of the older list that the session's answer had, for the lines under the rows of a mode that is an option (`mode_notes`): the option comes again with every change, the older list does not.
+    mode_lines: Vec<mode_notes::Line>,
     /// What was asked of the agent to change, by the id of the request: which setting, what it was before, what it is to be, and since
     /// when (an answer that does not come is taken back, see `CHANGE_WITHIN`). An entry goes when its answer comes, so there are never
     /// more of them than the changes the agent has not answered.
@@ -1087,6 +1094,8 @@ pub struct Engine {
     /// When the agent last printed a line (`Ev::Noise`, `Ev::Log`) since `initialize` was sent: the start of an agent whose card says that it is long goes on past its number for as long as the last line is
     /// within `START_SIGN_OF_LIFE` (`start_goes_on`). `initialize` clears it.
     printed_at: Option<Duration>,
+    /// The last line of the agent that the Thread's line of the start was told (`printing_tick`, `chat::Event::Printing`), so that a line is told once. `initialize` clears it.
+    printing_told: Option<String>,
     /// The whole minute of the wait for `initialize` that the terminal's own screen was last told of (`start_minute_tick`), with the clock that wait began at: a start that is begun again counts from its own.
     start_told: Option<(Duration, u64)>,
     /// Whether the adapter of a card is started through `npx` as it was given, which fetches it when it is not on the computer yet
@@ -1234,6 +1243,7 @@ impl Engine {
             settings: Vec::new(),
             commands: Vec::new(),
             older: Vec::new(),
+            mode_lines: Vec::new(),
             changes: HashMap::new(),
             change_holds: Vec::new(),
             can_load: false,
@@ -1311,6 +1321,7 @@ impl Engine {
             fetching_told: None,
             preparing: None,
             printed_at: None,
+            printing_told: None,
             start_told: None,
             by_npx: false,
             swap: None,
@@ -1686,6 +1697,8 @@ impl Engine {
             // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
             // comes later is told the next second, and has no use for the one that was.
             chat::Event::Preparing { .. } | chat::Event::Fetching { .. } => {}
+            // The line the agent printed last while it starts is of the wait and no part of the conversation (`printing_tick`): a window that comes later is told the next one.
+            chat::Event::Printing { .. } => {}
             // The work of a compaction that no turn holds is over: what a window that comes later is told of it goes too, and it is no row of the Thread.
             chat::Event::WorkOver => self.chat.working = None,
             chat::Event::Done { .. } | chat::Event::Over => {

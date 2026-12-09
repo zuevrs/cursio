@@ -467,6 +467,17 @@ pub(crate) fn is_aborted_text(text: &str) -> bool {
     is_never_ran_text(trimmed)
         || trimmed.starts_with("Aborted: Cancelled")
         || trimmed.eq_ignore_ascii_case("aborted: cancelled")
+        || is_turned_down_text(trimmed)
+}
+
+/// What three agents say of a call that the person said no to, in the words that they really sent on 2026-12-08 (`acp/tests/real_asks/`): Gemini CLI 0.72.1 `Tool "run_shell_command" was canceled by the user.`,
+/// Grok 1.0.106 ``User rejected the execution for tool `run_terminal_command` `` and Droid 1.25.0 `Error: Tool execution cancelled by user`. Each ends the call `failed`. A Thread that was there when the person
+/// answered knows the refusal (`Engine::turned_down`) and tells the call as stopped; a Thread that loads the session afterwards hears the same call again as history, with these words and nothing else, and reads
+/// them the same way, so that the row says the same in both.
+fn is_turned_down_text(text: &str) -> bool {
+    (text.starts_with("Tool ") && text.ends_with(" was canceled by the user."))
+        || text.starts_with("User rejected the execution for tool")
+        || text.eq_ignore_ascii_case("Error: Tool execution cancelled by user")
 }
 
 /// True when a slice of tool `Detail`s contains a line saying the tool was never executed because the run was aborted.

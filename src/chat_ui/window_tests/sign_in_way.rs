@@ -60,9 +60,10 @@ fn stands_under_sign_in(boxes: &Boxes, who: &str) {
     assert!(line.0 >= card.0 - 0.5 && line.0 + line.2 <= card.0 + card.2 + 0.5, "{who}: it stays in the card: {line:?} {card:?}");
 }
 
-/// The line under a Grok sign-in. It says the name that the card has (Grok Build since the agent was renamed), so the test takes the name from the card.
+/// The line under a Grok sign-in: the card's own words, which say its name (Grok Build since the agent was renamed) and what is done at its terminal. Mended to the new fact: the words are taken from the card and not
+/// copied here (`grok login` of 1.0.106 is a device flow, so they no longer say to paste a code; `firstrun`'s tests say what they are), and this test says that the card of the Thread shows them.
 fn grok_line() -> String {
-    format!("Opens {}\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.", crate::vendors::VendorId::Grok.spec().display_name)
+    crate::firstrun::thread_sign_in_words(crate::vendors::VendorId::Grok.spec()).expect("the card of Grok sends its sign-in to a terminal")
 }
 
 #[gpui_kit::test]

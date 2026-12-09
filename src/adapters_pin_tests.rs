@@ -404,3 +404,38 @@ fn a_pointer_to_a_pinned_folder_that_is_gone_is_no_adapter_in_place_and_the_move
     assert_eq!(move_to_pin(&w, &codex), Ok(pin.clone()));
     assert_eq!(wanted(&w, "codex"), Vec::<&str>::new());
 }
+
+#[test]
+fn the_folder_of_an_older_version_goes_when_its_day_is_over_by_a_start_that_finds_the_pin_in_place_and_has_nothing_to_install() {
+    let machine = Machine::new("adapters_pin_old_folder");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    // The pin is put beside the older folder, tried and proved: the older one is no longer the one that starts, and it is kept for a day.
+    assert_eq!(install_quietly(&w, &codex), Ok(Looked::Installed(format!("codex-{pin}"))), "{}", machine.log());
+    proved(&w, &codex, &format!("codex-{pin}"));
+    let now = SystemTime::now();
+    assert_eq!(update(&w, &codex, now, false, &mut nothing()), Ok(Looked::UpToDate));
+    assert!(w.home.join("codex-1.0.0").is_dir(), "its day is not over: what still runs from it may read one more file");
+    // A start that comes after the day finds the pin in place and nothing to install, and still takes the older folder away: that is the 100 MB that stayed on a computer
+    // that moved once and never installed again.
+    let installs = machine.asked("install");
+    assert_eq!(update(&w, &codex, now + KEEP_OLD_FOR + Duration::from_secs(3600), false, &mut nothing()), Ok(Looked::UpToDate));
+    assert!(!w.home.join("codex-1.0.0").exists(), "the older version is gone");
+    assert!(w.home.join(format!("codex-{pin}")).is_dir(), "the one that starts stays");
+    assert_eq!(machine.asked("install"), installs, "nothing was installed to do it: {}", machine.log());
+    assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), format!("codex-{pin}"));
+}
+
+#[test]
+fn a_folder_that_is_on_trial_or_belongs_to_another_adapter_is_never_taken_away_by_that_sweep() {
+    let machine = Machine::new("adapters_pin_old_folder_kept");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    // The pin is put beside the older folder and has not answered yet: it is `next`, and the older one is still `current`: both are wanted.
+    assert_eq!(install_quietly(&w, &codex), Ok(Looked::Installed(format!("codex-{pin}"))), "{}", machine.log());
+    fs::create_dir_all(w.home.join("pi-0.0.1")).unwrap();
+    let later = SystemTime::now() + KEEP_OLD_FOR * 3;
+    assert_eq!(update(&w, &codex, later, false, &mut nothing()), Ok(Looked::UpToDate));
+    assert!(w.home.join("codex-1.0.0").is_dir() && w.home.join(format!("codex-{pin}")).is_dir(), "the one that starts and the one on trial stay");
+    assert!(w.home.join("pi-0.0.1").is_dir(), "another adapter's folder is that adapter's to tidy");
+}

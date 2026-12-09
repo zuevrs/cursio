@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::chat::setting_notes::{Called, WHAT_MODE, WHAT_MODEL, WHAT_THINKING};
-use crate::vendors::ModeKind;
+use crate::vendors::{ModeKind, ModeLook};
 
 /// The place that follows `at` in a list of `len`, going round, that `passed` does not say to pass over; none where there is no other place to go to (a list of one, or one in which all the others
 /// are passed). Where no place is on (`at` is none) it is the first that is not passed. A place that is on and is passed over itself (the mode that asks about nothing, put there from the menu)
@@ -18,6 +18,12 @@ use crate::vendors::ModeKind;
 pub(super) fn after(len: usize, at: Option<usize>, passed: impl Fn(usize) -> bool) -> Option<usize> {
     let first = at.map_or(0, |at| at + 1);
     (0..len).map(|step| (first + step) % len).find(|place| Some(*place) != at && !passed(*place))
+}
+
+/// Whether the mode that has this value asks about nothing (`ModeKind::FullAccess`), read as the menu of the mode reads its rows (`mode_rows::kind_of`): the card names the values of the `Mode` setting and, for an
+/// agent whose mode is an option of its own (Hermes Agent's `edit_approval_policy`, Droid's `autonomy_level`), the values of that option under its id. The key is never stepped into such a mode.
+pub(super) fn opens_everything(look: ModeLook, setting_id: &str, value: &str) -> bool {
+    super::mode_rows::kind_of(look, setting_id, value) == Some(ModeKind::FullAccess)
 }
 
 impl ChatView {
@@ -31,7 +37,7 @@ impl ChatView {
         };
         let look = super::mode_rows::look_of(&setup.who);
         let at = control.rows.iter().position(|row| row.current);
-        let Some(next) = after(control.rows.len(), at, |place| look.mode_kind(&control.rows[place].value) == Some(ModeKind::FullAccess)) else {
+        let Some(next) = after(control.rows.len(), at, |place| opens_everything(look, &control.id, &control.rows[place].value)) else {
             return false;
         };
         let row = &control.rows[next];

@@ -371,6 +371,9 @@ pub fn code_words(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
         VendorId::Gemini => tr!("answer what it asks (whether to trust the folder, then how to sign in: Google, a Gemini API key or Vertex AI), paste the code from the browser if it asks"),
         // What its first screen asks with no sign-in, as its card SAW it (`vendors/antigravity.rs`, 1.5.14): `You are currently not signed in`, `Select login method` with Google OAuth and a Google Cloud project.
         VendorId::Antigravity => tr!("answer what it asks (how to sign in: Google OAuth, or a Google Cloud project), paste the code from the browser if it asks"),
+        // `grok login` of 1.0.106 is a device flow, SEEN in a real run on 2026-12-08 (an empty home, nothing signed in): it prints a link and `Confirm this code in your browser: XXXX-XXXX` and waits for the page, so no
+        // code is pasted anywhere; the person opens the page and confirms the code that the program printed (the card's route is the terminal because that code is printed there).
+        VendorId::Grok => tr!("open the page it shows and confirm the code it prints"),
         _ => tr!("sign in there, paste the code from the browser if it asks"),
     })
 }
@@ -607,8 +610,9 @@ mod tests {
         let words = |card: VendorId| thread_sign_in_words(card.spec());
         assert_eq!(
             words(VendorId::Grok).as_deref(),
-            // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
-            Some("Opens Grok Build\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.")
+            // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`). And mended to the new fact again: `grok login` of 1.0.106 is a device flow (a real run of
+            // 2026-12-08), so the line says to open the page and confirm the code that is printed, and not to paste one.
+            Some("Opens Grok Build\u{2019}s own screen: open the page it shows and confirm the code it prints, and you are back here.")
         );
         // Devin's own screen takes a one-time code as a token that is pasted.
         assert_eq!(

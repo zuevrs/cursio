@@ -254,6 +254,18 @@ pub(super) const SIGNING_IN_HERE: &str =
 pub(super) const SIGNING_IN_ON_ITS_SCREEN: &str =
     "Signing in at the terminal of this pane: paste the code from the browser if it asks, then quit it to come back";
 
+/// The same for a line that is a device flow: `grok login` of 1.0.106 prints a link and a code and waits (a real run of 2026-12-08), so the person opens the page and confirms the code that is printed there, and nothing is pasted.
+pub(super) const SIGNING_IN_BY_DEVICE: &str = "Signing in at the terminal of this pane: open the page it shows and confirm the code it prints (Ctrl-C there gives it up)";
+
+/// What the screen of the pane says above the sign-in that a card's own line runs there: what the person does at that terminal, for this card (`first_screen`: the line goes on after the sign-in).
+pub(super) fn signing_in_here(card: Option<&crate::vendors::VendorSpec>, first_screen: bool) -> &'static str {
+    match (first_screen, card.map(|card| card.id)) {
+        (true, _) => SIGNING_IN_ON_ITS_SCREEN,
+        (false, Some(crate::vendors::VendorId::Grok)) => SIGNING_IN_BY_DEVICE,
+        (false, _) => SIGNING_IN_HERE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

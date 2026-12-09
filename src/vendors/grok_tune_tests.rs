@@ -51,9 +51,10 @@ use crate::welcome::Agent;
 fn grok_is_signed_in_to_with_the_command_that_its_enterprise_page_names_and_the_first_screen_types_it() {
     assert_eq!(grok().sign_in, "grok login");
     assert_eq!(crate::firstrun::sign_in_line(Agent::Grok), "grok login");
-    // Grok's card sends the sign-in of a Thread to a terminal (`SignInRoute::AtTerminal`): the card says that Grok's own screen opens and that the code of the browser's page is pasted there.
+    // Grok's card sends the sign-in of a Thread to a terminal (`SignInRoute::AtTerminal`): the card says that Grok's own screen opens and what is done there. Mended to the new fact: `grok login` of 1.0.106 is a device
+    // flow (a real run of 2026-12-08), so nothing is pasted: the page that it shows is opened and the code that it prints is confirmed.
     let words = crate::firstrun::thread_sign_in_words(grok()).expect("the card sends its sign-in to a terminal");
-    assert!(words.contains("own screen") && words.contains("paste the code from the browser if it asks"), "{words}");
+    assert!(words.contains("own screen") && words.contains("confirm the code it prints") && !words.contains("paste"), "{words}");
 }
 
 #[test]

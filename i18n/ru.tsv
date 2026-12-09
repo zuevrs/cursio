@@ -9643,3 +9643,5 @@ Started by an agent that finished	Запущено по завершению а�
 Started by pull request #{number} being opened	Запущено из-за нового пулл-реквеста #{number}
 Started by a review being asked on pull request #{number}	Запущено из-за запроса ревью пулл-реквеста #{number}
 Started by the checks of pull request #{number} failing	Запущено из-за упавших проверок пулл-реквеста #{number}
+It last printed: {line}	Последнее, что он напечатал: {line}
+open the page it shows and confirm the code it prints	откройте страницу, которую он показывает, и подтвердите код, который он печатает

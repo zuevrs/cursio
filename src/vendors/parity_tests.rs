@@ -132,7 +132,7 @@ static SIGN_IN: [SignIn; 13] = [
         id: VendorId::Grok,
         ways: &[Way::AgentDrives, Way::OwnKey],
         route: SignInRoute::AtTerminal(&["grok.com"]),
-        route_why: "the owner signed in to Grok in a Thread on 2026-11-21 and the last page of the browser gave a code to paste, which a Thread has no place for: that is the way `grok.com`. Its other way, `xai.api_key`, reads a key of the person's own and has no page, so it stays with the agent",
+        route_why: "the owner signed in to Grok in a Thread on 2026-11-21 and the last page of the browser gave a code to paste, which a Thread has no place for: that is the way `grok.com`. Mended to the new fact: `grok login` of 1.0.106 is a device flow (a real run of 2026-12-08: it prints a link and `Confirm this code in your browser`), so nothing is pasted any more; the code to confirm is printed at the terminal, and the route stays there. Its other way, `xai.api_key`, reads a key of the person's own and has no page, so it stays with the agent",
         // Mended to the NEW fact (pack_grok_real_look_card_m): the real `initialize` of 1.0.89 offers two ways, not the one that the first probe of 2026-11-18 was taken to say.
         source: "the real `initialize` of `grok agent stdio` 1.0.89 (the run of 2026-11-21, typed in `acp/tests/grok_real_wire.rs`): `xai.api_key` is a key of the person's own and `grok.com`, named `Grok`, has no type; a sign-in that was carried through was not run (`acp/tests/grok_dialect.rs` still holds the older shape with the one way)",
     },
