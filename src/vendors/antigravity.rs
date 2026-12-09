@@ -116,6 +116,12 @@ impl VendorAcpQuirks for AntigravityQuirks {
         true
     }
 
+    /// SEEN on Antigravity (the real run of 2026-12-09, ten turns and then `/compact`, its own command): the turn took 13 seconds and the agent sent no frame, no status and not one word of it, and the next turn went
+    /// on with the context as it was told. The Thread puts the live line for that time and says the end as one note.
+    fn compaction_without_frames(&self) -> Option<&'static str> {
+        Some("compact")
+    }
+
     /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a write that the agent itself marks as wanting feedback and no other.
     fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
         plan_in_file(call, name)

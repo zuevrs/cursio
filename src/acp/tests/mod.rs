@@ -1308,3 +1308,5 @@ mod omp_form_deck;
 mod omp_own_turns;
 // The plan that Gemini CLI's plan mode asks to approve: the plan that the session wrote to the file the approval names, drawn as the plan of any agent, and the card it was where there is no such write.
 mod gemini_plan_card;
+// A compaction that the agent runs and says nothing of (Hermes Agent's /compress, Antigravity's /compact): the live line the Thread puts itself and the one note that ends it.
+mod compaction_own_command;

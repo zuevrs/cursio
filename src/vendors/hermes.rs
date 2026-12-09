@@ -193,6 +193,23 @@ impl VendorAcpQuirks for HermesQuirks {
         }
     }
 
+    /// SEEN on Hermes Agent (the real run of 2026-12-09, ten turns of 150 words and then `/compress`, which its list of commands has and `/compact` it has not): the command took 69 seconds and the agent sent no frame
+    /// of it, then said three sentences of its own. The Thread puts the live line for that time and says the end as one note.
+    fn compaction_without_frames(&self) -> Option<&'static str> {
+        Some("compress")
+    }
+
+    /// SEEN on the same run: its first sentence is `Compressed: 20 → 12 messages`, then a line on the size of the request that came out BIGGER (`Approx request size: ~3,490 → ~4,789 tokens`) and a
+    /// note that fewer messages can still raise it. The amount is the first sentence's, in its own words and with its numbers (`20 → 12 messages`); the size of the request is left out, for it says that the context
+    /// grew. Words that do not begin so (nothing to compress, a refusal) give none.
+    fn compaction_amount(&self, said: &str) -> Option<String> {
+        let line = said.lines().map(str::trim).find_map(|line| line.strip_prefix("Compressed:"))?;
+        let mut words = line.split_whitespace();
+        let (before, arrow, after, unit) = (words.next()?, words.next()?, words.next()?, words.next()?.trim_end_matches(['.', ',', ';']));
+        let count = |word: &str| !word.is_empty() && word.len() <= 9 && word.bytes().all(|byte| byte.is_ascii_digit());
+        (count(before) && count(after) && matches!(arrow, "\u{2192}" | "->") && matches!(unit, "message" | "messages")).then(|| format!("{before} \u{2192} {after} {unit}"))
+    }
+
     /// The answer of a read without its numbered fence, or `None` where it has none (see `without_numbered_fences`).
     fn read_result_without_numbers(&self, text: &str) -> Option<String> {
         without_numbered_fences(text)

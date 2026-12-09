@@ -1829,6 +1829,21 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn plan_file_of_approval(&self, _title: &str) -> Option<(String, String)> {
         None
     }
+
+    /// The word of the agent's own command that compacts its context (the person types `/WORD` in the Thread), for an agent that says NOTHING of the compaction while it runs: no status, no frame and, where it
+    /// compacts, no word. The Thread then puts the live line `Compacting context…` itself for the turn's length and ends it with ONE calm note, `Context compacted` (and the amount, where `compaction_amount`
+    /// reads one from the agent's words), as it does for an agent that says the compaction in frames. SEEN on Hermes Agent (`/compress`: 69 seconds with nothing on the Thread, then three sentences of its own) and
+    /// on Antigravity (`/compact`: 13 seconds, no word at all), the real runs of 2026-12-09 after ten turns. `None` for every agent that tells its compaction itself (Codex, OpenCode, omp, pi, Claude Code) and for
+    /// every agent that has no such command over its protocol.
+    fn compaction_without_frames(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The amount that the agent says of a compaction it did, in its own words (`said` is all that it said in the turn of the command), as the Thread adds it to the note that ends the compaction. `None` where the
+    /// words say none, and then they are said as they were, so that a refusal or a failure is never taken for a compaction. Read only for an agent whose card names the command (`compaction_without_frames`).
+    fn compaction_amount(&self, _said: &str) -> Option<String> {
+        None
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it

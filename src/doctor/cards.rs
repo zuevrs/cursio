@@ -176,6 +176,9 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "tool_search",
             // Mended to the new fact (the real runs of 2026-12-09): `background_given_up_note` says that a command that its terminal tool put in the background, whose end nothing says and whose program no look finds, is given up when the next turn begins, as stopped, with a note that it is not known to run.
             "background_given_up_note",
+            // Mended to the new fact (the real run of 2026-12-09): `compaction_without_frames` names `/compress`, which takes 69 seconds with no frame, and `compaction_amount` reads the amount of its first sentence for the note that ends it.
+            "compaction_without_frames",
+            "compaction_amount",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
@@ -183,7 +186,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: its `plan` mode saves the plan as a file (`write_file` into `brain/ID/` with `RequestFeedback` true) and asks nothing, so `plan_in_file` reads that one write and the Thread draws the plan and asks to go on with it.
     // Mended to the new fact (the real wire of 2026-12-06): `starts_own_turns` says that the words that follow a helper come with no prompt of ours open (it answers `end_turn` while the helper goes on), and the Thread follows them as a turn of its own.
     // Mended to the new fact: `holds_helpers_by_turn` says that the completed call that starts a helper is a helper at work that nothing later ends, so the turns close it (`helper_frame` reads the launch).
-    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns", "holds_helpers_by_turn"]),
+    // Mended to the new fact (the real run of 2026-12-09): `compaction_without_frames` names `/compact`, which takes 13 seconds and says nothing, so the Thread puts the live line and the note itself.
+    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns", "holds_helpers_by_turn", "compaction_without_frames"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.

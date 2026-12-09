@@ -166,6 +166,7 @@ impl Engine {
         self.agent_turn_id = None;
         self.pending_steers.clear();
         self.compacting = false;
+        self.compacts_alone = false;
         self.transcript.began_turn();
         self.plan_hold.begin();
         self.tell(Told { state: Some(AgentState::Working), ..Told::default() }, out);

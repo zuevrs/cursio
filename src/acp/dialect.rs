@@ -1523,11 +1523,12 @@ fn signed_out(failure: &Failure) -> bool {
 
 /// Whether a prompt asks the agent to compact the session (`/compact` or `/compact ...`).
 pub(super) fn is_compact_prompt(text: &str) -> bool {
-    let trimmed = text.trim();
-    trimmed == "/compact"
-        || trimmed
-            .strip_prefix("/compact")
-            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    is_slash_command(text, "compact")
+}
+
+/// Whether a prompt is the slash command `word` as the person typed it: `/word`, or `/word` and a space and what follows. A longer word that begins with it (`/compactor`) is another command.
+pub(super) fn is_slash_command(text: &str, word: &str) -> bool {
+    text.trim().strip_prefix('/').and_then(|rest| rest.strip_prefix(word)).is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
 /// Classifies a short single-line `/compact` status reply into a quiet `chat::Event::Note` `(text, bad)`.

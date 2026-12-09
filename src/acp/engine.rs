@@ -1068,6 +1068,9 @@ pub struct Engine {
     pub(super) held_wakes_dropped: usize,
     /// Whether the active turn was started by a `/compact` prompt.
     pub(super) compacting: bool,
+    /// Whether the active turn is the agent's own compaction command, for an agent that says nothing of it (`VendorAcpQuirks::compaction_without_frames`): the Thread put the live line itself and ends it with a note
+    /// (`own_compaction_end`). Always with `compacting`.
+    pub(super) compacts_alone: bool,
     /// Whether the folder of the Thread was on the disk as the engine began: only then can it be removed from under it (`folder.rs`).
     pub(super) folder_was_there: bool,
     /// Since when the agent compacts its context by itself (the time of its last `compaction_update` that is in progress, said when the Thread
@@ -1316,6 +1319,7 @@ impl Engine {
             held_wakes: VecDeque::new(),
             held_wakes_dropped: 0,
             compacting: false,
+            compacts_alone: false,
             folder_was_there,
             self_compacting: None,
             compaction_failure_told: false,

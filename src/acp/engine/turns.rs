@@ -156,6 +156,13 @@ impl Engine {
         self.agent_turn_id = None;
         self.pending_steers.clear();
         self.compacting = dialect::is_compact_prompt(&prompt.text);
+        // An agent that says nothing of its own compaction (its card names the command) has the live line put by the Thread for the turn's length, and the end said as one note (`own_compaction_end`).
+        self.compacts_alone =
+            self.vendor().and_then(|card| card.acp_quirks.compaction_without_frames()).is_some_and(|word| dialect::is_slash_command(&prompt.text, word));
+        if self.compacts_alone {
+            self.compacting = true;
+            self.window_works(out, Some(compaction::COMPACTING.to_string()));
+        }
         self.note_command_typed(&prompt.text);
         // The calls of the turn that ended are let go below, and a job that it began and nothing showed over is waited for in a later turn, which holds no call
         // that began it: the card is asked first which jobs go on, and the transcript keeps their ids (`stop_left_jobs`).
@@ -190,16 +197,29 @@ impl Engine {
     /// quiet note (returned), any other words as they were said. It is over too when the agent takes a message into it (`steer_answered`): what
     /// it says from then on is the answer to that message, and is not held back. A turn that is no compaction does nothing here.
     fn shut_compaction(&mut self, out: &mut Vec<Out>) -> Option<(String, bool)> {
-        self.shut_compaction_saying(None, out)
+        self.shut_compaction_saying(None, false, out)
     }
 
-    /// `shut_compaction` for a compaction that the agent refused with an error (`quiet_compaction_refusal`): the words of the refusal stand in for the answer that it never gave.
-    fn shut_compaction_saying(&mut self, refused: Option<&str>, out: &mut Vec<Out>) -> Option<(String, bool)> {
+    /// The note that ends a compaction whose live line the Thread put itself (`compaction_without_frames`) when the agent ended the turn well and said either nothing or an amount that its card reads from its words
+    /// (`compaction_amount`): `Context compacted`, and the amount after a colon. Any other words of the agent are said as they were, so that a refusal or a failure is never taken for a compaction.
+    fn own_compaction_end(&self, answer: &str) -> Option<(String, bool)> {
+        let amount = self.vendor().and_then(|card| card.acp_quirks.compaction_amount(answer));
+        if !answer.trim().is_empty() && amount.is_none() {
+            return None;
+        }
+        Some((amount.map_or_else(|| "Context compacted".to_string(), |amount| format!("Context compacted: {amount}")), false))
+    }
+
+    /// `shut_compaction` for a compaction that the agent refused with an error (`quiet_compaction_refusal`): the words of the refusal stand in for the answer that it never gave. `ended_well` is whether the
+    /// turn ended as a turn does (not stopped, not failed): only then is a compaction that the Thread showed itself said to be done.
+    fn shut_compaction_saying(&mut self, refused: Option<&str>, ended_well: bool, out: &mut Vec<Out>) -> Option<(String, bool)> {
         if !std::mem::replace(&mut self.compacting, false) {
             return None;
         }
+        let alone = std::mem::replace(&mut self.compacts_alone, false);
         let answer = refused.map_or_else(|| self.transcript.answer().to_string(), str::to_string);
-        match dialect::compaction_note(&answer) {
+        let note = dialect::compaction_note(&answer).or_else(|| if alone && ended_well { self.own_compaction_end(&answer) } else { None });
+        match note {
             Some((note, bad)) => {
                 self.window(out, chat::Event::Note { text: note.clone(), bad });
                 let line = if bad { self.look.red(&note) } else { self.look.dim(&note) };
@@ -318,7 +338,7 @@ impl Engine {
             }
         }
         let refused = result.as_ref().ok().and_then(|value| text(value, "compactionSaid")).map(str::to_string);
-        let compact_note = self.shut_compaction_saying(refused.as_deref(), out);
+        let compact_note = self.shut_compaction_saying(refused.as_deref(), by_itself, out);
         let took = self.now.saturating_sub(self.turn_began);
         // A model that reads text only ends a turn with a failure when the send carried a picture: the failure is told in the agent's name and the
         // message goes back to the field (`text_only`, b797). What the send carried is read once, here, and never at a later turn's end.
