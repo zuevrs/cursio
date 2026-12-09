@@ -1432,12 +1432,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     if expected.len() > file_lines.len() {
         return Err(tr_f!("Conflict in {path_display}: file on disk has fewer lines than expected by hunk", path_display = path_display));
     }
-    let mut matches = Vec::new();
-    for start in 0..=(file_lines.len() - expected.len()) {
-        if file_lines[start..start + expected.len()].iter().zip(&expected).all(|((line, _), want)| line == want) {
-            matches.push(start);
-        }
-    }
+    let matches = first_two_places(&file_lines, &expected);
     let pos = match matches.as_slice() {
         [only] => *only,
         [] => return Err(tr_f!("Conflict in {path_display}: hunk lines no longer match file on disk", path_display = path_display)),
@@ -1485,6 +1480,45 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     Ok(out)
 }
 
+/// Where the lines `want` stand in `lines`, as the places of the first of them: the first two, which is all that a hunk is told (one place fits it, none or more than one does not).
+/// No line of the file is looked at more than twice (Knuth, Morris and Pratt), where a look from each line in turn took the product of the two lengths for a file of one line
+/// repeated and a hunk of the same line that ends in another: the hunk is an agent's text and the file is whatever is in the folder, and the undo is asked of the window's own thread.
+fn first_two_places(lines: &[(&str, &str)], want: &[&str]) -> Vec<usize> {
+    if want.is_empty() {
+        return Vec::new();
+    }
+    // For each length of the start of `want`, the longest start of it that is also the end of that part (what is still matched where the next line is not the one that was wanted).
+    let mut border = vec![0usize; want.len()];
+    let mut held = 0;
+    for at in 1..want.len() {
+        while held > 0 && want[at] != want[held] {
+            held = border[held - 1];
+        }
+        if want[at] == want[held] {
+            held += 1;
+        }
+        border[at] = held;
+    }
+    let mut found = Vec::new();
+    let mut held = 0;
+    for (at, (line, _)) in lines.iter().enumerate() {
+        while held > 0 && *line != want[held] {
+            held = border[held - 1];
+        }
+        if *line == want[held] {
+            held += 1;
+        }
+        if held == want.len() {
+            found.push(at + 1 - held);
+            if found.len() == 2 {
+                break;
+            }
+            held = border[held - 1];
+        }
+    }
+    found
+}
+
 /// What a hunk does to the lines of a file, in the order of its rows: a line stays (`Keep`), a line of the file is taken out (`Take`), or a line is put in (`Put`).
 #[derive(Clone, Copy)]
 enum Step<'a> {
@@ -1523,6 +1557,19 @@ fn line_end_of(text: &str) -> &'static str {
     if text.matches("\r\n").count() * 2 > text.matches('\n').count() { "\r\n" } else { "\n" }
 }
 
+/// The most of a file that a hunk is put on or taken off: the window holds all of the file, and a slice for each of its lines, to do it.
+const MOST_PATCHED: u64 = 32 << 20;
+
+/// The text of the file at `target`, for a hunk to be put on it or taken off it. The path is the agent's word, and what stands there may be a pipe or a device, whose read never
+/// ends and holds the window's thread that was asked for the undo, or a file of gigabytes that would be held in memory line by line. A folder is read as it is: its failure says what it is.
+fn read_for_a_hunk(target: &std::path::Path) -> std::io::Result<String> {
+    let meta = std::fs::metadata(target)?;
+    if (!meta.is_file() && !meta.is_dir()) || meta.len() > MOST_PATCHED {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, crate::io_words::NOT_TEXT_WORDS));
+    }
+    std::fs::read_to_string(target)
+}
+
 /// Applies (`reverse = false`) or reverts (`reverse = true`) a single hunk on disk in `cwd`, checking for conflicts first.
 pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &ToolHunk, reverse: bool) -> Result<std::path::PathBuf, String> {
     let raw_path = hunk
@@ -1531,7 +1578,7 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
         .or(fallback_path)
         .ok_or_else(|| tr!("No file path associated with hunk").to_string())?;
     let target = resolve_hunk_path(cwd, raw_path)?;
-    let content = std::fs::read_to_string(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?;
+    let content = read_for_a_hunk(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
     if reverse && updated.is_empty() && !content.is_empty() {
         // The lines of the hunk are the whole of the file: a file that the turn wrote whole, and what a card that takes lines out would put back of it is an empty file. One that the call made
@@ -1593,7 +1640,7 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
         let current = if let Some((_, _, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
-            std::fs::read_to_string(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?
+            read_for_a_hunk(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?
         };
         let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
         if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
@@ -1640,7 +1687,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
         let current = if let Some((_, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
-            let Ok(disk) = std::fs::read_to_string(&target) else {
+            let Ok(disk) = read_for_a_hunk(&target) else {
                 conflicted.insert(target);
                 continue;
             };
@@ -1712,6 +1759,8 @@ mod purposed_tests;
 mod hunk_starts_tests;
 #[cfg(test)]
 mod server_call_words_tests;
+#[cfg(test)]
+mod hunk_read_hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
