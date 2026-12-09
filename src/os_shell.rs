@@ -40,31 +40,48 @@ pub(crate) fn dialect_of(shell: &Path) -> Dialect {
 }
 
 /// The shell a person gets in a pane when nothing else is said. On a Unix it is `$SHELL`, else the one in the password file, else zsh on
-/// a Mac and sh elsewhere (what `pty::user_shell` has always worked out, byte for byte: the first place on a Unix that asks here is the start of
-/// a warm adapter, `acp::warm::login_command`); on Windows the first of PowerShell 7 (where the PATH has `pwsh`), Windows PowerShell and
-/// `cmd`.
+/// a Mac and sh elsewhere, each of the first two only where a program is there to start (`first_shell_there`); `pty::user_shell` asks this, so that
+/// a pane, the server's lines and the start of a warm adapter (`acp::warm::login_command`) all name the same one; on Windows the first of PowerShell 7
+/// (where the PATH has `pwsh`), Windows PowerShell and `cmd`.
 pub fn default_shell() -> PathBuf {
     #[cfg(unix)]
     {
-        if let Some(shell) = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
-            return PathBuf::from(shell);
-        }
-        // SAFETY: getpwuid returns a pointer into static storage, or null.
-        unsafe {
-            let entry = libc::getpwuid(libc::getuid());
-            if !entry.is_null() && !(*entry).pw_shell.is_null()
-                && let Ok(shell) = std::ffi::CStr::from_ptr((*entry).pw_shell).to_str()
-                    && !shell.is_empty() {
-                        return PathBuf::from(shell);
-                    }
-        }
-        PathBuf::from(if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" })
+        let in_the_password_file = || {
+            // SAFETY: getpwuid returns a pointer into static storage, or null.
+            unsafe {
+                let entry = libc::getpwuid(libc::getuid());
+                if entry.is_null() || (*entry).pw_shell.is_null() {
+                    return None;
+                }
+                std::ffi::CStr::from_ptr((*entry).pw_shell).to_str().ok().map(PathBuf::from)
+            }
+        };
+        first_shell_there(std::env::var_os("SHELL"), in_the_password_file, can_be_started)
     }
     #[cfg(windows)]
     {
         let powershell = system_dir().join("WindowsPowerShell").join("v1.0").join("powershell.exe");
         choose_shell(crate::agents::find("pwsh", &crate::agents::search_dirs()), powershell.is_file().then_some(powershell), cmd_program())
     }
+}
+
+/// The shell of a Unix: what `$SHELL` says, else what the password file says, each only where `there` finds a program to start, else zsh on a Mac and sh elsewhere. A `$SHELL` that
+/// names a shell that was taken away (a Homebrew one that was uninstalled while the person's account still names it) gave every pane that dies at once with `No such file or directory`.
+#[cfg(any(unix, test))]
+fn first_shell_there(environment: Option<std::ffi::OsString>, password_file: impl FnOnce() -> Option<PathBuf>, there: impl Fn(&Path) -> bool) -> PathBuf {
+    environment
+        .filter(|shell| !shell.is_empty())
+        .map(PathBuf::from)
+        .filter(|shell| there(shell))
+        .or_else(|| password_file().filter(|shell| !shell.as_os_str().is_empty() && there(shell)))
+        .unwrap_or_else(|| PathBuf::from(if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" }))
+}
+
+/// Whether a shell can be started: a name with no folder in it (`zsh`) is looked for on the PATH by whoever starts it, as it always was, and a path is a file that something may run.
+#[cfg(unix)]
+fn can_be_started(shell: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    shell.components().count() < 2 || std::fs::metadata(shell).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// The system folder of this Windows (`C:\Windows\System32`), where `SystemRoot` says it is.
@@ -791,6 +808,9 @@ mod silent_places_tests;
 /// The one quiet line of a PowerShell that cannot run the marks (constrained language).
 #[cfg(test)]
 mod constrained_note_tests;
+
+#[cfg(test)]
+mod shell_there_tests;
 
 #[cfg(test)]
 mod tests {

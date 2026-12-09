@@ -829,6 +829,8 @@ mod table_big;
 mod file_chip;
 // A press on a link of the Thread's words asks first, `Open external link?` (b3266).
 mod link_ask;
+// A link whose destination is a path of the folder shows the file, as a chip of the same path does.
+mod link_to_file;
 // `Add to the Thread` in the menu of a link to a file and of a file chip (b3267).
 mod add_to_chat;
 // The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as a window draws them (b3269).

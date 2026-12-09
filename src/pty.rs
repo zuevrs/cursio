@@ -1,7 +1,7 @@
 //! Starting a shell on a pseudo-terminal.
 
 #[cfg(unix)]
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 #[cfg(unix)]
 use std::fs::File;
 use std::io;
@@ -75,22 +75,11 @@ impl Size {
     }
 }
 
-/// The user's shell: `$SHELL`, else the one in the password file. The server reads it too (`os_shell::start_line`: a prompt is spelt for the shell of the pane), as it does on Windows.
+/// The user's shell: `$SHELL`, else the one in the password file, each where a program is there to start (`os_shell::default_shell`, which is the one place that says it). The server
+/// reads it too (`os_shell::start_line`: a prompt is spelt for the shell of the pane), as it does on Windows.
 #[cfg(unix)]
 pub(crate) fn user_shell() -> String {
-    if let Some(shell) = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
-        return shell.to_string_lossy().into_owned();
-    }
-    // SAFETY: getpwuid returns a pointer into static storage, or null.
-    unsafe {
-        let entry = libc::getpwuid(libc::getuid());
-        if !entry.is_null() && !(*entry).pw_shell.is_null()
-            && let Ok(shell) = CStr::from_ptr((*entry).pw_shell).to_str()
-                && !shell.is_empty() {
-                    return shell.to_string();
-                }
-    }
-    if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" }.to_string()
+    crate::os_shell::default_shell().to_string_lossy().into_owned()
 }
 
 /// The user's shell on Windows: `SHELL` where something set it (Git Bash and MSYS do), else the first of PowerShell 7 (`pwsh`, where the PATH has it),

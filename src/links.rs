@@ -30,6 +30,8 @@ mod ends_tests;
 mod emphasis_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod file_place_tests;
 #[cfg(all(test, windows))]
 mod place_tests;
 #[cfg(all(test, windows))]
@@ -79,8 +81,13 @@ pub fn allowed(uri: &str) -> bool {
 /// print such links to the files they list, and mean them to be found. The host is empty, `localhost` or this Mac's own
 /// name; the path is absolute and may be written with `%` escapes.
 pub fn local_file(uri: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(crate::osc::file_path(uri.trim_start().as_bytes())?);
-    (path.is_absolute() && path.exists()).then_some(path)
+    let uri = uri.trim_start();
+    let there = |uri: &str| {
+        let path = PathBuf::from(crate::osc::file_path(uri.as_bytes())?);
+        (path.is_absolute() && path.exists()).then_some(path)
+    };
+    // The place in a file that a link names (`#L12`, `#L12-L20`, `#L12C5`) is no part of its name; a name with a `#` in it that is written as it is, is found whole first.
+    there(uri).or_else(|| there(uri.split_once('#')?.0))
 }
 
 fn scheme_at(text: &[char], at: usize) -> Option<usize> {

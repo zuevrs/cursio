@@ -63,6 +63,16 @@ fn lines_of(tail: &str) -> Option<String> {
     }
 }
 
+/// The file that the destination of a link names, where it is a path and no address (`[main.rs](src/main.rs#L12)`, `[a](./a.rs:12)`): the path as it was written, with the lines it ends in cut off. No
+/// disk is asked. An address (`https://`, `mailto:`), the anchor of the page (`#top`) and words that read like no file are none.
+pub(super) fn file_of_link(url: &str) -> Option<&str> {
+    let url = url.trim();
+    if url.starts_with('#') || crate::links::allowed(url) {
+        return None;
+    }
+    file_ref(url).map(|each| each.said)
+}
+
 /// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a space, a bracket, a quote or an operator in it, for an address
 /// (`https://`, `a::b`), for a flag (`-x`), and for a word that has neither a separator nor an extension in it.
 pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {

@@ -320,6 +320,18 @@ impl ChatView {
         }
     }
 
+    /// A link of the words whose destination is a path (`file_chip::file_of_link`) is pressed: where that is a file of this computer, under the folder the agent works in, the window is asked to show it, as it is for
+    /// a chip of the same words. Says whether it was one; a path to nothing, or a Thread of another computer, is left to what a press on a link does.
+    pub(super) fn open_linked_file(&mut self, said: &str, cx: &mut Context<Self>) -> bool {
+        if !self.local {
+            return false;
+        }
+        let root = self.agent_root(cx).unwrap_or_default();
+        let Some((path, _line)) = turn::open_target(&root, said).filter(|(path, _)| path.is_file()) else { return false };
+        cx.emit(ChatEvent::OpenFile(path));
+        true
+    }
+
     /// The rows of the `/` menu for what was typed after the slash, and which of them is which of the commands that only the window has (`slash_doors::woven`): what `chat_offer::offers` lists, with the
     /// window's own `/settings` in a Thread of an agent that has a sheet, in the place of the agent's command of that name. The card of `/help` is made of the same rows, so that it says what the menu says.
     pub(super) fn command_rows(&self, talk: &chat_offer::Talk, skills: &[chat_offer::Skill], typed: &str, most: usize, cx: &App) -> (Vec<Offer>, Vec<Option<slash_doors::Door>>) {
