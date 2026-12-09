@@ -417,10 +417,12 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (a command that it put in the background): a sixth, `background_command`, which reads `Background process started (PID: N)` as a command that goes on after its call; the pin said `quirks: 5`.
     // Mended to the new fact once more (the two sixths above were each made on their own and the merge kept both): seven, with `starts_own_turns` and `background_command` together; the pin said `quirks: 6`.
     // Mended to the new fact once more (a helper that runs on after the turn): two more, `helper_frame` (the answer `Running in background` of a `Task` call and the end of the call) and `holds_helpers_by_turn` (a helper whose report never came is closed by the turns); the pin said `quirks: 7`.
+    // Mended to the new fact once more (the way back of Droid, Gemini CLI, Grok and Antigravity, real runs of 2026-12-09): the card's wake is `load` now, for the program says `loadSession: true` in its `initialize` and
+    // answers `session/load` with the old rows; the pin said `wake: never`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 9")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: load") && droid.contains("quirks: 9")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );
@@ -433,7 +435,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (the plan that its `plan` mode saves as a file): a third quirk, `plan_in_file`, which reads that file's words as the plan; the pin said `quirks: 2`.
     // Mended to the new fact once more (the real Antigravity 1.5.14 of 2026-12-06): a fourth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 3`.
     // Mended to the new fact once more (a helper that goes on after its call): a fifth, `holds_helpers_by_turn`, which closes a helper that nothing ended at the end of the turn after the one that launched it; the pin said `quirks: 4`.
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 5") && agy.contains("hooks: hooks"), "{agy}");
+    // Mended to the new fact once more (the compaction that it runs and says nothing of, the real Antigravity of 2026-12-09): a sixth, `compaction_without_frames`, which names its command `/compact` so that the Thread says the compaction itself; the pin said `quirks: 5`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 6") && agy.contains("hooks: hooks"), "{agy}");
     // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.

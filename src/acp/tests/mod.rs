@@ -1310,3 +1310,5 @@ mod omp_own_turns;
 mod gemini_plan_card;
 // A compaction that the agent runs and says nothing of (Hermes Agent's /compress, Antigravity's /compact): the live line the Thread puts itself and the one note that ends it.
 mod compaction_own_command;
+// A helper of Codex that answered and was closed, from the frames of a real adapter 2.13.0 that never ends the call that began it: the close that says `completed` ends the card as done, and every other end is as it was.
+mod codex_helper_closed;

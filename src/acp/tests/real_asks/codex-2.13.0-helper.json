@@ -1,0 +1,183 @@
+{
+ "agent": "Codex",
+ "version": "2.13.0",
+ "read": "2026-12-09",
+ "how": "Asked to start exactly one helper that lists the files of a folder of three files, and to say the number when the helper is done. The adapter told the call `spawnAgent` ONCE (`in_progress`, `receiverThreadIds` empty, `_meta.jetbrains.air.subagent` true) and never updated it, and said nothing of the helper's own work. The model then called `wait` and `closeAgent`: each began on the helper's thread (`receiverThreadIds`) and ended `completed`, with `agentsStates` saying where the helper stood and what it answered. The turn ended `end_turn` with the helper's call still at work. Only these frames of the turn are kept; the end of the turn has no `_meta` here.",
+ "prompt": "Use your Task or subagent tool (the one that starts a helper agent) to launch exactly one helper. Tell the helper to list the files in the current folder with its own tools and to answer with how many files there are. When the helper is done, reply with a sentence that says that number.",
+ "frames": [
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_112879fe719b46079dcaf582",
+      "kind": "other",
+      "title": "spawnAgent",
+      "status": "in_progress",
+      "content": [
+       {
+        "type": "content",
+        "content": {
+         "type": "text",
+         "text": "Use your own tools to list the files in the current folder, then answer with the total number of files there. Do not count directories; count files only."
+        }
+       }
+      ],
+      "rawInput": {
+       "prompt": "Use your own tools to list the files in the current folder, then answer with the total number of files there. Do not count directories; count files only.",
+       "senderThreadId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+       "receiverThreadIds": [],
+       "agentsStates": {},
+       "model": "",
+       "reasoningEffort": "medium"
+      },
+      "_meta": {
+       "jetbrains": {
+        "air": {
+         "version": 1,
+         "subagent": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_26f62ef7fc634814b095d645",
+      "kind": "other",
+      "title": "wait",
+      "status": "in_progress",
+      "rawInput": {
+       "prompt": null,
+       "senderThreadId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+       "receiverThreadIds": [
+        "01a25b4c-29f5-7260-a4ab-49a2086e6280"
+       ],
+       "agentsStates": {},
+       "model": null,
+       "reasoningEffort": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_26f62ef7fc634814b095d645",
+      "status": "completed",
+      "rawInput": {
+       "prompt": null,
+       "senderThreadId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+       "receiverThreadIds": [
+        "01a25b4c-29f5-7260-a4ab-49a2086e6280"
+       ],
+       "agentsStates": {
+        "01a25b4c-29f5-7260-a4ab-49a2086e6280": {
+         "status": "completed",
+         "message": "There are **3 files** in the current folder."
+        }
+       },
+       "model": null,
+       "reasoningEffort": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_4e6e733de92b4762bc5dc1a3",
+      "kind": "other",
+      "title": "closeAgent",
+      "status": "in_progress",
+      "rawInput": {
+       "prompt": null,
+       "senderThreadId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+       "receiverThreadIds": [
+        "01a25b4c-29f5-7260-a4ab-49a2086e6280"
+       ],
+       "agentsStates": {},
+       "model": null,
+       "reasoningEffort": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "method": "session/update",
+    "params": {
+     "sessionId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_4e6e733de92b4762bc5dc1a3",
+      "status": "completed",
+      "rawInput": {
+       "prompt": null,
+       "senderThreadId": "01a25b4c-0ee3-75d2-bf9f-a6afa4d9b4b5",
+       "receiverThreadIds": [
+        "01a25b4c-29f5-7260-a4ab-49a2086e6280"
+       ],
+       "agentsStates": {
+        "01a25b4c-29f5-7260-a4ab-49a2086e6280": {
+         "status": "completed",
+         "message": "There are **3 files** in the current folder."
+        }
+       },
+       "model": null,
+       "reasoningEffort": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "from": "agent",
+   "frame": {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "result": {
+     "stopReason": "end_turn",
+     "usage": {
+      "totalTokens": 41316,
+      "inputTokens": 889,
+      "cachedReadTokens": 40128,
+      "cachedWriteTokens": 0,
+      "outputTokens": 299,
+      "thoughtTokens": 105
+     }
+    }
+   }
+  }
+ ]
+}

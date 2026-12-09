@@ -732,6 +732,15 @@ impl VendorAcpQuirks for CodexQuirks {
     fn review_of(&self, call: &CallReview<'_>) -> Review {
         review_call(call)
     }
+
+    /// `closeAgent`, which the model calls to let a helper go, is the end of the helper's card once the adapter says in `agentsStates` that the helper it closed had `completed` (SEEN on 2.13.0, which never ends
+    /// `spawnAgent`: the turn ended with the helper's card at work and the Thread stopped it, though the helper had answered). A close that says any other state, or none, says nothing of the helper's work, and its
+    /// card is left to the end of the turn as it was. `wait` is no end: the model may send a helper that has answered something more to do.
+    fn helper_over_by(&self, title: &str, input: Option<&Value>) -> bool {
+        let states = input.and_then(|input| input.get("agentsStates")).and_then(Value::as_object);
+        title.trim() == "closeAgent"
+            && states.is_some_and(|states| !states.is_empty() && states.values().all(|state| state.get("status").and_then(Value::as_str) == Some("completed")))
+    }
 }
 
 /// The start of the id that Codex's adapter gives the call of a review of a command, then the review's own id: `guardian_assessment:a6eacad6-46be-4e02-9d89-356ce344c1a6` (SEEN on the adapter 2.13.0 on

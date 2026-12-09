@@ -151,6 +151,9 @@ pub struct Tool {
     /// The place of this call's end among the calls of the transcript that ended in their own telling, the first being 1 (0 while it has not ended, and for a call that was closed by something else's end): it tells which
     /// of two writes of one file is the last (`Transcript::last_written_to`).
     ended_at: u64,
+    /// The place of this call's first telling among the calls of the transcript, the first being 1 (0 for a call that was made by a roster and not told as a call): the order in which the helpers began, which is what
+    /// a call that lets one go goes by (`Transcript::end_oldest_open_helper`).
+    began_at: u64,
     /// Whether the engine called it something of its own (`Transcript::retitle`): what the agent says of its title is then left as it was, so that
     /// the finished row says what the open one did.
     retitled: bool,
@@ -383,6 +386,8 @@ pub struct Transcript {
     handbacks: HashMap<String, String>,
     /// How many calls of this transcript ended in their own telling, so that each is given its place in the order of the ends (`Tool::ended_at`). The calls of a turn are let go as the next begins, and the count goes on.
     ended_calls: u64,
+    /// How many calls of this transcript were told, so that each is given its place in the order of the beginnings (`Tool::began_at`).
+    began_calls: u64,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -1679,7 +1684,13 @@ impl Transcript {
         }
         let kindless = self.kindless;
         let quirks = self.quirks;
+        if new {
+            self.began_calls += 1;
+        }
         let tool = self.tools.entry(id.to_string()).or_default();
+        if new {
+            tool.began_at = self.began_calls;
+        }
         // What the live tail of a command is read from, as it stood before this telling, and whether the telling says more of it than the call held:
         // an agent that says the whole of what a command printed in each of its updates says the same words again and again, and neither a copy of them
         // nor a reading of the whole of them is owed for a telling that changes none of it (b2714).
@@ -2000,6 +2011,14 @@ impl Transcript {
                 }
             }
         }
+        // The call by which the agent lets a helper go can be what ends that helper's card, for an agent that never ends the card itself (`VendorAcpQuirks::helper_over_by`).
+        if parent_ended
+            && parent_ok
+            && let Some(card) = self.quirks
+            && self.tools.get(id).is_some_and(|tool| card.helper_over_by(&tool.title, tool.input.as_ref()))
+        {
+            draws.extend(self.end_oldest_open_helper());
+        }
         let call_title = self.tools.get(id).map(|tool| tool.title.clone()).unwrap_or_default();
         if let Some(phases) = dialect::todo_phases_of(update, &call_title) {
             let steps = crate::tsp::phases_to_plan(&phases);
@@ -2016,6 +2035,24 @@ impl Transcript {
             draws.extend(self.plan_written(id, words));
         }
         draws
+    }
+
+    /// The card of the oldest helper that a call of this turn began and that nothing ended, ended as done: a call that says its helper is over (`VendorAcpQuirks::helper_over_by`) does not say which helper it is, and the order
+    /// in which the helpers began is what there is to go by. A step of a helper, the stages that Codex's older adapter tells of one (`child::stage_of`: they say their own ends) and a card made by a roster are none of these.
+    /// Nothing where no such card is at work.
+    fn end_oldest_open_helper(&mut self) -> Option<Draw> {
+        let id = self
+            .tools
+            .iter()
+            .filter(|(_, tool)| {
+                !tool.ended && tool.began_at > 0 && tool.parent.is_none() && (tool.agent.is_some() || tool.kind == child::KIND) && child::stage_of(&tool.title).is_none()
+            })
+            .min_by_key(|(_, tool)| tool.began_at)
+            .map(|(id, _)| id.clone())?;
+        let tool = self.tools.get_mut(&id)?;
+        tool.ended = true;
+        tool.status = "completed".to_string();
+        Some(Draw::Ended { id, title: tool.title.clone(), ok: true, details: Vec::new(), printed: None })
     }
 
     pub(super) fn tool_title(&self, id: &str) -> Option<&str> {

@@ -1844,6 +1844,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn compaction_amount(&self, _said: &str) -> Option<String> {
         None
     }
+
+    /// Whether a call of the agent that ended well says that one of its helpers is over and went well, for an agent whose helper's card is never ended by a frame of its own. SEEN on `codex-acp` 2.13.0 (a helper that
+    /// counted the files of a folder, 2026-12-09): `spawnAgent` is told once, `in_progress`, with `receiverThreadIds` empty, and never updated, and no frame says what the helper does; the calls `wait` and `closeAgent` that
+    /// come after name the helper in `receiverThreadIds` and, when they end, say in `agentsStates` where it stands (`status`, and `message`, which is its answer), and then the turn ends with the helper's card still at work, which
+    /// the Thread stops. `title` is the title of the call and `input` its `rawInput` as the last telling had it. A call that says so ends the oldest card of a helper that was begun in the turn and has not ended
+    /// (`Transcript::end_oldest_open_helper`): which helper it is about is not said, so the order in which the helpers began is what there is to go by. The default says nothing, and a card that nothing ended is stopped
+    /// when its turn ends, as it always was.
+    fn helper_over_by(&self, _title: &str, _input: Option<&serde_json::Value>) -> bool {
+        false
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it
