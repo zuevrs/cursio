@@ -1,5 +1,5 @@
 //! The window's half of `host`: what only a program with a window has (the log, the languages of the system, the regular expressions of a page's
-//! `input`, the decoder of the scripted app's pictures, the listening to a plugin's folder, the list of what happened to the window and the checks of strict mode that the scripted app runs), which `main` hands to the engine when it starts.
+//! `input`, the decoder of the scripted app's pictures, the listening to a plugin's folder, the list of what happened to the window, the file of the window's own log and the checks of strict mode that the scripted app runs), which `main` hands to the engine when it starts.
 //! A test of a build with a window finds the same.
 
 use std::fmt::Arguments;
@@ -8,7 +8,7 @@ use crate::host::{Hooks, Level, Listening};
 
 /// What this program has of each.
 pub fn hooks() -> Hooks {
-    Hooks { say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), strict: strict() }
+    Hooks { say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), strict: strict() }
 }
 
 fn say(level: Level, target: &str, words: Arguments<'_>) {

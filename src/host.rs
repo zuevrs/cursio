@@ -1,6 +1,6 @@
 //! What the program that hosts the engine hands it when it starts, for the few things that only a program with a window has: the log that the libraries
 //! under it write to, the languages that the system prefers, the check of a pattern with a regular expression, the decoder of pictures that the scripted
-//! app carries, the listening to the files of a plugin's folder, the list of what happened to the window and the checks of strict mode that the tests and
+//! app carries, the listening to the files of a plugin's folder, the list of what happened to the window, the file of the window's own log and the checks of strict mode that the tests and
 //! the scripted app run over the lines that are sent to an agent (`acp::strict`). `main` tells them once, at its start (the root names the features and the libraries),
 //! and a program that told nothing is the session server: its words for the log go nowhere, it knows no language of the system, it can say nothing of a
 //! pattern, it decodes only what the engine decodes itself and it looks at a plugin's folder by reading it again. A test finds what its own build has,
@@ -32,6 +32,8 @@ pub type Listening = (Box<dyn std::any::Any + Send>, std::sync::mpsc::Receiver<(
 pub type PluginWatch = fn(&std::path::Path) -> Option<Listening>;
 /// Where a line of the window's own log is told to the page that lists what happened to the window (`diag_live`).
 pub type WindowNote = fn(&str);
+/// How a line is written into the file of the window's own log (`window_log`), which a program with no window has none of.
+pub type WindowLog = fn(&str);
 
 /// What strict mode asks of the lines that are built for an agent and of the requests that an agent made: they are held against the schema of the protocol,
 /// as a real adapter holds them (`acp::strict`, which has the words of it). Only a test and the scripted app have the checks.
@@ -48,7 +50,7 @@ pub trait Strict: Sync {
     fn on_refuse(&self, id: &Value, code: i64, message: &str);
 }
 
-/// What a program has of the seven; none of them in the session server.
+/// What a program has of the eight; none of them in the session server.
 #[derive(Clone, Copy, Default)]
 pub struct Hooks {
     pub say: Option<Say>,
@@ -57,6 +59,7 @@ pub struct Hooks {
     pub decoder: Option<Decoder>,
     pub plugin_watch: Option<PluginWatch>,
     pub window_note: Option<WindowNote>,
+    pub window_log: Option<WindowLog>,
     pub strict: Option<&'static dyn Strict>,
 }
 
@@ -109,6 +112,13 @@ pub fn listen_to_plugin(root: &std::path::Path) -> Option<Listening> {
 pub fn window_note(words: &str) {
     if let Some(note) = told().window_note {
         note(words);
+    }
+}
+
+/// One line into the file of the window's own log, as it keeps it (`window_log::note`); nowhere in a program that has no window.
+pub fn window_log(words: &str) {
+    if let Some(write) = told().window_log {
+        write(words);
     }
 }
 
@@ -176,7 +186,7 @@ mod tests {
     #[test]
     fn a_program_that_was_told_nothing_has_no_language_no_pattern_and_no_listening() {
         let plain = Hooks::default();
-        assert!(plain.say.is_none() && plain.languages.is_none() && plain.matches.is_none() && plain.decoder.is_none() && plain.plugin_watch.is_none() && plain.window_note.is_none() && plain.strict.is_none());
+        assert!(plain.say.is_none() && plain.languages.is_none() && plain.matches.is_none() && plain.decoder.is_none() && plain.plugin_watch.is_none() && plain.window_note.is_none() && plain.window_log.is_none() && plain.strict.is_none());
     }
 
     #[test]
@@ -187,6 +197,7 @@ mod tests {
         assert_eq!(found.matches.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.plugin_watch.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.window_note.is_some(), cfg!(feature = "gui"));
+        assert_eq!(found.window_log.is_some(), cfg!(feature = "gui"));
         assert!(found.strict.is_some(), "every test is held to the protocol's schema");
         assert_eq!(found.decoder.is_some(), cfg!(feature = "offscreen"));
     }

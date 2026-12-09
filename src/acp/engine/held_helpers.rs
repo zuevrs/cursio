@@ -10,12 +10,13 @@ use super::*;
 impl Engine {
     /// A turn ended (`fine` is whether it ended well) or the helpers' time is out some other way (a Stop with no turn at work, the end of a replay): the helpers that the roster says run apart and are at work are
     /// kept through the first end that they see and closed at the next, or at once where `fine` is false, and the Thread is told the roster when one was closed. Nothing is done for an agent whose card does not hold
-    /// its helpers by turn. Whether a helper was closed.
+    /// its helpers by turn. A command that the agent put in the background is no helper (`wakes_nobody`, `background.rs`) and is never closed here: the agent said that it goes on after a Stop and a turn's end, and what ends
+    /// its row is its own word, the end that follows a Stop, a look at the processes or the end of the agent's program. Whether a helper was closed.
     pub(super) fn close_held_helpers(&mut self, fine: bool, out: &mut Vec<Out>) -> bool {
         if !self.vendor().is_some_and(|card| card.acp_quirks.holds_helpers_by_turn()) {
             return false;
         }
-        let at_work: Vec<String> = self.chat.roster.agents().iter().filter(|sub| sub.detached && !sub.status.is_over()).map(|sub| sub.id.clone()).collect();
+        let at_work: Vec<String> = self.chat.roster.agents().iter().filter(|sub| sub.detached && !sub.wakes_nobody && !sub.status.is_over()).map(|sub| sub.id.clone()).collect();
         let due: Vec<String> = at_work.iter().filter(|id| !fine || self.held_apart.contains(id)).cloned().collect();
         self.held_apart = at_work.into_iter().filter(|id| !due.contains(id)).collect();
         if self.chat.roster.close_apart_of(&due).is_empty() {

@@ -146,7 +146,7 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/browser/native/windows/mouse.rs", Kind::Gpui,       1, NATIVE),
     ("src/browser/native/windows/place.rs", Kind::Gpui,       1, NATIVE),
     ("src/browser/native/windows/tabs.rs", Kind::Gpui,       1, NATIVE),
-    ("src/chat.rs",                    Kind::Gate,       2, WINDOW_ASKS),
+    ("src/chat.rs",                    Kind::Gate,       1, WINDOW_ASKS), // lowered to the new fact: the second gate left with the window's read of the tree of the calls, which moved out of this file
     ("src/chat/filed_rows.rs",         Kind::Gate,       3, WINDOW_ASKS),
     ("src/gitops.rs",                  Kind::Gate,       1, WINDOW_ASKS),
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),

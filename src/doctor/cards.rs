@@ -134,7 +134,9 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // says what the wait gave back (`{"timedOut":false}`, a bool of the tool's own bookkeeping) as a sentence.
     // Mended to the new fact (the same wire): `helper_frame` holds the call `subagent`, which is answered at once with `started subagent NAME` while the helper runs on, as a card at work with the helper in the roster, and reads a list
     // of the agents or a wait that ended as the end of the helpers it says are over; `holds_helpers_by_turn` closes a helper that no answer ended at the end of the turn after the one that launched it.
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns", "helper_asks", "reword_call", "result_without_marks", "helper_frame", "holds_helpers_by_turn"]),
+    // Mended to the new fact: `says_signed_out` reads dsh's own sentence for a first message from a home that has no key (`no API key for provider route`) as a sign-in that was never made, since its error is the JSON-RPC internal
+    // error with no field that names a cause.
+    (VendorId::Dsh, &["local_history", "says_signed_out", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns", "helper_asks", "reword_call", "result_without_marks", "helper_frame", "holds_helpers_by_turn"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).

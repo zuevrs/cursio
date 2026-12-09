@@ -138,15 +138,6 @@ impl Unheard {
     }
 }
 
-/// One line into the window's own log; a program that has no window has none.
-#[cfg(feature = "gui")]
-fn write_down(words: &str) {
-    crate::window_log::note(words);
-}
-
-#[cfg(not(feature = "gui"))]
-fn write_down(_words: &str) {}
-
 impl Engine {
     /// Looks at the kind of an update as it comes in: one that nothing here has a name for is counted by name and, the first time and at each power of ten, said in the window's log.
     pub(super) fn kind_heard(&mut self, update: &Value) {
@@ -157,7 +148,8 @@ impl Engine {
             return;
         }
         if let Some((name, count)) = self.unheard.hear(kind) {
-            write_down(&words(&name, self.vendor().map(|card| card.key), count));
+            // The window's own log (`window_log.rs`); a program that has no window has none (`host::window_log`).
+            crate::host::window_log(&words(&name, self.vendor().map(|card| card.key), count));
         }
     }
 
