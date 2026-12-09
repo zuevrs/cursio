@@ -322,6 +322,10 @@ pub(crate) fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
     (words, details)
 }
 
+/// What the engine puts in front of the agent's own words when the agent would not give a session, a new one or the one that was asked for. They are the engine's, read as it
+/// wrote them, and are English in every language (`language_tests::READ_BACK`).
+pub(crate) const NO_SESSION: &str = "no session: ";
+
 /// What a failure says, as a person reads it: without the program's own prefix, and without the id of the session, which what
 /// is drawn is about already. `Internal error (the reason)` is the name of a code and then the reason: the reason is what is said. So is
 /// each of the five names that JSON-RPC gives its codes, in the two shapes that the agents use (`Invalid params (the reason)`, which is
@@ -329,7 +333,7 @@ pub(crate) fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
 /// six agents that were asked for a session that is not there are in `failed_load_tests`.
 pub fn failure_words(raw: &str, session: Option<&str>) -> String {
     let text = raw.trim();
-    let text = text.strip_prefix("no session: ").unwrap_or(text);
+    let text = text.strip_prefix(NO_SESSION).unwrap_or(text);
     let text = without_code_name(text);
     let mut text = text.trim().to_string();
     if let Some(id) = session.filter(|id| !id.is_empty()) {
@@ -456,7 +460,9 @@ pub(crate) fn reason_line(who: &str, words: &str) -> String {
     // A failure of the road to the servers of an agent that has servers of its own to name says which servers and whose side it is (`reach`).
     let line = reach::named_plain(plain_error(words), who.trim()).line;
     let who = who.trim();
-    if !who.is_empty() && (line == tr!(words::SESSION_GONE) || line == tr!(words::NOT_LOADED) || line == tr!(words::DID_NOT_START)) {
+    if !who.is_empty()
+        && (line == tr!(words::SESSION_GONE) || line == tr!(words::NOT_LOADED) || line == tr!(words::DID_NOT_START) || line.starts_with(tr!(errors_form::say::NO_ALLOWED_MODEL)))
+    {
         return with_agent(who, &line);
     }
     line

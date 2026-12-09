@@ -487,7 +487,7 @@ impl States {
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_), .. })) || self.fresh(cx)
+        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_) | Why::Refused, .. })) || self.fresh(cx)
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.

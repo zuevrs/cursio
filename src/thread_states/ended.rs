@@ -26,12 +26,16 @@ pub enum Why {
     /// network is not trusted, no network, a proxy that wants a sign-in, a registry that refuses), and the start ended at once with it (`adapters::reason_in_note`). The band says
     /// why in plain words and what to do (`adapter_words`), and its button is `Try again`, as for a start that was given up on.
     NotReady(Reason),
+    /// It never came up: the agent answered the request for a NEW session with an error of its own (the engine's `no session: ...`, `refused_in`), as Devin does with `No allowed model
+    /// available` when what it signs in with lists no model. There is no session to go back to, so the band says the cause in plain words (`refused_line`), keeps the agent's own words behind
+    /// `Details`, and its button is `Try again`, as for a start that was given up on. A session that was asked for by its id and refused is another thing (`did_not_open`, its own card).
+    Refused,
 }
 
 impl Why {
     /// Whether the start never came up and there is nothing of the person's to resume, for no word was said in it: the band's button is `Try again`.
     pub fn is_a_start(self) -> bool {
-        matches!(self, Why::TimedOut | Why::NotReady(_))
+        matches!(self, Why::TimedOut | Why::NotReady(_) | Why::Refused)
     }
 }
 
@@ -61,11 +65,19 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
         Why::NotInstalled => tr_f!("{agent} is not installed", agent = agent),
         Why::TimedOut => did_not_start_line(agent),
         Why::NotReady(reason) => adapter_words::line(agent, reason),
+        Why::Refused => tr_f!("{agent} did not start", agent = agent),
         Why::Stopped => match code.filter(|code| *code != 0) {
             Some(code) => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = crate::acp::exit_words(code)),
             None => tr_f!("{agent} stopped", agent = agent),
         },
     }
+}
+
+/// The line of the band of a start that the agent refused (`Why::Refused`): our own sentence for what it said where the table of causes knows it (Devin's `No allowed model available` says that
+/// it has no model that may be used and where to go: its own screen), and for words that no row knows, that it did not start. What it said is behind `Details` in both (`ended_details_in`).
+pub fn refused_line(agent: &str, said: &str) -> String {
+    let line = super::reason_line(agent.trim(), said);
+    if line == tr!(errors_form::say::STOPPED) { ended_line(agent, None, Why::Refused) } else { line }
 }
 
 /// The first line of the band of a Thread whose folder is gone (`States::folder_gone`): the folder's name, in place of the agent's `stopped (exit code 2)`, which a person cannot
@@ -163,22 +175,30 @@ pub fn is_ended_note(text: &str) -> bool {
 /// does not say the same stop a second time.
 pub fn is_ended_item(items: &[Item], at: usize) -> bool {
     match items.get(at) {
-        Some(Item::Note { text, bad: true }) => says_the_end(text),
+        Some(Item::Note { text, bad: true }) => says_the_end(text) && says_it_in_the_band(items, at, text),
         Some(Item::Note { text, bad: false }) => {
             !super::is_refusal(text)
-                && at
-                    .checked_sub(1)
-                    .and_then(|prev| items.get(prev))
-                    .is_some_and(|prev| matches!(prev, Item::Note { text, bad: true } if says_the_end(text)))
+                && at.checked_sub(1).is_some_and(|prev| matches!(items.get(prev), Some(Item::Note { text, bad: true }) if says_the_end(text) && says_it_in_the_band(items, prev, text)))
         }
         _ => false,
     }
 }
 
-/// Whether the engine's note says the end that the band says: the program ended, its start was given up on (`is_start_timeout`), or its adapter could not be put on the
-/// computer (`adapters::reason_in_note`).
+/// Whether the engine's note says the end that the band says: the program ended, its start was given up on (`is_start_timeout`), its adapter could not be put on the
+/// computer (`adapters::reason_in_note`), or the agent would not give a session (`is_no_session_note`).
 fn says_the_end(text: &str) -> bool {
-    is_ended_note(text) || super::is_start_timeout(text) || crate::adapters::reason_in_note(text).is_some()
+    is_ended_note(text) || super::is_start_timeout(text) || crate::adapters::reason_in_note(text).is_some() || is_no_session_note(text)
+}
+
+/// Whether the engine's end note at `items[at]` is one that the band says, and the list may leave out. The words of a session that the agent would not give are said by the band only where the agent
+/// never spoke in this Thread (`Why::Refused`): the person's queued words and the quiet notes of the start are all that stands above it. After a word of the agent's own it is a row of the conversation.
+fn says_it_in_the_band(items: &[Item], at: usize, text: &str) -> bool {
+    !is_no_session_note(text) || items.iter().take(at).all(|item| matches!(item, Item::User { .. } | Item::Note { .. }))
+}
+
+/// Whether `text` is the engine's note of a session that the agent would not give, with what the agent said after it (`super::NO_SESSION`).
+fn is_no_session_note(text: &str) -> bool {
+    text.trim_start().starts_with(super::NO_SESSION)
 }
 
 /// The program's last words when an agent ended: the quiet technical note (`bad: false`) immediately after the last end-of-agent note
@@ -194,6 +214,8 @@ pub fn ended_details_in(log: &ChatLog) -> Vec<String> {
     // What the agent printed first is in the engine's words of a start that was given up on, and may have rolled out of the last lines that it printed.
     let first = match &log.items[at] {
         Item::Note { text, .. } if super::is_start_timeout(text) => super::printed_first_of(text),
+        // What the agent said to the request for a session, as it said it: the line of the band is our sentence of it (`refused_line`), and these are its own words.
+        Item::Note { text, .. } if is_no_session_note(text) => super::failure_words(text, None),
         _ => String::new(),
     };
     let printed = match log.items.get(at + 1) {
@@ -289,6 +311,8 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
         Ended { code, why: Why::NotReady(reason) }
     } else if timed_out_in(log) {
         Ended { code, why: Why::TimedOut }
+    } else if refused_in(log) {
+        Ended { code, why: Why::Refused }
     } else {
         Ended::stopped(code)
     }
@@ -297,6 +321,12 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
 /// Whether the engine gave up on the start of this Thread's agent for taking too long: it was never up, and the engine said so (`is_start_timeout`).
 fn timed_out_in(log: &ChatLog) -> bool {
     !log.ready && log.items.iter().any(|item| matches!(item, Item::Note { text, bad: true } if super::is_start_timeout(text)))
+}
+
+/// Whether the agent answered the request for a NEW session with an error and no Thread ever came up: it was never up, no session was asked for by its id (that is `did_not_open`, which has a
+/// card of its own), and the engine said that the agent would not give one (`is_no_session_note`).
+fn refused_in(log: &ChatLog) -> bool {
+    !log.ready && log.session.is_none() && log.items.iter().any(|item| matches!(item, Item::Note { text, bad: true } if is_no_session_note(text)))
 }
 
 /// Why the adapter of this Thread's agent could not be put on the computer, when the start ended for that: it was never up, and either the last such note (`adapters::not_put_in_place_note`)
@@ -341,6 +371,8 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
         Ended { code, why: Why::NotReady(reason) }
     } else if timed_out_in(log) {
         Ended { code, why: Why::TimedOut }
+    } else if refused_in(log) {
+        Ended { code, why: Why::Refused }
     } else {
         Ended::stopped(code)
     }
@@ -636,6 +668,45 @@ mod tests {
         let at = log.items.iter().position(|item| matches!(item, Item::Note { bad: true, .. })).expect("the engine's note");
         assert!(is_ended_item(&log.items, at) && is_ended_item(&log.items, at + 1), "the band says it, so the list does not say it again");
         assert_eq!(ended_from_log(&said(true), None).why, Why::Stopped, "an agent that was up and ended is no start that was given up on");
+    }
+
+    #[test]
+    fn a_new_session_that_the_agent_refuses_is_a_start_that_never_came_up_with_its_cause_in_plain_words_and_its_own_words_behind_details() {
+        use crate::chat::Event;
+        // What Devin answers to the request for a new session when what it signs in with lists no model (`No allowed model available`), and what an agent says that no row knows, as the engine
+        // tells a start that ended at once: a table of shapes, no agent is run. Nothing of ours is wrong, and there is no session to resume.
+        let shapes = [
+            ("Devin", "No allowed model available", "Devin has no model it may use. Open its own screen to pick one or sign in"),
+            ("Devin", "Internal error (No allowed model available)", "Devin has no model it may use. Open its own screen to pick one or sign in"),
+            ("Droid", "the burrow is full of badgers", "Droid did not start"),
+        ];
+        for (who, said, line) in shapes {
+            let note = Item::Note { text: format!("no session: {said}"), bad: true };
+            let log = told(vec![
+                Event::Hello { who: who.into(), cwd: "~/work".into(), ready: false, session: None },
+                Event::Note { text: format!("no session: {said}"), bad: true },
+                Event::Over,
+            ]);
+            let ended = ended_from_log(&log, None);
+            assert_eq!(ended.why, Why::Refused, "{who}: {said}: a new session that was refused is no program that ran and stopped");
+            assert!(ended.why.is_a_start(), "{who}: nothing of the person's is there to resume, so the button is Try again and not Resume Thread");
+            assert_eq!(refused_line(who, &failure_of(&log).0), line, "{who}: {said}");
+            assert_eq!(ended_details_in(&log), [failure_words(said, None)], "{who}: the agent's own words stand whole behind Details");
+            let at = log.items.iter().position(|item| matches!(item, Item::Note { bad: true, .. })).expect("the engine's note");
+            assert!(is_ended_item(&log.items, at), "{who}: the band says it, so the list does not show the raw note");
+            // What the person said while it came up stands above the note and the band still says it; a word of the agent's own makes it a row of the conversation.
+            let waiting = Item::User { text: "hi".into(), queued: true, files: Vec::new() };
+            assert!(is_ended_item(&[waiting.clone(), note.clone()], 1), "{who}: the words that waited");
+            assert!(!is_ended_item(&[waiting, Item::Said("Hello".into()), note], 2), "{who}: after a word of the agent");
+        }
+        // A session that was asked for by its id and refused is `did_not_open`, with a card of its own: the band is the one of a program that stopped.
+        let asked = told(vec![
+            Event::Hello { who: "Devin".into(), cwd: "~/work".into(), ready: false, session: Some("s1".into()) },
+            Event::Note { text: "no session: gone".into(), bad: true },
+            Event::Over,
+        ]);
+        assert_eq!(ended_from_log(&asked, None).why, Why::Stopped);
+        assert_eq!(ended_line("Devin", None, Why::Refused), "Devin did not start");
     }
 
     #[test]

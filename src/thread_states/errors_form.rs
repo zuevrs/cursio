@@ -37,6 +37,8 @@ pub(crate) mod say {
     pub const PROXY_BLOCKED: &str = tr_const!("The proxy on your network blocked the connection");
     pub const DISK_FULL: &str = tr_const!("The disk is full");
     pub const FREE_SPACE: &str = tr_const!("Free some space, then try again");
+    pub const NO_ALLOWED_MODEL: &str = tr_const!("The agent has no model it may use");
+    pub const OPEN_ITS_SCREEN: &str = tr_const!("Open its own screen to pick one or sign in");
     pub const NEW_THREAD: &str = tr_const!("New Thread");
     pub const NEW_THREAD_WITH_SUMMARY: &str = tr_const!("New Thread with summary");
 }
@@ -73,6 +75,9 @@ pub(crate) enum Cause {
     Declined,
     /// The model is not to be had by this account (it is not there, or not on its plan).
     NoModel,
+    /// The agent has no model at all that this account may use (`No allowed model available`, Devin's own answer to a new session when what it signs in with lists none), and none was asked
+    /// for by name here: there is no other model of ours to switch to, and what mends it is the agent's own screen, where a model is picked or the sign-in is done.
+    NoAllowedModel,
     /// A rate limit or a plan limit: `limit_kind` says which, and the accounts read when it lifts.
     Limit,
     /// The provider's account behind the model has nothing left.
@@ -129,6 +134,7 @@ impl Cause {
             Cause::SilentNote => silent_note_line(&parts.whole).unwrap_or_default(),
             Cause::Declined => tr!(words::REFUSED).to_string(),
             Cause::NoModel => tr!(words::MODEL_NOT_AVAILABLE).to_string(),
+            Cause::NoAllowedModel => crate::io_words::with_next(tr!(say::NO_ALLOWED_MODEL), tr!(say::OPEN_ITS_SCREEN)),
             Cause::Limit => words::limit(limit_kind(parts), None),
             Cause::NoBalance => tr!(words::NO_BALANCE).to_string(),
             Cause::SigningInFailed => tr!(words::SIGN_IN_FAILED).to_string(),
@@ -157,7 +163,7 @@ impl Cause {
     pub(crate) fn action(self) -> Action {
         match self {
             Cause::NoModel | Cause::NoBalance | Cause::NoAccess | Cause::ProviderRefused => Action::SwitchModel,
-            Cause::SigningInFailed | Cause::SignedOut => Action::SignIn,
+            Cause::SigningInFailed | Cause::SignedOut | Cause::NoAllowedModel => Action::SignIn,
             Cause::TooLong => Action::NewThread,
             Cause::NoReason
             | Cause::Told
@@ -543,6 +549,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row { #[cfg(test)] stands_for: "words that say nothing a person can use", cause: Cause::NoReason, check: Some(says_nothing), ..NONE },
     Row { #[cfg(test)] stands_for: "a sentence that the engine wrote of a turn that gave up", cause: Cause::Told, check: Some(is_own), ..NONE },
     Row { #[cfg(test)] stands_for: "the one word that an agent says when it will not answer", cause: Cause::Declined, check: Some(is_declined), ..NONE },
+    Row { #[cfg(test)] stands_for: "an agent that has no model that this account may use", cause: Cause::NoAllowedModel, words: &["no_allowed_model"], ..NONE },
     Row {
         #[cfg(test)]
         stands_for: "a model that this account is not to have",

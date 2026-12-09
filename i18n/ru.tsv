@@ -7798,6 +7798,9 @@ Not resumed: reconnecting. Try again when it is back.	Не возобновле�
 Not resumed: Cursio does not know how to start this agent again.	Не возобновлено: Cursio не знает, как снова запустить этого агента.
 # src/chat_states/errors_form.rs
 The agent stopped with an error	Агент остановился с ошибкой
+The agent has no model it may use	У агента нет модели, которую ему можно использовать
+Open its own screen to pick one or sign in	Откройте его экран, чтобы выбрать модель или войти
+{agent} did not start	{agent} не запустился
 The request was refused	Запрос отклонён
 The messages are too long for this model	Сообщения слишком длинны для этой модели
 This account has no access to the model	У этого аккаунта нет доступа к модели

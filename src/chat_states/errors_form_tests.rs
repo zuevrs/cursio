@@ -51,7 +51,7 @@ fn shapes() -> Vec<Shape> {
 }
 
 /// The names that the fixtures give the causes, and for the two limits which one it is.
-const CAUSES: [(&str, Cause, Option<LimitKind>); 28] = [
+const CAUSES: [(&str, Cause, Option<LimitKind>); 29] = [
     ("no_reason", Cause::NoReason, None),
     ("told", Cause::Told, None),
     ("did_not_start", Cause::DidNotStart, None),
@@ -59,6 +59,7 @@ const CAUSES: [(&str, Cause, Option<LimitKind>); 28] = [
     ("silent_note", Cause::SilentNote, None),
     ("declined", Cause::Declined, None),
     ("no_model", Cause::NoModel, None),
+    ("no_allowed_model", Cause::NoAllowedModel, None),
     ("rate_limit", Cause::Limit, Some(LimitKind::Rate)),
     ("plan_limit", Cause::Limit, Some(LimitKind::Plan)),
     ("no_balance", Cause::NoBalance, None),
@@ -89,10 +90,11 @@ fn cause_named(name: &str) -> (Cause, Option<LimitKind>) {
 /// What each cause says as its line and as its button, as a person reads them. The line of a limit has a wait or a hint after it, and the line of the
 /// engine's own sentence is that sentence. (`too_long` is not in it: the word of its button was pinned here and is the one that carries the summary now, b3401; the
 /// shapes below check what that cause is told as and what it offers.)
-const SAYS: [(&str, &str, &str); 19] = [
+const SAYS: [(&str, &str, &str); 20] = [
     ("no_reason", "The agent gave no reason", "Try again"),
     ("declined", "The agent declined to answer", "Try again"),
     ("no_model", "This model is not available", "Switch model"),
+    ("no_allowed_model", "The agent has no model it may use. Open its own screen to pick one or sign in", "Sign in"),
     ("no_balance", "The model's provider has no balance left", "Switch model"),
     ("signing_in_failed", "Signing in failed", "Sign in"),
     ("signed_out", "You are not signed in", "Sign in"),
@@ -281,6 +283,7 @@ const NEIGHBOURS: &[(&str, &str, &str)] = &[
     ("words that say nothing a person can use", "<none>", "None of the files could be read"),
     ("a sentence that the engine wrote of a turn that gave up", "The answer did not come after pi tried again", "The answer did not come after pi tri"),
     ("the one word that an agent says when it will not answer", "it refused", "it refused to run the tool because the file is gone"),
+    ("an agent that has no model that this account may use", "No allowed model available", "The model is not allowed to run the tool"),
     ("a model that this account is not to have", "model_not_found: The model 'gpt-5-preview' does not exist", "The model is overloaded"),
     ("a limit of rate or of plan that the accounts read", "429 Too Many Requests", "Warning: you are approaching your usage limit"),
     ("an account of the provider with nothing left", "402 Payment Required", "Insufficient permissions to write the file"),

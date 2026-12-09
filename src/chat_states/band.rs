@@ -68,14 +68,16 @@ impl States {
         let command = terminal.chat_command().map(str::to_string);
         let details = terminal.chat().map(ended_details_in).unwrap_or_default();
         let Look { theme, red, dim, .. } = self.look;
+        let said = terminal.chat().map(|log| super::failure_of(log).0).unwrap_or_default();
         let line = match self.folder_gone(cx).filter(|_| ended.why == Why::Stopped) {
             Some(folder) => folder_gone_line(&folder),
+            // A start that the agent refused says what it said in plain words where a row knows it, and its own words are behind `Details`.
+            None if ended.why == Why::Refused => refused_line(&who, &said),
             None => ended_line(&who, ended.code, ended.why),
         };
         // The person's own Stop of a fetch is no alarm: the dot is the quiet one.
         let alarming = ended.why != Why::NotReady(crate::adapters::Reason::Stopped) && (ended.code.is_some_and(|code| code != 0) || ended.why.is_a_start());
         let missing = command.as_deref().is_some_and(|command| screen_program_missing(&who, command));
-        let said = terminal.chat().map(|log| super::failure_of(log).0).unwrap_or_default();
         let mut buttons: Vec<AnyElement> = Vec::new();
         let mut ways = start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local);
         if ended.why.is_a_start() {
