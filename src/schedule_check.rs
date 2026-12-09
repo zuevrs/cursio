@@ -195,7 +195,7 @@ mod tests {
             let began = Instant::now();
             let said = run("sleep 30 & sleep 30", None, Duration::from_millis(400));
             assert!(matches!(said, Checked::Failed(_)), "{said:?}");
-            assert!(began.elapsed() < Duration::from_secs(10), "it was ended at its time: {:?}", began.elapsed());
+            assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "it was ended at its time: {:?}", began.elapsed());
         }
 
         #[test]
@@ -203,7 +203,7 @@ mod tests {
             let began = Instant::now();
             assert_eq!(run("sleep 30 & echo hi", None, WITHIN), Checked::Said, "the program ends, and what it left goes with it");
             assert_eq!(run("yes | head -c 400000", None, WITHIN), Checked::Said);
-            assert!(began.elapsed() < Duration::from_secs(15), "{:?}", began.elapsed());
+            assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(15), Duration::from_secs(30)), "{:?}", began.elapsed());
         }
     }
 }

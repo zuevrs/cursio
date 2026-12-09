@@ -108,6 +108,7 @@ pub(super) struct Standing {
 /// a place, again after each `LOOK_EVERY`, until it is not refused so, `gone` says that the connection ended, or `patience` has passed. What `attempt` says in any other case is given back at once,
 /// a start that was made and a refusal that no wait mends alike. `say` is told where the start stands when it begins to wait, whenever that changes and each minute; `pause` is the wait itself. Both are given so
 /// that a test needs no clock. The start leaves the line however it ends.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn wait_held<T>(
     book: &Mutex<PlaceBook>,
     client: u64,

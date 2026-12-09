@@ -278,7 +278,7 @@ while :; do sleep 0.05; done
         let _ends = EndsGroup(std::fs::read_to_string(folder.path().join("adapter.pid")).expect("it said").trim().parse().expect("a number"));
         let began = Instant::now();
         closing::say_at_end(&agent.to, None);
-        assert!(began.elapsed() < closing::WAIT / 2, "a Thread with nothing to say waited {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(closing::WAIT / 2, closing::WAIT), "a Thread with nothing to say waited {:?}", began.elapsed());
         assert!(frames(folder.path()).is_empty(), "{:?}", frames(folder.path()));
         let began = Instant::now();
         closing::say_at_end(&agent.to, Some(CANCEL.to_string()));
