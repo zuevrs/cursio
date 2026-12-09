@@ -148,7 +148,7 @@ pub const VERBS: &[Verb] = &[
         "screen",
         "look at windows and use the mouse and keyboard",
         &["windows", "shot", "click", "type", "key", "check"],
-        &["--only", "--help"],
+        &["--only", "--out", "--help"],
         More::Nothing,
     ),
     verb(
@@ -197,7 +197,7 @@ pub const VERBS: &[Verb] = &[
         "worktree",
         "a git worktree of its own for a task",
         &["new", "list", "archive", "clear-build"],
-        &["--agent", "--prompt", "--wait", "--timeout", "--terminal", "--base", "--branch", "--on", "--setup", "--no-setup", "--repo", "--pane", "--json", "--force", "--machine"],
+        &["--agent", "--prompt", "--wait", "--timeout", "--terminal", "--base", "--branch", "--on", "--setup", "--no-setup", "--cow", "--no-cow", "--repo", "--pane", "--json", "--force", "--machine"],
         More::Nothing,
     ),
     verb(
@@ -1172,6 +1172,8 @@ mod powershell_tests;
 mod parser_flags_tests;
 #[cfg(test)]
 mod agents_tests;
+#[cfg(test)]
+mod long_flags_tests;
 
 #[cfg(test)]
 mod tests {

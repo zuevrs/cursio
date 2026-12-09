@@ -2130,9 +2130,14 @@ fn spawn_launch(args: &Args, caller: Option<u32>, machine: Option<&MachineConfig
 /// A start that the helpers at work refuse waits for a place and is made when one is free (`place_queue`); the server is the one that judges, and the wait looks at the panes quietly
 /// between two of its answers, so that a refusal is not told to every window each time. The starts of one Manager that wait go in the order they asked, and this one keeps the turn
 /// that it took in the wait before its Worktree, if it had one, until it is made or is not to be (`place_line`).
+///
+/// A server that says `queued` in its welcome does the waiting itself and tells the start where it stands (`launch_held`); one that does not is waited for here, by the tickets.
 pub fn launch(line: &mut Line, launch: Launch) -> Result<u32, String> {
     caller::check_pane_is_here(line, launch.parent_pane)?;
     let parent = launch.parent_pane;
+    if parent.is_some() && line.serves(crate::wire::READS_QUEUED) {
+        return launch_held(line, &launch, place_queue::patience(), |words| eprintln!("cursio: {words}"));
+    }
     let mut tries = 0;
     let mut order = place_line::order_of(parent);
     let started = place_queue::wait_in_turn(
@@ -2150,6 +2155,29 @@ pub fn launch(line: &mut Line, launch: Launch) -> Result<u32, String> {
     );
     order.leave();
     started
+}
+
+/// One start that the server holds when every place for helpers is taken (`server_place`): the line says how long it will wait (`Request::Queues`), the server keeps the order of the starts of the
+/// Manager and tells where this one stands as it waits (`Reply::Queued`), and the answer comes when a place is free or when the patience is over, with the refusal and how long it waited. `say` is
+/// given the words for each piece of news (a test reads them); the answer is waited for a little longer than the patience, so that a server that is gone ends the call and does not hold it.
+fn launch_held(line: &mut Line, launch: &Launch, patience: Duration, mut say: impl FnMut(&str)) -> Result<u32, String> {
+    line.send(&Request::Queues { patience_secs: u32::try_from(patience.as_secs()).unwrap_or(u32::MAX) }).map_err(io)?;
+    let began = Instant::now();
+    let mut told = false;
+    let reply = line
+        .call_hearing(&Request::Launch(launch.clone()), patience + Duration::from_secs(30), |news| {
+            if let Reply::Queued { working, ahead, .. } = news {
+                let waited = if told { Duration::from_secs(began.elapsed().as_secs().max(1)) } else { Duration::ZERO };
+                say(&place_queue::queued_words(*working, *ahead, waited, patience));
+                told = true;
+            }
+        })
+        .map_err(io)?;
+    match reply {
+        Reply::Launched { pane } => Ok(pane),
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the server answered something else".into()),
+    }
 }
 
 /// One start, as the server answers it.
@@ -5569,3 +5597,11 @@ mod place_queue_tests;
 /// The starts that wait for a place go in the order they asked, and a start keeps its turn from one wait to the next.
 #[cfg(test)]
 mod place_line_tests;
+
+/// A start that waits in the server (`Reply::Queued`) says where it stands in the words of a start that the command line holds, and a server that does not say `queued` is waited for by the tickets as before.
+#[cfg(test)]
+mod place_held_tests;
+
+/// The ticket of a start that was killed, or whose number another program has, does not hold the line for the three minutes that a silent ticket does.
+#[cfg(test)]
+mod place_line_gone_tests;

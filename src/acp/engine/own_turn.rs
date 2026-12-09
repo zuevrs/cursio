@@ -12,6 +12,9 @@
 //! with no call of it open and nothing asked of the person, or for `AFTER_USAGE` after the `usage_update` that it says when it has finished, or `AFTER_STOP` after a
 //! Stop at the most. A message that the agent refuses in the moment before its first word is sent again until the turn is over (`retry::ACTIVE_PROMPT_TRIES`).
 //!
+//! omp over rpc does it when a helper of its has ended: omp hands the helper's words back as a run of its own, some seconds or a minute after the turn that started the helper was told Done
+//! (`acp/tests/omp_own_turns.rs`). The bridge tells the words as an ordinary session's, so the Thread took them for text with no turn at all: no Working, no Stop, and no second Done.
+//!
 //! The wakeups of a loop that the agent keeps itself are such turns too (Hermes Agent's `/loop`, Grok's: `acp/tests/own_turns_loops.rs`). The line that Hermes' model is told to end a wakeup with
 //! (`VendorAcpQuirks::loop_end_word`) is left out of the words of such a turn, in whatever pieces the model streams it (`Engine::without_loop_word`).
 
@@ -130,7 +133,6 @@ impl Engine {
     fn own_turn_may_begin(&self) -> bool {
         self.session.is_some()
             && self.chat.on
-            && !self.opts.omp_rpc
             && !self.is_replaying()
             && self.swap.is_none()
             && self.compaction_shown == compaction::Shown::Nothing

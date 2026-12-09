@@ -88,16 +88,9 @@ fn others() -> Vec<Parser> {
 
 /// A flag that a command outside the control family takes and that no usage text names: the verb, the flag and why. A row goes when the usage names the flag, or the parser
 /// drops it (`the_flags_that_the_other_commands_take_...` finds a row that no longer holds).
-const NOT_NAMED: &[(&str, &str, &str)] = &[
-    ("screen", "--out", "the long spelling of `-o FILE`, which the usage names"),
-    (
-        "worktree",
-        "--cow",
-        "chooses for one task that the carried files and the caches are cloned and not copied, over `worktree_cow` of the config and `cow` of the project; no usage line says so, \
-         and the completions do not offer it either (they are pinned against the usage both ways)",
-    ),
-    ("worktree", "--no-cow", "the same choice the other way: plain copies"),
-];
+/// Mended to the new fact: the three rows that stood here (`screen --out`, `worktree --cow` and `worktree --no-cow`) went when their usage lines and the completions named
+/// the flags, so the table is empty now. It stays as the way to excuse a flag for a reason, and a flag that is read and named nowhere is a fault again.
+const NOT_NAMED: &[(&str, &str, &str)] = &[];
 
 /// The name of the function that holds the code at the end of `head`: the last line before it that begins a function at the margin.
 fn function_before(head: &str) -> &str {
@@ -317,7 +310,7 @@ fn a_file_that_reads_flags_and_is_left_out_of_the_table_is_found() {
 }
 
 /// The nine files outside the control family that read flags with `Args::read` were in no check at all: `cursio screen`, `plugin`, `project`, `schedule`, `server`, `sessions`,
-/// `account` and `worktree` could take a flag that their usage forgot, and nothing said so. The three flags that no usage names are in `NOT_NAMED`, with the reason.
+/// `account` and `worktree` could take a flag that their usage forgot, and nothing said so. A flag that no usage names goes into `NOT_NAMED` with the reason; no flag does now.
 #[test]
 fn the_flags_that_the_other_commands_take_are_all_in_their_usage_but_the_ones_said_not_to_be() {
     let others = others();

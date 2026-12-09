@@ -1017,8 +1017,8 @@ pub struct Engine {
     /// Whether the agent said in `initialize`, where its card says to look (`VendorAcpQuirks::prompt_in_turn_flag`), that it takes a second `session/prompt` into the turn that runs: such a message is sent
     /// at once as a prompt of its own (`SteerWay::Prompt`). Read at every `initialize`, as `steering` is.
     prompt_in_turn: bool,
-    /// Whether this agent begins turns by itself, as its card says of what it answered to `initialize` (`VendorAcpQuirks::starts_own_turns`), and the turn of that kind that is at work
-    /// now (`own_turn.rs`). Read at every `initialize`, as `steering` is.
+    /// Whether this agent begins turns by itself, as its card says of what it answered to `initialize` (`VendorAcpQuirks::starts_own_turns`; omp over rpc always does: it hands the words of a
+    /// helper that ended back as a run of its own), and the turn of that kind that is at work now (`own_turn.rs`). Read at every `initialize`, as `steering` is.
     starts_own_turns: bool,
     own: Option<own_turn::Own>,
     /// The helpers that run apart and that a turn has already ended over, for an agent whose card holds them by turn (`VendorAcpQuirks::holds_helpers_by_turn`, `held_helpers.rs`): the ids that the next end closes.

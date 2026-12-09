@@ -20,7 +20,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 135] = [
+const STEPS: [(&str, &str); 138] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -44,11 +44,16 @@ const STEPS: [(&str, &str); 135] = [
     ("ctl", WORKS),
     ("ctld", WORKS),
     ("ctldrag", WORKS),
+    // Mended to the new fact: the table is 138 rows, not 135, with `ctlfocus`, `ctlhold` and `ctlup`, which draw a control focused by a key and pressed with the button down; each is
+    // made of the events that `ctl`, `key` and `click` send, which this table says work, and none of the three has been run on a PC yet.
+    ("ctlfocus", WORKS),
+    ("ctlhold", WORKS),
     ("ctlhover", WORKS),
     ("ctlinto", WORKS),
     ("ctlm", WORKS),
     ("ctlr", WORKS),
     ("ctlscroll", WORKS),
+    ("ctlup", WORKS),
     ("dclick", WORKS),
     ("describe", WORKS),
     // Mended to the new fact (b1708): the table is 123 rows, not 118, with three steps that give the Diagnostics page's cards an event, a reading of the GPU and a request for the console; each is read from what it calls, not run on Windows.

@@ -2257,7 +2257,7 @@ pub fn wait_gone(pids: &[u32], within: Duration) -> bool {
 // ---- `cursio worktree` -------------------------------------------------------------------------------------------------
 
 pub const USAGE: &str = "\
-       cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH | --branch NAME | --on BRANCH] [--setup | --no-setup] [--repo DIR] [--json]
+       cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH | --branch NAME | --on BRANCH] [--setup | --no-setup] [--cow | --no-cow] [--repo DIR] [--json]
                               a git worktree of its own for a task (next to the
                               project, on a branch cursio/NAME; with --on, on a
                               branch that is there already: one of the project's
@@ -2267,6 +2267,11 @@ pub const USAGE: &str = "\
                               --branch, which name a new branch), the project's
                               .env files and what .worktreeinclude names (files
                               as a .gitignore names them, folders cloned) copied;
+                              with --cow they and the project's caches are
+                              cloned (copy-on-write, where the disk can), with
+                              --no-cow they are plain copies and no cache comes
+                              along; without either, the worktree_cow setting
+                              and the project's cow decide;
                               with --setup, the setup that
                               .cursio/worktree.toml says is run too (the file is
                               the repository's: its command is shown first, and

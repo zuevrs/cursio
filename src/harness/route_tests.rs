@@ -48,3 +48,16 @@ fn a_key_or_a_picture_does_not_move_the_hand_and_the_other_steps_are_the_first_w
         assert_eq!(route(step, Some(true), None, SETTINGS, None, false), (true, None), "{step}: `inwindow settings` pins it");
     }
 }
+
+#[test]
+fn a_hold_and_a_focus_go_to_the_window_that_drew_the_control_and_the_release_goes_where_the_hand_is() {
+    for step in ["ctlhold", "ctlfocus"] {
+        assert_eq!(route(step, None, None, SETTINGS, Some(SETTINGS), false), (true, Some(true)), "{step}: a control of the settings window");
+        assert_eq!(route(step, None, Some((SETTINGS, true)), SETTINGS, Some(1), false), (false, Some(false)), "{step}: a control of the first window takes the hand back");
+    }
+    // `ctlup` that names a control goes where the control is drawn, as `ctl` does ...
+    assert_eq!(route("ctlup", None, None, SETTINGS, Some(SETTINGS), false), (true, Some(true)));
+    // ... and one that names none lets go in the window where the hand is, as a key goes there: the press that `ctlhold` kept down went down in that window.
+    assert_eq!(route("ctlup", None, Some((SETTINGS, true)), SETTINGS, None, false), (true, None));
+    assert_eq!(route("ctlup", None, Some((SETTINGS, false)), SETTINGS, None, false), (false, None));
+}

@@ -73,6 +73,18 @@ pub(super) fn wait_in_turn<T>(
 /// What a start says as it waits: the first time, that every place is taken and that the start goes by itself (and how many starts asked before it, where some did); later, that it
 /// still waits and for how long. `refusal` is the server's last refusal of this start, none for one that has not been let to try yet.
 fn waiting_words(refusal: Option<&str>, waited: Duration, patience: Duration, ahead: usize) -> String {
+    told_words(refusal.map(taken_words), waited, patience, ahead)
+}
+
+/// What a start says of itself when the server that holds it tells where it stands (`Reply::Queued`, `server_place`): the same words as a start that the command line holds itself says
+/// (`waiting_words`), from the number of helpers at work and of starts before it that the server gave, none at work where the start was not refused yet. `waited` is zero for the first news.
+pub(super) fn queued_words(working: u32, ahead: u32, waited: Duration, patience: Duration) -> String {
+    let taken = (working > 0).then(|| taken_count_words(Some(working)));
+    told_words(taken, waited, patience, ahead as usize)
+}
+
+/// `waiting_words` from the words that say what stands in the start's way (`taken_words`), none for a start that was not let to try yet.
+fn told_words(taken: Option<String>, waited: Duration, patience: Duration, ahead: usize) -> String {
     if !waited.is_zero() {
         return match ahead {
             0 => format!("still waiting for a place ({})", span(waited)),
@@ -80,11 +92,10 @@ fn waiting_words(refusal: Option<&str>, waited: Duration, patience: Duration, ah
         };
     }
     let end = "Ctrl-C ends the wait; to go on meanwhile, run the command in the background";
-    match (refusal, ahead) {
-        (Some(refusal), 0) => format!("{}; this start waits up to {} for one to finish and then goes by itself ({end})", taken_words(refusal), span(patience)),
-        (Some(refusal), ahead) => format!(
-            "{}; {} asked before this one and go first; this start waits up to {} for its turn and then goes by itself ({end})",
-            taken_words(refusal),
+    match (taken, ahead) {
+        (Some(taken), 0) => format!("{taken}; this start waits up to {} for one to finish and then goes by itself ({end})", span(patience)),
+        (Some(taken), ahead) => format!(
+            "{taken}; {} asked before this one and go first; this start waits up to {} for its turn and then goes by itself ({end})",
             starts(ahead),
             span(patience)
         ),
@@ -94,7 +105,12 @@ fn waiting_words(refusal: Option<&str>, waited: Duration, patience: Duration, ah
 
 /// How many helpers stand in the way, as the server's refusal says it.
 fn taken_words(refusal: &str) -> String {
-    match crate::server::refusal_count(refusal) {
+    taken_count_words(crate::server::refusal_count(refusal))
+}
+
+/// `taken_words` from the number that the refusal named, where it named one.
+fn taken_count_words(count: Option<u32>) -> String {
+    match count {
         Some(1) => "1 helper is at work and every place for helpers is taken".to_string(),
         Some(count) => format!("{count} helpers are at work and every place for helpers is taken"),
         None => "every place for helpers is taken by helpers at work".to_string(),

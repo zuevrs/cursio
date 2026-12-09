@@ -1,5 +1,5 @@
 //! The arranging verbs that came after the first seven (`Equalize`, `Park`, `Float`, `MoveTab`, `PinTab`, `ReopenTab` and `FocusToward`): each is written and read back as it was said, names the panes it is about and says its verb,
-//! the two that only a person may ask for say so, and the two words of the welcome that came with them (and with the news of `cursio events`) stand at the end of the list. The gate of `Request::Arrange` is pinned
+//! the two that only a person may ask for say so, and the two words of the welcome that came with them (and with the news of `cursio events`) stand one after the other in the list. The gate of `Request::Arrange` is pinned
 //! with the others in `gate_tests.rs`.
 
 use super::*;
@@ -90,12 +90,14 @@ fn a_peer_that_leaves_out_what_has_a_default_is_read_and_one_that_says_what_is_n
 }
 
 #[test]
-fn the_two_words_that_came_with_them_stand_at_the_end_of_the_welcome_and_are_spelled_as_they_are_here() {
+fn the_two_words_that_came_with_them_stand_together_in_the_welcome_and_are_spelled_as_they_are_here() {
     // A server that is out says the words as they are spelled here, so they are not taken from the constants; a new word goes at the end of the list.
     assert_eq!((READS_ARRANGE_MORE, READS_EVENTS_MORE), ("arrange_more", "events_more"));
     let words = reads();
-    let tail: Vec<&str> = words[words.len() - 2..].iter().map(String::as_str).collect();
-    assert_eq!(tail, ["arrange_more", "events_more"]);
+    // Mended to the new fact: `queued` came after them (pinned in `queued_tests.rs`), so they are no longer the last two; they stand one after the other, as they were put.
+    let at = words.iter().position(|word| word == "arrange_more").expect("the welcome says arrange_more");
+    let pair: Vec<&str> = words[at..at + 2].iter().map(String::as_str).collect();
+    assert_eq!(pair, ["arrange_more", "events_more"]);
     assert_eq!(words.iter().filter(|word| word.as_str() == "arrange_more").count(), 1, "each word is said once");
 }
 

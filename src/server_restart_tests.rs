@@ -110,7 +110,7 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
     // and, mended to the new fact, `events` after that for `cursio events` (`wire/events_tests.rs`);
     // and, mended to the NEW fact, `arrange` after that for the panes that a command line arranges (`wire/arrange_tests.rs`);
     // and `keep` after that, for a closed tab's programs that stay alive for a while (`server_keep_tests.rs` pins that word on its own);
-    // and, mended to the NEW fact, `automation` last, for an agent's ask of an Automation (`wire/automation_tests.rs`).
+    // and, mended to the NEW fact, `automation` after that, for an agent's ask of an Automation (`wire/automation_tests.rs`), and `queued` last, for a start that waits for a place in the server (`wire/queued_tests.rs`).
     assert_eq!(
         wire::reads(),
         vec![
@@ -129,7 +129,8 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
             "keep".to_string(),
             "automation".to_string(),
             "arrange_more".to_string(),
-            "events_more".to_string()
+            "events_more".to_string(),
+            "queued".to_string()
         ]
     );
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));

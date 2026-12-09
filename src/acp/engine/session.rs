@@ -416,8 +416,9 @@ impl Engine {
         self.steering = steering_said(&result);
         // Whether it takes a second prompt into the turn that runs: its card says where in this answer it says so (Droid and Devin do).
         self.prompt_in_turn = self.vendor().and_then(|card| card.acp_quirks.prompt_in_turn_flag()).is_some_and(|flag| result.pointer(flag).and_then(Value::as_bool) == Some(true));
-        // Whether this agent begins turns by itself: its card tells it from what it answered (OpenCode 2 does, 1 never did).
-        self.starts_own_turns = self.vendor().is_some_and(|card| card.acp_quirks.starts_own_turns(&result));
+        // Whether this agent begins turns by itself: its card tells it from what it answered (OpenCode 2 does, 1 never did). omp over rpc always may: when a helper of its has ended, it
+        // hands the helper's words back as a run of its own, and the bridge (`omp_rpc.rs`) tells it as the plain words of a session with no prompt open.
+        self.starts_own_turns = self.opts.omp_rpc || self.vendor().is_some_and(|card| card.acp_quirks.starts_own_turns(&result));
         // Whether it asks its own questions: OpenCode 2 does, with the protocol's own, and is given none of Cursio's (`thread_asker`, `say_no_address`, the briefing).
         self.asks_itself = self.vendor().is_some_and(|card| card.acp_quirks.asks_by_itself(&result));
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).

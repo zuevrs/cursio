@@ -1300,3 +1300,5 @@ mod claude_bad_settings;
 mod codex_guardian;
 // The yes/no cards of omp 19.4's `<booldeck>`: one row for each card, worded by the deck, and `true` or `false` under the name of each card that was answered, as omp's own window sends them.
 mod omp_form_deck;
+// The words that omp says when a helper of its has ended and no prompt of ours is open: a turn of the Thread's own, with Working and a second Done; and no turn for a helper's progress or a late end of a call.
+mod omp_own_turns;

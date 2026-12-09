@@ -118,6 +118,9 @@ ctld tab-1          the same pressed twice, as a double click is
 ctlr tab-disc-0-0   the same with the right button
 ctlm overview-card-2   and with the middle one
 ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
+ctlhold theme-1     press the control that has this name and keep the button down, to look at it pressed
+ctlup [NAME]        let go of the button that `ctlhold` kept down; over the control NAME, the press is taken back and nothing is clicked
+ctlfocus NAME       bring the keyboard to the stop of the Tab key that has this name, by pressing Tab, to look at it focused
 ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
 settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)

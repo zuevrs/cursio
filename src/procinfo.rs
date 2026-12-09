@@ -750,9 +750,17 @@ pub(crate) fn began_by_handle(handle: std::os::windows::io::RawHandle) -> Option
 
 // ---- what runs under a program, for the list of what an agent left running (`running`) -------------------------------------
 
-/// What the system says of the process `pid` that the lists of `running` need: the process that started it, and when it began.
+/// What the system says of the process `pid` that the lists of `running` need: the process that started it, and when it began. A process that has ended and that its parent has not yet taken is
+/// left out, as one that is gone: the system tells such a one only when it is asked for it (`bsd_info_of`).
 #[cfg(target_os = "macos")]
 fn bsd_info(pid: Pid) -> Option<libc::proc_bsdinfo> {
+    bsd_info_of(pid, false)
+}
+
+/// `bsd_info`, and with `held` a process that has ended and is listed still, as its parent has not taken its end: `proc_pidinfo` tells such a one only when its third argument is 1, and
+/// otherwise answers as it does for a number that is nobody's.
+#[cfg(target_os = "macos")]
+fn bsd_info_of(pid: Pid, held: bool) -> Option<libc::proc_bsdinfo> {
     if pid <= 0 {
         return None;
     }
@@ -760,7 +768,7 @@ fn bsd_info(pid: Pid) -> Option<libc::proc_bsdinfo> {
     unsafe {
         let mut info: libc::proc_bsdinfo = std::mem::zeroed();
         let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
-        let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+        let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, u64::from(held), (&raw mut info).cast(), size);
         (got == size).then_some(info)
     }
 }
@@ -789,7 +797,7 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
 /// ended does not wait for it (`SZOMB` of `<sys/proc.h>` is 5).
 #[cfg(target_os = "macos")]
 pub fn is_zombie(pid: Pid) -> bool {
-    bsd_info(pid).is_some_and(|info| info.pbi_status == 5)
+    bsd_info_of(pid, true).is_some_and(|info| info.pbi_status == 5)
 }
 
 /// What the system calls the program that the process `pid` runs (`zsh`, `sleep`, `node`): the name of the program and never its command line,
@@ -1410,6 +1418,8 @@ mod parent_tests;
 mod group_tests;
 #[cfg(all(test, windows))]
 mod chain_tests;
+#[cfg(all(test, unix))]
+mod held_tests;
 
 #[cfg(test)]
 mod tests {

@@ -38,16 +38,20 @@ use crate::mcp::cost::{Served, served_by};
 /// the three Automation tools above). The line moves by exactly those bytes, so the room above the list is what it was: no room for another tool or a sentence. The sizes of the lists themselves were not read by a
 /// run when this was done (the tests cannot be built where it was written), so no line was tightened. `pane focus` with a way and `tab reopen` are a person's own commands and have no tool, and none of the six takes
 /// a `machine`. They are pane tools, so `PANES` and `NEW_THREAD` move by the same bytes.
-const ALL: usize = 69_724;
-/// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
+/// MOVED from 69,724 to 69,562, DOWN, on purpose: every line above was counted from the texts of the tools that were added, and none was ever read from a run (the 69,724 stood 262 above the list). A run on
+/// 2026-12-09 gave 69,462 bytes in 75 tools, and the line stands the 100 above that, which buys a few words and no tool.
+const ALL: usize = 69_562;
+/// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools, and 36,997 in 38 tools on 2026-12-09).
 /// MOVED from 24,000 to 24,500, on purpose, for the same 424 bytes of `helpers`: the list was 23,749 bytes and is 24,173 in 21 tools.
 /// MOVED from 24,500 to 30,600, on purpose, for the same seven tools that arrange the panes of a window, 6,046 bytes (all of them are pane tools).
 /// MOVED from 30,600 to 33,800, on purpose, for the three tools that ask for an Automation, 3,141 bytes (they are pane tools).
 /// MOVED from 33,800 to 33,900, on purpose, for the 74 bytes of the answer of `pane_split` (a pane tool).
 /// MOVED from 33,900 to 37,224, on purpose, for the six tools for the later arranging verbs, 3,324 bytes (they are pane tools).
-const PANES: usize = 37_224;
-/// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
-const READ: usize = 17_000;
+/// MOVED from 37,224 to 37,097, DOWN, on purpose, as `ALL` was: a run on 2026-12-09 gave 36,997 bytes in 38 tools (the 37,224 stood 227 above it), and the line stands the 100 above that.
+const PANES: usize = 37_097;
+/// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools, and 16,424 in 19 tools on 2026-12-09).
+/// MOVED from 17,000 to 16,524, DOWN, on purpose, as `ALL` was: a run on 2026-12-09 gave 16,424 bytes in 19 tools (the 17,000 stood 576 above it), and the line stands the 100 above that.
+const READ: usize = 16_524;
 
 /// What the list of the tools that a NEW Thread starts with may hold, in the bytes of the JSON of its tools (42,105 when it was measured, with no plugin; 44 tools). The 395 above
 /// buy a few words in a text, not a tool.
@@ -56,8 +60,10 @@ const READ: usize = 17_000;
 /// MOVED from 49,000 to 52,200, on purpose, for the same three tools that ask for an Automation, 3,141 bytes (a new Thread starts with every group of the usual ones).
 /// MOVED from 52,200 to 52,300, on purpose, for the 74 bytes of the answer of `pane_split` (a new Thread starts with every group of the usual ones).
 /// MOVED from 52,300 to 55,624, on purpose, for the same six tools, 3,324 bytes (a new Thread starts with every group of the usual ones).
+/// Read by a run on 2026-12-09: 55,335 bytes in 61 tools, 289 under the line. The line is as it was.
 const NEW_THREAD: usize = 55_624;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
+/// Read by a run on 2026-12-09: 4,482 bytes, 18 under the line. The line is as it was.
 const INSTRUCTIONS: usize = 4_500;
 
 /// What a level of `--tools` serves (`served_by` the options that the level words make).
@@ -93,17 +99,17 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_69724_bytes() {
+fn the_list_of_every_tool_is_not_more_than_69562_bytes() {
     within("all", ALL);
 }
 
 #[test]
-fn the_list_of_the_pane_tools_is_not_more_than_37224_bytes() {
+fn the_list_of_the_pane_tools_is_not_more_than_37097_bytes() {
     within("panes", PANES);
 }
 
 #[test]
-fn the_list_of_the_tools_that_only_read_is_not_more_than_17000_bytes() {
+fn the_list_of_the_tools_that_only_read_is_not_more_than_16524_bytes() {
     within("read", READ);
 }
 

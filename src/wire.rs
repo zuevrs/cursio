@@ -864,6 +864,10 @@ pub enum Request {
     /// server offers it those too. A window from before them never says it, so the server does not offer it a frame that it cannot read (it would end its link at it) and tells the caller that the window is
     /// older. A window says it once after the welcome, and again when it has mended the connection. Not answered. Only a server that said `arrange_more` in `Welcome::reads` can read it.
     ArrangesMore,
+    /// A command line says that it reads `Reply::Queued` and how long, in seconds, it will wait for a place for a helper. From then on, and until the connection ends, a `Launch` of this connection that every place for
+    /// helpers refuses (the cap of `orchestration.max_children`) is held by the server and not refused: it is told `Queued`, and the `Launch` is answered when a place is free, when the wait has gone on for `patience_secs` or
+    /// when the connection is gone, whichever comes first. A command line that never says it is refused at once, as it was, and waits by itself. Not answered. Only a server that said `queued` in `Welcome::reads` can read it.
+    Queues { patience_secs: u32 },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1052,6 +1056,7 @@ impl Request {
             Request::Keep { .. } => Some(READS_KEEP),
             Request::Automation { .. } => Some(READS_AUTOMATION),
             Request::ArrangesMore => Some(READS_ARRANGE_MORE),
+            Request::Queues { .. } => Some(READS_QUEUED),
             _ => None,
         }
     }
@@ -1091,6 +1096,8 @@ pub const READS_AUTOMATION: &str = "automation";
 pub const READS_ARRANGE_MORE: &str = "arrange_more";
 /// A server that says this tells a listener the kinds of event that came after the first seven (`EventKind::MORE`: a name, a parent, a Manager mark, a tab that opened) and the gap mark of a line that was full.
 pub const READS_EVENTS_MORE: &str = "events_more";
+/// A server that says this reads `Request::Queues`: a start that every place for helpers refuses is held by the server and told `Reply::Queued`, in the order the starts of one Manager asked, and not refused to be asked for again.
+pub const READS_QUEUED: &str = "queued";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1111,6 +1118,7 @@ pub fn reads() -> Vec<String> {
         READS_AUTOMATION.to_string(),
         READS_ARRANGE_MORE.to_string(),
         READS_EVENTS_MORE.to_string(),
+        READS_QUEUED.to_string(),
     ]
 }
 
@@ -1850,6 +1858,16 @@ pub enum Reply {
         by_person: bool,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         said: String,
+    },
+    /// News for a connection that said `Request::Queues`, about the `Launch` that it made and that is held: every place for helpers under the Manager `parent` is taken, so the start waits in the server. `ahead` is how many
+    /// starts of that Manager asked before this one and still wait, and `working` how many helpers are at work (none where the server cannot say). It is told when the start begins to wait, again whenever `ahead` changes and
+    /// each minute; the answer to the `Launch` itself (`Launched`, or the refusal in the server's words) comes when the wait is over.
+    Queued {
+        parent: u32,
+        #[serde(default)]
+        ahead: u32,
+        #[serde(default)]
+        working: u32,
     },
 }
 
@@ -3313,3 +3331,7 @@ mod arrange_more_tests;
 /// The kinds of event that came after the first seven, the keys that came with them, and the gap mark.
 #[cfg(test)]
 mod events_more_tests;
+
+/// A start that waits for a place in the server (`Request::Queues`, `Reply::Queued`): read back as said, the gate at the word `queued`, the place of the word at the end of the welcome, and what a peer leaves out.
+#[cfg(test)]
+mod queued_tests;

@@ -1928,6 +1928,8 @@ pub struct Server {
     listeners: pane_events::Listeners,
     /// The windows that can carry out the arranging of panes that a command line asks for, and the work that waits for an answer (`server_arrange`).
     arrange_book: Mutex<arranging::ArrangeBook>,
+    /// The command lines that said `Request::Queues`, and the starts that they have waiting for a place (`server_place`).
+    place_book: Mutex<placing::PlaceBook>,
 }
 
 #[derive(Default)]
@@ -2232,6 +2234,7 @@ impl Server {
             appearances: appearance::Appearances::default(),
             listeners: pane_events::Listeners::default(),
             arrange_book: Mutex::new(arranging::ArrangeBook::default()),
+            place_book: Mutex::new(placing::PlaceBook::default()),
         })
     }
 
@@ -5494,7 +5497,7 @@ impl Server {
                     });
                 }
             }
-            Request::Launch(launch) => match self.launch(launch) {
+            Request::Launch(launch) => match self.launch_held(client, launch) {
                 Ok(pane) => {
                     client.reply(&Reply::Launched { pane });
                 }
@@ -5528,6 +5531,8 @@ impl Server {
             }
             Request::Arranges => self.arranges_declared(client),
             Request::ArrangesMore => self.arranges_more_declared(client),
+            // A command line that reads `Reply::Queued` is held, not refused, when every place for helpers is taken (`server_place`).
+            Request::Queues { patience_secs } => self.queues_declared(client, patience_secs),
             Request::ArrangeDone { ticket, outcome } => self.arrange_done(client, ticket, outcome),
             // An agent's ask for an Automation is put to the person as a card and written when they say yes (`server_automation`); a person's own command is told that nothing was asked.
             Request::Automation { what, from, agent } => {
@@ -6285,6 +6290,7 @@ impl Server {
         self.forget_prompts_of(client.id);
         self.forget_workflows_of(client.id);
         self.forget_arranger(client.id);
+        self.forget_waiter(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         self.forget_presence(&client);
         self.forget_appearance(&client);
@@ -8204,6 +8210,15 @@ mod arranging_more_tests;
 #[path = "server_events_more_tests.rs"]
 mod pane_events_more_tests;
 
+/// A start that every place for helpers refuses, held and told `Reply::Queued` in place of a refusal (`Request::Queues`): the line of the starts of one Manager, and the end of a start with its connection.
+#[path = "server_place.rs"]
+mod placing;
+
+/// That the starts of one Manager that wait for a place go in the order they asked, are told where they stand, give the server's refusal back when the patience is over, leave the line when their connection ends, and that a connection that never said `queued` is refused as it was.
+#[cfg(test)]
+#[path = "server_place_tests.rs"]
+mod placing_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -8496,6 +8511,32 @@ impl Line {
                     return Ok(reply);
                 }
         }
+    }
+
+    /// Says a request that the server answers with nothing (`Request::Queues`), so that the next request is read as the server reads it.
+    pub fn send(&mut self, request: &Request) -> std::io::Result<()> {
+        self.stream.write_all(&wire::control(request))
+    }
+
+    /// `call` for a request that the server may hold for long, a start that waits for a place (`server_place`): each `Reply::Queued` that comes before the answer is handed to `news`, and the answer is
+    /// waited for as long as `within`, since the line's 15 seconds are for a server that answers at once. The line's own time is back as it was when this ends.
+    pub fn call_hearing(&mut self, request: &Request, within: Duration, mut news: impl FnMut(&Reply)) -> std::io::Result<Reply> {
+        self.stream.write_all(&wire::control(request))?;
+        self.stream.set_read_timeout(Some(within))?;
+        let answer = loop {
+            let raw = match wire::read_raw(&mut self.reader) {
+                Ok(raw) => raw,
+                Err(error) => break Err(error),
+            };
+            match raw.into_outgoing() {
+                Ok(wire::Outgoing::Reply(reply)) if answers(request, &reply) => break Ok(reply),
+                Ok(wire::Outgoing::Reply(reply @ Reply::Queued { .. })) => news(&reply),
+                Ok(_) => {}
+                Err(error) => break Err(error),
+            }
+        };
+        let _ = self.stream.set_read_timeout(Some(Duration::from_secs(15)));
+        answer
     }
 
     /// Says `Request::Events` for the `panes` and `kinds` given (none named: every pane, and the first seven kinds) and hands each event that the server tells to `each`, as it comes, for as long as the server keeps the connection: `each`

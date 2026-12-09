@@ -24,7 +24,7 @@ pub const USAGE: &str = "\
 usage: cursio screen windows [--app NAME] [--all] [--json]
                               the windows on the screen, front to back
        cursio screen front    the app that is in front
-       cursio screen shot (--window ID | --app NAME) [-o FILE] [--native]
+       cursio screen shot (--window ID | --app NAME) [-o FILE | --out FILE] [--native]
                               a picture of one window (never of the whole screen)
        cursio screen tree (--window ID | --app NAME) [--depth N]
                               the elements of one window with [ref] numbers

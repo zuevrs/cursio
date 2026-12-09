@@ -155,6 +155,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // build124 (tabs_hide): the mark at the left edge of a hidden tab list that says a tab waits, in the colour of the waiting dot.
     ("src/workspace/sidebar_hide.rs", "dot 1", "the mark at the left edge that says a tab waits while the list is hidden, 4 points wide"),
     ("src/workspace/tab_hook.rs", "dot 1", "the drop line, 2 points"),
+    // A new row (the capsules of the bar made the lit Update chip a pill in the bar's row, `render_update_mark`): the chip says that what a person uses has a newer version, "Update" or "3 updates".
+    ("src/workspace/update_notice.rs", "state 1", "the Update chip in the bar says that something has a newer version, a pill of the row's one thickness beside the chips of the tabs"),
     ("src/workspace/zoom.rs", "state 1, dot 1", "the Zoomed chip says a state, and its dot"),
 ];
 

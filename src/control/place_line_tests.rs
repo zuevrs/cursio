@@ -22,6 +22,13 @@ fn names(folder: &Path) -> Vec<String> {
     names
 }
 
+/// When a start of this process may have laid its ticket at the very earliest, in milliseconds: just after the process began, as no ticket is laid before its process is there. Mended to the new fact:
+/// the tickets of "starts" of this process that were put there by hand came at 1 and 2 milliseconds after 1970, and a ticket that names a process that began after the ticket was laid is the
+/// number of another program (`owner_is_gone`), so they are laid after the process began now.
+fn soon_after_it_began() -> u64 {
+    crate::procinfo::started_secs(here() as crate::os_process::Pid).map_or(1, |began| began * 1000 + 1)
+}
+
 /// A ticket of another start, put there by hand: it came at `arrival` (milliseconds), from the process `pid` and its thread `thread`.
 fn ticket(folder: &Path, arrival: u64, pid: u32, thread: u32) -> PathBuf {
     std::fs::create_dir_all(folder).unwrap();
@@ -114,7 +121,7 @@ fn the_ticket_of_a_start_that_is_gone_or_has_stopped_looking_is_taken_away_by_wh
     let scratch = Scratch::new("place-line-stale");
     let folder = scratch.path().join("7");
     let gone = ticket(&folder, 1, GONE, 1);
-    let silent = ticket(&folder, 2, here(), 8);
+    let silent = ticket(&folder, soon_after_it_began() + 1, here(), 8);
     std::fs::File::options().write(true).open(&silent).unwrap().set_modified(SystemTime::now() - Duration::from_secs(10 * 60)).unwrap();
     // A file that is no ticket is nobody's to take away, and holds nobody up.
     std::fs::write(folder.join("README"), "").unwrap();
@@ -128,7 +135,7 @@ fn the_ticket_of_a_start_that_is_gone_or_has_stopped_looking_is_taken_away_by_wh
 fn a_start_that_is_there_and_has_looked_lately_stands_before_one_that_came_after_it_and_not_behind_one_that_came_later() {
     let scratch = Scratch::new("place-line-live");
     let folder = scratch.path().join("7");
-    let ahead = ticket(&folder, 1, here(), 8);
+    let ahead = ticket(&folder, soon_after_it_began(), here(), 8);
     let mut turn = Turn::at(folder.clone(), here(), "1");
     assert!(!turn.may_go());
     assert_eq!(turn.ahead(), 1);

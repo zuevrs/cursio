@@ -61,6 +61,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Keep { pane: 1, secs: 600 }, "keep"),
         // An agent's ask for an Automation (`cursio automation add|edit|remove`): the server puts it to the person as a card, and one that cannot read it hangs up.
         (Request::Automation { what: Automation::Remove { name: "nightly".into() }, from: None, agent: false }, "automation"),
+        // A command line that wants a start held while every place for helpers is taken says so only to a server that said `queued`, which an older one would hang up on.
+        (Request::Queues { patience_secs: 60 }, "queued"),
     ]);
     later
 }

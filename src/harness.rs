@@ -40,6 +40,15 @@
 //! ctlr tab-disc-0-0   the same with the right button
 //! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
+//! ctlhold theme-1 [first]   press the control that has this name and keep the button down (`ctl` is this and the button let go), so that a picture of the control
+//!                     PRESSED needs no point read from a dump, as `hold` does (it takes the points of a drag, and moves); like `ctl`, for an offscreen build
+//! ctlup [NAME]        let go of the button that `ctlhold` kept down: where the pointer stands (a click on the control that was held), or over the control NAME, which
+//!                     the pointer is taken to first with the button down, as a hand does that takes a press back (no click on either). Without it a press stays down
+//!                     until some click lets go of it
+//! ctlfocus NAME       the keyboard brought to the stop of the Tab key that is called NAME (`keyboard /tmp/k.txt` says where it stands now): Tab is pressed and a frame is
+//!                     drawn after each press, until it is there, so that the picture that follows shows the control FOCUSED, with the ring that a key gives. It starts
+//!                     from where the keyboard is, and gives up when the first Tab leaves it nowhere, when Tab comes round to a stop that it was at, or after 64
+//!                     presses, and says so on stderr with the stops that it passed
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
 //! ctlinto settings-body NAME   the control NAME brought to the middle of the panel HOLDER by its wheel, looked at again after each frame
 //!                     (a page stops at its ends): a script no longer counts the notches that a new row above or below the control moves,
@@ -1287,7 +1296,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "ctl" | "tapctl" => {
                     // `ctl NAME [NAME ...] [first] [cmd] [shift] [alt] [ctrl]`: the first of the names that is drawn is tapped.
                     let (first, held) = (is_first_mouse(rest), held_keys(rest));
-                    let names: Vec<&str> = rest.split_whitespace().filter(|word| !matches!(*word, "first" | "cmd" | "shift" | "alt" | "ctrl")).collect();
+                    let names = named_controls(rest);
                     match names.iter().find_map(|name| crate::probe::centre(name)) {
                         Some((x, y)) => {
                             let at = point(px(x), px(y));
@@ -1303,6 +1312,28 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             let name = rest.split_whitespace().next().unwrap_or("");
                             eprintln!("{}", no_control(name));
                         }
+                    }
+                }
+                // A control pressed by its name and not let go (`ctlhold NAME [first] [cmd] [shift] [alt] [ctrl]`): the hover and the press of `ctl`, and the button stays down, so that the
+                // picture that follows shows the control pressed and no point is read from a dump. `ctlup` lets go of it.
+                #[cfg(feature = "offscreen")]
+                "ctlhold" => {
+                    if let Err(why) = hold_control(&window, &shell, cx, rest).await {
+                        eprintln!("{why}");
+                    }
+                }
+                // The button that `ctlhold` kept down, let go where the pointer stands, or over the control that is named (`ctlup [NAME] [cmd] [shift] [alt] [ctrl]`).
+                #[cfg(feature = "offscreen")]
+                "ctlup" => {
+                    if let Err(why) = let_go_control(&window, cx, rest).await {
+                        eprintln!("{why}");
+                    }
+                }
+                // The keyboard brought to a stop of the Tab key by its name (`ctlfocus NAME`): Tab is pressed until the stop has it, and the picture that follows shows the ring that a key gives.
+                #[cfg(feature = "offscreen")]
+                "ctlfocus" => {
+                    if let Err(why) = focus_control(&window, cx, rest).await {
+                        eprintln!("cursio: ctlfocus: {why}");
                     }
                 }
                 #[cfg(feature = "offscreen")]
@@ -3143,7 +3174,11 @@ fn step_window(first: AnyWindowHandle, pinned: Option<bool>, command: &str, rest
 /// `inwindow main` (`settingsshot` is the settings window whatever the hand did).
 fn route(command: &str, pinned: Option<bool>, hand: Option<(u64, bool)>, number: u64, drawn_by: Option<u64>, resize_settings: bool) -> (bool, Option<bool>) {
     match command {
-        "ctl" | "tapctl" | "ctlhover" | "ctlscroll" | "ctlinto" => {
+        // The button that `ctlhold` kept down comes up in the window where the hand is, as a key goes there, unless the step names a control that a window drew.
+        "ctlup" if drawn_by.is_none() => {
+            (pinned.unwrap_or_else(|| hand.filter(|(was, _)| *was == number).is_none_or(|(_, to_settings)| to_settings)), None)
+        }
+        "ctl" | "tapctl" | "ctlhover" | "ctlscroll" | "ctlinto" | "ctlhold" | "ctlup" | "ctlfocus" => {
             let to_settings = pinned == Some(true) || drawn_by == Some(number);
             (to_settings, Some(to_settings))
         }
@@ -3734,6 +3769,22 @@ async fn mouse_tap(
     first_mouse: bool,
     aim: &dyn Fn() -> Option<[f32; 4]>,
 ) {
+    let position = mouse_hold(window, shell, cx, position, modifiers, first_mouse, aim).await;
+    mouse_let_go(window, cx, position, modifiers).await;
+}
+
+/// The first half of a tap, and all of `ctlhold`: the pointer comes in, hovers, is taken to where the control stands when that is not where it was, and the left button goes down and
+/// stays down for three frames. It says where the button went down. A press that is not let go draws the control pressed (GPUI keeps the look until some button comes up), which is
+/// what a picture of the pressed state is taken of; `mouse_let_go` is the other half.
+async fn mouse_hold(
+    window: &AnyWindowHandle,
+    shell: &WeakEntity<Shell>,
+    cx: &mut gpui_kit::AsyncApp,
+    position: Point<gpui_kit::Pixels>,
+    modifiers: Modifiers,
+    first_mouse: bool,
+    aim: &dyn Fn() -> Option<[f32; 4]>,
+) -> Point<gpui_kit::Pixels> {
     if first_mouse {
         crate::notify::pretend_active(Some(false));
         let _ = window.update(cx, |_, window, cx| {
@@ -3791,6 +3842,12 @@ async fn mouse_tap(
         cx.background_executor().timer(Duration::from_millis(20)).await;
         draw_now(window, cx);
     }
+    position
+}
+
+/// The second half of a tap, and all of `ctlup`: the left button goes up at `position` and a frame is drawn. Over the control that it went down on that is the click; anywhere else the
+/// press is taken back and nothing is clicked.
+async fn mouse_let_go(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, position: Point<gpui_kit::Pixels>, modifiers: Modifiers) {
     let _ = window.update(cx, |_, window, cx| {
         window.dispatch_event(
             PlatformInput::MouseUp(MouseUpEvent {
@@ -3809,6 +3866,99 @@ async fn mouse_tap(
 #[cfg(feature = "offscreen")]
 fn no_control(name: &str) -> String {
     why_not::no_control(name, &waitctl::is_drawn)
+}
+
+/// The names of controls in the words of a step, in order: every word that is not one of the keys that the step holds (`first`, `cmd`, `shift`, `alt`, `ctrl`).
+#[cfg(feature = "offscreen")]
+fn named_controls(rest: &str) -> Vec<&str> {
+    rest.split_whitespace().filter(|word| !matches!(*word, "first" | "cmd" | "shift" | "alt" | "ctrl")).collect()
+}
+
+/// `ctlhold NAME [NAME ...] [first] [cmd] [shift] [alt] [ctrl]`: the first of the names that is drawn is pressed as `ctl` presses it, and the button is not let go. The error is the line that
+/// the step says on stderr.
+#[cfg(feature = "offscreen")]
+async fn hold_control(window: &AnyWindowHandle, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp, rest: &str) -> Result<(), String> {
+    let (first, held) = (is_first_mouse(rest), held_keys(rest));
+    let names = named_controls(rest);
+    let Some((x, y)) = names.iter().find_map(|name| crate::probe::centre(name)) else {
+        return Err(no_control(rest.split_whitespace().next().unwrap_or("")));
+    };
+    // The box of the first of the names that is drawn, as the last frame has it: where the press looks again once the pointer has hovered, as `ctl` does.
+    let aim = || names.iter().find_map(|name| crate::probe::drawn_of(name)).map(|(x, y, width, height, ..)| [x, y, width, height]);
+    mouse_hold(window, shell, cx, point(px(x), px(y)), held, first, &aim).await;
+    Ok(())
+}
+
+/// `ctlup [NAME ...] [cmd] [shift] [alt] [ctrl]`: the left button goes up where the pointer stands, or, when a control is named, over the first of the names that is drawn, which the pointer
+/// is taken to first with the button down (a control other than the held one gets no click out of that, and the held one none either). The error is the line for stderr.
+#[cfg(feature = "offscreen")]
+async fn let_go_control(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, rest: &str) -> Result<(), String> {
+    let held = held_keys(rest);
+    let names = named_controls(rest);
+    let over = match names.iter().find_map(|name| crate::probe::centre(name)) {
+        Some((x, y)) => Some(point(px(x), px(y))),
+        None if names.is_empty() => None,
+        None => return Err(no_control(names[0])),
+    };
+    let position = match over {
+        Some(over) => {
+            let _ = window.update(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: over, pressed_button: Some(MouseButton::Left), modifiers: held }), cx);
+            });
+            draw_now(window, cx);
+            cx.background_executor().timer(Duration::from_millis(20)).await;
+            draw_now(window, cx);
+            over
+        }
+        // Where the last press or move of the script left the pointer.
+        None => window.update(cx, |_, window, _| window.mouse_position()).unwrap_or_else(|_| point(px(0.0), px(0.0))),
+    };
+    mouse_let_go(window, cx, position, held).await;
+    Ok(())
+}
+
+/// How many times `ctlfocus` presses Tab before it gives up: a window has a dozen stops of the Tab key, or a few dozen, and a keyboard that has not come to the one named after this many
+/// is not coming.
+#[cfg(feature = "offscreen")]
+const FOCUS_TABS: usize = 64;
+
+/// `ctlfocus NAME`: Tab is pressed until the stop called NAME has the keyboard (`controls::stop_here` names it), and a frame is drawn after each press, as a hand brings the keyboard to a
+/// button, so that the last input is a key and the ring that a key gives is drawn. It says how many presses that took (none when the keyboard was there already). It gives up, and says
+/// why, when Tab comes round to a stop that it had been at, when the first press leaves the keyboard nowhere (a window with nothing focused may have no handler on the path of the key),
+/// or when the presses run out, naming the stops it passed. Start it with the keyboard on a control or a field of the window: a terminal or a field that takes Tab as a key of its own
+/// keeps the keyboard.
+#[cfg(feature = "offscreen")]
+async fn focus_control(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, rest: &str) -> Result<usize, String> {
+    let Some(name) = rest.split_whitespace().next() else { return Err("it wants the name of a stop of the Tab key".to_string()) };
+    let tab = keystroke_of_words("tab", cx).map_err(|_| "Tab is no key here".to_string())?;
+    let stop_now = |cx: &mut gpui_kit::AsyncApp| window.update(cx, |_, window, _| crate::controls::stop_here(window)).ok().flatten();
+    let anything_has_it = |cx: &mut gpui_kit::AsyncApp| window.update(cx, |_, window, cx| window.focused(cx).is_some()).unwrap_or(false);
+    draw_now(window, cx);
+    let mut passed: Vec<String> = Vec::new();
+    for pressed in 0..=FOCUS_TABS {
+        let here = stop_now(cx);
+        if here.as_deref() == Some(name) {
+            return Ok(pressed);
+        }
+        if let Some(here) = here {
+            if passed.contains(&here) {
+                return Err(format!("Tab came round without the keyboard reaching {name}; the stops that it passed are {}", passed.join(", ")));
+            }
+            passed.push(here);
+        }
+        if pressed == FOCUS_TABS {
+            break;
+        }
+        let _ = window.update(cx, |_, window, cx| {
+            window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent { keystroke: tab.clone(), is_held: false, prefer_character_input: false }), cx);
+        });
+        draw_now(window, cx);
+        if pressed == 0 && !anything_has_it(cx) {
+            return Err(format!("the first Tab left the keyboard nowhere, so {name} is not reached by Tab from here; put the keyboard on a control or a field of the window first"));
+        }
+    }
+    let passed = if passed.is_empty() { "none".to_string() } else { passed.join(", ") };
+    Err(format!("Tab was pressed {FOCUS_TABS} times and {name} never had the keyboard; the stops that it passed are {passed}"))
 }
 
 fn is_first_mouse(text: &str) -> bool {
@@ -4432,3 +4582,5 @@ mod tap_tests;
 mod save_prompt_tests;
 #[cfg(test)]
 mod route_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod hold_step_tests;

@@ -94,7 +94,7 @@ pub fn moves_the_pointer(command: &str) -> bool {
     matches!(
         command,
         "hover" | "click" | "rclick" | "dclick" | "tap" | "drag" | "hold" | "scroll" | "scrollpx" | "swipepx" | "scrollbench" | "ctl" | "tapctl" | "ctlr" | "ctlm" | "ctlhover"
-            | "ctldrag" | "ctld" | "ctlscroll" | "ctlinto" | "point" | "quick"
+            | "ctldrag" | "ctld" | "ctlscroll" | "ctlinto" | "ctlhold" | "ctlup" | "point" | "quick"
     )
 }
 

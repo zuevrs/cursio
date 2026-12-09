@@ -265,6 +265,8 @@ fn a_pin_is_taken_off_where_the_person_did_not_ask_to_be_asked_and_stays_where_t
     assert_eq!(said(ask(cx, handle, &view, Arrange::PinTab { pane: B, on: false })), says::pin_is_so_already(B, false));
 }
 
+// MENDED to the new fact, in the setup and not in the code: the folder of a closed tab is looked at when the tab is MADE again. A tab whose programs the server still keeps (`closed_kept`)
+// comes back with those programs, whatever its folder, so its second half turns the keeping off and the tab is made again, which is where the folder is asked after.
 #[gpui_kit::test]
 fn a_tab_that_was_closed_comes_back_behind_the_tab_in_front_and_one_whose_folder_is_gone_does_not(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[A], &[B]]);
@@ -287,6 +289,7 @@ fn a_tab_that_was_closed_comes_back_behind_the_tab_in_front_and_one_whose_folder
         ws.panes[&B].terminal.update(cx, |terminal, _| terminal.cwd = Some(std::env::temp_dir().join("arrange-reopen-no-such-folder-8602")));
     });
     run(cx, handle, &view, |ws, window, cx| {
+        ws.config.closed_tab_keep_secs = 0;
         let front = ws.active;
         ws.request_close_tab(front, window, cx);
     });

@@ -4,8 +4,9 @@
 //!
 //! A start holds its ticket from its first refusal (or from the moment it finds others waiting) until it has been made, so the wait that comes before its Worktree and the wait of
 //! the start itself are ONE turn, and no start that asked later goes in front of it while its Worktree is made; it gives the ticket back when it ends in any way (`Order::leave`). A
-//! ticket that nothing keeps is taken away by whoever finds it: its process is gone, or it was not looked at for `STALE` (a start that waits looks at its ticket at each of its
-//! looks). A start that finds no one waiting lays no ticket at all, so the way of a start that finds its place free costs a look at a folder that is not there.
+//! ticket that nothing keeps is taken away by whoever finds it, at once, when its owner is gone (`owner_is_gone`: its process is not there, or has ended and is only listed still, or began
+//! after the ticket was laid and so is another program), and when it was not looked at for `STALE` (a start that waits looks at its ticket at each of its looks). A start that
+//! finds no one waiting lays no ticket at all, so the way of a start that finds its place free costs a look at a folder that is not there.
 //!
 //! The line is an order among the commands only: a start that does not come through them (a window's own, a helper that a person brings back) takes a place when it finds one, and
 //! a ticket that cannot be laid (a folder that cannot be written) keeps no order for that start rather than holding it.
@@ -91,7 +92,7 @@ impl Turn {
             let name = entry.file_name().to_string_lossy().into_owned();
             let Some((arrival, owner, pid)) = read_name(&name) else { continue };
             let mine = owner == self.owner;
-            if !mine && (!crate::outside::is_alive(pid) || is_stale(&entry, now)) {
+            if !mine && (owner_is_gone(pid, arrival) || is_stale(&entry, now)) {
                 let _ = fs::remove_file(entry.path());
                 continue;
             }
@@ -154,6 +155,21 @@ fn read_name(name: &str) -> Option<(u64, &str, u32)> {
     let (arrival, owner) = name.split_once('-')?;
     let pid = owner.split('-').next()?.parse().ok()?;
     Some((arrival.parse().ok()?, owner, pid))
+}
+
+/// How many seconds after a ticket was laid a process may have begun and still be the one that laid it: the system tells when a process began in whole seconds, and a clock may be set back.
+const BEGAN_AFTER_SLACK: u64 = 2;
+
+/// Whether the process that laid a ticket at `arrival` (milliseconds since 1970) is gone: it is not there; it has ended and a parent that has not taken its end keeps it in the system's list (a start
+/// that was killed under a shell or a tool that did not look at it, which a signal that does nothing finds "alive"); or it began after the ticket was laid, so that its number was given to another program
+/// when the start ended. Without this the ticket of a killed start held up every start behind it until it went `STALE`, up to three minutes. Where the system will not say when a process began, its
+/// number alone is believed, as it was.
+fn owner_is_gone(pid: u32, arrival: u64) -> bool {
+    if !crate::outside::is_alive(pid) {
+        return true;
+    }
+    let Ok(pid) = crate::os_process::Pid::try_from(pid) else { return false };
+    crate::procinfo::is_zombie(pid) || crate::procinfo::started_secs(pid).is_some_and(|began| began > arrival / 1000 + BEGAN_AFTER_SLACK)
 }
 
 /// Whether the ticket was last looked at longer ago than `STALE`: a file whose time cannot be read, or lies ahead of `now`, is not.
