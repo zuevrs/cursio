@@ -463,7 +463,8 @@ impl Engine {
             self.window(out, chat::Event::Plan { steps });
         }
         // The helpers that an agent keeps at work apart from its turns and says no end of are closed by the turns (`held_helpers.rs`), before the Thread is told that the turn is over.
-        self.close_held_helpers(how == chat::How::Fine, out);
+        // A Stop of an agent that leaves its helpers at work is an end that they are kept through, as one of a turn that went well is (`stop_leaves_helpers`).
+        self.close_held_helpers(how == chat::How::Fine || (how == chat::How::Stopped && self.stop_leaves_helpers()), out);
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         // The row under the turn comes when the files are kept, and what comes next waits for it (`keep_end`).
         self.keep_end(out);
@@ -580,7 +581,7 @@ impl Engine {
                 self.stop_goal(out);
             }
             // The helpers that the Thread shows at work, which nothing says the end of, are given up with it (`held_helpers.rs`).
-            if drop_waiting && self.phase == Phase::Idle && self.close_held_helpers(false, out) {
+            if drop_waiting && self.phase == Phase::Idle && !self.stop_leaves_helpers() && self.close_held_helpers(false, out) {
                 self.retell_background(out);
             }
             return;
@@ -650,6 +651,8 @@ impl Engine {
         // A card that ends the commands of a stopped turn says what became of them when the end has looked, and not before (`command_end.rs`).
         let command_note = self.command_end_holds(drop_waiting, command_note);
         self.command_goes_on_note(command_note, out);
+        // The helpers that this agent's Stop leaves at work are said to go on, under the Stop (`stop_leaves_helpers`).
+        self.helpers_go_on_note(out);
         self.dropped_note(dropped, out);
     }
 

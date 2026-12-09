@@ -1751,9 +1751,24 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// Whether the helpers that this agent's frames say run apart (`Subagent::detached`) are kept at work by the turn and not by a word of their own: its helper's end is a report that comes as a turn of the agent's
     /// own (`starts_own_turns`) with no frame that names the helper (OpenCode 2). The roster then keeps such a helper at work through the turn that launched it and the turn after it, and closes it at the end of
-    /// that one, as stopped (nobody said that it ended), and a Stop or the end of the session closes it at once. `false` for every agent whose helpers say their own end.
+    /// that one, as stopped (nobody said that it ended), and a Stop or the end of the session closes it at once, a Stop of an agent that leaves its helpers at work excepted (`stop_leaves_helpers`). `false` for every agent whose
+    /// helpers say their own end.
     fn holds_helpers_by_turn(&self) -> bool {
         false
+    }
+
+    /// Whether this agent's Stop ends its turn and leaves its helpers at work: a helper that runs apart (`holds_helpers_by_turn`) goes on to its own end after the Stop, and its report comes in a turn of the agent's own. SEEN
+    /// on dsh over ACP (a real run of 2026-12-09 on the flash route): a Stop seven seconds after a helper began that ran `sleep 70` ended the turn, the next message was answered at once, and the helper's report came 80 seconds
+    /// later in the turn of that message, which stayed at work all that time. The roster then keeps such a helper at work through the Stop as through any end of a turn (closed at the end of the turn after it, as stopped, where
+    /// nothing said its end), and the Thread says so under the Stop (`stop_leaves_helpers_note`). `false` for every agent whose Stop ends its helpers, and for one whose helper was not seen to outlast a Stop.
+    fn stop_leaves_helpers(&self) -> bool {
+        false
+    }
+
+    /// What the Thread says under a Stop that left `count` helpers at work (`stop_leaves_helpers`, and at least one helper): that they go on, and where the person ends them when the agent has a way. Nothing from a card whose
+    /// Stop ends its helpers.
+    fn stop_leaves_helpers_note(&self, _count: usize) -> Option<String> {
+        None
     }
 }
 

@@ -3,12 +3,13 @@
 //! OpenCode 2 launches a helper with a call that is answered at once, its result saying the helper's own status (`running`), and hands the helper's report to the main agent later as a message of its own, which the
 //! agent answers as a turn (`own_turn.rs`). No frame names the helper's end, so the roster is never told it. A helper settled with its launch is a card that says Done while the helper works, and one left at work for
 //! ever is a wheel that turns for ever and an agent that is never let go. The turns are what there is to go by: a helper is at work through the turn that launched it and through the turn after it (the report's),
-//! and is closed at the end of that one, as stopped and never as done, for nobody said that it ended. A turn that did not end well, a Stop, and the end of a replay close every such helper at once.
+//! and is closed at the end of that one, as stopped and never as done, for nobody said that it ended. A turn that did not end well, a Stop, and the end of a replay close every such helper at once, except that a Stop of an agent whose
+//! card says that it leaves its helpers at work (`stop_leaves_helpers`: dsh over ACP) is an end that the helpers are kept through, with a note under the Stop that says that they go on.
 
 use super::*;
 
 impl Engine {
-    /// A turn ended (`fine` is whether it ended well) or the helpers' time is out some other way (a Stop with no turn at work, the end of a replay): the helpers that the roster says run apart and are at work are
+    /// A turn ended (`fine` is whether it ended well, or ended by a Stop that the helpers of this agent are kept through: `stop_leaves_helpers`) or the helpers' time is out some other way (a Stop with no turn at work, the end of a replay): the helpers that the roster says run apart and are at work are
     /// kept through the first end that they see and closed at the next, or at once where `fine` is false, and the Thread is told the roster when one was closed. Nothing is done for an agent whose card does not hold
     /// its helpers by turn. A command that the agent put in the background is no helper (`wakes_nobody`, `background.rs`) and is never closed here: the agent said that it goes on after a Stop and a turn's end, and what ends
     /// its row is its own word, the end that follows a Stop, a look at the processes or the end of the agent's program. Whether a helper was closed.
@@ -25,6 +26,26 @@ impl Engine {
         let items = self.chat.roster.agents().to_vec();
         self.window(out, chat::Event::Subagents { items });
         true
+    }
+
+    /// Whether this agent's Stop ends its turn and leaves its helpers at work (`VendorAcpQuirks::stop_leaves_helpers`).
+    pub(super) fn stop_leaves_helpers(&self) -> bool {
+        self.vendor().is_some_and(|card| card.acp_quirks.stop_leaves_helpers())
+    }
+
+    /// The note under a Stop that left helpers at work, in the words of the card (`stop_leaves_helpers_note`), once, as the note about a command that goes on is said (`command_goes_on_note`). Nothing where no helper is at work
+    /// or the card says nothing.
+    pub(super) fn helpers_go_on_note(&mut self, out: &mut Vec<Out>) {
+        let count = self.chat.roster.agents().iter().filter(|sub| sub.detached && !sub.wakes_nobody && !sub.status.is_over()).count();
+        if count == 0 {
+            return;
+        }
+        let Some(words) = self.vendor().and_then(|card| card.acp_quirks.stop_leaves_helpers_note(count)) else {
+            return;
+        };
+        self.window(out, chat::Event::Note { text: words.clone(), bad: false });
+        let shown = self.look.dim(&format!("  {words}"));
+        self.line(out, Block::Tool, &shown);
     }
 
     /// The Manager was told that the agent was done for now with background work left, and a Stop closed that work: it is told the Done again with what is left, which is nothing for the helpers of an agent that

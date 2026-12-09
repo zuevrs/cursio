@@ -483,6 +483,17 @@ impl VendorAcpQuirks for DshQuirks {
         true
     }
 
+    /// SEEN on a real run of dsh over ACP (2026-12-09, the flash route): the Stop that came seven seconds after a helper began, which ran `sleep 70`, ended the turn and not the helper; its report came 80 seconds later in the turn
+    /// of the next message. The helper's row stays at work through the Stop (`Engine::close_held_helpers`).
+    fn stop_leaves_helpers(&self) -> bool {
+        true
+    }
+
+    /// Its server has no cancel for one helper, but its model has a tool of its own that interrupts an agent (`helper_asks`): the person asks in words, as the note says.
+    fn stop_leaves_helpers_note(&self, count: usize) -> Option<String> {
+        Some(if count == 1 { "The helper goes on. Ask dsh to end it.".to_string() } else { format!("{count} helpers go on. Ask dsh to end them.") })
+    }
+
     /// What `wait_agent` gives back is the JSON object `{"timedOut":false}`, the one key and a bool (SEEN on the same wire), which a row showed as it came: a word of the tool's own bookkeeping, no sentence. It is said as
     /// what it means, that the wait ended because a helper finished or that it ran out of time with a helper still at work (`wait_result`). Only a result whose whole text is that object and nothing else is changed, so
     /// an answer that has other keys, a key of another type, or other words round it (a command that prints the same braces among other lines) is left as it came.

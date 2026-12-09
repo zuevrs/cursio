@@ -402,7 +402,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (its two calls about helpers): an eleventh and a twelfth, `reword_call` (`wait_agent` and `list_agents`) and `result_without_marks` (what the wait gave back); the pin said `quirks: 10`.
     // Mended to the new fact once more (a helper that runs apart): a thirteenth and a fourteenth, `helper_frame` (the call that starts one, a list of the agents and a wait) and `holds_helpers_by_turn` (a helper that no answer ended is closed at the end of the turn after the one that started it); the pin said `quirks: 12`.
     // Mended to the new fact once more (a first message from a home that has no key): a fifteenth, `says_signed_out`, which reads dsh's own sentence about a missing key as a sign-in that was never made; the pin said `quirks: 14`.
-    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 15"), "{dsh}");
+    // Mended to the new fact once more (a Stop that leaves a helper at work): a sixteenth and a seventeenth, `stop_leaves_helpers` and the note under such a Stop (`stop_leaves_helpers_note`); the pin said `quirks: 15`.
+    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 17"), "{dsh}");
     // And its second line says which route a build begins its Threads on, and what the other one does that this one does not: the only card that says one.
     assert!(dsh.contains("| route: acp (sdk: takes the message into the turn) | send now:"), "{dsh}");
     assert_eq!(text.matches("| route: ").count(), 1, "no other card has a second way in: {text}");

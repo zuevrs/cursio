@@ -104,3 +104,16 @@ fn a_helper_that_no_answer_ended_is_closed_by_the_turns_and_the_cards_of_other_a
         assert_eq!(vendor.spec().acp_quirks.helper_frame(&answered("started subagent researcher"), Some(Earlier { title: "Research the parser", input: Some(&input) })), None, "{vendor:?}");
     }
 }
+
+#[test]
+fn only_dsh_says_that_its_stop_leaves_its_helpers_at_work_and_the_note_under_the_stop_counts_them() {
+    let leaving: Vec<VendorId> = VendorId::ALL.iter().copied().filter(|id| id.spec().acp_quirks.stop_leaves_helpers()).collect();
+    assert_eq!(leaving, [VendorId::Dsh]);
+    let card = VendorId::Dsh.spec().acp_quirks;
+    assert_eq!(card.stop_leaves_helpers_note(1).as_deref(), Some("The helper goes on. Ask dsh to end it."));
+    assert_eq!(card.stop_leaves_helpers_note(3).as_deref(), Some("3 helpers go on. Ask dsh to end them."));
+    // A card that does not say it has no note, whatever the count.
+    for vendor in VendorId::ALL.iter().copied().filter(|id| *id != VendorId::Dsh) {
+        assert_eq!(vendor.spec().acp_quirks.stop_leaves_helpers_note(2), None, "{vendor:?}");
+    }
+}
