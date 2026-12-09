@@ -89,7 +89,8 @@ pub fn bytes_said(bytes: u64) -> String {
     }
     let mut value = bytes as f64 / 1024.0;
     let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
+    // The unit is the next from 1023.5: a figure that size is said with no decimal and would round up to `1024` of the smaller one.
+    while value >= 1023.5 && unit < UNITS.len() - 1 {
         value /= 1024.0;
         unit += 1;
     }

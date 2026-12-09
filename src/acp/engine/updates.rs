@@ -388,6 +388,8 @@ impl Engine {
                 self.learn_plan_of(update, out);
                 // A wakeup or a cron that the agent made is something to come, and a Thread that has one is not let go of (`wakeups.rs`).
                 self.learn_wakeups(update, out);
+                // A call that ended while its permission still stands: the card goes (`overtaken.rs`).
+                self.permission_overtaken(update, out);
             }
             // The removal of a plan that the Thread drew as a document takes no list of tasks away: the document is not one (`transcript::plan_document`).
             Some("plan_removed") if self.transcript.holds_document(text(update, "planId")) => {}

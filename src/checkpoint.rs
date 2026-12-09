@@ -199,7 +199,8 @@ fn size_words(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
     let mut amount = bytes as f64;
     let mut unit = 0;
-    while amount >= 1024.0 && unit < UNITS.len() - 1 {
+    // The unit is the next from 1023.95: one decimal of a figure that size would round up to `1024.0` of the smaller one.
+    while amount >= 1023.95 && unit < UNITS.len() - 1 {
         amount /= 1024.0;
         unit += 1;
     }
@@ -3533,6 +3534,8 @@ mod restored_looks_tests;
 mod restored_index_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod size_boundary_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(all(test, windows))]

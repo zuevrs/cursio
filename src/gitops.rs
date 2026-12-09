@@ -238,6 +238,9 @@ mod subfolder_tests;
 /// The `status` of the window is timed for the line of Settings about a slow git (`git_pace`): what is a sample and what is not.
 #[cfg(all(test, feature = "gui"))]
 mod pace_tests;
+/// Where a push goes when the project pulls from one remote and pushes to another (`branch.NAME.pushRemote`, `remote.pushDefault`), on real repositories.
+#[cfg(test)]
+mod push_remote_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -1991,9 +1994,15 @@ fn config_get(root: &Path, key: &str) -> Option<String> {
     Some(ran.out().trim().to_string()).filter(|value| ran.ok() && !value.is_empty())
 }
 
-/// Where the current branch is pushed to: the remote it follows, or else `origin`, or else the only one there is.
+/// Where the current branch is pushed to, in the order that git itself chooses: the remote that the branch's own settings name for pushes
+/// (`branch.NAME.pushRemote`), the project's (`remote.pushDefault`), the remote it follows, or else `origin`, or else the only one there is.
+/// A person who pulls from a project and pushes to a fork of it has the fork named in the first two; a push that went to the remote it
+/// pulls from would send the work to the project itself.
 fn remote_of(root: &Path, branch: &str) -> Result<String, Error> {
-    if let Some(remote) = config_get(root, &format!("branch.{branch}.remote")).filter(|remote| remote != ".") {
+    let named = |key: String| config_get(root, &key).filter(|remote| remote != ".");
+    if let Some(remote) =
+        named(format!("branch.{branch}.pushRemote")).or_else(|| named("remote.pushDefault".to_string())).or_else(|| named(format!("branch.{branch}.remote")))
+    {
         return Ok(remote);
     }
     let ran = git_ok(root, &["remote"], QUICK, true, None)?;
@@ -2038,7 +2047,13 @@ fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Err
     }
     let first = followed.is_none();
     let remote = remote_of(root, &name)?;
-    let target = followed.unwrap_or_else(|| format!("refs/heads/{name}"));
+    // The branch that it follows is where it goes only on the remote that it follows: the fork that `pushRemote` or `pushDefault` names has
+    // no branch of the upstream's to push into, and gets the branch under its own name, as git's own push does.
+    let follows_that_remote = config_get(root, &format!("branch.{name}.remote")).is_some_and(|followed_on| followed_on == remote);
+    let target = match followed {
+        Some(target) if follows_that_remote => target,
+        _ => format!("refs/heads/{name}"),
+    };
     let refspec = format!("HEAD:{target}");
     let args = push_args(first, lease, &remote, &refspec);
     let ran = git(root, &args, NETWORK, false, None)?;
@@ -2059,6 +2074,8 @@ fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Err
 /// Sends the branch to the branch it follows. Never forced: a remote that has commits this branch has not refuses
 /// (`Error::Rejected`). A branch that follows nothing is an error (`Error::NoUpstream`), unless `set_upstream`: then it
 /// is sent to a branch of its own name, on the remote it follows or `origin` or the only one there is, and follows it.
+/// The remote is the one that the branch's settings name for pushes (`remote_of`); where that is not the remote that the branch follows, the
+/// branch goes there under its own name and keeps following what it did.
 pub fn push(root: &Path, set_upstream: bool) -> Result<Pushed, Error> {
     push_with(root, set_upstream, false)
 }

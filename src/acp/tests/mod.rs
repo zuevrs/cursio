@@ -1316,3 +1316,5 @@ mod compaction_own_command;
 mod codex_helper_closed;
 // The scan of an agent's question for the pictures it names, over text made of openers that never close: read once, never again from each opener.
 mod picture_scan_hostile;
+// A permission whose call the agent ended while the card still stood: the card goes, the agent is answered as given up, and the question behind it is asked.
+mod permission_overtaken;

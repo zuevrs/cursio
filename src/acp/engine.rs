@@ -77,6 +77,8 @@ mod second_start;
 mod mode_notes;
 // What a close of a Thread with a turn at work says to an agent whose own Stop is what ends its commands (Hermes Agent), before the agent is ended (`acp::close_cancel`).
 mod close_cancel;
+// A permission that the agent went on without (its call ended while the question stood): the card goes.
+mod overtaken;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 

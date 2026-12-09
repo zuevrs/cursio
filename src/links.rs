@@ -27,6 +27,8 @@ mod never_opened_tests;
 #[cfg(test)]
 mod ends_tests;
 #[cfg(test)]
+mod emphasis_tests;
+#[cfg(test)]
 mod odd_names_tests;
 #[cfg(all(test, windows))]
 mod place_tests;
@@ -158,6 +160,19 @@ fn trim_end(text: &[char], start: usize, mut end: usize) -> usize {
     end
 }
 
+/// Drops the closing marks of Markdown bold or italic that an address stands in, as a program prints them when nothing draws them: `**https://example.com/docs**`, `*https://example.com/docs*`.
+/// Two stars or more at the end of an address are no part of one; a single star is cut only when one stands right before the address, since it may be the glob that ends a path
+/// (`https://example.com/api/*`). `floor` is the end of the scheme, which is never cut into; what stands before the stars (a full stop, a bracket) is cut as it is in a sentence.
+fn trim_emphasis(text: &[char], start: usize, floor: usize, end: usize) -> usize {
+    let closing = text[start..end].iter().rev().take_while(|ch| **ch == '*').count();
+    let opening = text[..start].iter().rev().take_while(|ch| **ch == '*').count();
+    let cut = if opening > 0 { closing.min(opening) } else if closing >= 2 { closing } else { 0 };
+    if cut == 0 {
+        return end;
+    }
+    trim_end(text, start, (end - cut).max(floor))
+}
+
 /// The addresses written in a line, as ranges of its characters.
 pub fn find_addresses(text: &[char]) -> Vec<Range<usize>> {
     let mut found = Vec::new();
@@ -171,6 +186,7 @@ pub fn find_addresses(text: &[char]) -> Vec<Range<usize>> {
                     end += 1;
                 }
                 let end = trim_end(text, at, end);
+                let end = trim_emphasis(text, at, at + length, end);
                 if end > at + length {
                     found.push(at..end);
                     at = end;
