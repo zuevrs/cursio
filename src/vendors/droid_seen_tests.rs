@@ -192,9 +192,9 @@ fn the_screen_of_droid_has_no_flag_for_a_model_and_goes_back_to_a_session_by_the
     assert!(matches!(spec.session.fork, ForkOnScreen::ResumeFlag(words) if words == ["--fork", "{id}"]), "droid --fork <id>");
     assert_eq!(spec.session.wire, "droid");
     // SEEN since (a trial window with the airgap switch): `droid --resume <id>` of the id of a Thread opens the screen on
-    // the same conversation. That is the screen's way back and the card's `session` words; it is no recorded handshake of ACP's `session/load` or `session/resume` coming back with what was said, which is
-    // what `wake` asks for, so a Thread of Droid is still not let go of.
-    assert!(matches!(spec.wake, wake::Wake::Never(_)));
+    // the same conversation. That is the screen's way back and the card's `session` words. Mended to the new fact: a real go-back of 2026-12-09 by ACP's `session/load` (`traces/droid/droid_resume.jsonl`, read by
+    // `wake_traces_tests`) told the old answer again and held the word only the first turn had, which is what `wake` asks for, so a Thread of Droid is let go of like the others.
+    assert!(matches!(spec.wake, wake::Wake::Load));
     assert!(spec.sessions.is_none() && !spec.keeps_local_session_files, "Cursio reads no file of the sessions that Droid keeps");
 }
 

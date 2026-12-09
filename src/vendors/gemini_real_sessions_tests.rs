@@ -19,14 +19,9 @@ fn gemini_is_a_product_through_its_asked_store_and_its_chat_files_fill_that_list
     assert_eq!(Product::Gemini.binary(), "gemini");
 }
 
+// Mended to the new fact (a real go-back of 2026-12-09, Gemini CLI 0.73.0): the test said `Never` because no turn after a load was seen. One was: in a second process `session/load` told the old answer again and the next
+// answer held the word that only the first turn had been given (`traces/gemini/gemini_resume.jsonl`, read by `wake_traces_tests`), so the card wakes a Thread by loading it.
 #[test]
-fn the_wake_of_gemini_stays_never_and_says_what_was_seen_of_its_load_and_what_was_not() {
-    // `session/load` was answered and replayed the history (0.68.0), so a handshake that says `loadSession` is not a claim only. No turn was run after a load, so a go-back that
-    // WORKS is not seen, and the card does not wake a Thread by loading it.
-    let card = VendorId::Gemini.spec();
-    let super::wake::Wake::Never(why) = &card.wake else { panic!("no turn after a load was seen: the Thread is not woken by one") };
-    for named in ["session/load", "0.68.0", "replay"] {
-        assert!(why.contains(named), "the reason names {named}: {why}");
-    }
-    assert!(!why.contains("traces"), "{why}");
+fn the_wake_of_gemini_is_load_since_a_turn_after_a_load_was_seen() {
+    assert!(matches!(VendorId::Gemini.spec().wake, super::wake::Wake::Load));
 }

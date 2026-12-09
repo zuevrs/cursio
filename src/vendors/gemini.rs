@@ -210,12 +210,12 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on; the same mode and words in a real `session/new` of 0.68.0, 2026-11-21)",
         Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
     )),
-    // Not with certainty. A real `gemini --acp` 0.68.0 (2026-11-21) says `loadSession: true` and lists no `sessionCapabilities`; its `session/load` of a session that it had saved answered in 2.0 s with `models` and `modes`
+    // A real `gemini --acp` 0.68.0 (2026-11-21) says `loadSession: true` and lists no `sessionCapabilities`; its `session/load` of a session that it had saved answered in 2.0 s with `models` and `modes`
     // and replayed the history: a `user_message_chunk` of the program's own `<session_context>` preamble (about 10 KB, with no `messageId`), then the person's words as another, then an `agent_message_chunk`, and an
-    // `available_commands_update` a second later. So the handshake's `loadSession` is no claim only. The transcript leaves that preamble out, and the placeholder that the program writes for the answer of a tool
-    // (`[Function Response: NAME]`), and tells two records of the user in a row as two messages (`acp::transcript`, the `replay_context` tests). But no turn was run after a load, so a go-back that works is not seen and
-    // the card does not wake a Thread by loading it.
-    wake: super::wake::Wake::Never("its `session/load` replays the history (0.68.0), and no turn after a load was seen"),
+    // `available_commands_update` a second later. The transcript leaves that preamble out, and the placeholder that the program writes for the answer of a tool (`[Function Response: NAME]`), and tells two records of the
+    // user in a row as two messages (`acp::transcript`, the `replay_context` tests). A turn after a load was seen on 0.73.0 (2026-12-09): in a second process the load told the old answer again and the next answer held
+    // the word that only the first turn had been given (`traces/gemini/gemini_resume.jsonl`, read by `wake_traces_tests`).
+    wake: super::wake::Wake::Load,
     // SEEN in a real run of 2026-12-06 (the cell X3 C08, asked «ask me one multiple-choice question with your question tool»): in every mode, `plan` too, it said that it has no question tool («I don't have a dedicated
     // question tool in this session», `ask_user` is not in its tool list) and asked in plain text. Cursio's own `ask_user_question` is listed only by the address of the Thread (`mcp/ask.rs`: `cursio mcp`, the
     // program that the door `Stdio` starts, runs away from the Thread and has no one to ask), so the card says `Http`, which its real `initialize` allows (`mcpCapabilities` `{"http": true, "sse": true}`,

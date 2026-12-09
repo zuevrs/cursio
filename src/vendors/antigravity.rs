@@ -25,8 +25,8 @@
 //!   the route of that run lost the results of every tool, the program's own as well.
 //!
 //! OWED to one more real run, each left `Unknown` or off until it is seen: `agy plugin install` and where a plugin is kept; the commands of the Customize view; which route its sign-in takes and
-//! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
-//! while quiet (`wake`).
+//! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here). A Thread that comes back after it was let go of while quiet
+//! was owed too and was seen on 2026-12-09 (`wake`: `session/load` of an earlier process's session told the old answer again and the next answer held the word only the first turn had been given).
 
 use super::reword::{Earlier, HelperFrame};
 use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
@@ -779,11 +779,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`Ask before edits and commands, per your permission settings.`), `accept-edits` and `plan` (`Plan carefully before executing a task.`): none is worded as one that only reads, and a run of 2026-12-06 saw its plan
     // written as a file in a folder of its own. So there is no way to read only to hold a side to, and no fork to make one in.
     side: super::side::NO_SIDE,
-    // Its `initialize` of 1.5.11 says that it can load and resume a session. In a window (1.5.14) a Thread of it came back from its own screen with the same turn, which is the way back from a
-    // screen and not a Thread that was let go of while quiet, and no handshake of it is kept in `traces/`, which is what this field asks for: so it is not let go of yet (owed).
-    wake: super::wake::Wake::Never(
-        "its start says it can load and resume a session; a Thread of it came back from its own screen with the same turn, but none was seen to come back after it was let go of while quiet, and no recording of its start is kept in `traces/`",
-    ),
+    // Its `initialize` says that it can load and resume a session, and a real run of 2026-12-09 (1.5.14) went back to the session of an earlier process by ACP's `session/load`: the old answer was told again and the next
+    // answer held the word that only the first turn had been given (`traces/antigravity/antigravity_resume.jsonl`, read by `wake_traces_tests`). A Thread of it also came back from its own screen with the same turn.
+    wake: super::wake::Wake::Load,
     // Its real `initialize` of 1.5.11 has no `mcpCapabilities` (that field names only http and sse), and a stdio entry is the protocol's baseline that every agent has to take, so the door
     // stays `Stdio`. SEEN on 1.5.14 and 1.5.17 (2026-11-26, over `agy acp`): a `session/new` with one stdio entry was taken, the program started that server and a turn called its tool (the row
     // `mcp_<server>_<tool>`, kind `other`, no result text, one ask with `allow` and `deny`). That the answer of the tool reaches the model was not proved (the route of that run lost the results

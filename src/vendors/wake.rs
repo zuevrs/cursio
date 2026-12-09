@@ -62,18 +62,20 @@ mod tests {
         (VendorId::Cursor, Wake::Load),
         // The recorded handshake of `opencode acp` says `loadSession: true` (traces/opencode).
         (VendorId::OpenCode, Wake::Load),
-        (VendorId::Gemini, Wake::Never("")),
-        (VendorId::Grok, Wake::Never("")),
+        // Mended to the new fact (a real go-back of 2026-12-09, `traces/gemini/gemini_resume.jsonl`, read by `wake_traces_tests`): `session/load` told the old answer again and the next answer held the word only the first turn had.
+        (VendorId::Gemini, Wake::Load),
+        // The same (`traces/grok/grok_resume.jsonl`).
+        (VendorId::Grok, Wake::Load),
         // dsh answers `session/resume` with nothing of what was said (`dsh_history` reads it from its own file where a window needs it).
         (VendorId::Dsh, Wake::Resume),
-        // Droid's handshake says `loadSession` and `resume`, but no session of it was seen to come back with what was said in it, and no trace of it is kept.
-        (VendorId::Droid, Wake::Never("")),
+        // Mended to the new fact: Droid's handshake says `loadSession` and `resume`, and a real go-back of 2026-12-09 shows a session coming back with what was said in it (`traces/droid/droid_resume.jsonl`).
+        (VendorId::Droid, Wake::Load),
         // Mended to the new fact: Hermes Agent is the eleventh card. Its handshake says `loadSession` and `sessionCapabilities.resume`, but no recorded handshake shows a session come back
         // with what was said in it (traces/hermes is a real turn that began a session and read a file, not one that came back to a session), and its start takes 10 to 25 s, so it is not let go of.
         (VendorId::Hermes, Wake::Never("")),
-        // The `initialize` of a real `agy acp` says `loadSession: true` and lists `load` and `resume`, but no Thread of it has been seen to come back with what was
-        // said, so it is not let go of on its word alone (the reason is on its card).
-        (VendorId::Antigravity, Wake::Never("")),
+        // Mended to the new fact: the `initialize` of a real `agy acp` says `loadSession: true` and lists `load` and `resume`, and a real go-back of 2026-12-09 shows a session coming back with what was said in it
+        // (`traces/antigravity/antigravity_resume.jsonl`).
+        (VendorId::Antigravity, Wake::Load),
         // Devin's answer to `initialize` says `loadSession` and lists no `resume`, and nobody has gone back to one of its sessions, so no way back is certain.
         (VendorId::Devin, Wake::Never("")),
     ];
@@ -112,9 +114,10 @@ mod tests {
 
     #[test]
     fn only_a_recorded_or_shipped_way_back_is_certain() {
-        // Claude, Codex, omp, Cursor Agent and OpenCode come back by `session/load`, dsh by `session/resume`; pi, Gemini, Grok, Droid and Devin never.
+        // Claude, Codex, omp, Cursor Agent, OpenCode, Gemini CLI, Grok, Droid and Antigravity come back by `session/load`, dsh by `session/resume`; pi, Hermes Agent and Devin never.
+        // Mended to the new fact: Gemini CLI, Grok, Droid and Antigravity were seen to come back from `session/load` with what was said in it (2026-12-09, `wake_traces_tests`).
         let back: Vec<_> = VendorId::ALL.into_iter().filter(|id| id.spec().wake.comes_back()).collect();
-        assert_eq!(back, [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Dsh]);
+        assert_eq!(back, [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Gemini, VendorId::Grok, VendorId::Dsh, VendorId::Droid, VendorId::Antigravity]);
     }
 
     #[test]

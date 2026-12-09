@@ -244,10 +244,11 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
         // "the commands and the subagents of the Customize view".
         "the commands of the Customize view",
         "which route its sign-in takes and whether that sign-in writes `modelProvider` into its settings",
-        "a Thread that comes back after it was let go of while quiet (`wake`)",
     ] {
         assert!(said.contains(owed), "the header does not say that this is owed: {owed}");
     }
+    // Mended to the new fact (a real go-back of 2026-12-09): a Thread that comes back after it was let go of while quiet was owed, and was seen, so it is off the list of what is owed.
+    assert!(!said.contains("a Thread that comes back after it was let go of while quiet (`wake`)"));
     // Mended to the new fact (two real runs of 1.5.14 and 1.5.17, 2026-11-26): the stdin of a hook of a screen run and a turn that calls one of Cursio's own tools through `--tools` were owed, and
     // were seen, so they are off the list of what is owed and the header says what each run showed.
     assert!(!said.contains("the stdin of a hook of a screen run") && !said.contains("a turn that calls one of Cursio's own tools through `--tools`"));
@@ -262,9 +263,9 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     // Mended to the new fact (A1061b item 2, 2026-11-22: `agy mcp add cursio -- PROGRAM mcp`, `agy mcp list` and `agy mcp remove cursio` were run against a real 1.5.14 in a private home, and the entry
     // that `add` wrote was listed as `enabled`): Cursio's tools are put on its list by its own command, so the question of an entry of fewer keys is gone from the header and the card is on.
     assert!(spec.mcp_install && spec.mcp_cli_setup.is_some(), "Cursio's tools are put on its list by the command that was run");
-    // A Thread that came back from its own screen (a window) is not one that was let go of while quiet, and no handshake of it is kept in `traces/`: so it is still not let go of, and the card says why.
-    let why = spec.wake.why_not().expect("not let go of until a handshake of it is recorded");
-    assert!(why.contains("came back from its own screen") && why.contains("let go of while quiet") && why.contains("`traces/`"), "{why}");
+    // Mended to the new fact (a real go-back of 2026-12-09, `traces/antigravity/antigravity_resume.jsonl`, read by `wake_traces_tests`): `session/load` of an earlier process's session told the old answer again and the next
+    // answer held the word only the first turn had, so a Thread of it is let go of while quiet like the others'. The pin said that a Thread that came back from its own screen was not that and that no recording was kept.
+    assert!(matches!(spec.wake, super::wake::Wake::Load), "{:?}", spec.wake);
     assert!(matches!(spec.customize.commands, super::customize::Cell::Unknown));
     // Mended to the new fact (its subagents, 2026-12-06): the cell READS the project's `.agents/agents` (`antigravity_files_tests`), from the page of its guide and not from a run; the pin said `Unknown`. The header
     // does not list them as owed any more, and says what the cell reads.

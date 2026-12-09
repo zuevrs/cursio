@@ -519,9 +519,12 @@ mod tests {
         assert_eq!(by_name(VendorId::Cursor), Verdict::Sleep);
         assert_eq!(by_name(VendorId::OpenCode), Verdict::Sleep);
         assert_eq!(by_name(VendorId::Dsh), Verdict::Sleep);
+        // Mended to the new fact (a real go-back of 2026-12-09, `vendors::wake_traces_tests`): Gemini CLI, Grok, Droid and Antigravity came back from `session/load` with what was said in it, so they sleep like the others.
+        for id in [VendorId::Gemini, VendorId::Grok, VendorId::Droid, VendorId::Antigravity] {
+            assert_eq!(by_name(id), Verdict::Sleep, "{id:?}");
+        }
         assert_eq!(by_name(VendorId::Pi), Verdict::Stay(Why::CardSaysNever));
-        assert_eq!(by_name(VendorId::Gemini), Verdict::Stay(Why::CardSaysNever));
-        assert_eq!(by_name(VendorId::Grok), Verdict::Stay(Why::CardSaysNever));
+        assert_eq!(by_name(VendorId::Devin), Verdict::Stay(Why::CardSaysNever));
         // Hermes Agent's card says never: nobody has looked at whether `hermes acp` goes back to a session with what was said in it.
         assert_eq!(by_name(VendorId::Hermes), Verdict::Stay(Why::CardSaysNever));
     }
@@ -538,7 +541,8 @@ mod tests {
         }
         // By the name it gave itself, where the command says nothing (a wrapper script).
         assert!(card_of(Some("cursio acp -- ./run-it.sh"), "Cursor Agent").comes_back());
-        assert!(!card_of(None, "Gemini CLI").comes_back());
+        // Mended to the new fact: Gemini CLI was seen to come back from `session/load` with what was said in it, so its card says it comes back.
+        assert!(card_of(None, "Gemini CLI").comes_back());
     }
 
     #[test]

@@ -803,11 +803,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // None: the `session/new` of 1.0.89 lists no mode at all (SEEN: `modes` is absent), and that of 1.0.106 (2026-12-08) has no mode option either, only the model; its `sessionCapabilities` are `list`, `resume` and
     // `close`, so it has no fork. No read-only mode of its Thread is known and none could be made in a fork.
     side: super::side::NO_SIDE,
-    // Not with certainty. The answer of `grok agent stdio` 1.0.89 to `initialize` is recorded now (SEEN on 2026-11-21, `acp/tests/grok_real_wire.rs`): `loadSession: true` and `close`, `list` and `resume`
-    // among its session capabilities. That is still a claim at the start, and the rule of `wake.rs` asks for a go-back that was SEEN: no `session/load` or `session/resume` of Grok was run, and the window check's
-    // round trip to its screen and back kept the rows of the Thread itself, which does not show that Grok told the history again. Owed: one real wake of a quiet Thread (does `session/load` replay the history, and
-    // does the next turn know it).
-    wake: super::wake::Wake::Never("its answer at the start says it loads and resumes a session, but no go-back by session/load or session/resume was run and nobody has seen it come back with its history"),
+    // The answer of `grok agent stdio` 1.0.89 to `initialize` is recorded (SEEN on 2026-11-21, `acp/tests/grok_real_wire.rs`): `loadSession: true` and `close`, `list` and `resume` among its session capabilities. A real run of
+    // 2026-12-09 (1.0.106) went back to the session of an earlier process by ACP's `session/load`: the old answer was told again and the next answer held the word that only the first turn had been given
+    // (`traces/grok/grok_resume.jsonl`, read by `wake_traces_tests`).
+    wake: super::wake::Wake::Load,
     // `Stdio` is the baseline of the protocol and what every card but one has. The real `initialize` of 1.0.89 lists `mcpCapabilities {http: true, sse: true}` (SEEN, `acp/tests/grok_real_wire.rs`), and no turn
     // that calls a tool of Cursio's own `--tools` server over `grok agent stdio` was run: whether Grok starts the program that a `session/new` names and talks to it is NOT seen, and owed to the
     // one who runs the real program.

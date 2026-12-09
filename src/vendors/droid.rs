@@ -589,9 +589,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         answers_itself: false,
         seeded: false,
     }),
-    // Not with certainty: its `initialize` says `loadSession` and `resume`, and its own screen was SEEN to open a Thread's session again with what was said in it (`droid --resume <id>`, see `session`),
-    // but no `session/load` or `session/resume` of ACP was recorded coming back with it, and that is the evidence that `Wake` asks for.
-    wake: super::wake::Wake::Never("it says when it starts that it can load a session and resume one, and its screen opened a Thread's session again with what was said in it, but no `session/load` or `session/resume` of ACP was recorded coming back with it"),
+    // Its `initialize` says `loadSession` and `resume`, and a real run of 2026-12-09 (1.25.0) went back to the session of an earlier process by ACP's `session/load`: the old answer was told again and the next answer held the word
+    // that only the first turn had been given (`traces/droid/droid_resume.jsonl`, read by `wake_traces_tests`). Its own screen opens a Thread's session again too (`droid --resume <id>`, see `session`).
+    wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     // It has a question tool of its own (`droid.ask_user`); how that arrives over ACP is not seen.
     lacks_question_tool: false,

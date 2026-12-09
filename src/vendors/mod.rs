@@ -481,6 +481,9 @@ pub(crate) mod draft_frame_omp_shapes_tests;
 // The line that ends each agent's own screen (`exit_line`): one row for each card, and what a line may never be.
 #[cfg(test)]
 mod exit_line_tests;
+// The recorded go-backs (`traces/NAME/NAME_resume.jsonl`) that the cards of Droid, Antigravity, Gemini CLI and Grok name in their `wake` line.
+#[cfg(test)]
+mod wake_traces_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
