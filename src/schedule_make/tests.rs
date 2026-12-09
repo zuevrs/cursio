@@ -146,7 +146,9 @@ fn an_ask_comes_to_the_change_that_the_writer_makes_and_the_keys_it_does_not_kno
         name: "tidy up".into(),
         fields: AutomationFields { when: Some("every 30m".into()), command: Some("echo tidy".into()), ..AutomationFields::default() },
     });
-    assert_eq!(names_of(&added), ["nightly", "Weekly Report", "tidy up"]);
+    // Mended to the new fact: a name is one word in the config (`config::rig_word`: a space or a slash is a dash, which the reader and the writer both say), so `Weekly Report` of the file reads back as
+    // `Weekly-Report` and what is typed as `tidy up` is written and read as `tidy-up`; `find` takes either spelling.
+    assert_eq!(names_of(&added), ["nightly", "Weekly-Report", "tidy-up"]);
     let tidy = find(&added, "tidy up").expect("the new entry");
     assert_eq!((tidy.when.as_str(), tidy.command_text()), ("every 30m", Some("echo tidy")));
 
@@ -164,7 +166,7 @@ fn an_ask_comes_to_the_change_that_the_writer_makes_and_the_keys_it_does_not_kno
 
     // A rename keeps the entry under the new name only.
     let renamed = after(&Automation::Edit { name: "NIGHTLY".into(), rename: Some("early".into()), fields: AutomationFields::default() });
-    assert_eq!(names_of(&renamed), ["early", "Weekly Report"]);
+    assert_eq!(names_of(&renamed), ["early", "Weekly-Report"]);
 
     // A remove takes that entry and no other.
     let removed = after(&Automation::Remove { name: "weekly report".into() });

@@ -787,9 +787,10 @@ fn at_work_refusal(parent: u32, at_work: u32) -> String {
 
 /// Whether a refusal is the one that the helpers at work give (`at_work_refusal`): the one that a helper's end mends, so that a start refused by it may wait for its place
 /// (`control::place_queue`). The refusals that no wait mends are not it: orchestration switched off, a family too deep, and finished helpers that fill the second ceiling, which only
-/// closing them frees. It reads the words as `refusal_count` does, so `at_work_refusal` keeps the shape that both read.
+/// closing them frees. It reads the words as `refusal_count` does, so `at_work_refusal` keeps the shape that both read. The start of a refusal is spelled `wire::REFUSED`, not as a string that begins `refused: `: that
+/// would be taken for words that a reply says, and `server_refusal_words_tests` wants a row of its table for every one of those.
 pub(crate) fn waits_for_a_place(message: &str) -> bool {
-    message.starts_with("refused: pane ") && message.contains(" agents that are still at work (")
+    message.strip_prefix(wire::REFUSED).is_some_and(|rest| rest.starts_with("pane ")) && message.contains(" agents that are still at work (")
 }
 
 /// What a start (and an adoption) is told when the panes it keeps open, finished ones and all, fill the second ceiling (`open_ceiling`).

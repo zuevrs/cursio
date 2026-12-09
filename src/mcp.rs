@@ -6112,6 +6112,8 @@ mod tests {
             "to_y": 40,
             // `pane_swap` is told the pane to change places with.
             "with": "3",
+            // `tab_move` is told which way to go: `toward` is a must of the tool, and a call without it is refused whatever else it says.
+            "toward": "left",
             "lines": 5
         });
         for tool in all_tools(&all_opts) {

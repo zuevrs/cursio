@@ -200,9 +200,12 @@ fn a_kept_pane_that_nobody_looks_at_lets_go_of_its_old_history_as_a_quiet_pane_d
 }
 
 #[test]
-fn the_word_keep_is_the_last_word_of_the_list_and_the_request_needs_it() {
+fn the_word_keep_keeps_its_place_in_the_list_and_the_request_needs_it() {
     assert_eq!(wire::READS_KEEP, "keep");
-    assert_eq!(wire::reads().last().map(String::as_str), Some("keep"), "a new word is put at the end of the list");
+    // Mended to the new fact (this test was `the_word_keep_is_the_last_word_of_the_list_and_the_request_needs_it`): `keep` was the last word when it was put there, and the list has gained
+    // `automation`, `arrange_more` and `events_more` after it (each pinned on its own), so a test of the last place breaks with every word that is added. A word is only ever put at the end and
+    // never moves, so what stays true is its place counted from the front: twelve words before it (`float` to `arrange`), then `keep`.
+    assert_eq!(wire::reads().iter().position(|word| word == wire::READS_KEEP), Some(12), "a word is put at the end of the list and never moves, so `keep` stays after the twelve that came before it");
     assert_eq!(Request::Keep { pane: 1, secs: 600 }.needs_read(), Some(wire::READS_KEEP));
     assert_eq!(Request::Keep { pane: 1, secs: 0 }.needs_read(), Some(wire::READS_KEEP));
 }

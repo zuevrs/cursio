@@ -172,7 +172,8 @@ fn every_refusal_that_the_server_and_the_tools_word_is_a_row_of_the_table() {
     let mut found = Vec::new();
     for (file, text) in sources() {
         for literal in literals(&without_test_items(&text)) {
-            // `"refused:"` with nothing after it is a pattern that a reply is matched against, not words that a reply says.
+            // `"refused:"` with nothing after it is a pattern that a reply is matched against, not words that a reply says. A matcher that needs the space spells the start of a refusal `wire::REFUSED`
+            // (`server::waits_for_a_place` does), because a string that begins `refused: ` is taken for the words of a builder and is refused here until a row stands for it.
             if literal.text.starts_with("refused: ") && !table.iter().any(|row| literal.text.contains(row.source)) {
                 unlisted.push(format!("{file}:{}: {:?}", literal.line, crate::graphemes::head(&literal.text, 90)));
             }

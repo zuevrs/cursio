@@ -396,8 +396,16 @@ fn bash_offers_the_panes_the_tabs_and_the_machines_where_a_name_goes_and_nothing
     // After a word of the verb: the tabs for `tab go|close`, the panes for `agent prompt|stop|explain`, and the word itself while it is typed.
     assert_eq!(bash_offers_names(&["cursio", "tab", "go", ""]).unwrap(), ["5", "6"]);
     assert_eq!(bash_offers_names(&["cursio", "tab", "close", "6"]).unwrap(), ["6"]);
-    assert_eq!(bash_offers_names(&["cursio", "tab", ""]).unwrap(), ["new", "ls", "go", "rename", "close"]);
+    // Mended to the new fact: `tab` gained `move`, `pin`, `unpin` and `reopen` between `rename` and `close`.
+    assert_eq!(bash_offers_names(&["cursio", "tab", ""]).unwrap(), ["new", "ls", "go", "rename", "move", "pin", "unpin", "reopen", "close"]);
     assert_eq!(bash_offers_names(&["cursio", "tab", "go"]).unwrap(), ["go"]);
+    // None of the four takes a tab by its number: `move`, `pin` and `unpin` name the tab by a pane of it after `--pane` (offered the panes, as after `--pane` of every verb), and `reopen` names nothing.
+    for word in ["move", "pin", "unpin", "reopen"] {
+        assert!(bash_offers_names(&["cursio", "tab", word, ""]).unwrap().is_empty(), "{word}: no tab is offered where none is taken");
+    }
+    for word in ["move", "pin", "unpin"] {
+        assert_eq!(bash_offers_names(&["cursio", "tab", word, "--pane", ""]).unwrap(), ["3", "12", "40"], "{word}");
+    }
     for word in ["prompt", "stop", "explain"] {
         assert_eq!(bash_offers_names(&["cursio", "agent", word, ""]).unwrap(), ["3", "12", "40"], "{word}");
         assert_eq!(bash_offers_names(&["cursio", "agent", word]).unwrap(), [word], "{word}");

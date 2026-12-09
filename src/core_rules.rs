@@ -55,7 +55,10 @@ const CORE: &[&str] = &[
     "plugin_install", "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "pricing",
     "procinfo", "profiles", "program_status", "progress", "project", "projects", "pty", "refusal_words", "remarks",
     "remote", "remote_update", "remote_windows", "report", "resize_look", "running", "runs", "schedule",
-    "schedule_agent_word", "schedule_cmd", "schedule_words", "scheduler", "screen", "scrollsave", "server",
+    // `schedule_check` runs the free check of an Automation (a program, read by what it printed) and `schedule_make` reads `cursio automation add|edit|remove` and writes the config: the scheduler, the session
+    // server and the command line ask for them, and neither draws or reads a window.
+    "schedule_agent_word", "schedule_check", "schedule_cmd", "schedule_make", "schedule_words", "scheduler",
+    "screen", "scrollsave", "server",
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "small_jobs", "snapshot",
     "ssh_agent", "ssh_ask", "start_folder", "start_prompt", "stdio", "stop_watch", "suggest", "switch_timeline",
     "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles", "thread_usage", "transfer", "tsp",
@@ -75,12 +78,18 @@ const WINDOW: &[&str] = &[
     "dictation", "dock_icon", "dock_menu", "draft_editor", "echo_ahead", "editor", "element", "family", "farwatch", "field",
     "file_icon_colour", "files", "files_list", "find_kit", "findbar", "font_smoothing", "forced_palette", "forward",
     "frame_log", "frame_watch", "given_folders", "glass", "glass_style", "glimpse", "ground", "guide", "hang_watchdog", "harness",
-    "highlight", "host_gui", "hud", "import_ui", "jump_button", "keymap", "keys", "launch_reveal", "lines", "links",
+    "highlight", "host_gui", "hud", "import_ui", "jump_button",
+    // What a view does with the keyboard when it is let go while one of its fields has it: it asks the window's own focus state (`gpui_kit`), and is built only with a window.
+    "keyboard_let_go",
+    "keymap", "keys", "launch_reveal", "lines", "links",
     "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
     "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",
     "pc_setup", "pdf_pages", "pebble", "picture_cache", "privacy", "probe", "proc_list", "progress_bar",
     "progress_ring", "quick_entry", "quick_entry_ui", "quick_terminal", "quicklook", "quiet_start", "rail", "rail_ui",
-    "railplan", "railstatus", "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui", "replay",
+    "railplan", "railstatus",
+    // The reads of a folder that may stand still, made on another thread so that the window keeps drawing: it takes the window's background executor (`gpui_kit`), and is built only with a window.
+    "read_later",
+    "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui", "replay",
     "replay_ui", "resize_settle", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
     "sidebar_text", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
