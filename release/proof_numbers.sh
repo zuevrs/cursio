@@ -603,7 +603,10 @@ pn_wait_quiet() {
 pn_env() {
     local d=$1 x
     mkdir -p "$d/home" "$d/tmp" "$d/cfg" "$d/data" "$d/state" "$d/cache"
-    PN_ENV=("HOME=$d/home" "TMPDIR=$d/tmp/" "XDG_CONFIG_HOME=$d/cfg" "XDG_DATA_HOME=$d/data" "XDG_STATE_HOME=$d/state" "XDG_CACHE_HOME=$d/cache")
+    # HOME alone is not the home of a Mac app: the system's own calls (NSHomeDirectory, the Application Support folder of an Electron app, a
+    # launchd job it registers) answer with the ACCOUNT's home unless CFFIXED_USER_HOME names another, so an app of somebody else's would
+    # start on the person's real profile and write into it. Both name the run's empty folder.
+    PN_ENV=("HOME=$d/home" "CFFIXED_USER_HOME=$d/home" "TMPDIR=$d/tmp/" "XDG_CONFIG_HOME=$d/cfg" "XDG_DATA_HOME=$d/data" "XDG_STATE_HOME=$d/state" "XDG_CACHE_HOME=$d/cache")
     if [ "$IS_CURSIO" = 1 ]; then
         # Cursio keeps its data and the socket of its server in CURSIO_HOME: without it a run could meet a person's own windows. An empty
         # .zshrc keeps zsh's first-run questions away from the panes.

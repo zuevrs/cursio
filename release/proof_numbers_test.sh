@@ -312,6 +312,7 @@ expect "the first window call is the first start" "$(grep -c '^window ' "$FAKE/c
 has "a start by open is open -n with the environment, then the app" "$(grep '^window ' "$FAKE/calls.log" | head -1)" " -- open -n --env HOME=/tmp/pn."
 has "it asks for the window of this app" "$(grep '^window ' "$FAKE/calls.log" | head -1)" "window $tmp/apps/Stand.app 30000 100 -- open -n"
 has "the empty HOME is the folder of the run" "$(grep '^window ' "$FAKE/calls.log" | sed -n 3p)" "--env HOME=/tmp/pn."
+has "the system's own home is the folder of the run too (CFFIXED_USER_HOME)" "$(grep '^window ' "$FAKE/calls.log" | sed -n 3p)" "--env CFFIXED_USER_HOME=/tmp/pn."
 has "the environment is tested first, by open with a variable" "$(head -1 "$FAKE/open.log")" "open -n --env PN_CANARY=delivered --env PN_OUT=/tmp/pn."
 expect "every start is ended, and once more at the end" "$(( $(calls_of stop) >= 5 ))" 1
 expect "the report was written to --out" "$(grep -c '^## Proof numbers: Stand.app' "$tmp/out.md")" 1
@@ -328,6 +329,9 @@ expect "two direct starts: it went through" "$rc" 0
 has "a direct start is the program under env -i" "$(grep '^window ' "$FAKE/calls.log" | head -1)" " -- /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin USER="
 has "a direct start ends with the program of the app" "$(grep '^window ' "$FAKE/calls.log" | head -1)" "$tmp/apps/Stand.app/Contents/MacOS/stand"
 has "a direct start has the empty HOME too" "$(grep '^window ' "$FAKE/calls.log" | head -1)" " HOME=/tmp/pn."
+has "a direct start has CFFIXED_USER_HOME too" "$(grep '^window ' "$FAKE/calls.log" | head -1)" " CFFIXED_USER_HOME=/tmp/pn."
+expect "HOME and CFFIXED_USER_HOME are one folder" \
+    "$(grep '^window ' "$FAKE/calls.log" | head -1 | tr ' ' '\n' | grep -E '^(HOME|CFFIXED_USER_HOME)=' | sed 's/^[A-Z_]*=//' | sort -u | wc -l | tr -d ' ')" 1
 expect "a direct start never calls open" "$([ -e "$FAKE/open.log" ] && echo called || echo not)" not
 has "the report says it was a direct start" "$said" "--launch direct"
 has "with two runs the median is the mean of the two" "$said" "| 2 of 2 | 150 ms | 200 ms | 100 ms |"
