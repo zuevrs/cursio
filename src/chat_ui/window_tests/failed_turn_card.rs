@@ -150,6 +150,38 @@ fn what_the_program_said_is_three_lines_in_the_card_and_more_opens_the_rest(cx: 
     .unwrap();
 }
 
+/// Three programs that the agent left running, oldest first.
+fn three_left_running() -> Event {
+    use crate::running::{Left, StopState};
+    Event::Running { items: (1..=3).map(|at| Left { pid: 4100 + at, name: format!("sleep {}", 600 + at), folder: None, since: 1_700_000_000 + at as u64, tail: Vec::new(), stop: StopState::Running }).collect() }
+}
+
+#[gpui_kit::test]
+fn the_card_of_programs_left_running_stays_while_the_card_of_a_failed_turn_stands_over_it(cx: &mut TestAppContext) {
+    let mut said = failed(BAD);
+    said.push(three_left_running());
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        drawn(window, cx, 860.0);
+        let wide = drawn(window, cx, 860.0);
+        let (card, tray, row, field) = (wide["chat-error-card"], wide["chat-tray"], wide["chat-foot-row"], wide["chat-field"]);
+        // The programs keep their card, with the row of each and its Stop, over the row of pills and under the card of the failure, which does not lie over any of it.
+        assert!(wide.contains_key("chat-tray-row-0") && wide.contains_key("chat-tray-stop-0"), "the programs are still listed: {:?}", wide.keys().filter(|name| name.starts_with("chat-tray")).collect::<Vec<_>>());
+        assert!(tray.1 + tray.3 <= row.1 + 0.5 && row.1 + row.3 <= field.1 + 0.5, "the programs stand over the row of pills: {tray:?} {row:?} {field:?}");
+        assert!(card.1 + card.3 <= tray.1 - 4.0, "the way out stands over the programs and clear of them: {card:?} {tray:?}");
+        // The same at a narrow pane, where the card of the failure is taller.
+        let narrow = drawn(window, cx, 560.0);
+        let (card, tray) = (narrow["chat-error-card"], narrow["chat-tray"]);
+        assert!(card.1 + card.3 <= tray.1 - 4.0, "and at a narrow pane: {card:?} {tray:?}");
+        // The cross puts the card away until the next failure and the programs stay where they were.
+        click_on(window, cx, "chat-error-card-dismiss");
+        let after = frames_of(window, cx);
+        assert!(!after.contains_key("chat-error-card"), "the card is put away");
+        assert!((after["chat-tray"].1 - tray.1).abs() < 0.5, "the programs do not move: {:?} {tray:?}", after["chat-tray"]);
+    })
+    .unwrap();
+}
+
 #[test]
 fn what_the_program_said_has_its_more_only_where_it_runs_over_three_lines() {
     // One line, and three short lines, fit; a fourth does not.

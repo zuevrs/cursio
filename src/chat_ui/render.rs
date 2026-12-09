@@ -1309,9 +1309,9 @@ impl ChatView {
         let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
         // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422): a card of the family with its head saying what it is. It tells and asks
         // nothing; where a switch of agent asks about the same programs it gives way.
-        // A card that stands over the field's top edge (a chip's, opened by the person, or the way out of a failed turn) is drawn over the tray's place, and the tray, drawn after it, would cut its head to a
-        // sliver: the tray gives way to it as it gives way to a question, and is there again when the card is shut.
-        let card_up = over.card.is_some();
+        // A card that stands over the field's top edge (a chip's, opened by the person) is drawn over the tray's place, and the tray, drawn after it, would cut its head to a sliver: the tray gives way to it as
+        // it gives way to a question, and is there again when the card is shut. The way out of a failed turn is no such card: it stands over the tray, which stays (`foot_chips::tray_over`).
+        let card_up = over.card.is_some() && !over.failed;
         let tray = self.tray_strip(asking.is_some() || card_up || matches!(stands, Some((over_order::Over::Leaving, _))), cx).map(clear);
         let stands = stands.map(|(_, strip)| strip);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.

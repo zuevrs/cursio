@@ -147,6 +147,7 @@ const WIDE: (f32, f32) = (900.0, 600.0);
 const LOW: (f32, f32) = (560.0, 360.0);
 
 mod keys;
+mod first_view;
 mod folders;
 mod language;
 mod left_alone;
@@ -175,6 +176,34 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
         })
     });
     (heard, listening)
+}
+
+/// A key as a hand presses it: down and up, through the window's own dispatch. Enter and Space on the one that has the keyboard are a click when the key comes up, so a key that only went down
+/// (`Window::dispatch_keystroke`, `simulate_keystrokes`) is not a press, and a handler that also turns something on the key going down turns it twice for a person.
+fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        let keystroke = crate::testkit::keys::parse(keys).expect("a keystroke");
+        window.dispatch_event(
+            gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false }),
+            cx,
+        );
+        window.dispatch_event(gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent { keystroke }), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The key coming up after `key_down`s.
+#[cfg(unix)]
+fn key_up(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        let keystroke = crate::testkit::keys::parse(keys).expect("a keystroke");
+        window.dispatch_event(gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent { keystroke }), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
 }
 
 fn describe(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> String {
@@ -394,7 +423,7 @@ fn the_switch_is_on_to_begin_with_and_a_press_on_it_or_on_its_words_turns_it_off
     assert!(describe(cx, &view).contains("  switch: off"), "{}", describe(cx, &view));
     // The keyboard: the switch is a stop of the Tab key, and Space flips it while it has the keyboard.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.switch_focus, cx))).expect("the window is open");
-    cx.simulate_keystrokes(handle, "space");
+    tap(cx, handle, "space");
     assert!(describe(cx, &view).contains("  switch: on"), "{}", describe(cx, &view));
 }
 
@@ -843,6 +872,30 @@ fn in_a_low_window_a_body_that_is_longer_than_the_card_scrolls_under_a_fixed_foo
     let (handle, small) = open_welcome_window(cx, vec![ready(Agent::Claude)], None, WIDE);
     spots(cx, handle);
     assert!(!describe(cx, &small).contains("  scroll:"), "{}", describe(cx, &small));
+}
+
+/// What Continue gives stays in the first view whatever the window and the text: in a window too low for the marks only they scroll, and the switch with its sentence and Continue stand where they stood
+/// while the marks go (the sizes are the least window, 560 by 360, at the text 125 % and 140 % large, and a window of 480 by 300).
+#[gpui_kit::test]
+fn the_switch_and_its_sentence_stay_in_the_first_view_while_only_the_marks_scroll(cx: &mut TestAppContext) {
+    const NOT_SCROLLED: [&str; 3] = ["welcome-switch", "welcome-switch-words", "welcome-next"];
+    for size in [(480.0, 300.0), (448.0, 288.0), (400.0, 257.0)] {
+        let (_guard, handle, view) = welcome_window(cx, every_agent_ready(), None, size);
+        let at_rest = spots(cx, handle);
+        let most = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
+        assert!(most > 0.0, "the marks are more than the card shows at {size:?}: {most}");
+        for name in NOT_SCROLLED {
+            let [x, y, w, h] = at_rest[name];
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1, "{name} is at {x}, {y} ({w} by {h}) and not in a window {size:?}");
+        }
+        let [_, switch_y, _, switch_h] = at_rest["welcome-switch-words"];
+        assert!(switch_y + switch_h <= at_rest["welcome-next"][1] + 1.0, "the sentence is over Continue at {size:?}: {at_rest:?}");
+        scroll_to(cx, handle, &view, most);
+        let at_the_end = spots(cx, handle);
+        for name in NOT_SCROLLED {
+            assert_eq!(at_rest[name], at_the_end[name], "{name} went with the marks at {size:?}");
+        }
+    }
 }
 
 #[gpui_kit::test]

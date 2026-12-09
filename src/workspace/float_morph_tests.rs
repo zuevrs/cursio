@@ -53,8 +53,9 @@ fn a_pane_popped_out_is_a_card_that_comes_out_of_its_tile_and_the_float_stands_w
     let seen = names(cx, scene.1);
     assert!(has(&seen, "float-morph-2"), "a card is on its way out of the tile: {seen:?}");
     assert!(!has(&seen, "float-2"), "the frame is not drawn for as long as the card is: {seen:?}");
-    // DELETED (rule 8, a pin of look): the first frame of the card is as large as the tile's box. The card is drawn inside the one point frame of the tile now, so it is two points
-    // smaller each way; the numbers of its movement are pinned by the tests of `float/morph.rs`.
+    // DELETED (rule 8, a pin of look): the first frame of the card is as large as the tile's box. It is: the outer edge of the card's ring lies on the outer edge of the tile's frame, pixel for pixel
+    // (a probe reads the padding box of what it names, one point in at each side, which looked like a card two points smaller). What differs in that first frame is the line: the tile's keyboard
+    // line is two points wide and the card's ring is one. The numbers of its movement are pinned by the tests of `float/morph.rs`.
     let_the_card_end(cx, scene.1);
     let seen = names(cx, scene.1);
     assert!(has(&seen, "float-2") && !has(&seen, "float-morph-2"), "the card is over and the frame stands: {seen:?}");

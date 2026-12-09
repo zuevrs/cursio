@@ -57,6 +57,7 @@ impl ChatView {
         let tasks = if tray::stands() { self.tray_tasks_now(asking, cx) } else { Vec::new() };
         if tray.is_empty() && tasks.is_empty() {
             self.tray_own_open = false;
+            self.pills.foot.tray_at.set(None);
             return None;
         }
         // The agent's own stand under what a command left and never alone: with nothing left there is no tray, and no line for the helpers that every agent has.
@@ -77,8 +78,18 @@ impl ChatView {
         if !own.is_empty() {
             rows.extend(self.tray_own(&own, now, cx));
         }
-        // The family's one card (`foot_card.rs`): what it is in its head and the programs under it.
-        Some(FootCard::new(self.theme, "chat-tray", Sign::Terminal, PROCESSES.count(tray.count() + tasks.len())).rows(rows).width(self.foot_width()).element())
+        // The family's one card (`foot_card.rs`): what it is in its head and the programs under it. Where it is painted is what the card of a failed turn stands over (`foot_chips::tray_over`).
+        let card = FootCard::new(self.theme, "chat-tray", Sign::Terminal, PROCESSES.count(tray.count() + tasks.len())).rows(rows).width(self.foot_width()).element();
+        let at = self.pills.foot.tray_at.clone();
+        Some(
+            div()
+                .w_full()
+                .min_w_0()
+                .relative()
+                .child(card)
+                .child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .into_any_element(),
+        )
     }
 
     /// The agent's own, under what a command left (his A1009, way A): ONE line that says the group and how many are in it, with a chevron that points where the

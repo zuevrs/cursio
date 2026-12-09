@@ -115,6 +115,37 @@ const LOOKING: &str = tr_const!("Looking for your agents");
 /// Programs that take longer than that are not made to wait at all.
 const LOOKING_LEAST: Duration = Duration::from_millis(400);
 
+/// How many marks a row of the card holds in a window `viewport` points wide: the card is `WIDTH` and no wider than 94 % of the window, its border and the margins of the body come off, and each
+/// mark has `CELL`. A row that is counted a little short only leaves room at its end; one counted too long would run out of the card, so the border is taken off in full. One at the least.
+fn marks_per_row(viewport: f32) -> usize {
+    let inside = WIDTH.min(0.94 * viewport) - 2.0 - 2.0 * controls::XL;
+    ((inside / CELL).floor().max(1.0)) as usize
+}
+
+/// The number of marks in each row when `count` marks go into rows of `per_row` at the most: as few rows as that takes, and the marks shared out between them as evenly as they go, the longer rows
+/// first. Thirteen marks in rows of six were 6, 6 and 1, with the last agent alone under the others; they are 5, 4 and 4.
+fn row_sizes(count: usize, per_row: usize) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let rows = count.div_ceil(per_row.max(1));
+    (0..rows).map(|row| count / rows + usize::from(row < count % rows)).collect()
+}
+
+/// How far to take the body up so that the first line of why Continue was refused is whole in the first view, or None where it is already. `line` and `view` are the top and the foot of the
+/// line as the last frame laid it out (before any scroll) and of the body; `taken` is how far the body is taken up now (never above 0) and `fade` how high the fades over its edges are. The line
+/// is taken up until its end is clear of the fade at the foot (a line that ends in it reads as cut off); where the view is too low to clear both fades, its start is kept clear of the one
+/// at the top and the end is let into the fade.
+fn offset_for_why(line: (f32, f32), view: (f32, f32), taken: f32, fade: f32) -> Option<f32> {
+    let end_clear = (view.1 - fade) - line.1;
+    let start_clear = (view.0 + fade) - line.0;
+    let mut up = taken.min(end_clear);
+    if start_clear < 0.0 {
+        up = up.max(start_clear);
+    }
+    (up < taken - 0.5).then_some(up)
+}
+
 /// The words with their last two held together by a no-break space, so that a window too narrow for one line breaks before the pair and does not leave the last word alone on a line.
 fn no_widow(text: &str) -> SharedString {
     match text.rfind(' ') {
@@ -263,6 +294,9 @@ pub struct WelcomeView {
     focus: FocusHandle,
     /// The switch, as a stop of the Tab key: Space and Enter flip it while it has the keyboard.
     switch_focus: FocusHandle,
+    /// Continue, the second and last stop of the Tab key: it is the button's own handle, kept here so that the walk of Tab is a thing a test can read. Enter and Space press it
+    /// while it has the keyboard, as they press any button.
+    next_focus: FocusHandle,
     theme: Theme,
     /// The agents, as they stand: where each is and what it said of itself.
     rows: Vec<Row>,
@@ -296,6 +330,9 @@ pub struct WelcomeView {
     edges_seen: Rc<Cell<Option<(bool, bool)>>>,
     /// Whether the window of the last frame was short (see `SHORT`).
     short: bool,
+    /// Frames to go before the first line of why Continue was refused is brought into view (`render`): the lines are new children of the body and the card grows to take them, so the place
+    /// they are given is read from a frame that has drawn them.
+    bring_why: u8,
     /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
     folders: Folders,
 }
@@ -358,6 +395,7 @@ impl WelcomeView {
         let view = WelcomeView {
             focus: cx.focus_handle(),
             switch_focus: cx.focus_handle().tab_stop(true),
+            next_focus: cx.focus_handle(),
             theme,
             rows: facts.rows,
             on: true,
@@ -376,6 +414,7 @@ impl WelcomeView {
             scroll: ScrollHandle::new(),
             edges_seen: Rc::new(Cell::new(None)),
             short: false,
+            bring_why: 0,
             folders: Folders::new(),
         };
         window.focus(&view.focus, cx);
@@ -387,6 +426,7 @@ impl WelcomeView {
     pub fn fail(&mut self, problem: String, cx: &mut Context<Self>) {
         self.trouble = Some(problem);
         self.settling.begin(Instant::now());
+        self.bring_why = 2;
         cx.notify();
     }
 
@@ -569,6 +609,7 @@ impl WelcomeView {
         if !self.failed.is_empty() && !self.tried {
             self.tried = true;
             self.settling.begin(Instant::now());
+            self.bring_why = 2;
             cx.notify();
             return;
         }
@@ -715,9 +756,15 @@ impl WelcomeView {
         named(mark, move || format!("welcome-mark-{slug}")).into_any_element()
     }
 
-    /// The row of marks, one for each agent that Cursio knows, in rows of the card.
-    fn marks(&self) -> Div {
-        div().flex_none().flex().flex_wrap().gap_y(px(self.gap(8.0, 14.0))).children(self.rows.iter().map(|row| self.cell(row)))
+    /// The marks, one for each agent that Cursio knows, in rows of the card: as few rows as `per_row` allows, and as even as they can be (`row_sizes`), so that no row ends with one mark alone.
+    fn marks(&self, per_row: usize) -> Div {
+        let mut cells = self.rows.iter().map(|row| self.cell(row));
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_y(px(self.gap(8.0, 14.0)))
+            .children(row_sizes(self.rows.len(), per_row).into_iter().map(|size| div().flex().children(cells.by_ref().take(size))))
     }
 
     /// A gap of the screen: the first number in a short window (under `SHORT`), the second otherwise.
@@ -775,17 +822,12 @@ impl WelcomeView {
             // it flips it too.
             controls::hit_box(id.clone(), SWITCH)
                 .track_focus(&self.switch_focus)
+                // The name the Tab key's place has for a script and a test (`controls::stop_here`).
+                .key_context(controls::stop_context("welcome-switch"))
                 .cursor_pointer()
                 .when(ring, move |hit| hit.shadow(controls::focus_ring(&theme)))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        // A held key repeats, and a repeat is nobody's second press: the first turns the switch over, the rest are heard and left.
-                        if !event.is_held {
-                            this.turn(!on, cx);
-                        }
-                        cx.stop_propagation();
-                    }
-                }))
+                // Enter and Space press the box as a click does, as the key comes up (GPUI does that for a focused element with a click listener), so a press of the key is ONE flip and the repeats of a
+                // held key are none. A handler on the key going down as well turned the switch twice, down and up, and left it where it was.
                 .on_click(move |event: &ClickEvent, window, cx| around(event, window, cx))
                 // The box is the stop (it has the ring, and Space and Enter flip it): the library's switch inside is not a second one, or the
                 // first press of Tab would seem to do nothing (the keyboard went from the switch to the same switch).
@@ -840,6 +882,21 @@ impl Render for WelcomeView {
         let viewport = crate::scale::viewport(window);
         self.short = f32::from(viewport.height) < SHORT;
         let short = self.short;
+        // The marks fill a low window, so the line that says why Continue was refused stands under the fold with only its top showing through the fade. The first of those lines is taken up
+        // into the view (`offset_for_why`) from the second frame that has it (`bring_why`); a window that has room for it does not move.
+        if self.bring_why > 0 {
+            self.bring_why -= 1;
+            if self.bring_why > 0 {
+                cx.notify();
+            } else if let Some(line) = self.scroll.bounds_for_item(1) {
+                let (view, taken) = (self.scroll.bounds(), self.scroll.offset());
+                let fade = f32::from(px(FADE).min(view.size.height / 2.0));
+                let ends = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| (f32::from(bounds.top()), f32::from(bounds.bottom()));
+                if let Some(up) = offset_for_why(ends(line), ends(view), f32::from(taken.y), fade) {
+                    self.scroll.set_offset(gpui_kit::point(taken.x, gpui_kit::px(up)));
+                }
+            }
+        }
         // The card stands a little way down and is 90 % high at the most; in a short window it takes what is left between two small margins.
         let (top, height) = if short {
             (8.0, f32::from(viewport.height) - 16.0)
@@ -851,29 +908,18 @@ impl Render for WelcomeView {
         let on_folders = self.folders.on_page();
         let title = tr!("Welcome to Cursio");
 
-        // The body: the marks, then ONE line or ONE switch with its sentence, whichever way things stand, and what went wrong, where something did.
-        let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks()).into_any_element()];
-        if !settled {
-            // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
-            let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
-            parts.push(self.line(looking).text_color(theme.text_dim).into_any_element());
-        } else if readiness.none_found() {
-            parts.push(self.line(plan::none_found()).into_any_element());
-        } else if readiness.serves() {
-            parts.push(self.switch_row(window, cx));
-        } else if let Some(agent) = readiness.lone_sign_in() {
-            parts.push(self.line(plan::sign_in_line(agent)).into_any_element());
-        }
-        for (_, why) in &self.failed {
+        // The body is the marks and what went wrong, and only it scrolls, when the card is lower than it is (a low window, large text, more agents than a row of the card holds, a dozen failures).
+        // What Continue gives stands under it and is never scrolled out of the first view: ONE line or ONE switch with its sentence, whichever way things stand. The foot with Continue is under that.
+        let mut parts: Vec<AnyElement> =
+            vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(marks_per_row(f32::from(viewport.width)))).into_any_element()];
+        for (agent, why) in &self.failed {
+            let slug = probe::slug(agent.title(), String::new);
             parts.push(
-                div()
-                    .flex_none()
-                    .pt(px(8.0))
-                    .text_size(px(12.5))
-                    .line_height(px(18.0))
-                    .text_color(theme.danger)
-                    .child(SharedString::from(why.clone()))
-                    .into_any_element(),
+                named(
+                    div().flex_none().pt(px(8.0)).text_size(px(12.5)).line_height(px(18.0)).text_color(theme.danger).child(SharedString::from(why.clone())),
+                    move || format!("welcome-failed-{slug}"),
+                )
+                .into_any_element(),
             );
         }
         if let Some(problem) = self.trouble.clone() {
@@ -881,7 +927,26 @@ impl Render for WelcomeView {
                 div().flex_none().pt(px(8.0)).text_size(px(12.5)).text_color(theme.danger).child(SharedString::from(problem)).into_any_element(),
             );
         }
-        let body = self.body().children(if on_folders { self.folders_parts(window, cx) } else { parts });
+        let settle = if !settled {
+            // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
+            let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
+            Some(self.line(looking).text_color(theme.text_dim).into_any_element())
+        } else if readiness.none_found() {
+            Some(self.line(plan::none_found()).into_any_element())
+        } else if readiness.serves() {
+            Some(self.switch_row(window, cx))
+        } else {
+            readiness.lone_sign_in().map(|agent| self.line(plan::sign_in_line(agent)).into_any_element())
+        };
+        // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own).
+        let settle = settle.filter(|_| !on_folders).map(|one| div().id("welcome-settle").flex_none().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).child(one));
+        let body = if on_folders {
+            self.body().children(self.folders_parts(window, cx))
+        } else if settle.is_some() {
+            self.body().pb(px(0.0)).children(parts)
+        } else {
+            self.body().children(parts)
+        };
 
         // More above or below what the body shows is said by a fade at that edge, painted when the body is.
         let fades = edge_fades(self.scroll.clone(), design::fill(&theme, Tone::Floating), self.edges_seen.clone());
@@ -943,6 +1008,7 @@ impl Render for WelcomeView {
                             .child(named(div().child(title), || "welcome-title".to_string())),
                     )
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
+                    .children(settle)
                     .child(if on_folders {
                         self.folders_foot(short, cx)
                     } else {
@@ -958,6 +1024,8 @@ impl Render for WelcomeView {
                             .when(self.continue_when_heard, |foot| foot.child(self.ring("welcome-continue")))
                             .child(named(
                                 widgets::button("welcome-next", tr!("Continue"), Kind::Primary, theme)
+                                    .track_focus(&self.next_focus)
+                                    .key_context(controls::stop_context("welcome-next"))
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.press_continue(event.click_count(), cx))),
                                 || "welcome-next".to_string(),
                             ))
@@ -972,6 +1040,68 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marks_share_their_rows_evenly_and_never_leave_one_alone_unless_it_is_the_only_one() {
+        assert_eq!(row_sizes(13, 6), [5, 4, 4]);
+        assert_eq!(row_sizes(13, 7), [7, 6]);
+        assert_eq!(row_sizes(13, 4), [4, 3, 3, 3]);
+        assert_eq!(row_sizes(13, 13), [13]);
+        assert_eq!(row_sizes(7, 6), [4, 3]);
+        assert_eq!(row_sizes(0, 6), Vec::<usize>::new());
+        assert_eq!(row_sizes(1, 6), [1]);
+        for per_row in 1..=14 {
+            for count in 0..=40 {
+                let rows = row_sizes(count, per_row);
+                assert_eq!(rows.iter().sum::<usize>(), count, "{count} in rows of {per_row}: {rows:?}");
+                assert_eq!(rows.len(), count.div_ceil(per_row), "no more rows than they need: {count} in {per_row}: {rows:?}");
+                assert!(rows.iter().all(|&size| size <= per_row), "{count} in {per_row}: {rows:?}");
+                assert!(rows.windows(2).all(|pair| pair[0] >= pair[1] && pair[0] - pair[1] <= 1), "even, longer first: {count} in {per_row}: {rows:?}");
+                // Rows of two cannot take an odd count without one mark alone; wider rows always can.
+                if per_row >= 3 && rows.len() > 1 {
+                    assert!(rows.iter().all(|&size| size >= 2), "a mark alone on a row: {count} in {per_row}: {rows:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_line_of_why_is_taken_up_until_its_end_is_clear_of_the_fade_and_never_further_than_its_start_allows() {
+        // (line top and foot, body top and foot, taken up now, fade) -> how far it is taken up
+        let table: [((f32, f32), (f32, f32), f32, f32, Option<f32>); 7] = [
+            // Whole and clear already: it stays where it is, however far the body was taken.
+            ((200.0, 244.0), (100.0, 330.0), 0.0, 40.0, None),
+            ((330.0, 374.0), (100.0, 330.0), -300.0, 40.0, None),
+            // Under the fold: up until its end is clear of the fade at the foot.
+            ((330.0, 374.0), (100.0, 330.0), 0.0, 40.0, Some(-84.0)),
+            // Where the fade at the foot is all that is in the way.
+            ((280.0, 324.0), (100.0, 330.0), 0.0, 40.0, Some(-34.0)),
+            // A view too low for both fades: the start stays clear of the one at the top and the end goes into the other.
+            ((120.0, 182.0), (0.0, 120.0), 0.0, 40.0, Some(-80.0)),
+            // A line taller than the view clears: the same, from where the body stands.
+            ((300.0, 480.0), (100.0, 330.0), -50.0, 40.0, Some(-160.0)),
+            // Right at the fade's edge: not moved for the sake of half a point.
+            ((246.0, 290.0), (100.0, 330.0), 0.0, 40.0, None),
+        ];
+        for (line, view, taken, fade, want) in table {
+            let got = offset_for_why(line, view, taken, fade);
+            match (got, want) {
+                (Some(got), Some(want)) => assert!((got - want).abs() < 0.01, "{line:?} in {view:?} taken {taken}: {got}, wanted {want}"),
+                _ => assert_eq!(got, want, "{line:?} in {view:?} taken {taken}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_holds_as_many_marks_as_the_card_has_room_for_and_one_at_the_least() {
+        for viewport in [120.0_f32, 300.0, 420.0, 560.0, 700.0, 1000.0, 4000.0] {
+            let per_row = marks_per_row(viewport);
+            let inside = WIDTH.min(0.94 * viewport) - 2.0 * controls::XL;
+            assert!(per_row >= 1);
+            assert!(per_row == 1 || per_row as f32 * CELL <= inside, "{per_row} marks of {CELL} do not go into {inside} at {viewport}");
+            assert!((per_row + 1) as f32 * CELL > inside - 2.0, "one more mark would still have gone into {inside} at {viewport} with {per_row}");
+        }
+    }
 
     #[test]
     fn a_body_says_there_is_more_above_and_below_from_where_it_stands_and_how_far_it_can_go() {

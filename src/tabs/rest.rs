@@ -135,6 +135,14 @@ mod tests {
     }
 
     #[test]
+    fn a_strip_that_passes_its_view_by_three_points_rests_at_its_end_with_the_last_tab_whole_and_no_room_after_it() {
+        // The chips end 3 points past a view of 1251. The last chip (1110 to 1254) is whole in the view only at the very end of the strip, which is a place of its own and not a chip's edge.
+        assert_eq!(rest_at(&with_a_chip(), 3.0, 1251.0, 0.0, Some(8)), 3.0);
+        // No room is kept free after it: the way to the next chip would be more than the scroll, and with the room in the strip it would not scroll at all.
+        assert_eq!(free_end(&with_a_chip(), 1251.0), 0.0);
+    }
+
+    #[test]
     fn no_chips_and_no_view_keep_nothing_free() {
         assert_eq!(free_end(&[], 600.0), 0.0);
         assert_eq!(free_end(&with_a_chip(), 0.0), 0.0);
