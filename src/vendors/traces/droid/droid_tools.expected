@@ -3,7 +3,7 @@ Early text="list the panes"
 Forkable can=true
 {"t":"takes_in_turn","can":true}
 Takes image=true
-Wakeable can=false
+Wakeable can=true
 {"t":"settings","items":[{"id":"autonomy_level","name":"Autonomy Level","category":"mode","current":"auto-medium","choices":[{"value":"normal","name":"Auto (Off)","note":"Auto-approves only read operations","group":""},{"value":"spec","name":"Spec","note":"Build feature specs (read-only)","group":""},{"value":"auto-low","name":"Auto (Low)","note":"Auto-approves file edits and low-risk actions during the session","group":""},{"value":"auto-medium","name":"Auto (Medium)","note":"Auto-approves medium-risk actions during the session","group":""},{"value":"auto-high","name":"Auto (High)","note":"Auto-approves all actions","group":""}],"note":"Which tool actions the agent may run without confirmation."},{"id":"model","name":"Model","category":"model","current":"custom:Local-Flash-0","choices":[{"value":"auto","name":"Auto Model","note":"1x Factory token rate","group":""},{"value":"custom:Local-Flash-0","name":"Local Flash","note":"","group":""}],"note":"The model used for this session. Changing this may also change the available Reasoning Effort options."},{"id":"reasoning_effort","name":"Reasoning Effort","category":"thought_level","current":"high","choices":[{"value":"low","name":"Low","note":"","group":""},{"value":"high","name":"High","note":"","group":""},{"value":"max","name":"Max","note":"","group":""}],"note":"Controls how much thinking the model performs before responding. The available options depend on the selected model."}]}
 Hello who="Droid" cwd="/work/project" ready=true session="e271818d-a318-4ae6-8632-a2772e7d37f3"
 User queued=false text="list the panes"

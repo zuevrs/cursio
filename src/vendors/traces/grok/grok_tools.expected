@@ -2,7 +2,7 @@ Hello who="grok" cwd="/work/project" ready=false session=-
 Early text="list the panes"
 Forkable can=false
 Takes image=true
-Wakeable can=false
+Wakeable can=true
 {"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
 Hello who="Grok Build" cwd="/work/project" ready=true session="01a241c0-33d1-7683-88d9-a8c468c49180"
 User queued=false text="list the panes"

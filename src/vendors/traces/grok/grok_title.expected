@@ -1,7 +1,7 @@
 Hello who="grok" cwd="/work/project" ready=false session=-
 Forkable can=false
 Takes image=true
-Wakeable can=false
+Wakeable can=true
 {"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
 Hello who="Grok Build" cwd="/work/project" ready=true session="01a24a78-0303-7f91-becb-7d1fef90b967"
 Usage used=1334 size=256000

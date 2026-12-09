@@ -2,7 +2,7 @@ Hello who="agy" cwd="/work/project" ready=false session=-
 Early text="read notes.txt"
 Forkable can=false
 Takes image=true
-Wakeable can=false
+Wakeable can=true
 {"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"gemini-3.1-pro","choices":[{"value":"gemini-4-neon","name":"Gemini 4 Neon","note":"","group":""},{"value":"gemini-4-carbon","name":"Gemini 4 Carbon","note":"","group":""},{"value":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen","note":"","group":""},{"value":"gemini-4-argon","name":"Gemini 4 Argon","note":"","group":""},{"value":"gemini-3.8-flash","name":"Gemini 3.8 Flash","note":"","group":""},{"value":"gemini-3.7-flash","name":"Gemini 3.7 Flash","note":"","group":""},{"value":"gemini-3.6-flash","name":"Gemini 3.6 Flash","note":"","group":""},{"value":"gemini-3.1-pro","name":"Gemini 3.1 Pro","note":"","group":""}],"note":""},{"id":"thought_level","name":"Thinking Level","category":"thought_level","current":"low","choices":[{"value":"low","name":"Low","note":"","group":""},{"value":"high","name":"High","note":"","group":""}],"note":""},{"id":"mode","name":"Mode","category":"mode","current":"default","choices":[{"value":"default","name":"Default","note":"Ask before edits and commands, per your permission settings.","group":""},{"value":"accept-edits","name":"Accept edits","note":"Approve file edits in the workspace without asking.","group":""},{"value":"plan","name":"Plan","note":"Plan carefully before executing a task.","group":""}],"note":""}]}
 Hello who="Antigravity" cwd="/work/project" ready=true session="ca1c153d-381b-4fbd-9383-02b557c4328e"
 User queued=false text="read notes.txt"

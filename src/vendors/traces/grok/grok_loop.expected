@@ -2,7 +2,7 @@ Hello who="grok" cwd="/work/project" ready=false session=-
 Early text="/loop 1m say ok"
 Forkable can=false
 Takes image=true
-Wakeable can=false
+Wakeable can=true
 {"t":"settings","items":[{"id":"model","name":"Model","category":"model","current":"glm-5.3-flash","choices":[{"value":"glm-5.3-flash","name":"glm-5.3-flash","note":"","group":""}],"note":""}]}
 Hello who="Grok Build" cwd="/work/project" ready=true session="grok-sess-1"
 User queued=false text="/loop 1m say ok"

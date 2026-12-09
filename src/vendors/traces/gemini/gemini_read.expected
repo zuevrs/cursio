@@ -2,7 +2,7 @@ Hello who="gemini" cwd="/work/project" ready=false session=-
 Early text="read notes.txt"
 Forkable can=false
 Takes image=true
-Wakeable can=false
+Wakeable can=true
 {"t":"settings","items":[{"id":"mode","name":"Mode","category":"mode","current":"default","choices":[{"value":"default","name":"Default","note":"Prompts for approval","group":""},{"value":"autoEdit","name":"Auto Edit","note":"Auto-approves edit tools","group":""},{"value":"yolo","name":"YOLO","note":"Auto-approves all tools","group":""},{"value":"plan","name":"Plan","note":"Read-only mode","group":""}],"note":""},{"id":"model","name":"Model","category":"model","current":"gemini-3-flash-preview","choices":[{"value":"auto","name":"Auto","note":"Let Gemini CLI decide the best model for the task: gemini-3.1-pro-preview, gemini-3.8-flash","group":""},{"value":"gemini-3.1-pro-preview-customtools","name":"gemini-3.1-pro-preview","note":"","group":""},{"value":"gemini-3-flash-preview","name":"gemini-3-flash-preview","note":"","group":""},{"value":"gemini-2.5-pro","name":"gemini-2.5-pro","note":"","group":""},{"value":"gemini-3.8-flash","name":"gemini-3.8-flash","note":"","group":""},{"value":"gemini-3.5-flash-lite","name":"gemini-3.5-flash-lite","note":"","group":""}],"note":""}]}
 Hello who="Gemini CLI" cwd="/work/project" ready=true session="fc5fdc36-f141-4aec-b931-3025bb1c4a14"
 User queued=false text="read notes.txt"

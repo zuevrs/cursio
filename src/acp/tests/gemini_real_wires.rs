@@ -148,10 +148,11 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
         .filter_map(|line| line.strip_prefix("    fn "))
         .filter_map(|rest| rest.split('(').next())
         .collect();
+    // Mended to the new fact (the real run of Gemini CLI in its plan mode, 2026-12-09): the card also says which file a request to leave the plan mode names (`plan_file_of_approval`), the last word of the list.
     assert_eq!(
         overridden,
-        ["background_command", "is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks"],
-        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool and the one that says the line of a failed call of a tool of a server"
+        ["background_command", "is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks", "plan_file_of_approval"],
+        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool, the one that says the line of a failed call of a tool of a server and the one that says which file a request to leave the plan mode names"
     );
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");

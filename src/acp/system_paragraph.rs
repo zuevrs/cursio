@@ -176,7 +176,7 @@ fn old_note_length(text: &str) -> Option<usize> {
 }
 
 /// The briefings that a Thread could have been given before the note had a last line, each as the text that the note carried: for every set of lines that the person's switches keep, every level of the tools,
-/// every way to ask the user that a card has, and the visuals on and off. The words are the briefing's own (`briefing::briefing`), the same that a note carries today, so they are known as long as they are those
+/// every way to ask the user that a card has, every way a card tells its agent to find the tools that it keeps out of its own list (`tool_search`), and the visuals on and off. The words are the briefing's own (`briefing::briefing`), the same that a note carries today, so they are known as long as they are those
 /// words: a note that was made in older words is cut where today's words stop matching it, or is left out whole where none of them matches its front. They are built on the first time one is asked for
 /// and kept.
 fn old_briefings() -> &'static [String] {
@@ -189,6 +189,18 @@ fn old_briefings() -> &'static [String] {
                 asks.push(ask);
             }
         }
+        // The cards, one for each different way of finding the tools that an agent keeps out of its own list (`tool_search`), and none: the briefing words the way only where the tools can start an agent, which
+        // `thread_inputs` weighs, so the card goes through it and its words are never typed here.
+        let mut finders = vec![None];
+        let mut ways = Vec::new();
+        for agent in VendorId::ALL {
+            if let Some(way) = agent.spec().acp_quirks.tool_search()
+                && !ways.contains(&way)
+            {
+                ways.push(way);
+                finders.push(Some(agent.spec()));
+            }
+        }
         let mut texts = Vec::new();
         for bits in 0..(1u8 << Line::IN_ORDER.len()) {
             let kept = Line::IN_ORDER.iter().enumerate().fold(Kept::NONE, |kept, (at, line)| kept.with(*line, (bits >> at) & 1 == 1));
@@ -199,9 +211,11 @@ fn old_briefings() -> &'static [String] {
                         if tools == ChatTools::None && *ask != Ask::No {
                             continue;
                         }
-                        let mut inputs = thread_inputs(None, tools, false, visuals, kept);
-                        inputs.ask = ask.clone();
-                        texts.push(crate::briefing::briefing(Surface::Thread, &inputs).text());
+                        for card in &finders {
+                            let mut inputs = thread_inputs(*card, tools, false, visuals, kept);
+                            inputs.ask = ask.clone();
+                            texts.push(crate::briefing::briefing(Surface::Thread, &inputs).text());
+                        }
                     }
                 }
             }

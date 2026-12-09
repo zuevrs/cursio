@@ -56,6 +56,9 @@
 //! `grok_tools.expected` (line 14, `ToolEnded id="call_f61c470aed5144399ee5f30f"`) says `details=[out:"'pane_list' is not a valid MCP tool name. ..."]` where it said `details=[out:"Tool `pane_list` failed via `use_tool`:
 //! 'pane_list' is not ..."]`. The file was mended to that new fact, by that line only.
 //!
+//! Since the cards of Droid, Gemini CLI, Grok and Antigravity say that their agent comes back to a session (`Wake::Load`: every recorded `initialize` of the four says `loadSession: true`, and the engine
+//! tells a window so with `Event::Wakeable`), the 18 `.expected` files of those four agents say `Wakeable can=true` where they said `can=false`. No other line of any of them changed.
+//!
 //! Each offer of those `Ask` lines (lines 12, 12, 13 and 19) is said by its kind and then its own words as the card shows them (`allow_once "Allow"`): by the kinds only, two offers of the same kind (Gemini's
 //! two that allow always) would read as one offer said twice.
 //!
