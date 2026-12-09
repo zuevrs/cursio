@@ -50,12 +50,13 @@ fn pipe_at(path: &Path) {
 #[test]
 fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_on_a_pipe_in_gits_folder() {
     let dir = crate::testkit::scratch::fresh("note-git-folders");
-    // A clone whose HEAD is a pipe, and a copy of it whose entry in git's folder has a pipe for its `gitdir`.
+    // A clone whose HEAD and list of packed refs are pipes, and a copy of it whose entry in git's folder has a pipe for its `gitdir`.
     let clone = dir.join("clone");
     let entry = clone.join(".git/worktrees/copy");
     std::fs::create_dir_all(&entry).unwrap();
     pipe_at(&clone.join(".git/HEAD"));
     pipe_at(&entry.join("gitdir"));
+    pipe_at(&clone.join(".git/packed-refs"));
     // A linked worktree whose own folder in git has a pipe for its HEAD, its `commondir` and the mark of a task.
     let admin = dir.join("main/.git/worktrees/wt");
     let worktree = dir.join("wt");
@@ -67,6 +68,7 @@ fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_o
     std::fs::write(worktree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
     let (tell, told) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let _ = crate::complete::git_refs_in(&clone);
         let _ = crate::complete::git_refs_in(&worktree);
         let _ = crate::gitops::overlap::find(&[worktree.clone()]);
         let _ = tell.send((

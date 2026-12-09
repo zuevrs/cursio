@@ -1442,8 +1442,11 @@ fn collect_loose_refs(
     }
 }
 
+/// The most of `packed-refs` that is read: a clone with a million refs has about 80 MB of it, and a pipe or a link to a device in its place is no file.
+const MOST_PACKED: u64 = 256 << 20;
+
 fn collect_packed_refs(packed_path: &Path, out: &mut Vec<Candidate>) {
-    let Ok(text) = std::fs::read_to_string(packed_path) else {
+    let Some(text) = crate::os_fs::read_plain(packed_path, MOST_PACKED) else {
         return;
     };
     for line in text.lines() {
