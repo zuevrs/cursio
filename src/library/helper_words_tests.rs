@@ -27,8 +27,9 @@ fn the_skill_asks_the_agent_to_respect_a_refusal_by_the_cap_on_agents_each() {
     assert!(!said.to_lowercase().contains("orchestration cap"), "the skill still says orchestration caps:\n{said}");
     assert!(
         // Mended to the NEW fact (fix132 r1): the rule says too that the limits are the user's and that Cursio's own settings are not the agent's to change. Mended again to the new fact (`pack_agents_one_briefing_1128`): it is the
-        // first rule now, since the rule about acting only when asked is the fact `Act` of the briefing above the skill and is told once.
-        said.contains("\n1. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user. The limits are the user's: wait, close a worker or do the work yourself, and never change Cursio's own settings or config.toml.\n"),
+        // first rule now, since the rule about acting only when asked is the fact `Act` of the briefing above the skill and is told once. Mended a third time to the new fact: a start waits for a free place before it is refused, so the
+        // rule says so after the limits, and the line ends with that sentence.
+        said.contains("\n1. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user. The limits are the user's: wait, close a worker or do the work yourself, and never change Cursio's own settings or config.toml. A start waits for a free place first (20 minutes from your shell, 10 seconds from a tool, the first to ask going first), so `refused:` means that none came free.\n"),
         "the second rule of the skill is not the refusal by the cap on agents each:\n{said}"
     );
     // The other rule stands, and the rule about acting only when asked is in the briefing that heads the skill and not repeated in the list.

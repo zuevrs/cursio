@@ -1,7 +1,9 @@
 //! A start that the helpers at work refused waits for a place and gives the refusal back when none comes (`place_queue`). The loop is driven with a script of answers and a pause that only
-//! counts, so no clock and no server is needed; the refusals are the real ones, made by the caps' own check.
+//! counts, so no clock and no server is needed; the refusals are the real ones, made by the caps' own check. The order among starts that wait together is a script too (`Scripted`): how
+//! many starts stand before this one at each look.
 
-use super::place_queue::{LOOK_EVERY, PATIENCE, TOOL_PATIENCE, patience_of, wait_for_a_place};
+use super::place_line::{Order, Unordered};
+use super::place_queue::{LOOK_EVERY, PATIENCE, TOOL_PATIENCE, patience_of, wait_in_turn};
 use crate::config::OrchestrationConfig;
 use crate::server::{Relation, check_orchestration_caps, waits_for_a_place};
 use crate::wire::AgentState;
@@ -48,9 +50,15 @@ struct Run {
 }
 
 fn run(patience: Duration, script: Vec<Result<u32, String>>) -> Run {
+    run_in_turn(&mut Unordered, patience, script)
+}
+
+/// The same for a start that keeps `order` among the others that wait for the same place.
+fn run_in_turn(order: &mut dyn Order, patience: Duration, script: Vec<Result<u32, String>>) -> Run {
     let mut answers = script.into_iter();
     let (mut attempts, mut pauses, mut said) = (0, Vec::new(), Vec::new());
-    let result = wait_for_a_place(
+    let result = wait_in_turn(
+        order,
         patience,
         || {
             attempts += 1;
@@ -127,4 +135,96 @@ fn a_call_of_an_agents_tool_is_held_to_less_than_a_person_is() {
     assert_eq!(patience_of(false), PATIENCE);
     assert_eq!(patience_of(true), TOOL_PATIENCE);
     assert!(TOOL_PATIENCE < PATIENCE);
+}
+
+/// An order that is a script: at each look it says how many starts stand before this one, and the start may try when none does.
+struct Scripted {
+    before: Vec<usize>,
+    looks: usize,
+    standing: usize,
+    refused: usize,
+}
+
+impl Scripted {
+    fn of(before: Vec<usize>) -> Scripted {
+        Scripted { before, looks: 0, standing: 0, refused: 0 }
+    }
+}
+
+impl Order for Scripted {
+    fn may_go(&mut self) -> bool {
+        self.standing = self.before.get(self.looks).copied().unwrap_or(0);
+        self.looks += 1;
+        self.standing == 0
+    }
+
+    fn refused(&mut self) {
+        self.refused += 1;
+    }
+
+    fn ahead(&self) -> usize {
+        self.standing
+    }
+}
+
+#[test]
+fn a_start_with_others_before_it_does_not_try_until_it_is_the_first_and_says_how_many_go_before_it() {
+    let mut order = Scripted::of(vec![2, 2, 1, 0]);
+    let ran = run_in_turn(&mut order, PATIENCE, vec![Ok(5)]);
+    assert_eq!(ran.result, Ok(5));
+    assert_eq!(ran.attempts, 1, "it tried once, when it was the first");
+    assert_eq!(ran.pauses, vec![LOOK_EVERY; 3], "and waited at each look before that");
+    assert_eq!(ran.said.len(), 1, "it said once that it waits");
+    assert!(ran.said[0].contains("2 starts") && ran.said[0].contains("asked before this one"), "{:?}", ran.said);
+    assert_eq!(order.refused, 0, "a start that was never refused has no turn to hold");
+}
+
+#[test]
+fn a_start_that_is_refused_when_its_turn_comes_holds_it_and_tries_again_at_the_next_look() {
+    let mut order = Scripted::of(vec![0, 0, 0]);
+    let ran = run_in_turn(&mut order, PATIENCE, vec![Err(full()), Err(full()), Ok(8)]);
+    assert_eq!(ran.result, Ok(8));
+    assert_eq!(ran.attempts, 3);
+    assert_eq!(order.refused, 2, "each refusal was told to the order, which keeps the turn");
+    assert_eq!(ran.said.len(), 1);
+    assert!(ran.said[0].starts_with("2 helpers are at work"), "{:?}", ran.said);
+}
+
+#[test]
+fn a_start_that_is_never_the_first_gives_up_in_its_patience_and_says_how_many_went_before_it() {
+    let patience = Duration::from_secs(10);
+    let mut order = Scripted::of(vec![3; 20]);
+    let ran = run_in_turn(&mut order, patience, Vec::new());
+    let message = ran.result.expect_err("its turn never came");
+    assert!(message.starts_with("refused:"), "it is a refusal like the others, for the one who reads it: {message}");
+    assert!(message.contains("10 seconds") && message.contains("3 starts"), "{message}");
+    assert_eq!(ran.attempts, 0, "it never tried, and so was never told that a place was taken");
+    assert_eq!(ran.pauses.iter().sum::<Duration>(), patience, "it waited as long as it said and no longer");
+}
+
+#[test]
+fn a_start_that_was_refused_and_then_had_others_before_it_gives_the_servers_words_and_the_number_before_it() {
+    let patience = Duration::from_secs(6);
+    let refusal = full();
+    let mut order = Scripted::of(vec![0, 2, 2, 2, 2, 2, 2, 2]);
+    let ran = run_in_turn(&mut order, patience, vec![Err(refusal.clone())]);
+    let message = ran.result.expect_err("no place came free");
+    assert!(message.starts_with(&refusal), "the server's own words come first: {message}");
+    assert!(message.contains("6 seconds") && message.contains("2 starts"), "{message}");
+    assert!(waits_for_a_place(&message), "it is still the refusal of the helpers at work, by its shape");
+    assert_eq!(ran.attempts, 1);
+}
+
+#[test]
+fn a_start_that_waits_behind_others_says_again_each_minute_how_many_are_still_before_it() {
+    // A look every two seconds: the looks at 0, 60 and 120 seconds each say it. The count is the one of the look.
+    let mut before = vec![2; 60];
+    before.extend([1; 30]);
+    before.push(0);
+    let mut order = Scripted::of(before);
+    let ran = run_in_turn(&mut order, PATIENCE, vec![Ok(4)]);
+    assert_eq!(ran.result, Ok(4));
+    assert_eq!(ran.said.len(), 3, "{:?}", ran.said);
+    assert!(ran.said[1].contains("2 starts before it"), "{:?}", ran.said);
+    assert!(ran.said[2].contains("1 start before it"), "{:?}", ran.said);
 }

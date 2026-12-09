@@ -425,7 +425,25 @@ fn send(asked: Asked) -> Done {
         _ => None,
     };
     let agent = std::env::var(CALLER_VARIABLE).is_ok_and(|value| value == CALLER_IS_AGENT);
-    let answered = line.call(&Request::Arrange { what: what.clone(), from: mine(), agent }).map_err(io).and_then(|reply| told(&what, reply, asked.json, settled.as_ref()));
+    // A split that the helpers at work refuse waits for a place as a start does, in the order the starts asked (`place_queue`, `place_line`): the refusal is the server's words, a split that
+    // is refused leaves nothing behind in a window, and the wait looks at the panes quietly between two asks, so that no window is offered the same split each time.
+    let parent = caller.filter(|_| splits && machine().is_none());
+    let mut order = place_line::order_of(parent);
+    let mut tries = 0;
+    let answered = place_queue::wait_in_turn(
+        &mut *order,
+        place_queue::patience(),
+        || {
+            tries += 1;
+            if let (true, Some(parent)) = (tries > 1, parent) {
+                caps_seen_by(Some(&mut line), &Config::load().0, parent)?;
+            }
+            line.call(&Request::Arrange { what: what.clone(), from: mine(), agent }).map_err(io).and_then(|reply| told(&what, reply, asked.json, settled.as_ref()))
+        },
+        std::thread::sleep,
+        |words| eprintln!("cursio: {words}"),
+    );
+    order.leave();
     match answered {
         Ok(said) if said.code == 0 => {
             print_told(&said);
