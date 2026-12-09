@@ -284,7 +284,8 @@ impl Tool {
         }
         let (content, output): (&[Value], Option<&Value>) = if self.live { (&self.content, self.output.as_ref()) } else { (&[], None) };
         let mut shown = dialect::shown_of(content, output, self.input.as_ref(), &self.status);
-        if shown.content.is_empty() && !self.streamed_output.trim().is_empty() {
+        // What the call streamed is its output where its content shows no words: a block that names the call's terminal (`{"type": "terminal"}`, Codex's adapter) says nothing that a row can show.
+        if details_of(&shown.content, false).is_empty() && !self.streamed_output.trim().is_empty() {
             shown.content.push(json!({"type": "content", "content": {"type": "text", "text": self.streamed_output.trim_matches(['\r', '\n'])}}));
         }
         let tail = chat::tail_of(&details_of(&shown.content, true));
@@ -1916,7 +1917,8 @@ impl Transcript {
             if is_root_subagent {
                 child::without_model_words(&mut shown.content, self.handbacks.remove(id));
             }
-            if shown.content.is_empty() && !tool.streamed_output.trim().is_empty() {
+            // The same where the content has only the block that names the call's terminal: the words that the call streamed are what it printed (SEEN on `codex-acp` 2.13.0, told that the client takes them).
+            if details_of(&shown.content, false).is_empty() && !tool.streamed_output.trim().is_empty() {
                 shown.content.push(json!({
                     "type": "content",
                     "content": {"type": "text", "text": tool.streamed_output.trim_matches(['\r', '\n'])}
