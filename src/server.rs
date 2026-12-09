@@ -6792,6 +6792,10 @@ fn keep_scrollback_in(server: &Server, state_dir: &std::path::Path, lines: usize
     }
 }
 
+/// How often a server that keeps running tidies what grows on the disk behind it: the checkpoint stores that hold no checkpoint and have not been written in for a day
+/// (`checkpoint::prune_shadows`), and the compile cache of the adapters (`adapters::tidy_compile_cache`). What its start did is the first.
+const DISK_TIDY_EVERY: Duration = Duration::from_secs(6 * 3600);
+
 /// Keeps the scrollback of each pane on disk while its program is quiet (see `scrollsave`), when the setting
 /// `scrollback_saved` is not 0; when it is, what was kept is taken away. The same thread keeps the tapes of the panes
 /// that an agent is in (`pane_tape`), by the setting `terminal.pane_tape`. Only for the standalone server: one inside a
@@ -6812,8 +6816,19 @@ fn start_saving(server: &Arc<Server>) {
             let mut tapes_cleared = false;
             let mut looked = Instant::now();
             let mut log_looked = Instant::now();
+            let mut disk_tidied = Instant::now();
             loop {
                 std::thread::sleep(Duration::from_secs(1));
+                // A server that runs for weeks tidies again and again what grows behind it: the one tidy of its start was all it made, while a snapshot that comes to nothing leaves
+                // its objects at any time, and the programs that an agent runs add to the compile cache. It has a thread of its own for it, for a store of a few hundred megabytes takes
+                // seconds to take away, and the scrollback is saved on this one every second.
+                if disk_tidied.elapsed() >= DISK_TIDY_EVERY {
+                    disk_tidied = Instant::now();
+                    let _ = std::thread::Builder::new().name("disk tidy".into()).spawn(|| {
+                        let _ = crate::checkpoint::prune_shadows();
+                        crate::adapters::tidy_compile_cache();
+                    });
+                }
                 // A pane that nobody has looked at for a while lets its old history go; this thread is awake every second anyway.
                 if looked.elapsed() >= light::LOOK_EVERY {
                     looked = Instant::now();
@@ -6828,6 +6843,7 @@ fn start_saving(server: &Arc<Server>) {
                 if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
                     if asked.is_none() {
                         let _ = crate::checkpoint::prune_shadows();
+                        crate::adapters::tidy_compile_cache();
                     }
                     loaded = config::Config::load().0;
                     lines = loaded.terminal.scrollback_saved;

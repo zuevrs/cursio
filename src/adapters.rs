@@ -617,7 +617,8 @@ fn system_ca(own: &dyn Fn(&str) -> bool) -> Option<(&'static str, &'static str)>
 pub const COMPILE_CACHE_VAR: &str = "NODE_COMPILE_CACHE";
 
 /// How much the cache may weigh. Node names a folder of its own for each version of Node inside it and writes a file for each module it
-/// compiled, so a new version of an adapter adds its own files and the old ones are left; this is the bound on them.
+/// compiled, so a new version of an adapter adds its own files and the old ones are left; this is the bound on them. An install holds the cache to it,
+/// and so does a server that keeps running, every few hours (`tidy_compile_cache`).
 pub const COMPILE_CACHE_MOST: u64 = 200 << 20;
 
 /// Where the cache is kept: one folder under the adapters, for all of them.
@@ -683,6 +684,17 @@ pub(crate) fn tidy_cache_at(home: &Path, now: SystemTime, most: u64) {
             }
         }
     }
+}
+
+/// Holds the compile cache of this computer to its day and its bound (`COMPILE_CACHE_MOST`), now. An install does it as it begins, and so does a server that keeps running, every few
+/// hours (`server::DISK_TIDY_EVERY`): the Node programs that an agent runs (a build, a test run, a linter) have the cache in their environment too, and each module that one loads adds a
+/// file, so the cache grows between installs, and a computer that does not update never installs.
+pub fn tidy_compile_cache() {
+    tidy_compile_cache_in(&home(), SystemTime::now());
+}
+
+fn tidy_compile_cache_in(home: &Path, now: SystemTime) {
+    tidy_cache_at(home, now, COMPILE_CACHE_MOST);
 }
 
 /// How a command line is to be started now. Nothing is installed here and nothing is waited for.
@@ -1938,6 +1950,10 @@ mod reason_tests;
 #[cfg(test)]
 #[path = "adapters_own_tests.rs"]
 mod own_tests;
+
+#[cfg(test)]
+#[path = "adapters_cache_growth_tests.rs"]
+mod cache_growth_tests;
 
 #[cfg(test)]
 #[path = "adapters_gone_tests.rs"]

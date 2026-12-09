@@ -36,6 +36,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(windows)]
 mod restored_times;
 
+/// The shadow stores that hold no checkpoint and that nothing has written in for a day (`prune_shadows`).
+mod shadow_prune;
+
 /// Where the refs are: one folder of them for each scope.
 const NAMESPACE: &str = "refs/cursio/checkpoints/";
 
@@ -2668,11 +2671,14 @@ pub fn drop_oldest_sessions<T: Clone>(sessions: &[(String, i64, Vec<T>)], cap: u
     dropped
 }
 
-/// Removes every shadow store in `shadows` whose project folder (`cursio-root`) is no longer on disk.
+/// Removes the shadow stores whose project folder is gone, and those that hold no checkpoint and that nothing has written in for a day: a store of a folder that is still
+/// there kept the objects of every snapshot that came to nothing, with no ref to say they were wanted (one held 183 MB).
 pub fn prune_shadows() -> usize {
-    prune_shadows_in(&shadows_dir())
+    let shadows = shadows_dir();
+    prune_shadows_in(&shadows) + shadow_prune::take_empty_in(&shadows, SystemTime::now())
 }
 
+/// Removes every shadow store in `shadows` whose project folder (`cursio-root`) is no longer on disk.
 pub fn prune_shadows_in(shadows: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(shadows) else { return 0 };
     let mut removed = 0;

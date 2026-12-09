@@ -638,14 +638,16 @@ pub(crate) fn already_sandboxed() -> bool {
 }
 
 /// What the browser is told on every system: no first-run page, no question about the default browser, no sync, apps or background traffic that a
-/// profile of the agents has no use for, and the window that a page is laid out for.
-const FLAGS: [&str; 6] = [
+/// profile of the agents has no use for, the window that a page is laid out for, and the most it keeps of the pages it has loaded. A profile is never cleared, and the
+/// browser's own rule for that cache is a share of the free disk, a few hundred megabytes: 50 MiB here.
+const FLAGS: [&str; 7] = [
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
     "--disable-default-apps",
     "--disable-background-networking",
     "--window-size=1280,900",
+    "--disk-cache-size=52428800",
 ];
 
 /// Runs the browser, with pipes in place of a port: they are its file
@@ -3174,6 +3176,8 @@ mod start_tests;
 mod bounds_tests;
 #[cfg(test)]
 mod profile_folder_tests;
+#[cfg(test)]
+mod cache_flag_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
