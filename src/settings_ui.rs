@@ -136,6 +136,8 @@ mod send_words_row;
 mod instructions_row;
 // The block `Commit and pull request asks` in the fold `More` of the Agents page: the words of the two asks of the Changes view (`[prompts]`: `git_commit`, `git_pull_request`).
 mod ask_words;
+// What the three text areas above owe the file when the window goes with the keyboard still in one.
+mod typed_picks;
 mod pane_rows;
 mod sheet_rows;
 mod new_tab_row;

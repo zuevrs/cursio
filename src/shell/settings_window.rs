@@ -377,6 +377,8 @@ impl Shell {
     /// closing can ask for this (`closing`).
     pub(super) fn put_the_settings_away(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(open) = self.settings_window.take() else { return false };
+        // What was typed in a text area and not yet kept (the keyboard was still in it) is written when the window has gone: a window that is dropped says nothing of the keyboard leaving.
+        let owed = open.view.read(cx).typed_picks(cx);
         if let Some(kept) = SettingsMemory::of(open.view.read(cx), cx) {
             self.settings_memory = Some(kept);
         }
@@ -388,6 +390,9 @@ impl Shell {
         self.try_looks(None, window, cx);
         // A shortcut that was being recorded is not any more.
         self.pause_shortcuts(false, cx);
+        if !owed.is_empty() {
+            let _ = self.picks(&owed, window, cx);
+        }
         true
     }
 

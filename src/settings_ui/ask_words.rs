@@ -198,11 +198,21 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The pick that what is typed in the text area of `ask` comes to, where it is not what the file says already: the one `Use` makes.
+    fn ask_owed(&self, ask: Ask, cx: &gpui_kit::App) -> Option<Pick> {
+        let typed = config::ask_words_of(&self.asks.state(ask).read(cx).value());
+        (typed != config::ask_words_of(ask.said(&self.config))).then(|| ask.pick(typed))
+    }
+
+    /// The picks of both text areas that are owed to the file (`typed_picks` asks for them when the window goes).
+    pub(super) fn asks_owed(&self, cx: &gpui_kit::App) -> Vec<Pick> {
+        Ask::BOTH.into_iter().filter_map(|ask| self.ask_owed(ask, cx)).collect()
+    }
+
     /// What was typed is written, where it is not what the file says already.
     fn save_ask(&mut self, ask: Ask, cx: &mut Context<Self>) {
-        let typed = config::ask_words_of(&self.asks.state(ask).read(cx).value());
-        if typed != config::ask_words_of(ask.said(&self.config)) {
-            self.pick(ask.pick(typed), cx);
+        if let Some(pick) = self.ask_owed(ask, cx) {
+            self.pick(pick, cx);
         }
     }
 

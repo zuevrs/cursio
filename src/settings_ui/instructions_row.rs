@@ -118,11 +118,16 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The pick that what is typed comes to, where it is not what the file says already: the one `Use` makes (`typed_picks` asks for it when the window goes).
+    pub(super) fn instructions_owed(&self, cx: &gpui_kit::App) -> Option<Pick> {
+        let typed = config::instructions_of(&self.instructions.read(cx).value());
+        (typed != config::instructions_of(&self.config.custom_instructions)).then_some(Pick::CustomInstructions(typed))
+    }
+
     /// What was typed is written, where it is not what the file says already.
     fn save_custom_instructions(&mut self, cx: &mut Context<Self>) {
-        let typed = config::instructions_of(&self.instructions.read(cx).value());
-        if typed != config::instructions_of(&self.config.custom_instructions) {
-            self.pick(Pick::CustomInstructions(typed), cx);
+        if let Some(pick) = self.instructions_owed(cx) {
+            self.pick(pick, cx);
         }
     }
 
