@@ -180,6 +180,19 @@ impl VendorAcpQuirks for HermesQuirks {
         super::background::hermes(call, update)
     }
 
+    /// Its commands in the background are given up when the next turn begins (SEEN, the real runs of 2026-12-09): the agent says nothing of their end and no look finds their program, so what the Thread can say is what is known, that
+    /// no end was told and that the command is not known to run.
+    fn background_given_up_note(&self, commands: &[&str]) -> Option<String> {
+        match commands {
+            [] => None,
+            [command] => {
+                let words = command.split_whitespace().collect::<Vec<_>>().join(" ");
+                Some(format!("Hermes Agent put `{}` in the background and said nothing of its end: it is not known to run.", crate::graphemes::head(&words, 80)))
+            }
+            many => Some(format!("Hermes Agent put {} commands in the background and said nothing of their end: they are not known to run.", many.len())),
+        }
+    }
+
     /// The answer of a read without its numbered fence, or `None` where it has none (see `without_numbered_fences`).
     fn read_result_without_numbers(&self, text: &str) -> Option<String> {
         without_numbered_fences(text)

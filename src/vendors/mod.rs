@@ -1808,6 +1808,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn own_programs(&self) -> &'static [&'static str] {
         &[]
     }
+
+    /// What the Thread says when a turn begins and the rows of the commands that this agent put in the background (`background_command`) still stand, though nothing has said their end and no look at the processes lists their
+    /// program: `commands` are those rows' words, at least one, and the answer is the note in the card's words, or `None` where the card does not give such rows up (every agent but one). A card that answers gives them up: the rows are
+    /// closed as stopped, never as completed, since nobody said that the commands ended. SEEN on Hermes Agent (the real runs of 2026-12-09, a command with `background`): its terminal tool runs the command outside the agent's own tree
+    /// (after the turn, what ran under `cursio acp` was the agent's own Python and a shell, no `sleep`), its result says that the process "runs SILENTLY" unless the model asks to be told, and no frame said the end, so the
+    /// row stood in the tray for the rest of the session.
+    fn background_given_up_note(&self, _commands: &[&str]) -> Option<String> {
+        None
+    }
 }
 
 /// What a card that has nothing to say of its agent's wording starts from. Every real card says something of its own now (the six newer ones reword a call), so the app itself names it

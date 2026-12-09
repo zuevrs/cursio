@@ -7,7 +7,7 @@
 //!
 //! WHEN IT GOES: when the agent says its end (Grok's notice); when the end that follows a Stop found commands to end, for the cards that end them, and the Thread says that the command was ended (`command_end.rs`);
 //! when a look at the processes finds a program of the command's name left running, which the tray lists as the program it is, with its own Stop and its time, and says better than this row does
-//! (`background_covered`); when the agent said the number of the process (Droid, Gemini CLI) and a look at the processes no longer has it (`background_gone`); or when the agent's program ends, as the window closes every row that
+//! (`background_covered`); when the agent said the number of the process (Droid, Gemini CLI) and a look at the processes no longer has it (`background_gone`); when the next turn begins, for a card that gives up what it cannot see the end of (`background_given_up`: Hermes Agent), as stopped and with a note that the command is not known to run; or when the agent's program ends, as the window closes every row that
 //! nothing can end any longer. What is told again makes no second row, and a start that comes after the end does not bring the command back. What a session says again as it is loaded is history, and makes none.
 
 use super::*;
@@ -127,6 +127,36 @@ impl Engine {
         if changed {
             self.tell_roster(out);
         }
+    }
+
+    /// A turn begins. For a card that gives up the commands that its agent put in the background (`background_given_up_note`: Hermes Agent starts them outside its own tree and says nothing of their end), the rows that an earlier
+    /// turn left standing, whose program no look has listed (`background_covered` takes those away as completed), are over: stopped and never completed, for nobody said that they ended, and the Thread says in the card's words that
+    /// they are not known to run. A row that the turn itself makes comes after this. Nothing for any other card.
+    pub(super) fn background_given_up(&mut self, out: &mut Vec<Out>) {
+        let left = self.tray.listed(self.now);
+        let standing: Vec<(String, String)> = self
+            .chat
+            .roster
+            .agents()
+            .iter()
+            .filter(|row| is_background(row))
+            .filter(|row| !left.iter().any(|program| names_the_program(&row.description, &program.name)))
+            .map(|row| (row.id.clone(), row.description.clone()))
+            .collect();
+        if standing.is_empty() {
+            return;
+        }
+        let commands: Vec<&str> = standing.iter().map(|(_, command)| command.as_str()).collect();
+        let Some(note) = self.vendor().and_then(|card| card.acp_quirks.background_given_up_note(&commands)) else {
+            return;
+        };
+        for (id, _) in &standing {
+            self.background_over(id, plan::AgentStatus::Aborted);
+        }
+        self.tell_roster(out);
+        self.window(out, chat::Event::Note { text: note.clone(), bad: false });
+        let shown = self.look.dim(&format!("  {note}"));
+        self.line(out, Block::Tool, &shown);
     }
 
     /// A look at the processes under the agent that has not the process that the agent said a command went to: the command is over, for the agent says no end of it (Droid: `Background process started (PID: N)`, Gemini CLI: `Command moved to background (PID: N)`, and

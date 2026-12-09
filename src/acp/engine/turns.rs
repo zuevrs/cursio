@@ -133,6 +133,8 @@ impl Engine {
         self.turn_began = self.now;
         // What runs under the agent is recorded as the turn begins, for a card that ends the commands of a stopped turn (`command_end.rs`).
         self.command_end_begins(out);
+        // The commands that an earlier turn put in the background and that nothing has told the end of are given up, for a card that says so (`background.rs`).
+        self.background_given_up(out);
         // What is sent is kept as it is, for a turn that fails in a way that may pass to be sent again as it was (`retry`).
         self.again.begin(&prompt);
         if announce {

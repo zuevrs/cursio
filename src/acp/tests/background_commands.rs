@@ -382,3 +382,5 @@ fn a_command_whose_program_a_look_at_the_processes_lists_is_listed_there_and_its
 
 // The end of a command whose process the agent named (Droid), which no frame says: a look at the processes that no longer has it.
 mod gone;
+// The end of a command that Hermes Agent put in the background, which nothing says: given up when the next turn begins.
+mod next_turn;

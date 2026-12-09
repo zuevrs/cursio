@@ -173,6 +173,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "holds_helpers_by_turn",
             // Mended to the new fact: `tool_search` names the tool through which it looks up the tools of a server (it keeps them out of its own list and reads no `instructions`), so the words of its Thread say how to find the one that starts an agent.
             "tool_search",
+            // Mended to the new fact (the real runs of 2026-12-09): `background_given_up_note` says that a command that its terminal tool put in the background, whose end nothing says and whose program no look finds, is given up when the next turn begins, as stopped, with a note that it is not known to run.
+            "background_given_up_note",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
