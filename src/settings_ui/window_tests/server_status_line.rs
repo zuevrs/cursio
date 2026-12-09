@@ -20,10 +20,16 @@ fn the_word_is_what_the_window_knows_of_the_server_and_none_where_it_was_told_no
     assert_eq!(server_status(Some(&Holder::ThisWindow)), Some(("This window", true)));
     assert_eq!(server_status(Some(&Holder::Server(Build::Same))), Some(("Running", true)));
     // A server that is not of this build is a state that wants a look, and the word says which kind it is, as the row of About does: older where it named no build, another where it named one.
-    assert_eq!(server_status(Some(&Holder::Server(Build::Older))), Some(("Older build", false)));
-    assert_eq!(server_status(Some(&Holder::Server(Build::Other("0123abcd".to_string())))), Some(("Other build", false)));
+    // MENDED to the new fact: the two words (`Older build`, `Other build`) became `Older version` and `Another version`, the words of what a person sees after an update, and a word is a look,
+    // so they are no longer pinned here; what stays is the logic: neither is at rest, the two kinds are told apart, neither reads as the state at rest, and no id of a build is shown.
+    let older = server_status(Some(&Holder::Server(Build::Older))).expect("a server that named no build is told");
+    let other = server_status(Some(&Holder::Server(Build::Other("0123abcd".to_string())))).expect("a server of another build is told");
+    let at_rest = server_status(Some(&Holder::Server(Build::Same))).expect("a server of this build is told").0;
+    assert!(!older.1 && !other.1, "a server that is not of this build wants a look: {older:?} {other:?}");
+    assert_ne!(older.0, other.0, "older where it named no build, another where it named one");
+    assert!(older.0 != at_rest && other.0 != at_rest, "a state that wants a look never reads as the one at rest");
+    assert!(!other.0.contains("0123abcd"), "the line names no id of a build: a person who has just updated reads a version, not a hash");
 }
-
 #[gpui_kit::test]
 fn the_line_is_drawn_once_the_window_has_told_and_the_strip_of_a_narrow_window_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());

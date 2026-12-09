@@ -26,8 +26,11 @@ fn told_panes(cx: &mut TestAppContext, view: &Entity<SettingsView>, panes: usize
     cx.update(|cx| view.update(cx, |view, cx| view.set_panes_running(panes, cx)));
 }
 
-/// What the page says of the other build: the one line of the owner's words (b2275), spelled out here so that a change of the words is a change of this test.
-const OTHER_BUILD_LINE: &str = "This server is from another build. Panes keep running; what is new in this build may wait for a new server.";
+/// What the page says of the other build: the line for the version of this window, as the page knows it (`About::read`). MENDED to the new fact: the line names the version a person has just
+/// updated to, so it is no longer one sentence for every window; the words of it are not pinned here (a word is a look), and what is pinned is that the page says THIS line for THIS version.
+fn other_build_line() -> String {
+    about_page::server_other(about_page::version_word(env!("CARGO_PKG_VERSION")))
+}
 
 /// What the window is asked to do by the page, counted as it comes: the stand-in for `Shell::quit_and_end`.
 fn count_quit_and_end(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Rc<RefCell<u32>> {
@@ -94,9 +97,8 @@ fn the_row_stands_under_the_version_and_its_line_and_button_come_only_with_an_ol
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-server") && boxes.has("about-server-other") && boxes.has("about-server-end"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("about-server-older"), "another build is not said to be older");
-    assert_eq!(detail(cx, &view), OTHER_BUILD_LINE);
-    assert_eq!(about_page::server_other(), OTHER_BUILD_LINE);
-    assert!(!OTHER_BUILD_LINE.contains("older") && !OTHER_BUILD_LINE.contains("newer"), "the ids have no order: the line never says which build is the newer");
+    assert_eq!(detail(cx, &view), other_build_line());
+    assert!(!other_build_line().contains("older") && !other_build_line().contains("newer"), "the ids have no order: the line never says which build is the newer");
     // The page that is opened again keeps what the window told it of the server.
     cx.update(|cx| view.update(cx, |view, _| view.about = view.about.read_again(&view.config)));
     assert!(drawn(cx, handle).has("about-server-end"), "what the window told is kept when the page is read again");
@@ -141,7 +143,32 @@ fn the_button_asks_first_and_only_a_yes_asks_the_window_to_end_all_panes(cx: &mu
 /// The same for a server of another build (b2275): the same button, the same question, the same one call.
 #[gpui_kit::test]
 fn the_button_of_another_build_asks_first_and_only_a_yes_asks_the_window_to_end_all_panes(cx: &mut TestAppContext) {
-    asks_first_and_only_a_yes_ends(cx, Build::Other("0123abcde".to_string()), OTHER_BUILD_LINE);
+    asks_first_and_only_a_yes_ends(cx, Build::Other("0123abcde".to_string()), &other_build_line());
+}
+
+#[test]
+fn the_line_of_another_build_names_the_version_of_this_window_and_never_says_which_build_is_newer() {
+    let line = about_page::server_other("0.1.0-alpha.10");
+    assert!(line.contains("0.1.0-alpha.10"), "a person who has just updated reads which version this window is: {line}");
+    assert!(!line.contains("older") && !line.contains("newer"), "the ids have no order: the line never says which build is the newer: {line}");
+    // Nothing but the version differs from one window to another: no id of a build is in it, so it is the one sentence for every server of another build.
+    assert_eq!(about_page::server_other("1.2.3").replace("1.2.3", "0.1.0-alpha.10"), line);
+}
+
+#[test]
+fn the_words_under_the_row_are_chosen_by_how_the_server_stands_and_by_whether_the_row_asks() {
+    use super::about_page::{Apart, server_line};
+    let version = "0.1.0-alpha.10";
+    // A server that needs nothing said, and a window that runs its panes itself, have no line, asking or not.
+    assert_eq!(server_line(Apart::Not, false, version), None);
+    assert_eq!(server_line(Apart::Not, true, version), None);
+    // One line for each kind that is apart: older where the server names no build, and the line for this version where it names another.
+    assert_eq!(server_line(Apart::Older, false, version).as_deref(), Some(about_page::SERVER_OLDER));
+    assert_eq!(server_line(Apart::Other, false, version), Some(about_page::server_other(version)));
+    assert_ne!(about_page::SERVER_OLDER, about_page::server_other(version), "the two kinds are told apart");
+    // While the row asks, the question is the one thing to read, whichever kind of server it is.
+    assert_eq!(server_line(Apart::Older, true, version).as_deref(), Some(about_page::SERVER_ASK));
+    assert_eq!(server_line(Apart::Other, true, version).as_deref(), Some(about_page::SERVER_ASK));
 }
 
 /// Two boxes that do not lie over each other.
@@ -275,7 +302,7 @@ fn the_row_says_what_quit_leaves_only_while_panes_run_in_a_server_that_outlives_
     assert!(detail(cx, &view).contains("1 pane running") && detail(cx, &view).ends_with("ends it"), "{}", detail(cx, &view));
     told_panes(cx, &view, 3);
     // Another build and an older server: the line about the build first, and the line about the Quits under it, one row.
-    for (build, said, name) in [(Build::Older, about_page::SERVER_OLDER, "about-server-older"), (Build::Other("0123abcde".to_string()), OTHER_BUILD_LINE, "about-server-other")] {
+    for (build, said, name) in [(Build::Older, about_page::SERVER_OLDER.to_string(), "about-server-older"), (Build::Other("0123abcde".to_string()), other_build_line(), "about-server-other")] {
         told(cx, &view, Holder::Server(build.clone()));
         assert_eq!(detail(cx, &view), format!("{said}\n{line}"), "{build:?}");
         let boxes = drawn(cx, handle);

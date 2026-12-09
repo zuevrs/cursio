@@ -1470,7 +1470,7 @@ The licenses of the software that Cursio is made of	Лицензии прогр�
 Open	Открыть
 Install updates automatically	Устанавливать обновления автоматически
 On unless you turn it off: a new version that is downloaded and checked starts once this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes. Your panes and agents keep running, and a version that would end the panes still asks first	Включено, пока вы не выключите: новая версия, скачанная и проверенная, запускается, когда это окно не видно, ничего не работает и не ждёт вас, а вы отошли на несколько минут. Ваши панели и агенты продолжают работать, а версия, которая завершила бы панели, всё равно сначала спрашивает
-This server is from another build. Panes keep running; what is new in this build may wait for a new server.	Этот сервер из другой сборки. Панели продолжают работать; то, что нового в этой сборке, может дождаться нового сервера.
+This window is Cursio {version}, but your panes run in a server that another build started. They keep running; what is new in this version may wait for a new server, which starts when you end all panes and open Cursio again.	Это окно — Cursio {version}, но ваши панели работают на сервере, который запустила другая сборка. Они продолжают работать; то, что нового в этой версии, может дождаться нового сервера, который запустится, когда вы завершите все панели и снова откроете Cursio.
 Quit leaves {n} pane running; Quit and End All Panes ends it	Выход оставит {n} панель работающей, а выход с завершением всех панелей завершит её	Выход оставит {n} панели работающими, а выход с завершением всех панелей завершит их	Выход оставит {n} панелей работающими, а выход с завершением всех панелей завершит их
 Quit ({quit}) leaves {n} pane running; Quit and End All Panes ({end}) ends it	Выход ({quit}) оставит {n} панель работающей, а выход с завершением всех панелей ({end}) завершит её	Выход ({quit}) оставит {n} панели работающими, а выход с завершением всех панелей ({end}) завершит их	Выход ({quit}) оставит {n} панелей работающими, а выход с завершением всех панелей ({end}) завершит их
 Looking at this computer…	Смотрим на этот компьютер…
@@ -3867,8 +3867,8 @@ The newest release; versions marked as pre-release are left out	Самый но�
 The newest release, and versions marked as pre-release too; none exists today	Самый новый выпуск и версии с пометкой пред-выпуска; сегодня их нет
 No other computers yet	Других компьютеров пока нет
 Add one that ssh can reach, and its tabs and panes open in this window	Добавьте компьютер, до которого дотягивается ssh: его вкладки и панели откроются в этом окне
-Older build	Старая сборка
-Other build	Другая сборка
+Older version	Старая версия
+Another version	Другая версия
 # The words that src/settings_ui/teach_page/language_tests.rs reads, one row for each kind of text the third slice of the Settings files asks for: a counted noun, a sentence with holes, the key of a const
 {words} agent	{words} агента	{words} агентов	{words} агентов
 {words} level	{words} уровень	{words} уровня	{words} уровней
@@ -4103,6 +4103,8 @@ Press Return for me when I update an agent	Нажимать Return за меня
 Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Открыть в Терминале» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
 Check now	Проверить сейчас
 The file these settings are kept in; copy where it is to open it in an editor	Файл, в котором хранятся эти настройки; скопируйте путь к нему, чтобы открыть в редакторе
+Your panes run in a server that another build started	Ваши панели работают на сервере, который запустила другая сборка
+An update keeps them running. To start a server of this version, end all panes in About and open Cursio again	Обновление не завершает их. Чтобы запустить сервер этой версии, завершите все панели в разделе «О программе» и снова откройте Cursio
 This server is older than the window. Panes keep running; new abilities may wait for a new server.	Этот сервер старше окна. Панели продолжают работать; новые возможности могут дождаться нового сервера.
 End all panes and restart server	Завершить все панели и перезапустить сервер
 End all panes and quit Cursio? Open it again to start a new server.	Завершить все панели и выйти из Cursio? Откройте его снова, чтобы запустить новый сервер.

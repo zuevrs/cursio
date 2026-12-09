@@ -165,7 +165,11 @@ pub(super) const SETTINGS_FILE_WORDS: &str = "settings file path copy config tom
 /// before it (`docs/INSTALL.md`, section 7). Where the window KNOWS that the server is not of its own build the row says so in one plain line (`SERVER_OLDER` for a server that names no build,
 /// `server_other` for one of another build) and has `SERVER_END`. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends nothing until the yes: then the window
 /// does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. Under that line, while panes run in a server that outlives the
-/// window, the row says what the two Quits do with them (`quit_line`); nothing is asked at `Quit`.
+/// window, the row says what the two Quits do with them (`quit_line`); nothing is asked at `Quit`. The line over the list of pages that says the server is not of this build says the same in a
+/// tooltip (`SERVER_APART_TIP` and `SERVER_APART_HINT`, `server_status_line`), so that a person who has just updated reads, where he first sees it, what it means, what is kept and what a new server costs.
+pub(super) const SERVER_APART_TIP: &str = tr_const!("Your panes run in a server that another build started");
+pub(super) const SERVER_APART_HINT: &str =
+    tr_const!("An update keeps them running. To start a server of this version, end all panes in About and open Cursio again");
 pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window. Panes keep running; new abilities may wait for a new server.");
 pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
 pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit Cursio? Open it again to start a new server.");
@@ -274,31 +278,38 @@ pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
 /// What the line over the list of pages says of the server (his A1119: Rex Beta puts the state of its server, a dot and a word, at the head of the list of its pages): one word, and whether the
 /// state is one at rest. It is read from the same place as the row `Server` of About (`server_row`), so the two never disagree, and it is none where the window was told nothing: a line says what is
 /// known and never guesses (the row of About says `Not known`). Where the panes run in the window itself there is no other server to speak of, and the word is the row's own, `This window`.
+/// A server that is not of this build is said in the word of what a person sees after an update, a version: `Another version`, never the id of a build, and never older or newer where the window
+/// cannot know which (`server_row`).
 pub(super) fn server_status(told: Option<&Holder>) -> Option<(&'static str, bool)> {
     let apart = server_row(told, crate::BUILD).apart;
     match told? {
         Holder::ThisWindow => Some((tr!("This window"), true)),
         Holder::Server(_) => Some(match apart {
             Apart::Not => (tr!("Running"), true),
-            Apart::Older => (tr!("Older build"), false),
-            Apart::Other => (tr!("Other build"), false),
+            Apart::Older => (tr!("Older version"), false),
+            Apart::Other => (tr!("Another version"), false),
         }),
     }
 }
 
-/// The one line for a server of another build (b2275): the panes keep running, and what the window's build brings that is new may wait for a server of its own.
-pub(super) fn server_other() -> &'static str {
-    tr!("This server is from another build. Panes keep running; what is new in this build may wait for a new server.")
+/// The one line for a server of another build, which is what a person meets right after an update (an update leaves the server and its panes running, `docs/INSTALL.md`, section 7): which version
+/// this window is, that the panes keep running in the server that another build started, that what is new in this version may wait for a new server, and what brings one: ending all panes and
+/// opening Cursio again. `version` is the version of this window. The ids of two builds have no order, so it says another build started the server and never which of the two is newer.
+pub(super) fn server_other(version: &str) -> String {
+    tr_f!(
+        "This window is Cursio {version}, but your panes run in a server that another build started. They keep running; what is new in this version may wait for a new server, which starts when you end all panes and open Cursio again.",
+        version = version
+    )
 }
 
-/// The words under the title of the row `Server` about its build: the one line that says the server is older or of another build, or the question while the row asks; none where
-/// there is nothing to say.
-fn server_line(apart: Apart, asking: bool) -> Option<&'static str> {
+/// The words under the title of the row `Server` about its build: the one line that says the server is older or of another build (`version` is this window's), or the question while the row asks;
+/// none where there is nothing to say.
+pub(super) fn server_line(apart: Apart, asking: bool, version: &str) -> Option<String> {
     match (apart, asking) {
         (Apart::Not, _) => None,
-        (_, true) => Some(tr!(SERVER_ASK)),
-        (Apart::Older, false) => Some(tr!(SERVER_OLDER)),
-        (Apart::Other, false) => Some(server_other()),
+        (_, true) => Some(tr!(SERVER_ASK).to_string()),
+        (Apart::Older, false) => Some(tr!(SERVER_OLDER).to_string()),
+        (Apart::Other, false) => Some(server_other(version)),
     }
 }
 
@@ -446,7 +457,7 @@ impl About {
     /// (b2275). The second is said only where a server outlives the window (`Holder::Server`: a window that runs its panes itself ends them with it, and has no Quit that leaves
     /// them) and never while the row asks, when the question is the one thing to read. `Quit` itself asks nothing; this line is all that is said of it.
     pub(super) fn server_words(&self) -> String {
-        let build = server_line(server_row(self.server.as_ref(), crate::BUILD).apart, self.ending).map(str::to_string);
+        let build = server_line(server_row(self.server.as_ref(), crate::BUILD).apart, self.ending, version_word(&self.installed));
         let quits = match self.server {
             Some(Holder::Server(_)) if !self.ending => quit_line(self.panes, crate::keymap::live::shown("quit"), crate::keymap::live::shown("quit-and-end-sessions")),
             _ => None,
@@ -689,12 +700,15 @@ impl SettingsView {
     }
 
     /// The line over the list of pages: a dot, `Server`, and at the right end the word that says how it stands (`server_status`). The dot is the colour of a state at rest, or the one of a state that
-    /// wants a look (a server that is not of this build). None where the window was told nothing, and in the strip of a narrow window, which has no room for a line of its own.
+    /// wants a look (a server that is not of this build). None where the window was told nothing, and in the strip of a narrow window, which has no room for a line of its own. A line that wants a
+    /// look says in a tooltip, where the person first meets it, where the panes are, that they are kept and what a new server costs (`SERVER_APART_TIP`); it is no press and has no control of its own,
+    /// and the row `Server` of About says the same in full and has the button.
     pub(super) fn server_status_line(&self) -> Option<AnyElement> {
         let (word, at_rest) = server_status(self.about.server.as_ref())?;
         let theme = self.theme;
         let dot = if at_rest { theme.done } else { theme.waiting };
         let line = div()
+            .id("server-status-line")
             .w_full()
             .h(px(controls::ICON_BUTTON))
             .flex_none()
@@ -706,7 +720,8 @@ impl SettingsView {
             .text_color(theme.text_dim)
             .child(widgets::dot(dot, controls::card_kit::DOT))
             .child(div().flex_1().min_w_0().truncate().child(tr!("Server")))
-            .child(div().flex_none().text_color(theme.text_faint).child(word));
+            .child(div().flex_none().text_color(theme.text_faint).child(word))
+            .when(!at_rest, |line| line.tooltip(widgets::tip(tr!(SERVER_APART_TIP), Some(tr!(SERVER_APART_HINT)), None, theme)));
         Some(named(line, || "settings-server-status".to_string()).into_any_element())
     }
 
