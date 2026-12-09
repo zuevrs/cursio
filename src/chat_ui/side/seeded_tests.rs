@@ -108,6 +108,31 @@ fn a_thread_of_devin_is_offered_a_side_in_its_mode_ask_and_a_session_of_its_own(
     assert!(plan.line.contains(" --approve ask --tools none --side mode=ask -- devin acp"), "{}", plan.line);
 }
 
+/// A Thread of Gemini CLI with a turn behind it: a real 0.73.0 says no `fork` in its `initialize`.
+fn gemini_log() -> ChatLog {
+    let mut log = ChatLog::default();
+    log.apply(Event::Hello { who: "Gemini CLI".into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) });
+    log.apply(Event::Forkable { can: false });
+    log.apply(Event::User { text: "what does main do?".into(), queued: false, files: vec![] });
+    log
+}
+
+#[test]
+fn a_thread_of_gemini_cli_that_cannot_fork_is_offered_a_side_in_its_mode_plan_and_a_session_of_its_own() {
+    let card = VendorId::Gemini.spec();
+    let way = card.side.expect("its card has a side");
+    assert!(way.seeded && (way.setting, way.value) == ("mode", "plan"), "{way:?}");
+    let plan = ask(&gemini_log(), Some(&command_of(card)), Some("s1")).unwrap_or_else(|why| panic!("no side: {}", why.words("Gemini CLI")));
+    assert!(plan.seeded && plan.session.is_empty(), "{plan:?}");
+    assert!(!tokens(&plan.line).iter().any(|word| word == "--fork"), "nothing is forked: {}", plan.line);
+    assert!(plan.line.contains(" --approve ask --tools none --side mode=plan -- "), "{}", plan.line);
+    // A Gemini CLI that says it can fork is forked as before.
+    let mut forks = gemini_log();
+    forks.apply(Event::Forkable { can: true });
+    let forked = ask(&forks, Some(&command_of(card)), Some("s1")).expect("a side");
+    assert!(!forked.seeded && forked.session == "s1" && forked.line.contains(" --fork s1 --side mode=plan -- "), "{forked:?}");
+}
+
 #[test]
 fn the_side_of_a_thread_of_devin_that_was_started_above_reading_is_not_started_so() {
     // A Thread of Devin that runs without asking: its side keeps the words that only limit it (`--sandbox`, a mode that asks) and drops the ones its card says raise it.

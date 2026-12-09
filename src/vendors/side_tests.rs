@@ -14,13 +14,13 @@ fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
         VendorId::OpenCode => vec![fixtures::opencode()],
         VendorId::Omp => vec![fixtures::omp_non_reasoning(), fixtures::omp_reasoning()],
         VendorId::Gemini => vec![fixtures::gemini()],
-        VendorId::Dsh => vec![fixtures::dsh()],
+        // Mended to the new fact: dsh has no way (a real `dsh --profile acp` lists no mode and no fork; `fixtures::dsh` is the older package's start), so no session start holds one.
         // Mended to the new fact: Devin's recorded session start is a fixture now (`fixtures::devin`), and its mode `ask` is the way of its card.
         VendorId::Devin => vec![fixtures::devin()],
         // Mended to the new fact: Droid's real session start of 2026-12-08 is a fixture now (`fixtures::droid`), and its mode `spec` is the way of its card.
         VendorId::Droid => vec![fixtures::droid()],
         // Hermes Agent has none: the session start that was looked at (its `modes` are `default`, `accept_edits`, `dont_ask`) names no mode that only reads, and a shell command ran in `default` with no ask.
-        VendorId::Pi | VendorId::Grok | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
+        VendorId::Pi | VendorId::Grok | VendorId::Dsh | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
         VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
     }
 }
@@ -38,9 +38,11 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
     // Mended to the new fact, over the line: Devin's recorded session start (`fixtures::devin`) names the mode `ask` ("Answer questions without code changes") and its docs say the profile has read-only tools, so
     // its card has a way, the last one in the order of the cards.
     // Mended to the new fact, over the line: Droid's real session start (`fixtures::droid`, 1.25.0) names the mode `spec` ("Build feature specs (read-only)"), a real turn in it ran nothing and made no file, and
-    // `session/fork` answered, so its card has a way: after dsh's in the order of the cards.
-    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh", "droid", "devin"]);
-    assert_eq!(without, ["pi", "grok", "hermes", "antigravity"]);
+    // `session/fork` answered, so its card has a way: after Gemini CLI's in the order of the cards.
+    // Mended to the new fact, over the line: a real dsh (`--profile acp`, deepseek-harness-acp 0.0.1) lists no mode in `session/new` and no `fork` in its handshake, so a side of it has nothing to be held by
+    // and nothing to copy; its card says it has no way, between Grok's and Hermes Agent's in the order of the cards.
+    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "droid", "devin"]);
+    assert_eq!(without, ["pi", "grok", "dsh", "hermes", "antigravity"]);
     for vendor in VendorId::ALL {
         if vendor.spec().side.is_none() {
             assert_eq!(vendor.spec().side, NO_SIDE, "{}: an agent with no way has the card that says so", vendor.spec().key);
@@ -113,7 +115,6 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
             ("cursor", Held::Refuses),
             ("opencode", Held::Refuses),
             ("gemini", Held::Refuses),
-            ("dsh", Held::Refuses),
             // Droid's `spec` is held by the mode itself (its own words, `read-only`; the real turn in it ran nothing): the ask that it draws, `Approve Spec`, leaves the mode and the side declines it.
             ("droid", Held::Refuses),
             ("devin", Held::Refuses),

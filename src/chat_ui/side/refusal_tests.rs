@@ -78,9 +78,11 @@ one_test_for_each_agent! {
     pi_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Pi has a side false,
     cursor_agent_that_cannot_fork_is_offered_a_side_with_a_brief_and_not_refused: Cursor has a side true,
     opencode_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: OpenCode has a side true,
-    gemini_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Gemini has a side true,
+    // Mended to the new fact: a real Gemini CLI says no `fork` and held its side in the mode `plan` in a session of its own, so its card says the side begins with a brief and it is offered one as Cursor Agent is.
+    gemini_cli_that_cannot_fork_is_offered_a_side_with_a_brief_and_not_refused: Gemini has a side true,
     grok_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Grok has a side false,
-    dsh_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Dsh has a side true,
+    // Mended to the new fact: a real dsh lists no mode and no fork, so its card has no side (`dsh.rs`) and a Thread of it is told that, as pi and Grok are, and not that it "did not say it can fork".
+    dsh_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Dsh has a side false,
     droid_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Droid has a side false,
     // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as pi and Grok are.
     hermes_agent_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Hermes has a side false,

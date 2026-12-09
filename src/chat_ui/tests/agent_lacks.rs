@@ -19,7 +19,8 @@ const TABLE: [(VendorId, &str); 13] = [
     (VendorId::OpenCode, "no usage numbers"),
     (VendorId::Gemini, "stops to send \u{b7} no usage numbers"),
     (VendorId::Grok, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
-    (VendorId::Dsh, "stops to send \u{b7} no usage numbers"),
+    // Mended to the new fact: a real dsh lists no mode and no fork, so its card says it has no side (`dsh.rs`), and the list says so.
+    (VendorId::Dsh, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     // Mended to the new fact: Droid says in `initialize` that it takes a second prompt into the turn that runs, so it no longer stops to send. Mended again, over the line (the commit `d848b8887`): its card has a
     // side now (the mode `spec` of its option `autonomy_level`, which reads only), so it loses the word for side questions as well.
     (VendorId::Droid, "no usage numbers"),

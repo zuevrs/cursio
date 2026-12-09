@@ -187,7 +187,12 @@ fn options_of(schema: &Value, list: &str) -> Option<Offers> {
         let (value, words, note) = match entry {
             Value::String(value) if !value.is_empty() => (value.as_str(), value.as_str(), ""),
             Value::Object(_) => match text(entry, "const").or_else(|| text(entry, "title")) {
-                Some(value) => (value, text(entry, "title").unwrap_or(value), text(entry, "description").unwrap_or_default()),
+                // Devin keeps the words about an option under its own key of `_meta` (`cognition.ai/description`), a real run of 3000.14.30821 on 2026-12-09.
+                Some(value) => (
+                    value,
+                    text(entry, "title").unwrap_or(value),
+                    text(entry, "description").or_else(|| entry.get("_meta").and_then(|meta| text(meta, "cognition.ai/description"))).unwrap_or_default(),
+                ),
                 None => continue,
             },
             _ => continue,
@@ -648,6 +653,8 @@ pub fn number_of(text: &str, whole: bool) -> Option<Value> {
 pub const YES: &str = "Yes";
 pub const NO: &str = "No";
 
+#[cfg(test)]
+mod devin_notes_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

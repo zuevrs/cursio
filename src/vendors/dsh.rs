@@ -113,10 +113,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `dsh --profile acp`, which is `deepseek-harness-acp 0.0.1`) sends none: its `session/new` has the options
     // `model` and `reasoning_effort`, no `modes` and no option of the category `mode`. So with that profile (fix130, g2) nothing reaches them: a Thread of
     // dsh has no Mode chip and no Mode row (`chat_options::footer` has no mode to give), the server never hears a mode (`PaneInner::hear_mode`), so a dsh
-    // Manager is read by its start words, which are `unknown`, and is never refused; and the `side` below is not reached either, because it stops one step
-    // earlier (that adapter says `session/close`, `list` and `resume` and no `fork`, so `Why::CannotFork`). The older package `@deepseek-ai/dsh-acp` did
+    // Manager is read by its start words, which are `unknown`, and is never refused. The older package `@deepseek-ai/dsh-acp` did
     // send `agent` and `plan` (the fixture `dsh` of `chat_options.rs`) and a newer dsh may again, so the rows STAY: one profile read once is no reason to
     // take a row away. What is true with the profile of today is pinned in `window_tests/real_dsh_bar.rs` (the bar) and `server_power_mode_tests.rs`.
+    // The `side` below did not stay: a way that no Thread could reach told a person that dsh "did not say it can fork a session" and not that it has no side.
     power: super::power::PowerTable {
         floor: super::power::Level::Unknown,
         words: &[],
@@ -143,12 +143,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // from the same package that the feed reads, as Gemini CLI's does.
     update_line: Some(NPM_LINE),
     update_major: None,
-    // Its mode `plan`: "Read-only planning mode" (its power is still `unknown`: only its mode is named here).
-    side: Some(super::side::plan(
-        "Read-only planning mode",
-        "chat_options.rs, fixtures::dsh (the mode `plan`)",
-        None,
-    )),
+    // No side (a real `dsh --profile acp`, deepseek-harness-acp 0.0.1, run again on 2026-12-09 through a Thread): its handshake lists `session/close`, `list` and `resume` and no `fork`, and its `session/new` offers the
+    // option `model` and no mode, so a side has no copy of the session to read in and no read-only mode to be held to; a start that asked for the mode `plan` ended saying that dsh offers no mode. The mode `plan`
+    // ("Read-only planning mode") belongs to the older package `@deepseek-ai/dsh-acp` (the fixture `dsh` of `chat_options.rs`): a dsh that sends it again gets its way back as
+    // `super::side::plan("Read-only planning mode", "chat_options.rs, fixtures::dsh (the mode `plan`)", None)`, and that starts seeded (`SideWay::seeded`) while it still says no `fork`.
+    side: super::side::NO_SIDE,
     // dsh answers `session/resume` and tells nothing of what was said (`acp_quirks.local_history` reads its own file where a window
     // needs it): the window already has the rows.
     wake: super::wake::Wake::Resume,

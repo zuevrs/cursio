@@ -62,7 +62,7 @@ pub const AT_WORK_NOT_SEEN: &str = "not seen: Cursio forks the whole session by 
 /// The card of an agent that has no read-only mode, so that it is not offered a side.
 pub const NO_SIDE: Option<SideWay> = None;
 
-/// The mode `plan` of an agent that has no tool that changes anything in it (Claude, Gemini, OpenCode, omp and dsh word theirs so); `words` and
+/// The mode `plan` of an agent that has no tool that changes anything in it (Claude, Gemini, OpenCode and omp word theirs so); `words` and
 /// `source` are the agent's own and are given.
 pub const fn plan(words: &'static str, source: &'static str, caveat: Option<&'static str>) -> SideWay {
     SideWay { setting: "mode", value: "plan", held: Held::Refuses, words, source, at_work: AT_WORK_NOT_SEEN, caveat, flags: NO_FLAGS, answers_itself: false, seeded: false }
@@ -72,6 +72,11 @@ impl SideWay {
     /// The same way, for an agent that answers a side question itself (see `SideWay::answers_itself`).
     pub const fn answering_itself(self) -> SideWay {
         SideWay { answers_itself: true, ..self }
+    }
+
+    /// The same way, for an agent that says no `fork`: its side begins in a session of its own seeded with a brief of the Thread (see `SideWay::seeded`).
+    pub const fn with_brief(self) -> SideWay {
+        SideWay { seeded: true, ..self }
     }
 
     /// The same way, with `flags` added to the line of the side (see `SideWay::flags`).

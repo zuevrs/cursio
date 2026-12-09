@@ -625,7 +625,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its mode `ask`, in the words of its own `session/new` ("Answer questions without code changes", `chat_options.rs`, `fixtures::devin`): its CLI commands page (read on 2026-11-21, the copy that
     // the program carries) says the `ask` profile answers questions with read-only tools (grep, glob, read, todo, ask_user_question), the same page that `power.mode_power` reads it by, so the mode
     // is the guard. Its `initialize` says no `fork` (`sessionCapabilities` are `list`, `delete`, `additionalDirectories` and `close`: `traces/devin`), so a side is a new session with a brief, as
-    // the unified Cursor Agent's is. No turn of a side was run against a real Devin: a Devin that does not take `ask` for its `mode` ends the side with the reason before anything is sent to it.
+    // the unified Cursor Agent's is. A side was run against a real 3000.14.30821 (2026-12-09, a private home): started in `ask` with a brief it knew the brief, was asked to write a file and run a command, said that Ask mode forbids both and left the folder empty; a Devin that does not take `ask` for its `mode` ends the side with the reason before anything is sent to it.
     side: Some(super::side::SideWay {
         setting: "mode",
         value: "ask",

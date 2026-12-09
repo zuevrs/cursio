@@ -205,11 +205,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_major: None,
     // Its mode `plan`: "Read-only mode". Its `acpUtils.ts` lists the mode only where plan mode is on (the note of the fixture), and a Thread that
     // has no such mode in its list is given no side (`chat_ui/side`: the mode is looked for in what the agent said).
-    side: Some(super::side::plan(
-        "Read-only mode",
-        "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on; the same mode and words in a real `session/new` of 0.68.0, 2026-11-21)",
-        Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
-    )),
+    // A real Gemini CLI 0.73.0 (2026-12-09, a private home) says no `fork` in its `initialize`, so without a brief its side was never offered; the side is a session of its own seeded with a brief, as Devin's and Cursor Agent's are
+    // (`SideWay::seeded`). Started in the mode `plan` it knew the brief, was asked to write a file and run a command, said that plan mode forbids both, asked to leave plan mode (`exit_plan_mode`, which the side declines) and
+    // left the folder empty. A Gemini that says it can fork is still forked.
+    side: Some(
+        super::side::plan(
+            "Read-only mode",
+            "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on; the same mode and words in a real `session/new` of 0.68.0, 2026-11-21)",
+            Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
+        )
+        .with_brief(),
+    ),
     // A real `gemini --acp` 0.68.0 (2026-11-21) says `loadSession: true` and lists no `sessionCapabilities`; its `session/load` of a session that it had saved answered in 2.0 s with `models` and `modes`
     // and replayed the history: a `user_message_chunk` of the program's own `<session_context>` preamble (about 10 KB, with no `messageId`), then the person's words as another, then an `agent_message_chunk`, and an
     // `available_commands_update` a second later. The transcript leaves that preamble out, and the placeholder that the program writes for the answer of a tool (`[Function Response: NAME]`), and tells two records of the
