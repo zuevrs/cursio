@@ -694,41 +694,30 @@ pub(crate) fn extract_pictures(text: &str, cwd: &std::path::Path) -> (String, Ve
     let mut pictures = Vec::new();
     let mut stripped_any = false;
     let mut pos = 0;
+    let mut closers: Option<std::collections::HashMap<usize, usize>> = None;
 
     while let Some(rel_start) = text[pos..].find("![") {
         let start = pos + rel_start;
         let after_bang = start + 2;
-        let Some(rel_mid) = text[after_bang..].find("](") else {
-            kept.push_str(&text[pos..]);
-            pos = text.len();
-            break;
-        };
-        let alt = &text[after_bang..after_bang + rel_mid];
-        if alt.contains('\n') || alt.contains('[') || alt.contains(']') {
+        // The words of a picture end at the first bracket or line end, and the picture is there only when that is the `]` of `](`. Looking for the next `](` anywhere
+        // in the text, for every `![`, read to the end of the text each time: a text of `![` run together took seconds at a quarter of a megabyte.
+        let tail = &text[after_bang..];
+        let Some(rel_mid) = tail.find(['\n', '[', ']']).filter(|at| tail[*at..].starts_with("](")) else {
             kept.push_str(&text[pos..after_bang]);
             pos = after_bang;
             continue;
-        }
-        let target_start = after_bang + rel_mid + 2;
-        // The target ends at the `)` that closes its `(`, with the pairs of parentheses in it counted (a path has them: `Program Files (x86)`, `shot (1).png`). A target that
-        // is not closed that way on its line is read as it was before: it ends at the first `)`, and is refused when it has a `(` in it.
-        let (rel_end, counted) = match closing_paren(&text[target_start..]) {
-            Some(end) => (end, true),
-            None => match text[target_start..].find(')') {
-                Some(end) => (end, false),
-                None => {
-                    kept.push_str(&text[pos..]);
-                    pos = text.len();
-                    break;
-                }
-            },
         };
-        let raw_target = &text[target_start..target_start + rel_end];
-        if raw_target.contains('\n') || (!counted && raw_target.contains('(')) {
+        let alt = &tail[..rel_mid];
+        let target_start = after_bang + rel_mid + 2;
+        // The target ends at the `)` that closes its `(`, with the pairs of parentheses in it counted (a path has them: `Program Files (x86)`, `shot (1).png`), on the same
+        // line. A target that is not closed that way has a `(` or a line end before its first `)`, and is no picture.
+        let Some(&close) = closers.get_or_insert_with(|| paren_pairs(text)).get(&(target_start - 1)) else {
             kept.push_str(&text[pos..target_start]);
             pos = target_start;
             continue;
-        }
+        };
+        let rel_end = close - target_start;
+        let raw_target = &text[target_start..target_start + rel_end];
         let token_end = target_start + rel_end + 1;
         if let Some(pic) = resolve_ask_picture(alt, raw_target.trim(), cwd) {
             kept.push_str(&text[pos..start]);
@@ -751,20 +740,23 @@ pub(crate) fn extract_pictures(text: &str, cwd: &std::path::Path) -> (String, Ve
     (tidy_stripped_text(&kept), pictures)
 }
 
-/// Where the target of a Markdown image ends in `rest`, what follows its `(`: the `)` that closes it, with each `(` of the target and its `)` counted as a pair, as CommonMark has it (the
-/// `\` of a path is no escape here, for it is the separator of Windows). None when no such `)` comes before the end of the line.
-fn closing_paren(rest: &str) -> Option<usize> {
-    let mut open = 0usize;
-    for (at, letter) in rest.char_indices() {
+/// Where the `)` of each `(` of `text` is, for the `(` that a `)` on its own line closes, with each `(` and its `)` counted as a pair, as CommonMark has it for the target of an image
+/// (the `\` of a path is no escape here, for it is the separator of Windows). A `(` that no `)` of its line closes has none. One pass, so that a text of many openers is read once.
+fn paren_pairs(text: &str) -> std::collections::HashMap<usize, usize> {
+    let (mut pairs, mut open) = (std::collections::HashMap::new(), Vec::new());
+    for (at, letter) in text.char_indices() {
         match letter {
-            '\n' => return None,
-            '(' => open += 1,
-            ')' if open == 0 => return Some(at),
-            ')' => open -= 1,
+            '\n' => open.clear(),
+            '(' => open.push(at),
+            ')' => {
+                if let Some(from) = open.pop() {
+                    pairs.insert(from, at);
+                }
+            }
             _ => {}
         }
     }
-    None
+    pairs
 }
 
 fn tidy_stripped_text(text: &str) -> String {

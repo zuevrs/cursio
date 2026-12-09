@@ -1312,3 +1312,5 @@ mod gemini_plan_card;
 mod compaction_own_command;
 // A helper of Codex that answered and was closed, from the frames of a real adapter 2.13.0 that never ends the call that began it: the close that says `completed` ends the card as done, and every other end is as it was.
 mod codex_helper_closed;
+// The scan of an agent's question for the pictures it names, over text made of openers that never close: read once, never again from each opener.
+mod picture_scan_hostile;
