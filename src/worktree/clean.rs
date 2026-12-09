@@ -262,9 +262,15 @@ pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode, before: Option<&
     }
 }
 
-/// Whether `project` has linked worktrees at all, which is a look at one folder and runs no program: a project that has none has no Task to clean.
+/// Whether `project` has linked worktrees at all, which is a look at a few folders and runs no program: a project that has none has no Task to clean. Git keeps the list in
+/// `worktrees/` of its git folder, and `disk::git_project_of` finds a project in four shapes, so each is looked at: a clone (`.git` is that folder), a checkout whose `.git` is a file
+/// that names it (a bare layout writes `gitdir: ./.bare`, and `git init --separate-git-dir` names a folder elsewhere), a `.bare` folder with its Worktrees beside it, and a bare
+/// repository that is the project itself (its `HEAD` and its `worktrees` at the top). Looking only into `.git` left the passes of this folder, of `cap` and of `idle` blind to all but the first.
 pub fn has_worktrees(project: &Path) -> bool {
-    std::fs::read_dir(project.join(".git").join("worktrees")).is_ok_and(|mut folders| folders.next().is_some())
+    let listed = |git: &Path| std::fs::read_dir(git.join("worktrees")).is_ok_and(|mut folders| folders.next().is_some());
+    let dot_git = project.join(".git");
+    let named = std::fs::read_to_string(&dot_git).ok().and_then(|text| crate::facts::gitdir_of(&text, project));
+    listed(&dot_git) || named.is_some_and(|git| listed(&git)) || listed(&project.join(".bare")) || (project.join("HEAD").is_file() && listed(project))
 }
 
 /// What a pass did, project by project.

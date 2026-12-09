@@ -1399,37 +1399,29 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
 pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHunk, reverse: bool) -> Result<String, String> {
     // A byte order mark is no part of the first line: the lines of a hunk are the agent's own text and never have it, and the file keeps it.
     let (mark, content) = content.strip_prefix('\u{feff}').map_or(("", content), |rest| ("\u{feff}", rest));
+    let mut steps = Vec::new();
     let mut expected = Vec::new();
-    let mut replacement = Vec::new();
     for line in &hunk.lines {
-        match line {
-            Detail::Same(text) => {
-                expected.push(text.as_str());
-                replacement.push(text.as_str());
-            }
-            Detail::Added(text) => {
-                if reverse {
-                    expected.push(text.as_str());
-                } else {
-                    replacement.push(text.as_str());
-                }
-            }
-            Detail::Removed(text) => {
-                if reverse {
-                    replacement.push(text.as_str());
-                } else {
-                    expected.push(text.as_str());
-                }
-            }
-            _ => {}
+        let step = match line {
+            Detail::Same(text) => Step::Keep(text.as_str()),
+            Detail::Added(text) if reverse => Step::Take(text.as_str()),
+            Detail::Added(text) => Step::Put(text.as_str()),
+            Detail::Removed(text) if reverse => Step::Put(text.as_str()),
+            Detail::Removed(text) => Step::Take(text.as_str()),
+            _ => continue,
+        };
+        if let Step::Keep(text) | Step::Take(text) = step {
+            expected.push(text);
         }
+        steps.push(step);
     }
     let trailing_newline = content.ends_with('\n');
-    let line_end = line_end_of(content);
-    let file_lines: Vec<&str> = content.lines().collect();
+    let fallback = line_end_of(content);
+    let file_lines = lines_with_ends(content);
     if expected.is_empty() {
         if file_lines.is_empty() {
-            let mut out = replacement.join("\n");
+            let put: Vec<&str> = steps.iter().filter_map(|step| if let Step::Put(text) = step { Some(*text) } else { None }).collect();
+            let mut out = put.join("\n");
             if (trailing_newline || !out.is_empty()) && !out.ends_with('\n') {
                 out.push('\n');
             }
@@ -1442,7 +1434,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     }
     let mut matches = Vec::new();
     for start in 0..=(file_lines.len() - expected.len()) {
-        if file_lines[start..start + expected.len()] == expected[..] {
+        if file_lines[start..start + expected.len()].iter().zip(&expected).all(|((line, _), want)| line == want) {
             matches.push(start);
         }
     }
@@ -1451,22 +1443,82 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
         [] => return Err(tr_f!("Conflict in {path_display}: hunk lines no longer match file on disk", path_display = path_display)),
         _ => return Err(tr_f!("Conflict in {path_display}: hunk matches multiple locations ambiguously", path_display = path_display)),
     };
-    let mut updated = Vec::with_capacity(file_lines.len() - expected.len() + replacement.len());
-    updated.extend_from_slice(&file_lines[..pos]);
-    updated.extend_from_slice(&replacement);
-    updated.extend_from_slice(&file_lines[pos + expected.len()..]);
-    if updated.is_empty() {
+    // Every line goes on with the end that it had, so that a file whose line ends are mixed is not made a file whose every line changed: the lines of the file that the hunk does not touch are
+    // taken over as they are, and the lines that it puts in take the ends of the lines they stand in the place of (`put_in`).
+    let mut kept: Vec<(&str, &str)> = file_lines[..pos].to_vec();
+    let mut at = pos;
+    let mut gone: Vec<&str> = Vec::new();
+    let mut put: Vec<&str> = Vec::new();
+    for step in &steps {
+        match *step {
+            Step::Keep(_) => {
+                put_in(&mut kept, &mut gone, &mut put, fallback);
+                kept.push(file_lines[at]);
+                at += 1;
+            }
+            Step::Take(_) => {
+                gone.push(file_lines[at].1);
+                at += 1;
+            }
+            Step::Put(text) => put.push(text),
+        }
+    }
+    put_in(&mut kept, &mut gone, &mut put, fallback);
+    kept.extend_from_slice(&file_lines[at..]);
+    if kept.is_empty() {
         return Ok(String::new());
     }
-    let mut out = format!("{mark}{}", updated.join(line_end));
-    if trailing_newline {
-        out.push_str(line_end);
+    let last = kept.len() - 1;
+    let mut out = String::from(mark);
+    for (place, (line, end)) in kept.iter().enumerate() {
+        // A line that something follows has an end, and the last line of a file that did not end in a line end is left without one, as it was.
+        let end: &str = if place == last && !trailing_newline {
+            ""
+        } else if end.is_empty() {
+            fallback
+        } else {
+            *end
+        };
+        out.push_str(line);
+        out.push_str(end);
     }
     Ok(out)
 }
 
-/// The line end for a text that is put together again from its lines (`str::lines` takes the CR away with the LF): CR LF where most of the line ends of the
-/// text are CR LF, else LF. A file whose lines end in CR LF comes out with CR LF on every line, and not as a file whose every line changed.
+/// What a hunk does to the lines of a file, in the order of its rows: a line stays (`Keep`), a line of the file is taken out (`Take`), or a line is put in (`Put`).
+#[derive(Clone, Copy)]
+enum Step<'a> {
+    Keep(&'a str),
+    Take(&'a str),
+    Put(&'a str),
+}
+
+/// The lines of a text, each with the line end that it has: CR LF, LF, or none where the last line has none. `str::lines` takes the CR away with the LF, and a file that is put together again
+/// from its lines with one end for all of them is a file whose every line changed, where its line ends were of both kinds (a Windows editor and git see it so).
+fn lines_with_ends(text: &str) -> Vec<(&str, &str)> {
+    text.split_inclusive('\n')
+        .map(|piece| match piece.strip_suffix("\r\n") {
+            Some(line) => (line, "\r\n"),
+            None => match piece.strip_suffix('\n') {
+                Some(line) => (line, "\n"),
+                None => (piece, ""),
+            },
+        })
+        .collect()
+}
+
+/// Puts the lines that a change puts in (`put`) where the lines that it takes out (`gone`: their line ends) stood, and clears both. Line by line they take the end of the line they stand in the
+/// place of, the lines that are more take the end of the last of those, and a change that takes nothing out takes the end of the line before it (or `fallback` where it has none).
+fn put_in<'a>(kept: &mut Vec<(&'a str, &'a str)>, gone: &mut Vec<&'a str>, put: &mut Vec<&'a str>, fallback: &'a str) {
+    let before = kept.last().map(|(_, end)| *end);
+    for (place, line) in put.drain(..).enumerate() {
+        let end = gone.get(place).or(gone.last()).copied().or(before).unwrap_or(fallback);
+        kept.push((line, end));
+    }
+    gone.clear();
+}
+
+/// The line end for a line that has none of its own to follow, in a text that is put together again from its lines: CR LF where most of the line ends of the text are CR LF, else LF.
 fn line_end_of(text: &str) -> &'static str {
     if text.matches("\r\n").count() * 2 > text.matches('\n').count() { "\r\n" } else { "\n" }
 }

@@ -357,6 +357,55 @@ fn a_project_with_no_linked_worktree_is_not_asked_about_at_all() {
     let _ = fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_project_that_keeps_its_git_folder_anywhere_but_dot_git_is_asked_about_too() {
+    // Git keeps its list of the linked worktrees in `worktrees/` of its git folder, wherever that folder is: the passes of the clean-up, of the cap and of the idle days
+    // asked only `.git/worktrees`, so a Task of a project in a bare layout was never cleaned, counted or archived. A look at folders is enough: no program is run.
+    let listed = |git: &Path| fs::create_dir_all(git.join("worktrees").join("fix")).unwrap();
+    let empty = |git: &Path| fs::create_dir_all(git.join("worktrees")).unwrap();
+
+    // A bare layout: `.git` is a file that names `.bare`, where the list is.
+    let layout = crate::testkit::scratch::fresh("has-worktrees-layout");
+    empty(&layout.join(".bare"));
+    fs::write(layout.join(".git"), "gitdir: ./.bare\n").unwrap();
+    assert!(!has_worktrees(&layout), "a list with nothing in it has no Task to clean");
+    listed(&layout.join(".bare"));
+    assert!(has_worktrees(&layout), "the `.git` file names the folder that has the list");
+
+    // The same layout with no `.git` file: `.bare` beside the Worktrees.
+    let loose = crate::testkit::scratch::fresh("has-worktrees-loose");
+    listed(&loose.join(".bare"));
+    assert!(has_worktrees(&loose), "`.bare` is looked in as well");
+
+    // A checkout whose git folder was put elsewhere (`git init --separate-git-dir`): its `.git` file has the whole way.
+    let apart = crate::testkit::scratch::fresh("has-worktrees-apart");
+    let git_dir = apart.join("git-dir");
+    let checkout = apart.join("checkout");
+    fs::create_dir_all(&checkout).unwrap();
+    listed(&git_dir);
+    fs::write(checkout.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+    assert!(has_worktrees(&checkout), "the whole way in the `.git` file");
+
+    // A bare repository that is the project itself has the list at its top, beside its `HEAD`; a folder with a `worktrees` folder and no `HEAD` is no repository.
+    let bare = crate::testkit::scratch::fresh("has-worktrees-bare");
+    listed(&bare);
+    assert!(!has_worktrees(&bare), "no `HEAD`, no repository");
+    fs::write(bare.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert!(has_worktrees(&bare), "the list at the top of a bare repository");
+
+    // A linked Worktree is not a project that has Worktrees: its `.git` file names a folder that has none, and a `.git` that says nothing is no folder to look in.
+    let linked = crate::testkit::scratch::fresh("has-worktrees-linked");
+    let admin = linked.join("main").join(".git").join("worktrees").join("fix");
+    fs::create_dir_all(&admin).unwrap();
+    let copy = linked.join("fix");
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(copy.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    assert!(!has_worktrees(&copy), "the Worktree itself is not asked about");
+    fs::write(copy.join(".git"), "not a git file at all\n").unwrap();
+    assert!(!has_worktrees(&copy), "a `.git` file with no `gitdir:` names nothing");
+    assert!(has_worktrees(&linked.join("main")), "the clone that made it is");
+}
+
 /// A stand-in `gh` that prints the pull requests of `merged.json` for `pr list` and keeps its calls.
 #[cfg(unix)]
 fn stand_in_gh(dir: &Path, merged_json: &str) -> PathBuf {
