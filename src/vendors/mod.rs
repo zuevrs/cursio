@@ -484,6 +484,9 @@ mod exit_line_tests;
 // The recorded go-backs (`traces/NAME/NAME_resume.jsonl`) that the cards of Droid, Antigravity, Gemini CLI and Grok name in their `wake` line.
 #[cfg(test)]
 mod wake_traces_tests;
+// The box of OpenCode 2.4.5 and of pi 1.8.0 on their real screens, read at the cursor.
+#[cfg(test)]
+mod draft_frame_versions_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

@@ -1,0 +1,31 @@
+
+
+
+
+
+
+
+
+
+
+                                                                     ▄
+                                    █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
+                                    █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+                                    ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+                                           /update to install v2.5.0
+
+                  ┃
+                  ┃  draft check 4821
+                  ┃
+                  ┃  Build · Muse Ember 1.1 Free OpenCode
+                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                  /private/tmp/live/work-opencode-draft     shift+tab agents  ctrl+p commands
+
+
+
+
+
+
+
+                                                                                                       2.4.5

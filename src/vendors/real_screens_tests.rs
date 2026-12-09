@@ -324,12 +324,15 @@ pub(crate) const STREAMS: &[Stream] = &[
 /// Captures that no row of `SCREENS` names, because each is one screen with no stream and no state of the table, kept for a test that reads that screen alone
 /// (`draft_frame_newer_tests`): what Antigravity really drew when it asked leave to run a command. The capture tool's own emulator drew it, and it was never replayed. The other three are the box of
 /// Gemini CLI 0.68.0 as it is drawn in the environment that Cursio gives a pane (`COLORTERM=truecolor`; the captures of the table were taken with none): empty, with a short text and with forty words
-/// wrapped over two rows, 110 columns wide, taken from a real run on 2026-12-05 (`draft_frame_band_tests`). The shell's prompt on their first row is written `user@host`.
+/// wrapped over two rows, 110 columns wide, taken from a real run on 2026-12-05 (`draft_frame_band_tests`). The shell's prompt on their first row is written `user@host`. The last two are the text of one screen each of OpenCode 2.4.5 and pi 1.8.0 with words typed and not
+/// sent, 110 columns and 33 rows, taken on 2026-12-09, with no stream and no state of the table: `draft_frame_versions_tests` reads the words from them at the cursor.
 pub(crate) const KEPT_FOR_A_TEST: &[&str] = &[
     "antigravity-1.5.14_110x34_permission1.txt",
     "gemini-0.68.0_110x24_truecolor_empty.txt",
     "gemini-0.68.0_110x24_truecolor_typed.txt",
     "gemini-0.68.0_110x24_truecolor_wrapped.txt",
+    "opencode-2.4.5_110x33_typed.txt",
+    "pi-1.8.0_110x33_typed.txt",
 ];
 
 /// The screens of one agent, by the key of its card.
