@@ -43,5 +43,5 @@ pub(crate) fn says_code(text: &str) -> bool {
 /// shows no action. `cwd` is the folder of the Thread, which a relative path is told under.
 pub(crate) fn has_something(items: &[Item], end: usize, cwd: &str) -> bool {
     let to = end.saturating_add(1).min(items.len());
-    !crate::chat_ui::cards::turn_counts(items, to, cwd).is_empty() || crate::chat_ui::rows::turn_answer(items, to).is_some_and(|(_, said)| says_code(&said))
+    crate::chat_ui::cards::turn_touches_files(items, to, cwd) || crate::chat_ui::rows::turn_answer(items, to).is_some_and(|(_, said)| says_code(&said))
 }

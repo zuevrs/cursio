@@ -1461,6 +1461,36 @@ thread_local! {
     pub(super) static FILES_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Where the turn that ends before `end` begins: the row after the last message of the person that is not waiting for its turn.
+fn turn_start(items: &[Item], end: usize) -> usize {
+    items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1)
+}
+
+/// Whether the turn that the footer at `footer` ends changed a file the card at its end would list: `!turn_counts(..).is_empty()` and `!turn_edits(..).is_empty()` without the lists. The
+/// window asks it in every frame for each end of a turn in sight, and a turn of two thousand changes answered by the first of them: what the lists cost (a walk over the whole turn, a copy of
+/// every line of it, a look at each path) was a third of a frame in a Thread of one long turn.
+pub(super) fn turn_touches_files(items: &[Item], footer: usize, cwd: &str) -> bool {
+    let end = footer.min(items.len());
+    items[turn_start(items, end)..end].iter().any(|item| {
+        let Item::Tool(tool) = item else { return false };
+        tool.details.iter().any(|detail| {
+            let Detail::File(path) = detail else { return false };
+            #[cfg(test)]
+            FILES_LOOKED_AT.with(|looks| looks.set(looks.get() + 1));
+            !is_agents_own(path, cwd)
+        })
+    })
+}
+
+/// `turn_edits` for the rows of a Thread, kept until they change (`Rows::memo_for`): the card of an end of a turn in sight is asked for in every frame, and a long turn was walked and its
+/// lines copied in each of them. What is handed on is shared and is not to be changed.
+pub(super) fn turn_edits_kept(rows: &crate::chat::filed_rows::Rows, footer: usize, cwd: &str) -> std::sync::Arc<Vec<Edited>> {
+    rows.memo_for(TURN_EDITS, (footer, cwd.to_string()), |items| turn_edits(items, footer, cwd))
+}
+
+/// The name under which `turn_edits_kept` asks the rows.
+const TURN_EDITS: &str = "turn_edits";
+
 /// The files that the turn which the footer at `footer` ends changed, in the order they were first changed: a file that was changed
 /// more than once is one, with the lines of all the changes. What a change shows of itself is what the agent told (a long change is cut,
 /// see `Detail::Cut`, which counts the lines it leaves out), so the counts are of the lines that were told. A file that is the agent's own
@@ -1468,7 +1498,7 @@ thread_local! {
 /// folder of the Thread, is what a relative path is told under.
 pub(super) fn turn_edits(items: &[Item], footer: usize, cwd: &str) -> Vec<Edited> {
     let end = footer.min(items.len());
-    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let start = turn_start(items, end);
     let mut files: Vec<Edited> = Vec::new();
     // Where each file stands in `files`, so that a path is found with one look: the card is made again at every frame it is in sight, and a
     // search of the files so far for each path took about 3 ms of a frame at 2,000 files (the same index as `turn_counts` keeps).
@@ -1514,7 +1544,7 @@ pub(super) fn turn_edits(items: &[Item], footer: usize, cwd: &str) -> Vec<Edited
 /// turn is as it was: a look at the turn, and no copy of what a long diff shows. The agent's own files are left out as in `turn_edits`.
 pub(super) fn turn_counts<'a>(items: &'a [Item], footer: usize, cwd: &str) -> Vec<(&'a str, usize, usize)> {
     let end = footer.min(items.len());
-    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let start = turn_start(items, end);
     let mut files: Vec<(&str, usize, usize)> = Vec::new();
     let mut place: HashMap<&str, usize> = HashMap::new();
     for item in &items[start..end] {

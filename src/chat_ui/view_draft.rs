@@ -1054,10 +1054,9 @@ impl ChatView {
                 }
             }
             let added = self.rows.len() - before_rows.len();
-            if added == 1 {
-                // The one row that is added to the parts of an answer that was cut into rows already is a row that came (see `glide`).
-                let continues = before_rows.last().is_some_and(|last| last.parts_len > 1 && last.ix == self.rows[before_rows.len()].ix);
-                self.glide.grew(lead + before_rows.len(), continues, widgets::now());
+            if added > 0 {
+                // The rows that are added to the parts of an answer that was cut into rows already are rows that came (see `glide`).
+                self.glide.grew(super::glide::parts_that_came(&before_rows, &self.rows, lead), widgets::now());
             }
             if added > 0 || !changed_ranges.is_empty() {
                 self.list.update(cx, |list, cx| {

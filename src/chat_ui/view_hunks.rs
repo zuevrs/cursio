@@ -771,7 +771,7 @@ impl ChatView {
             if log.items[footer + 1..].iter().any(|item| matches!(item, Item::User { queued: false, .. })) {
                 return None;
             }
-            (!turn_edits(&log.items, footer, &govern::folder_of(&log.cwd)).is_empty()).then_some(footer)
+            turn_touches_files(&log.items, footer, &govern::folder_of(&log.cwd)).then_some(footer)
         });
         let Some(footer) = last else { return false };
         if self.turn_standing(footer, cx) != undo::Standing::Open {

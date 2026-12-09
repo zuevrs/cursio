@@ -913,7 +913,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .copied()
                 .or_else(|| log.and_then(|log| log.told_time(ix)))
                 .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
-            let edits = log.map(|log| turn_edits(&log.items, ix, &super::govern::folder_of(&log.cwd))).unwrap_or_default();
+            let edits = log.map(|log| super::cards::turn_edits_kept(&log.items, ix, &super::govern::folder_of(&log.cwd))).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, log.history, ix));
             let expanded = this.is_open(&format!("err-{ix}"), false);
             let again = log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix);

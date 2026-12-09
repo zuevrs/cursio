@@ -498,3 +498,43 @@ fn a_change_of_the_rows_makes_a_remembered_answer_stale() {
     // An answer of another kind under the same name is not taken for the one that was kept.
     assert_eq!(rows.memo("count", |rows| rows.len().to_string()), (MIN_ROWS + 1).to_string());
 }
+
+#[test]
+fn a_question_about_many_things_is_answered_once_for_each_until_the_rows_change_and_keeps_the_last_few() {
+    let mut rows = Rows::new(rows_of(20));
+    let asked = std::cell::Cell::new(0);
+    let count_from = |from: usize, rows: &Rows| {
+        *rows.memo_for("rows_from", from, |items| {
+            asked.set(asked.get() + 1);
+            items.len() - from
+        })
+    };
+    assert_eq!((count_from(3, &rows), count_from(5, &rows), count_from(3, &rows), count_from(5, &rows)), (17, 15, 17, 15));
+    assert_eq!(asked.get(), 2, "each thing is asked of the rows once");
+    // Another question under another name, and the same name with another kind of answer, do not meet it.
+    assert_eq!(*rows.memo_for("rows_before", 3usize, |items| items.len() + 1), 21);
+    assert_eq!(rows.memo_for("rows_from", 3usize, |_| "kept".to_string()).as_str(), "kept");
+    // The answer is shared, not copied, and a change of the rows lets all of them go.
+    let one = rows.memo_for("whole", (), |items| items.len());
+    assert!(std::sync::Arc::ptr_eq(&one, &rows.memo_for("whole", (), |_| panic!("asked again"))));
+    rows.push(Item::Note { text: "More".into(), bad: false });
+    assert_eq!(count_from(3, &rows), 18);
+    assert_eq!(asked.get(), 3, "the answer was let go with the change");
+    // Only the last twelve answers of one question are kept: the oldest goes when a thirteenth comes.
+    let few = |at: usize| {
+        *rows.memo_for("kept_few", at, |_| {
+            asked.set(asked.get() + 1);
+            at
+        })
+    };
+    asked.set(0);
+    (0..13).for_each(|at| {
+        few(at);
+    });
+    assert_eq!(asked.get(), 13);
+    few(12);
+    few(1);
+    assert_eq!(asked.get(), 13, "the newest and the second of the oldest are kept");
+    few(0);
+    assert_eq!(asked.get(), 14, "the oldest was let go for the thirteenth");
+}

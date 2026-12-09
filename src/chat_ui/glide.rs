@@ -109,6 +109,8 @@ struct Glide {
     came: bool,
     /// How much room under the answer above it went when the row came (`ChatView::room_gone_before`), for a row that came.
     room: f32,
+    /// Whether the row is cut off at the bottom of its box (see `State::clip_before`).
+    clip: bool,
     child: Option<AnyElement>,
 }
 
@@ -169,7 +171,7 @@ impl Element for Glide {
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         (child, inside): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
@@ -183,44 +185,70 @@ impl Element for Glide {
         if moving && !widgets::step_mode() {
             window.request_animation_frame();
         }
-        child.prepaint(window, cx);
+        if self.clip {
+            window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| child.prepaint(window, cx));
+        } else {
+            child.prepaint(window, cx);
+        }
     }
 
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         (child, _): &mut Self::RequestLayoutState,
         _prepaint: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        child.paint(window, cx);
+        if self.clip {
+            window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| child.paint(window, cx));
+        } else {
+            child.paint(window, cx);
+        }
     }
 }
 
 /// The row as it is, or held in a box that glides where `on` is true: it is the row at the end of a list that follows its end, and motion
-/// is wanted. `came` is that the row was not there a moment ago.
-fn wrap(row: AnyElement, entry: RowEntry, came: bool, room: f32, on: bool) -> AnyElement {
-    if on { Glide { id: id_of(entry), at: (entry.ix, entry.part), came, room, child: Some(row) }.into_any_element() } else { row }
+/// is wanted. `came` is that the row was not there a moment ago. `clip` is for a row that has another row that glides below it: its box is
+/// not the last, so it opens as a window over its text and does not overflow onto the row under it.
+fn wrap(row: AnyElement, entry: RowEntry, came: bool, room: f32, on: bool, clip: bool) -> AnyElement {
+    if on { Glide { id: id_of(entry), at: (entry.ix, entry.part), came, room, clip, child: Some(row) }.into_any_element() } else { row }
 }
 
 /// What the window knows of the end of its list: which row it is while the list follows its end and motion is wanted (the item and the
-/// list row, set in each frame), and the row that was added to a run of the parts of one answer a moment ago (a block of a long answer that
+/// list row, set in each frame), and the rows that were added to a run of the parts of one answer a moment ago (blocks of a long answer that
 /// is written as it goes), with the time: what tells a row that came from one that was there.
 #[derive(Default)]
 pub(super) struct State {
     end: Option<(usize, usize)>,
-    part: Option<(usize, Instant)>,
+    part: Option<(std::ops::Range<usize>, Instant)>,
+    /// The rows of the end that come before this list row are in boxes that cut them off at the bottom: when words come faster than frames, two
+    /// or three blocks of an answer arrive in one, and each of them is in a box of its own, so that none is drawn over the one after it. Zero
+    /// where only the last row glides.
+    clip_before: usize,
 }
 
 impl State {
-    /// The list grew by the row `row`; `continues` is that it is the next part of an answer that was already in parts (and not the first
-    /// part of an answer that is cut for the first time, whose earlier part gets shorter by what it hands on: that is no row that came).
-    pub fn grew(&mut self, row: usize, continues: bool, now: Instant) {
-        self.part = continues.then_some((row, now));
+    /// The list grew by the rows `rows` (none where no row of it came: see `parts_that_came`): they are the next parts of an answer that was already in
+    /// parts, which come by the glide, and not the first part of an answer that is cut for the first time, whose earlier part gets shorter by what it hands
+    /// on (that is no row that came).
+    pub fn grew(&mut self, rows: std::ops::Range<usize>, now: Instant) {
+        self.part = (!rows.is_empty()).then_some((rows, now));
     }
+}
+
+/// The list rows that came as further parts of an answer that was already cut into rows, when the rows went from `before` to `after` by appending (`lead` is the
+/// number of list rows that are not these: the rows before them): one row where one block came, and two or three where the words came faster than the frames and
+/// that many blocks were laid out in one. Empty where what was added is not the next part of the last answer.
+pub(super) fn parts_that_came(before: &[RowEntry], after: &[RowEntry], lead: usize) -> std::ops::Range<usize> {
+    let at = lead + before.len();
+    let Some(first) = after.get(before.len()) else { return at..at };
+    if !before.last().is_some_and(|last| last.parts_len > 1 && last.ix == first.ix) {
+        return at..at;
+    }
+    at..at + after[before.len()..].iter().take_while(|row| row.ix == first.ix).count()
 }
 
 impl ChatView {
@@ -237,7 +265,10 @@ impl ChatView {
         let item = last_drawn(&self.slots)?;
         let rows = self.list_rows_of(item)?;
         if log.working.is_some() {
-            return Some((item, rows.end.checked_sub(1)?));
+            let last = rows.end.checked_sub(1)?;
+            // The parts of an answer that came together in one frame glide together: the end begins at the first of them.
+            let first = self.glide.part.as_ref().filter(|(parts, when)| parts.end == rows.end && !parts.is_empty() && widgets::now().saturating_duration_since(*when) < ARRIVED);
+            return Some((item, first.map_or(last, |(parts, _)| parts.start.min(last))));
         }
         if !self.turn_just_ended(log) {
             return None;
@@ -258,7 +289,7 @@ impl ChatView {
     /// part of an answer that is in parts.
     fn came_to_end(&self, entry: RowEntry, at: usize) -> bool {
         let whole = entry.part == 0 && entry.parts_len == 1 && self.arrival(entry.ix).is_some();
-        whole || self.glide.part.is_some_and(|(row, when)| row == at && widgets::now().saturating_duration_since(when) < ARRIVED)
+        whole || self.glide.part.as_ref().is_some_and(|(parts, when)| parts.contains(&at) && widgets::now().saturating_duration_since(*when) < ARRIVED)
     }
 
     /// How much room under the answer above the row of the item `ix` went when that row came: an answer keeps the room for its copy line
@@ -283,13 +314,19 @@ impl ChatView {
     /// Sets what is the end of the list in this frame (see `follows_end`).
     pub(super) fn find_end(&mut self, cx: &App) {
         self.glide.end = self.follows_end(cx);
+        // Only while the agent works: the rows of the end of a turn that is over each glide, and are not cut off.
+        let working = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
+        self.glide.clip_before = match self.glide.end {
+            Some(_) if working => last_drawn(&self.slots).and_then(|item| self.list_rows_of(item)).map_or(0, |rows| rows.end.saturating_sub(1)),
+            _ => 0,
+        };
     }
 }
 
 /// The row at the list row `at`, held in a box that glides when it is the end of the list (`State::end`). The row is given with what hangs
 /// under it, the live line where it is the last (`live_line::hang`): that overflows the box with the row and goes up with it.
 pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let (end, came, room) = view
+    let (end, came, room, clip) = view
         .read_with(cx, |this, cx| {
             let came = this.came_to_end(entry, at);
             // The room that the row above gave up when this one came: the answer above it keeps room for its copy line until a row follows it (`room_gone_before`), and the part of an answer
@@ -306,10 +343,10 @@ pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntit
                 (true, 0) => this.room_gone_before(entry.ix, cx),
                 (true, _) => STRIP,
             };
-            (this.glide.end.is_some_and(|(_, row)| row <= at), came, room)
+            (this.glide.end.is_some_and(|(_, row)| row <= at), came, room, at < this.glide.clip_before)
         })
-        .unwrap_or((false, false, 0.0));
-    wrap(row, entry, came, room, end)
+        .unwrap_or((false, false, 0.0, false));
+    wrap(row, entry, came, room, end, clip)
 }
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -432,9 +469,9 @@ mod tests {
     #[test]
     fn where_motion_is_not_wanted_the_row_is_the_plain_row_and_where_it_is_it_is_held_in_a_box() {
         let entry = RowEntry { ix: 4, part: 0, parts_len: 1, sig: 0 };
-        let mut plain = wrap(div().into_any_element(), entry, true, 0.0, false);
+        let mut plain = wrap(div().into_any_element(), entry, true, 0.0, false, false);
         assert!(plain.downcast_mut::<Div>().is_some(), "the natural height: no box round the row, so its height is its own");
-        let mut held = wrap(div().into_any_element(), entry, true, 0.0, true);
+        let mut held = wrap(div().into_any_element(), entry, true, 0.0, true, false);
         assert!(held.downcast_mut::<Glide>().is_some(), "the row at the end is in a box");
     }
 
@@ -579,9 +616,57 @@ mod tests {
     fn a_part_that_is_added_to_a_cut_answer_came_and_the_first_cut_of_an_answer_did_not() {
         let start = Instant::now();
         let mut state = State::default();
-        state.grew(9, true, start);
-        assert_eq!(state.part, Some((9, start)));
-        state.grew(10, false, after(start, 20));
+        state.grew(9..10, start);
+        assert_eq!(state.part, Some((9..10, start)));
+        state.grew(10..10, after(start, 20));
         assert_eq!(state.part, None, "where the earlier part gets shorter by what it hands on, no row came");
+    }
+
+    #[test]
+    fn the_rows_that_came_are_the_parts_that_were_added_to_an_answer_that_was_in_parts_and_nothing_else() {
+        let row = |ix, part, parts_len| RowEntry { ix, part, parts_len, sig: 0 };
+        // A question, then an answer in three parts (the list has two rows before these: the lead).
+        let before = [row(0, 0, 1), row(1, 0, 3), row(1, 1, 3), row(1, 2, 3)];
+        let with = |more: &[RowEntry]| [&before[..], more].concat();
+        assert_eq!(parts_that_came(&before, &with(&[row(1, 3, 4)]), 2), 6..7, "one more block of the answer");
+        assert_eq!(parts_that_came(&before, &with(&[row(1, 3, 5), row(1, 4, 5)]), 2), 6..8, "two blocks that came in one frame are both rows that came");
+        assert_eq!(parts_that_came(&before, &with(&[row(1, 3, 5), row(2, 0, 1)]), 2), 6..7, "the row of another item that came with the block is not one of its parts");
+        assert_eq!(parts_that_came(&before, &with(&[row(2, 0, 1)]), 2), 6..6, "a row of another item is no part of the answer");
+        assert_eq!(parts_that_came(&before, &before, 2), 6..6, "nothing was added");
+        // The first cut of an answer: the one row of it becomes two, and the first of them is the row that was there.
+        let whole = [row(0, 0, 1), row(1, 0, 1)];
+        assert_eq!(parts_that_came(&whole, &[row(0, 0, 1), row(1, 0, 2), row(1, 1, 2)], 0), 2..2, "the first cut of an answer is no row that came");
+    }
+
+    #[gpui_kit::test]
+    fn blocks_of_an_answer_that_came_in_one_frame_glide_together_and_all_but_the_last_are_cut_off_at_their_boxes(cx: &mut TestAppContext) {
+        // The words came faster than the frames: two blocks of an answer that is already in rows were laid out in one frame. Only the last row used to be
+        // in a box, so the first of the two came at once, by its whole height, under the reader's eyes, while the last one eased in.
+        let paragraph = |n: usize| format!("Paragraph {n}: {}\n\n", "word ".repeat(40));
+        let mut said = turns(2);
+        said.push(Event::Started);
+        said.push(Event::Said { text: (0..7).map(paragraph).collect(), fresh: false });
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(600.0)));
+            window.bounds_changed(cx);
+            let start = Instant::now();
+            for _ in 0..4 {
+                frame(&view, start, 0, window, cx);
+            }
+            // Two turns are items 0 to 5, the answer being written is item 6, and an answer of more than 1,200 bytes is a row for each block.
+            let rows = view.read(cx).list_rows_of(6).expect("the answer is drawn");
+            assert!(rows.len() >= 7, "{rows:?}");
+            assert_eq!(view.read(cx).glide.end, Some((6, rows.end - 1)), "one row at the end: the last is in the box that glides");
+            assert_eq!(view.read(cx).glide.clip_before, rows.end - 1, "and none above it is cut off");
+            // The last two blocks came in one frame.
+            view.update(cx, |view, _| view.glide.grew(rows.end - 2..rows.end, widgets::now()));
+            frame(&view, start, 50, window, cx);
+            assert_eq!(view.read(cx).glide.end, Some((6, rows.end - 2)), "the end is the first of the two rows that came, and both are in boxes");
+            assert_eq!(view.read(cx).glide.clip_before, rows.end - 1, "the first of them is cut off at its box and the last is not");
+            frame(&view, start, 100, window, cx);
+            STEPPED.with(|stepped| stepped.set(None));
+        })
+        .unwrap();
     }
 }

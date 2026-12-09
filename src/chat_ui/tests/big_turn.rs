@@ -177,3 +177,42 @@ fn the_files_of_a_turn_are_found_with_one_look_each_however_many_there_are() {
     }
     assert!(counted[1] <= 5 * counted[0], "four times the files, {} looks after {}: the work grows with the square of the files", counted[1], counted[0]);
 }
+
+#[test]
+fn whether_a_turn_changed_a_file_is_told_by_the_first_file_and_agrees_with_the_lists_everywhere() {
+    let items = big_turn_items(2_000);
+    cards::FILES_LOOKED_AT.with(|looks| looks.set(0));
+    assert!(cards::turn_touches_files(&items, items.len() - 1, ""));
+    let looked = cards::FILES_LOOKED_AT.with(|looks| looks.get());
+    assert_eq!(looked, 1, "the answer is the first file of a turn of two thousand, and not a walk over all of it");
+    // A turn that read and ran and said, and a turn with no end yet, answer as the lists do; so does every end of a turn there is, and the places past the items.
+    let mut mixed = big_turn_items(30);
+    mixed.insert(1, edit("read", vec![Detail::Output("printed".into()), Detail::Exit(0)]));
+    mixed.extend([user("then read"), edit("run", vec![Detail::Output("ok".into())]), Item::Said("done".into()), footer()]);
+    for items in [&items[..], &mixed[..]] {
+        for footer_at in (0..items.len() + 3).step_by(7).chain([items.len() - 1]) {
+            assert_eq!(cards::turn_touches_files(items, footer_at, ""), !turn_counts(items, footer_at, "").is_empty(), "the turn that ends at {footer_at}");
+            assert_eq!(cards::turn_touches_files(items, footer_at, ""), !turn_edits(items, footer_at, "").is_empty(), "the card of the turn that ends at {footer_at}");
+        }
+    }
+    assert!(!cards::turn_touches_files(&mixed, mixed.len() - 1, ""), "the last turn only read, ran and said");
+}
+
+#[test]
+fn the_card_of_a_turn_is_made_once_while_the_rows_stay_and_again_when_they_change() {
+    let mut rows = crate::chat::filed_rows::Rows::from(big_turn_items(300));
+    let last = rows.len() - 1;
+    let first = cards::turn_edits_kept(&rows, last, "");
+    assert_eq!(*first, turn_edits(&rows, last, ""), "what is kept is the card of the turn");
+    assert!(std::sync::Arc::ptr_eq(&first, &cards::turn_edits_kept(&rows, last, "")), "asked again in the next frame, it is the same card and the turn is not walked again");
+    let before = cards::turn_edits_kept(&rows, 2, "");
+    assert_eq!(before.len(), 1, "the turn before is its own");
+    assert!(std::sync::Arc::ptr_eq(&first, &cards::turn_edits_kept(&rows, last, "")), "another turn's card does not push the first out");
+    assert!(!std::sync::Arc::ptr_eq(&first, &cards::turn_edits_kept(&rows, last, "/elsewhere")), "the folder a path is told under is part of the question");
+    // A change of the rows (a file told into the turn, before its end) makes the next frame ask again, and the card has it.
+    rows.insert(last, edit("late", vec![Detail::File("src/late.rs".into()), Detail::Added("one".into())]));
+    let later = cards::turn_edits_kept(&rows, last + 1, "");
+    assert_eq!(later.len(), 301);
+    assert_eq!(later.last().map(|file| file.path.as_str()), Some("src/late.rs"));
+    assert!(!std::sync::Arc::ptr_eq(&first, &cards::turn_edits_kept(&rows, last, "")), "the old answer was let go with the change");
+}

@@ -790,7 +790,9 @@ impl ChatView {
         let plan = plan_words(&log.items, ix, &log.todos);
         // The folder as a path of the disk goes to every place that compares it with a file's path, `turn_counts` (the agent's own files) too (b760 and b724 met in r175).
         let folder = folder_of(&log.cwd);
-        let changed: Vec<&str> = turn_counts(&log.items, ix, &folder).into_iter().map(|(path, _, _)| path).collect();
+        // The files that the turn changed are the card's (`footer_row` asks for it in the same frame, and the rows keep it: `turn_edits_kept`), in the order that `turn_counts` has them.
+        let edits = turn_edits_kept(&log.items, ix, &folder);
+        let changed: Vec<&str> = edits.iter().map(|file| file.path.as_str()).collect();
         let (accepted, pending): (Vec<String>, Vec<String>) = drift(&plan, &changed, &folder).into_iter().partition(|path| self.govern.accepted.contains(path));
         (!pending.is_empty() || !accepted.is_empty()).then_some(Strays { pending, accepted: accepted.len(), cwd: folder })
     }

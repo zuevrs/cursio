@@ -910,9 +910,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         cx.background_executor().timer(Duration::from_millis(16)).await;
                     }
                     let busy = (thread_cpu_ms() - busy_from) / count as f64;
+                    let late = late_lines(&took);
                     let (wall, cpu) = (Spread::of(took), Spread::of(cpu));
                     let report = format!(
-                        "frames {count}\nmean_ms {:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\ncpu_mean_ms {:.2}\ncpu_p95_ms {:.2}\ncpu_max_ms {:.2}\nbusy_ms {busy:.2}\n",
+                        "frames {count}\nmean_ms {:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\ncpu_mean_ms {:.2}\ncpu_p95_ms {:.2}\ncpu_max_ms {:.2}\nbusy_ms {busy:.2}\n{late}",
                         wall.mean, wall.at(0.5), wall.at(0.95), wall.at(1.0), cpu.mean, cpu.at(0.95), cpu.at(1.0)
                     );
                     let _ = std::fs::write(&path, report);
@@ -922,7 +923,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let seconds = parts.next().and_then(|seconds| seconds.parse::<f64>().ok()).unwrap_or(5.0).clamp(0.1, 120.0);
                     let path = parts.next().map_or_else(|| script_file("cursio-frametimes.txt"), str::to_string);
                     let times = frame_times(&window, cx, Duration::from_secs_f64(seconds)).await;
-                    if let Err(error) = std::fs::write(&path, format!("{}\n", frame_summary(&times))) {
+                    if let Err(error) = std::fs::write(&path, format!("{}\n{}\n", frame_summary(&times), late_words(&times, " "))) {
                         eprintln!("cursio: cannot write {path}: {}", crate::io_words::why_at(std::path::Path::new(&path), &error));
                     }
                 }
@@ -1284,9 +1285,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         cpu.push(thread_cpu_ms() - cpu_began);
                         cx.background_executor().timer(Duration::from_secs_f64(1.0 / f64::from(hz))).await;
                     }
+                    let late = late_lines(&took);
                     let (wall, cpu) = (Spread::of(took), Spread::of(cpu));
                     let report = format!(
-                        "frames {count}\nhz {hz}\nmean_ms {:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\ncpu_mean_ms {:.2}\ncpu_p50_ms {:.2}\ncpu_p95_ms {:.2}\ncpu_max_ms {:.2}\n",
+                        "frames {count}\nhz {hz}\nmean_ms {:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\ncpu_mean_ms {:.2}\ncpu_p50_ms {:.2}\ncpu_p95_ms {:.2}\ncpu_max_ms {:.2}\n{late}",
                         wall.mean, wall.at(0.5), wall.at(0.95), wall.at(1.0), cpu.mean, cpu.at(0.5), cpu.at(0.95), cpu.at(1.0)
                     );
                     let _ = std::fs::write(&path, report);
@@ -3025,6 +3027,23 @@ fn frame_summary(times: &[f64]) -> String {
     )
 }
 
+/// How many frames took longer than each beat of a screen, as `(name, count)`: over 8.3 ms is a frame that a 120 Hz screen waited for, over 16.7 ms one
+/// that a 60 Hz screen waited for (a dropped frame), over 33.3 ms two beats missed in a row. The time is the one that the window takes to lay out and
+/// paint a frame; what the system then does with it is not in it.
+fn late_counts(times: &[f64]) -> [(&'static str, usize); 3] {
+    [("over_8", 1000.0 / 120.0), ("over_16", 1000.0 / 60.0), ("over_33", 1000.0 / 30.0)].map(|(name, beat)| (name, times.iter().filter(|took| **took > beat).count()))
+}
+
+/// The same counts as lines of `name count`, for the files that `bench COUNT` and `scrollbench` write.
+fn late_lines(times: &[f64]) -> String {
+    late_counts(times).iter().map(|(name, count)| format!("{name} {count}\n")).collect()
+}
+
+/// The same counts as the words `name=count` of one line, for the file of `frametimes` and the line of `bench report`.
+fn late_words(times: &[f64], between: &str) -> String {
+    late_counts(times).iter().map(|(name, count)| format!("{name}={count}")).collect::<Vec<_>>().join(between)
+}
+
 /// What a picture is taken after (`render`, `railshot`): the frames that let the window come to rest. A run that asked for its
 /// motion (`CURSIO_MOTION`) wants the picture of a moment in the middle of a move, which those frames would let finish, so it
 /// gets only the frame that every step starts with.
@@ -3668,8 +3687,9 @@ async fn run_bench(
                 let rss_delta_mb = (rss_after as f64 - state.rss_before as f64) / (1024.0 * 1024.0);
                 // The wait between the last frame and this report is a gap too (a step that works and draws nothing after it).
                 let max_gap_ms = state.max_gap_ms.max(state.last_end.elapsed().as_secs_f64() * 1000.0);
+                let late = late_words(&state.frames_ms, "\t");
                 let line = format!(
-                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\tmax_gap_ms={max_gap_ms:.2}\n"
+                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\tmax_gap_ms={max_gap_ms:.2}\t{late}\n"
                 );
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
                     use std::io::Write;
@@ -4361,6 +4381,16 @@ mod tests {
         assert_eq!(frame_summary(&[]), "frames=0 p50=0.00 p95=0.00 max=0.00 mean=0.00 first_tenth_p50=0.00 last_tenth_p50=0.00");
         let growing: Vec<f64> = (1..=100).map(f64::from).collect();
         assert!(frame_summary(&growing).ends_with("first_tenth_p50=6.00 last_tenth_p50=96.00"), "{}", frame_summary(&growing));
+    }
+
+    #[test]
+    fn frames_over_a_beat_of_the_screen_are_counted_for_each_beat() {
+        // 8.3 ms is a beat of a 120 Hz screen, 16.7 ms of a 60 Hz one, 33.3 ms two of them: a frame is counted for every beat it is over.
+        let times = [2.0, 8.0, 8.4, 16.6, 16.8, 33.0, 33.4, 90.0];
+        assert_eq!(late_counts(&times), [("over_8", 5), ("over_16", 3), ("over_33", 2)]);
+        assert_eq!(late_lines(&times), "over_8 5\nover_16 3\nover_33 2\n");
+        assert_eq!(late_words(&times, " "), "over_8=5 over_16=3 over_33=2");
+        assert_eq!(late_words(&[], "\t"), "over_8=0\tover_16=0\tover_33=0", "no frames, no late frames");
     }
 
     #[test]

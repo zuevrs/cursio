@@ -74,7 +74,7 @@ pub(super) fn checkpoint_yields(items: &[Item], ix: usize, cwd: &str) -> bool {
     ix > 0
         && matches!(items.get(ix), Some(Item::Checkpoint { .. }))
         && matches!(items.get(ix - 1), Some(Item::Footer { .. }))
-        && !super::turn_edits(items, ix - 1, cwd).is_empty()
+        && super::cards::turn_touches_files(items, ix - 1, cwd)
 }
 
 /// A title for a thought, taken from what the agent wrote of it as Cursor takes one: the last phrase in `**bold**` or the last heading

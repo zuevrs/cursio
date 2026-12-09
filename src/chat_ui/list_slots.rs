@@ -155,7 +155,7 @@ fn end_is_bare(items: &[Item], history: usize, slots: &[Slot], at: usize) -> boo
     match &items[at] {
         Item::Footer { how, .. } => {
             (*how == chat::How::Fine || slots[at].fold == chat::Fold::Earlier)
-                && cards::turn_counts(items, at, "").is_empty()
+                && !cards::turn_touches_files(items, at, "")
                 && cursor::finished_children(items, history, at) == 0
                 // The picture of a page that the turn took, whose row is behind a shut line, is shown at the end of the turn (`page_picture`).
                 && super::page_picture::of_turn(items, slots, at).is_none()

@@ -34,7 +34,7 @@ use std::borrow::Cow;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 /// How many looks (the window makes one a second) a Thread's rows must lie unread and unchanged before they go to a file. A Thread that the person leaves and comes back to is read again
 /// within the minute, and a write and a read for that would cost more than the rows weigh while they wait.
@@ -112,6 +112,12 @@ fn last_said_of(rows: &[Item]) -> Option<String> {
 /// The questions that were asked of the rows with `memo` and what each said, by the name of the question.
 type Memos = Vec<(&'static str, Box<dyn Any + Send + Sync>)>;
 
+/// The questions that were asked of the rows with `memo_for`: the name of the question, what it was asked about, and what it said (shared, so that it is handed on without a copy).
+type KeyedMemos = Vec<(&'static str, Box<dyn Any + Send + Sync>, Arc<dyn Any + Send + Sync>)>;
+
+/// How many answers one question keeps under `memo_for`, one for each thing it was asked about: the oldest goes when another comes. The window asks about the few turns that are in sight.
+const KEPT_PER_QUESTION: usize = 12;
+
 /// The rows of a Thread: in memory, or in a file with the number of them kept.
 #[derive(Default)]
 pub struct Rows {
@@ -128,6 +134,8 @@ pub struct Rows {
     changed: AtomicBool,
     /// What readers asked of the rows with `memo`, under the name of the question, and what it said: let go of at the first change of the rows.
     memos: Mutex<Memos>,
+    /// What readers asked of the rows with `memo_for`, about each thing a question can be asked of: let go of at the first change of the rows, like `memos`.
+    keyed: Mutex<KeyedMemos>,
     /// How many looks in a row have found the rows untouched.
     quiet: u32,
     /// Looks to let go by before a write that failed is tried again.
@@ -229,6 +237,33 @@ impl Rows {
 
     fn said(&self) -> MutexGuard<'_, Memos> {
         self.memos.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What `ask` says of the rows about `about` (the turn that a footer ends, for one), kept under `key` and handed on again, with nothing read and nothing copied, for as long as nothing changes
+    /// the rows: a question that is asked in every frame for each row in sight (what a long turn changed is a walk over all of the turn) is walked once. `memo` is for a question with one answer;
+    /// this is for one that has an answer for each thing it is asked about, and keeps the last `KEPT_PER_QUESTION` of them.
+    pub fn memo_for<W: PartialEq + Send + Sync + 'static, T: Send + Sync + 'static>(&self, key: &'static str, about: W, ask: impl FnOnce(&[Item]) -> T) -> Arc<T> {
+        let said = self
+            .answers()
+            .iter()
+            .find(|(name, what, _)| *name == key && what.downcast_ref::<W>() == Some(&about))
+            .and_then(|(_, _, said)| Arc::clone(said).downcast::<T>().ok());
+        if let Some(said) = said {
+            return said;
+        }
+        let said = Arc::new(ask(self.deref().as_slice()));
+        let mut kept = self.answers();
+        if kept.iter().filter(|(name, _, _)| *name == key).count() >= KEPT_PER_QUESTION
+            && let Some(oldest) = kept.iter().position(|(name, _, _)| *name == key)
+        {
+            kept.remove(oldest);
+        }
+        kept.push((key, Box::new(about), said.clone()));
+        said
+    }
+
+    fn answers(&self) -> MutexGuard<'_, KeyedMemos> {
+        self.keyed.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Answers from the rows when they are in memory and from what the file's record holds when they are not, without reading either as a reader of the rows does.
@@ -412,6 +447,7 @@ impl DerefMut for Rows {
         self.touched.store(true, Ordering::Relaxed);
         self.changed.store(true, Ordering::Relaxed);
         self.memos.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        self.keyed.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
         match self.live.get_mut() {
             Some(rows) => rows,
             None => &mut self.spare,

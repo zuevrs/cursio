@@ -1103,7 +1103,7 @@ pub(super) fn session_paths(items: &[Item], cwd: &str) -> Vec<String> {
 /// The footer of the last turn that changed files, which is the item whose row has the card of the changes (`edits_card`): what the offer
 /// to commit over the field stands in for.
 pub(super) fn last_changes_card(items: &[Item], cwd: &str) -> Option<usize> {
-    (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && !turn_counts(items, *at, cwd).is_empty())
+    (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && turn_touches_files(items, *at, cwd))
 }
 
 /// What the pills over the field know: the changes of the conversation as they were when it had this many items (the changes of a turn
