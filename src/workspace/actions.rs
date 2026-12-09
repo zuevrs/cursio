@@ -185,7 +185,7 @@ impl Workspace {
             // The tabs that are `hidden` come by hand (`tabs_hidden.rs`, his A1046b).
             Command::RevealTabs => self.reveal_the_tabs(cx),
             // The files that the Terminal in front names, in the system's panel (`quick_look.rs`, b3544).
-            Command::QuickLook => self.quick_look(cx),
+            Command::QuickLook => self.quick_look(window, cx),
             // The links that the Terminal in front shows, as a list (`screen_link_list.rs`, b3628).
             Command::OpenScreenLink => self.open_screen_links(window, cx),
             // The session of the pane that has the keyboard, into the fold of the Sessions list and out of it (`card/session_rows.rs`, b3700).
@@ -459,6 +459,7 @@ impl Workspace {
             Command::InsertPrompt => self.open_prompts(window, cx),
             Command::InsertRecentPath => self.open_recent_paths(window, cx),
             Command::GoToDirectory => self.open_folders_to_go_to(window, cx),
+            Command::GoToFolderInNewTab => self.open_folders_by_path(window, cx),
             Command::FilesFill => self.toggle_files_fill(window, cx),
             Command::CopyThreadLink => self.copy_thread_link(cx),
             // The agent in front goes out into a window of its own (`agent_window.rs`).

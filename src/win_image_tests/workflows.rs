@@ -1,7 +1,12 @@
-//! No workflow makes or uploads the Windows image (t4): `release.yml` is the Mac release and has nothing of Windows in it, and the native Windows job of
-//! `windows.yml` stays dormant until a repository variable names a machine for it.
+//! No workflow makes or uploads the Windows image (t4): `release.yml` is the Mac release and has no step of Windows in it (its notes name the zip in one
+//! sentence, below), and the native Windows job of `windows.yml` stays dormant until a repository variable names a machine for it.
 
 use super::{read, unix};
+
+/// The one sentence of `release.yml` that may name the zip: the first line of the release notes tells a person on a PC where to look, since the zip is made on the PC and put on the
+/// release by hand. Mended to the new fact on purpose (the notes' title used to say nothing of Windows, and this test said that no workflow names `windows-x64`): the file is still
+/// neither made nor uploaded by a workflow, so any other line that names it is still refused.
+const NOTES_NAME_THE_ZIP: &str = "take \\`cursio-$VERSION-windows-x64.zip\\` if it is among the files below.";
 
 #[test]
 fn no_workflow_runs_the_packaging_or_names_a_file_of_the_windows_release() {
@@ -13,7 +18,11 @@ fn no_workflow_runs_the_packaging_or_names_a_file_of_the_windows_release() {
             continue;
         }
         seen += 1;
-        let text = std::fs::read_to_string(&path).expect("a workflow can be read");
+        let mut text = std::fs::read_to_string(&path).expect("a workflow can be read");
+        if path.file_name().and_then(|name| name.to_str()) == Some("release.yml") {
+            assert_eq!(text.matches(NOTES_NAME_THE_ZIP).count(), 1, "the first line of the release notes names the Windows zip once, in the words of the sentence");
+            text = text.replace(NOTES_NAME_THE_ZIP, "");
+        }
         for needle in ["package.ps1", "cursio.iss", "ISCC", "windows-x64", "winimage"] {
             assert!(!text.contains(needle), "{} names {needle}: the Windows image is made on the PC, not by a workflow", path.display());
         }

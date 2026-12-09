@@ -72,10 +72,11 @@ perl -CSD -ne 'if (/[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}]/) { $bad = 1 } END { 
 # No other product is named: what is said of cmux, Orca and T3 Code is the evidence for a comparison elsewhere, never this page.
 grep -qiwE 'cmux|orca|t3 code' "$readme" && say "README.md names another product: a comparison is not on this page"
 
-# The Windows steps live in docs/WINDOWS.md, under 'What does not work yet'; the README keeps one sentence and a link.
-grep -q 'cursio-launch.exe' "$readme" && say "the steps for Windows are still in README.md: they live in docs/WINDOWS.md"
+# The Windows steps are the person's page, the Windows part of the install guide on the website; docs/WINDOWS.md is for whoever writes the code. The README keeps one sentence and a link to the guide.
+grep -q 'cursio-launch.exe' "$readme" && say "the steps for Windows are still in README.md: they are on the install guide of the website"
 grep -q '^## What does not work yet$' docs/WINDOWS.md || say "docs/WINDOWS.md has no '## What does not work yet'"
-grep -qF 'docs/WINDOWS.md#what-does-not-work-yet' "$readme" || say "README.md has no link to docs/WINDOWS.md#what-does-not-work-yet"
+grep -qF 'https://cursio.dev/install/#windows' "$readme" || say "README.md has no link to the Windows part of the install guide"
+grep -qF 'docs/WINDOWS.md' "$readme" && say "README.md links docs/WINDOWS.md, which is for whoever writes the code"
 
 # The GIFs are kept.
 [ "$(find docs/img/gif -name '*.gif' | wc -l)" -ge 6 ] || say "a GIF of docs/img/gif is gone (they stay)"

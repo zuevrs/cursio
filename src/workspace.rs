@@ -2163,17 +2163,21 @@ struct PaneNote {
     above_field: bool,
     /// It says what failed and why (`say_error`): no time ends it, it stays until it is put away.
     error: bool,
+    /// It only tells (a download that is under way, nothing to look at, a stop that the person asked for): it is neither done nor a fault, so it has no mark, where a tick would say that it worked.
+    plain: bool,
     /// What the pointer has done to it: a note that goes by itself is kept while the pointer is on it, as the line at the foot is (`notice::Hold`).
     hold: notice::Hold,
 }
 
 impl PaneNote {
-    /// How it stands, which is its mark: an error, something that could not be done, or something that was done.
+    /// How it stands, which is its mark: an error, something that could not be done, something that was done, or words that only tell and have none.
     fn level(&self) -> plugins::Level {
         if self.error {
             plugins::Level::Error
         } else if self.bad {
             plugins::Level::Warn
+        } else if self.plain {
+            plugins::Level::Info
         } else {
             plugins::Level::Ok
         }

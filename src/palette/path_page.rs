@@ -17,6 +17,8 @@ pub(super) struct PathPage {
     home: Option<PathBuf>,
     /// The paths that were put into a pane through the list before: the rows that have a clock, and the only ones that Command-Delete takes away.
     used: Vec<PathBuf>,
+    /// The list is of folders to go to (`Go to folder in new tab...`): only the folders of a look are rows, and each opens a new tab.
+    opens_tab: bool,
     /// What was typed, and what looking at it found, for as long as it is a path.
     looked: Option<(String, Look)>,
     /// The text whose folder is being read now, and the read itself: it is let go of when the text moves on, and what it finds then lands on nothing.
@@ -30,6 +32,11 @@ impl Entry {
         Entry { detail, keywords: String::new(), ..Entry::recent_path(path, "", is_folder) }
     }
 
+    /// A folder in a folder that a typed path was looked into, in the list of `Go to folder in new tab...`: made as `browsed_path` makes a folder, and Return opens a new tab in it.
+    pub fn browsed_folder(path: &Path, detail: Option<String>) -> Entry {
+        Entry { choice: Choice::OpenFolder(path.to_path_buf()), ..Entry::browsed_path(path, true, detail) }
+    }
+
     /// A path that was put into a pane through the list before: made as the other rows are, with a clock where a folder or a file has its picture. A folder still ends its name with a slash.
     pub fn used_path(path: &Path, holder: &str, is_folder: bool) -> Entry {
         Entry { logo: Some(assets::HISTORY), ..Entry::recent_path(path, holder, is_folder) }
@@ -39,7 +46,13 @@ impl Entry {
 impl Palette {
     /// Lets the list browse: `home` is what `~` is, and `used` the paths that were put into a pane through it before.
     pub fn browsing(mut self, home: Option<PathBuf>, used: Vec<PathBuf>) -> Self {
-        self.paths = Some(PathPage { home, used, looked: None, reading: None });
+        self.paths = Some(PathPage { home, used, opens_tab: false, looked: None, reading: None });
+        self
+    }
+
+    /// Lets the list browse for folders to open in a new tab (`Go to folder in new tab...`): `home` is what `~` is, a path typed in the field is looked into for its folders alone, and no row has a clock.
+    pub fn browsing_folders(mut self, home: Option<PathBuf>) -> Self {
+        self.paths = Some(PathPage { home, used: Vec::new(), opens_tab: true, looked: None, reading: None });
         self
     }
 
@@ -62,6 +75,7 @@ impl Palette {
             page.reading = None;
             return;
         };
+        let plan = if page.opens_tab { plan.folders_only() } else { plan };
         if page.reading.as_ref().is_some_and(|(asked, _)| *asked != typed) {
             page.reading = None;
         }
@@ -119,12 +133,17 @@ impl Palette {
             return Some(Vec::new());
         };
         let typed_letters: Vec<usize> = (0..look.leaf.chars().count()).collect();
+        let opens_tab = self.paths.as_ref().is_some_and(|page| page.opens_tab);
+        // A list of folders to go to has the folders for rows, and each opens a tab; the list of recent paths has the files too, and each is typed into the pane.
+        let entry_of = |path: &Path, is_folder: bool, detail: Option<String>| {
+            if opens_tab { Entry::browsed_folder(path, detail) } else { Entry::browsed_path(path, is_folder, detail) }
+        };
         let mut rows = Vec::new();
         if look.names_the_folder() {
-            rows.push(Row::plain(Entry::browsed_path(&look.folder, true, Some(tr!("This folder").to_string()))));
+            rows.push(Row::plain(entry_of(&look.folder, true, Some(tr!("This folder").to_string()))));
         }
         rows.extend(children.iter().map(|child| {
-            let entry = Entry::browsed_path(&look.folder.join(&child.name), child.is_dir, None);
+            let entry = entry_of(&look.folder.join(&child.name), child.is_dir, None);
             Row { matched: typed_letters.clone(), ..Row::plain(entry) }
         }));
         Some(rows)

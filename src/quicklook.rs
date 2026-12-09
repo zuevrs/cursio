@@ -4,8 +4,9 @@
 //! What this file decides is the text and the disk: which of the lines' words are files that are there (`links::paths`, so a path counts only where a Command-click on it
 //! would open the file: in the pane's folder or its project, never one that leaves both), which web addresses were left out, and the one start of the panel. The panel is
 //! the system's own (`/usr/bin/qlmanage -p`, a window of its own that steps through what it is given with the arrows), so what it can draw is its business and no reader of a
-//! file that anybody may have written is added here. A web address is not fetched for a look: a program's output that names an address is not a person who asked for the
-//! bytes behind it, so those are counted and said, and the click stays what opens them. Where the switch `CURSIO_QUICKLOOK_PANEL=1` is set the same panel is started in the
+//! file that anybody may have written is added here. A web address that the screen only names is not fetched for a look: a program's output is not a person who asked for the
+//! bytes behind it, so those are counted and said, and the click stays what opens them. The one that the pointer is on is fetched: pointing at it and pressing the key, or choosing
+//! `Quick Look` in the menu over it, is the ask (`fetch`, which saves the page for the panel). Where the switch `CURSIO_QUICKLOOK_PANEL=1` is set the same panel is started in the
 //! window's own process (`in_window`, `QLPreviewPanel`, which comes in front of the window and goes back to it) and the child program is the way it falls back to; the switch
 //! is off until a person has looked at that panel in a window.
 //!
@@ -14,6 +15,8 @@
 
 use crate::links::{self, paths};
 use std::path::{Path, PathBuf};
+
+pub mod fetch;
 
 /// The most files that one press shows: the panel steps through them with the arrows, and a screen of paths that are all there is a listing, not a thing to look at.
 pub const MOST: usize = 12;
@@ -27,6 +30,60 @@ pub enum Seen {
     Nothing { web: usize },
     /// What runs in the pane is the way to another computer: the paths on its screen are that computer's, and a file of the same name here is not the one they mean.
     Elsewhere,
+}
+
+/// What the pointer rests on that Quick Look can show: a file that is there on this Mac, or the page behind a web address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    File(PathBuf),
+    Web(String),
+}
+
+/// What a link of the screen (`TerminalView::link_under`) is to Quick Look: the file that a written path names, or that a `file:` address names, else the page of a web address. A mail address,
+/// an FTP address and a link that starts a program have nothing to look at.
+pub fn target_of(link: &links::Link) -> Option<Target> {
+    if let Some(file) = &link.file {
+        return Some(Target::File(file.path.clone()));
+    }
+    if let Some(path) = links::local_file(&link.uri) {
+        return Some(Target::File(path));
+    }
+    links::apps::is_web(&link.uri).then(|| Target::Web(link.uri.clone()))
+}
+
+/// What a line of the menu over a link calls the target of Quick Look (`Quick Look \u{201c}name\u{201d}`): the file's own name, or the host of the address with its port and the end of its path
+/// (the one page of a site that it is, where the host alone would be the same word for every page of it; a login in the address is left out), the longest of them cut at twenty-eight letters with
+/// an ellipsis.
+pub fn name_of(target: &Target) -> String {
+    let name = match target {
+        Target::File(path) => path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned()),
+        Target::Web(address) => {
+            let rest = address.split_once("://").map_or(address.as_str(), |(_, rest)| rest);
+            let ends = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let host = rest[..ends].rsplit('@').next().unwrap_or(&rest[..ends]);
+            let path = rest[ends..].strip_prefix('/').map_or("", |path| path.split(['?', '#']).next().unwrap_or(path));
+            let pieces: Vec<&str> = path.split('/').filter(|piece| !piece.is_empty()).collect();
+            match pieces.as_slice() {
+                [] => host.to_string(),
+                [one] => format!("{host}/{one}"),
+                [one, two] => format!("{host}/{one}/{two}"),
+                [.., last] => format!("{host}/\u{2026}/{last}"),
+            }
+        }
+    };
+    if name.chars().count() <= 28 {
+        return name;
+    }
+    format!("{}\u{2026}", crate::graphemes::head(&name, 27))
+}
+
+/// The files of a press with the one that the pointer is on first, so that the panel opens on it and the arrows step to the rest: no more than `MOST`, the one that was pointed at kept.
+pub fn pointed_first(mut files: Vec<PathBuf>, pointed: Option<&Path>) -> Vec<PathBuf> {
+    let Some(pointed) = pointed else { return files };
+    files.retain(|file| file != pointed);
+    files.insert(0, pointed.to_path_buf());
+    files.truncate(MOST);
+    files
 }
 
 /// What these lines (the logical lines of a screen, as characters) name: the files that are there, each once and in the order they stand, no more than `MOST`, and else how
@@ -57,6 +114,19 @@ pub fn found_in(lines: &[Vec<char>], folder: Option<&Path>, project: Option<&Pat
 /// one before is still up puts that panel away and shows nothing new, as the key of Finder's own does (that is also how a person closes it with the keyboard still in the window).
 pub fn show(files: &[PathBuf]) -> bool {
     !files.is_empty() && present(files)
+}
+
+/// Puts away the panel of the press before when it is still up, and says whether there was one. The key over an address does that first, as the key over files does inside `show`, so that one
+/// press closes what the last one opened and no page is fetched for it.
+pub fn put_away() -> bool {
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        put_away_panel()
+    }
+    #[cfg(not(all(target_os = "macos", not(test))))]
+    {
+        false
+    }
 }
 
 /// A test starts no program: it keeps what it was asked to show, for `shown_in_test`.
@@ -98,6 +168,29 @@ fn wants_the_panel(value: Option<&std::ffi::OsStr>) -> bool {
 #[cfg(all(target_os = "macos", not(test)))]
 static PANEL: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
+/// The panel of the child program, put away: true when it was still up.
+#[cfg(all(target_os = "macos", not(test)))]
+fn put_away_child(panel: &mut Option<std::process::Child>) -> bool {
+    let Some(mut up) = panel.take() else { return false };
+    let running = matches!(up.try_wait(), Ok(None));
+    let _ = up.kill();
+    let _ = up.wait();
+    running
+}
+
+/// The panel of the press before, put away wherever it is up: in this process (the switch) or the child program's.
+#[cfg(all(target_os = "macos", not(test)))]
+fn put_away_panel() -> bool {
+    #[cfg(feature = "gui")]
+    {
+        if wants_the_panel(std::env::var_os(PANEL_SWITCH).as_deref()) && in_window::put_away() {
+            return true;
+        }
+    }
+    let Ok(mut panel) = PANEL.lock() else { return false };
+    put_away_child(&mut panel)
+}
+
 #[cfg(all(target_os = "macos", not(test)))]
 fn start(files: &[PathBuf]) -> bool {
     use std::process::{Command, Stdio};
@@ -111,13 +204,8 @@ fn start(files: &[PathBuf]) -> bool {
         }
     }
     let Ok(mut panel) = PANEL.lock() else { return false };
-    if let Some(mut up) = panel.take() {
-        let running = matches!(up.try_wait(), Ok(None));
-        let _ = up.kill();
-        let _ = up.wait();
-        if running {
-            return true;
-        }
+    if put_away_child(&mut panel) {
+        return true;
     }
     match Command::new("/usr/bin/qlmanage").arg("-p").args(files).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
         Ok(child) => {
@@ -147,6 +235,12 @@ pub fn shown_in_test() -> Vec<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fetch_tests;
+
+#[cfg(test)]
+mod target_tests;
 
 #[cfg(all(target_os = "macos", feature = "gui", not(test)))]
 mod in_window;

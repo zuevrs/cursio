@@ -80,6 +80,36 @@ impl Workspace {
         (entries, nothing())
     }
 
+    /// `Go to folder in new tab...`: the folders that a typed path names, in a palette of its own as the other lists are opened (one that is open is put away first). It needs no shell and no pane:
+    /// what a person picks is a place to open a tab in, and the disk it reads is this Mac's, so a window of another computer lists none.
+    pub(super) fn open_folders_by_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let (entries, nothing) = self.folders_by_path_entries(cx);
+        let theme = self.theme;
+        let home = crate::procinfo::home();
+        let palette = cx.new(|cx| Palette::folders_by_path(entries, nothing, theme, window, cx).browsing_folders(home));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// A folder of that list was picked or named: a new tab opens in it, as Open Folder... opens one, but the folder is not made a project: a path is a place to go to, and the projects are
+    /// the folders that were opened to work in. A folder that is not there, is not one or cannot be read says so in one line and opens nothing.
+    pub(super) fn open_folder_in_new_tab(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        if let Some(trouble) = super::project_follow::folder_trouble(&folder) {
+            let home = crate::procinfo::home();
+            cx.emit(WorkspaceEvent::Tell(format!("{} {trouble}.", projects::shown(&folder, home.as_deref()))));
+            return;
+        }
+        self.open_tab(Some(folder), None, window, cx);
+    }
+
     /// A folder of the list was picked: `cd` into it is typed on the line of the pane that has the keyboard, in place of what was there, and run; the keyboard goes back to the pane.
     /// The pane is looked at again here, for it may have gone into a program since the list was opened, and a line typed into a program is typed into its box.
     pub(super) fn go_to_folder(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) {

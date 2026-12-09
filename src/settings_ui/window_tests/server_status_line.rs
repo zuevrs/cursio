@@ -44,3 +44,22 @@ fn the_line_is_drawn_once_the_window_has_told_and_the_strip_of_a_narrow_window_h
     let strip = narrow(cx, handle, 410.0, 800.0);
     assert!(!strip.has("settings-server-status"), "the strip has no line: {:?}", strip.0.keys().filter(|name| name.contains("server")).collect::<Vec<_>>());
 }
+
+/// The page that Settings stands on once the line over the list was pressed, a window that was told `holder` and opened on General.
+fn page_after_pressing_the_line(cx: &mut TestAppContext, holder: Holder) -> Page {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    told(cx, &view, holder);
+    drawn(cx, handle);
+    click(cx, handle, "settings-server-status");
+    cx.update(|cx| view.read(cx).page)
+}
+
+#[gpui_kit::test]
+fn a_line_that_wants_a_look_opens_about_when_it_is_pressed_and_a_line_at_rest_is_no_press(cx: &mut TestAppContext) {
+    // At rest the line is a word: the panes are where they should be and there is nowhere to go from it.
+    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Same)), Page::General, "a line at rest is no press");
+    assert_eq!(page_after_pressing_the_line(cx, Holder::ThisWindow), Page::General, "nor is the line of a window that holds its panes itself");
+    // A server of another build, and one that named no build: a press goes to About, where the row `Server` says it in full and has the button.
+    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Other("0123abcd".to_string()))), Page::About, "another version opens About");
+    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Older)), Page::About, "an older version opens About");
+}

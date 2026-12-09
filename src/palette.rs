@@ -997,6 +997,11 @@ pub enum Command {
     MovePaneUp,
     /// The pane that has the keyboard passes the pane that lies below it and keeps the keyboard, as the arrow key does (`move_by_key`). It is listed while the tab has another pane. Its key is Option-Shift-Command-Down.
     MovePaneDown,
+    /// A path typed in a list of the folders it names, to go to one in a new tab (Rex Beta's `pane.go_to_directory`, which `GoToDirectory` answers for a shell that waits at its prompt): what is
+    /// typed (`/`, `~`, a drive) is looked into, and the list shows the folders in the folder that it names, those that begin with the name typed last, the folder itself first when the text ends
+    /// with a separator. Tab completes the one that is lit and goes into it, and Return opens a new tab there. With nothing typed the list is the folders that the panes are in and that the commands
+    /// ran in. Listed in a window of this Mac wherever the pane in front is. It has no key of its own: Shift-Command-G is Find previous's, and `GoToDirectory` has it where no find is open.
+    GoToFolderInNewTab,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1259,6 +1264,7 @@ impl Command {
         Command::UnarchiveSession,
         Command::CloseWindow,
         Command::GoToDirectory,
+        Command::GoToFolderInNewTab,
         Command::FilesFill,
         Command::CopyThreadLink,
         Command::GlanceAtBar,
@@ -1609,6 +1615,7 @@ impl Command {
             Command::ExportThreadMarkdown => tr_const!("Export Thread as markdown\u{2026}"),
             Command::CloseWindow => tr_const!("Close window"),
             Command::GoToDirectory => tr_const!("Go to folder\u{2026}"),
+            Command::GoToFolderInNewTab => tr_const!("Go to folder in new tab\u{2026}"),
             Command::FilesFill => tr_const!("Fill the window with the files panel"),
             Command::CopyThreadLink => tr_const!("Copy link to this Thread"),
             Command::GlanceAtBar => tr_const!("Show the bar for a few seconds"),
@@ -2088,6 +2095,7 @@ impl Command {
             | Command::RevealPaneHead
             | Command::ExportThreadMarkdown
             | Command::GoToDirectory
+            | Command::GoToFolderInNewTab
             | Command::CloseOtherPanes
             | Command::ToggleGitBlame
             | Command::CopyRemoteLink
@@ -2239,6 +2247,7 @@ impl Command {
                 | Command::ChangeKeybinding
                 | Command::JoinSession
                 | Command::GoToDirectory
+                | Command::GoToFolderInNewTab
                 | Command::ChangeFontWeight
                 | Command::ChangeSoundVolume
                 | Command::ChangeNoticePosition
@@ -2597,6 +2606,7 @@ impl Command {
             Command::ExportThreadMarkdown => tr_const!("export save keep write download markdown md document transcript file chat conversation session thread to disk share send"),
             Command::CloseWindow => tr_const!("close window quit exit shut all tabs whole app red button"),
             Command::GoToDirectory => tr_const!("go to folder directory cd change dir chdir shell recent project path navigate"),
+            Command::GoToFolderInNewTab => tr_const!("go to folder directory path type typed browse complete open new tab navigate dir jump"),
             Command::FilesFill => tr_const!("fill window whole screen expand maximize maximise full width wide panel files tree diff review zoom right enter exit leave restore"),
             Command::CopyThreadLink => tr_const!("copy link thread deeplink deep url address share agent session clipboard cursio open conversation chat"),
             Command::GlanceAtBar => tr_const!("bar top buttons tabs tab list strip toolbar chrome peek glance show reveal hidden away hide moment few seconds"),
@@ -2821,6 +2831,9 @@ pub enum Choice {
     /// A folder of the list of `Go to recent folder...` (`workspace/recent_path_list.rs`): the pane that has the keyboard goes there at its prompt. Never found by the one search and never
     /// kept among what was picked lately (`key` is none).
     RecentDirectory(PathBuf),
+    /// A folder of the list of `Go to folder in new tab...` (`workspace/go_to_directory.rs`): a folder that was typed or lit in the list of the folders that a path looks into, and Return opens a new tab in
+    /// it. Never found by the one search and never kept among what was picked lately (`key` is none): the list is of the folders of now.
+    OpenFolder(PathBuf),
     /// A link that the screen of the Terminal in front shows, in the list of `Open a link on the screen...` (`links::screen`, b3628): picking it opens it as a Command-click on it opens it.
     /// Never found by the one search and never kept among what was picked lately (`key` is none): what the screen showed is gone as soon as it scrolls.
     ScreenLink(crate::links::screen::Found),
@@ -2912,6 +2925,7 @@ impl Choice {
             | Choice::RecentPath(_)
             | Choice::GoToFolder(_)
             | Choice::RecentDirectory(_)
+            | Choice::OpenFolder(_)
             | Choice::ScreenLink(_)
             | Choice::Join(_)
             | Choice::Text { .. }
@@ -3873,6 +3887,11 @@ impl Entry {
         Entry { choice: Choice::GoToFolder(path.to_path_buf()), ..Entry::recent_path(path, holder, true) }
     }
 
+    /// A folder of the list of `Go to folder in new tab...`: made as a folder of the list of `Go to folder...` is, and Return opens a new tab in it.
+    pub fn folder_to_open(path: &Path, holder: &str) -> Entry {
+        Entry { choice: Choice::OpenFolder(path.to_path_buf()), ..Entry::recent_path(path, holder, true) }
+    }
+
     /// A folder or a file of the list of `Insert recent path...`: a folder is its name with a slash, a file its name, and the second line is the folder that
     /// holds it (`~` for the home folder), so that two folders of one name are told apart. The whole path is what Return types and what Shift and Return copy,
     /// and it is in the words too, so that a part of the way finds the row. The root has no name of its own and is called by the slash.
@@ -4349,6 +4368,12 @@ impl Palette {
     /// none, and why.
     pub fn folders_to_go_to(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Go to a folder"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the folders that the panes are in and that the last commands were run in or named, newest first, which a path typed in its field is looked into for (`browsing_folders`): the one
+    /// that is picked, or that the path names, is opened in a new tab (`Go to folder in new tab...`). `nothing` is what is said when there are none, and why.
+    pub fn folders_by_path(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Go to a folder in a new tab"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the projects of this window, in the order the list puts their headings in, to pick the one that the tab (and the tabs chosen with it) is moved to (`Move tab to project...`, b4266).
@@ -5800,6 +5825,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::RecentPath(_) => "recent-path",
         Choice::GoToFolder(_) => "go-to-folder",
         Choice::RecentDirectory(_) => "recent-directory",
+        Choice::OpenFolder(_) => "open-folder-in-tab",
         // `ctl palette-move-to-project-0`: the rows of `Move tab to project...`, in the order the headings of the list are in.
         Choice::MoveTabTo { .. } => "move-to-project",
         // `ctl palette-move-pane-to-0`: the rows of `Move pane to tab...`, the other tabs in the order of the row; `ctl palette-move-pane-to-new` is the row that a typed name makes at the foot of that list.
@@ -6009,6 +6035,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::RecentPath(_) => assets::FILE,
         Choice::GoToFolder(_) => assets::FOLDER,
         Choice::RecentDirectory(_) => assets::FOLDER,
+        Choice::OpenFolder(_) => assets::FOLDER,
         Choice::MoveTabTo { .. } => assets::FOLDER,
         // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
@@ -6269,6 +6296,9 @@ impl Palette {
             Choice::RecentPath(_) if self.browsing_paths() => vec![(ENTER, tr_const!("insert")), (command_key::tab(), tr_const!("complete"))],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
             Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
+            // The list of folders that a path looks into: Tab completes the name, as a shell's own does, and Return opens a tab there.
+            Choice::OpenFolder(_) if self.browsing_paths() => vec![(ENTER, tr_const!("new tab")), (command_key::tab(), tr_const!("complete"))],
+            Choice::OpenFolder(_) => vec![(ENTER, tr_const!("new tab"))],
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
             Choice::MoveTabTo { .. } | Choice::MovePaneTo { .. } => vec![(ENTER, tr_const!("move here"))],
             Choice::MovePaneToNewTab { .. } => vec![(ENTER, tr_const!("new tab"))],
@@ -7156,7 +7186,8 @@ mod tests {
         // MENDED to the new fact: forty-five with `Change option key behavior` and `Change quick terminal display`, which were a door to a row of Settings and a press that went round the screens, and with the four that
         // had no command: `Change cursor trail style...`, `Change animation style...`, `Change scrollbar...` and `Change display language...`. Each shows the values of its row, the one in use ticked, to pick one.
         // MENDED to the new fact (b5118): forty-six with `Move pane to tab...`, which shows the other tabs of the window, to pick the one to move the pane to.
-        assert_eq!(lists.len(), 46);
+        // MENDED to the new fact: forty-seven with `Go to folder in new tab...`, which lists the folders under a typed path, to pick the one to open in a new tab.
+        assert_eq!(lists.len(), 47);
         for command in [
             Command::MovePaneToTab,
             Command::GoToPane,
@@ -7196,6 +7227,7 @@ mod tests {
             Command::GoToRecentDirectory,
             Command::JoinSession,
             Command::GoToDirectory,
+            Command::GoToFolderInNewTab,
             Command::ChangeFontWeight,
             Command::ChangeSoundVolume,
             Command::ChangeNoticePosition,
@@ -8088,6 +8120,9 @@ mod mute_tab_tests;
 // `Go to recent folder...`: the command's words, its key, and the rows of its list.
 #[cfg(test)]
 mod recent_directory_command_tests;
+// `Go to folder in new tab...`: the command's words, that it has no key and opens a list, and the rows of its list.
+#[cfg(test)]
+mod folder_in_new_tab_command_tests;
 // The commands that came with the palette's typed question, its lists of values and its page of keys: found by the words for them, and the chevron and the key that each has.
 #[cfg(test)]
 mod value_commands_tests;

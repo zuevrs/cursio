@@ -2736,6 +2736,7 @@ impl Workspace {
                 lasts: std::time::Duration::from_secs(60),
                 above_field: false,
                 error: false,
+                plain: false,
                 hold: Default::default(),
             });
             cx.spawn(async move |this, cx| {

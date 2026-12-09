@@ -23,6 +23,9 @@ pub(super) fn paths_not_here() -> String {
 pub(super) const NO_FOLDERS: &str =
     tr_const!("No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.");
 
+/// What the list of folders of `Go to folder in new tab...` says when it has nothing in it: a path is what it is for, so the sentence says how one begins.
+pub(super) const NO_FOLDERS_BY_PATH: &str = tr_const!("No recent folders yet. Type a path that begins with / or ~ to go to a folder.");
+
 /// What a window of another computer says to the list of folders: the commands and the folders that are remembered are this Mac's.
 pub(super) fn folders_not_here() -> String {
     tr_f!("The recent folders are {}'s: a window of another computer lists none.", crate::this_computer::in_a_sentence())
@@ -156,13 +159,35 @@ impl Workspace {
         if self.machine.is_some() {
             return (Vec::new(), folders_not_here());
         }
+        let entries = self.recent_folders(cx).iter().map(|(path, shown)| Entry::recent_directory(path, shown)).collect();
+        (entries, tr!(NO_FOLDERS).to_string())
+    }
+
+    /// The rows of the list of `Go to folder in new tab...` before a path is typed: the same folders as `Go to recent folder...` lists, and each opens a tab. A window of another computer
+    /// has none: what the record holds is this Mac's.
+    pub(super) fn folders_by_path_entries(&self, cx: &gpui_kit::App) -> (Vec<Entry>, String) {
+        if self.machine.is_some() {
+            return (Vec::new(), folders_not_here());
+        }
+        let entries = self.recent_folders(cx).iter().map(|(path, shown)| Entry::folder_to_open(path, shown)).collect();
+        (entries, tr!(NO_FOLDERS_BY_PATH).to_string())
+    }
+
+    /// The folders that the panes of the tab in front are in, and then the folders that the last commands were run in or named, each with the folder that holds it as it is shown (`~` for the
+    /// home folder): what the two lists of recent folders are made of. Only a folder that is there is listed, as `recent_paths::recent` asks the disk with `is_dir`.
+    fn recent_folders(&self, cx: &gpui_kit::App) -> Vec<(PathBuf, String)> {
         let panes = self.pane_folders(cx);
         let runs = self.history.own().runs();
         let home = crate::procinfo::home();
         let there = |path: &Path| path.is_dir();
         let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
-        let entries = found.iter().map(|path| Entry::recent_directory(path, &recent_paths::shown_folder(path, home.as_deref()))).collect();
-        (entries, tr!(NO_FOLDERS).to_string())
+        found
+            .into_iter()
+            .map(|path| {
+                let shown = recent_paths::shown_folder(&path, home.as_deref());
+                (path, shown)
+            })
+            .collect()
     }
 
     /// A folder of the list was picked: the shell of the pane that has the keyboard is told to go there (`recent_paths::cd_input`: the line being typed is put away, `cd`, the folder whole and

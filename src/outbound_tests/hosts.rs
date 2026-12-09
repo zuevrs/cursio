@@ -193,6 +193,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("127.0.0.1", "this computer: a forwarded port opened in the browser card (`forward.rs`), a dev server's link in a Thread (`chat_ui/cursor.rs`), and the page of a port (`workspace/tab_facts.rs`)"),
     ("localhost", "this computer, as above"),
     ("0.0.0.0", "recognised as this computer in the text of a Thread (`chat_ui/cursor.rs`), never contacted"),
+    // Mended to a deliberate change: the README's line for a PC links the install guide of the site, and the test that reads the README (`win_image_tests/readme.rs`) names that address.
+    ("cursio.dev", "the site of Cursio: the address of its install guide is written in the README and read there by a test of the text (`win_image_tests/readme.rs`), never fetched or opened by Cursio"),
     ("www.w3.org", "the XML namespace of an SVG (`assets.rs`, `chat_ui/mermaid.rs`, `chat_ui/visual.rs`): a name that is written, never fetched"),
     // Windows (build206, l3): the namespaces of the settings that the manifest of the two programs names, as a test of the package reads them.
     ("schemas.microsoft.com", "the XML namespaces of the settings in the manifest of the Windows programs (`release/windows/cursio.manifest`, read by `win_image_tests/manifest.rs`): names that are written, never fetched"),

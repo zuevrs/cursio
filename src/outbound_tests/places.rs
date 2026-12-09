@@ -171,6 +171,8 @@ const TEMP_PLACES: &[(&str, usize, &str)] = &[
     // The refresh sign of Antigravity's quotas starts one `agy -p /usage`, in the same temporary folder and with the same environment.
     ("limits/antigravity_ask.rs", 1, "the folder that the one `agy -p /usage` of the refresh sign is started in (`current_dir`): nothing is made, written or taken away there by Cursio, and Cursio puts nothing of its own in the program's environment but the terminal's name, no colour and the PATH of the agents"),
     ("mcp.rs", 1, "the picture that a tool takes: create_new 0600 (browser::save_shot_to), a link under the name is not followed"),
+    // Quick Look of a web address downloads the page for the system's panel to show: the folder is made new for each page, as the others that are written in are.
+    ("quicklook/fetch.rs", 1, "the folder that a page saved for Quick Look is put in: atomic_file::fresh_private_folder, new by mkdir 0700 where a taken name is skipped, and taken away when the next page is fetched"),
     // build322: the read of the models of an agent that no Thread has run (`models_probe`) runs in a folder of its own, as the text of a commit is asked for.
     ("models_probe.rs", 1, "the folder that a read of an agent's models runs in: atomic_file::fresh_private_folder, new by mkdir 0700 under the name that every list of sessions leaves out, taken away at the end of the read"),
     // b3508: the picture of a banner (the agent's tile) is a file that the system takes into its own keeping, so it is written where the system may read it.

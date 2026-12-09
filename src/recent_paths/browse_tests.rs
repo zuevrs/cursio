@@ -69,6 +69,22 @@ fn a_name_typed_after_the_last_separator_narrows_what_is_listed_without_regard_t
 }
 
 #[test]
+fn a_list_of_places_to_go_to_looks_at_the_folders_alone_and_a_name_that_only_a_file_has_names_nothing() {
+    let read = |folder: &Path| -> io::Result<Vec<Child>> {
+        if folder == Path::new("/home/me/work/") { Ok(work()) } else { Err(io::ErrorKind::NotFound.into()) }
+    };
+    let folders = |typed: &str| plan_with(false, typed, Some(Path::new("/home/me"))).expect("a path").folders_only().look_with(&read);
+    let all = folders("~/work/");
+    assert_eq!(names(&all), ["src", "target"], "no file is a row, and the hidden folder still is not");
+    assert!(all.names_the_folder(), "the folder itself is what Return opens when nothing is picked out of it");
+    assert_eq!(names(&folders("~/work/s")), ["src"]);
+    assert_eq!(names(&folders("~/work/.")), [".git"], "a hidden folder is listed when its name is begun with a dot");
+    assert_eq!(folders("~/work/READ").rows, Err(Trouble::Nothing { named: "READ".into() }), "README.md is a file: nothing is called that, as a folder");
+    let with_files = plan_with(false, "~/work/", Some(Path::new("/home/me"))).expect("a path").look_with(&read);
+    assert_eq!(names(&with_files), ["src", "target", "Cargo.toml", "README.md"], "the plan of the list of recent paths has the files too");
+}
+
+#[test]
 fn the_home_folder_alone_is_looked_at_as_its_folder_and_where_it_is_not_known_nothing_is() {
     let at_home = look_with(false, "~", Some(Path::new("/home/me")), &|folder| {
         assert_eq!(folder, Path::new("/home/me"));

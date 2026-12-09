@@ -1032,6 +1032,23 @@ impl Workspace {
         self.say_note(id, text, bad, lasts, false, cx);
     }
 
+    /// `say_for` for words that only tell: what is going on, what the person asked to stop, that there was nothing to do. It has no mark, which a tick would give as a success and a triangle as a fault.
+    pub(super) fn say_plain_for(&mut self, id: PaneId, text: String, lasts: Duration, cx: &mut Context<Self>) {
+        self.say_note(id, text, false, lasts, false, cx);
+        if let Some(note) = self.panes.get_mut(&id).and_then(|pane| pane.note.as_mut()) {
+            note.plain = true;
+        }
+    }
+
+    /// `say_plain_for` in the pane in front, the way `say_here` speaks: a window with no tab has the line at its foot, which has no mark for words that are not a fault.
+    pub(super) fn say_plain_here(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            self.notice(text, false, cx);
+            return;
+        };
+        self.say_plain_for(id, text, SETTLED, cx);
+    }
+
     /// What failed in a pane, and why: the note stays until the person puts it away, which a note of a few seconds never allowed (a failure that was gone before it was read).
     pub(super) fn say_error(&mut self, id: PaneId, text: String, cx: &mut Context<Self>) {
         self.put_note(id, text, true, None, false, cx);
@@ -1061,6 +1078,7 @@ impl Workspace {
             lasts: lasts.unwrap_or(TROUBLED),
             above_field,
             error: lasts.is_none(),
+            plain: false,
             hold: Default::default(),
         });
         cx.notify();

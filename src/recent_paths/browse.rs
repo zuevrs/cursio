@@ -127,6 +127,8 @@ pub struct Plan {
     keep: String,
     folder: PathBuf,
     leaf: String,
+    /// The list is of places to go to: the files of a folder are left out of its look.
+    folders_only: bool,
 }
 
 /// A plan for what is typed, spelled as `windows` spells a path; none when it is no path, or begins with `~` while the home folder is not known. The disk is not asked.
@@ -137,7 +139,7 @@ pub fn plan_with(windows: bool, typed: &str, home: Option<&Path>) -> Option<Plan
     let (keep, leaf) = split(windows, typed);
     // Without the separator at its end, so that the path of a row is the same whichever way it was typed.
     let folder: PathBuf = folder_of(&keep, home)?.components().collect();
-    Some(Plan { windows, keep, folder, leaf })
+    Some(Plan { windows, keep, folder, leaf, folders_only: false })
 }
 
 /// A plan for what is typed, spelled as this computer spells a path.
@@ -146,11 +148,18 @@ pub fn plan(typed: &str, home: Option<&Path>) -> Option<Plan> {
 }
 
 impl Plan {
+    /// The plan for a list of places to go to (`Go to folder in new tab...`): the look leaves the files out, so a name that only a file has is nothing named so.
+    pub fn folders_only(mut self) -> Plan {
+        self.folders_only = true;
+        self
+    }
+
     /// The look at what the plan was made for, reading the folder with `read` (the disk, or a test's own answer).
     pub fn look_with(self, read: &dyn Fn(&Path) -> io::Result<Vec<Child>>) -> Look {
-        let Plan { windows, keep, folder, leaf } = self;
+        let Plan { windows, keep, folder, leaf, folders_only } = self;
         let rows = match read(&folder) {
             Ok(all) => {
+                let all = if folders_only { all.into_iter().filter(|child| child.is_dir).collect() } else { all };
                 let rows = narrowed(all, &leaf);
                 if rows.is_empty() && !leaf.is_empty() { Err(Trouble::Nothing { named: leaf.clone() }) } else { Ok(rows) }
             }

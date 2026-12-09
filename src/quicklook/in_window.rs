@@ -62,6 +62,24 @@ fn url_of(file: &Path) -> Option<Retained<AnyObject>> {
     unsafe { msg_send![objc2::class!(NSURL), fileURLWithPath: &*path] }
 }
 
+/// Puts the panel away when it is up in this process, and says whether it was (the key over an address does that before it fetches anything).
+pub(super) fn put_away() -> bool {
+    let Some(_on_the_window_thread) = MainThreadMarker::new() else { return false };
+    // SAFETY: `sharedPreviewPanel` answers the one panel of the process or nil; the class is there since the program links its framework.
+    let panel: Option<Retained<AnyObject>> = unsafe { msg_send![objc2::class!(QLPreviewPanel), sharedPreviewPanel] };
+    let Some(panel) = panel else { return false };
+    // SAFETY: `isVisible` is asked of a window.
+    let up: Bool = unsafe { msg_send![&*panel, isVisible] };
+    if !up.as_bool() {
+        return false;
+    }
+    // SAFETY: `orderOut:` takes the sender, which is nobody here.
+    unsafe {
+        let _: () = msg_send![&*panel, orderOut: None::<&AnyObject>];
+    }
+    true
+}
+
 /// Shows these files in the system's panel in this process. `Some(true)` is a panel that is up for them, or one that was up and has been put away (a second press, as Finder's);
 /// `None` is that no panel could be started here (not the window's thread, or a panel that did not come on the screen), and the caller starts the child program.
 pub(super) fn show(files: &[PathBuf]) -> Option<bool> {

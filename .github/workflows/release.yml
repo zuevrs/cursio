@@ -356,9 +356,12 @@ jobs:
           # It comes after the sums because it adds to them. An Intel run has no arm64 dmg: the script finds nothing to copy there and writes nothing.
           sh release/stable_names.sh dist "$VERSION"
           who="Macs with Apple silicon"
-          if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then who="Macs with an Intel processor"; fi
+          # The first line names the Windows zip too, so that a person on a PC finds it where the title says "for Macs". The zip is made on the PC and put on the release by hand, so the line
+          # says where to look and not that it is there. An Intel run is a trial of the Mac build alone and says nothing of Windows.
+          windows=" For a PC with 64-bit Windows 11, take \`cursio-$VERSION-windows-x64.zip\` if it is among the files below."
+          if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then who="Macs with an Intel processor"; windows=""; fi
           {
-            echo "Cursio $VERSION, a test version for $who and macOS 15 or newer."
+            echo "Cursio $VERSION, a test version for $who and macOS 15 or newer.$windows"
             echo
             if [ "${NOTARIZED:-}" = true ]; then
               echo "It is signed with an Apple Developer ID certificate and notarized by Apple, so it opens with a double-click."

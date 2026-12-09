@@ -156,11 +156,13 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
         "the list does not say that the pages of the person's own are written, and what decides whether they are shown"
     );
     assert!(read("src/browser/native/windows/mod.rs").contains("const SHOWN: bool = "), "the switch that the list names is not in the file that it names");
-    // The README keeps ONE sentence about Windows and a link to this part, and the sentence of the floor of the Mac release is where it was.
+    // The README keeps ONE sentence about Windows and a link to the person's page, and the sentence of the floor of the Mac release is where it was.
     // Mended to the new fact: the README had a line about the other systems that named the part as "(On Windows, above)"; the part is not in the README
-    // any more, and the README's own line says "On a PC?" and links the heading.
+    // any more, and the README's own line says "On a PC?" and links the install guide of the website, since `docs/WINDOWS.md` is for whoever writes code for Windows and a person
+    // on a PC was sent to it for the steps.
     let readme = unix(&read(ROOT_README));
-    assert!(readme.contains("](docs/WINDOWS.md#what-does-not-work-yet)"), "the README does not link the Windows part");
+    assert!(readme.contains("](https://cursio.dev/install/#windows)"), "the README does not link the Windows steps of the install guide");
+    assert!(!readme.contains("](docs/WINDOWS.md"), "the README sends a person to the page for whoever writes the code");
     assert!(readme.contains("macOS 15 or newer"));
 }
 #[test]
@@ -195,13 +197,13 @@ fn the_readme_says_that_windows_11_is_the_only_windows_with_a_run_written_down_a
     assert!(first.contains("not a promise that it works there"), "{first}");
     assert!(!first.contains("first build for 64-bit Windows 10") && !first.contains("Windows 10 (version 1809 or newer) and Windows 11"), "{first}");
     // The README's one sentence about Windows says the same in short, in the Install part. Mended to the new fact: the README has no Download part, and
-    // the pointer links `docs/WINDOWS.md#what-does-not-work-yet` and not a part of its own.
+    // the pointer links the Windows steps of the install guide (`https://cursio.dev/install/#windows`), the person's page, and not `docs/WINDOWS.md`, which is for the code.
     let readme = unix(&read(ROOT_README));
     let install = part(&readme, "\n## Install\n");
     let pointer = install.lines().find(|line| line.starts_with("On a PC?")).expect("the Install part points a person on a PC to the Windows part");
     // Mended to the new fact (b4370): the pointer said "it has been run on no other Windows" and says now that the runs that are written down were on Windows 11.
     assert!(pointer.contains("64-bit Windows 11") && pointer.contains("the runs that are written down were on Windows 11") && !pointer.contains("Windows 10"), "{pointer}");
-    assert!(pointer.contains("](docs/WINDOWS.md#what-does-not-work-yet)"), "{pointer}");
+    assert!(pointer.contains("](https://cursio.dev/install/#windows)") && !pointer.contains("docs/WINDOWS.md"), "{pointer}");
     // The floor that the README names is the one that the installer and the doctor name (the README of the folder holds the same line).
     assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763") && unix(&read("src/doctor/windows.rs")).contains("Windows 10 version 1809"));
 }

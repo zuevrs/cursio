@@ -57,6 +57,8 @@ pub(super) enum LinkDo {
     Show(PathBuf),
     /// The page that a web address names opens in the Browser of the window, in the tab it has for pages or a new one.
     Preview(String),
+    /// What Quick Look shows for the link: the file in the system's panel, or the page of the address, fetched for it (`Workspace::quick_look_target`).
+    QuickLook(crate::quicklook::Target),
 }
 
 /// A line of the menu of a pane.
@@ -267,16 +269,23 @@ fn scrollback_line(listed: bool) -> MenuLine {
 
 /// The lines for a link or a path under the pointer (b3453; Rex Beta lists `Show in Finder` for a path and `Preview` for a link first in the menu of a pane): `Show in Finder` (`Show
 /// in Explorer` on a PC) for a path that names a file that is there, or a `file:` address of one, and `Preview` for a web address, which opens the page in the Browser of the window
-/// and not in the person's own browser. A mail address, an FTP address and a link that starts a program have no line here: the system has its own door for those, and the Browser
-/// shows none of them.
+/// and not in the person's own browser. A Mac's menu has `Quick Look \u{201c}name\u{201d}` after either, as Rex Beta's does: the file, or the page of the address, in the system's panel (the
+/// panel is the Mac's own, so a PC has no such line). A mail address, an FTP address and a link that starts a program have no line here: the system has its own door for those, and the
+/// Browser shows none of them.
 pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
+    let quick_look = |target: crate::quicklook::Target| {
+        let label = tr_f!("Quick Look \u{201c}{name}\u{201d}", name = crate::quicklook::name_of(&target));
+        (!crate::os_words::windows_words()).then(|| MenuLine::new(label, "link-quick-look", crate::keymap::live::shown("quick-look"), LineDo::Link(LinkDo::QuickLook(target))).with_icon(assets::EYE))
+    };
     let file = link.file.as_ref().map(|file| file.path.clone()).or_else(|| crate::links::local_file(&link.uri));
     if let Some(path) = file {
         let label = tr!(crate::os_words::file_words(tr_const!("Show in Finder")));
-        return vec![MenuLine::new(label, "link-show", "", LineDo::Link(LinkDo::Show(path))).with_icon(assets::FOLDER_OPEN)];
+        let show = MenuLine::new(label, "link-show", "", LineDo::Link(LinkDo::Show(path.clone()))).with_icon(assets::FOLDER_OPEN);
+        return std::iter::once(show).chain(quick_look(crate::quicklook::Target::File(path))).collect();
     }
     if crate::links::apps::is_web(&link.uri) {
-        return vec![MenuLine::new(tr!("Preview"), "link-preview", "", LineDo::Link(LinkDo::Preview(link.uri.clone()))).with_icon(assets::GLOBE)];
+        let preview = MenuLine::new(tr!("Preview"), "link-preview", "", LineDo::Link(LinkDo::Preview(link.uri.clone()))).with_icon(assets::GLOBE);
+        return std::iter::once(preview).chain(quick_look(crate::quicklook::Target::Web(link.uri.clone()))).collect();
     }
     Vec::new()
 }
@@ -612,6 +621,7 @@ impl Workspace {
                 self.browser_open_url(&page, window, cx);
                 self.touch(cx);
             }
+            LinkDo::QuickLook(target) => self.quick_look_target(target, cx),
         }
     }
 

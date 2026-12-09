@@ -945,6 +945,8 @@ impl Workspace {
                     Command::InsertRecentPath => self.machine.is_none() && front.is_some(),
                     // A `cd` is typed on the line of a shell that stands at its prompt, in this Mac's window: a Thread, a program in the pane, a page and a window of another computer have none to give it to.
                     Command::GoToDirectory => self.machine.is_none() && front.is_some_and(|tab| self.at_a_shell_prompt(tab.focused, cx)),
+                    // The disk that a path is looked into is this Mac's, and a tab is opened in the folder that is picked: no shell and no pane is needed, and a window of another computer lists none.
+                    Command::GoToFolderInNewTab => self.machine.is_none(),
                     // The folders are this Mac's too, and the one that is picked is gone to by the pane that has the keyboard, which can be told to only where a shell waits for a command.
                     Command::GoToRecentDirectory => self.machine.is_none() && self.front_is_at_a_prompt(cx),
                     // The sessions are this computer's: what runs on another one is for the Cursio that runs there to join, and a window of it lists none.
@@ -1420,6 +1422,7 @@ impl Workspace {
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
             Choice::GoToFolder(path) => self.go_to_folder(&path, window, cx),
+            Choice::OpenFolder(path) => self.open_folder_in_new_tab(path, window, cx),
             // A project of the page that `Move tab to project...` and the line of a tab's menu open: the tab goes there as a drop on its heading does (`tab_to_project.rs`).
             Choice::MoveTabTo { tab, root } => self.move_tab_to_project(tab, &root, cx),
             // A tab of the page that `Move pane to tab...` opens: the pane goes there as a drop on the tab does; a name typed that no tab has makes a tab of that name for it (`pane_to_tab.rs`, b5118).

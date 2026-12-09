@@ -168,9 +168,9 @@ pub(super) const SETTINGS_FILE_WORDS: &str = "config file settings file path cop
 /// does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. Under that line, while panes run in a server that outlives the
 /// window, the row says what the two Quits do with them (`quit_line`); nothing is asked at `Quit`. The line over the list of pages that says the server is not of this build says the same in a
 /// tooltip (`SERVER_APART_TIP` and `SERVER_APART_HINT`, `server_status_line`), so that a person who has just updated reads, where he first sees it, what it means, what is kept and what a new server costs.
-pub(super) const SERVER_APART_TIP: &str = tr_const!("Your panes run in a server that another build started");
+pub(super) const SERVER_APART_TIP: &str = tr_const!("Another build holds your panes");
 pub(super) const SERVER_APART_HINT: &str =
-    tr_const!("An update keeps them running. To start a server of this version, end all panes in About and open Cursio again");
+    tr_const!("An update keeps them running. Press to open About: end all panes there and open Cursio again to start a server of this version");
 pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window. Panes keep running; new abilities may wait for a new server.");
 pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
 pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit Cursio? Open it again to start a new server.");
@@ -709,9 +709,9 @@ impl SettingsView {
 
     /// The line over the list of pages: a dot, `Server`, and at the right end the word that says how it stands (`server_status`). The dot is the colour of a state at rest, or the one of a state that
     /// wants a look (a server that is not of this build). None where the window was told nothing, and in the strip of a narrow window, which has no room for a line of its own. A line that wants a
-    /// look says in a tooltip, where the person first meets it, where the panes are, that they are kept and what a new server costs (`SERVER_APART_TIP`); it is no press and has no control of its own,
-    /// and the row `Server` of About says the same in full and has the button.
-    pub(super) fn server_status_line(&self) -> Option<AnyElement> {
+    /// look says in a tooltip, where the person first meets it, where the panes are, that they are kept and what a new server costs (`SERVER_APART_TIP`), and it is a press that opens About, where the
+    /// row `Server` says the same in full and has the button: a person who has just updated read the word and had nowhere to go from it. A line at rest is only a word and is no press.
+    pub(super) fn server_status_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (word, at_rest) = server_status(self.about.server.as_ref())?;
         let theme = self.theme;
         let dot = if at_rest { theme.done } else { theme.waiting };
@@ -729,7 +729,17 @@ impl SettingsView {
             .child(widgets::dot(dot, controls::card_kit::DOT))
             .child(div().flex_1().min_w_0().truncate().child(tr!("Server")))
             .child(div().flex_none().text_color(theme.text_faint).child(word))
-            .when(!at_rest, |line| line.tooltip(widgets::tip(tr!(SERVER_APART_TIP), Some(tr!(SERVER_APART_HINT)), None, theme)));
+            .when(!at_rest, |line| {
+                // The corner and the hover are a page row's, so that the line that opens a page is lit as the rows under it are.
+                line.shaped(Form::of_height(controls::ICON_BUTTON))
+                    .cursor_pointer()
+                    .eased_hover_press_tone(&theme, crate::design::Tone::Panel)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.go(Page::About, window, cx);
+                        window.focus(&this.focus, cx);
+                    }))
+                    .tooltip(widgets::tip(tr!(SERVER_APART_TIP), Some(tr!(SERVER_APART_HINT)), None, theme))
+            });
         Some(named(line, || "settings-server-status".to_string()).into_any_element())
     }
 

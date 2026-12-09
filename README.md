@@ -39,7 +39,7 @@ Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.c
 
 This is an alpha (`0.1.0-alpha.11`), free under the [Apache-2.0](LICENSE) licence, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
-On a PC? There is a first build for 64-bit Windows 11, and the runs that are written down were on Windows 11: [what does not work yet](docs/WINDOWS.md#what-does-not-work-yet) has the steps and the list.
+On a PC? There is a first build for 64-bit Windows 11, and the runs that are written down were on Windows 11: the [install guide](https://cursio.dev/install/#windows) has the steps.
 
 ## What it does
 
