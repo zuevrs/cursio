@@ -40,6 +40,8 @@ mod windows_names_tests;
 mod odd_names_tests;
 #[cfg(test)]
 mod unread_status_tests;
+#[cfg(test)]
+mod raced_add_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -966,6 +968,33 @@ fn cannot_make(complaint: &str, under_claude: bool) -> String {
     }
 }
 
+/// How long to wait before each new ask when `git worktree add` ran into another one that ran at the same moment (`raced_with_another_add`): the other is whole in a few
+/// milliseconds, so the first pause is short and the last is the longest that a person does not notice in the making of a task.
+const RACE_PAUSES: [Duration; 3] = [Duration::from_millis(120), Duration::from_millis(400), Duration::from_millis(1200)];
+
+/// Whether `complaint` (what `Said::complaint` makes of git's words) is the failure of an add that went through the folder of worktrees at the moment another add had made the folder of
+/// its own and not yet written the files in it: `failed to read .git/worktrees/ID/commondir` (or `gitdir`), and on a Mac the reason that follows is `Undefined error: 0`, a read that came
+/// back empty. Git 2.50.1 does it about once in nine hundred adds that run ten or more at a time (several tasks made at once, as an agent that starts helpers does); the other add is
+/// whole a moment later and the same words then go through, so such a failure is asked again and no other is.
+fn raced_with_another_add(complaint: &str) -> bool {
+    let lower = complaint.to_lowercase();
+    lower.contains("failed to read") && lower.contains("worktrees") && (lower.contains("commondir") || lower.contains("gitdir"))
+}
+
+/// Asks `attempt` (given the number of the ask, from 0) and, for as long as it ends in the failure of a raced add, asks again after each of `pauses`: the last answer is the one given
+/// back, whole or not. An error of running git at all (`Err`) is given back at once, and so is any other failure of git.
+fn add_again(pauses: &[Duration], mut attempt: impl FnMut(usize) -> Result<Said, String>) -> Result<Said, String> {
+    let mut said = attempt(0)?;
+    for (round, pause) in pauses.iter().enumerate() {
+        if said.ok || !raced_with_another_add(&said.complaint()) {
+            break;
+        }
+        std::thread::sleep(*pause);
+        said = attempt(round + 1)?;
+    }
+    Ok(said)
+}
+
 /// `git worktree add -b`: the folder, on a branch of its own that begins where the base is. No network: the base is
 /// what the repository has. The task is marked as Cursio's. A folder that git could not complete is left by git as
 /// it found it.
@@ -987,7 +1016,14 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         // The branch is the remote's: one of that name is made here at the remote's commit, and follows it.
         Start::Remote => vec!["worktree", "add", "--track", "-b", &plan.branch, "--", &path, &remote],
     };
-    let said = run(&plan.project.main, &args, GIT_PATIENCE)?;
+    // Git makes the branch of a `Start::New` before it makes the folder, so an add that failed in the race had made it already: it is at the commit that was asked for (`plan` found no branch of that
+    // name), and the next ask puts the folder on it as it is, which is the same Worktree. A branch that is anywhere else is not the one this add made, and the `-b` ask goes on as it was.
+    let on_the_branch_made = ["worktree", "add", "--", path.as_str(), plan.branch.as_str()];
+    let said = add_again(&RACE_PAUSES, |round| {
+        let made_by_the_last_ask = round > 0 && plan.start == Start::New && tip_of(&plan.project.main, &plan.branch).is_some_and(|tip| tip == plan.base_commit);
+        let ask: &[&str] = if made_by_the_last_ask { &on_the_branch_made } else { &args };
+        run(&plan.project.main, ask, GIT_PATIENCE)
+    })?;
     if !said.ok {
         return Err(cannot_make(&said.complaint(), std::env::var_os("CLAUDECODE").is_some_and(|set| !set.is_empty())));
     }
