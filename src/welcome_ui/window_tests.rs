@@ -836,11 +836,13 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_any_size_in_any_
                     let across = (ax + aw).min(bx + bw) - ax.max(*bx);
                     let down = (ay + ah).min(by + bh) - ay.max(*by);
                     let one_in_the_other = a.starts_with("welcome-switch") && b.starts_with("welcome-switch");
-                    // Mended to the new fact (b5754): the line that names the dots stands in the body under the marks, so in a low window where the body scrolls what is under its fold is clipped by
-                    // the body and has a place on paper beyond it, over the switch that stands under the body; what is not drawn is not over anything.
-                    let in_the_body = |name: &str| name.starts_with("welcome-mark-") || name == "welcome-legend" || name.starts_with("welcome-failed-");
+                    // Mended to the new fact: the line that names the dots stands with the switch under the body and not in it, so in a low window, where the body scrolls, what is under the body's fold is
+                    // clipped by the body and has a place on paper beyond it, over the line and the switch that stand under the body; what is not drawn is not over anything. The line and the switch are
+                    // over each other's place at no size.
+                    let in_the_body = |name: &str| name.starts_with("welcome-mark-") || name.starts_with("welcome-failed-");
+                    let under_the_body = |name: &str| name.starts_with("welcome-switch") || name == "welcome-legend";
                     let low = size.1 < 540.0;
-                    let clipped = low && ((in_the_body(a) && b.starts_with("welcome-switch")) || (a.starts_with("welcome-switch") && in_the_body(b)));
+                    let clipped = low && ((in_the_body(a) && under_the_body(b)) || (under_the_body(a) && in_the_body(b)));
                     assert!(one_in_the_other || clipped || !(across > 1.0 && down > 1.0), "{state} at {size:?}: {a} and {b} are one over the other");
                 }
             }
@@ -882,11 +884,11 @@ fn in_a_low_window_a_body_that_is_longer_than_the_card_scrolls_under_a_fixed_foo
     assert!(!describe(cx, &small).contains("  scroll:"), "{}", describe(cx, &small));
 }
 
-/// What Continue gives stays in the first view whatever the window and the text: in a window too low for the marks only they scroll, and the switch with its sentence and Continue stand where they stood
-/// while the marks go (the sizes are the least window, 560 by 360, at the text 125 % and 140 % large, and a window of 480 by 300).
+/// What Continue gives stays in the first view whatever the window and the text: in a window too low for the marks only they scroll, and the line that names the dots, the switch with its sentence and
+/// Continue stand where they stood while the marks go (the sizes are the least window, 560 by 360, at the text 125 % and 140 % large, and a window of 480 by 300).
 #[gpui_kit::test]
 fn the_switch_and_its_sentence_stay_in_the_first_view_while_only_the_marks_scroll(cx: &mut TestAppContext) {
-    const NOT_SCROLLED: [&str; 3] = ["welcome-switch", "welcome-switch-words", "welcome-next"];
+    const NOT_SCROLLED: [&str; 4] = ["welcome-legend", "welcome-switch", "welcome-switch-words", "welcome-next"];
     for size in [(480.0, 300.0), (448.0, 288.0), (400.0, 257.0)] {
         let (_guard, handle, view) = welcome_window(cx, every_agent_ready(), None, size);
         let at_rest = spots(cx, handle);
@@ -898,12 +900,50 @@ fn the_switch_and_its_sentence_stay_in_the_first_view_while_only_the_marks_scrol
         }
         let [_, switch_y, _, switch_h] = at_rest["welcome-switch-words"];
         assert!(switch_y + switch_h <= at_rest["welcome-next"][1] + 1.0, "the sentence is over Continue at {size:?}: {at_rest:?}");
+        let [_, legend_y, _, legend_h] = at_rest["welcome-legend"];
+        assert!(legend_y + legend_h <= switch_y + 1.0, "the line that names the dots is not over the switch's row at {size:?}: {at_rest:?}");
         scroll_to(cx, handle, &view, most);
         let at_the_end = spots(cx, handle);
         for name in NOT_SCROLLED {
             assert_eq!(at_rest[name], at_the_end[name], "{name} went with the marks at {size:?}");
         }
     }
+}
+
+/// The line that names the dots is in the first view at the least window (560 by 360) at every size of text the window has, from 100 % to 140 %: the window is that many points smaller as the text
+/// grows, so each size is the least window divided by the scale. It is whole inside the window, over the switch's row and under nothing that scrolls, in the states that have it (every agent here,
+/// one to sign in, and the screen that says it could not set an agent up). A text of 105 % was the first that put it under the fold, with the marks ending where it began.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_line_that_names_the_dots_is_in_the_first_view_of_the_least_window_at_every_size_of_text(cx: &mut TestAppContext) {
+    let (home, places) = home_where_claude_cannot_be_written("legend-floor");
+    let refusable = !can_write_where_it_should_not(&home);
+    for scale in [1.0_f32, 1.05, 1.1, 1.25, 1.4] {
+        let size = (560.0 / scale, 360.0 / scale);
+        for (state, rows) in [("every agent", every_agent_ready()), ("one to sign in", vec![signed_out(Agent::Claude), ready(Agent::Codex), away(Agent::Pi)])] {
+            let (_guard, handle, view) = welcome_window(cx, rows, None, size);
+            let at_rest = spots(cx, handle);
+            let [x, y, w, h] = at_rest["welcome-legend"];
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1, "{state} at {scale}: the line is at {x}, {y} ({w} by {h}), not in a window {size:?}");
+            let [_, switch_y, _, _] = at_rest["welcome-switch-words"];
+            assert!(y + h <= switch_y + 1.0, "{state} at {scale}: the line is over the switch's row: {at_rest:?}");
+            // It stays where it is while the marks scroll under it.
+            let most = cx.update(|cx| f32::from(view.read(cx).scroll.max_offset().y));
+            scroll_to(cx, handle, &view, most);
+            assert_eq!(at_rest["welcome-legend"], spots(cx, handle)["welcome-legend"], "{state} at {scale}: it went with the marks");
+        }
+        if refusable {
+            // The screen that says why Continue was refused has the line too, and the reason is above it in the body.
+            let (_guard, handle, view) = welcome_window(cx, every_agent_ready(), Some(places.clone()), size);
+            click(cx, handle, &view, "welcome-next");
+            let shown = spots(cx, handle);
+            let [_, legend_y, _, legend_h] = shown["welcome-legend"];
+            assert!(legend_y >= 0.0 && legend_y + legend_h <= size.1, "refused at {scale}: the line is at {legend_y} ({legend_h} high), not in a window {size:?}");
+            let (_, &[_, reason_top, _, _]) = shown.iter().find(|(name, _)| name.starts_with("welcome-failed-")).unwrap_or_else(|| panic!("no reason is drawn: {:?}", shown.keys().collect::<Vec<_>>()));
+            assert!(reason_top < legend_y, "refused at {scale}: the reason stands over the line that names the dots");
+        }
+    }
+    finish(&home);
 }
 
 #[gpui_kit::test]

@@ -7590,6 +7590,11 @@ mod light_tests;
 #[path = "server_light_attached_tests.rs"]
 mod light_attached_tests;
 
+/// What the server holds for panes with a long history: a measurement that is run by hand (the tests in it end at once unless a variable is set), for the choice of a default.
+#[cfg(test)]
+#[path = "server_scrollback_memory_tests.rs"]
+mod scrollback_memory;
+
 /// The loop that looks at the panes holds its server only for a look, so a server that nobody else holds is dropped and its plugin host ends.
 #[cfg(test)]
 #[path = "server_watch_tests.rs"]

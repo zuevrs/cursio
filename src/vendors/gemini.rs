@@ -350,7 +350,7 @@ pub static ACP_QUIRKS: GeminiQuirks = GeminiQuirks;
 
 impl VendorAcpQuirks for GeminiQuirks {
     /// A command that Gemini CLI moved to the background ends its call with `Command moved to background (PID: N). Output hidden. Press Ctrl+B to view.` (SEEN on 0.68.0, the real run of a command in the
-    /// background); it goes on after a Stop, and nothing says when it ends (`background::gemini`).
+    /// background); it goes on after a Stop, and no frame says when it ends: the number of the process is kept, and a look at the processes that no longer has it is the end (`background::gemini`).
     fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
         super::background::gemini(call, update)
     }

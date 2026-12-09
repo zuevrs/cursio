@@ -7,7 +7,7 @@
 //!
 //! WHEN IT GOES: when the agent says its end (Grok's notice); when the end that follows a Stop found commands to end, for the cards that end them, and the Thread says that the command was ended (`command_end.rs`);
 //! when a look at the processes finds a program of the command's name left running, which the tray lists as the program it is, with its own Stop and its time, and says better than this row does
-//! (`background_covered`); when the agent said the number of the process (Droid) and a look at the processes no longer has it (`background_gone`); or when the agent's program ends, as the window closes every row that
+//! (`background_covered`); when the agent said the number of the process (Droid, Gemini CLI) and a look at the processes no longer has it (`background_gone`); or when the agent's program ends, as the window closes every row that
 //! nothing can end any longer. What is told again makes no second row, and a start that comes after the end does not bring the command back. What a session says again as it is loaded is history, and makes none.
 
 use super::*;
@@ -129,8 +129,8 @@ impl Engine {
         }
     }
 
-    /// A look at the processes under the agent that has not the process that the agent said a command went to: the command is over, for the agent says no end of it (Droid: `Background process started (PID: N)`, and
-    /// no frame after it), and a row that stood for ever would keep the Thread awake and the Manager looking at it. Completed and not stopped, as a command that ended by itself is. Only a look that came `GONE_AFTER`
+    /// A look at the processes under the agent that has not the process that the agent said a command went to: the command is over, for the agent says no end of it (Droid: `Background process started (PID: N)`, Gemini CLI: `Command moved to background (PID: N)`, and
+    /// no frame after either), and a row that stood for ever would keep the Thread awake and the Manager looking at it. Completed and not stopped, as a command that ended by itself is. Only a look that came `GONE_AFTER`
     /// after the row was made counts, and never one that was cut short (`running::MOST_SEEN`), whose list had no room for the process. A row that names no process (the other agents') is never ended here: its
     /// program may run where no look reaches (Hermes Agent starts commands outside the agent's tree).
     pub(super) fn background_gone(&mut self, seen: &[crate::running::Seen], out: &mut Vec<Out>) {

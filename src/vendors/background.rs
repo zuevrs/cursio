@@ -25,7 +25,7 @@ pub struct BackgroundCommand {
     pub task: Option<String>,
     /// The command line, as the agent said it.
     pub command: String,
-    /// The number of the process that the agent says the command runs in, where it says one (Droid: `Background process started (PID: 56165)`). A look at the processes under the agent that has no such
+    /// The number of the process that the agent says the command runs in, where it says one (Droid: `Background process started (PID: 56165)`; Gemini CLI: `Command moved to background (PID: 79292)`). A look at the processes under the agent that has no such
     /// process is the end of the command, which no frame of the agent says (`engine::background`). `None` where the agent names no process, or one that cannot be a command's (0 and 1).
     pub pid: Option<i32>,
 }
@@ -85,10 +85,11 @@ pub fn hermes(call: &StoppedCall<'_>, _update: &Value) -> Option<BackgroundComma
     Some(BackgroundCommand { task: after(said, "- **session_id:**").map(str::to_string), command: given(call, "terminal:")?, pid: None })
 }
 
-/// Gemini CLI: `Command moved to background (PID: N)`; its title is the command.
+/// Gemini CLI: `Command moved to background (PID: N)`; its title is the command. The number is the process that the command runs in, as Droid's is, and a look at the processes that no
+/// longer has it is the command's end (`engine::background`), which no frame of Gemini CLI says.
 pub fn gemini(call: &StoppedCall<'_>, _update: &Value) -> Option<BackgroundCommand> {
-    call.results.iter().find(|words| opens_with_a_process(words, "Command moved to background"))?;
-    Some(BackgroundCommand { task: None, command: given(call, "")?, pid: None })
+    let said = call.results.iter().find(|words| opens_with_a_process(words, "Command moved to background"))?;
+    Some(BackgroundCommand { task: None, command: given(call, "")?, pid: process_of(said, "Command moved to background") })
 }
 
 /// Grok: the telling that carries a `rawOutput` of the type `BackgroundTaskStarted` and the task's id. The id is what its notices name the task by, so a telling with none is not read.
@@ -178,10 +179,15 @@ mod tests {
     }
 
     #[test]
-    fn gemini_says_the_command_by_its_title() {
+    fn gemini_says_the_command_by_its_title_and_the_process_by_its_number() {
         let said = "Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view.";
         let found = gemini(&call(SLEEP, None, vec!["content", said]), &json!({})).expect("the recorded words");
-        assert_eq!(found, BackgroundCommand { task: None, command: SLEEP.to_string(), pid: None });
+        // Mended to the new fact: the number is kept, for the end that no frame of Gemini CLI says (a look at the processes that has not the process).
+        assert_eq!(found, BackgroundCommand { task: None, command: SLEEP.to_string(), pid: Some(79292) });
+        // A number that no command has (0 and 1) or that is no process number is no process to look for: the command is still one.
+        for words in ["Command moved to background (PID: 1). Output hidden.", "Command moved to background (PID: 0). Output hidden.", "Command moved to background (PID: 99999999999). Output hidden."] {
+            assert_eq!(gemini(&call(SLEEP, None, vec![words]), &json!({})).map(|found| found.pid), Some(None), "{words}");
+        }
     }
 
     #[test]

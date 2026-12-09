@@ -117,6 +117,24 @@ fn the_check_tells_the_page_of_an_agent_whose_newest_version_is_inside_its_windo
     assert_eq!(about_page::AgentNewer::newest_bad_in(&record(Vec::new())), nothing);
 }
 
+/// An agent that is behind is told as one that has a newer version to offer or as one whose newest version has the fault too, and never as both and never as neither: the line and the `Update` that the page
+/// draws for a newer version follow `found_in`, the words that say an update does not help follow `newest_bad_in`, and both are made from the one record (`About::read`).
+#[cfg(unix)]
+#[test]
+fn an_agent_that_is_behind_is_offered_an_update_or_told_that_the_newest_has_the_fault_too_and_never_both() {
+    let gemini = VendorId::Gemini.spec();
+    let (inside, outside) = (gemini.known_bad[0].from, gemini.known_bad[0].before);
+    let record = |installed: &str, newest: &str| {
+        let look = crate::update_check::agents::AgentLook { key: gemini.key.into(), installed: installed.into(), newest: newest.into() };
+        crate::update_check::Record { agents: vec![look], ..crate::update_check::Record::default() }
+    };
+    let both = |record: &crate::update_check::Record| (about_page::AgentNewer::found_in(record).len(), about_page::AgentNewer::newest_bad_in(record).len());
+    assert_eq!(both(&record(inside, "0.72.1")), (0, 1), "behind inside the window, and the newest has the fault too: no newer version to offer, and the line that says why");
+    assert_eq!(both(&record("0.60.0", inside)), (0, 1), "behind below the window, and the newest is its first version");
+    assert_eq!(both(&record(inside, outside)), (1, 0), "the newest is out of the window: an update mends it");
+    assert_eq!(both(&record(outside, outside)), (0, 0), "the newest runs: nothing to say");
+}
+
 /// Where the newest Gemini CLI has the fault too, the row stands as an agent that works (a Thread does not need the hooks) with no `Update` and no `Needs an update`, the card's words stay under it and one more
 /// line says that an update does not help; where the newest is out of the window, or is not known, the row is as the test above has it, with its `Update`.
 #[cfg(unix)]

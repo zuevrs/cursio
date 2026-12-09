@@ -119,6 +119,24 @@ fn a_record_gives_one_row_for_cursio_when_its_version_is_newer_than_the_one_that
 }
 
 #[test]
+fn an_agent_whose_newest_version_is_one_its_card_knows_not_to_work_has_no_row_in_the_notice_and_one_whose_newest_is_outside_the_window_has() {
+    // Gemini CLI's card knows 0.66.0 up to the version before 0.72.2 not to work: an update to a version inside the window gives the same fault back, so the notice offers none.
+    let window = crate::vendors::VendorId::Gemini.spec().known_bad[0];
+    let mut notice = Notice { installed: INSTALLED.to_string(), ..Notice::default() };
+    let behind = |installed: &str, newest: &str| Record { answered: 1_800_000_000, agents: vec![AgentLook { key: "gemini".into(), installed: installed.into(), newest: newest.into() }], ..Record::default() };
+    let seen = |notice: &Notice| notice.rows.iter().map(|row| (row.name.clone(), row.installed.clone(), row.newest.clone())).collect::<Vec<_>>();
+    notice.learn(behind("0.60.0", window.from));
+    assert!(notice.rows.is_empty(), "behind, and the newest is the first version of the window: {:?}", seen(&notice));
+    notice.learn(behind(window.from, "0.72.1"));
+    assert!(notice.rows.is_empty(), "behind inside the window, and the newest is inside it too: {:?}", seen(&notice));
+    notice.learn(behind(window.from, window.before));
+    assert_eq!(seen(&notice), [("Gemini CLI".to_string(), window.from.to_string(), window.before.to_string())], "the first version out of the window is one to offer");
+    // The same two versions for an agent that has no window are a row, so the check above is the card's and not a rule of the notice.
+    notice.learn(Record { answered: 1_800_000_000, agents: vec![AgentLook { key: "claude".into(), installed: "0.5.0".into(), newest: window.from.into() }], ..Record::default() });
+    assert_eq!(notice.rows.len(), 1, "{:?}", seen(&notice));
+}
+
+#[test]
 fn a_window_keeps_a_file_when_either_half_of_the_check_runs_in_it_and_not_when_neither_does() {
     // `mark_shown`, `forget` and the end of an agent's update write `update.json` only where a half of the check is the window's, so that a window that
     // asks nothing never writes the data folder of whoever runs it.

@@ -289,15 +289,19 @@ pub fn jump_of(vendor: VendorId, installed: &str, newest: &str) -> Option<update
 
 /// The agents of a record that have a newer version out, in the order of the Agents page: the ones whose card still names a place for its
 /// newest version (a record that an older build kept may name an agent that has none) and whose two versions say that one is newer, and not the ones whose update line ran to its end and left
-/// the agent where it was while that version was the newest (`Record::is_stuck`: a line that cannot take it is not offered again for that version). Every
-/// other agent has no entry and no error. The notice's rows and the Agents page's lines are both made from this.
+/// the agent where it was while that version was the newest (`Record::is_stuck`: a line that cannot take it is not offered again for that version), and not the ones whose
+/// newest version is itself one that their card knows not to work (`catalogue::update_mends`: an update would give the same fault back, so there is nothing to offer, and the Agents page
+/// says so in a line of its own). Every other agent has no entry and no error. The notice's rows, the Agents page's lines and the count on its entry are all made from this.
 pub fn newer(record: &Record) -> Vec<Newer> {
     in_page_order()
         .filter_map(|vendor| {
             let spec = vendor.spec();
             let look = record.agents.iter().find(|look| look.key == spec.key)?;
-            (spec.update_feed.is_told() && update_version::is_newer(&look.installed, &look.newest) && !record.is_stuck(spec.key, &look.newest))
-                .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
+            (spec.update_feed.is_told()
+                && update_version::is_newer(&look.installed, &look.newest)
+                && !record.is_stuck(spec.key, &look.newest)
+                && catalogue::update_mends(spec, Some(&look.newest)))
+            .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
         })
         .collect()
 }

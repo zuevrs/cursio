@@ -1533,7 +1533,7 @@ fn install_quietly(w: &Where, adapter: &Adapter) -> Result<Looked, Failed> {
 /// here yet, or another version than the pinned one) is put on this computer, one after the other, so that the first Thread of that agent does not wait for
 /// npm (build81_thread_ready_start, `b4`: the first Thread of Claude Code in a fresh home took 53.8 s of its 55 s there) and a pinned adapter moves within
 /// minutes of the window starting, with no Thread needed (A741). Not in a test and not in a scripted window (they never reach for the network), and not
-/// where the person turned the direct start off. A Thread that starts while it goes on joins it (`Lock::take`).
+/// where the person turned the direct start off. A Thread that starts while it goes on joins it (`Lock::take`). The older folders whose day is over go first (`sweep_all`), for every agent.
 pub fn install_ahead() {
     if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() || off() {
         return;
@@ -1544,9 +1544,10 @@ pub fn install_ahead() {
     });
 }
 
-/// What `install_ahead` does on its own thread: the adapter of each agent that `wanted_ahead` names is put on the computer, one after the other, and what
-/// each came to is given back for a test to read, and told to no one else.
+/// What `install_ahead` does on its own thread: the folders of older versions whose day is over are taken away first (`sweep_all`, which asks nothing of npm), then the adapter of each
+/// agent that `wanted_ahead` names is put on the computer, one after the other, and what each came to is given back for a test to read, and told to no one else.
 pub(crate) fn put_ahead(w: &Where, been_here: &dyn Fn(&Adapter) -> bool) -> Vec<(&'static str, Result<Looked, Failed>)> {
+    sweep_all(&w.home, SystemTime::now());
     wanted_ahead(w, been_here).into_iter().map(|adapter| (adapter.name, install_quietly(w, &adapter))).collect()
 }
 
@@ -1635,6 +1636,15 @@ fn sweep_at(home: &Path, adapter: &Adapter, now: SystemTime) {
     // looks at its program again.
     if read_folder(home, adapter.name, "warmed").is_some_and(|done| !home.join(done).is_dir()) {
         remove_pointer(home, adapter.name, "warmed");
+    }
+}
+
+/// `sweep_at` for every adapter that a card runs through a package, with nothing installed and nothing asked of the network: what a window does as it starts. The sweep of one adapter
+/// otherwise runs where that adapter is installed or where a Thread of its agent starts, so the older folders of an agent whose Thread the person had stopped starting, or whose program
+/// was taken off, stayed for good, and an adapter folder is tens of megabytes of the support files that an uninstaller lists. A few reads of the one folder.
+pub(crate) fn sweep_all(home: &Path, now: SystemTime) {
+    for adapter in known() {
+        sweep_at(home, &adapter, now);
     }
 }
 
@@ -1962,3 +1972,7 @@ mod gone_tests;
 #[cfg(test)]
 #[path = "adapters_present_tests.rs"]
 mod present_tests;
+
+#[cfg(test)]
+#[path = "adapters_sweep_tests.rs"]
+mod sweep_tests;

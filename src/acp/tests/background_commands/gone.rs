@@ -1,4 +1,4 @@
-//! The end of a command that Droid put in the background, which no frame of Droid says. Droid says the number of the process that the command runs in (`Background process started (PID: 56165)`) and nothing after it, so
+//! The end of a command that Droid or Gemini CLI put in the background, which no frame of theirs says. Droid says the number of the process that the command runs in (`Background process started (PID: 56165)`) and nothing after it, and Gemini CLI says it too (`Command moved to background (PID: 79292)`), so
 //! the row that the Thread keeps for the command, which keeps the Thread awake, stood for ever unless a look at the processes happened to list the command's program by its name. A look at the processes under the agent
 //! that no longer has that process is the command's end. The frames are the ones that `background_commands.rs` has typed from the recording; the looks are the stand-ins of the program's own thread. No agent runs.
 
@@ -6,6 +6,9 @@ use super::*;
 
 /// The number that Droid says in the words of its call (`droid`).
 const PID: i32 = 56165;
+
+/// The number that Gemini CLI says in the words of its call (`gemini`).
+const GEMINI_PID: i32 = 79292;
 
 /// Droid's Thread with the command in the background: the row is at work, and the log of the window that watches it.
 fn with_the_command() -> (Talk, chat::ChatLog, &'static str) {
@@ -46,6 +49,29 @@ fn the_row_goes_when_a_look_no_longer_finds_the_process_that_droid_named() {
     // The number comes again (another program was given it): the command that ended is not brought back.
     look_after(&mut talk, &mut log, 2, running());
     assert_eq!(rows(&log), [(row.to_string(), AgentStatus::Completed)]);
+}
+
+#[test]
+fn the_row_goes_when_a_look_no_longer_finds_the_process_that_gemini_named() {
+    let wire = gemini("s1");
+    let (mut talk, mut log) = begun(wire.vendor);
+    for line in wire.lines.iter().cloned() {
+        talk.hears(line);
+    }
+    told_to(&mut log, &mut talk);
+    assert_eq!(rows(&log), [(wire.row.to_string(), AgentStatus::Running)]);
+    // The command runs: every look has its process (under a name that is no word of the command), and the row stands, however long it takes.
+    for after in [2, 5, 20] {
+        look_after(&mut talk, &mut log, after, vec![server(GEMINI_PID, 0, "worker")]);
+        assert_eq!(rows(&log), [(wire.row.to_string(), AgentStatus::Running)], "{after} s on");
+    }
+    // The first look that has other programs and not that one is its end (a number that Droid said is no sign of this command).
+    let told = look_after(&mut talk, &mut log, 2, vec![server(PID, 0, "worker")]);
+    assert_eq!(rows(&log), [(wire.row.to_string(), AgentStatus::Completed)], "{told:?}");
+    assert!(rows_told(&told), "{told:?}");
+    // The number comes again (another program was given it): the command that ended is not brought back.
+    look_after(&mut talk, &mut log, 2, vec![server(GEMINI_PID, 0, "worker")]);
+    assert_eq!(rows(&log), [(wire.row.to_string(), AgentStatus::Completed)]);
 }
 
 #[test]

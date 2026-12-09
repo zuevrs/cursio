@@ -48,9 +48,10 @@ fn the_line_that_says_why_continue_was_refused_is_in_the_first_view_of_the_lowes
     spots(cx, handle);
     let shown = spots(cx, handle);
     let [_, title_top, _, title_height] = shown["welcome-title"];
-    // The body ends where the switch's row begins, less the margin above it (8 in a low window); the fade over its foot dims the last `FADE` points of it.
+    // The body ends where what stands under it begins: the line that names the dots, which stands with the switch, or the switch's row less the margin above it (8 in a low window) where there is no
+    // such line. The fade over its foot dims the last `FADE` points of it.
     let [_, row_top, _, _] = shown["welcome-switch-words"];
-    let body_foot = row_top - 8.0;
+    let body_foot = shown.get("welcome-legend").map_or(row_top - 8.0, |legend| legend[1]);
     // The first of the lines: the one the screen scrolled to.
     let (name, &[_, top, _, height]) = shown
         .iter()

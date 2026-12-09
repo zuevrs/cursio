@@ -1,6 +1,6 @@
 //! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). It is ONE screen and asks nothing about which agent to start or which tab to
 //! open: a mark for each agent that Cursio knows with its name under it and one dot on it (lit where its program is here, amber where the agent says it is signed out, quiet
-//! where it is not here), one dim line that names the colours of the dots (`legend`: only the colours that stand), one sentence that is also the words of the one switch, and Continue. It has no
+//! where it is not here), one dim line that names the colours of the dots (`legend`: only the colours that stand, standing with the switch and not in the body that scrolls), one sentence that is also the words of the one switch, and Continue. It has no
 //! link, no block of text, no instruction and no button to sign in or to install: what an agent still needs is said where the agent is used (its Thread, Settings, Agents) and, where there
 //! is no agent that Continue can write for, by the one line that says why and where to go next (`plan::none_found_line`, `plan::sign_in_line_of`); what a mark stands for is said by the
 //! legend and by the mark when it is rested on. The agents that could not be set up for one reason are told in one red line (`by_cause`).
@@ -755,8 +755,8 @@ impl WelcomeView {
         plan::legend(&self.rows, &failed)
     }
 
-    /// The one dim line under the marks that names the dots: a small dot in the colour of each, and its words after it, side by side and breaking to a second line where the card is
-    /// too narrow for one. None while there is nothing to name.
+    /// The one dim line that names the dots: a small dot in the colour of each, and its words after it, side by side and breaking to a second line where the card is
+    /// too narrow for one. It stands over the switch, outside the body that scrolls. None while there is nothing to name.
     fn legend_line(&self, entries: &[plan::Entry]) -> Option<AnyElement> {
         if entries.is_empty() {
             return None;
@@ -959,7 +959,7 @@ impl Render for WelcomeView {
             self.bring_why -= 1;
             if self.bring_why > 0 {
                 cx.notify();
-            } else if let Some(line) = self.scroll.bounds_for_item(1 + usize::from(!self.legend().is_empty())) {
+            } else if let Some(line) = self.scroll.bounds_for_item(1) {
                 let (view, taken) = (self.scroll.bounds(), self.scroll.offset());
                 let fade = f32::from(px(FADE).min(view.size.height / 2.0));
                 let ends = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| (f32::from(bounds.top()), f32::from(bounds.bottom()));
@@ -983,8 +983,9 @@ impl Render for WelcomeView {
         // What Continue gives stands under it and is never scrolled out of the first view: ONE line or ONE switch with its sentence, whichever way things stand. The foot with Continue is under that.
         let mut parts: Vec<AnyElement> =
             vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(marks_per_row(f32::from(viewport.width)))).into_any_element()];
-        // The dots are named once, in one dim line under the marks (`legend_line`); the reasons that Continue was refused stand under it, one line for each reason (`by_cause`) and not for each agent.
-        parts.extend(self.legend_line(&self.legend()));
+        // The reasons that Continue was refused stand under the marks, one line for each reason (`by_cause`) and not for each agent. The dots are named once, in one dim line (`legend_line`) that is
+        // not one of these parts: it stands with the switch under the body, so that a low window or large text, which scroll the body, never take it under the fold.
+        let legend = self.legend_line(&self.legend());
         let reasons = by_cause(&self.failed);
         let last = reasons.len().saturating_sub(1);
         for (at, (agents, cause)) in reasons.into_iter().enumerate() {
@@ -1021,8 +1022,11 @@ impl Render for WelcomeView {
         } else {
             readiness.sign_in_only().map(|agents| self.line(no_widow(&plan::sign_in_line_of(agents))).into_any_element())
         };
-        // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own).
-        let settle = settle.filter(|_| !on_folders).map(|one| div().id("welcome-settle").flex_none().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).child(one));
+        // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own). What stands in it is the line that names the dots
+        // and, under it, the switch or the one line that says where to go next: both stay where they are while the body scrolls.
+        let settle: Vec<AnyElement> = legend.into_iter().chain(settle).collect();
+        let settle = (!on_folders && !settle.is_empty())
+            .then(|| div().id("welcome-settle").flex_none().flex().flex_col().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).children(settle));
         let body = if on_folders {
             self.body().children(self.folders_parts(window, cx))
         } else if settle.is_some() {

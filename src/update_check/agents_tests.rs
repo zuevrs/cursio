@@ -512,6 +512,22 @@ fn a_record_of_an_older_build_loads_with_nothing_of_the_agents_and_one_that_is_f
 }
 
 #[test]
+fn an_agent_whose_newest_version_is_inside_the_window_of_its_card_has_no_newer_version_to_offer_and_one_whose_newest_is_outside_it_has() {
+    // Gemini CLI's card knows 0.66.0 up to the version before 0.72.2 not to work. An update to a version inside the window gives the same fault back: it is no row, in the notice, on the
+    // Agents page and in the count, because all three are made from `newer`.
+    let card = VendorId::Gemini.spec().known_bad[0];
+    let (inside, outside) = (card.from, card.before);
+    let rows = |installed: &str, newest: &str| newer(&Record { agents: vec![found("gemini", installed, newest)], ..Record::default() });
+    let one = |installed: &str, newest: &str| Newer { vendor: VendorId::Gemini, installed: installed.into(), newest: newest.into() };
+    assert!(rows("0.60.0", inside).is_empty(), "behind, and the newest is the first version of the window");
+    assert!(rows(inside, "0.72.1").is_empty(), "behind inside the window, and the newest is inside it too");
+    assert_eq!(rows(inside, outside), [one(inside, outside)], "the newest is the first version out of the window: an update mends it");
+    assert_eq!(rows("0.60.0", "9.9.9"), [one("0.60.0", "9.9.9")], "a version far past the window is a row too");
+    // A card with no rows has no window: the same two numbers are a row for Claude Code.
+    assert_eq!(newer(&Record { agents: vec![found("claude", "0.5.0", inside)], ..Record::default() }).len(), 1);
+}
+
+#[test]
 fn the_agents_that_have_a_newer_version_are_the_ones_whose_two_versions_say_so_in_the_order_of_the_agents_page() {
     // Codex is listed before Claude Code here and comes after it in the answer: the Agents page is the order.
     let record = Record {
