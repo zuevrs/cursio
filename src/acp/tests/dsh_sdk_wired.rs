@@ -23,6 +23,8 @@ mod permissions_and_goal;
 mod signals;
 // The second start after a Stop: said when it begins, and said again when the new server does not open within what a first start is given.
 mod second_start;
+// A helper that goes on after its turn: at work and apart from it, kept by no turn, ended by the server's word, and ended with the process by a Stop.
+mod helpers_apart;
 
 /// The engine of a Thread of dsh on its SDK, the bridge, and the server that the bridge speaks to.
 struct DshWired {

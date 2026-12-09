@@ -27,7 +27,7 @@ fn call(goals: &[&str]) -> Value {
 /// The update that completes it, with the text as Hermes writes it (a Python `json.dumps`, with a space after each colon and comma).
 fn dispatched(goals: &[&str]) -> Value {
     let words = format!(
-        r#"{{"status": "dispatched", "mode": "background", "count": {}, "delegation_id": "deleg_55571599", "goals": {}}}"#,
+        r#"{{"status": "dispatched", "mode": "background", "count": {}, "delegation_id": "deleg_55571599", "goals": {}, "subagent_ids": ["sa-0-6c1d9e2a"]}}"#,
         goals.len(),
         json!(goals).to_string().replace("\",\"", "\", \"")
     );
@@ -50,8 +50,10 @@ fn the_two_frames_make_one_card_with_the_goal_as_what_it_was_sent_to_do_and_no_r
     assert_eq!(assigned(&told, CALL).as_deref(), Some(GOAL), "the goals are the card's prompt, without the number of the list: {told:?}");
     talk.update(dispatched(&[GOAL]));
     let told_next = talk.heard();
-    let ended = endings(&told_next, CALL);
-    assert!(matches!(ended.as_slice(), [(true, said)] if !said.trim().is_empty() && !said.contains(['{', '"']) && !said.contains('\n')), "the card ends where the call does, in plain words of one line and not the JSON: {told_next:?}");
+    // Mended to the new fact (the launch of a helper that goes on, `hermes_antigravity_helpers_held.rs`): the answer says `background`, so the card of the call stays at work with the helper and the roster has it; the pin said that the
+    // card ended where the call did, in the plain words `dispatched in the background`. The JSON is still shown nowhere.
+    assert!(endings(&told_next, CALL).is_empty(), "the card stays at work while its helper does: {told_next:?}");
+    assert_eq!(roster(&told_next).iter().map(|helper| helper.parent_call.as_deref()).collect::<Vec<_>>(), [Some(CALL)], "the helper is the card's: {told_next:?}");
     assert!(rows(&told_next).iter().all(|row| row.id == CALL), "no other row: {told_next:?}");
     assert!(!format!("{told:?}{told_next:?}").contains("delegation_id"), "no raw JSON anywhere: {told:?} {told_next:?}");
     assert_eq!(rows(&told).len(), 1, "{told:?}");
@@ -78,8 +80,9 @@ fn two_goals_are_one_card_that_says_the_first_and_how_many_more_with_both_as_its
     assert_eq!(found.len(), 1, "one card for one call: {told:?}");
     assert!(found[0].title.starts_with(GOAL) && found[0].title.contains("+1"), "the first goal and the number of the others: {told:?}");
     assert_eq!(assigned(&told, CALL), Some(format!("1. {GOAL}\n2. {OTHER}")), "both goals are the card's prompt, in the list that Hermes wrote: {told:?}");
-    let ended = endings(&told, CALL);
-    assert!(matches!(ended.as_slice(), [(true, said)] if !said.trim().is_empty() && !said.contains(['{', '"'])), "{told:?}");
+    // Mended to the new fact (the launch of a helper that goes on): the card stays at work with its helper, and the two goals are ONE helper, as the call is one card and the helpers' words come in one message; the pin said that the card ended in plain words.
+    assert!(endings(&told, CALL).is_empty(), "{told:?}");
+    assert_eq!(roster(&told).len(), 1, "{told:?}");
 }
 
 #[test]

@@ -23,7 +23,7 @@ use std::time::Duration;
 /// The most that one Thread lists. A build that starts forty compilers is not forty rows of a card.
 pub const MOST_ROWS: usize = 12;
 /// The most processes that one look reads: the tree under an agent that starts more than this is not a list to show.
-const MOST_SEEN: usize = 96;
+pub const MOST_SEEN: usize = 96;
 /// The lines of a program's output that a row keeps.
 pub const TAIL_LINES: usize = 5;
 /// How long a process must be seen to have been left behind before it is listed. The last child of a command that is still going out when the

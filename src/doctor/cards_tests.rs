@@ -432,7 +432,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact again (the call that hands work to a helper): a second, `helper_frame`, which words that call as a card named by the helper's role; the pin said `quirks: 1`.
     // Mended to the new fact once more (the plan that its `plan` mode saves as a file): a third quirk, `plan_in_file`, which reads that file's words as the plan; the pin said `quirks: 2`.
     // Mended to the new fact once more (the real Antigravity 1.5.14 of 2026-12-06): a fourth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 3`.
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 4") && agy.contains("hooks: hooks"), "{agy}");
+    // Mended to the new fact once more (a helper that goes on after its call): a fifth, `holds_helpers_by_turn`, which closes a helper that nothing ended at the end of the turn after the one that launched it; the pin said `quirks: 4`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 5") && agy.contains("hooks: hooks"), "{agy}");
     // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.

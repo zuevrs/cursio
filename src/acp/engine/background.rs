@@ -7,10 +7,13 @@
 //!
 //! WHEN IT GOES: when the agent says its end (Grok's notice); when the end that follows a Stop found commands to end, for the cards that end them, and the Thread says that the command was ended (`command_end.rs`);
 //! when a look at the processes finds a program of the command's name left running, which the tray lists as the program it is, with its own Stop and its time, and says better than this row does
-//! (`background_covered`); or when the agent's program ends, as the window closes every row that nothing can end any longer. What is told again makes no second row, and a start that comes after the end does not bring
-//! the command back. What a session says again as it is loaded is history, and makes none.
+//! (`background_covered`); when the agent said the number of the process (Droid) and a look at the processes no longer has it (`background_gone`); or when the agent's program ends, as the window closes every row that
+//! nothing can end any longer. What is told again makes no second row, and a start that comes after the end does not bring the command back. What a session says again as it is loaded is history, and makes none.
 
 use super::*;
+
+/// How long a command's row stands before a look at the processes may end it for not having the command's process: a look that was taken just before the process began is no word of its end.
+const GONE_AFTER: Duration = Duration::from_secs(3);
 
 /// How many letters of a command its row keeps: the window cuts it to a line of the tray, and a roster of more than `osc::REPORT_LIMIT` bytes is dropped whole.
 const MOST_COMMAND: usize = 200;
@@ -37,7 +40,11 @@ impl Engine {
         };
         let Some(found) = found else { return };
         let id = found.task.unwrap_or_else(|| call.to_string());
-        self.background_begins(&id, &found.command, out);
+        if self.background_begins(&id, &found.command, out)
+            && let Some(pid) = found.pid
+        {
+            self.background_pids.push((id, pid, self.now));
+        }
     }
 
     /// A command in the background, or its end, said in a notice of the agent's own (`VendorRpcAction::BackgroundTask`). The end of a command that was never seen to begin comes to nothing, and what is over stays over.
@@ -55,10 +62,11 @@ impl Engine {
         }
     }
 
-    /// The row of a command that began. One that is there already (told again by the call and by a notice) stays as it is, and so does one that is over: a late word of the start does not begin it again.
-    fn background_begins(&mut self, id: &str, command: &str, out: &mut Vec<Out>) {
+    /// The row of a command that began. One that is there already (told again by the call and by a notice) stays as it is, and so does one that is over: a late word of the start does not begin it again. Whether
+    /// the row is new.
+    fn background_begins(&mut self, id: &str, command: &str, out: &mut Vec<Out>) -> bool {
         if id.trim().is_empty() || self.chat.roster.agents().iter().any(|row| row.id == id) {
-            return;
+            return false;
         }
         let words = cut(command, MOST_COMMAND);
         let row = plan::Subagent {
@@ -75,6 +83,7 @@ impl Engine {
         if self.chat.roster.told_by_task("", vec![row]) {
             self.tell_roster(out);
         }
+        true
     }
 
     /// The row `id` is over, as `how` says: completed where the agent said the end or another row lists the program, stopped where the Thread ended the command. Whether the roster changed.
@@ -115,6 +124,33 @@ impl Engine {
         for id in covered {
             changed |= self.background_over(&id, plan::AgentStatus::Completed);
         }
+        if changed {
+            self.tell_roster(out);
+        }
+    }
+
+    /// A look at the processes under the agent that has not the process that the agent said a command went to: the command is over, for the agent says no end of it (Droid: `Background process started (PID: N)`, and
+    /// no frame after it), and a row that stood for ever would keep the Thread awake and the Manager looking at it. Completed and not stopped, as a command that ended by itself is. Only a look that came `GONE_AFTER`
+    /// after the row was made counts, and never one that was cut short (`running::MOST_SEEN`), whose list had no room for the process. A row that names no process (the other agents') is never ended here: its
+    /// program may run where no look reaches (Hermes Agent starts commands outside the agent's tree).
+    pub(super) fn background_gone(&mut self, seen: &[crate::running::Seen], out: &mut Vec<Out>) {
+        let rows: Vec<String> = self.chat.roster.agents().iter().filter(|row| is_background(row)).map(|row| row.id.clone()).collect();
+        self.background_pids.retain(|(id, ..)| rows.contains(id));
+        if self.background_pids.is_empty() || seen.len() >= crate::running::MOST_SEEN {
+            return;
+        }
+        let now = self.now;
+        let gone: Vec<String> = self
+            .background_pids
+            .iter()
+            .filter(|(_, pid, since)| now.saturating_sub(*since) >= GONE_AFTER && !seen.iter().any(|process| process.pid == *pid))
+            .map(|(id, ..)| id.clone())
+            .collect();
+        let mut changed = false;
+        for id in &gone {
+            changed |= self.background_over(id, plan::AgentStatus::Completed);
+        }
+        self.background_pids.retain(|(id, ..)| !gone.contains(id));
         if changed {
             self.tell_roster(out);
         }

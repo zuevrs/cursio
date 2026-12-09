@@ -49,7 +49,8 @@ fn replayed(label: &str, lines: &[String]) -> Vec<String> {
 fn the_tab_keeps_the_words_of_the_person_when_hermes_names_the_exchange_from_the_note() {
     let lines = replay(VendorId::Hermes, "hermes/hermes_helper").lines;
     assert!(titled(&lines).is_empty(), "no name is told for the summary of the note: {:?}", titled(&lines));
-    let named: Vec<&String> = lines.iter().filter(|line| line.starts_with("Told") && line.contains(" task=")).collect();
+    // Mended to the new fact: a helper that went on after its call is told to the rail with a `task=` of its own (`Told subagent=`), which names no pane; only a `Told state=` line does.
+    let named: Vec<&String> = lines.iter().filter(|line| line.starts_with("Told state=") && line.contains(" task=")).collect();
     assert_eq!(named.len(), 3, "each message of the person names the pane once, and nothing else does: {named:?}");
     assert!(named[0].starts_with("Told state=Working task=\"Use delegate_task to have a sub-agent read README.md"), "the first words of the person are the name: {}", named[0]);
     assert!(named.iter().all(|line| line.starts_with("Told state=Working task=\"Use delegate_task")), "{named:?}");

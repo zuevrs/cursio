@@ -78,12 +78,16 @@ impl Engine {
             .or_else(|| agent.clone())
             .unwrap_or_else(|| "Subagent".to_string());
         let status = update.get("state").and_then(status_of).or_else(|| known.as_ref().map(|known| known.status)).unwrap_or(plan::AgentStatus::Running);
+        // Over dsh's SDK a helper runs apart from the turn that began it and says its own end (`subagent.finished`, which wakes the agent: `dsh_sdk::signals`), as the helper of dsh's ACP profile does
+        // (`held_helpers.rs`): so the roster has it running apart, the parent's turn ends done for now and not done while it works, and the Thread keeps its card at work. Where an agent's helpers say
+        // nothing of how they run (Codex's adapter) the row is as it always was.
         let sub = plan::Subagent {
             id: id.to_string(),
             agent: agent.clone().unwrap_or_else(|| "subagent".to_string()),
             description: title.clone(),
             task: title.clone(),
             status,
+            detached: self.on_sdk_bridge(),
             ..plan::Subagent::default()
         };
         if self.chat.roster.told_by_task(id, vec![sub]) {

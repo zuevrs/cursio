@@ -17,7 +17,8 @@ ToolBegan id="18cba7a8-7277-4d70-b6b9-1877e47d2a61" kind="subagent" title="READM
 Working doing="README Reader" secs=5
 Assigned id="18cba7a8-7277-4d70-b6b9-1877e47d2a61" text="Read the file README.md located in the folder /work/project Return only its first line, exactly as it appears (verbatim). If the file does not exist, say so explicitly."
 Told state=Working activity="README Reader"
-ToolEnded id="18cba7a8-7277-4d70-b6b9-1877e47d2a61" ok=true title="README Reader" details=[]
+Subagents items=[18cba7a8-7277-4d70-b6b9-1877e47d2a61:research:running:desc="README Reader":tool=-:calls=0:tokens=0]
+Told subagent={id="18cba7a8-7277-4d70-b6b9-1877e47d2a61" name="research" task="README Reader" activity="README Reader" done=false}
 Said fresh=false text="I"
 Said fresh=false text="'ve"
 Said fresh=false text=" launched"
@@ -46,7 +47,7 @@ Said fresh=false text=" I"
 Said fresh=false text=" answer"
 Said fresh=false text="."
 Done how=fine words="done" secs=10
-Told state=Done message="I've launched a subagent to read README.md — waiting for its reply before I answer."
+Told state=Done message="I've launched a subagent to read README.md — waiting for its reply before I answer." background=1
 Started
 Said fresh=false text="\n\nThe"
 Told state=Working
@@ -74,6 +75,7 @@ Said fresh=false text="#"
 Said fresh=false text=" Sample"
 Said fresh=false text=" Project"
 Said fresh=false text=" README\n```"
+Subagents items=[18cba7a8-7277-4d70-b6b9-1877e47d2a61:research:aborted:desc="README Reader":tool=-:calls=0:tokens=0]
 Done how=fine words="done" secs=12
 Told state=Done message="The subagent read README.md. Its first line is: # Sample Project README"
 Person says text="Use invoke_subagent with the workspace branch to read README.md in this folder and tell me its first line; wait for it before you answer."
@@ -85,7 +87,8 @@ ToolBegan id="8fe17aca-5590-4e54-bf75-2a9bbe1dfdc2" kind="subagent" title="READM
 Working doing="README Reader" secs=3
 Assigned id="8fe17aca-5590-4e54-bf75-2a9bbe1dfdc2" text="Read the file README.md located at /work/project/README.md. Return only its first line, exactly as it appears (verbatim). If the file does not exist, say so explicitly."
 Told state=Working activity="README Reader"
-ToolEnded id="8fe17aca-5590-4e54-bf75-2a9bbe1dfdc2" ok=true title="README Reader" details=[]
+Subagents items=[18cba7a8-7277-4d70-b6b9-1877e47d2a61:research:aborted:desc="README Reader":tool=-:calls=0:tokens=0, 8fe17aca-5590-4e54-bf75-2a9bbe1dfdc2:research:running:desc="README Reader":tool=-:calls=0:tokens=0]
+Told subagent={id="8fe17aca-5590-4e54-bf75-2a9bbe1dfdc2" name="research" task="README Reader" activity="README Reader" done=false}
 Said fresh=false text="I"
 Said fresh=false text="'ve"
 Said fresh=false text=" launched"
@@ -118,4 +121,4 @@ Said fresh=false text=" its"
 Said fresh=false text=" reply"
 Said fresh=false text=" before I answer."
 Done how=fine words="done" secs=5
-Told state=Done message="I've launched a subagent in a branched workspace to read README.md — waiting for its reply before I answer."
+Told state=Done message="I've launched a subagent in a branched workspace to read README.md — waiting for its reply before I answer." background=1

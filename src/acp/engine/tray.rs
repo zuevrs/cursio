@@ -82,6 +82,8 @@ impl Engine {
         self.tell_tray(out);
         // A command that the agent said went to the background and that this look found left running is listed as the program it is, with its own Stop (`background.rs`).
         self.background_covered(out);
+        // A command whose process the agent named and that no look finds any longer is over (`background.rs`).
+        self.background_gone(&seen, out);
     }
 
     /// Tells the window the list, when it is a different one, or the same one after a while.

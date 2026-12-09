@@ -1023,6 +1023,9 @@ pub struct Engine {
     own: Option<own_turn::Own>,
     /// The helpers that run apart and that a turn has already ended over, for an agent whose card holds them by turn (`VendorAcpQuirks::holds_helpers_by_turn`, `held_helpers.rs`): the ids that the next end closes.
     held_apart: Vec<String>,
+    /// The commands that an agent said went to the background in a process of this number, for an agent that says it (`vendors::background::BackgroundCommand::pid`): the id of the command's row, the number and
+    /// the engine's time when the row was made. A look at the processes that has not the number is the end of the command (`background.rs`).
+    background_pids: Vec<(String, i32, Duration)>,
     /// Whether this agent asks its own questions in a way that the Thread shows, as its card says of what it answered to `initialize` (`VendorAcpQuirks::asks_by_itself`): it is then given none of
     /// Cursio's question tool. Read at every `initialize`.
     asks_itself: bool,
@@ -1291,6 +1294,7 @@ impl Engine {
             starts_own_turns: false,
             own: None,
             held_apart: Vec::new(),
+            background_pids: Vec::new(),
             asks_itself: false,
             fork_method: None,
             forked: None,

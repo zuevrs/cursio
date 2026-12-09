@@ -3903,6 +3903,16 @@ impl ChatLog {
             .and_then(|places| places.last().copied())
             .filter(|at| *at >= turn && matches!(self.items.get(*at), Some(Item::Tool(tool)) if tool.id == id))
             .or_else(|| self.running_before(turn, id))
+            .or_else(|| self.carried_helper(id))
+    }
+
+    /// The card of a helper that its agent announced itself and that the roster says runs apart from its turn (`jobs_apart`): the helper's own id names the card, and the card stays at work through the turns that
+    /// follow, so what is said of it later, its end above all, is said of that card and not of a new one in whichever turn is then at work.
+    fn carried_helper(&self, id: &str) -> Option<usize> {
+        if !self.subagents.iter().any(|sub| sub.detached && sub.id == id && sub.parent_call.as_deref() == Some(id)) {
+            return None;
+        }
+        self.items.iter().rposition(|item| matches!(item, Item::Tool(tool) if tool.id == id && tool.state == ToolState::Running))
     }
 
     /// The last tool called `id` that is still at work and began before `turn` (a message was steered into the turn after it) and after the last
@@ -3945,11 +3955,16 @@ impl ChatLog {
     /// omp's roster says is `detached`): the one thing the log has to go by for work that goes on after its turn was cut. The ids are the rows'.
     fn jobs_apart(&self) -> Vec<String> {
         use crate::acp::plan::AgentStatus;
-        self.subagents
-            .iter()
-            .filter(|sub| sub.detached && matches!(sub.status, AgentStatus::Pending | AgentStatus::Running))
-            .filter_map(|sub| Some(format!("{}:{}", sub.parent_call.as_deref()?, sub.id)))
-            .collect()
+        let mut rows = Vec::new();
+        for sub in self.subagents.iter().filter(|sub| sub.detached && matches!(sub.status, AgentStatus::Pending | AgentStatus::Running)) {
+            let Some(call) = sub.parent_call.as_deref() else { continue };
+            rows.push(format!("{call}:{}", sub.id));
+            // A helper that the agent announced itself (`subagent_update`) has a card that its own id names and is the call that began it, so that card is the row of the job.
+            if call == sub.id {
+                rows.push(sub.id.clone());
+            }
+        }
+        rows
     }
 
     /// The ids of the steps among the items from `from` on that name one of `calls` as the call they are a step of.

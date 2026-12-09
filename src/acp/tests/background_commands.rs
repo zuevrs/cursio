@@ -379,3 +379,6 @@ fn a_command_whose_program_a_look_at_the_processes_lists_is_listed_there_and_its
     assert!(told.iter().any(|event| matches!(event, chat::Event::Running { items } if items.len() == 1)), "{told:?}");
     assert_eq!(rows(&log), [("task-1".to_string(), AgentStatus::Completed)]);
 }
+
+// The end of a command whose process the agent named (Droid), which no frame says: a look at the processes that no longer has it.
+mod gone;

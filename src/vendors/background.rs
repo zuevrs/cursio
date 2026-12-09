@@ -25,6 +25,9 @@ pub struct BackgroundCommand {
     pub task: Option<String>,
     /// The command line, as the agent said it.
     pub command: String,
+    /// The number of the process that the agent says the command runs in, where it says one (Droid: `Background process started (PID: 56165)`). A look at the processes under the agent that has no such
+    /// process is the end of the command, which no frame of the agent says (`engine::background`). `None` where the agent names no process, or one that cannot be a command's (0 and 1).
+    pub pid: Option<i32>,
 }
 
 /// The words after `label` on the first line of `words` that begins with it (the line's own left edge is not counted), with no space round them. `None` where no line does or nothing follows.
@@ -39,6 +42,13 @@ fn opens_with_a_process(words: &str, opening: &str) -> bool {
         .strip_prefix(opening)
         .and_then(|rest| rest.trim_start().strip_prefix("(PID:"))
         .is_some_and(|rest| rest.trim_start().chars().next().is_some_and(|first| first.is_ascii_digit()))
+}
+
+/// The process number that follows `opening` in brackets: `56165` of `Background process started (PID: 56165)`. None where the number is missing, too large for a process or one that no command has (0 and 1).
+fn process_of(words: &str, opening: &str) -> Option<i32> {
+    let rest = words.trim_start().strip_prefix(opening)?.trim_start().strip_prefix("(PID:")?.trim_start();
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse::<i32>().ok().filter(|pid| *pid > 1)
 }
 
 /// The command that the call's input says (`command`, or `cmd`), where it says one.
@@ -66,19 +76,19 @@ fn name_of(value: Option<&Value>) -> Option<String> {
 pub fn droid(call: &StoppedCall<'_>, _update: &Value) -> Option<BackgroundCommand> {
     let said = call.results.iter().find(|words| opens_with_a_process(words, "Background process started"))?;
     let command = after(said, "Command:").map(str::to_string).or_else(|| given(call, ""))?;
-    Some(BackgroundCommand { task: None, command })
+    Some(BackgroundCommand { task: None, command, pid: process_of(said, "Background process started") })
 }
 
 /// Hermes Agent: the bullet `- **output:** Background process started`, and the id of the process in the bullet `- **session_id:**`.
 pub fn hermes(call: &StoppedCall<'_>, _update: &Value) -> Option<BackgroundCommand> {
     let said = call.results.iter().find(|words| after(words, "- **output:**") == Some("Background process started"))?;
-    Some(BackgroundCommand { task: after(said, "- **session_id:**").map(str::to_string), command: given(call, "terminal:")? })
+    Some(BackgroundCommand { task: after(said, "- **session_id:**").map(str::to_string), command: given(call, "terminal:")?, pid: None })
 }
 
 /// Gemini CLI: `Command moved to background (PID: N)`; its title is the command.
 pub fn gemini(call: &StoppedCall<'_>, _update: &Value) -> Option<BackgroundCommand> {
     call.results.iter().find(|words| opens_with_a_process(words, "Command moved to background"))?;
-    Some(BackgroundCommand { task: None, command: given(call, "")? })
+    Some(BackgroundCommand { task: None, command: given(call, "")?, pid: None })
 }
 
 /// Grok: the telling that carries a `rawOutput` of the type `BackgroundTaskStarted` and the task's id. The id is what its notices name the task by, so a telling with none is not read.
@@ -89,7 +99,7 @@ pub fn grok(call: &StoppedCall<'_>, update: &Value) -> Option<BackgroundCommand>
     }
     let task = name_of(output.get("task_id"))?;
     let command = input_command(call).map(str::to_string).or_else(|| title_command(call, "[bg]").map(|title| without_task_mark(title).to_string()))?;
-    Some(BackgroundCommand { task: Some(task), command })
+    Some(BackgroundCommand { task: Some(task), command, pid: None })
 }
 
 /// A title of Grok's for a command in the background has the first eight letters of the task's id in brackets at its end (`(65910d0c)`): not part of the command.
@@ -107,7 +117,7 @@ pub fn devin(call: &StoppedCall<'_>, update: &Value) -> Option<BackgroundCommand
         return None;
     }
     let command = name_of(meta.get("cognition.ai/backgroundCommand")).or_else(|| given(call, ""))?;
-    Some(BackgroundCommand { task: name_of(meta.get("cognition.ai/backgroundShellId")), command })
+    Some(BackgroundCommand { task: name_of(meta.get("cognition.ai/backgroundShellId")), command, pid: None })
 }
 
 /// The id of a task in a notice of Grok's about it (`_x.ai/task_backgrounded`, `_x.ai/task_completed`): the one in the snapshot of the task where there is one, else the task's, else the call's, in the order
@@ -131,10 +141,16 @@ mod tests {
     fn droid_says_the_command_on_the_line_after_the_process() {
         let said = format!("Background process started (PID: 56165)\nCommand: {SLEEP}\nOutput: /tmp/droid-bg-1.out\nStatus: Running in background\n\nNote: The command is stopped when this droid process exits.");
         let found = droid(&call(SLEEP, None, vec![&said]), &json!({})).expect("the recorded words are the ones of a command in the background");
-        assert_eq!(found, BackgroundCommand { task: None, command: SLEEP.to_string() });
+        // Mended to the new fact: the process number of the words is kept too, for the end that no frame says.
+        assert_eq!(found, BackgroundCommand { task: None, command: SLEEP.to_string(), pid: Some(56165) });
         // The command is read from the call where the result leaves its line out.
         let bare = droid(&call(SLEEP, None, vec!["Background process started (PID: 7)"]), &json!({})).unwrap();
         assert_eq!(bare.command, SLEEP);
+        assert_eq!(bare.pid, Some(7));
+        // A number that no command has (0 and 1) or that is no process number is no process to look for: the command is still one.
+        for words in ["Background process started (PID: 1)", "Background process started (PID: 0)", "Background process started (PID: 99999999999)"] {
+            assert_eq!(droid(&call(SLEEP, None, vec![words]), &json!({})).map(|found| found.pid), Some(None), "{words}");
+        }
     }
 
     #[test]
@@ -155,7 +171,7 @@ mod tests {
     fn hermes_says_the_process_by_its_session_id_and_the_command_after_the_terminal_in_its_title() {
         let said = "terminal result\n- **output:** Background process started\n- **session_id:** proc_9bbcd6025461\n- **pid:** 67287\n- **exit_code:** 0";
         let found = hermes(&call(&format!("terminal: {SLEEP}"), None, vec![said]), &json!({})).expect("the recorded words");
-        assert_eq!(found, BackgroundCommand { task: Some("proc_9bbcd6025461".to_string()), command: SLEEP.to_string() });
+        assert_eq!(found, BackgroundCommand { task: Some("proc_9bbcd6025461".to_string()), command: SLEEP.to_string(), pid: None });
         // An input that names the command is believed over the title.
         let input = json!({"command": "npm run dev"});
         assert_eq!(hermes(&call("terminal: x", Some(&input), vec![said]), &json!({})).unwrap().command, "npm run dev");
@@ -165,7 +181,7 @@ mod tests {
     fn gemini_says_the_command_by_its_title() {
         let said = "Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view.";
         let found = gemini(&call(SLEEP, None, vec!["content", said]), &json!({})).expect("the recorded words");
-        assert_eq!(found, BackgroundCommand { task: None, command: SLEEP.to_string() });
+        assert_eq!(found, BackgroundCommand { task: None, command: SLEEP.to_string(), pid: None });
     }
 
     #[test]
@@ -173,7 +189,7 @@ mod tests {
         let update = json!({"rawOutput": {"type": "BackgroundTaskStarted", "task_id": "65910d0c-8f90-4f13-a96d-be0da60c3a31", "task_type": "bash"}});
         let title = format!("[bg] {SLEEP} (65910d0c)");
         let found = grok(&call(&title, None, vec![]), &update).expect("the recorded words");
-        assert_eq!(found, BackgroundCommand { task: Some("65910d0c-8f90-4f13-a96d-be0da60c3a31".to_string()), command: SLEEP.to_string() });
+        assert_eq!(found, BackgroundCommand { task: Some("65910d0c-8f90-4f13-a96d-be0da60c3a31".to_string()), command: SLEEP.to_string(), pid: None });
         // The input of the call, where Grok said it, is the command and needs no cutting of a title.
         let input = json!({"variant": "Bash", "command": "npm test (watch)"});
         assert_eq!(grok(&call(&title, Some(&input), vec![]), &update).unwrap().command, "npm test (watch)");
@@ -185,11 +201,11 @@ mod tests {
     fn devin_says_the_shell_and_the_command_in_the_meta_of_a_call_that_is_still_open() {
         let update = json!({"sessionUpdate": "tool_call_update", "status": "in_progress", "_meta": {"cognition.ai/background": true, "cognition.ai/backgroundRequested": true, "cognition.ai/backgroundShellId": "3e6f97", "cognition.ai/backgroundCommand": SLEEP}});
         let found = devin(&call("Ran python3", None, vec![]), &update).expect("the recorded words");
-        assert_eq!(found, BackgroundCommand { task: Some("3e6f97".to_string()), command: SLEEP.to_string() });
+        assert_eq!(found, BackgroundCommand { task: Some("3e6f97".to_string()), command: SLEEP.to_string(), pid: None });
         // With no command in the meta the call's own input is the command.
         let input = json!({"command": SLEEP, "timeout": 0});
         let bare = json!({"_meta": {"cognition.ai/background": true}});
-        assert_eq!(devin(&call("Ran python3", Some(&input), vec![]), &bare), Some(BackgroundCommand { task: None, command: SLEEP.to_string() }));
+        assert_eq!(devin(&call("Ran python3", Some(&input), vec![]), &bare), Some(BackgroundCommand { task: None, command: SLEEP.to_string(), pid: None }));
     }
 
     #[test]

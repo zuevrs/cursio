@@ -284,6 +284,7 @@ impl Engine {
         self.starts_own_turns = false;
         self.own = None;
         self.held_apart.clear();
+        self.background_pids.clear();
         // The summary that the process that is left was to give of its first exchange does not come from the one that begins again.
         self.note_summary = super::updates::NoteSummary::NotDue;
         self.last_turn_stopped = None;

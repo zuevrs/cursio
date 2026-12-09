@@ -40,8 +40,10 @@ fn the_call_is_a_card_named_by_the_role_with_the_prompt_the_kind_and_where_the_h
     assert_eq!(rows(&told).len(), 1, "{told:?}");
 }
 
+// Mended to the new fact (the launch of a helper that goes on, `hermes_antigravity_helpers_held.rs`): the completion of the call is the helper at work and not the end of its card, and the roster has it running apart; the pin said that the card
+// ended with the call and that no helper was listed, since nothing would say that it ended. The turns close it now (`holds_helpers_by_turn`).
 #[test]
-fn the_card_ends_with_the_calls_own_completion_and_nothing_follows() {
+fn the_completion_of_the_call_is_the_helper_at_work_and_its_card_stays_open_with_no_new_row() {
     let mut talk = at_work(VendorId::Antigravity);
     talk.update(call(input("branch")));
     let began = talk.heard();
@@ -49,9 +51,14 @@ fn the_card_ends_with_the_calls_own_completion_and_nothing_follows() {
     assert!(fact.as_deref().is_some_and(|said| said.contains("branch")), "`branch` is read as written: {began:?}");
     talk.update(completes(input("branch")));
     let told = talk.heard();
-    assert_eq!(endings(&told, CALL), [(true, String::new())], "the end of the call is the end of the card, with no words of the helper's (the frame has none): {told:?}");
+    assert!(endings(&told, CALL).is_empty(), "the completion of the call is no end of the helper, so no end of the card: {told:?}");
     assert!(rows(&told).iter().all(|row| row.id == CALL && row.args == fact), "the update is no new row, and the fact stays where it was said: {told:?}");
-    assert!(roster(&told).is_empty() && roster(&began).is_empty(), "no helper is listed as at work, since nothing would say that it ended: {told:?}");
+    assert!(roster(&began).is_empty(), "nothing is listed before the call is answered: {began:?}");
+    let helpers = roster(&told);
+    assert_eq!(helpers.len(), 1, "{told:?}");
+    let helper = &helpers[0];
+    assert_eq!((helper.id.as_str(), helper.agent.as_str(), helper.description.as_str()), (CALL, "research", "README Reader"), "{told:?}");
+    assert_eq!((helper.status, helper.detached, helper.parent_call.as_deref()), (plan::AgentStatus::Running, true, Some(CALL)), "{told:?}");
 }
 
 #[test]

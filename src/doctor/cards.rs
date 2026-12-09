@@ -169,13 +169,16 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "background_command",
             // Mended to the new fact: `commands_end_only_by_cancel` says that its terminal tool runs a command outside the agent's tree, so a Thread that is closed with a turn at work says `session/cancel` first.
             "commands_end_only_by_cancel",
+            // Mended to the new fact: `holds_helpers_by_turn` says that the answer `dispatched` in the `background` of a delegation is a helper at work that nothing later ends, so the turns close it (`helper_frame` reads the launch).
+            "holds_helpers_by_turn",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).
     // Mended to the new fact: `helper_frame` words the call that hands work to a helper as a card named by the helper's role.
     // Mended to the new fact: its `plan` mode saves the plan as a file (`write_file` into `brain/ID/` with `RequestFeedback` true) and asks nothing, so `plan_in_file` reads that one write and the Thread draws the plan and asks to go on with it.
     // Mended to the new fact (the real wire of 2026-12-06): `starts_own_turns` says that the words that follow a helper come with no prompt of ours open (it answers `end_turn` while the helper goes on), and the Thread follows them as a turn of its own.
-    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns"]),
+    // Mended to the new fact: `holds_helpers_by_turn` says that the completed call that starts a helper is a helper at work that nothing later ends, so the turns close it (`helper_frame` reads the launch).
+    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns", "holds_helpers_by_turn"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.

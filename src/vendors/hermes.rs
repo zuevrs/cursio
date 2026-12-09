@@ -237,7 +237,19 @@ impl VendorAcpQuirks for HermesQuirks {
         // The update that says the helpers were dispatched is read only for a call that was told as a delegation (its input holds the goals), so that words that only look like it, in the result of another call, are left as they are.
         let delegated = earlier.is_some_and(|call| call.input.is_some_and(|input| input.get("prompt").is_some()));
         let dispatched = if delegated { dispatch_update(update) } else { None };
+        // A dispatch that says the helpers run in the background is the launch of a helper that goes on: the card of the call stays at work and the roster has it (`launched`).
+        if let Some(frame) = dispatched.as_ref().and_then(|worded| launched(update, worded.clone())) {
+            return Some(frame);
+        }
         dispatched.or_else(|| delegation_call(update)).or_else(|| terminal_call(update)).map(|update| HelperFrame::Said { update, fact: None })
+    }
+
+    /// SEEN on 0.23.6 (the real wire of 2026-12-06, `traces/hermes/hermes_helper.jsonl`, three delegations): the call that hands work to helpers is answered at once as `dispatched` in the `background`, with the ids of the
+    /// helpers, and nothing after it names them: their report comes as a message of the agent's own, after its turn is over (`starts_own_turns`), and says nothing of which helper it is. So no frame says that a helper is at work
+    /// or that it ended, and the roster keeps a helper at work through the turn that launched it and the turn after it and closes it at the end of that one, as stopped, for nobody said that it ended. Not seen: whether a
+    /// Stop of the agent ends its helpers; the card says that it does, as it does for an agent that was not seen to leave them.
+    fn holds_helpers_by_turn(&self) -> bool {
+        true
     }
 
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
@@ -407,7 +419,8 @@ fn without_numbered_fences(text: &str) -> Option<String> {
 /// (`read_file: README.md`) are calls of the Thread's own, with nothing that says whose they are.
 ///
 /// The call is worded as the Thread words the helper call of any agent (`delegate`, kind `subagent`, the goals as the prompt of its input, the first goal as its title), ONE card for the goals of a call, as the call is one
-/// and the helpers' words come in one message; the title says how many more goals there are (`... (+1 more)`).
+/// and the helpers' words come in one message; the title says how many more goals there are (`... (+1 more)`). The completion that says `background` is also the launch of a helper that goes on after the call, which the card
+/// reads as such (`launched`): the call stays at work and the roster has the helper, until the turns close it (`holds_helpers_by_turn`).
 const DELEGATION: &str = "delegate_task:";
 
 /// The longest line of a goal that a title keeps.
@@ -483,6 +496,32 @@ fn dispatch_update(update: &Value) -> Option<Value> {
     }
     frame.insert("content".into(), json!([{ "type": "content", "content": { "type": "text", "text": tr!("dispatched in the background") } }]));
     Some(Value::Object(frame))
+}
+
+/// The update that completes a delegation whose helpers the agent says run `background`, read as the helper at work (`HelperFrame::Launched`): the call stays at work with its words `dispatched in the background` for as
+/// long as the helper does, and the roster has the helper running apart from the turn. `worded` is the update as `dispatch_update` words it. The helper is named by the id that Hermes gives its first child (`subagent_ids`,
+/// the name its own `delegate_task` takes to stop one), or by the delegation where it names none; a call of several goals is ONE helper, as it is one card and one report (`delegation_title` says how many more
+/// there are). Nothing else is made up: the wire names no kind of helper, no state and no end. An update that does not say `background`, one that is not the call's completion, and any other result are left as they came.
+fn launched(update: &Value, worded: Value) -> Option<HelperFrame> {
+    if text(update, "status")? != "completed" {
+        return None;
+    }
+    let result: Value = serde_json::from_str(said_in(update).trim()).ok().filter(Value::is_object)?;
+    if text(&result, "mode")? != "background" {
+        return None;
+    }
+    let first_child = result.get("subagent_ids").and_then(Value::as_array).and_then(|ids| ids.iter().filter_map(Value::as_str).map(str::trim).find(|id| !id.is_empty()));
+    let helper = first_child.or_else(|| text(&result, "delegation_id"))?;
+    let goals: Vec<&str> = result.get("goals").and_then(Value::as_array).map_or_else(Vec::new, |goals| goals.iter().filter_map(Value::as_str).collect());
+    let mut frame = worded;
+    frame.as_object_mut()?.insert("status".into(), json!("in_progress"));
+    Some(HelperFrame::Launched {
+        update: frame,
+        helper: helper.to_string(),
+        kind: None,
+        title: goals.first().and_then(|goal| first_goal(goal)).map(|first| delegation_title(&first, goals.len())),
+        task: (!goals.is_empty()).then(|| goals.join("\n")),
+    })
 }
 
 /// How the title of the call that searches for tools begins: the agent's name for the tool, its own words, and a middle dot before the first query (`tool_search: Searching tools · question`).

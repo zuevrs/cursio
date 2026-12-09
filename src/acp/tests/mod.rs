@@ -1211,6 +1211,8 @@ mod opencode_held_helpers;
 mod dsh_helpers_held;
 // The helper that Droid's `Task` call starts and that runs on after the turn (the call is answered `Running in background` and ends later with the helper's report): the roster has it running apart, the parent is done for now and not done while it works, and the end of the call is its end.
 mod droid_helpers_held;
+// The helpers that Hermes Agent and Antigravity start with a call that is answered at once and that no frame names again: the call stays at work, the roster has the helper running apart, the parent is done for now and not done while it works, and the turns and a Stop close it as stopped.
+mod hermes_antigravity_helpers_held;
 // An update of a kind that nothing in the program has a name for: counted by name (the window's log says it), and nothing drawn is changed; the kinds that are read, and those real agents send and no row is made of, are not counted.
 mod unheard_kinds;
 // The cold first boot of dsh over its SDK: waited for as long as a start of its card is, with the load of the computer in it, and told as a start that was given up on where it goes past that.

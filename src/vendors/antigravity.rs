@@ -84,10 +84,15 @@ impl VendorAcpQuirks for AntigravityQuirks {
     }
 
     /// Where the helper works, as one quiet fact on the card of the call that hands work to it (`workspace: inherit`): the `Workspace` of its input, which stands beside a `Prompt` in that call and in no other. The
-    /// frame is told as it came; only the fact is the card's. A frame whose input has no `Prompt` and a `Workspace`, or a `Workspace` that is empty or has a control character in it, says nothing.
+    /// frame is told as it came; only the fact is the card's. A frame whose input has no `Prompt` and a `Workspace`, or a `Workspace` that is empty or has a control character in it, says nothing. The update that completes the
+    /// call is read as the launch of a helper that goes on, in place of that (`launched`).
     fn helper_frame(&self, update: &Value, _earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
         let input = update.get("rawInput")?;
-        text(input, "Prompt")?;
+        let prompt = text(input, "Prompt")?;
+        // The update that completes the call is the launch of a helper that goes on (`launched`).
+        if let Some(frame) = launched(update, input, prompt) {
+            return Some(frame);
+        }
         let place = text(input, "Workspace")?.trim();
         if place.contains(char::is_control) {
             return None;
@@ -103,10 +108,33 @@ impl VendorAcpQuirks for AntigravityQuirks {
         true
     }
 
+    /// SEEN on the same real wire (`antigravity_helper`, two helpers) and in the real checks of 2026-12-09 (a helper that ran `sleep 40`): the call that starts a helper is completed at once, its row ended 13 to 17 seconds in
+    /// with the helper at work, and no frame after it names the helper or says that it ended; its report came as the words of the agent's own turn (`starts_own_turns`) in one run and in none, within the wait, in the other.
+    /// So the roster keeps the helper at work through the turn that launched it and the turn after it, and closes it at the end of that one, as stopped (`launched`). Not seen: whether a Stop ends such a helper; the card
+    /// says that it does, as it does for an agent that was not seen to leave them.
+    fn holds_helpers_by_turn(&self) -> bool {
+        true
+    }
+
     /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a write that the agent itself marks as wanting feedback and no other.
     fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
         plan_in_file(call, name)
     }
+}
+
+/// The update that completes a call that hands work to a helper, read as the helper at work (`HelperFrame::Launched`): the call is completed at once and the helper goes on after it, so the card of the call stays at work
+/// for as long as the helper does and the roster has it running apart from the turn. The call's own input says that it asked for a helper (a `Prompt`, the work it is sent to do); the call's id is the helper's, for the wire
+/// names no other; its `TypeName` is the kind of helper (`research`) and its `Role` the name it is given (`README Reader`), where it says them. Nothing is made up of its life: the wire says no state and no end. A call
+/// that failed, and every other frame, are left as they came (the fact of where the helper works stays on the call's first frame).
+fn launched(update: &Value, input: &Value, prompt: &str) -> Option<HelperFrame> {
+    if text(update, "sessionUpdate")? != "tool_call_update" || text(update, "status")? != "completed" {
+        return None;
+    }
+    let call = text(update, "toolCallId")?;
+    let said = |key: &str| text(input, key).map(str::trim).filter(|words| !words.is_empty() && !words.contains(char::is_control)).map(str::to_string);
+    let mut frame = update.as_object()?.clone();
+    frame.insert("status".into(), json!("in_progress"));
+    Some(HelperFrame::Launched { update: Value::Object(frame), helper: call.to_string(), kind: said("TypeName"), title: said("Role"), task: Some(prompt.trim().to_string()).filter(|task| !task.is_empty()) })
 }
 
 /// The tool that Antigravity writes a file with, as it names it in its own frames (SEEN: `read_file` is its read; the plan of its `plan` mode is a call of this one).
