@@ -1274,7 +1274,9 @@ impl Terminal {
     /// something else in front (a program that the person started after the agent ended) is not ended for it, and a pane that cannot be
     /// reached for the moment is no place to begin from (the same two that the Thread | Terminal switch does not work for). A pane
     /// whose shell has exited has nothing left to lose. A Thread that never opened is the exception to the first: its own program stays in
-    /// front after it said so (`chat_states::did_not_open`), it is what `Try again` replaces, and nothing of the person's is in it.
+    /// front after it said so (`chat_states::did_not_open`), it is what `Try again` replaces, and nothing of the person's is in it. So is the
+    /// program of a Thread that said it is over while it is still named in front: the engine's word comes before the shell's prompt does (the
+    /// server looks at what is in front once a tick, and later on a busy machine), and the band that offers the press is already up.
     pub fn resume_refusal(&self) -> Option<&'static str> {
         if self.lost || self.reconnecting {
             return Some(tr!(crate::chat_states::NOT_RESUMED_RECONNECTING));
@@ -1283,7 +1285,9 @@ impl Terminal {
             .chat
             .as_ref()
             .is_some_and(|log| crate::chat_states::did_not_open(log) || crate::chat_states::waiting_for_holder(log));
-        let busy = !replaceable && self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
+        // Cursio's own `cursio acp`, which ran the Thread, on its way out: what is in front is no program of the person's, whatever the look of the server has found so far.
+        let leaving = self.chat.as_ref().is_some_and(|log| log.over) && self.process.as_deref().is_some_and(crate::remote_update::is_cursio_program);
+        let busy = !replaceable && !leaving && self.exited.is_none() && self.process.as_deref().is_some_and(|process| !is_shell(process));
         busy.then_some(tr!(crate::chat_states::NOT_RESUMED_BUSY))
     }
 

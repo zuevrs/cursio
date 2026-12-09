@@ -535,6 +535,39 @@ fn a_pane_whose_shell_is_at_its_prompt_may_be_ended_for_a_resume_and_one_that_is
 }
 
 #[gpui_kit::test]
+fn a_press_of_resume_in_the_moments_after_the_agent_ended_is_not_refused_while_cursios_own_program_is_still_named_in_front(cx: &mut TestAppContext) {
+    // The engine said that the Thread is over and the band is up, but the server has not yet told that the shell is back: the `cursio acp` that ran the Thread is still
+    // what the pane names (the pane is attached with it), on its way out. Nothing of the person's is in it, so a press in those moments is no "something else is running".
+    let room = room(cx, true, "/w", crash(3));
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            assert_eq!(terminal.process.as_deref(), Some("cursio"));
+            assert!(terminal.ended().is_some(), "the band is up");
+            assert_eq!(terminal.resume_refusal(), None, "the program that ran the Thread is leaving");
+            // A Cursio that an update left on a computer is named by its build, and is the same program.
+            terminal.process_is("cursio-9d8b40f1", cx);
+            assert_eq!(terminal.resume_refusal(), None, "a build of Cursio is the program that ran it too");
+            // What the person started after the agent ended is theirs, and a name that only begins like ours is no build of ours.
+            terminal.process_is("sleep", cx);
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_BUSY));
+            terminal.process_is("cursio-notes", cx);
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_BUSY));
+        })
+    });
+    drop(room);
+
+    // A Thread that has not said it is over has its program at work, and a press of anything that would end the pane is refused as it was.
+    let alive = self::room(cx, true, "/w", vec![said("hello")]);
+    cx.update(|cx| {
+        alive.terminal.update(cx, |terminal, _| {
+            assert_eq!(terminal.process.as_deref(), Some("cursio"));
+            assert!(terminal.ended().is_none());
+            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_BUSY), "its program is at work");
+        })
+    });
+}
+
+#[gpui_kit::test]
 fn a_program_that_was_never_there_leaves_a_thread_that_says_it_is_not_installed_and_shows_how_to_install_it(cx: &mut TestAppContext) {
     // The pane was started to run a Thread; its program does not exist, so it said nothing at all and the shell says 127.
     let room = room_of(cx, true, Vec::new());
