@@ -345,9 +345,11 @@ fn parse_relative_in(lower: &str) -> Option<i64> {
             if !valid_start {
                 continue;
             }
+            // Only the first three words are read (the amount, its unit and what may follow it): the rest of the text is not cut into words again for each marker, which took the square of a message of markers.
             let tokens: Vec<&str> = after_marker
                 .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '.' | ';' | ')' | '('))
                 .filter(|s| !s.is_empty())
+                .take(3)
                 .collect();
             let Some(&first) = tokens.first() else {
                 continue;
@@ -1829,6 +1831,9 @@ mod standing_tests;
 mod project_tests;
 #[cfg(test)]
 mod not_text_paths_tests;
+// A message of limits that says "try again in" a hundred thousand times is read in the time of its length.
+#[cfg(test)]
+mod relative_reset_tests;
 
 #[cfg(test)]
 mod tests {
