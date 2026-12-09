@@ -10,9 +10,9 @@ fn press(source: &str, text: &str) -> Keystroke {
     keystroke
 }
 
-/// What a program has on when it asked for the kitty protocol with every key as an escape code, and nothing of the text.
+/// What a program has on when it asked for the kitty protocol with every key as an escape code, and nothing of the text (`KITTY_KEYBOARD_PROTOCOL` is all five flags together, the text too).
 fn every_key() -> TermMode {
-    TermMode::KITTY_KEYBOARD_PROTOCOL | TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC
+    TermMode::DISAMBIGUATE_ESC_CODES | TermMode::REPORT_ALL_KEYS_AS_ESC
 }
 
 fn told(keystroke: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> Option<String> {
