@@ -1959,7 +1959,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let files: Vec<String> = changes.into_iter().take(MOST_NAMED).collect();
     let range = format!("{base}..{tip}");
     let ahead = count(&["rev-list", "--count", &range]);
-    let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes"]);
+    let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes", "--"]);
     let merged = yes(&main.path, &["merge-base", "--is-ancestor", &tip, &base]);
     let unread = unread || ahead.is_none() || alone.is_none();
     State { branch: entry.branch.clone(), base, changed, files, ahead: ahead.unwrap_or(0), alone: alone.unwrap_or(0), merged, adopted: entry.adopted, unread }

@@ -845,7 +845,8 @@ pub fn numstat(root: &Path) -> Result<HashMap<String, crate::diff::Count>, Strin
     if !root.join(".git").exists() {
         return Ok(HashMap::new());
     }
-    ask_git(root, &["diff", "HEAD", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv"])
+    // The `--` ends the revisions: a file or a folder called `HEAD` at the top of the project makes a bare `HEAD` a name that is a revision and a path, which git refuses.
+    ask_git(root, &["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "HEAD", "--"])
         .map(|bytes| crate::diff::parse_numstat(&bytes))
 }
 

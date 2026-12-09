@@ -124,6 +124,8 @@ mod unhappy_repos_tests;
 #[cfg(test)]
 mod halfway_tests;
 #[cfg(test)]
+mod head_file_tests;
+#[cfg(test)]
 mod unhappy_repos2_tests;
 pub use cli::command;
 pub use commit::{commit_changes, commit_patch};
@@ -1661,8 +1663,10 @@ fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked
     } else if let Some(oid) = &base_oid {
         args.push(oid);
     }
+    // Where no path is asked for the `--` still ends the revisions: a file or a folder called `HEAD` at the top of the project makes a bare `HEAD` a name that is a revision and a path, which git refuses.
+    args.push("--");
     if let Some(spec) = &spec {
-        args.extend(["--", spec]);
+        args.push(spec);
         args.extend(before.as_deref());
     }
     git_ok(root, &args, QUICK, true, None).map(|ran| ran.out())
@@ -2331,13 +2335,14 @@ pub fn undo_last_commit(root: &Path) -> Result<Undone, Error> {
     // as in a bare one, lose it) for a window that has no files to show; git says so in its own words, as it does to every other call there.
     git_ok(root, &["rev-parse", "--show-toplevel"], QUICK, true, None)?;
     // `OID PARENT...`: the commit alone has nothing before it, with three words it is a merge.
-    let ran = git(root, &["rev-list", "--parents", "-n", "1", "HEAD"], QUICK, true, None)?;
+    // The `--` ends the revisions: a file or a folder called `HEAD` at the top of the project makes a bare `HEAD` a name that is a revision and a path, which git refuses.
+    let ran = git(root, &["rev-list", "--parents", "-n", "1", "HEAD", "--"], QUICK, true, None)?;
     if !ran.ok() {
         let said = ran.said();
-        // `fatal: ambiguous argument 'HEAD': unknown revision`: a project with no commit at all.
+        // `fatal: bad revision 'HEAD'` (`fatal: ambiguous argument 'HEAD': unknown revision` where a path may be meant): a project with no commit at all.
         return Err(match known(&said, ran.code) {
             Some(error) => error,
-            None if said.contains("unknown revision") => Error::NothingToUndo,
+            None if said.contains("unknown revision") || said.contains("bad revision") => Error::NothingToUndo,
             None => Error::Failed { code: ran.code, output: said },
         });
     }

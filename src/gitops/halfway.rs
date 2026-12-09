@@ -60,7 +60,8 @@ pub fn halfway(root: &Path, old: &str, new: &str) -> Result<Option<String>, Erro
         return Ok(None);
     }
     let Some((held, tip)) = tip_of(root, new)? else { return Ok(None) };
-    let apart = git(root, &["diff-tree", "-r", "-z", "--raw", "--no-renames", "HEAD", &tip], QUICK, true, None)?;
+    // Both calls end their revisions with `--`: a file or a folder called `HEAD` at the top of the project makes a bare `HEAD` a name that is a revision and a path, which git refuses.
+    let apart = git(root, &["diff-tree", "-r", "-z", "--raw", "--no-renames", "HEAD", &tip, "--"], QUICK, true, None)?;
     if !apart.ok() {
         // A project with no commit yet has no files of the old branch to be halfway from.
         return Ok(None);
@@ -69,7 +70,7 @@ pub fn halfway(root: &Path, old: &str, new: &str) -> Result<Option<String>, Erro
     if wanted.is_empty() {
         return Ok(None);
     }
-    let staged = git_ok(root, &["diff-index", "--cached", "-z", "--raw", "--no-renames", "HEAD"], QUICK, true, None)?;
+    let staged = git_ok(root, &["diff-index", "--cached", "-z", "--raw", "--no-renames", "HEAD", "--"], QUICK, true, None)?;
     let held_by_index = entries(&staged.out());
     Ok(wanted.iter().all(|(path, entry)| held_by_index.get(path) == Some(entry)).then_some(held))
 }
