@@ -1063,13 +1063,15 @@ impl Workspace {
         self.run_command(command, window, cx);
     }
 
-    /// Ends the programs this window's server runs, and the app with them.
-    pub fn quit_and_end(&mut self, cx: &mut Context<Self>) {
+    /// Ends the programs this window's server runs, and the app with them. A server that did not end is not quit on as if it had: the window stays, the panes are still there, and the words say so
+    /// (the caller puts them where they are read, `Shell::quit_and_end`). A person who was told that the panes ended, and opened the app again, found the old server with them.
+    pub fn quit_and_end(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         if let Err(words) = self.end_panes() {
-            // The window is going, so nobody is left to read it: it goes to the log, and the app ends as it was asked to.
             log::warn!("{words}");
+            return Err(words);
         }
         cx.quit();
+        Ok(())
     }
 
     /// Ends the programs this window's server runs, and forgets the layout that they were in. The update from the window does the same before it starts a

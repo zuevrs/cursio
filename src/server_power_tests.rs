@@ -395,7 +395,7 @@ const NOTHING: Case = Case { process: "zsh", started: false, thread: false, said
 /// A pane of `server` that is `case`, made as the server makes one: what was said in it goes through the real paths (a helper's report through
 /// `apply_helper`, which gives a shell with no status the status of a helper's note).
 fn made(server: &Server, id: u32, case: Case, kept: &mut Vec<mpsc::Receiver<Vec<u8>>>) {
-    kept.push(server.add_test_pane_as(id, None, case.process, case.thread.then_some("claude"), case.started));
+    kept.push(server.add_test_pane_as(id, None, case.process, case.thread.then_some("claude"), case.started, None));
     let pane = server.pane(id).expect("the pane was just made");
     assert_eq!(pane.chat.is_some(), case.thread, "a Thread's pane holds the key of one: {case:?}");
     let mut inner = lock(&pane.inner);

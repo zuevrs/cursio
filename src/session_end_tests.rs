@@ -81,3 +81,77 @@ fn a_computer_and_the_windows_own_server_are_not_waited_for_by_a_file_of_this_ma
         session.close();
     }
 }
+
+/// What a server says when it is greeted.
+fn greeting() -> Reply {
+    Reply::Welcome {
+        version: wire::VERSION,
+        server_id: 1,
+        pid: 1,
+        panes: Vec::new(),
+        chat_tokens: true,
+        parent_panes: Vec::new(),
+        plugins: false,
+        manager: true,
+        wake: None,
+        park: true,
+        reads: Vec::new(),
+        build: None,
+    }
+}
+
+/// A server that listens at `key`, as the real one does (the key file is its socket): it greets whoever connects, and takes the key file away when one of the connections tells it to end.
+#[cfg(unix)]
+fn listening_at(key: &std::path::Path) {
+    let listener = std::os::unix::net::UnixListener::bind(key).expect("a socket at the key");
+    let key = key.to_path_buf();
+    std::thread::Builder::new()
+        .name("a server that listens".into())
+        .spawn(move || {
+            for connection in listener.incoming() {
+                let Ok(server) = connection else { continue };
+                let key = key.clone();
+                std::thread::spawn(move || {
+                    let mut write = server.try_clone().expect("the connection twice");
+                    let mut read = BufReader::new(server);
+                    if wire::read_raw(&mut read).is_err() {
+                        return;
+                    }
+                    let _ = write.write_all(&wire::control(&greeting()));
+                    while let Ok(raw) = wire::read_raw(&mut read) {
+                        if let Ok(wire::Incoming::Request(Request::Shutdown)) = raw.into_incoming() {
+                            let _ = std::fs::remove_file(&key);
+                        }
+                    }
+                });
+            }
+        })
+        .expect("a thread");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_does_not_hear_this_windows_conversation_is_asked_again_over_a_connection_of_its_own_and_ends() {
+    // The window's own conversation is with a server that greets and then lets go of nothing, as one does that is not reading it; the same server, asked over a connection of its own, ends.
+    let key = crate::testkit::scratch::fresh("end-again").join("c.sock");
+    assert!(key.as_os_str().len() < 100, "a socket's path must fit the system's room for one: {key:?}");
+    listening_at(&key);
+    let session = Session::over(ends_after(key.clone(), None), true, None).expect("a session");
+    let began = Instant::now();
+    session.shutdown_and_wait(&key, crate::testkit::slack_for(Duration::from_secs(10))).expect("the second ask ends the server, and the window is told it ended");
+    assert!(!key.exists(), "the wait was over while the server's key file was still there");
+    assert!(began.elapsed() >= ASK_AGAIN_AFTER, "the window's own conversation had its time before a second ask was made: {:?}", began.elapsed());
+    session.close();
+}
+
+#[test]
+fn a_server_that_cannot_be_asked_over_a_connection_of_its_own_either_is_still_given_up_on_in_words() {
+    // The key is a plain file that nothing listens at: the second ask is refused, and the wait ends in the words of giving up as it did before, with the key file where it was.
+    let (key, session) = standing("end-no-second-way", None, true);
+    let words = session
+        .shutdown_and_wait(&key, ASK_AGAIN_AFTER + crate::testkit::slack_for(Duration::from_millis(1500)))
+        .expect_err("a server that stays by both ways is not waited for for ever");
+    assert_eq!(words, "the server that holds your panes did not end in time");
+    assert!(key.exists(), "the window took away a file that is the server's");
+    session.close();
+}

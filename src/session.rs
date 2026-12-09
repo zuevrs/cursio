@@ -533,6 +533,21 @@ const GIVE_UP: Duration = Duration::from_secs(4);
 /// moving from one network to another.
 const GIVE_UP_REMOTE: Duration = Duration::from_secs(60);
 
+/// How long a server that was told to end over this window's conversation is waited for before it is asked again over a connection of its own (`Session::shutdown_and_wait`).
+/// One that ends does so well inside it (it hangs its programs up for two seconds at the most before it goes), so a second ask is made only of one that did not hear the first.
+const ASK_AGAIN_AFTER: Duration = Duration::from_millis(1500);
+/// How long the ask over a connection of its own waits for a word of the server before it gives up (the same as the one `cursio server stop` makes).
+const ASK_AGAIN_LISTENS: Duration = Duration::from_secs(5);
+
+/// What `cursio server stop` does, with the server that has this key file: a connection of its own says hello and then `Shutdown`. It is made on a thread of its own so that the wait goes on, and it
+/// asks nothing of any session's conversation. It is only ever given a path that the window was given for its own server (`Workspace::end_panes` gives `config::socket_path()`; a test gives its own).
+fn ask_to_end_over_a_new_connection(key_file: &std::path::Path) {
+    let key_file = key_file.to_path_buf();
+    let _ = std::thread::Builder::new().name("session-asks-again".into()).spawn(move || {
+        let _ = crate::server::ask_at(&key_file, Request::Shutdown, ASK_AGAIN_LISTENS);
+    });
+}
+
 /// How long a server has to answer a greeting: the standalone server on this Mac, which is a process of its own.
 const GREETING: Duration = Duration::from_secs(3);
 /// The same for a computer across the network.
@@ -1998,7 +2013,9 @@ impl Session {
     /// exits (`Server::shutdown`), after it has saved every pane and given the programs their quarter of a second. A pause of a fixed time (350 ms) did not wait for that, and
     /// a server with much to save outlasted it: the new build was started while the old server was still there, and joined it. A server that is not a file of this Mac (a
     /// Computer, or the window's own, which is a thread of this process) has none to wait for and is given the short pause. A server that has not let go within `within` is not
-    /// waited for any longer: the words say so, and the caller says what it did not do.
+    /// waited for any longer: the words say so, and the caller says what it did not do. A server that has not let go `ASK_AGAIN_AFTER` after the word went over this window's own
+    /// conversation is asked again over a connection of its own, which is what `cursio server stop` does: a server that does not read this window's conversation (it is stuck, or
+    /// the word is waiting in a queue that is not being emptied) is ended by the second ask, and not waited for until the words of giving up.
     pub fn shutdown_and_wait(&self, key_file: &std::path::Path, within: Duration) -> Result<(), String> {
         self.shutdown();
         if !self.shared.persistent || self.machine_name().is_some() {
@@ -2007,9 +2024,15 @@ impl Session {
             return Ok(());
         }
         let began = Instant::now();
+        let mut asked_again = false;
         while key_file.exists() {
-            if began.elapsed() >= within {
+            let waited = began.elapsed();
+            if waited >= within {
                 return Err(tr!("the server that holds your panes did not end in time").to_string());
+            }
+            if !asked_again && waited >= ASK_AGAIN_AFTER {
+                asked_again = true;
+                ask_to_end_over_a_new_connection(key_file);
             }
             std::thread::sleep(Duration::from_millis(10));
         }

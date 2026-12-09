@@ -332,3 +332,25 @@ fn quit_asks_nothing_and_the_row_only_says_what_it_leaves() {
         assert!(!body.contains(ask), "`Shell::quit` asks something (`{ask}`), and the owner chose no dialog at Cmd-Q: {body}");
     }
 }
+
+#[gpui_kit::test]
+fn a_server_that_did_not_end_is_said_first_in_the_row_with_the_line_that_was_there_and_the_next_yes_takes_it_away(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    told(cx, &view, Holder::Server(Build::Older));
+    let words = "the server that holds your panes did not end in time, so the panes still run".to_string();
+    // The window says it when `Quit and End All Panes` came to nothing (`Shell::quit_and_end`).
+    cx.update(|cx| view.update(cx, |view, cx| view.end_failed(Some(words.clone()), cx)));
+    let said = detail(cx, &view);
+    assert!(said.starts_with(&words), "the row says first that the server stayed: {said:?}");
+    assert!(said.contains(about_page::SERVER_OLDER), "and keeps the line that was there: {said:?}");
+    assert!(drawn(cx, handle).has("about-server-end"), "the button is still there to ask again");
+    // Asked again, the question is the one thing to read, and the yes takes the failure away: the window says its own if the server stays again.
+    click(cx, handle, "about-server-end");
+    assert_eq!(detail(cx, &view), about_page::SERVER_ASK);
+    click(cx, handle, "about-server-end-yes");
+    assert_eq!(detail(cx, &view), about_page::SERVER_OLDER);
+    // A page that is read again keeps what the window told it: the server is still there.
+    cx.update(|cx| view.update(cx, |view, cx| view.end_failed(Some(words.clone()), cx)));
+    cx.update(|cx| view.update(cx, |view, _| view.about = view.about.read_again(&view.config)));
+    assert!(detail(cx, &view).starts_with(&words), "a page that is opened again still says that the server stayed");
+}

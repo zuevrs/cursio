@@ -487,6 +487,28 @@ pub fn hang_up(master: &WinPtyHandle, shell_pid: u32) {
     master.close();
 }
 
+/// Asks the programs of the pane to end, as a `kill` that says no signal does (`SIGTERM`), to the same two groups that `hang_up` reaches. It is the second word of a server that ends:
+/// a program that turned the hang-up away (a shell that traps it, `nohup`, a daemon that reloads on it) mostly ends at this one, and what turns both away is ended by `kill`.
+#[cfg(unix)]
+pub fn terminate(master: &File, shell_pid: u32) {
+    // SAFETY: as `hang_up`: signals to process groups, and a group that is gone is an error that is ignored.
+    unsafe {
+        let foreground = libc::tcgetpgrp(master.as_raw_fd());
+        for group in [foreground, shell_pid as libc::pid_t] {
+            if group > 1 {
+                libc::killpg(group, libc::SIGTERM);
+                libc::killpg(group, libc::SIGCONT);
+            }
+        }
+    }
+}
+
+/// A pseudo-console has no second word between the hang-up (its closing) and the kill of the shell: the programs of it were told at the first, and are ended by the last.
+#[cfg(windows)]
+pub fn terminate(master: &WinPtyHandle, shell_pid: u32) {
+    let _ = (master, shell_pid);
+}
+
 /// The last resort.
 #[cfg(unix)]
 pub fn kill(master: &File, shell_pid: u32) {

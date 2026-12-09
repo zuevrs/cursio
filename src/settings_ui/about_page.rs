@@ -372,6 +372,9 @@ pub(super) struct About {
     pub(super) panes: usize,
     /// Whether the row `Server` has asked "End all panes and quit Cursio?" and waits for the yes or the no. `read` starts it again, so a page that is opened again does not ask.
     pub(super) ending: bool,
+    /// What the window said when the server did not end (`SettingsView::end_failed`): the row `Server` says it first, in its own words, until the next yes. None until the window says it. The page
+    /// keeps it when it is read again, for the server is still there.
+    pub(super) end_failed: Option<String>,
     /// The card `Server log` under the row `Server` (`about_server_log.rs`): closed whenever the page is read, and it reads nothing until `Show` is pressed. The page keeps what it holds
     /// when it is read again.
     pub(super) log: ServerLog,
@@ -402,6 +405,7 @@ impl About {
             server: None,
             panes: 0,
             ending: false,
+            end_failed: None,
             log: ServerLog::default(),
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
@@ -419,7 +423,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, newest_bad, path_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, panes: 0, ending: false, log: ServerLog::default() }
+        About { installed, newer, agents, newest_bad, path_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, panes: 0, ending: false, end_failed: None, log: ServerLog::default() }
     }
 
     /// `Last checked 5m ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -443,6 +447,7 @@ impl About {
             said: self.said.clone(),
             server: self.server.clone(),
             panes: self.panes,
+            end_failed: self.end_failed.clone(),
             log: self.log.clone(),
             ..About::read(config)
         }
@@ -462,7 +467,9 @@ impl About {
             Some(Holder::Server(_)) if !self.ending => quit_line(self.panes, crate::keymap::live::shown("quit"), crate::keymap::live::shown("quit-and-end-sessions")),
             _ => None,
         };
-        [build, quits].into_iter().flatten().collect::<Vec<_>>().join("\n")
+        // A server that did not end when it was asked is said first, and not while the row asks again: the question is then the one thing to read.
+        let failed = self.end_failed.clone().filter(|_| !self.ending);
+        [failed, build, quits].into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -744,6 +751,13 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The window tells the page that the server did not end when it was asked (`Shell::quit_and_end`): the row `Server` says it first, with the words that the window said. `None` takes the line away.
+    pub fn end_failed(&mut self, words: Option<String>, cx: &mut Context<Self>) {
+        self.about.end_failed = words;
+        self.about.ending = false;
+        cx.notify();
+    }
+
     /// `No`: the question goes away and nothing is ended.
     fn keep_the_panes(&mut self, cx: &mut Context<Self>) {
         self.about.ending = false;
@@ -753,6 +767,8 @@ impl SettingsView {
     /// `Yes`: the window is asked to do what `Quit and End All Panes` does (`SettingsEvent::QuitAndEnd`), the one way that ends the server and its panes.
     fn end_the_panes(&mut self, cx: &mut Context<Self>) {
         self.about.ending = false;
+        // The new try says its own words if it fails again.
+        self.about.end_failed = None;
         cx.emit(SettingsEvent::QuitAndEnd);
         cx.notify();
     }

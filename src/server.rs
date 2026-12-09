@@ -1899,6 +1899,8 @@ pub struct Server {
     prompt_book: Mutex<plugin_prompts::PromptBook>,
     /// The workflow runs that agents keep and the windows that watch them (`server_workflow`, b2778).
     workflows: server_workflow::Workflows,
+    /// Whether the server was asked to end, and has finished doing it (`hard_end::NOT_ENDING`, `ENDING`, `ENDED`).
+    ending: AtomicU8,
     /// Number of the next tab group opened via `OpenTab`.
     next_tab: AtomicU32,
     /// How many panes `explain` has looked into since the server began: each is a lock of the pane, two copies of its screen and a walk of its processes, so the tests count what a poll of
@@ -2219,6 +2221,7 @@ impl Server {
             plugin_surfaces: Mutex::new(PluginSurfaces::default()),
             prompt_book: Mutex::new(plugin_prompts::PromptBook::default()),
             workflows: server_workflow::Workflows::default(),
+            ending: AtomicU8::new(hard_end::NOT_ENDING),
             next_tab: AtomicU32::new(1),
             #[cfg(test)]
             explained: AtomicU64::new(0),
@@ -2694,14 +2697,21 @@ impl Server {
         process: &str,
         chat: Option<&str>,
     ) -> mpsc::Receiver<Vec<u8>> {
-        self.add_test_pane_as(id, parent, process, chat, true)
+        self.add_test_pane_as(id, parent, process, chat, true, None)
+    }
+
+    /// A pane whose program is the real process `pid`, a child that the test started in a group of its own: what a server that ends signals. The pane's own waiter is not here, so the test marks the pane's
+    /// program as ended when it is (`PaneInner::exited`).
+    #[cfg(test)]
+    pub(crate) fn add_test_pane_running(&self, id: u32, pid: u32) -> mpsc::Receiver<Vec<u8>> {
+        self.add_test_pane_as(id, None, "stand-in", None, true, Some(pid))
     }
 
     /// A pane where a person typed a plain shell and no agent was started: `Pane::is_agent` is false for it, so a command run in it
     /// is a person's (`gate_input`).
     #[cfg(test)]
     pub(crate) fn add_test_shell(&self, id: u32) -> mpsc::Receiver<Vec<u8>> {
-        self.add_test_pane_as(id, None, "zsh", None, false)
+        self.add_test_pane_as(id, None, "zsh", None, false, None)
     }
 
     #[cfg(test)]
@@ -2712,6 +2722,7 @@ impl Server {
         process: &str,
         chat: Option<&str>,
         started_as_agent: bool,
+        pid: Option<u32>,
     ) -> mpsc::Receiver<Vec<u8>> {
         let size = Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 };
         let events = Events::default();
@@ -2723,7 +2734,7 @@ impl Server {
         let (input_tx, input_rx) = mpsc::channel::<Vec<u8>>();
         let pane = Arc::new(Pane {
             id,
-            pid: 100 + id,
+            pid: pid.unwrap_or(100 + id),
             parent_pane: Mutex::new(parent.filter(|&p| p != id)),
             manager: AtomicBool::new(parent.is_none()),
             wake_mode: AtomicU8::new(0),
@@ -4707,36 +4718,52 @@ impl Server {
         scrollsave::write_atomic_file(&state_dir.join("session.json"), &bytes, 0o600)
     }
 
-    /// Ends every program and, for the standalone server, the process.
-    fn shutdown(&self) {
-        if let Some(handle) = lock(&self.plugins).take() {
-            handle.shutdown();
+    /// Ends every program and, for the standalone server, the process. It waits for nothing for ever (`server_hard_end.rs`): the programs are told in three words (the hang-up, the request to end, the kill), what is
+    /// written first and what is read of the Threads have a time each, and the standalone server is gone `SHUTDOWN_CEILING` after it was asked whatever has stalled.
+    fn shutdown(self: &Arc<Self>) {
+        // A second ask finds the first at it and waits for it: the panes it would find are already taken, and it would end the process under the first.
+        if !hard_end::take_the_end(&self.ending) {
+            return;
         }
-        // The helpers that work as the server goes are lost with it, and the programs that are hung up next do not say otherwise.
-        self.lineage_shutdown();
-        self.workflows_shutdown();
-        if self.standalone {
-            let _ = self.flush_all_atomic(&config::data_dir());
-            pane_tape::sweep(&config::data_dir());
+        let _ceiling = self.standalone.then(|| hard_end::Ceiling::start(hard_end::SHUTDOWN_CEILING, || hard_end::end_this_process()));
+        let server = self.clone();
+        let written = hard_end::within(hard_end::SAVE_WITHIN, move || {
+            if let Some(handle) = lock(&server.plugins).take() {
+                handle.shutdown();
+            }
+            // The helpers that work as the server goes are lost with it, and the programs that are hung up next do not say otherwise.
+            server.lineage_shutdown();
+            server.workflows_shutdown();
+            if server.standalone {
+                let _ = server.flush_all_atomic(&config::data_dir());
+                pane_tape::sweep(&config::data_dir());
+            }
+        });
+        if written.is_none() {
+            eprintln!("cursio: what the server keeps was not all written in {} s: its programs are ended without waiting for it", hard_end::SAVE_WITHIN.as_secs());
         }
         let panes: Vec<Arc<Pane>> = lock(&self.panes).drain().map(|(_, pane)| pane).collect();
         // What each Thread's agent started in groups of its own is read before the hang-up, while the agent is there to read it from.
-        let commands: Vec<_> = panes.iter().filter(|pane| lock(&pane.inner).exited.is_none()).flat_map(|pane| pane.commands_of_thread()).collect();
+        let threads: Vec<Arc<Pane>> = panes.iter().filter(|pane| !hard_end::program_is_over(pane)).cloned().collect();
+        let commands = hard_end::within(hard_end::LOOK_WITHIN, move || threads.iter().flat_map(|pane| pane.commands_of_thread()).collect::<Vec<_>>()).unwrap_or_default();
         let until = Instant::now() + PROGRAMS_END_WITHIN;
-        for pane in &panes {
-            if lock(&pane.inner).exited.is_none() {
-                pty::hang_up(&pane.master, pane.pid);
-            }
-        }
-        wait_for_programs(PROGRAMS_END_WITHIN, || panes.iter().all(|pane| pane.pid == 0 || lock(&pane.inner).exited.is_some()));
-        for pane in &panes {
-            if lock(&pane.inner).exited.is_none() {
-                pty::kill(&pane.master, pane.pid);
-            }
+        let left = hard_end::end_programs(
+            &panes,
+            |pane, word| match word {
+                hard_end::Word::HangUp => pty::hang_up(&pane.master, pane.pid),
+                hard_end::Word::Terminate => pty::terminate(&pane.master, pane.pid),
+                hard_end::Word::Kill => pty::kill(&pane.master, pane.pid),
+            },
+            |pane| hard_end::program_is_over(pane),
+            hard_end::GRACES,
+        );
+        if left > 0 {
+            eprintln!("cursio: {left} programs were still there after the kill: the server goes without them");
         }
         // The shells end at the hang-up while the programs that they ran are still ending what they started: what is left of the Threads' commands when the moment that
         // a hang-up is given is over is ended, before the server goes (`close_pane`).
         crate::acp::command_groups::end_by(&commands, until);
+        self.ending.store(hard_end::ENDED, Ordering::Release);
         if self.standalone {
             let _ = std::fs::remove_file(config::socket_path());
             // The pid file goes with the key file, as it does where the server ends itself for having nothing left to keep (`run_daemon`): a
@@ -7738,6 +7765,14 @@ mod held;
 #[cfg(test)]
 #[path = "server_held_tests.rs"]
 mod held_tests;
+
+/// How the server ends without waiting for anything for ever: the three words to a program, the times that bound what is written and read first, the ceiling of a standalone server, and a second ask that waits for the first.
+#[path = "server_hard_end.rs"]
+mod hard_end;
+
+#[cfg(test)]
+#[path = "server_hard_end_tests.rs"]
+mod hard_end_tests;
 
 /// Who may be the session server of a folder: the claim of the socket that two servers started together cannot both win (b228).
 #[path = "server_claim.rs"]

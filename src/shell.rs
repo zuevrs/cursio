@@ -2200,8 +2200,20 @@ impl Shell {
         self.note_window(window, cx);
         self.note_settings_frame_for_quit(cx);
         self.notifier.retract(cx);
-        crate::forward::stop_all();
-        self.local().update(cx, |workspace, cx| workspace.quit_and_end(cx));
+        match self.local().update(cx, |workspace, cx| workspace.quit_and_end(cx)) {
+            Ok(()) => crate::forward::stop_all(),
+            // The server did not end, so the app stays with the panes it still holds: the window says so where it is read, and the row `Server` of About says it and can be pressed again.
+            Err(words) => self.end_did_not_happen(words, cx),
+        }
+    }
+
+    /// `Quit and End All Panes` did not end the server that holds the panes: the front window says so in a line at its foot, and the About page, where the settings are open, says it under `Server`.
+    fn end_did_not_happen(&mut self, words: String, cx: &mut Context<Self>) {
+        let line = tr_f!("{words}, so the panes still run", words = words);
+        let front = self.workspace().unwrap_or_else(|| self.local());
+        let said = line.clone();
+        front.update(cx, |workspace, cx| workspace.say_here(said, false, cx));
+        self.in_settings_window(cx, |settings, _, cx| settings.end_failed(Some(line), cx));
     }
 
     /// The window is being closed: what is kept is written down first. A

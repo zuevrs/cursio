@@ -46,7 +46,7 @@ fn family(kinds: &[Helper]) -> (Arc<Server>, Vec<mpsc::Receiver<Vec<u8>>>) {
     for (at, kind) in kinds.iter().enumerate() {
         let helper = FIRST_HELPER + at as u32;
         match kind {
-            Helper::Shell => keyboards.push(server.add_test_pane_as(helper, Some(MANAGER), "zsh", None, false)),
+            Helper::Shell => keyboards.push(server.add_test_pane_as(helper, Some(MANAGER), "zsh", None, false, None)),
             _ => keyboards.push(server.add_test_pane(helper, Some(MANAGER), "claude", None)),
         }
         match kind {
