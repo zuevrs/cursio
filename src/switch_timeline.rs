@@ -335,6 +335,66 @@ fn lenient_why<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Why>, D
     Ok(value.as_str().map(Why::from_word))
 }
 
+/// Why a start ended without the stage that a person waits for (`Record::stopped`): a CLOSED list that the code owns (`workspace::switch_timeline` says which look finds which) and that a test lists, so that
+/// a row that is `done: false` says why it did not finish and not only that it did not. A start that did finish has none. A cause that a later build adds is read here as `other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stopped {
+    /// The pane was closed, or another one took its place, before the start came to an end.
+    PaneClosed,
+    /// The program behind the pane was over before the Thread was up (the agent's, or the shell's in the agent's own screen): the card of the pane says how, in words that are the Thread's own and never the file's.
+    AgentEnded,
+    /// The Thread asked to be signed in first, and the person had not when the window stopped looking: the start waited for him.
+    SignIn,
+    /// The window stopped looking at a pane of this computer after `GIVE_UP` and no program of the pane (the session server, `cursio acp`) had noted anything: the line that starts the agent was
+    /// never run there, or what it noted never came.
+    Silent,
+    /// The window stopped looking after `GIVE_UP` with the programs of the pane noting what the marks show, and the stage that ends the start never came: it was too slow, or it stood still at the last mark.
+    GaveUp,
+    /// None of the others: a cause of a later build.
+    #[serde(other)]
+    Other,
+}
+
+impl Stopped {
+    pub const ALL: [Stopped; 6] = [Stopped::PaneClosed, Stopped::AgentEnded, Stopped::SignIn, Stopped::Silent, Stopped::GaveUp, Stopped::Other];
+
+    /// The word of the file.
+    pub fn word(self) -> &'static str {
+        match self {
+            Stopped::PaneClosed => "pane_closed",
+            Stopped::AgentEnded => "agent_ended",
+            Stopped::SignIn => "sign_in",
+            Stopped::Silent => "silent",
+            Stopped::GaveUp => "gave_up",
+            Stopped::Other => "other",
+        }
+    }
+
+    /// The cause of a word of the file: `other` for one that this build does not know.
+    pub fn from_word(word: &str) -> Stopped {
+        Stopped::ALL.into_iter().find(|stopped| stopped.word() == word).unwrap_or(Stopped::Other)
+    }
+
+    /// What the table of the doctor says after `not finished`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Stopped::PaneClosed => "the pane was closed first",
+            Stopped::AgentEnded => "the program behind the pane ended first",
+            Stopped::SignIn => "it was waiting for a sign-in",
+            Stopped::Silent => "no program of the pane said anything",
+            Stopped::GaveUp => "the last stage did not come in time",
+            Stopped::Other => "for a cause that this build does not know",
+        }
+    }
+}
+
+/// The same for `stopped`: a word that is not ours is `other`, and a value that is no word is none.
+fn lenient_stopped<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Stopped>, D::Error> {
+    let value = serde_json::Value::deserialize(de)?;
+    Ok(value.as_str().map(Stopped::from_word))
+}
+
 /// A stage and how many milliseconds after the press it came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
@@ -363,6 +423,9 @@ pub struct Record {
     /// Why (`Why`): said with `carried`, and never without it.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_why")]
     pub why: Option<Why>,
+    /// Why the start did not finish (`Stopped`): said by the window when it stops looking, never on a row that is `done`, and none on a row that a build before the key wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_stopped")]
+    pub stopped: Option<Stopped>,
 }
 
 impl Record {
@@ -408,6 +471,8 @@ pub struct Clock {
     marks: Vec<Mark>,
     /// What the press said it carried of the earlier messages, and why (`carried`).
     carry: Option<(Carried, Why)>,
+    /// Why the start did not come to its last stage, as the window said it when it stopped looking (`stopped`).
+    stopped: Option<Stopped>,
 }
 
 impl Clock {
@@ -421,6 +486,7 @@ impl Clock {
             press_unix_ms,
             marks: Vec::new(),
             carry: None,
+            stopped: None,
         };
         clock.mark(Stage::Press, 0);
         clock
@@ -450,6 +516,11 @@ impl Clock {
     /// What was said of what the press carried, when something was.
     pub fn carry(&self) -> Option<(Carried, Why)> {
         self.carry
+    }
+
+    /// Says why the start is ending without its last stage (`Record::stopped`). A start that did come to its last stage keeps none of it: `finish` lets it go.
+    pub fn stopped_by(&mut self, stopped: Stopped) {
+        self.stopped = Some(stopped);
     }
 
     /// Whether a stage was marked.
@@ -502,6 +573,7 @@ impl Clock {
             marks: self.marks,
             carried: carry.map(|(carried, _)| carried),
             why: carry.map(|(_, why)| why),
+            stopped: self.stopped.filter(|_| !done),
         }
     }
 }
@@ -576,7 +648,11 @@ pub fn table(records: &[Record]) -> String {
     let mut out = String::new();
     for record in records {
         let how = if record.how.is_empty() { String::new() } else { format!(", adapter {}", record.how) };
-        let end = if record.done { "" } else { ", not finished" };
+        let end = match (record.done, record.stopped) {
+            (true, _) => String::new(),
+            (false, Some(stopped)) => format!(", not finished: {}", stopped.label()),
+            (false, None) => ", not finished".to_string(),
+        };
         out.push_str(&format!("{}, {}{how}: {} ms{end}\n", record.way.label(), record.agent, record.total()));
         out.push_str(&format!("  {:<28} {:>11} {:>8}\n", "stage", "since press", "took"));
         for (stage, since, took) in record.steps() {
@@ -749,3 +825,7 @@ mod damage_tests;
 #[cfg(test)]
 #[path = "switch_timeline_carry_tests.rs"]
 mod carry_tests;
+
+#[cfg(test)]
+#[path = "switch_timeline_stopped_tests.rs"]
+mod stopped_tests;

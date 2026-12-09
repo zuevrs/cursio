@@ -151,3 +151,57 @@ fn the_agent_of_a_line_that_starts_a_thread_is_found_by_its_program_and_a_termin
     assert_eq!(Workspace::thread_agent_of("claude --resume abc"), None);
     assert_eq!(Workspace::thread_agent_of(""), None);
 }
+
+/// The record of a start of `way` that the window stops looking at in `seen` after `ms`: pane `pane` is of this computer where `local`.
+fn stopped_at(way: Way, local: bool, pane: PaneId, seen: Option<Seen>, ms: u64) -> Record {
+    let pressed = Instant::now();
+    let mut all = HashMap::new();
+    all.insert(pane, going(way, pressed, local));
+    advance(&mut all, pane, seen, after(pressed, ms)).expect("the look ends the start")
+}
+
+#[test]
+fn a_start_that_ends_without_its_last_stage_says_why_from_the_last_look_at_its_pane() {
+    let ninety = GIVE_UP.as_millis() as u64;
+    let looked = |seen: Seen| Some(seen);
+    // The pane is gone: closed, or another took its place.
+    assert_eq!(stopped_at(Way::NewThread, false, 7, None, 120).stopped, Some(Stopped::PaneClosed));
+    assert_eq!(stopped_at(Way::ToTerminal, true, 4271, None, 120).stopped, Some(Stopped::PaneClosed), "whatever the pane is, and whether it was heard from or not");
+    // The program behind it was over before the Thread was up; a Thread that is over asks nothing more, so over comes before a sign-in.
+    assert_eq!(stopped_at(Way::NewThread, false, 7, looked(Seen { over: true, ..Seen::default() }), ninety).stopped, Some(Stopped::AgentEnded));
+    assert_eq!(stopped_at(Way::ToThread, false, 7, looked(Seen { over: true, login: true, ..Seen::default() }), ninety).stopped, Some(Stopped::AgentEnded));
+    // The Thread was waiting for the person to sign in.
+    assert_eq!(stopped_at(Way::NewThread, false, 7, looked(Seen { login: true, field: true, ..Seen::default() }), ninety).stopped, Some(Stopped::SignIn));
+    // Nothing of what the pane's programs say: a pane of this computer that no program noted anything for, with only the field up (a start seen in a real window's file: the press and the field, and nothing after).
+    let silent = stopped_at(Way::NewThread, true, 4272, looked(Seen { field: true, ..Seen::default() }), ninety);
+    assert_eq!(silent.stopped, Some(Stopped::Silent));
+    let stages: Vec<Stage> = silent.marks.iter().map(|mark| mark.stage).collect();
+    assert_eq!(stages, [Stage::Press, Stage::FieldReady], "the press and the field, and nothing that a program of the pane said");
+    assert!(!silent.done && silent.how.is_empty());
+    // A Computer that is far away has no notes at all, so that its silence is no news: it is told as a start that did not come in time.
+    assert_eq!(stopped_at(Way::NewThread, false, 4273, looked(Seen { field: true, ..Seen::default() }), ninety).stopped, Some(Stopped::GaveUp));
+}
+
+#[test]
+fn a_start_whose_programs_noted_something_and_did_not_end_is_a_start_that_did_not_come_in_time() {
+    let pane = 4274;
+    let pressed = Instant::now();
+    let mut all = HashMap::new();
+    all.insert(pane, going(Way::NewThread, pressed, true));
+    let unix = all.get(&pane).unwrap().clock.press_unix_ms();
+    switch_timeline::note(pane, Stage::ShellUp, unix + 30);
+    let record = advance(&mut all, pane, Some(Seen { rows: true, ..Seen::default() }), after(pressed, GIVE_UP.as_millis() as u64)).expect("given up");
+    assert_eq!(ms_of(&record, Stage::ShellUp), Some(30));
+    assert_eq!(record.stopped, Some(Stopped::GaveUp), "the shell said it was up: the pane was not silent");
+    assert!(!record.done);
+}
+
+#[test]
+fn a_start_that_came_to_its_last_stage_has_no_cause() {
+    for (way, seen) in [(Way::NewThread, Seen { ready: true, ..Seen::default() }), (Way::ToTerminal, Seen { screen_up: true, ..Seen::default() })] {
+        // The look that finds the end finds the pane over or asking too, and the end is what it says.
+        let record = stopped_at(way, false, 7, Some(Seen { over: true, login: true, ..seen }), 800);
+        assert!(record.done, "{way:?}");
+        assert_eq!(record.stopped, None, "{way:?}: it finished, and a start that finished has no cause");
+    }
+}

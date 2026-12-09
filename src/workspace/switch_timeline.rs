@@ -5,14 +5,14 @@
 //! composer that can be used, the first screen of the agent's own form. When the start ends it joins what the session server and
 //! `cursio acp` noted for the pane (`switch_timeline::take`: the shell is up, the line is typed, the adapter answered) and keeps the record.
 //! A start that does not end in `GIVE_UP` is kept as it is, with `done` false, and a pane that is closed first leaves nothing unless the
-//! start had got somewhere.
+//! start had got somewhere. A start that ends without its last stage says why (`switch_timeline::Stopped`), from the last look at the pane.
 //!
 //! What the window cannot tell is told in the words of the stage: `first row` is the moment the window HAS the first row (the frame that
 //! draws it follows in under 16 ms), and a Computer that is far away has no notes of the server and `cursio acp`, so its record has the
 //! window's stages only.
 
 use super::*;
-use crate::switch_timeline::{self, Carried, Clock, GIVE_UP, Stage, Way, Why};
+use crate::switch_timeline::{self, Carried, Clock, GIVE_UP, Stage, Stopped, Way, Why};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -50,6 +50,10 @@ pub(super) struct Seen {
     pub(super) swapped: bool,
     /// The agent's own screen is up (`switch_cover::screen_is_up`).
     pub(super) screen_up: bool,
+    /// The program behind the pane is over, and the start did not come to its end before that: its card says how it ended (`Terminal::ended`).
+    pub(super) over: bool,
+    /// The Thread asks to be signed in before its agent starts (`ChatLog::login`): the start waits for the person.
+    pub(super) login: bool,
 }
 
 /// A start on the clock.
@@ -150,6 +154,8 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
     }
     let mut finished = going.remove(&id)?;
     let taken = if finished.local { switch_timeline::take(id) } else { switch_timeline::Taken::default() };
+    let silent = finished.local && taken.stages.is_empty() && taken.how.is_none();
+    finished.clock.stopped_by(stopped_by(seen, silent));
     for (stage, at) in taken.stages {
         finished.clock.external(stage, at);
     }
@@ -157,6 +163,19 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
         finished.clock.started_as(&how);
     }
     Some(finished.clock.finish())
+}
+
+/// Why a start that has ended did not come to its last stage, from the last look at its pane (none: the pane is gone). `silent` is whether the pane is of this
+/// computer and no program of it noted anything. What the program said of how it ended is the card's and the Thread's, never the record's: the record gets a word of a closed list.
+/// A start that did come to its last stage has no cause, and the clock lets this one go (`Clock::finish`).
+fn stopped_by(seen: Option<Seen>, silent: bool) -> Stopped {
+    match seen {
+        None => Stopped::PaneClosed,
+        Some(seen) if seen.over => Stopped::AgentEnded,
+        Some(seen) if seen.login => Stopped::SignIn,
+        Some(_) if silent => Stopped::Silent,
+        Some(_) => Stopped::GaveUp,
+    }
 }
 
 /// Whether a pane closed at once says anything: it got as far as being asked for something.
@@ -245,12 +264,13 @@ impl Workspace {
         self.look_at_shell(id, cx);
         let seen = self.panes.get(&id).map(|pane| {
             let terminal = pane.terminal.read(cx);
-            let (rows, ready, field, preview, swapped) = terminal.chat().map_or((false, false, false, false, false), |log| {
-                (!log.items.is_empty(), log.ready, log.ready || crate::chat_states::takes_words_while_starting(log), log.previewing(), log.swaps > 0)
+            let (rows, ready, field, preview, swapped, login) = terminal.chat().map_or((false, false, false, false, false, false), |log| {
+                (!log.items.is_empty(), log.ready, log.ready || crate::chat_states::takes_words_while_starting(log), log.previewing(), log.swaps > 0, log.login)
             });
             // The same look as the card's (`switch_seen`): a program that is over is no screen that came up.
             let screen_up = switch_cover::terminal_screen_is_up(terminal);
-            Seen { rows, ready, field, preview, swapped, screen_up }
+            let over = terminal.exited.is_some() || terminal.ended().is_some();
+            Seen { rows, ready, field, preview, swapped, screen_up, over, login }
         });
         let gone = seen.is_none();
         let kept = GOING.with(|all| advance(&mut all.borrow_mut(), id, seen, Instant::now()));
@@ -294,3 +314,7 @@ mod preview_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_shell_tests.rs"]
 mod shell_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_stopped_tests.rs"]
+mod stopped_tests;
