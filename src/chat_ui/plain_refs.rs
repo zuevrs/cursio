@@ -24,8 +24,13 @@ const MOST_DIGITS: usize = 9;
 /// The longest name of an owner or a repository that is believed (the addresses' own bound).
 const MOST_NAME: usize = 100;
 
-/// The longest words that are read for references at all: an answer of a megabyte is not read again for a chip.
-const MOST_READ: usize = 1 << 20;
+/// The longest words that are read for references at all: a few pieces of the Thread (`pieces`). The Markdown library takes a time that grows with the square of the lines, of the
+/// brackets and of the quotations that words hold, and the words are read in the window's own thread, so an answer of a megabyte is not read again for a chip.
+const MOST_READ: usize = 8 * super::code_blocks::MOST_PIECE;
+
+/// The most marks that open a container (`>`, a bullet, a number) that a line may begin with: a person nests a few quotations and items, and the library takes a time that grows with the
+/// cube of them, so words with a line that begins with more are not read.
+const MOST_MARKS: usize = 24;
 
 /// How many answers of `shared` are kept: the words of the rows on the screen, a few more than a window shows.
 const MOST_KEPT: usize = 64;
@@ -127,13 +132,62 @@ impl Places {
     }
 }
 
-/// The places of `markdown` that are plain text: the words that the library draws as words, not code, not a link's own words (a chip inside a link is a
-/// link inside a link), not a picture's, not a definition. The offsets are those of the source.
-fn plain_places(markdown: &str) -> Places {
+/// Whether a byte ends a mark of a list or ends the line: a blank, a line end, or the end of the words.
+fn is_blank_or_end(byte: Option<&u8>) -> bool {
+    byte.is_none_or(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+}
+
+/// How many bytes the mark of a numbered item takes at the head of `rest`: `12.` or `3)`, of one to nine digits, with a blank or the end after it. None where `rest` does not begin with one.
+fn number_mark(rest: &[u8]) -> usize {
+    let digits = rest.iter().take(10).take_while(|byte| byte.is_ascii_digit()).count();
+    match rest.get(digits) {
+        Some(b'.' | b')') if (1..=9).contains(&digits) && is_blank_or_end(rest.get(digits + 1)) => digits + 1,
+        _ => 0,
+    }
+}
+
+/// Whether a line of `words` begins with more than `MOST_MARKS` marks that open a container: `>` for a quotation, a bullet (`-`, `+`, `*`) or a number (`1.`, `2)`) for an item, each of
+/// them inside the one before. A line ends at `\n`, at `\r\n` and at a lone `\r`, as Markdown reads them. The words are gone through once, so a line costs its own length.
+fn too_nested(words: &str) -> bool {
+    let bytes = words.as_bytes();
+    let mut line = 0;
+    while line < bytes.len() {
+        let mut at = line;
+        let mut marks = 0;
+        loop {
+            while matches!(bytes.get(at), Some(b' ' | b'\t')) {
+                at += 1;
+            }
+            let size = match bytes.get(at) {
+                Some(b'>') => 1,
+                Some(b'-' | b'+' | b'*') if is_blank_or_end(bytes.get(at + 1)) => 1,
+                Some(b'0'..=b'9') => number_mark(&bytes[at..]),
+                _ => 0,
+            };
+            if size == 0 {
+                break;
+            }
+            marks += 1;
+            if marks > MOST_MARKS {
+                return true;
+            }
+            at += size;
+        }
+        let Some(end) = bytes[at..].iter().position(|byte| matches!(byte, b'\n' | b'\r')) else { break };
+        line = at + end + 1;
+        if bytes[at + end] == b'\r' && bytes.get(line) == Some(&b'\n') {
+            line += 1;
+        }
+    }
+    false
+}
+
+/// The places of one piece of words that are plain text, by the library's tree. The offsets are those of the piece.
+fn plain_in(markdown: &str) -> Vec<Range<usize>> {
     let mut options = ParseOptions::gfm();
     options.constructs.math_text = true;
     options.constructs.math_flow = true;
-    let Ok(tree) = to_mdast(markdown, &options) else { return Places::default() };
+    let Ok(tree) = to_mdast(markdown, &options) else { return Vec::new() };
     let mut places = Vec::new();
     let mut open = vec![&tree];
     while let Some(node) = open.pop() {
@@ -142,6 +196,25 @@ fn plain_places(markdown: &str) -> Places {
             Node::Link(_) | Node::LinkReference(_) | Node::Image(_) | Node::ImageReference(_) | Node::Definition(_) => {}
             other => open.extend(other.children().into_iter().flatten()),
         }
+    }
+    places
+}
+
+/// The places of `markdown` that are plain text: the words that the library draws as words, not code, not a link's own words (a chip inside a link is a
+/// link inside a link), not a picture's, not a definition. The offsets are those of the source. The words are read a piece at a time, cut where the Thread cuts them for its views
+/// (`pieces`), and a piece with a line that opens too many containers (`too_nested`) is not read: it has no place, and words longer than `MOST_READ` have none at all, so what is read
+/// costs the window a few pieces' share of the library's time and never more.
+fn plain_places(markdown: &str) -> Places {
+    if markdown.len() > MOST_READ {
+        return Places::default();
+    }
+    let mut places = Vec::new();
+    let mut base = 0;
+    for piece in super::code_blocks::pieces(markdown) {
+        if !too_nested(piece) {
+            places.extend(plain_in(piece).into_iter().map(|at| base + at.start..base + at.end));
+        }
+        base += piece.len();
     }
     Places::of(places)
 }
@@ -416,3 +489,6 @@ mod tests {
         assert!(!Places::of(std::iter::once(5..9).collect()).hold(&(0..2)), "a place that begins after it does not");
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
