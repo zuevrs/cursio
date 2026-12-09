@@ -38,8 +38,9 @@ fn id_of_command(command: Command) -> String {
 }
 
 /// The commands that have a row written by hand while `Command::key_id` says none: one under the id of their name, which is a choice of the palette (the row of Split pane best
-/// fit shows no key there, because Command-Return splits the row that is lit), or one under the same words (the action of the row `New Thread` runs the palette's command of that
-/// name). A row made for one of them would be a second row for the same command, and two rows of one name on the page.
+/// fit shows no key there, because Command-Return splits the row that is lit), or one under the same words (the action of such a row runs the palette's command of that
+/// name; `New Thread`, Rename tab and Open settings were of them until the palette named their rows in `key_id`). A row made for one of them would be a second row for the same command,
+/// and two rows of one name on the page.
 pub(crate) fn has_a_row_written(command: Command) -> bool {
     let id = id_of_command(command);
     ROWS.iter().any(|row| row.id == id || row.words == command.title())

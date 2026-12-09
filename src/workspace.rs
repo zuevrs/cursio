@@ -1854,6 +1854,9 @@ mod card_first_frame_tests;
 // A tab that is closed and brought back stands in the section it stood in (`ClosedTab::section`, b3798).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_section_tests;
+// A tab that is closed and brought back stands in the row where it stood (`ClosedTab::at`).
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_tab_place_tests;
 // The switch of the status bar of a Thread, pushed to the Threads that are open (`chat_ui::branch_chip`, b3559).
 mod status_bar;
 #[cfg(all(test, feature = "offscreen"))]

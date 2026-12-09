@@ -133,6 +133,24 @@ fn a_door_is_of_the_part_of_the_windows_own_for_the_heads_of_the_list_though_its
 }
 
 #[test]
+fn the_row_of_the_agents_settings_is_of_the_windows_own_part_so_no_head_is_said_twice() {
+    // The window's rows, then `/settings`, then the doors, then the agent's: the row of the settings had no part, which broke the run of the Thread's rows and said the head again over the doors.
+    let talk = claude();
+    let rows = chat_offer::with_settings(chat_offer::offers(&talk, &[], "", 40), "", 40, "Claude Code");
+    let (mut rows, mut doors) = slash_doors::woven(rows, &talk, &[], "", 40);
+    rows.push(Offer::Command(command("review")));
+    doors.push(None);
+    let at = rows.iter().position(|row| matches!(row, Offer::Settings(_))).expect("a bare slash lists the settings of the agent");
+    assert!(doors.iter().skip(at + 1).any(Option::is_some), "the doors stand after the row of the settings: {:?}", titles(&rows));
+    let sections = slash_doors::sections(&rows, &doors);
+    assert_eq!(sections[at], Some(Section::Thread));
+    assert!(sections.iter().all(Option::is_some), "every row of the menu stands in a part: {sections:?}");
+    // Two parts, the window's and the agent's: one change from the first to the second and no part again.
+    assert_eq!(sections.windows(2).filter(|pair| pair[0] != pair[1]).count(), 1, "{sections:?}");
+    assert!(slash_doors::parted(&sections));
+}
+
+#[test]
 fn the_row_of_the_screen_with_the_name_of_help_is_the_doors_and_is_not_listed_beside_it() {
     // The window's table of what a Thread has not (`Not available in a Thread`) has a `/help` of the agent's screen, shown once a name is typed: the card of the Thread is what answers now.
     let talk = claude();

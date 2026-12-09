@@ -57,7 +57,8 @@ fn closed_and_reopened(scene: &Scene, cx: &mut TestAppContext) -> (ClosedTab, St
     cx.run_until_parked();
     let (line, told) = cx.update(|cx| {
         let ws = scene.2.read(cx);
-        let tab = ws.tabs.last().expect("the tab is back");
+        // Mended to the new fact (`ClosedTab::at`): the tab comes back where it stood, the first of the two, and not at the end of the row.
+        let tab = ws.tabs.first().expect("the tab is back");
         let terminal = ws.panes[&tab.focused].terminal.read(cx);
         (terminal.initial_command().map(str::to_string).unwrap_or_default(), terminal.session().map(str::to_string))
     });

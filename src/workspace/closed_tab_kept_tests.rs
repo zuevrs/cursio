@@ -80,6 +80,8 @@ fn a_closed_tab_comes_back_with_the_program_that_ran_in_it_and_not_a_new_one(cx:
         back.iter().any(|panes| panes.as_slice() == [COUNTER]),
         "the tab shows the pane whose program ran in it (a pane that is another is a counter that begins again at 1): {back:?}"
     );
+    // A tab that is brought back with its programs stands where it stood, as one that is made again does (`ClosedTab::at`): it was the first of the two.
+    assert_eq!(back.first().map(Vec::as_slice), Some(&[COUNTER][..]), "{back:?}");
 }
 
 /// What the window asked of its session since the last look, as the panes it asked to end and the panes it asked to keep, with the seconds.

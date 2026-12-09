@@ -1222,6 +1222,8 @@ impl Workspace {
             // The list lets go of a tab that is gone (`forget_gone_list`), so what it kept of this one goes with the record.
             section: self.list.section_of(tab.id).map(str::to_string),
             kept: None,
+            // Where it stood in the row, for the tab that comes back to stand there (`stand_where_it_stood`).
+            at: Some(ix),
         })
     }
 
@@ -1317,8 +1319,16 @@ impl Workspace {
         }
     }
 
+    /// A tab that came back stands in the row where it stood when it was closed (`ClosedTab::at`), as a browser puts one back, and not at the end of the row; where the row is shorter now it
+    /// stands last, a pinned tab stays among the pinned (`move_tab`), and a record that did not keep the place (an older one) leaves the tab where the new tab was put.
+    fn stand_where_it_stood(&mut self, id: u64, at: Option<usize>, cx: &mut Context<Self>) {
+        if let Some(at) = at {
+            self.move_tab(id, at.min(self.tabs.len().saturating_sub(1)), cx);
+        }
+    }
+
     /// Brings back a tab that was closed: the latest, or the one at `at` in the list of them. A new tab opens in the
-    /// folder it was in, with its name, its mark, its pin and the project it was kept with; one that had an agent
+    /// folder it was in, with its name, its mark, its pin and the project it was kept with, and stands in the row where it stood; one that had an agent
     /// with a session goes back to that session the way the sessions card does (a Thread that nobody spoke in begins a
     /// new one: it has no session to go back to), and any other is a new shell. A tab whose programs the server still keeps alive
     /// (`closed_tab_keep_secs`) comes back with those same programs, in the layout it had (`closed_kept::reopen_kept`).
@@ -1335,6 +1345,7 @@ impl Workspace {
         // programs have all ended meanwhile, or that the server did not keep, is made again below, as it always was.
         if let Some((id, whole)) = self.reopen_kept(&closed, window, cx) {
             self.set_pinned(id, closed.pinned, cx);
+            self.stand_where_it_stood(id, closed.at, cx);
             let section = closed.section.as_deref().and_then(|typed| self.list.named(typed)).map(str::to_string);
             self.section_put(id, section.as_deref(), cx);
             let said = if whole {
@@ -1413,6 +1424,7 @@ impl Workspace {
             }
         }
         self.set_pinned(id, closed.pinned, cx);
+        self.stand_where_it_stood(id, closed.at, cx);
         // The tab stands in the section it stood in, if that is still one (`ClosedTab::section`).
         let section = closed.section.as_deref().and_then(|typed| self.list.named(typed)).map(str::to_string);
         self.section_put(id, section.as_deref(), cx);

@@ -20,7 +20,8 @@ fn a_screen_that_wore_the_name_of_its_thread_wears_it_again_when_its_tab_is_brou
         assert_eq!(ws.closed.first().and_then(|closed| closed.worn.as_deref()), Some("Arithmetic"), "the closed tab keeps the name that its pane wore");
 
         ws.reopen_closed_tab(0, window, cx);
-        let back = ws.tabs.last().map(|tab| tab.focused).expect("the tab is back");
+        // Mended to the new fact (`ClosedTab::at`): the tab comes back where it stood, the first of the two, and not at the end of the row.
+        let back = ws.tabs.first().map(|tab| tab.focused).expect("the tab is back");
         assert_eq!(ws.panes[&back].terminal.read(cx).worn(), Some("Arithmetic"), "and the pane that comes back wears it");
     });
 }

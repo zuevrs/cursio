@@ -336,10 +336,12 @@ impl Offer {
         lines
     }
 
-    /// The part of the `/` menu that the row belongs to, for the quiet heads between the parts: none for what is not a command.
+    /// The part of the `/` menu that the row belongs to, for the quiet heads between the parts: none for what is not a command. The row of the agent's
+    /// settings is the window's own sheet, so it stands in the window's part with the commands that the window runs (as `slash_doors::help_of` lists it):
+    /// with no part of its own it broke the run of the Thread's rows, and the head `Thread` was said again over the rows after it.
     pub fn section(&self) -> Option<Section> {
         match self {
-            Offer::Builtin(_) | Offer::Window(_) => Some(Section::Thread),
+            Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_) => Some(Section::Thread),
             Offer::Command(_) | Offer::Skill(_) => Some(Section::Agent),
             Offer::TerminalOnly(_) => Some(Section::Terminal),
             Offer::Thread(_) => Some(Section::Threads),

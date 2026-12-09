@@ -515,9 +515,16 @@ fn unescape_fish(text: &str) -> Option<String> {
 }
 
 /// Whether a command (with no blanks round it) is one to look for: not empty, not a paste of a page, not one that only
-/// leaves. The commands that Cursio keeps of its own (`typeahead::Log`) are held to the same.
+/// leaves, and not the line that the window itself typed to start a Thread (`is_own_launch`). The commands that Cursio keeps of its own (`typeahead::Log`) are held to the same.
 pub fn worth_looking_for(command: &str) -> bool {
-    !command.is_empty() && command.chars().count() <= LONGEST && !matches!(command, "exit" | "logout" | "clear")
+    !command.is_empty() && command.chars().count() <= LONGEST && !matches!(command, "exit" | "logout" | "clear") && !is_own_launch(command)
+}
+
+/// Whether a line is the one that Cursio typed into a pane's shell to start an agent's Thread (`"$CURSIO_BIN" acp --name ... -- ...`, `$CURSIO_BIN` being the program that is Cursio itself).
+/// The shell keeps it in its history file as it keeps anything that is typed, but it is the window's own and no command that a person ran, so the list of what was run and the suggestions leave it out.
+pub fn is_own_launch(command: &str) -> bool {
+    let command = command.trim_start();
+    ["\"$CURSIO_BIN\"", "$CURSIO_BIN"].iter().any(|head| command.strip_prefix(head).is_some_and(|rest| rest.starts_with(char::is_whitespace)))
 }
 
 /// The commands newest first, each only as it was last run. Tests only: `counted_of` does it while it reads.
@@ -802,6 +809,8 @@ mod hostile_more_tests;
 mod windows_names_tests;
 #[cfg(test)]
 mod windows_writing_tests;
+#[cfg(test)]
+mod own_launch_tests;
 #[cfg(test)]
 mod powershell_tests;
 #[cfg(test)]

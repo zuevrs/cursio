@@ -777,6 +777,29 @@ pub(super) fn tab_menu_lines(
     lines
 }
 
+/// Whether the two lines of the menu of a tab that close other tabs would close any: `Close other tabs` and the line that closes the tabs after this one, for the tab `keep` among the tabs as they
+/// stand in `order` (`tabs::to_close`, which `close_tabs_but` asks the same). A window of one tab has no other, the last tab has none after it, and the pinned tabs are left by both.
+pub(super) fn closes_some(order: &[usize], pinned: &[bool], keep: usize) -> (bool, bool) {
+    (!tabs::to_close(order, pinned, keep, false).is_empty(), !tabs::to_close(order, pinned, keep, true).is_empty())
+}
+
+/// The two lines that close other tabs stay in the menu where they would close none, and are not pressed, as the lines that move the tab are not where it has no place to go (`move_lines`):
+/// a line that looked alive and answered `There is no tab to close` (`close_tabs_but`) made a person press it to learn that.
+pub(super) fn with_close_lines_set(
+    mut lines: Vec<(&'static str, &'static str, TabDo, bool)>,
+    others: bool,
+    after: bool,
+) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    for line in &mut lines {
+        match line.2 {
+            TabDo::CloseOthers => line.3 = others,
+            TabDo::CloseAfter => line.3 = after,
+            _ => {}
+        }
+    }
+    lines
+}
+
 /// The line of the menu of a tab that puts the whole tab into the tab in front (`can`: it is another tab than the one in front): after the two lines that move it, where the lines that say
 /// where the tab stands end. It is Rex Beta's `Move into Current Tab`; the offer over the panes while a tab is carried does the same (`tab_merge.rs`).
 pub(super) fn with_merge_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, can: bool) -> Vec<(&'static str, &'static str, TabDo, bool)> {
@@ -3496,10 +3519,18 @@ impl Workspace {
             self.muted.is(tab),
         );
         // The lines that move the tab are up and down where the tabs are in the list, left and right along the strip; a tab with no place to go that way has the line, and it is not pressed.
-        let by_list = self.listed_tabs(window, cx).is_some();
+        let listed = self.listed_tabs(window, cx);
+        let by_list = listed.is_some();
         let (back, forward) = self.tab_can_move(ix, by_list, cx);
         let unread = self.tab_unread_line(ix, cx);
-        let items = with_merge_line(unread_marks::with_unread_line(tab_menu_lines(items, by_list, back, forward), unread), self.can_merge_into_front(ix));
+        // The lines that close other tabs are not pressed where they would close none (`closes_some`), in the order that the person sees the tabs in.
+        let order = listed.unwrap_or_else(|| (0..self.tabs.len()).collect());
+        let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        let (others, after) = closes_some(&order, &pinned, ix);
+        let items = with_merge_line(
+            unread_marks::with_unread_line(with_close_lines_set(tab_menu_lines(items, by_list, back, forward), others, after), unread),
+            self.can_merge_into_front(ix),
+        );
         let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
         let items = with_move_to_project_line(items, self.can_move_to_a_project(tab));
         let items = with_done_line(items, self.done_helpers_of_tab(ix, cx).iter().map(|(_, done)| done.len()).sum());

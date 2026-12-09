@@ -505,8 +505,13 @@ pub fn reads_as_a_sentence(text: &str) -> bool {
         && !text.contains(['{', '}', '[', ']', '<', '>', '|', '\\', '/', '`', '=', '~'])
 }
 
-/// How many conversation items have arrived so far during a session replay, and the total expected when known.
+/// How many conversation items have arrived so far during a session replay, and the total expected when known. A Thread that wakes from sleep counts none: the
+/// engine drops the replay of the session it loads (`Event::Asleep`) and the rows are in the window already, so a count of them would say `Loading 4` over rows that
+/// were drawn a moment ago, as if they were arriving.
 pub fn loading_counts(log: &ChatLog) -> (usize, Option<u64>) {
+    if log.waking {
+        return (0, None);
+    }
     let loaded = log.items.iter().filter(|item| !matches!(item, Item::Note { .. })).count();
     (loaded, log.loading_total)
 }

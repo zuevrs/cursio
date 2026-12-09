@@ -9779,3 +9779,4 @@ No switch: comments	Нет переключателя: комментарии
 Its file has comments in it, which writing the file again would lose. Turn a server off in the file	В его файле есть комментарии, которые пропали бы при перезаписи файла. Выключите сервер в самом файле
 No switch: project file	Нет переключателя: файл проекта
 This server is in the project's own file, which belongs to the project. Turn it off there	Этот сервер в собственном файле проекта, он принадлежит проекту. Выключите его там
+No agents or sessions to show yet	Пока нет ни агентов, ни сессий

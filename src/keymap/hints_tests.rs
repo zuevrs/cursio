@@ -35,6 +35,8 @@ use crate::palette::Command;
 /// Hard reload (b3811) is a command of its own with the key that Rename tab's handler used to answer with in a Browser pane, Shift-Command-R, and is the last of all: 90 + 1 = 91.
 /// Open a link on the screen (b3628) came with its key, `⇧⌘H`, and stands in this list for the same reason (its place is beside Quick Look, whose key is in the list too): 91 + 1 = 92.
 /// Show only what the agents do in the tab list (b2515) came with its key, `⌥⌘I`, and is the last of all for the same reason.
+/// Rename tab, Open settings and New Thread had their keys all along (the rows `rename-tab`, `open-settings` and `new-thread` of the table) but the palette did not name those rows, so it said none:
+/// it names them now and says the keys, so the pin is mended to that new fact and the three stand last here, the list of the commands with none must not name them.
 const OLD: &[(Command, &str)] = &[
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
@@ -131,6 +133,9 @@ const OLD: &[(Command, &str)] = &[
     (Command::Redo, "⇧⌘Z"),
     (Command::ToggleActivity, "⌥⌘I"),
     (Command::MarkAsUnread, "⌥⌘U"),
+    (Command::RenameTab, "⇧⌘R"),
+    (Command::OpenSettings, "⌘,"),
+    (Command::NewChat, "⌥⌘N"),
 ];
 
 #[test]

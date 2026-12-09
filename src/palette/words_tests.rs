@@ -259,4 +259,7 @@ fn what_is_said_when_there_is_nothing_to_list_tells_where_it_looked_and_what_to_
     // The rest keep their own words.
     assert_eq!(nothing_in_one(&one, Narrow::All, "zebrafish").0, "Nothing matches");
     assert_eq!(nothing_in_one(&one, Narrow::Tabs, "zebrafish").0, "Nothing in tabs matches");
+    // With nothing typed nothing was looked for: an empty list of agents and sessions says that there is none yet, not that nothing matches.
+    assert_eq!(nothing_in_one(&one, Narrow::Agents, "").0, "No agents or sessions to show yet");
+    assert_eq!(nothing_in_one(&one, Narrow::Agents, "zebrafish").0, "Nothing in agents and sessions matches");
 }

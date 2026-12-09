@@ -781,6 +781,14 @@ pub(super) fn explain(error: &gitops::Error) -> (String, Option<String>) {
     (words, command.map(str::to_string))
 }
 
+/// Whether what a failed commit says is what the card of the identity (`Ship::author`) says already: a commit that the missing name or e-mail stopped
+/// tells the same sentence and the same command as the card that was in the Commit area before the first press, so the area keeps that card once.
+pub(super) fn problem_repeats_the_author_card(author: Option<&Result<String, gitops::Error>>, problem: &Problem) -> bool {
+    let Some(Err(error)) = author else { return false };
+    let (words, command) = explain(error);
+    problem.words == words && problem.command == command
+}
+
 // ---- the chip ------------------------------------------------------------------------
 
 /// The colour of the dot of the chip.
@@ -3238,6 +3246,18 @@ mod tests {
         let (words, command) = explain(&Error::Rejected { output: "[rejected]".into() });
         assert!(words.contains("pull first") && command.is_none());
         assert_eq!(explain(&Error::EmptyMessage).0, "the commit message is empty");
+    }
+
+    #[test]
+    fn a_commit_that_the_identity_stopped_does_not_say_it_twice_under_the_card_of_the_identity() {
+        use gitops::Error;
+        let (words, command) = explain(&Error::NoIdentity);
+        let same = Problem { at: Where::Commit, words, command, output: None, open: false };
+        let unknown: Result<String, Error> = Err(Error::NoIdentity);
+        assert!(problem_repeats_the_author_card(Some(&unknown), &same), "the same sentence and the same command are the card's own");
+        assert!(!problem_repeats_the_author_card(Some(&Ok("Ada <ada@example.com>".to_string())), &same), "a known author has no card to repeat");
+        assert!(!problem_repeats_the_author_card(None, &same), "nothing is known of the author yet: the commit's own words are the only ones");
+        assert!(!problem_repeats_the_author_card(Some(&unknown), &problem("the lint is red")), "another reason is told even under the card");
     }
 
     fn pr(state: gitops::PrState, draft: bool, items: &[(&str, CheckState)]) -> gitops::Pr {

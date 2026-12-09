@@ -8866,6 +8866,10 @@ pub struct ClosedTab {
     /// closed with the keeping off, for a Browser, and once the server has ended the programs; and for what a build before this one kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<KeptTab>,
+    /// The place the tab had in the row of the window's tabs when it was closed (from 0), so that the tab that comes back stands there again, as a browser's does, and not at the end of the row:
+    /// where the row is shorter by then it stands last, and a pinned tab stays among the pinned (`Workspace::move_tab`). None for what a build before this one kept, which comes back at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
 }
 
 /// What a closed tab needs to be brought back with the programs it had (`ClosedTab::kept`): how the tab stood, until when the server keeps its panes, and what each pane was to the window.
@@ -11248,6 +11252,7 @@ mod tests {
                 silent: false,
                 section: None,
                 kept: None,
+                at: None,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -11875,6 +11880,7 @@ mod tests {
                 silent: false,
                 section: None,
                 kept: None,
+                at: None,
                 mark: None,
                 pinned: false,
             }],

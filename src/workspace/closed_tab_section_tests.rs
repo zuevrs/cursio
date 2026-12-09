@@ -37,7 +37,8 @@ fn the_last_tab_of_a_section_that_is_closed_and_brought_back_stands_in_its_secti
         // The section is called another name before the tab comes back: the record follows it.
         ws.section_renamed("Review", "Reviews", cx);
         ws.reopen_closed_tab(0, window, cx);
-        let back = ws.tabs.last().map(|tab| tab.id).expect("the tab is back");
+        // Mended to the new fact (`ClosedTab::at`): the tab comes back where it stood, the first of the row, and not at its end.
+        let back = ws.tabs.first().map(|tab| tab.id).expect("the tab is back");
         assert_eq!(ws.list.section_of(back), Some("Reviews"), "the tab that comes back is in its section again");
         assert_eq!(ws.list.names(), ["Reviews", "Later"], "and the section is where it was in the order");
 
@@ -46,7 +47,7 @@ fn the_last_tab_of_a_section_that_is_closed_and_brought_back_stands_in_its_secti
         ws.request_close_tab(back_ix, window, cx);
         ws.section_delete("Reviews", cx);
         ws.reopen_closed_tab(0, window, cx);
-        let again = ws.tabs.last().map(|tab| tab.id).expect("the tab is back again");
+        let again = ws.tabs.first().map(|tab| tab.id).expect("the tab is back again");
         assert_eq!(ws.list.section_of(again), None, "no section is left to put it in");
     });
 }

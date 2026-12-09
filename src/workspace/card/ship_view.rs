@@ -1154,7 +1154,8 @@ impl Workspace {
             let (words, command) = ship::explain(error);
             column = column.child(self.ship_notice(&words, command.as_deref(), true, cx));
         }
-        if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Commit) {
+        let author = ship.author.as_ref().map(|(_, who)| who);
+        if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Commit && !ship::problem_repeats_the_author_card(author, problem)) {
             column = column.child(self.ship_problem(problem, cx));
         }
         column.into_any_element()

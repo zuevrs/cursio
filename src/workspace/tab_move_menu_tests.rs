@@ -5,7 +5,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::plus_door_tests::{right_press, top_of};
 use super::popover_kit::{click, drawn, window};
-use super::sidebar::{TabDo, move_lines, tab_menu_items, tab_menu_lines, with_mute_line};
+use super::sidebar::{TabDo, closes_some, move_lines, tab_menu_items, tab_menu_lines, with_close_lines_set, with_mute_line};
 use super::*;
 use crate::config::{NewTabOpens, TabsLayout};
 use gpui_kit::TestAppContext;
@@ -154,4 +154,26 @@ fn a_pinned_tab_has_no_place_past_the_pinned_and_one_that_is_not_has_none_into_t
     assert_eq!(can(4), (true, false));
     // Out of range there is nothing to move.
     assert_eq!(can(9), (false, false));
+}
+
+#[test]
+fn the_lines_that_close_other_tabs_are_there_all_the_same_and_not_pressed_where_they_would_close_none() {
+    let pressable = |lines: &[(&'static str, &'static str, TabDo, bool)], what: TabDo| lines.iter().find(|line| line.2 == what).map(|line| line.3);
+    let shown = |order: &[usize], pinned: &[bool], keep: usize| {
+        let (others, after) = closes_some(order, pinned, keep);
+        let lines = with_close_lines_set(menu(false, false, true, true), others, after);
+        (pressable(&lines, TabDo::CloseOthers), pressable(&lines, TabDo::CloseAfter), pressable(&lines, TabDo::Close))
+    };
+    // The only tab of the window has no other and none after it; its own line closes it all the same.
+    assert_eq!(shown(&[0], &[false], 0), (Some(false), Some(false), Some(true)));
+    // Three tabs: the first has the others and those after it, a middle one both, the last has the others and none after it.
+    assert_eq!(shown(&[0, 1, 2], &[false; 3], 0), (Some(true), Some(true), Some(true)));
+    assert_eq!(shown(&[0, 1, 2], &[false; 3], 1), (Some(true), Some(true), Some(true)));
+    assert_eq!(shown(&[0, 1, 2], &[false; 3], 2), (Some(true), Some(false), Some(true)));
+    // The pinned tabs are left by both: a tab with only a pinned one beside it has nothing to close, and one with a pinned tab after it has the others but none after it.
+    assert_eq!(shown(&[0, 1], &[true, false], 1), (Some(false), Some(false), Some(true)));
+    assert_eq!(shown(&[0, 1, 2], &[false, false, true], 1), (Some(true), Some(false), Some(true)));
+    // The list at the side counts the tabs in the order it shows them: the tab that stands last in the list has none after it, whatever its place among the tabs.
+    assert_eq!(shown(&[2, 0, 1], &[false; 3], 1), (Some(true), Some(false), Some(true)));
+    assert_eq!(shown(&[2, 0, 1], &[false; 3], 2), (Some(true), Some(true), Some(true)));
 }

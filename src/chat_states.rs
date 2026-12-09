@@ -1822,6 +1822,29 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_that_wakes_counts_none_of_its_rows_as_loaded_because_they_were_there_before() {
+        // The wake drops the replay of the session it loads, so the rows are in the window already: a count of them was no progress of anything and said `Loading 4` over the list that
+        // had been drawn a moment before.
+        let mut waking = log(vec![
+            hello(true, Some("sess-1")),
+            Event::User { text: "first".into(), queued: false, files: Vec::new() },
+            Event::Said { text: "answer".into(), fresh: true },
+            Event::Asleep { on: true },
+            Event::Asleep { on: false },
+            hello(false, Some("sess-1")),
+        ]);
+        assert!(waking.waking && !waking.ready);
+        assert_eq!(loading_counts(&waking), (0, None));
+        assert_eq!(describe(&state_of(&waking, None, false), "Claude Code"), "loading");
+        waking.apply(Event::Loading { total: 50 });
+        assert_eq!(loading_counts(&waking), (0, None), "the total of the replay that is dropped is no count either");
+        // Up again, a Thread says what it holds, as it does for every Thread that is not waking.
+        waking.apply(hello(true, Some("sess-1")));
+        assert!(!waking.waking);
+        assert_eq!(loading_counts(&waking), (2, None));
+    }
+
+    #[test]
     fn loading_words_says_a_held_session_in_one_sentence_and_does_not_put_the_engines_words_in_another() {
         let sentence = "Another program has this conversation open. The agent lets only one write to it.";
         assert_eq!(held_words("", None), sentence);

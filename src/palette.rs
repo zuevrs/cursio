@@ -1888,8 +1888,10 @@ impl Command {
             Command::NextArea => "focus-next-area",
             Command::PreviousArea => "focus-previous-area",
             Command::OpenDiagnostics => "open-diagnostics",
-            Command::RenameTab
-            | Command::GroupTabs
+            Command::RenameTab => "rename-tab",
+            Command::OpenSettings => "open-settings",
+            Command::NewChat => "new-thread",
+            Command::GroupTabs
             | Command::FoldProject
             | Command::UnfoldProjects
             | Command::KeepWithProject
@@ -1967,7 +1969,6 @@ impl Command {
             | Command::ChangeDarkTheme
             | Command::ToggleGlass
             | Command::ChangeInterfaceStyle
-            | Command::OpenSettings
             | Command::OpenWelcome
             | Command::AddComputer
             | Command::ToolsForAgents
@@ -2001,7 +2002,6 @@ impl Command {
             | Command::BreakPaneOut
             | Command::UndoLastTurn
             | Command::HandOff
-            | Command::NewChat
             | Command::NewChatWith
             | Command::AddChatAgent
             | Command::TeachAgents
@@ -6337,6 +6337,8 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
             tr_n!(one.sources.files.len(), "{n} files in this project", "{n} files in this project"),
             Some(tr!("Type part of a name or of its folder").to_string()),
         ),
+        // Nothing typed, so nothing was looked for: it is not that nothing matches, there is nothing to list yet.
+        Narrow::Agents if !typed => (tr!("No agents or sessions to show yet").to_string(), None),
         // The prefixes are the chips under the field (`render`), not a sentence under these words.
         Narrow::All => (tr!("Nothing matches").to_string(), None),
         narrow => (tr_f!("Nothing in {} matches", narrow.name().to_lowercase()), None),
@@ -7069,12 +7071,21 @@ mod tests {
         // row is listed over a Thread only (`workspace/palette.rs`), so the key is again one key for each kind of pane.
         // Mended again to the new fact: Go to recent folder has Command-G, which Find next has: the pane's own key context `Prompt` (a shell that waits for a command and no find bar open) gives it
         // the key where it is there, and Find next keeps it everywhere else, so each of the two rows says the key it has where it is listed.
+        // Mended again to the new fact: Rename tab shows its key (Shift-Command-R) since the palette names its row, and that key is Hard reload's in the Browser's own context, so it is one key for each kind of pane.
         let mut keys: Vec<&str> = Command::ALL
             .iter()
             .filter(|command| {
                 !matches!(
                     command,
-                    Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt | Command::ArchiveSession | Command::CopyThreadLink | Command::GoToRecentDirectory
+                    Command::UnpinTab
+                        | Command::UnzoomPane
+                        | Command::ReturnPaneToSplit
+                        | Command::ThreadPreviousPrompt
+                        | Command::ThreadNextPrompt
+                        | Command::ArchiveSession
+                        | Command::CopyThreadLink
+                        | Command::GoToRecentDirectory
+                        | Command::RenameTab
                 )
             })
             .filter_map(|command| command.shortcut())
@@ -7151,7 +7162,14 @@ mod tests {
             command_trailing(Command::NewTab, &Show::Nothing),
             Trailing::Command { show: Show::Nothing, keys: Some(_), chevron: false }
         ));
-        assert!(matches!(command_trailing(Command::RenameTab, &Show::Nothing), Trailing::None));
+        // Rename tab, Open settings and New Thread have a row written with a key, and the palette shows it; Split pane best fit is the one that is left without (⌘↵ splits the row that is lit).
+        for command in [Command::RenameTab, Command::OpenSettings, Command::NewChat] {
+            assert!(
+                matches!(command_trailing(command, &Show::Nothing), Trailing::Command { show: Show::Nothing, keys: Some(_), chevron: false }),
+                "{command:?} shows its key"
+            );
+        }
+        assert!(matches!(command_trailing(Command::SplitBestFit, &Show::Nothing), Trailing::None));
         // A mode that is off says nothing: no check, and no keys when it has none.
         assert!(matches!(command_trailing(Command::ToggleGlass, &Show::Nothing), Trailing::None));
     }

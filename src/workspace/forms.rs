@@ -2170,9 +2170,11 @@ mod tests {
                 );
                 assert!(!reopened_cmd.contains("npx"), "{reopened_cmd}");
 
-                // 2. Switch Tab 0 (pane 11, Terminal) to Thread: must launch the configured stand-in, not npx.
+                // 2. Switch the tab of pane 11 (Terminal) to Thread: must launch the configured stand-in, not npx. Mended to the new fact (`ClosedTab::at`): the tab that was closed came back
+                // where it stood, first, so the tab of pane 11 is found by its pane and not by its place in the row.
+                let of_pane_11 = ws.tabs.iter().position(|tab| tab.focused == 11).expect("the tab of pane 11 is there");
                 ws.switch_form_with(11, None, false, window, cx);
-                let switched_pane = ws.tabs[0].focused;
+                let switched_pane = ws.tabs[of_pane_11].focused;
                 let switched_cmd = ws.panes[&switched_pane].terminal.read(cx).initial_command().unwrap_or_default().to_string();
                 assert_eq!(
                     switched_cmd,

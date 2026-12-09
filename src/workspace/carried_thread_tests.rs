@@ -135,7 +135,8 @@ fn a_tab_that_was_closed_before_the_first_message_is_brought_back_as_a_thread_wi
     })
     .expect("the window is open");
     cx.run_until_parked();
-    let back = cx.update(|cx| scene.ws.read(cx).tabs.last().expect("the tab is back").focused);
+    // Mended to the new fact (`ClosedTab::at`): the tab comes back where it stood, the first of the two, and not at the end of the row.
+    let back = cx.update(|cx| scene.ws.read(cx).tabs.first().expect("the tab is back").focused);
 
     let line = started_with(cx, &scene, back).expect("the pane starts Codex again");
     assert!(line.contains(" acp ") && line.contains("\"Codex\""), "it is the Thread of Codex: {line}");
