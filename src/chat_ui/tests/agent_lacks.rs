@@ -8,7 +8,7 @@ use crate::vendors::VendorId;
 
 /// What each of the thirteen cards says today, written out. A card that gains a way (a side question, a steer into the turn) loses its word and the line here
 /// follows it; a card that is new has to be put here (`every_card_is_in_the_table`).
-// Mended to the new fact (the card of Droid): a tenth row. Droid's card has no side (no mode of it is recorded) and no request for a message into the turn, and it says nothing of a plan's usage.
+// Mended to the new fact (the card of Droid): a tenth row. Its card says nothing of a plan's usage; what else it lacks is told over its row below.
 const TABLE: [(VendorId, &str); 13] = [
     (VendorId::Claude, ""),
     (VendorId::Codex, ""),
@@ -20,8 +20,9 @@ const TABLE: [(VendorId, &str); 13] = [
     (VendorId::Gemini, "stops to send \u{b7} no usage numbers"),
     (VendorId::Grok, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     (VendorId::Dsh, "stops to send \u{b7} no usage numbers"),
-    // Mended to the new fact: Droid says in `initialize` that it takes a second prompt into the turn that runs, so it no longer stops to send.
-    (VendorId::Droid, "no side questions \u{b7} no usage numbers"),
+    // Mended to the new fact: Droid says in `initialize` that it takes a second prompt into the turn that runs, so it no longer stops to send. Mended again, over the line (the commit `d848b8887`): its card has a
+    // side now (the mode `spec` of its option `autonomy_level`, which reads only), so it loses the word for side questions as well.
+    (VendorId::Droid, "no usage numbers"),
     // Hermes Agent, the eleventh card: no side question (its card has no way for one), no request for a message into the turn, and no plan usage that it tells.
     (VendorId::Hermes, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     // Antigravity: no side question is known of it, it has no request for a message into the turn, and nothing of its usage is read.
