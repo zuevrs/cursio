@@ -1116,6 +1116,8 @@ mod droid_env;
 // What the process of Claude Code's adapter is given besides what it inherits: tool search turned on, and nothing of the person's own overwritten.
 mod claude_launch_env;
 mod fence;
+// The character set of what an agent runs: named where the app was opened from the Dock and has no locale, left alone where the person's environment names one.
+mod locale_env;
 // The program of an agent of one's own in a folder with a space in its name is one argument of the process that starts it, which no shell reads.
 mod program_with_space;
 // What the one real fact of Droid (its answer to `initialize`) makes of a Thread: its name, its fork and pictures, the two ways to sign in, an ask and a Stop.

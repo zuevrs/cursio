@@ -521,6 +521,15 @@ pub(super) fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'sta
     table.iter().filter(|(name, _)| !set(name)).copied().collect()
 }
 
+/// The character set of what an agent runs, where the app was opened from the Dock or Finder, which hand an app no locale at all: a shell of the agent then counts, matches and cuts by bytes
+/// (`grep -i` of Cyrillic finds nothing, `wc -m` counts bytes, `cut -c` halves a letter), and a Terminal pane is given `LANG` for the same case (`pty`). Only the letters are named, as `complete`
+/// names them for its own helper (`UTF-8` on a Mac, `C.UTF-8` on another Unix), so that the order of `sort` and the language of what programs say stay as they were. Only where the person's
+/// environment has none of the three variables that name a locale (`set` says whether it has); a Windows program has no use for one.
+pub(super) fn utf8_locale(set: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    let named = ["LC_ALL", "LC_CTYPE", "LANG"].iter().any(|name| set(name));
+    (cfg!(unix) && !named).then_some(("LC_CTYPE", if cfg!(target_os = "macos") { "UTF-8" } else { "C.UTF-8" }))
+}
+
 /// The name that the adapter of Claude Code reads for the program it runs as Claude Code (`@agentclientprotocol/claude-agent-acp` 0.99.0, `acp-agent.js`:
 /// `claudeCliPath`, and the `query` option `pathToClaudeCodeExecutable`). Where it is not set the adapter runs the native `claude` that its own SDK carries.
 /// The adapter starts what it is given by itself, with no shell, so it must be a program and not a script that runs one (`spawns_without_shell`).
@@ -902,6 +911,10 @@ pub(super) fn agent_command(start: &Start) -> Built {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     os_process::own_group(&mut cmd);
+    // The letters of what the agent runs, where the app has no locale (`utf8_locale`).
+    if let Some((name, value)) = utf8_locale(|name| std::env::var_os(name).is_some()) {
+        cmd.env(name, value);
+    }
     // What a session of an agent left in the environment that Cursio was started in (Claude Code's `CLAUDECODE` and its session ids) is not this
     // agent's: a Claude Code started under it takes itself for a nested session (b856). A folder an agent reads for itself, and the account put
     // below, are not among the names.
