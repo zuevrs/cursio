@@ -333,8 +333,7 @@ pub fn directory() -> PathBuf {
     if cfg!(target_os = "macos") {
         home.join("Library").join("Caches").join("Cursio").join("points")
     } else {
-        std::env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
+        crate::os_paths::xdg_folder(std::env::var_os("XDG_CACHE_HOME"))
             .unwrap_or_else(|| home.join(".cache"))
             .join("cursio").join("points")
     }

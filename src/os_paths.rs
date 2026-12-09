@@ -31,8 +31,15 @@ pub fn home_dir() -> PathBuf {
     crate::config::home_of(home_var())
 }
 
-/// The folder of the settings: `XDG_CONFIG_HOME` where it is set (even to nothing: what the environment says is taken as it is), else
-/// `.config` in the home.
+/// The folder that a freedesktop variable (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`) names, where it names one: a value that is
+/// set, is not empty and is a whole path. Anything else is no answer, as if the variable were not set, which is the rule of the freedesktop
+/// standard: an empty value taken for a folder would put the files of a program in whatever folder it happens to run in, and Finder starts
+/// a program in `/`.
+pub fn xdg_folder(value: Option<OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|folder| folder.is_absolute())
+}
+
+/// The folder of the settings: `XDG_CONFIG_HOME` where it names a whole folder (`xdg_folder`), else `.config` in the home.
 #[cfg(unix)]
 pub fn config_dir() -> PathBuf {
     config_dir_in(std::env::var_os("XDG_CONFIG_HOME"), &home_dir())
@@ -47,7 +54,7 @@ pub fn config_dir() -> PathBuf {
 /// `config_dir` with the environment given.
 #[cfg(any(unix, test))]
 pub(crate) fn config_dir_in(xdg_config_home: Option<OsString>, home: &Path) -> PathBuf {
-    xdg_config_home.map(PathBuf::from).unwrap_or_else(|| home.join(".config"))
+    xdg_folder(xdg_config_home).unwrap_or_else(|| home.join(".config"))
 }
 
 /// The folder of what Cursio keeps between runs (`state.json`, its log, its server's socket), before `CURSIO_HOME` says another:
@@ -78,7 +85,7 @@ pub(crate) fn data_dir_in(mac: bool, xdg_state_home: Option<OsString>, home: &Pa
     if mac {
         home.join("Library").join("Application Support").join("Cursio")
     } else {
-        xdg_state_home.map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("state")).join("cursio")
+        xdg_folder(xdg_state_home).unwrap_or_else(|| home.join(".local").join("state")).join("cursio")
     }
 }
 
@@ -425,6 +432,9 @@ mod folders_tests;
 
 #[cfg(test)]
 mod text_tests;
+
+#[cfg(test)]
+mod xdg_tests;
 
 #[cfg(test)]
 mod tests {

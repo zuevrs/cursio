@@ -1024,7 +1024,8 @@ impl Looks {
             looks.bytes(&git_spelling(place));
         }
         let home = crate::os_paths::home_dir();
-        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+        // Where git itself looks: a variable that is empty is no folder (`os_paths::xdg_folder`).
+        let config = crate::os_paths::xdg_folder(std::env::var_os("XDG_CONFIG_HOME")).unwrap_or_else(|| home.join(".config"));
         for file in [
             repo.git_dir.join("config"),
             repo.git_dir.join("info").join("attributes"),

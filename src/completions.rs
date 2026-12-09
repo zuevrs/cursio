@@ -852,8 +852,8 @@ pub fn plan(
     fpath: &[PathBuf],
     writable: &dyn Fn(&Path) -> bool,
 ) -> Plan {
-    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local").join("share"));
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let data = crate::os_paths::xdg_folder(std::env::var_os("XDG_DATA_HOME")).unwrap_or_else(|| home.join(".local").join("share"));
+    let config = crate::os_paths::xdg_folder(std::env::var_os("XDG_CONFIG_HOME")).unwrap_or_else(|| home.join(".config"));
     match shell {
         Shell::Zsh => {
             let asked = folder.is_some();
