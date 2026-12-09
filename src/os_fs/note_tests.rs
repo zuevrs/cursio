@@ -39,6 +39,52 @@ fn a_pipe_or_a_link_to_a_device_is_no_note_and_a_project_that_has_one_for_its_gi
     assert!(git.is_none(), "a project whose `.git` is a pipe has no git folder, and is looked at all the same");
 }
 
+#[cfg(unix)]
+fn pipe_at(path: &Path) {
+    let at = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    // SAFETY: `at` is a string that ends in NUL and lives through the call, and the mode is a plain number.
+    assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "a pipe is made at {}", path.display());
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_on_a_pipe_in_gits_folder() {
+    let dir = crate::testkit::scratch::fresh("note-git-folders");
+    // A clone whose HEAD is a pipe, and a copy of it whose entry in git's folder has a pipe for its `gitdir`.
+    let clone = dir.join("clone");
+    let entry = clone.join(".git/worktrees/copy");
+    std::fs::create_dir_all(&entry).unwrap();
+    pipe_at(&clone.join(".git/HEAD"));
+    pipe_at(&entry.join("gitdir"));
+    // A linked worktree whose own folder in git has a pipe for its HEAD, its `commondir` and the mark of a task.
+    let admin = dir.join("main/.git/worktrees/wt");
+    let worktree = dir.join("wt");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::create_dir_all(&worktree).unwrap();
+    for name in ["HEAD", "commondir", crate::worktree::MARKER] {
+        pipe_at(&admin.join(name));
+    }
+    std::fs::write(worktree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = crate::complete::git_refs_in(&worktree);
+        let _ = crate::gitops::overlap::find(&[worktree.clone()]);
+        let _ = tell.send((
+            crate::disk::branch_of(&clone),
+            crate::handoff::branch_of(&clone),
+            crate::disk::copies_of(&clone).len(),
+            crate::worktree::made_in(&worktree).is_none(),
+            crate::acp::git_roots::of(&worktree).len(),
+        ));
+    });
+    let (branch, said, copies, no_task, roots) =
+        told.recv_timeout(Duration::from_secs(20)).expect("no question about a repository's folders waits for a writer to a pipe");
+    assert!(branch.is_none() && said.is_none(), "a HEAD that is a pipe names no branch: {branch:?} {said:?}");
+    assert_eq!(copies, 0, "a copy whose entry cannot be read is not listed");
+    assert!(no_task, "a worktree whose HEAD and mark are pipes is no task");
+    assert_eq!(roots, 1, "the worktree's own folder in git, and no clone to add where `commondir` cannot be read");
+}
+
 #[test]
 fn the_git_file_of_a_worktree_is_still_followed_to_the_folder_it_names() {
     let dir = crate::testkit::scratch::fresh("note-gitfile");

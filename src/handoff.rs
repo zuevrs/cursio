@@ -1102,14 +1102,14 @@ pub fn branch_of(folder: &Path) -> Option<String> {
         let git_dir = if dot.is_dir() {
             Some(dot)
         } else if dot.is_file() {
-            let said = std::fs::read_to_string(&dot).ok()?;
+            let said = crate::os_fs::read_note(&dot)?;
             let target = said.lines().find_map(|line| line.strip_prefix("gitdir:"))?.trim();
             Some(if Path::new(target).is_absolute() { PathBuf::from(target) } else { at.join(target) })
         } else {
             None
         };
         if let Some(git_dir) = git_dir {
-            let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+            let head = crate::os_fs::read_note(&git_dir.join("HEAD"))?;
             return head.trim().strip_prefix("ref: refs/heads/").map(str::to_string).filter(|name| !name.is_empty());
         }
         dir = at.parent();

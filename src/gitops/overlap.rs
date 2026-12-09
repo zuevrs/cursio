@@ -73,13 +73,13 @@ fn linked_worktree(folder: &Path) -> Option<(PathBuf, PathBuf)> {
         if !meta.is_file() {
             return None;
         }
-        let text = std::fs::read_to_string(&dot).ok()?;
+        let text = crate::os_fs::read_note(&dot)?;
         let admin = crate::os_fs::canonical(&crate::facts::gitdir_of(&text, root)?).ok()?;
         // A submodule's `.git` file names `.git/modules/NAME` and has no `commondir`: only a linked worktree names `.git/worktrees/NAME`.
         if admin.parent()?.file_name()? != "worktrees" {
             return None;
         }
-        let common = std::fs::read_to_string(admin.join("commondir")).ok()?;
+        let common = crate::os_fs::read_note(&admin.join("commondir"))?;
         let common = crate::os_fs::canonical(admin.join(common.trim())).ok()?;
         return Some((root.to_path_buf(), common));
     }

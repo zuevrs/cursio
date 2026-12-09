@@ -200,7 +200,7 @@ pub fn root_of(dir: &Path) -> PathBuf {
 
 /// Reads the branch name (or 7-character commit prefix when detached) from a git directory's `HEAD`.
 fn branch_from_gitdir(dir: &Path) -> Option<String> {
-    let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
+    let head = crate::os_fs::read_note(&dir.join("HEAD"))?;
     let head = head.trim();
     match head.strip_prefix("ref: refs/heads/") {
         Some(name) if !name.is_empty() => Some(name.to_string()),
@@ -214,7 +214,7 @@ fn branch_from_gitdir(dir: &Path) -> Option<String> {
 fn gitdir_of(root: &Path) -> Option<PathBuf> {
     let git = root.join(".git");
     if git.is_file() {
-        let text = std::fs::read_to_string(&git).ok()?;
+        let text = crate::os_fs::read_note(&git)?;
         let line = text.lines().next()?.trim();
         let target = Path::new(line.strip_prefix("gitdir:")?.trim());
         if target.as_os_str().is_empty() {
@@ -311,7 +311,7 @@ pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
                 let in_worktrees = admin.parent().and_then(|p| p.file_name()) == Some(std::ffi::OsStr::new("worktrees"));
                 if has_commondir || in_worktrees {
                     let common = if has_commondir {
-                        let Ok(text) = std::fs::read_to_string(&commondir_file) else {
+                        let Some(text) = crate::os_fs::read_note(&commondir_file) else {
                             return GitLookup::Broken;
                         };
                         let rel = text.trim();
@@ -436,7 +436,7 @@ pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
         if !admin.is_dir() {
             continue;
         }
-        let Ok(gitdir_text) = std::fs::read_to_string(admin.join("gitdir")) else {
+        let Some(gitdir_text) = crate::os_fs::read_note(&admin.join("gitdir")) else {
             continue;
         };
         let gitdir_line = gitdir_text.trim();

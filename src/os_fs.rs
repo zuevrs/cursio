@@ -754,8 +754,14 @@ const MOST_NOTE: u64 = 16 << 10;
 /// note, and nothing for a link to a device that has no end, a pipe that never answers or a file of gigabytes, which the folder of an archive or of a stranger may hold in its place and
 /// which a plain read waits for ever on or fills the memory with.
 pub fn read_note(path: &Path) -> Option<String> {
+    read_plain(path, MOST_NOTE)
+}
+
+/// The same for a file that is longer than a note but that has an end (the mark that a task keeps in git's folder lists the files that were copied to
+/// it): its text, when it is a plain file of at most `most` bytes, and nothing for a pipe, a link to a device or a larger file.
+pub fn read_plain(path: &Path, most: u64) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MOST_NOTE {
+    if !meta.is_file() || meta.len() > most {
         return None;
     }
     std::fs::read_to_string(path).ok()

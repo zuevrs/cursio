@@ -953,8 +953,12 @@ fn write_marker(admin: &Path, marker: &Marker) -> Result<(), String> {
     crate::atomic_file::write(&admin.join(MARKER), text.as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::why(&error))
 }
 
+/// The most of a marker that is read: it lists the files that were copied to the task, a few lines for each, and a file of more than this is not
+/// one that Cursio wrote.
+const MOST_MARKER: u64 = 4 << 20;
+
 fn read_marker(admin: &Path) -> Option<Marker> {
-    toml::from_str(&fs::read_to_string(admin.join(MARKER)).ok()?).ok()
+    toml::from_str(&crate::os_fs::read_plain(&admin.join(MARKER), MOST_MARKER)?).ok()
 }
 
 /// The task, made: git has the worktree on its branch, and Cursio has the mark that it is its own.
@@ -1807,8 +1811,7 @@ pub fn made_in(dir: &Path) -> Option<Here> {
         match fs::symlink_metadata(folder.join(".git")) {
             Ok(meta) if meta.is_file() => {
                 let admin = git_dir_of(folder)?;
-                let branch = fs::read_to_string(admin.join("HEAD"))
-                    .ok()
+                let branch = crate::os_fs::read_note(&admin.join("HEAD"))
                     .and_then(|head| head.trim().strip_prefix("ref: refs/heads/").map(str::to_string));
                 let name = match read_marker(&admin) {
                     Some(marker) if !marker.name.is_empty() => marker.name,

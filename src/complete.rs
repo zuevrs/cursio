@@ -1387,13 +1387,12 @@ fn resolve_git_dirs(start: &Path) -> Option<(PathBuf, PathBuf)> {
             return Some((dot_git.clone(), dot_git));
         }
         if dot_git.is_file()
-            && let Ok(text) = std::fs::read_to_string(&dot_git)
+            && let Some(text) = crate::os_fs::read_note(&dot_git)
             && let Some(rest) = text.lines().next().and_then(|l| l.strip_prefix("gitdir:"))
         {
             let raw = PathBuf::from(rest.trim());
             let git_dir = if raw.is_absolute() { raw } else { ancestor.join(raw) };
-            let common_dir = std::fs::read_to_string(git_dir.join("commondir"))
-                .ok()
+            let common_dir = crate::os_fs::read_note(&git_dir.join("commondir"))
                 .map(|c| {
                     let rel = PathBuf::from(c.trim());
                     if rel.is_absolute() { rel } else { git_dir.join(rel) }

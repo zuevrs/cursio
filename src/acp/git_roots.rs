@@ -27,7 +27,7 @@ pub(crate) fn of(folder: &Path) -> Vec<PathBuf> {
 
 /// The folders that the `.git` file of a Worktree whose root is `root` names.
 fn linked(root: &Path, dot: &Path) -> Vec<PathBuf> {
-    let Some(own) = std::fs::read_to_string(dot).ok().and_then(|text| crate::facts::gitdir_of(&text, root)) else {
+    let Some(own) = crate::os_fs::read_note(dot).and_then(|text| crate::facts::gitdir_of(&text, root)) else {
         return Vec::new();
     };
     let Some(own) = crate::os_fs::canonical(&own).ok().filter(|dir| dir.is_dir()) else {
@@ -35,8 +35,7 @@ fn linked(root: &Path, dot: &Path) -> Vec<PathBuf> {
     };
     let mut roots = vec![own.clone()];
     // A submodule's `.git` file names its folder in `.git/modules/NAME` and has no `commondir`: that folder is all there is.
-    if let Some(common) = std::fs::read_to_string(own.join("commondir"))
-        .ok()
+    if let Some(common) = crate::os_fs::read_note(&own.join("commondir"))
         .and_then(|text| crate::os_fs::canonical(own.join(text.trim())).ok())
         .filter(|dir| dir.is_dir() && *dir != own)
     {
