@@ -997,6 +997,8 @@ mod adapter_group;
 // What an agent's commands do when its Thread is over: a command in a group of its own is ended with the agent, and a program that detached itself is not.
 #[cfg(unix)]
 mod agent_commands;
+// What a close of a Thread with a turn at work says to an agent whose own Stop is what ends its commands (Hermes Agent), before the agent is ended.
+mod close_says_stop;
 mod omp_chip_once;
 mod busy_turns;
 mod failed_turn_queue;

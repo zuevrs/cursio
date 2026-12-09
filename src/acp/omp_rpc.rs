@@ -2125,12 +2125,25 @@ struct Wish {
     words: Option<String>,
 }
 
-/// The question that omp's title asks: its last paragraph names the list of rows (`Options`, or `(2 selected) Options` once some are ticked) and is no part of it.
-fn question_of_title(title: &str) -> &str {
-    match title.rsplit_once("\n\n") {
+/// The question that omp's title asks, which reads the same in every frame of one list. omp words the count of the ticked rows into the title in two places, and neither is part of
+/// the question: in front of the line that asks (`(2 selected) Which of these do you want?`, omp 19.0.0 as it ran on 2026-12-09, and after the paragraph of context where the question
+/// has one), and, in the recording of 2026-11-19, as a last paragraph that names the list of rows (`Options`, or `(2 selected) Options`). A count left in the question makes the
+/// list that comes after a pick another question, and the person is given a card for every tick.
+fn question_of_title(title: &str) -> String {
+    let question = match title.rsplit_once("\n\n") {
         Some((question, list)) if !question.trim().is_empty() && (list == "Options" || (list.starts_with('(') && list.ends_with(" selected) Options"))) => question,
         _ => title,
-    }
+    };
+    question.split("\n\n").map(without_count).collect::<Vec<_>>().join("\n\n")
+}
+
+/// The paragraph without the count `(N selected) ` that omp puts in front of its question once rows are ticked.
+fn without_count(paragraph: &str) -> &str {
+    let counted = paragraph
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(" selected) "))
+        .filter(|(count, question)| !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit()) && !question.trim().is_empty());
+    counted.map_or(paragraph, |(_, question)| question)
 }
 
 impl Ticks {
@@ -2222,7 +2235,7 @@ impl Ticks {
             return (ExtensionUiResponse::value(id, self.rows[self.markable].clone()), None);
         };
         let mut picking = Picking {
-            question: question_of_title(&self.title).to_string(),
+            question: question_of_title(&self.title),
             rows: self.rows[..self.markable].to_vec(),
             markable: self.markable,
             other: self.other(),

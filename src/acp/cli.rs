@@ -27,9 +27,11 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
         ttyio::gone();
     }
     ttyio::restore_now();
+    let agent = AGENT.load(Ordering::Relaxed);
+    // An agent whose own Stop is what ends its commands (Hermes Agent) is told to stop first, with a turn at work, and is given a moment before anything is ended: nothing here finds those commands.
+    super::close_cancel::say_from_signal(agent);
     // The commands that the agent asked this program to run are groups of their own, which nothing but this ends (`engine::client_terminal`).
     engine::end_all_from_signal();
-    let agent = AGENT.load(Ordering::Relaxed);
     // What the agent started in groups of its own (the shell of one of Cursor Agent's commands is one) is asked to end with it, from the look that was last kept for this
     // (`look_at_commands`), and is killed at the end of this if it did not.
     let commands_asked_at = engine::command_groups::ask_from_signal(agent);
@@ -662,7 +664,7 @@ pub(super) struct Outbox {
 /// same bound as `Outbox`, but it does not keep the agent's input open. A reader that held a whole `Outbox` held the input open until the agent's
 /// output ended, so an agent that waited for its input to end (the way a program that reads it is told it is over) never heard it.
 #[derive(Clone)]
-struct Replies {
+pub(super) struct Replies {
     lines: std::sync::Weak<mpsc::Sender<String>>,
     waiting: Arc<AtomicUsize>,
     most: usize,
@@ -670,7 +672,7 @@ struct Replies {
 
 impl Replies {
     /// As `Outbox::send`; the line comes back when the engine has let go of the agent, its input being closed then.
-    fn send(&self, line: String) -> Result<(), String> {
+    pub(super) fn send(&self, line: String) -> Result<(), String> {
         match self.lines.upgrade() {
             Some(lines) => Outbox { lines, waiting: self.waiting.clone(), most: self.most }.send(line),
             None => Err(line),
@@ -680,7 +682,7 @@ impl Replies {
 
 impl Outbox {
     /// What the agent's own readers say through: the same line to the agent, and no hold on its input.
-    fn replies(&self) -> Replies {
+    pub(super) fn replies(&self) -> Replies {
         Replies { lines: Arc::downgrade(&self.lines), waiting: self.waiting.clone(), most: self.most }
     }
 
@@ -1970,6 +1972,8 @@ fn run(mut options: Options) -> i32 {
     let mut under_agent: Option<super::engine::tree::Snapshot> = None;
     let code = 'talk: loop {
         pacer.follow(&engine);
+        // What a close of the Thread says to the agent first, for the handler of a signal (`close_cancel`): none, and nothing to do, unless the card says that only the agent's own Stop ends its commands and a turn is at work.
+        super::close_cancel::keep(agent.as_ref(), engine.close_cancel());
         let mut login = None;
         let mut restart = false;
         for out in outs.drain(..) {
@@ -2276,6 +2280,8 @@ fn run(mut options: Options) -> i32 {
     drop(raw);
     // A Thread that sleeps has no agent to end.
     if let Some(Agent { pid, to, .. }) = agent {
+        // A turn that is at work for an agent whose own Stop is what ends its commands is stopped first, and the agent is given a moment (`close_cancel`).
+        super::close_cancel::say_at_end(&to, engine.close_cancel());
         // What it started in groups of its own is read first: closing its input may end it, and nobody is the parent of what it leaves.
         let commands = engine::command_groups::look(pid);
         drop(to);

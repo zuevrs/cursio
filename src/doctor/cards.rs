@@ -167,6 +167,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "result_without_marks",
             // Mended to the new fact: `background_command` says that the bullet `- **output:** Background process started` is a command that goes on after its call, and the Thread keeps it as a task of the session.
             "background_command",
+            // Mended to the new fact: `commands_end_only_by_cancel` says that its terminal tool runs a command outside the agent's tree, so a Thread that is closed with a turn at work says `session/cancel` first.
+            "commands_end_only_by_cancel",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

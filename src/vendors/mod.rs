@@ -1543,6 +1543,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Whether the commands that this agent's tools start run where nothing of Cursio's looks (not under the agent in the system's tree), so that the agent's own Stop, `session/cancel`, is the only thing that ends them
+    /// (SEEN on 2026-12-09 with Hermes Agent: a Thread closed with a command at work, and the agent killed outright, both left the `sleep` running, and its Stop ended it). For a card that says so, a Thread that is closed
+    /// while a turn is at work says that Stop to the agent first and gives it a moment before the agent is ended (`acp::close_cancel`); a Thread with no turn at work is closed as it always was, with no wait.
+    /// False for every other agent: their commands are found under them and ended with them (`engine/command_groups.rs`), or their Stop leaves them (`stop_leaves_commands`, `stop_ends_commands`).
+    fn commands_end_only_by_cancel(&self) -> bool {
+        false
+    }
+
     /// Whether the compaction that this agent does of its own accord while no turn of ours is open is work that the Thread shows, with the Stop that
     /// gives it up (`engine/compaction.rs`, build224). Claude Code's adapter (0.101.0) compacts a session whose prompt cache is about to lapse, 54 minutes
     /// after its last answer and with 200,000 tokens or more in the context, as a turn of its own through its usual prompt path: a `session/cancel` ends it, and

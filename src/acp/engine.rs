@@ -73,6 +73,8 @@ mod unheard;
 mod second_start;
 // The lines that a mode that is an option has only in the agent's older list of modes: given to the option's rows.
 mod mode_notes;
+// What a close of a Thread with a turn at work says to an agent whose own Stop is what ends its commands (Hermes Agent), before the agent is ended (`acp::close_cancel`).
+mod close_cancel;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 

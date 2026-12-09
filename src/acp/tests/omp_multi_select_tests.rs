@@ -29,7 +29,12 @@ const FIRST_ID: &str = "15d49fa5d9cad754";
 
 /// The frames of the recording that `side` wrote, in order.
 fn recorded(side: char) -> Vec<Value> {
-    WIRE.lines().filter_map(|line| line.strip_prefix(side)).map(|frame| serde_json::from_str(frame.trim()).expect("a frame of the recording")).collect()
+    recorded_of(WIRE, side)
+}
+
+/// The frames of `wire` that `side` wrote, in order.
+fn recorded_of(wire: &str, side: char) -> Vec<Value> {
+    wire.lines().filter_map(|line| line.strip_prefix(side)).map(|frame| serde_json::from_str(frame.trim()).expect("a frame of the recording")).collect()
 }
 
 /// The answer of the host to the dialog `id` with the row (or the words) `value`.
@@ -390,4 +395,87 @@ fn a_card_that_is_given_up_answers_omp_cancelled_and_starts_no_picking() {
     wired.run();
     assert_eq!(answers_since(&wired, before), [json!({"type": "extension_ui_response", "id": FIRST_ID, "cancelled": true})]);
     assert!(!wired.bridge.is_picking());
+}
+
+// ---- the count that omp 19.0.0 words in front of the question
+
+/// What a real omp 19.0.0 wrote on 2026-12-09 for the same question (its `ask` tool with the switch for many on, in a private home, through the local router): the count of the ticked
+/// rows comes in FRONT of the question (`(1 selected) Which of these do you want?`) and no paragraph names the list, so the question did not read the same in two frames of one list, the
+/// bridge took the second frame for another question and the person was given a new card for every tick (the run answered fifteen). `<` is a line that omp wrote and `>` the answer of a host
+/// that ticks ALPHA and BRAVO and writes a line of its own (the run's own answers after the second frame were those of a host that kept answering the new cards).
+const WIRE_19_0_0: &str = r##"
+< {"type":"extension_ui_request","id":"15ed868e3a0e91ac","method":"select","title":"Which of these do you want?","options":["ALPHA","BRAVO","CHARLIE","Other (type your own)","\uf00c Done selecting"],"initialIndex":0,"selectionMarker":"checkbox","checkedIndices":[],"markableCount":4}
+> {"type":"extension_ui_response","id":"15ed868e3a0e91ac","value":"ALPHA"}
+< {"type":"extension_ui_request","id":"15ed868e93ce91ad","method":"select","title":"(1 selected) Which of these do you want?","options":["ALPHA","BRAVO","CHARLIE","Other (type your own)","\uf00c Done selecting"],"initialIndex":0,"selectionMarker":"checkbox","checkedIndices":[0],"markableCount":4}
+> {"type":"extension_ui_response","id":"15ed868e93ce91ad","value":"BRAVO"}
+< {"type":"extension_ui_request","id":"15ed868f444e91ae","method":"select","title":"(2 selected) Which of these do you want?","options":["ALPHA","BRAVO","CHARLIE","Other (type your own)","\uf00c Done selecting"],"initialIndex":1,"selectionMarker":"checkbox","checkedIndices":[0,1],"markableCount":4}
+> {"type":"extension_ui_response","id":"15ed868f444e91ae","value":"Other (type your own)"}
+< {"type":"extension_ui_request","id":"15ed8690044e91af","method":"input","title":"Which of these do you want?"}
+> {"type":"extension_ui_response","id":"15ed8690044e91af","value":"my own line"}
+< {"type":"extension_ui_request","id":"15ed8690048e91b0","method":"select","title":"(3 selected) Which of these do you want?","options":["ALPHA","BRAVO","CHARLIE","Other (type your own)","\uf00c Done selecting"],"initialIndex":3,"selectionMarker":"checkbox","checkedIndices":[0,1,3],"markableCount":4}
+> {"type":"extension_ui_response","id":"15ed8690048e91b0","value":"\uf00c Done selecting"}
+"##;
+
+/// The first list of `WIRE_19_0_0`, asked as the frame `id` with `checked` ticked.
+fn list_19_0_0(id: &str, checked: &[usize]) -> Value {
+    let mut frame = recorded_of(WIRE_19_0_0, '<')[0].clone();
+    frame["id"] = json!(id);
+    frame["checkedIndices"] = json!(checked);
+    frame
+}
+
+#[test]
+fn the_wire_of_omp_19_0_0_is_one_card_and_the_picks_of_the_recording_with_no_new_card_for_a_tick() {
+    let (omp, host) = (recorded_of(WIRE_19_0_0, '<'), recorded_of(WIRE_19_0_0, '>'));
+    let mut wired = thread_of("omp-ticks-19-0-0");
+    assert!(omp_writes(&mut wired, &omp[0]).is_empty(), "omp is answered when the person has answered, and not before");
+    let (ask, _, offers, shape) = the_card(&mut wired);
+    assert_eq!(offers, ["ALPHA", "BRAVO", "CHARLIE"]);
+    assert!(shape.multi, "a choice of many: {shape:?}");
+    let mut written = person_sends(&mut wired, ask, &[0, 1], Some("my own line"));
+    assert_eq!(written, host[..1], "only the first pick goes at once");
+    for frame in &omp[1..] {
+        written.extend(omp_writes(&mut wired, frame));
+        assert!(cards(&wired.heard()).is_empty(), "no new card for the frame {frame}");
+    }
+    assert_eq!(written, host, "ALPHA, BRAVO, Other, the line, Done selecting: one answer for each frame, as the recording went");
+    assert!(!wired.bridge.is_picking(), "the last pick ends the question");
+    assert_eq!(wired.bridge.pending_elicit_count(), 0);
+    assert!(wired.talk.asks_is_empty(), "no card is left");
+}
+
+#[test]
+fn a_count_in_front_of_the_question_or_of_the_line_after_its_context_is_no_part_of_the_cards_title() {
+    for (title, shown) in [
+        ("(1 selected) Which of these do you want?", "Which of these do you want?"),
+        ("(12 selected) Which of these do you want?", "Which of these do you want?"),
+        ("Pick what you need.\n\n(1 selected) Which of these do you want?", "Pick what you need.\n\nWhich of these do you want?"),
+        ("(1 selected) Which of these do you want?\n\n(1 selected) Options", "Which of these do you want?"),
+        // What only looks like a count is part of the question.
+        ("(Tick two) Which of these do you want?", "(Tick two) Which of these do you want?"),
+        ("(x selected) Which of these do you want?", "(x selected) Which of these do you want?"),
+        ("(1 selected)Which of these do you want?", "(1 selected)Which of these do you want?"),
+    ] {
+        let mut wired = thread_of("omp-ticks-title-count");
+        let mut frame = list_19_0_0("c1", &[2]);
+        frame["title"] = json!(title);
+        omp_writes(&mut wired, &frame);
+        let (_, card_title, ..) = the_card(&mut wired);
+        assert_eq!(card_title, shown, "the title {title:?}");
+    }
+}
+
+#[test]
+fn a_list_that_asks_another_question_with_a_count_in_front_is_still_a_card_for_the_person() {
+    let mut wired = thread_of("omp-ticks-other-counted");
+    omp_writes(&mut wired, &list_19_0_0("o1", &[]));
+    let (ask, ..) = the_card(&mut wired);
+    assert_eq!(person_sends(&mut wired, ask, &[0], None), [said("o1", "ALPHA")]);
+    // The next list has the ticks that the pick made and a count in front, but it asks something else.
+    let mut other = list_19_0_0("o2", &[0]);
+    other["title"] = json!("(1 selected) Which others?");
+    assert!(omp_writes(&mut wired, &other).is_empty(), "no pick is made for a question that was not answered");
+    assert!(!wired.bridge.is_picking());
+    let (_, title, ..) = the_card(&mut wired);
+    assert_eq!(title, "Which others?");
 }

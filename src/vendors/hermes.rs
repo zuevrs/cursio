@@ -271,6 +271,12 @@ impl VendorAcpQuirks for HermesQuirks {
         true
     }
 
+    /// SEEN on 2026-12-09 (the real check of a Thread closed with `sleep 301` at work, and of the agent killed outright): its terminal tool starts the command outside what the system shows under the agent, so a Thread
+    /// that was closed left it running, and so did the end of the agent's group; its own Stop, `session/cancel`, ends it (`traces/hermes/hermes_question_stop.jsonl`: `[Command interrupted]` a second after the Stop).
+    fn commands_end_only_by_cancel(&self) -> bool {
+        true
+    }
+
     /// The model is told to end every wakeup of a loop with the bare line `LOOP_COMPLETE`, and the wakeup showed it as the person's text (T26, 0.23.6).
     fn loop_end_word(&self) -> Option<&'static str> {
         Some("LOOP_COMPLETE")
