@@ -121,7 +121,7 @@ impl Workspace {
         field.update(cx, |field, cx| field.select_all(window, cx));
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
-        self.renaming = Some(Renaming { tab: u64::MAX, section: Some(name.to_string()), field });
+        self.renaming = Some(Renaming { tab: u64::MAX, section: Some(name.to_string()), field, was: name.to_string() });
         cx.notify();
     }
 

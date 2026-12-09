@@ -856,6 +856,22 @@ fn plain_wait(seconds: u64) -> (Duration, String) {
     (Duration::from_secs(seconds), format!("waited {seconds} seconds"))
 }
 
+/// What a `wait` that ran out says it was waiting for: the text that did not come, the text that did not go, or both, so that the one who
+/// reads it knows which half of the call to look at. A half that came true is not blamed.
+fn ran_out_words(text: Option<&str>, gone: Option<&str>, there: bool, away: bool, seconds: u64) -> String {
+    let mut lacking = Vec::new();
+    if let Some(text) = text.filter(|_| !there) {
+        lacking.push(format!("\"{}\" did not appear", crate::graphemes::head(text, 60)));
+    }
+    if let Some(gone) = gone.filter(|_| !away) {
+        lacking.push(format!("\"{}\" did not go away", crate::graphemes::head(gone, 60)));
+    }
+    if lacking.is_empty() {
+        return format!("not there after {seconds} seconds");
+    }
+    format!("{} after {seconds} seconds", lacking.join(" and "))
+}
+
 /// The roles that something can be done with.
 const USED: [&str; 24] = [
     "link",
@@ -2436,7 +2452,7 @@ impl Host {
                 return Ok(format!("done after {:.1} seconds", began.elapsed().as_secs_f32()));
             }
             if began.elapsed() >= within {
-                return Err(format!("not there after {} seconds", within.as_secs()));
+                return Err(ran_out_words(text.as_deref(), gone.as_deref(), there, away, within.as_secs()));
             }
             std::thread::sleep(Duration::from_millis(200));
         }

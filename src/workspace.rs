@@ -2382,6 +2382,8 @@ struct Renaming {
     /// The name that the section has now, when what is being typed is a section's.
     section: Option<String>,
     field: Entity<Field>,
+    /// What the field held when it was put there. A tab's name that is still this when the rename ends was not touched: it stays as it is (an automatic one goes on following its agent).
+    was: String,
 }
 
 /// How long an agent that said it was at work may print nothing before it is

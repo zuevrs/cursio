@@ -186,6 +186,20 @@ fn a_wait_with_nothing_to_wait_for_says_how_long_it_waited_and_not_how_long_it_w
 }
 
 #[test]
+fn a_wait_that_ran_out_says_which_of_its_two_conditions_did_not_come_true() {
+    assert_eq!(ran_out_words(Some("Done"), None, false, true, 30), "\"Done\" did not appear after 30 seconds");
+    assert_eq!(ran_out_words(None, Some("Loading"), true, false, 5), "\"Loading\" did not go away after 5 seconds");
+    assert_eq!(
+        ran_out_words(Some("Done"), Some("Loading"), false, false, 2),
+        "\"Done\" did not appear and \"Loading\" did not go away after 2 seconds"
+    );
+    // The half that came true is not blamed.
+    assert_eq!(ran_out_words(Some("Done"), Some("Loading"), true, false, 2), "\"Loading\" did not go away after 2 seconds");
+    let long = "x".repeat(200);
+    assert!(ran_out_words(Some(&long), None, false, true, 1).len() < 100, "a long text is cut");
+}
+
+#[test]
 fn the_host_does_not_stay_in_the_folder_that_the_command_was_run_in() {
     // The host stays after the command is over. A process that is in a folder keeps a Windows from taking that folder away (the checkout of a Task that is archived)
     // for as long as the host lives, so it starts in the folder of its own profile.

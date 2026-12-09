@@ -737,8 +737,9 @@ impl Workspace {
         });
         field.update(cx, |field, cx| field.select_all(window, cx));
         let focus = field.read(cx).focus.clone();
+        let was = field.read(cx).text().to_string();
         window.focus(&focus, cx);
-        self.renaming = Some(Renaming { tab: id, section: None, field });
+        self.renaming = Some(Renaming { tab: id, section: None, field, was });
         self.scroll_to_tab(ix);
         cx.notify();
     }
@@ -754,7 +755,9 @@ impl Workspace {
             let typed = renaming.field.read(cx).text().to_string();
             if let Some(old) = &renaming.section {
                 self.section_renamed(old, &typed, cx);
-            } else {
+            } else if typed != renaming.was {
+                // A field that still says what it said when it opened was not used: an Enter or a click away from it gives the tab no name of its own, so an automatic one goes on following its agent, and a
+                // title that came while the field was open is not written over by the one that stood there before it.
                 if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == renaming.tab) {
                     tab.name = tabs::clean_name(&typed);
                 }

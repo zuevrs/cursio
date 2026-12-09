@@ -280,3 +280,23 @@ fn a_tab_that_the_person_is_renaming_is_not_renamed_under_them(cx: &mut TestAppC
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.finish_rename(false, false, window, cx))).expect("the window is open");
     assert_eq!(read(cx, &view, |ws| ws.tabs[0].name.clone()).as_deref(), Some("tab 0"), "the name is as it was");
 }
+
+#[gpui_kit::test]
+fn a_rename_that_changed_nothing_leaves_an_automatic_name_automatic(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[A]]);
+    said(&ask(cx, handle, &view, Arrange::RenameTab { pane: A, name: None }, None));
+    assert_eq!(read(cx, &view, |ws| ws.tabs[0].name.clone()), None, "the tab goes by its automatic name");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.start_rename(0, window, cx))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.finish_rename(true, false, window, cx))).expect("the window is open");
+    assert_eq!(read(cx, &view, |ws| ws.tabs[0].name.clone()), None, "an Enter on a name that was not touched gives the tab no name of its own");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.start_rename(0, window, cx);
+            let field = ws.renaming.as_ref().expect("the name is being typed").field.clone();
+            field.update(cx, |field, cx| field.preset("api", window, cx));
+            ws.finish_rename(true, false, window, cx);
+        })
+    })
+    .expect("the window is open");
+    assert_eq!(read(cx, &view, |ws| ws.tabs[0].name.clone()).as_deref(), Some("api"), "a name that was typed is kept");
+}
