@@ -9458,6 +9458,7 @@ The edited message was not sent. Its words: {words}	Исправленное с�
 Google says Gemini CLI is no longer supported for Gemini Code Assist for individuals (a personal Google account). A Google Workspace or Google Cloud account may still sign in.	Google сообщает, что Gemini CLI больше не поддерживает Gemini Code Assist for individuals (личный аккаунт Google). Аккаунт Google Workspace или Google Cloud может ещё подойти.
 Google says: “{said}”	Google сообщает: “{said}”
 A Gemini API key or Vertex AI still works, and so does Antigravity, the agent Google names: Settings, Agents has it, with its install line where it is not installed.	Ключ Gemini API или Vertex AI по-прежнему работают, как и Antigravity, агент, которого называет Google: он есть в Настройках, на странице «Агенты», а там, где он ещё не установлен, там и строка его установки.
+Google no longer supports Gemini CLI for a personal account. A Gemini API key, Vertex AI or Antigravity still works	Google больше не поддерживает Gemini CLI для личного аккаунта. Ключ Gemini API, Vertex AI или Antigravity по-прежнему работают
 Fix with Agent	Исправить с агентом
 Put this finding away	Скрыть это замечание
 Send this to the agent as your message	Отправить агенту как ваше сообщение

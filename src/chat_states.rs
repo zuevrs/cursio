@@ -1165,6 +1165,8 @@ mod errors_form_proxy_tests;
 #[cfg(test)]
 mod errors_form_disk_tests;
 #[cfg(test)]
+mod account_refused_tests;
+#[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
 mod failed_load_tests;

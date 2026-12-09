@@ -408,12 +408,20 @@ pub fn thread_sign_in_warning(spec: &crate::vendors::VendorSpec) -> Option<Strin
 /// to do, in the words that both places share. Empty for a card that has no refusal to tell. Google's sentence is the agent's own screen's and stays as it printed it.
 pub fn refused_words(spec: &crate::vendors::VendorSpec) -> Vec<String> {
     match spec.id {
-        crate::vendors::VendorId::Gemini => vec![
-            tr_f!("Google says: \u{201c}{said}\u{201d}", said = crate::vendors::gemini::INDIVIDUALS_REFUSED_SAYS),
-            tr!("A Gemini API key or Vertex AI still works, and so does Antigravity, the agent Google names: Settings, Agents has it, with its install line where it is not installed.").to_string(),
-        ],
+        crate::vendors::VendorId::Gemini => {
+            let said = tr_f!("Google says: \u{201c}{said}\u{201d}", said = crate::vendors::gemini::INDIVIDUALS_REFUSED_SAYS);
+            std::iter::once(said).chain(refused_ways(spec)).collect()
+        }
         _ => Vec::new(),
     }
+}
+
+/// What is left to do once the agent's provider has refused the account (`refused_words`), in the one sentence that every place says: the other ways in for the same agent, and the agent that Google
+/// names. None for a card that has no refusal to tell. The words of a Thread whose start ended in the refusal (`Engine::account_refused`) carry it under Google's sentence.
+pub fn refused_ways(spec: &crate::vendors::VendorSpec) -> Option<String> {
+    (spec.id == crate::vendors::VendorId::Gemini).then(|| {
+        tr!("A Gemini API key or Vertex AI still works, and so does Antigravity, the agent Google names: Settings, Agents has it, with its install line where it is not installed.").to_string()
+    })
 }
 
 // ---- when no agent is here ----------------------------------------------------------------------------------------------

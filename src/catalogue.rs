@@ -1114,13 +1114,15 @@ pub fn state_after(reply: &Reply, signed_here: bool) -> State {
 }
 
 /// Whether a refusal is the agent wanting to be signed in: by the code ACP has for it, or in words, as some agents do under
-/// another code. A word of its own says it: the letters inside another ("author") do not.
+/// another code. A word of its own says it: the letters inside another ("author") do not. Not Google's refusal of a personal account on
+/// Gemini CLI, which rides on the same code: the person is signed in, and signing in again mends nothing (`Failure::refuses_the_account`).
 pub fn wants_signing_in(code: i64, message: &str) -> bool {
     const WORDS: [&str; 12] = [
         "auth", "oauth", "authenticate", "authenticating", "authenticated", "unauthenticated", "authentication", "authorize", "authorized",
         "unauthorized", "authorise", "unauthorised",
     ];
-    code == -32000 || message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known)))
+    !crate::vendors::gemini::individuals_refused(message)
+        && (code == -32000 || message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known))))
 }
 
 /// What an agent said, made safe to put on a screen: no control characters, one line, cut short.
@@ -2426,6 +2428,8 @@ mod tests {
         for said in ["author unknown", "authority missing", "internal error", "bad request"] {
             assert!(!wants_signing_in(-32603, said), "{said}");
         }
+        // Google's refusal of a personal account on Gemini CLI comes under the same code, and is not a sign-in that is missing.
+        assert!(!wants_signing_in(-32000, crate::vendors::gemini::INDIVIDUALS_REFUSED_SAYS));
     }
 
     #[test]

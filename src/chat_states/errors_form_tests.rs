@@ -51,11 +51,12 @@ fn shapes() -> Vec<Shape> {
 }
 
 /// The names that the fixtures give the causes, and for the two limits which one it is.
-const CAUSES: [(&str, Cause, Option<LimitKind>); 29] = [
+const CAUSES: [(&str, Cause, Option<LimitKind>); 30] = [
     ("no_reason", Cause::NoReason, None),
     ("told", Cause::Told, None),
     ("did_not_start", Cause::DidNotStart, None),
     ("provider_refused", Cause::ProviderRefused, None),
+    ("account_refused", Cause::AccountRefused, None),
     ("silent_note", Cause::SilentNote, None),
     ("declined", Cause::Declined, None),
     ("no_model", Cause::NoModel, None),
@@ -274,6 +275,11 @@ const NEIGHBOURS: &[(&str, &str, &str)] = &[
         "a refusal of the agent's provider that its own log said",
         "OpenCode's provider refused it: Free usage limit reached",
         "OpenCode's provider refused it:",
+    ),
+    (
+        "an account of a kind that the agent's provider no longer takes",
+        "Google says: \u{201c}This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google\u{201d}",
+        "This client is no longer supported for this model, please update the app",
     ),
     (
         "the note of a card about the silence of its agent",

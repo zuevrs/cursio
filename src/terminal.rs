@@ -1117,6 +1117,10 @@ impl Terminal {
         {
             crate::sign_in_refused::forget(card.id);
         }
+        // A start that ended in the provider's refusal of the account (`Engine::account_refused`) is kept as the refusal of the agent's own screen is: no card that asks to sign in comes to say it.
+        if new_over && !new_ready {
+            self.look_for_refusal_in_words();
+        }
         // A Thread that a restart went back to a session for, and that ended before it was up, is a Thread that did not open: it stays, with the words the agent gave and the
         // ways out of its card (`chat_states::did_not_open`). It is no longer thrown away for a bare shell and a line that says the session is gone, which the agent did not
         // say: a program that is not on the network, or an adapter that is being installed, ends a start as well.
@@ -1219,6 +1223,14 @@ impl Terminal {
     fn look_for_refusal(&self) {
         if let Some(card) = self.agent_card() {
             crate::sign_in_refused::look(card.id, &self.screen_text());
+        }
+    }
+
+    /// Reads the words that the Thread ended its start with for the same refusal: Google's sentence that the engine told under its own (`Engine::account_refused`), which a person is told at the card of the
+    /// Thread that did not open, and which the page of the agent in Settings and the window's memory of the agents that cannot be started (`workspace::sign_in_memory`) must know too.
+    fn look_for_refusal_in_words(&self) {
+        if let (Some(card), Some(log)) = (self.agent_card(), self.chat.as_ref()) {
+            crate::sign_in_refused::look(card.id, &crate::thread_states::failure_of(log).0);
         }
     }
 

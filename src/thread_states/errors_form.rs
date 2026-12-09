@@ -33,6 +33,7 @@ pub(crate) mod say {
     pub const NO_ADDRESS: &str = tr_const!("The address of the service was not found");
     pub const NOT_VERIFIED: &str = tr_const!("The certificate of the service was not accepted");
     pub const REGION: &str = tr_const!("The service is not available from this country or network");
+    pub const ACCOUNT_REFUSED: &str = tr_const!("Google no longer supports Gemini CLI for a personal account. A Gemini API key, Vertex AI or Antigravity still works");
     pub const PROXY_SIGN_IN: &str = tr_const!("The proxy on your network wants a sign-in first");
     pub const PROXY_BLOCKED: &str = tr_const!("The proxy on your network blocked the connection");
     pub const DISK_FULL: &str = tr_const!("The disk is full");
@@ -69,6 +70,10 @@ pub(crate) enum Cause {
     /// for a person (OpenCode's says to subscribe, with the link): it is the line as it stands, with the engine's lead-in that says whose it is. It is no limit of an account of ours to switch,
     /// and the same message would be refused again, so what is offered is another model and, beside it, the agent that a Thread can go on with (`also`).
     ProviderRefused,
+    /// The agent's provider does not take this kind of account in this program, and said so in its own words (Google, on Gemini CLI: `This client is no longer supported for Gemini Code Assist for
+    /// individuals`, under the code of a want of sign-in). The person IS signed in, so it is no `SignedOut` and no `SigningInFailed`, and the same message is refused again, so no model, account or
+    /// sign in gets round it: the line says what happened and what still works, and the words as the provider said them are behind `more`.
+    AccountRefused,
     /// A card of an agent has a note of its own silence (`silent_start_note`: OpenCode with no provider says nothing, not even an error): it is written for a person, and its first sentence is the line.
     SilentNote,
     /// The agent refused to answer, and said no more.
@@ -131,6 +136,8 @@ impl Cause {
             Cause::DidNotStart => tr!(words::DID_NOT_START).to_string(),
             // The agent's own sentence runs on, and is cut where its own limit says (`MOST_PROVIDER_LINE`), not at the one line of the others.
             Cause::ProviderRefused => return super::provider_line(&parts.whole),
+            // Two sentences, what happened and what still works: wider than one line of the others, as a provider's own sentence is (it wraps in the card).
+            Cause::AccountRefused => return tr!(say::ACCOUNT_REFUSED).to_string(),
             Cause::SilentNote => silent_note_line(&parts.whole).unwrap_or_default(),
             Cause::Declined => tr!(words::REFUSED).to_string(),
             Cause::NoModel => tr!(words::MODEL_NOT_AVAILABLE).to_string(),
@@ -170,6 +177,7 @@ impl Cause {
             | Cause::DidNotStart
             | Cause::SilentNote
             | Cause::Declined
+            | Cause::AccountRefused
             | Cause::Limit
             | Cause::ProxySignIn
             | Cause::ProxyBlocked
@@ -545,6 +553,7 @@ pub(crate) const ROWS: &[Row] = &[
     // refusal that says `limit` as a limit of an account, or a start that was given up on as a service that did not answer.
     Row { #[cfg(test)] stands_for: "an agent that was given up on for taking too long to start", cause: Cause::DidNotStart, check: Some(is_given_up_on), ..NONE },
     Row { #[cfg(test)] stands_for: "a refusal of the agent's provider that its own log said", cause: Cause::ProviderRefused, check: Some(is_provider_refusal), ..NONE },
+    Row { #[cfg(test)] stands_for: "an account of a kind that the agent's provider no longer takes", cause: Cause::AccountRefused, check: Some(is_account_refusal), ..NONE },
     Row { #[cfg(test)] stands_for: "the note of a card about the silence of its agent", cause: Cause::SilentNote, check: Some(is_silent_note), ..NONE },
     Row { #[cfg(test)] stands_for: "words that say nothing a person can use", cause: Cause::NoReason, check: Some(says_nothing), ..NONE },
     Row { #[cfg(test)] stands_for: "a sentence that the engine wrote of a turn that gave up", cause: Cause::Told, check: Some(is_own), ..NONE },
@@ -985,6 +994,11 @@ fn is_given_up_on(parts: &Parts) -> bool {
 /// Whether the engine told the failure with the agent's own words of a refusal of its provider (`own_log::told`).
 fn is_provider_refusal(parts: &Parts) -> bool {
     crate::vendors::own_log::words_of(&parts.whole).is_some()
+}
+
+/// Whether the words are the refusal that Google gives a personal account in Gemini CLI, as the program said it or as the engine told it (`Engine::account_refused`).
+fn is_account_refusal(parts: &Parts) -> bool {
+    crate::vendors::gemini::individuals_refused(&parts.whole)
 }
 
 /// Whether the words are the note that a card of an agent has of its own silence, whole.

@@ -99,3 +99,30 @@ fn a_thread_of_the_agent_that_comes_up_signed_in_takes_the_refusal_back(cx: &mut
     let (_guard, _handle, _terminal, _view) = chat_window(cx, true, said);
     assert!(!crate::sign_in_refused::is_refused(crate::vendors::VendorId::Gemini), "a Thread of the agent came up ready");
 }
+
+/// What the engine tells a Thread whose start Google refused (`Engine::account_refused`): Google's sentence, and under it what still works.
+fn refusal_as_the_engine_tells_it() -> String {
+    format!("no session: {}", crate::firstrun::refused_words(crate::vendors::VendorId::Gemini.spec()).join("\n"))
+}
+
+/// Whether a Thread of `who` that ended its start with `words` left the window holding that the account of Gemini CLI was refused.
+fn refused_after(cx: &mut TestAppContext, who: &str, words: &str) -> bool {
+    let mut said = not_up(who);
+    said.push(Event::Note { text: words.to_string(), bad: true });
+    said.push(Event::Over);
+    let (_guard, _handle, _terminal, _view) = chat_window(cx, true, said);
+    crate::sign_in_refused::is_refused(crate::vendors::VendorId::Gemini)
+}
+
+#[gpui_kit::test]
+fn a_start_that_ended_in_googles_refusal_is_kept_as_the_refusal_of_its_screen_is(cx: &mut TestAppContext) {
+    // The person is signed in, so no card that asks to sign in comes to say it: the page of the agent in Settings and the window's memory of the agents that cannot be started learn it from the words
+    // that the start ended with.
+    assert!(refused_after(cx, GEMINI, &refusal_as_the_engine_tells_it()), "the Thread ended with Google's refusal of the account");
+}
+
+#[gpui_kit::test]
+fn the_same_words_in_a_thread_of_another_agent_and_other_words_in_gemini_cli_are_no_refusal(cx: &mut TestAppContext) {
+    assert!(!refused_after(cx, "Claude Code", &refusal_as_the_engine_tells_it()), "only a Thread of Gemini CLI says what its provider refused");
+    assert!(!refused_after(cx, GEMINI, "no session: Internal error (the connection was reset)"), "a start that ended for another reason refused nothing");
+}

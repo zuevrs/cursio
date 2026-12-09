@@ -34,14 +34,25 @@ pub(super) const REQUEST_CANCELLED: i64 = -32800;
 impl Failure {
     /// Whether the agent says it wants signing in: by the code ACP has for it, or in words, as some agents do under another
     /// code. It is a word of its own that says it ("authentication", "unauthorized", "OAuth"): the letters inside another
-    /// ("author", "authority") are not a wish to be signed in.
+    /// ("author", "authority") are not a wish to be signed in. Not what refuses the account (`refuses_the_account`): signing in again
+    /// cannot mend that, whatever code it rides on.
     pub(super) fn wants_signing_in(&self) -> bool {
         const WORDS: [&str; 13] = [
             "auth", "oauth", "authenticate", "authenticating", "authenticated", "unauthenticated", "authentication", "authorize",
             "authorized", "unauthorized", "authorise", "authorised", "unauthorised",
         ];
-        self.code == AUTH_REQUIRED
-            || self.message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known)))
+        !self.refuses_the_account()
+            && (self.code == AUTH_REQUIRED
+                || self.message.split(|ch: char| !ch.is_alphanumeric()).any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known))))
+    }
+
+    /// Whether the agent answers that its provider does not take this KIND of account in this program, in the provider's own words: Gemini CLI says
+    /// `This client is no longer supported for Gemini Code Assist for individuals` to `session/new` and to `authenticate`, under the code of
+    /// "authentication is required" (-32000), while the sign-in itself went well (seen on a 0.73.0 on 2026-12-09: the
+    /// person had reported it three times since the 6th). The person is not signed out, so no sign-in card is made of it, the tools are not given up for it and nothing is asked again: the
+    /// start ends with those words (`Engine::account_refused`).
+    pub(super) fn refuses_the_account(&self) -> bool {
+        crate::vendors::gemini::individuals_refused(&self.said())
     }
 
     /// What went wrong, in words: the message, and what the agent adds to it.

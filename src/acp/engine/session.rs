@@ -210,6 +210,12 @@ impl Engine {
         format!("no session: {name} does not have the session {asked}")
     }
 
+    /// What the engine tells of a request for a session that the agent answered with an error: `no session: ` and the words of the answer. The window takes the first words off where it shows the rest
+    /// (`thread_states::NO_SESSION`), and tells a start that was refused from a program that stopped by them.
+    fn no_session_after(said: &str) -> String {
+        format!("no session: {said}")
+    }
+
     /// The words that end a Thread whose omp said it does not have the session it was started in, and none where it did not say so.
     pub(super) fn session_missing_words(&self) -> Option<String> {
         let asked = self.opts.resume.as_deref().filter(|_| self.omp_lacks_session())?;
@@ -558,6 +564,10 @@ impl Engine {
         if matches!(self.phase, Phase::Auth(_)) {
             self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
         }
+        // The sign-in went well and the provider refused the account all the same: another way in from the same list would meet the same words, so it is not asked for again.
+        if failure.refuses_the_account() {
+            return self.account_refused(&failure, out);
+        }
         if self.opts.auth.is_none() && self.opts.interactive && !self.methods.is_empty() {
             let ways: Vec<String> = self
                 .methods
@@ -571,6 +581,18 @@ impl Engine {
             return self.ask_to_sign_in(&failure.said(), words, out);
         }
         self.fatal(format!("signing in failed: {}", failure.said()), out);
+    }
+
+    /// The agent's provider refused the account (`Failure::refuses_the_account`), at the start of a session or at a sign-in: the start ends with the provider's own words, as one sentence said by it, and
+    /// under them what still works (`firstrun::refused_ways`). No card that asks to be signed in is made of it (the person is signed in, and the same words would come back), the tools are not given up
+    /// for it and it is not asked for again. The window reads the cause from these words (`errors_form`), and a Thread that did not open says it in a sentence of its own.
+    fn account_refused(&mut self, failure: &Failure, out: &mut Vec<Out>) {
+        let said = failure.said().split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut words = Self::no_session_after(&tr_f!("Google says: \u{201c}{said}\u{201d}", said = said));
+        if let Some(ways) = self.vendor().and_then(crate::firstrun::refused_ways) {
+            words = format!("{words}\n{ways}");
+        }
+        self.fatal_offering(words, None, false, out);
     }
 
     /// The agent's own sign-in has shown no sign of life for `SIGN_IN_WITHIN`: it is given up on as one that failed is, and what
@@ -1140,6 +1162,11 @@ impl Engine {
             let answer = self.forked_answer.take().unwrap_or_else(|| json!({"sessionId": made}));
             return self.session_ready(answer, out);
         }
+        // The agent's provider refuses this kind of account, under the code of a want of sign-in (Google, on Gemini CLI): the Thread ends with the provider's words and with what still works, once. It is read
+        // before every way below, for none of them is for it: the person is signed in (a card would send them round again), and the tools and the door are not at fault.
+        if failure.refuses_the_account() {
+            return self.account_refused(&failure, out);
+        }
         // A start that its card reads as "never set up" is the refusal that asks to be signed in, whatever code the agent worded it under: it is taken for the protocol's own here, once, so that every
         // way below that tells a want of sign-in from a fault of the tools or of the door reads it so too (an agent that has no provider is not one that is asked again without its tools).
         if self.start_means_setup(&failure) {
@@ -1234,7 +1261,7 @@ impl Engine {
             self.fork_fallback_note = Some(words);
             return self.new_session(out);
         }
-        let mut words = format!("no session: {}", failure.said());
+        let mut words = Self::no_session_after(&failure.said());
         let wants_signing_in = failure.wants_signing_in();
         if wants_signing_in {
             if self.ways.is_empty() {

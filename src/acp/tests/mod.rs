@@ -9,6 +9,8 @@ mod ask_paths;
 // Every ask as each agent words it, driven for the cells (a), (b), (c), (e) and (f) of the audit `night_ask_cards_all_agents`.
 mod ask_cells;
 mod auth;
+// Google's refusal of a personal account on Gemini CLI, which comes under the code of a want of sign-in: the Thread ends once with Google's words and asks nobody to sign in again.
+mod account_refused;
 mod cursor_pairs;
 mod cursor_unified_sign_in;
 mod cursor_unified_helper;
