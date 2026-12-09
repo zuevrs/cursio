@@ -27,14 +27,24 @@ fn is_extension(ext: &str) -> bool {
     (1..=10).contains(&ext.len()) && ext.bytes().all(|byte| byte.is_ascii_alphanumeric()) && ext.bytes().any(|byte| byte.is_ascii_alphabetic())
 }
 
-/// The lines that come after a path in code: `12`, `12:5`, `12-20` after a colon, and `L12`, `L12-L20` after a hash. None for words that are no lines.
+/// The lines that come after a path in code: `12`, `12:5`, `12-20` after a colon, and `L12`, `L12-L20`, `L12C5` after a hash. None for words that are no lines.
 fn lines_of(tail: &str) -> Option<String> {
+    fn digits(part: &str) -> bool {
+        !part.is_empty() && part.len() <= 7 && part.bytes().all(|byte| byte.is_ascii_digit())
+    }
+    // The line of a part that may carry a column the way GitHub says it: `12C5` is the line 12, and the column is not said, as the one of `12:5` is not.
+    fn line_of(part: &str) -> &str {
+        match part.split_once('C') {
+            Some((line, column)) if digits(column) => line,
+            _ => part,
+        }
+    }
     let tail = tail.strip_prefix('L').unwrap_or(tail);
-    let digits = |part: &str| !part.is_empty() && part.len() <= 7 && part.bytes().all(|byte| byte.is_ascii_digit());
-    let (first, rest) = match tail.split_once(['-', ':']) {
+    let (first_said, rest) = match tail.split_once(['-', ':']) {
         Some((first, rest)) => (first, Some(rest)),
         None => (tail, None),
     };
+    let first = line_of(first_said);
     if !digits(first) {
         return None;
     }
@@ -43,11 +53,11 @@ fn lines_of(tail: &str) -> Option<String> {
         // A column (`12:5`) is not said; a last line (`12-20`, `12-L20`) is.
         Some(rest) => {
             let rest = rest.strip_prefix('L').unwrap_or(rest);
-            let last = rest.split(':').next().unwrap_or_default();
+            let last = line_of(rest.split(':').next().unwrap_or_default());
             if !digits(last) {
                 return None;
             }
-            let is_range = tail.as_bytes().get(first.len()) == Some(&b'-');
+            let is_range = tail.as_bytes().get(first_said.len()) == Some(&b'-');
             Some(if is_range { format!("{first}-{last}") } else { first.to_string() })
         }
     }

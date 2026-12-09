@@ -222,6 +222,11 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
         return None;
     }
     let alt = m.alt && option_as_meta;
+    // The character that Option makes is text for a program that asked for every key as an escape code too: the key alone says `2` for a typed `@`, so it goes to the input method as
+    // text. A program that asked for the text with the key (`REPORT_ASSOCIATED_TEXT`) is told both, as it asked.
+    if m.alt && !alt && !m.control && !m.platform && ks.key_char.is_some() && !mode.contains(TermMode::REPORT_ASSOCIATED_TEXT) {
+        return None;
+    }
     let ch = if m.control || m.alt { latin_for_cyrillic(typed).unwrap_or(typed) } else { typed };
     let modified = m.control || alt || m.platform;
     if !modified && !all {

@@ -247,9 +247,9 @@ fn usable_line(line: usize) -> bool {
     (1..=MOST_LINE).contains(&line)
 }
 
-/// What may stand between the line number and the words: a column, the end of a range, a bracket that closes the place, a mark of the sentence.
+/// What may stand between the line number and the words: a column (`:5`, or the `C5` of `#L12C5`), the end of a range, a bracket that closes the place, a mark of the sentence.
 fn tail_is_marks(tail: &str) -> bool {
-    tail.chars().all(|letter| letter.is_ascii_digit() || matches!(letter, ':' | '-' | ',' | '.' | ';' | ')' | ']' | '"' | '\'' | '>' | '\u{2013}' | '\u{2014}' | '#' | 'L'))
+    tail.chars().all(|letter| letter.is_ascii_digit() || matches!(letter, ':' | '-' | ',' | '.' | ';' | ')' | ']' | '"' | '\'' | '>' | '\u{2013}' | '\u{2014}' | '#' | 'L' | 'C'))
 }
 
 /// The line without the list mark in front of it: `- `, `* `, `+ `, a bullet, a number with `.` or `)`, a quote's `> `.
