@@ -497,6 +497,13 @@ impl Workspace {
             terminal.update(cx, |terminal, cx| terminal.seed_chat_meta(entry.name.clone(), folder, cx));
         }
         self.chat_changed(pane, window, cx);
+        // The level of effort that the person picked last for this agent is where its new Thread starts: asked once the agent is up, and only where the Thread's own model offers it
+        // (`carry_options_into`, as for the options that a switch of agent carries over). A start that names its own effort asks for nothing here.
+        if let Some(card) = crate::vendors::by_name(&entry.name)
+            && let Some(level) = crate::small_jobs::asked_of_a_new_thread(card.spec().key, &line)
+        {
+            self.carry_options_into(pane, vec![level], window, cx);
+        }
         if let Some(root) = root
             && self.projects.agents.note(&root, &entry.id)
         {

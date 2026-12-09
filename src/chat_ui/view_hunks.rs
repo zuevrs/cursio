@@ -95,6 +95,7 @@ impl ChatView {
         if !self.tell(&chat::Input::Set { id: id.to_string(), value: value.to_string() }, cx) {
             return false;
         }
+        self.keep_the_level_picked(id, value, cx);
         let Some(called) = called else { return true };
         let noted = self.terminal.update(cx, |terminal, cx| terminal.chat_note_setting(id, value, called, before.as_deref(), typed, cx));
         if noted == chat::setting_notes::Noted::TookAway {
@@ -107,6 +108,18 @@ impl ChatView {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
         true
+    }
+
+    /// The person picked `value` for the option `id`: where that is the agent's levels of effort, the level is kept for the agent, and its next Thread starts at it (`small_jobs::picked`).
+    /// Only a pick by hand comes here (a menu, the slider, a key or a typed command), never what the agent says back.
+    fn keep_the_level_picked(&self, id: &str, value: &str, cx: &App) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        if !crate::small_jobs::levels_in(&log.settings).is_some_and(|levels| levels.id == id) {
+            return;
+        }
+        if let Some(card) = crate::vendors::by_name(&log.who) {
+            crate::small_jobs::level_picked(card.spec().key, value);
+        }
     }
 
     /// The level that the agent's own settings force on this Thread, where `id` is the option of it (`chat_options::footer_in`): none for any other option and for a Thread whose

@@ -33,6 +33,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod foot;
 pub(crate) use foot::{heard, levels_in, levels_of};
+// The level that a person picked last for each agent, which its next Thread starts at: only a window picks and asks for it.
+#[cfg(feature = "gui")]
+mod picked;
+#[cfg(feature = "gui")]
+pub(crate) use picked::{asked_of_a_new_thread, level_picked};
 
 /// The longest a model's name is shown on a chip of the row, in characters (`graphemes::head` cuts it whole).
 pub(crate) const CHIP_CHARS: usize = 28;
