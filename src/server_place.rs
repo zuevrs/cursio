@@ -194,8 +194,8 @@ fn span(time: Duration) -> String {
     }
 }
 
-/// Whether the other end of the connection has hung up: a look at the line that takes nothing off it and never waits. A line that has something to read, or that is quiet, is not hung up; no look is
-/// taken where the system has no such call, and then the end of the wait is found by what is said into the line.
+/// Whether the other end of the connection has hung up: a look at the line that takes nothing off it and never waits. A line that has something to read, or that is quiet, is not hung up. No look is
+/// taken where the system has no such call (Windows, below): the wait of a start whose client has left is then ended by its turn or its patience alone (`wait_held`), and nothing said into the line ends it.
 #[cfg(unix)]
 pub(super) fn peer_has_left(stream: &UnixStream) -> bool {
     use std::os::fd::AsRawFd;
@@ -205,6 +205,7 @@ pub(super) fn peer_has_left(stream: &UnixStream) -> bool {
     got == 0
 }
 
+/// Windows takes no look at the line, so no connection is hung up here: a start that waits for a place stays in line after its client left, until its turn comes or its patience is over.
 #[cfg(not(unix))]
 fn peer_has_left(_stream: &UnixStream) -> bool {
     false

@@ -171,6 +171,8 @@ const NOT_UNIX: Table = Table {
     why: "a stand-in builds and is then wrong without a word where it leaves out what the Unix side does (the store of the accounts had one that took no lock, and an update was lost); give Windows the thing itself behind `cfg(windows)` or in an `os_*` module, and for a stand-in that is right say in the row what it leaves out",
     places: |line, code| count(line, code, "cfg(not(unix))", false),
     rows: &[
+        // A new row, the table mended to the NEW fact: the last line that a close says to the agent is kept for the handler of a signal, and Windows has none.
+        ("src/acp/close_cancel.rs", 1, "`keep` keeps no last line on Windows, which has no handler of a signal to say it from, so a Thread that is closed there with a turn at work is ended as it is, with no Stop said first, until M4 (the end of the loop, `say_at_end`, says it there too)"),
         ("src/acp/warm.rs", 2, "`elsewhere` holds no warm adapter (a Unix holds it on a socket), so every Thread of a Windows starts cold"),
         ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
         ("src/config/project.rs", 1, "`identity` has no inode to give, so two names of one folder are told apart by their words alone"),
@@ -181,6 +183,8 @@ const NOT_UNIX: Table = Table {
         ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
+        // A new row, the table mended to the NEW fact: the look at a connection that has hung up, which a start that waits for a place takes before each wait.
+        ("src/server_place.rs", 1, "`peer_has_left` is always false on Windows, which takes no look at the line, so a start that waits for a place stays in line after its client left, until its turn comes or its patience (an hour at most) is over"),
         // A new row (b4036): the three places where the questions of ssh come to the window over a Unix socket.
         ("src/ssh_ask.rs", 3, "`askpass_run` is no askpass on Windows, `Inner::drop` has no socket there to take away and `Hub::made_in` has no folder to make one in, and `remote::connector_asking` gives a Windows the ordinary connector, so its ssh keeps `BatchMode=yes` as it always had and is asked nothing in the window: a password or an unknown host key ends the try with the words that tell how to answer it in a terminal"),
         // A new row (b3375, the table is mended to the new fact): the count of Cursio's folder in Settings, Diagnostics.
