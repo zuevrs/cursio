@@ -149,7 +149,7 @@ fn index_of(root: &Path) -> Option<PathBuf> {
     if dot.is_dir() {
         return Some(dot.join("index"));
     }
-    let said = std::fs::read_to_string(&dot).ok()?;
+    let said = crate::os_fs::read_note(&dot)?;
     let named = Path::new(said.lines().next()?.trim().strip_prefix("gitdir:")?.trim());
     Some(if named.is_absolute() { named.join("index") } else { root.join(named).join("index") })
 }
@@ -161,7 +161,12 @@ fn entries_in(header: &[u8]) -> Option<u32> {
 
 fn entries_of(root: &Path) -> Option<u32> {
     let mut header = [0_u8; 12];
-    std::fs::File::open(index_of(root)?).ok()?.read_exact(&mut header).ok()?;
+    // The index stands where the `.git` file of the folder says, which is whatever the folder's maker wrote: a pipe in its place is not opened, for the open would wait for a writer.
+    let index = index_of(root)?;
+    if !std::fs::metadata(&index).ok()?.is_file() {
+        return None;
+    }
+    std::fs::File::open(index).ok()?.read_exact(&mut header).ok()?;
     entries_in(&header)
 }
 

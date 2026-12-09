@@ -269,7 +269,7 @@ pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode, before: Option<&
 pub fn has_worktrees(project: &Path) -> bool {
     let listed = |git: &Path| std::fs::read_dir(git.join("worktrees")).is_ok_and(|mut folders| folders.next().is_some());
     let dot_git = project.join(".git");
-    let named = std::fs::read_to_string(&dot_git).ok().and_then(|text| crate::facts::gitdir_of(&text, project));
+    let named = crate::os_fs::read_note(&dot_git).and_then(|text| crate::facts::gitdir_of(&text, project));
     listed(&dot_git) || named.is_some_and(|git| listed(&git)) || listed(&project.join(".bare")) || (project.join("HEAD").is_file() && listed(project))
 }
 

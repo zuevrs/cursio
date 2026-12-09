@@ -94,7 +94,7 @@ pub fn git_dir(root: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git);
     }
-    let text = std::fs::read_to_string(&git).ok()?;
+    let text = crate::os_fs::read_note(&git)?;
     let target = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
     let found = if target.is_absolute() { target.to_path_buf() } else { root.join(target) };
     crate::os_fs::canonical(&found).ok().filter(|dir| dir.is_dir())
@@ -102,8 +102,7 @@ pub fn git_dir(root: &Path) -> Option<PathBuf> {
 
 /// The folder that has what the worktrees of a clone share, `info/exclude` among it: the git folder itself for a clone.
 fn common_dir(git: &Path) -> PathBuf {
-    std::fs::read_to_string(git.join("commondir"))
-        .ok()
+    crate::os_fs::read_note(&git.join("commondir"))
         .and_then(|text| crate::os_fs::canonical(git.join(text.trim())).ok())
         .unwrap_or_else(|| git.to_path_buf())
 }

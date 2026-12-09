@@ -747,6 +747,20 @@ pub fn read_text_up_to(path: &Path, most: u64) -> Option<String> {
     Some(text)
 }
 
+/// The most of a note that is read (`read_note`): the path of a git folder is the longest thing that one holds.
+const MOST_NOTE: u64 = 16 << 10;
+
+/// A short note that a program keeps in a folder where someone else may have put anything (the `.git` file of a Worktree, `commondir`): its text, when it is a plain file of the size of a
+/// note, and nothing for a link to a device that has no end, a pipe that never answers or a file of gigabytes, which the folder of an archive or of a stranger may hold in its place and
+/// which a plain read waits for ever on or fills the memory with.
+pub fn read_note(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MOST_NOTE {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
 /// The same for text that is read already: the mark is the first character of it. A Unix leaves the text as it is.
 pub fn drop_text_mark(text: &mut String) {
     #[cfg(windows)]
@@ -1084,6 +1098,9 @@ mod hostile_tests;
 
 #[cfg(test)]
 mod piped_tests;
+
+#[cfg(test)]
+mod note_tests;
 
 #[cfg(test)]
 mod tests {

@@ -914,7 +914,7 @@ fn git_dir_of(worktree: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git);
     }
-    let text = fs::read_to_string(&git).ok()?;
+    let text = crate::os_fs::read_note(&git)?;
     let target = Path::new(text.lines().next()?.trim().strip_prefix("gitdir:")?.trim());
     let found = if target.is_absolute() { target.to_path_buf() } else { worktree.join(target) };
     crate::os_fs::canonical(&found).ok().filter(|dir| dir.is_dir())
