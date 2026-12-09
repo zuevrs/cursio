@@ -110,6 +110,9 @@ mod crumbs_window_tests;
 // The words of a heading are read in the time of their length.
 #[cfg(test)]
 mod outline_hostile_tests;
+// The page of a file that is made of nested marks is read by the library in the time of a page.
+#[cfg(test)]
+mod page_hostile_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {

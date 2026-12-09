@@ -807,6 +807,23 @@ pub(super) fn capped_lines(text: &str) -> String {
     with_leading_pipes(text).lines().map(|line| marks_capped(line, 0)).collect::<Vec<_>>().join("\n")
 }
 
+/// `text` with every line that begins with more marks than `MOST_MARKS` capped as `marks_capped` caps it, for the words that come to the library by a way that `blocks` did not
+/// cut first: a plan, a note, the page of a file, what a program of the Terminal draws as Markdown. A line ends at a lone carriage return too, as the library reads it (`str::lines`
+/// does not end one there, and a run of marks after such a return went by the cap), and every line end is kept as it was. A line in a block of code is capped like the rest, since
+/// the cap must hold for whatever the library takes for words: no one writes nine marks at the front of a line of code. Where no line is past the cap the very text is given back.
+pub(crate) fn marks_tamed(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.split(['\n', '\r']).any(|line| first_mark_past(line, MOST_MARKS).is_some()) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for piece in text.split_inclusive(['\n', '\r']) {
+        let line = piece.trim_end_matches(['\n', '\r']);
+        out.push_str(&marks_capped(line, 0));
+        out.push_str(&piece[line.len()..]);
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 /// A text in pieces of at most `MOST_PIECE` bytes, to be handed to the library one at a time, or to be a row each (`row_blocks_from`). A piece
 /// ends where a line does: at the last blank line of its second half when it has one (the library puts a gap there anyway), else at its last
 /// line end, else (a line longer than a piece) after its last space, else at the last whole cluster; in none of them inside a span of code or
@@ -1487,6 +1504,12 @@ pub(super) fn prose_view_writing_at_end(id: (&'static str, usize), words: Shared
 #[allow(clippy::too_many_arguments)]
 fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool, of_the_column: bool, writing_at_end: bool) -> AnyElement {
     let ix = id.1;
+    // A line of marks that the library would take seconds to nest is capped before anything reads the words, whichever way they came (`marks_tamed`).
+    let tamed = match marks_tamed(&words) {
+        std::borrow::Cow::Borrowed(_) => None,
+        std::borrow::Cow::Owned(tamed) => Some(tamed),
+    };
+    let words = tamed.map_or(words, SharedString::from);
     let in_the_sheet = id.0 == table_big::LAYER;
     let door = door.clone();
     let motion = motion.cloned();
@@ -1589,7 +1612,7 @@ pub(super) fn ends_the_words(words: &str, table_end: Option<usize>) -> bool {
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
-    in_pieces_with(id, words, false, view)
+    in_pieces_with(id, &marks_tamed(words), false, view)
 }
 
 /// `in_pieces`, for views that have the plugin of typeset math (`typeset`): the formulas that are read whole are marked for it, and the other views set every formula as code.

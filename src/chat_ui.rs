@@ -190,7 +190,7 @@ mod angles;
 // A reader a few points from the end of the Thread who opens or shuts a row stays at its end.
 mod near_end;
 mod code_blocks;
-pub(crate) use code_blocks::{in_pieces, prose_style};
+pub(crate) use code_blocks::{in_pieces, marks_tamed, prose_style};
 use code_blocks::*;
 // The rows of a table that have no pipe at the start, given one, before the library reads them (the preview and TSP read it too).
 mod table_rows;
