@@ -205,9 +205,9 @@ fn clean_label(raw: &str, wrap_at: usize) -> String {
     let chars: Vec<char> = rest.chars().collect();
     let mut i = 0;
     while i < chars.len() {
+        // A tag has no more than 23 characters between its brackets, so the `>` is looked for no further: a label of `<` run together was read to its end from each of them, the square of its size.
         if chars[i] == '<'
-            && let Some(close) = chars[i..].iter().position(|ch| *ch == '>')
-            && close <= 24
+            && let Some(close) = chars[i..].iter().take(25).position(|ch| *ch == '>')
         {
             let tag: String = chars[i + 1..i + close].iter().collect::<String>().trim().to_ascii_lowercase();
             if tag == "br" || tag == "br/" || tag == "br /" {
@@ -1975,6 +1975,8 @@ fn sequence(lines: &[String], colors: &Colors) -> Result<Drawing, Failure> {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod linear_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
