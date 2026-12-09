@@ -2,6 +2,41 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.11 - 2026-12-09
+
+### In short
+
+- Long Threads and streaming answers draw more smoothly
+- Codex shows a command's output in its row, and its helpers end as done
+- Gemini CLI's plan comes as a card that asks you to approve it
+- Hermes Agent and Antigravity show a calm note while they compact a conversation
+- `End all panes` ends a server that is stuck, and says when it stays
+
+### Agents
+
+- Codex: the row of a command shows the output that the command printed, as it is printed, and Cursio tells Codex that the Thread takes command output that way
+- Codex: a helper that answered and was closed ends its card as done, where it read as stopped
+- Gemini CLI: the plan that its plan mode writes is the card that asks you to approve it, taken from the file that the session wrote last, and the title of the card names no path; a card whose file no call of the session wrote stays as it was
+- Gemini CLI: a command run in the background ends when its process goes away, and no update is offered for a version that is known not to work
+- Hermes Agent: a command put in the background has its row stopped when your next turn begins, and the Thread says that the command is not known to run; the first turn says how to find Cursio's tools and which one starts another agent, so a helper that you ask for shows as a helper
+- Hermes Agent and Antigravity: while `/compress` or `/compact` runs, the Thread shows its live line for as long as the command takes and ends with one note, `Context compacted`, with the amount where the agent says one; a command that you stop says nothing of the kind
+- Antigravity: the card says what a slow start waits for
+- Droid, Antigravity, Gemini CLI and Grok: a Thread of theirs that was put to sleep is loaded again when it wakes, and the agent keeps what its first turn was given
+- A start of the window removes old adapter versions for every agent
+
+### Thread
+
+- Long Threads and streaming answers draw more smoothly: a turn with thousands of changed files no longer has them read again in every frame, and blocks of an answer that arrive in one frame ease in together, where the upper one came at once
+- A Thread on another computer says when nothing was put back: going back to a message, or sending an edited one, leaves the files as the agent changed them, and the Thread keeps a line that says so
+- The card of a Computer that cannot be reached shows what to do first; a changed host key used to fill it with ssh's own lines, so the advice was out of sight
+
+### The window
+
+- `End all panes` ends every program that the server runs in three steps (hang-up, terminate, kill) and the server exits within a fixed time, whatever stalls; the window asks again over a new connection when the first ask is not heard, and stays open with a message in About when the server did not end, where it quit as if it had
+- After an update the Server line in Settings reads `Another version` and says on hover that your panes are kept, and the row in About names this window's version and says that ending all panes and opening Cursio again starts a server of this version
+- The first screen keeps the legend of its dots in view beside the switch
+- Leftovers stop growing: a copy of a folder that holds no checkpoint and that nothing has written to for a day is taken away, at the start and every six hours, the compile cache of the adapters is held to its size, and the agents' browser keeps at most 50 MiB of the pages it loaded
+
 ## 0.1.0-alpha.10 - 2026-12-09
 
 ### In short
