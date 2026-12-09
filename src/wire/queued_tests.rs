@@ -38,12 +38,13 @@ fn the_news_that_a_start_waits_is_read_back_as_said_and_a_peer_that_leaves_out_t
 }
 
 #[test]
-fn the_word_queued_stands_last_in_the_welcome_and_is_spelled_as_a_server_that_is_out_says_it() {
+fn the_word_queued_stands_before_the_one_that_came_after_it_and_is_spelled_as_a_server_that_is_out_says_it() {
     // A server that is out says the word as it is spelled here, so it is not taken from the constant; a new word goes at the end of the list.
     assert_eq!(READS_QUEUED, "queued");
     let words = reads();
-    assert_eq!(words.last().map(String::as_str), Some("queued"));
+    // Mended to the NEW fact: `queued_apart` came after it and is last now (`queued_apart_tests.rs` pins that word on its own), so `queued` is next to last.
+    assert_eq!(words[words.len() - 2], "queued");
     assert_eq!(words.iter().filter(|word| word.as_str() == "queued").count(), 1, "each word is said once");
     // What stood last before it stays where it was: a word is put at the end and never moves.
-    assert_eq!(words[words.len() - 2], "events_more");
+    assert_eq!(words[words.len() - 3], "events_more");
 }

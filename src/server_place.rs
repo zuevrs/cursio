@@ -8,9 +8,13 @@
 //!
 //! The starts of one Manager go in the order that they asked. The line is kept here, in memory, and each start in it belongs to its connection: a start that is killed leaves the line with its connection, at once, and
 //! no ticket outlives its owner. A start that finds no one waiting and a place free goes at once and is never in the line. The windows are told of the refusal once, when the wait begins, and not at each look.
+//!
+//! A window cannot be held the same way: the server reads one request at a time from a connection, so a start that waited on the window's own connection would stop what it types for as long as the wait lasts. A window
+//! that says `Request::QueuesApart` has its starts that carry a key and name a Manager held in a thread of the server's own, one at a time, and told by the key (`Reply::Start`). The thread waits in the same line,
+//! with the same looks, as a command line's start, and is over when its window is gone: a start of a window that has left is never made, whatever place came free, and leaves no ticket behind.
 
 use super::*;
-use crate::wire::Reply;
+use crate::wire::{Reply, StartNews};
 
 /// How long between two looks at the places. Nothing but this one thread looks for the start that waits, so it is shorter than the two seconds that a command line took.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -21,15 +25,42 @@ const SAY_EVERY: Duration = Duration::from_secs(60);
 /// The longest that a connection may ask to be held for a place: an hour, which nothing may take over (a start that waits longer is a fault of the plan and not of the wait).
 const MOST_PATIENCE: u32 = 60 * 60;
 
+/// The most starts of one window that the server holds in threads of their own at once (`Request::QueuesApart`): a start that asks while another of the same window waits is made or refused at once, as it was before a start could wait.
+const MOST_APART: usize = 1;
+
+/// What a start is refused with when its connection ended while it waited for a place.
+const GONE: &str = "the connection ended while the start waited for a place";
+
 /// What the server keeps of the starts that wait for a place.
 #[derive(Default)]
 pub(super) struct PlaceBook {
     /// The connections (by `Client::id`) that said `Request::Queues` on the connection they have now, and the seconds that each is willing to wait for a place.
     readers: HashMap<u64, u32>,
+    /// The windows (by `Client::id`) that said `Request::QueuesApart` on the connection they have now, with what the server holds apart for each.
+    apart: HashMap<u64, Apart>,
     /// The starts that wait, oldest first.
     rows: Vec<Row>,
     /// The number of the last row that was made: the next one is the one after.
     last: u64,
+}
+
+/// What the server keeps of a window that said `Request::QueuesApart`.
+struct Apart {
+    /// The seconds that the window is willing to wait for a place.
+    patience: u32,
+    /// The starts of it that wait in a thread of their own, by their keys, with where each stood when the window was last told (none before the first word).
+    held: Vec<(String, Option<Standing>)>,
+}
+
+/// What `PlaceBook::take_apart` says of a start that a window asks to have held.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Taking {
+    /// The start is held now: a thread of its own waits for it.
+    Taken,
+    /// A start with this key waits already: it is one start, and where it stands is told again.
+    Again(Option<Standing>),
+    /// The window has as many starts held as one connection may (`MOST_APART`): this one is made or refused at once.
+    Busy,
 }
 
 /// One start that waits.
@@ -71,15 +102,55 @@ impl PlaceBook {
         self.rows.retain(|row| row.ticket != ticket);
     }
 
-    /// A connection ended: what it said of itself goes, and so does every start of it that was in the line.
+    /// A connection ended: what it said of itself goes, and so does every start of it that was in the line or held apart.
     pub(super) fn forget(&mut self, client: u64) {
         self.readers.remove(&client);
+        self.apart.remove(&client);
         self.rows.retain(|row| row.client != client);
     }
 
     /// The seconds that `client` said it would wait for a place, none for a connection that did not say `Request::Queues`.
     pub(super) fn patience_of(&self, client: u64) -> Option<u32> {
         self.readers.get(&client).copied()
+    }
+
+    /// A window said `Request::QueuesApart`: its starts that carry a key are held apart for as long as it is willing to wait. A window says it again with each press, so what it already has held stays.
+    pub(super) fn declare_apart(&mut self, client: u64, patience_secs: u32) {
+        let patience = patience_secs.clamp(1, MOST_PATIENCE);
+        self.apart.entry(client).and_modify(|apart| apart.patience = patience).or_insert(Apart { patience, held: Vec::new() });
+    }
+
+    /// The seconds that `client` said it would wait for a place apart, none for a connection that did not say `Request::QueuesApart`.
+    pub(super) fn apart_patience_of(&self, client: u64) -> Option<u32> {
+        self.apart.get(&client).map(|apart| apart.patience)
+    }
+
+    /// A start of `client` with the key `key` asks to be held apart.
+    pub(super) fn take_apart(&mut self, client: u64, key: &str) -> Taking {
+        let Some(apart) = self.apart.get_mut(&client) else { return Taking::Busy };
+        if let Some((_, standing)) = apart.held.iter().find(|(held, _)| held == key) {
+            return Taking::Again(*standing);
+        }
+        if apart.held.len() >= MOST_APART {
+            return Taking::Busy;
+        }
+        apart.held.push((key.to_string(), None));
+        Taking::Taken
+    }
+
+    /// Where the held start `key` of `client` stands, as the window was last told.
+    pub(super) fn said_apart(&mut self, client: u64, key: &str, standing: Standing) {
+        let held = self.apart.get_mut(&client).and_then(|apart| apart.held.iter_mut().find(|(held, _)| held == key));
+        if let Some((_, said)) = held {
+            *said = Some(standing);
+        }
+    }
+
+    /// The held start `key` of `client` is over, made or not: another may be held in its place.
+    pub(super) fn let_go_apart(&mut self, client: u64, key: &str) {
+        if let Some(apart) = self.apart.get_mut(&client) {
+            apart.held.retain(|(held, _)| held != key);
+        }
     }
 
     /// How many starts wait, for a test to count them.
@@ -92,6 +163,18 @@ impl PlaceBook {
     #[cfg(test)]
     pub(super) fn declared(&self) -> usize {
         self.readers.len()
+    }
+
+    /// How many starts are held apart, for a test to count them.
+    #[cfg(test)]
+    pub(super) fn held_apart(&self) -> usize {
+        self.apart.values().map(|apart| apart.held.len()).sum()
+    }
+
+    /// How many connections said `Request::QueuesApart` and have not ended, for a test to count them.
+    #[cfg(test)]
+    pub(super) fn declared_apart(&self) -> usize {
+        self.apart.len()
     }
 }
 
@@ -143,7 +226,7 @@ pub(super) fn wait_held<T>(
             ticket = Some(lock(book).join(client, parent));
         }
         if gone() {
-            break Err("the connection ended while the start waited for a place".to_string());
+            break Err(GONE.to_string());
         }
         let ahead = ticket.map_or(0, |ticket| lock(book).ahead(ticket));
         if waited >= patience {
@@ -272,4 +355,145 @@ impl Server {
         let config = config::Config::load().0;
         check_orchestration_caps(&config.orchestration, &self.relations(&config), Some(parent))
     }
+
+    /// A window said `Request::QueuesApart`: its starts that carry a key and name a Manager are made or held by the server in a thread of its own, told by their keys (`Reply::Start`), for as long as the window is willing
+    /// to wait (and no more than an hour).
+    pub(super) fn queues_apart_declared(&self, client: &Arc<Client>, patience_secs: u32) {
+        lock(&self.place_book).declare_apart(client.id, patience_secs);
+    }
+
+    /// The key, the Manager and the seconds of patience of a start that a window has held apart, none for any other start: a connection that did not say `Request::QueuesApart`, a start with no key (the window could not tell
+    /// which start an answer is about) and a start with no Manager (it has no places to wait for).
+    fn apart_start(&self, client: &Client, launch: &Launch) -> Option<(String, u32, u32)> {
+        let key = launch.idem.as_deref().filter(|key| !key.trim().is_empty())?;
+        let parent = launch.parent_pane?;
+        let patience = lock(&self.place_book).apart_patience_of(client.id)?;
+        Some((key.to_string(), parent, patience))
+    }
+
+    /// What a request is answered with when it was refused before it was tried (`check_power`): a start that a window has held apart is answered by its key, as all of that start is, and any other with the error that it always was.
+    pub(super) fn refusal_reply(&self, client: &Client, request: &Request, message: String) -> Reply {
+        match request {
+            Request::Launch(launch) => match self.apart_start(client, launch) {
+                Some((key, parent, _)) => Reply::Start { key, parent, what: StartNews::Refused { message } },
+                None => Reply::Error { pane: None, message },
+            },
+            _ => Reply::Error { pane: None, message },
+        }
+    }
+
+    /// `launch_held` for a window that said `Request::QueuesApart`: a start that carries a key and names a Manager is made or held in a thread of the server's own and told by its key (`Reply::Start`), so that the
+    /// connection goes on serving the window while the start waits. What is not such a start is given back, to be answered as it always was.
+    pub(super) fn launch_apart(self: &Arc<Self>, client: &Arc<Client>, launch: Launch) -> Option<Launch> {
+        let server = self.clone();
+        self.launch_apart_with(client, launch, move |spec, name| server.start(None, spec, name), std::thread::sleep)
+    }
+
+    /// `launch_apart`, with the start of the pane and the wait between two looks given (a test starts a pane that has no terminal, and waits for no second). One start of a window waits at a time (`MOST_APART`): a second
+    /// that asks meanwhile is made or refused at once, and the same key asked again is the start that waits, told where it stands again.
+    pub(super) fn launch_apart_with<S, P>(self: &Arc<Self>, client: &Arc<Client>, launch: Launch, starter: S, pause: P) -> Option<Launch>
+    where
+        S: Fn(&Spawn, Option<String>) -> Result<(), String> + Send + 'static,
+        P: FnMut(Duration) + Send + 'static,
+    {
+        let Some((key, parent, patience)) = self.apart_start(client, &launch) else { return Some(launch) };
+        let taking = lock(&self.place_book).take_apart(client.id, &key);
+        match taking {
+            Taking::Taken => {}
+            Taking::Again(standing) => {
+                if let Some(Standing { ahead, working }) = standing {
+                    tell_start(client, &key, parent, StartNews::Waits { ahead, working });
+                }
+                return None;
+            }
+            Taking::Busy => {
+                let what = match self.launch_with(launch, starter) {
+                    Ok(pane) => StartNews::Made { pane },
+                    Err(message) => StartNews::Refused { message },
+                };
+                tell_start(client, &key, parent, what);
+                return None;
+            }
+        }
+        let (server, window, held) = (self.clone(), client.clone(), key.clone());
+        let spawned = threads::named(format!("client {} start waits", client.id)).spawn(move || server.hold_apart(&window, launch, held, parent, patience, starter, pause));
+        if let Err(error) = spawned {
+            lock(&self.place_book).let_go_apart(client.id, &key);
+            let message = format!("the start could not be held: {}", crate::io_words::why(&error));
+            tell_start(client, &key, parent, StartNews::Refused { message });
+        }
+        None
+    }
+
+    /// The thread of a start that is held apart: it waits for its turn and a place as a command line's start does (`wait_held`), tells the window by the key where it stands, and then what it came to. The window is looked at
+    /// before each try, so that a start of a window that has left is never made, whatever place came free.
+    #[allow(clippy::too_many_arguments)]
+    fn hold_apart(
+        self: &Arc<Self>,
+        client: &Arc<Client>,
+        launch: Launch,
+        key: String,
+        parent: u32,
+        patience: u32,
+        starter: impl Fn(&Spawn, Option<String>) -> Result<(), String>,
+        pause: impl FnMut(Duration),
+    ) {
+        let told_windows = std::cell::Cell::new(false);
+        let left = || !client.alive.load(Ordering::Acquire) || peer_has_left(&client.stream);
+        let held = wait_held(
+            &self.place_book,
+            client.id,
+            parent,
+            Duration::from_secs(u64::from(patience)),
+            || if left() { Err(GONE.to_string()) } else { self.held_attempt(&launch, parent, &told_windows, &starter) },
+            left,
+            pause,
+            |standing| {
+                lock(&self.place_book).said_apart(client.id, &key, standing);
+                tell_start(client, &key, parent, StartNews::Waits { ahead: standing.ahead, working: standing.working });
+            },
+        );
+        lock(&self.place_book).let_go_apart(client.id, &key);
+        let what = match held {
+            Ok(pane) => StartNews::Made { pane },
+            Err(message) => StartNews::Refused { message },
+        };
+        tell_start(client, &key, parent, what);
+    }
+
+    /// One try of a start that waits apart. The caps are looked at quietly, so that the windows are told of the refusal once, when the wait begins (the row of the pane says why it did not get a place yet), and not at each look. A start
+    /// that passes the look, a start that is answered before the caps are (`answered_before_the_caps`) and any other refusal go through `launch_with` as they always did.
+    fn held_attempt(
+        self: &Arc<Self>,
+        launch: &Launch,
+        parent: u32,
+        told_windows: &std::cell::Cell<bool>,
+        starter: &impl Fn(&Spawn, Option<String>) -> Result<(), String>,
+    ) -> Result<u32, String> {
+        match self.caps_quietly(parent) {
+            Err(message) if waits_for_a_place(&message) && !self.answered_before_the_caps(launch) => {
+                if !told_windows.replace(true) {
+                    self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
+                }
+                Err(message)
+            }
+            _ => self.launch_with(launch.clone(), starter),
+        }
+    }
+
+    /// Whether a start is answered before the caps are looked at (`launch_unannounced`): its key repeats a start that is running, which is answered with its pane, or was used for another command, which is refused.
+    fn answered_before_the_caps(&self, launch: &Launch) -> bool {
+        let Some(key) = launch.idem.as_deref().map(str::trim).filter(|key| !key.is_empty()) else { return false };
+        let outcome = check_idem_table(&mut lock(&self.idem), launch.parent_pane, key, launch.input.as_deref(), Instant::now());
+        match outcome {
+            IdemOutcome::Replay(pane) => self.is_running(pane),
+            IdemOutcome::Mismatch(_) => true,
+            IdemOutcome::Fresh => false,
+        }
+    }
+}
+
+/// Tells a window what has become of the start that it holds apart under `key` (`Reply::Start`).
+fn tell_start(client: &Client, key: &str, parent: u32, what: StartNews) {
+    client.reply(&Reply::Start { key: key.to_string(), parent, what });
 }

@@ -349,6 +349,41 @@ fn a_row_with_no_way_back_is_not_pressed_and_a_row_that_is_waiting_is_not_asked_
     assert!(closed_lines(&said, 0).iter().all(|line| !line.contains("Not brought back")), "the wait is not an error:\n{said}");
 }
 
+#[test]
+fn a_row_whose_press_waits_for_a_place_has_a_line_more_that_says_how_many_starts_are_before_it_and_a_row_that_does_not_has_none() {
+    let closed = gone(7, "writer", End::Done, 300);
+    let queued = Row { queue: Some(3), waiting: true, ..plain(&closed) };
+    assert!(row_h(&queued) > row_h(&plain(&closed)), "the line that says it waits is room of its own, not taken from another line");
+    let block = Block::of(0, vec![queued]).expect("a block");
+    assert!(block.describe()[1].ends_with(&format!(" | {}", waiting_words(3))), "{:?}", block.describe());
+    let none = Block::of(0, vec![plain(&closed)]).expect("a block");
+    assert!(none.describe()[1..].iter().all(|line| !line.contains(&waiting_words(0))), "a row that waits for no place says nothing of one: {:?}", none.describe());
+    // The count is said where there is one: none before it has no number, and the number is the one that the server gave.
+    assert!(waiting_words(3).contains('3') && waiting_words(12).contains("12"));
+    assert!(waiting_words(0).chars().all(|letter| !letter.is_ascii_digit()), "{}", waiting_words(0));
+    assert_ne!(waiting_words(1), waiting_words(2));
+}
+
+#[gpui_kit::test]
+fn a_press_that_the_server_holds_for_a_place_says_so_on_its_row_is_not_asked_twice_and_the_line_goes_when_the_helper_is_made(cx: &mut TestAppContext) {
+    let opened = family(cx, false, vec![gone(7, "writer", End::Done, 300), gone(6, "tester", End::Failed, 4_000)]);
+    open(cx, &opened);
+    let before = closed_lines(&dump(cx, &opened), 0);
+    // The server holds the press of the first row for a place, with two starts of the Manager before it: that row says so and is dimmed as a press that waits for an answer is, and the other row says nothing.
+    opened.2.update(cx, |ws, _| ws.session.set_back_news_for_test(1, 7, crate::wire::StartNews::Waits { ahead: 2, working: 6 }));
+    let said = dump(cx, &opened);
+    let waiting = closed_lines(&said, 0);
+    assert!(waiting[1].ends_with(&format!(" | {}", waiting_words(2))), "{said}");
+    assert!(waiting[1].contains(&Act::BringBack.said(true).to_string()), "{said}");
+    assert_eq!(waiting[2], before[2], "the row of the other helper is as it was:\n{said}");
+    // A second press of it changes nothing: it is not asked again, and no refusal is made of it (this window has no server to ask, which a press that was sent would say on the row).
+    opened.2.update(cx, |ws, cx| ws.board_bring_back(1, 7, cx));
+    assert_eq!(closed_lines(&dump(cx, &opened), 0), waiting);
+    // The place came and the helper was made: the line goes with the wait.
+    opened.2.update(cx, |ws, _| ws.session.set_back_news_for_test(1, 7, crate::wire::StartNews::Made { pane: 40 }));
+    assert_eq!(closed_lines(&dump(cx, &opened), 0), before);
+}
+
 /// The heights of every card of every lane at rest, and what the lane that holds the card of tab 0 says of where it lies.
 fn lane_numbers(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> (f32, f32) {
     workspace.update(cx, |ws, cx| {

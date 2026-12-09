@@ -899,6 +899,8 @@ struct Shared {
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
+    /// The presses of Bring back that the server holds for a place in a thread of its own (`Request::QueuesApart`), as it last told where each stands: a press waits in one list or in the other, by what the server reads.
+    held_backs: Mutex<Vec<HeldBack>>,
     /// How many bytes the server has said to this window, counted as they come in and not when a frame is whole, and kept across the mends.
     /// A pane with a long history is sent as ONE frame, and a line that is slow is a long while in bringing it: the heartbeat reads this to tell
     /// a line that is slow from one that is silent (`watch`).
@@ -1175,6 +1177,7 @@ impl Session {
             arranges: AtomicBool::new(false),
             arranges_more: AtomicBool::new(false),
             backs: Mutex::new(std::collections::VecDeque::new()),
+            held_backs: Mutex::new(Vec::new()),
             received: AtomicU64::new(0),
         });
         standing::enter(&shared);
@@ -1532,6 +1535,7 @@ impl Session {
                 arranges: AtomicBool::new(false),
                 arranges_more: AtomicBool::new(false),
                 backs: Mutex::new(std::collections::VecDeque::new()),
+                held_backs: Mutex::new(Vec::new()),
                 received: AtomicU64::new(0),
             }),
         }
@@ -1584,7 +1588,9 @@ impl Session {
     /// Starts the helper that `closed` says is over again under the Manager in `manager`, in the session it was in: ONE launch, with the line
     /// that the server gave for it (`Closed::way`), from the folder it worked in and under the name it had. Whether it was sent; a helper with
     /// no way back sends nothing. What comes of it is the helper appearing (`News::Appeared`, and then the server tells the row away) or the
-    /// server's words for a refusal (`News::BackFailed`: the caps, the power rule, a name that is taken, a folder that is gone).
+    /// server's words for a refusal (`News::BackFailed`: the caps, the power rule, a name that is taken, a folder that is gone). Where every place for
+    /// helpers is taken, a server that reads `Request::QueuesApart` holds the start for a place in a thread of its own and tells where it stands
+    /// (`back_waits`), and a server that does not refuses it at once.
     pub fn bring_back(&self, manager: u32, closed: &crate::wire::Closed) -> bool {
         let Some(line) = closed.way.clone() else { return false };
         let name = closed.name.trim();
@@ -1594,15 +1600,37 @@ impl Session {
             input: Some(line),
             parent_pane: Some(manager),
             // The same entry asked for twice is one helper: the server answers the second with the pane of the first.
-            idem: Some(format!("bring-back-{}", closed.id)),
+            idem: Some(back_key(closed.id)),
         });
-        // The press is waiting before it is sent, so that an answer that comes at once finds it.
-        lock(&self.shared.backs).push_back((manager, closed.id, Instant::now()));
+        // The server is told that this window reads what it says of a held start, and how long it will wait, before the start itself: it holds only the starts of a connection that said so. It is said with each press, as the
+        // server forgets it with the connection, and what it already holds for this window stays.
+        let apart = self.serves(wire::READS_QUEUED_APART);
+        if apart {
+            self.request(&Request::QueuesApart { patience_secs: BACK_PATIENCE_SECS });
+        } else {
+            // A server that answers in the order of the starts: the press is waiting before it is sent, so that an answer that comes at once finds it.
+            lock(&self.shared.backs).push_back((manager, closed.id, Instant::now()));
+        }
         if self.send(wire::control(&request), Fate::Drop) {
             return true;
         }
-        lock(&self.shared.backs).retain(|&(held, id, _)| (held, id) != (manager, closed.id));
+        if !apart {
+            lock(&self.shared.backs).retain(|&(held, id, _)| (held, id) != (manager, closed.id));
+        }
         false
+    }
+
+    /// Where the press of Bring back for the helper `id` of the Manager in `manager` stands while the server holds it for a place: how many starts of that Manager asked before it, and how many helpers are at work, as the server
+    /// last said (`Reply::Start`). None for a press that waits for no place: the row says nothing of it.
+    pub fn back_waits(&self, manager: u32, id: u64) -> Option<(u32, u32)> {
+        let held = lock(&self.shared.held_backs);
+        held.iter().find(|back| (back.manager, back.id) == (manager, id) && back.at.elapsed() < HELD_BACK_FRESH).map(|back| (back.ahead, back.working))
+    }
+
+    /// Says what the server holds of the press of Bring back for the helper `id` of the Manager in `manager`, as its `Reply::Start` does: where it stands while it waits for a place, or that it was made.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_back_news_for_test(&self, manager: u32, id: u64, what: wire::StartNews) {
+        held_back_news(&self.shared, &back_key(id), manager, what);
     }
 
     /// Says what the server told of the helpers of `pane` that are over, as its `Info` does.
@@ -2499,6 +2527,11 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // And how a helper wakes its Manager: what the server says now is what is true.
     *lock(&shared.wake_panes) = panes.iter().filter_map(|pane| pane.wake_mode.map(|mode| (pane.id, mode))).collect();
     lock(&shared.feeds).clear();
+    // A press of Bring back that the old server held for a place is gone with its connection (the server drops a start with its window): what a row says of it is no longer so, and the press is asked again by the person.
+    let held: Vec<u32> = std::mem::take(&mut *lock(&shared.held_backs)).into_iter().map(|back| back.manager).collect();
+    for manager in held {
+        bring_news(shared, News::Closed(manager));
+    }
     *lock(&shared.pulse) = Pulse::now();
     // A question that was out when the link broke is not answered on the new one.
     lock(&shared.feel.trip).asked = None;
@@ -2631,6 +2664,62 @@ fn note_appeared(shared: &Shared, info: &PaneInfo) {
         lock(&shared.parent_panes).insert(info.id, parent);
         if !lock(&shared.feeds).contains_key(&parent) {
             ask_feed(shared, parent);
+        }
+    }
+}
+
+/// The start of the key that a press of Bring back carries (`Launch::idem`), and so of the news that the server tells of it by that key (`Reply::Start`).
+const BACK_KEY: &str = "bring-back-";
+
+/// How long, in seconds, a press of Bring back is willing to wait for a place that is taken: what the server is told when it is asked to hold the start (`Request::QueuesApart`), as long as a command line waits.
+const BACK_PATIENCE_SECS: u32 = 20 * 60;
+
+/// How long what the server said of a held press is believed without a new word: the server says where a start stands when it changes and each minute, so a word older than this is of a start that is no more (the
+/// words of a connection that broke are forgotten at once, `resume`).
+const HELD_BACK_FRESH: Duration = Duration::from_secs(150);
+
+/// A press of Bring back that the server holds for a place, as it last said where it stands.
+struct HeldBack {
+    manager: u32,
+    /// The helper's entry in the Manager's memory (`wire::Closed::id`).
+    id: u64,
+    /// How many starts of the Manager asked before this one and still wait.
+    ahead: u32,
+    /// How many helpers are at work (none where the server cannot say).
+    working: u32,
+    /// When the server said it.
+    at: Instant,
+}
+
+/// The key of the press of Bring back for the helper `id`: the same entry asked for twice is one helper.
+fn back_key(id: u64) -> String {
+    format!("{BACK_KEY}{id}")
+}
+
+/// The helper's entry that a key of Bring back names, none for any other key.
+fn back_id(key: &str) -> Option<u64> {
+    key.strip_prefix(BACK_KEY)?.parse().ok()
+}
+
+/// What the server told of a press of Bring back that it holds for a place (`Reply::Start`): where it stands while it waits, and how the wait ended, which is the helper appearing or the server's words for a refusal. The key
+/// says which press it is; a key that is no press's is no news of this window's.
+fn held_back_news(shared: &Shared, key: &str, manager: u32, what: wire::StartNews) {
+    let Some(id) = back_id(key) else { return };
+    let mut held = lock(&shared.held_backs);
+    held.retain(|back| (back.manager, back.id) != (manager, id));
+    match what {
+        wire::StartNews::Waits { ahead, working } => {
+            held.push(HeldBack { manager, id, ahead, working, at: Instant::now() });
+            drop(held);
+            bring_news(shared, News::Closed(manager));
+        }
+        wire::StartNews::Made { .. } => {
+            drop(held);
+            bring_news(shared, News::Closed(manager));
+        }
+        wire::StartNews::Refused { message } => {
+            drop(held);
+            bring_news(shared, News::BackFailed { manager, id, message });
         }
     }
 }
@@ -2965,6 +3054,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Launched { .. }) => {
                 lock(&shared.backs).pop_front();
             }
+            // A server that holds a press for a place in a thread of its own tells it by the key of the press, whatever order the presses came in: it waits, was made, or was refused.
+            Outgoing::Reply(Reply::Start { key, parent, what }) => held_back_news(shared, &key, parent, what),
             // What the server refused such a start with is for the row that asked, in the server's words. A plugin's error is its own, except
             // that `refused` is the word that the caps use too.
             Outgoing::Reply(Reply::Error { pane: None, message })
@@ -4533,6 +4624,9 @@ sleep 30
     fn the_answer_to_a_bring_back_goes_to_the_oldest_press_and_a_refusal_is_news_of_its_row_only_while_a_press_waits() {
         let server = fake(61);
         let session = server.session(Duration::from_secs(2));
+        // Mended to the NEW fact: a server of this build holds a press for a place and tells it by its key (the tests below). The answers in the order of the presses are those of a server from before that
+        // word, which this one says it is.
+        lock(&session.shared.reads).retain(|word| word != wire::READS_QUEUED_APART);
         let mut news = session.news();
         assert!(session.bring_back(31, &closed_row(6, 200)));
         assert!(session.bring_back(31, &closed_row(7, 200)));
@@ -4552,6 +4646,88 @@ sleep 30
             news_within(&mut news, 2),
             vec![News::PluginProblem("refused: no plugin was asked".into()), News::Manager { pane: 9, on: true }]
         );
+    }
+
+    #[test]
+    fn a_press_of_bring_back_says_how_long_it_will_wait_before_the_start_and_a_server_from_before_the_word_is_not_asked() {
+        let server = fake(68);
+        let session = server.session(Duration::from_secs(2));
+        assert!(session.bring_back(31, &closed_row(6, 200)));
+        let heard = server.heard_within(Duration::from_millis(500));
+        let asked: Vec<&Request> = heard.iter().filter_map(|one| if let Heard::Request(_, request @ (Request::QueuesApart { .. } | Request::Launch(_))) = one { Some(request) } else { None }).collect();
+        assert!(
+            matches!(asked.as_slice(), [Request::QueuesApart { patience_secs }, Request::Launch(launch)] if *patience_secs == BACK_PATIENCE_SECS && launch.idem.as_deref() == Some("bring-back-6")),
+            "the server is told how long the window waits, and then the start: {asked:?}"
+        );
+        // A server from before the word would hang up on a request that it cannot read: it is told the start, and nothing else.
+        lock(&session.shared.reads).retain(|word| word != wire::READS_QUEUED_APART);
+        assert!(session.bring_back(31, &closed_row(7, 200)));
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(!heard.iter().any(|one| matches!(one, Heard::Request(_, Request::QueuesApart { .. }))), "{heard:?}");
+        assert!(heard.iter().any(|one| matches!(one, Heard::Request(_, Request::Launch(_)))), "{heard:?}");
+    }
+
+    #[test]
+    fn what_the_server_says_of_a_press_it_holds_for_a_place_is_told_by_the_key_and_ends_when_the_press_is_made_or_refused() {
+        let server = fake(69);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        assert!(session.bring_back(31, &closed_row(6, 200)));
+        assert_eq!(session.back_waits(31, 6), None, "nothing is said of a press until the server says it");
+        let waits = |key: &str, ahead: u32| Reply::Start { key: key.into(), parent: 31, what: wire::StartNews::Waits { ahead, working: 6 } };
+        server.say(&waits("bring-back-6", 2));
+        assert_eq!(news_within(&mut news, 1), vec![News::Closed(31)], "the row is drawn again");
+        assert_eq!(session.back_waits(31, 6), Some((2, 6)));
+        assert_eq!(session.back_waits(31, 7), None, "the row of another helper says nothing");
+        assert_eq!(session.back_waits(32, 6), None, "nor does another Manager's");
+        // It is said again as it changes, and what was said last stands.
+        server.say(&waits("bring-back-6", 0));
+        assert_eq!(news_within(&mut news, 1), vec![News::Closed(31)]);
+        assert_eq!(session.back_waits(31, 6), Some((0, 6)));
+        // A key that is no press's is no news of this window's.
+        server.say(&waits("tab:shell", 1));
+        server.say(&Reply::Manager { pane: 9, on: true });
+        assert_eq!(news_within(&mut news, 1), vec![News::Manager { pane: 9, on: true }]);
+        assert_eq!(session.back_waits(31, 6), Some((0, 6)));
+        // The place came and the helper was made: the line goes.
+        server.say(&Reply::Start { key: "bring-back-6".into(), parent: 31, what: wire::StartNews::Made { pane: 77 } });
+        assert_eq!(news_within(&mut news, 1), vec![News::Closed(31)]);
+        assert_eq!(session.back_waits(31, 6), None);
+        // A press that waited and was refused ends with the server's words, for its row.
+        server.say(&waits("bring-back-7", 1));
+        assert_eq!(news_within(&mut news, 1), vec![News::Closed(31)]);
+        assert_eq!(session.back_waits(31, 7), Some((1, 6)));
+        let said = "refused: pane 31 already started 6 agents; this start waited 20 minutes for a place and none came free";
+        server.say(&Reply::Start { key: "bring-back-7".into(), parent: 31, what: wire::StartNews::Refused { message: said.into() } });
+        assert_eq!(news_within(&mut news, 1), vec![News::BackFailed { manager: 31, id: 7, message: said.into() }]);
+        assert_eq!(session.back_waits(31, 7), None);
+    }
+
+    #[test]
+    fn a_press_that_the_old_connection_held_is_gone_when_the_window_meets_the_server_again_and_what_is_not_said_again_goes_stale() {
+        let server = fake(70);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        let mut pane = sink(&session, 3);
+        server.say(&Reply::Start { key: "bring-back-6".into(), parent: 31, what: wire::StartNews::Waits { ahead: 1, working: 6 } });
+        assert_eq!(news_within(&mut news, 1), vec![News::Closed(31)]);
+        assert_eq!(session.back_waits(31, 6), Some((1, 6)));
+        // A word that the server has not said again for longer than it says it is of a start that is no more.
+        lock(&session.shared.held_backs)[0].at = Instant::now().checked_sub(HELD_BACK_FRESH + Duration::from_secs(1)).expect("a time that long ago");
+        assert_eq!(session.back_waits(31, 6), None);
+        lock(&session.shared.held_backs)[0].at = Instant::now();
+        assert_eq!(session.back_waits(31, 6), Some((1, 6)));
+        // The server drops a start with the connection of its window, so a window that has found it again says nothing of it, and draws the row again.
+        server.hang_up();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert_eq!(session.back_waits(31, 6), None);
+        let mut told = Vec::new();
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while !told.contains(&News::Closed(31)) && Instant::now() < until {
+            told.extend(news_within(&mut news, 1));
+        }
+        assert!(told.contains(&News::Closed(31)), "the row is drawn again without its line: {told:?}");
     }
 
     #[test]

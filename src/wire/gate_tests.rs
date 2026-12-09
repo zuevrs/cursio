@@ -63,6 +63,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Automation { what: Automation::Remove { name: "nightly".into() }, from: None, agent: false }, "automation"),
         // A command line that wants a start held while every place for helpers is taken says so only to a server that said `queued`, which an older one would hang up on.
         (Request::Queues { patience_secs: 60 }, "queued"),
+        // A window that wants its own starts held while every place for helpers is taken says so only to a server that said `queued_apart`, which an older one would hang up on.
+        (Request::QueuesApart { patience_secs: 60 }, "queued_apart"),
     ]);
     later
 }

@@ -54,6 +54,11 @@ fn more_words(more: usize) -> String {
     tr_f!("and {more} more", more = more)
 }
 
+/// What a row says while the server holds its press for a place (`Session::back_waits`), in the words that a start on the command line says when it waits: `ahead` is how many starts of the Manager asked before it.
+fn waiting_words(ahead: u32) -> String {
+    if ahead == 0 { tr!("Waiting for a place").to_string() } else { tr_f!("Waiting for a place, {} before it", ahead) }
+}
+
 /// What a row says of one helper that is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Row {
@@ -71,6 +76,8 @@ struct Row {
     note: Option<String>,
     /// A press waits for the server's answer: the button says so and is dimmed.
     waiting: bool,
+    /// How many starts of the Manager asked before this helper's press, while the server holds the press for a place (every place for helpers is taken): the row says that it waits, in a line of its own that goes when the place comes.
+    queue: Option<u32>,
 }
 
 /// The row of one helper that the server told of, `note` being what the last press was refused with and `waiting` whether a press is still
@@ -91,14 +98,15 @@ fn row_of(manager: PaneId, closed: &Closed, note: Option<String>, waiting: bool)
         (None, Some(why)) => Err(cause(why)),
         (None, None) => Err(cause(NoWay::Resume)),
     };
-    Row { id: closed.id, manager, title, words, way, note, waiting }
+    Row { id: closed.id, manager, title, words, way, note, waiting, queue: None }
 }
 
 /// How high a row is: its two lines and what more it has to say.
 fn row_h(row: &Row) -> f32 {
     let cause = if row.way.is_err() { WORDS_H } else { 0.0 };
+    let queue = if row.queue.is_some() { WORDS_H } else { 0.0 };
     let note = if row.note.is_some() { NOTE_LINES as f32 * WORDS_H } else { 0.0 };
-    NAME_H + WORDS_H + cause + note
+    NAME_H + WORDS_H + cause + queue + note
 }
 
 /// The block that stands under a family's last card: the newest helpers of its Manager that are over.
@@ -138,8 +146,9 @@ impl Block {
                 Ok(()) => Act::BringBack.label().to_string(),
                 Err(why) => why.to_string(),
             };
+            let queue = row.queue.map(|ahead| format!(" | {}", waiting_words(ahead))).unwrap_or_default();
             let note = row.note.as_deref().map(|note| format!(" | {note}")).unwrap_or_default();
-            lines.push(format!("closed {n}: {} | {} | {way}{note}", row.title, row.words));
+            lines.push(format!("closed {n}: {} | {} | {way}{queue}{note}", row.title, row.words));
         }
         if self.more > 0 {
             lines.push(format!("closed more: {}", more_words(self.more)));
@@ -222,8 +231,10 @@ impl Workspace {
             .iter()
             .map(|(manager, closed)| {
                 let note = backs.and_then(|backs| backs.note(*manager, closed.id, now)).map(str::to_string);
-                let waiting = backs.is_some_and(|backs| backs.waiting(*manager, closed.id, now));
-                row_of(*manager, closed, note, waiting)
+                // A press that the server holds for a place waits for as long as that takes, which is longer than a press is dimmed for (`BACK_WAIT`): the server says where it stands.
+                let queue = self.session.back_waits(*manager, closed.id).map(|(ahead, _)| ahead);
+                let waiting = queue.is_some() || backs.is_some_and(|backs| backs.waiting(*manager, closed.id, now));
+                Row { queue, ..row_of(*manager, closed, note, waiting) }
             })
             .collect();
         Block::of(head, rows)
@@ -289,6 +300,10 @@ impl Workspace {
                 let why = row.way.err().map(|why| {
                     div().h(px(WORDS_H)).flex_none().truncate().text_size(px(11.5)).line_height(px(WORDS_H)).text_color(theme.text_faint).child(why)
                 });
+                // While the server holds the press for a place: one muted line that says so, and that goes when the place comes.
+                let queue = row.queue.map(|ahead| {
+                    div().h(px(WORDS_H)).flex_none().truncate().text_size(px(11.5)).line_height(px(WORDS_H)).text_color(theme.text_dim).child(SharedString::from(waiting_words(ahead)))
+                });
                 // What the server refused with, in its own words (cut to a line by `family::refusal_note`), up to two lines of them.
                 let note = row.note.clone().map(|note| {
                     div()
@@ -301,7 +316,7 @@ impl Workspace {
                         .text_color(theme.warn)
                         .child(SharedString::from(note))
                 });
-                let row = div().w_full().h(px(row_h(row))).flex_none().flex().flex_col().child(line).child(words).children(why).children(note);
+                let row = div().w_full().h(px(row_h(row))).flex_none().flex().flex_col().child(line).child(words).children(why).children(queue).children(note);
                 probe::named(row, move || format!("board-closed-{head}-{n}")).into_any_element()
             })
             .collect();
@@ -335,7 +350,7 @@ impl Workspace {
     pub(in crate::workspace) fn board_bring_back(&mut self, manager: PaneId, id: u64, cx: &mut Context<Self>) {
         let Some(closed) = self.session.closed_helpers(manager).into_iter().find(|closed| closed.id == id) else { return };
         let now = Instant::now();
-        if self.overview.as_ref().is_some_and(|overview| overview.board.backs.waiting(manager, id, now)) {
+        if self.overview.as_ref().is_some_and(|overview| overview.board.backs.waiting(manager, id, now)) || self.session.back_waits(manager, id).is_some() {
             return;
         }
         if closed.way.is_none() {

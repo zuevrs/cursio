@@ -1930,7 +1930,7 @@ pub struct Server {
     listeners: pane_events::Listeners,
     /// The windows that can carry out the arranging of panes that a command line asks for, and the work that waits for an answer (`server_arrange`).
     arrange_book: Mutex<arranging::ArrangeBook>,
-    /// The command lines that said `Request::Queues`, and the starts that they have waiting for a place (`server_place`).
+    /// The command lines that said `Request::Queues` and the windows that said `Request::QueuesApart`, and the starts that they have waiting for a place (`server_place`).
     place_book: Mutex<placing::PlaceBook>,
 }
 
@@ -5501,7 +5501,9 @@ impl Server {
         };
         // A helper that asks for more power than the agent that starts it has is refused whole, before anything is made (`power_cap`).
         if let Err(message) = verdict {
-            client.reply(&Reply::Error { pane: None, message });
+            // A start that a window has held apart is answered by its key, as everything of that start is (`server_place`).
+            let reply = self.refusal_reply(client, &request, message);
+            client.reply(&reply);
             return true;
         }
         match request {
@@ -5524,14 +5526,19 @@ impl Server {
                     });
                 }
             }
-            Request::Launch(launch) => match self.launch_held(client, launch) {
-                Ok(pane) => {
-                    client.reply(&Reply::Launched { pane });
+            // A window that reads `Reply::Start` has its starts that carry a key and name a Manager made or held in a thread of the server's own and told by the key (`server_place`); any other start is answered here.
+            Request::Launch(launch) => {
+                if let Some(launch) = self.launch_apart(client, launch) {
+                    match self.launch_held(client, launch) {
+                        Ok(pane) => {
+                            client.reply(&Reply::Launched { pane });
+                        }
+                        Err(message) => {
+                            client.reply(&Reply::Error { pane: None, message });
+                        }
+                    }
                 }
-                Err(message) => {
-                    client.reply(&Reply::Error { pane: None, message });
-                }
-            },
+            }
             Request::Read { pane, lines, marked } => match self.read(pane, lines, marked) {
                 Ok(text) => {
                     client.reply(&Reply::Text { pane, text });
@@ -5560,6 +5567,8 @@ impl Server {
             Request::ArrangesMore => self.arranges_more_declared(client),
             // A command line that reads `Reply::Queued` is held, not refused, when every place for helpers is taken (`server_place`).
             Request::Queues { patience_secs } => self.queues_declared(client, patience_secs),
+            // A window that reads `Reply::Start` has the starts it keys held apart, so that its own connection is never held while one waits (`server_place`).
+            Request::QueuesApart { patience_secs } => self.queues_apart_declared(client, patience_secs),
             Request::ArrangeDone { ticket, outcome } => self.arrange_done(client, ticket, outcome),
             // An agent's ask for an Automation is put to the person as a card and written when they say yes (`server_automation`); a person's own command is told that nothing was asked.
             Request::Automation { what, from, agent } => {
@@ -8274,6 +8283,11 @@ mod placing;
 #[cfg(test)]
 #[path = "server_place_tests.rs"]
 mod placing_tests;
+
+/// That a window's start that every place refuses waits in a thread of the server's own and is told by its key, and that it is dropped with its window: nothing is made for a window that left, and no start behind it waits for it.
+#[cfg(test)]
+#[path = "server_place_apart_tests.rs"]
+mod placing_apart_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

@@ -5690,6 +5690,8 @@ Never said its session	Так и не сообщил свою сессию
 Agent cannot be resumed	Агента нельзя возобновить
 the server is not reached, try again	до сервера не достучаться, повторите
 Not brought back: {}	Не возвращён: {}
+Waiting for a place	Ждёт места
+Waiting for a place, {} before it	Ждёт места, впереди: {}
 # src/workspace/palette.rs
 Reading the commands from {name}…	Читаем команды из {name}…
 {name} is not among the computers of the settings.	{name} нет среди компьютеров в настройках.

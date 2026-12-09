@@ -868,6 +868,11 @@ pub enum Request {
     /// helpers refuses (the cap of `orchestration.max_children`) is held by the server and not refused: it is told `Queued`, and the `Launch` is answered when a place is free, when the wait has gone on for `patience_secs` or
     /// when the connection is gone, whichever comes first. A command line that never says it is refused at once, as it was, and waits by itself. Not answered. Only a server that said `queued` in `Welcome::reads` can read it.
     Queues { patience_secs: u32 },
+    /// A window says that it reads `Reply::Start` and how long, in seconds, it will wait for a place for a helper. From then on, and until the connection ends, a `Launch` of this connection that carries a key (`idem`) and
+    /// names a Manager (`parent_pane`) is made or held by the server in a thread of its own, so that the connection goes on serving the window while a start waits (a wait on the connection itself would stop its typing for as
+    /// long as the wait lasts), and it is told by its key, `Reply::Start`, and not answered with `Launched` or `Error`. One start of a connection is held at a time: a second that asks while one waits is made or refused at once.
+    /// A `Launch` with no key or no Manager is answered as it always was. Not answered. Only a server that said `queued_apart` in `Welcome::reads` can read it.
+    QueuesApart { patience_secs: u32 },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1057,6 +1062,7 @@ impl Request {
             Request::Automation { .. } => Some(READS_AUTOMATION),
             Request::ArrangesMore => Some(READS_ARRANGE_MORE),
             Request::Queues { .. } => Some(READS_QUEUED),
+            Request::QueuesApart { .. } => Some(READS_QUEUED_APART),
             _ => None,
         }
     }
@@ -1098,6 +1104,8 @@ pub const READS_ARRANGE_MORE: &str = "arrange_more";
 pub const READS_EVENTS_MORE: &str = "events_more";
 /// A server that says this reads `Request::Queues`: a start that every place for helpers refuses is held by the server and told `Reply::Queued`, in the order the starts of one Manager asked, and not refused to be asked for again.
 pub const READS_QUEUED: &str = "queued";
+/// A server that says this reads `Request::QueuesApart`: a start of a window that every place for helpers refuses is held in a thread of the server's own and told `Reply::Start` by its key, not refused.
+pub const READS_QUEUED_APART: &str = "queued_apart";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1119,6 +1127,7 @@ pub fn reads() -> Vec<String> {
         READS_ARRANGE_MORE.to_string(),
         READS_EVENTS_MORE.to_string(),
         READS_QUEUED.to_string(),
+        READS_QUEUED_APART.to_string(),
     ]
 }
 
@@ -1869,6 +1878,26 @@ pub enum Reply {
         #[serde(default)]
         working: u32,
     },
+    /// News about a `Launch` of a connection that said `Request::QueuesApart`, told by the key that the `Launch` carried (`idem`) and the Manager that it names (`parent`): it waits for a place, was made, or was refused.
+    /// `Made` and `Refused` end it: nothing more is told of that key until the window asks with it again.
+    Start { key: String, parent: u32, what: StartNews },
+}
+
+/// What has become of a start that the server holds apart (`Reply::Start`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum StartNews {
+    /// Every place for helpers under the Manager is taken, so the start waits in the server. `ahead` is how many starts of that Manager asked before this one and still wait, and `working` how many helpers are at
+    /// work (none where the server cannot say). It is told when the start begins to wait, again whenever `ahead` changes and each minute.
+    Waits {
+        #[serde(default)]
+        ahead: u32,
+        #[serde(default)]
+        working: u32,
+    },
+    /// A place came free and the start was made: the pane that it made.
+    Made { pane: u32 },
+    /// The start was refused, or the wait went on as long as the window said it would and no place came: the server's words.
+    Refused { message: String },
 }
 
 /// What happened to a pane that a script may listen for (`Request::Events`, `cursio events`): the words are the ones that the command says and takes.
@@ -3335,3 +3364,7 @@ mod events_more_tests;
 /// A start that waits for a place in the server (`Request::Queues`, `Reply::Queued`): read back as said, the gate at the word `queued`, the place of the word at the end of the welcome, and what a peer leaves out.
 #[cfg(test)]
 mod queued_tests;
+
+/// A start that a window's server holds in a thread of its own (`Request::QueuesApart`, `Reply::Start`): read back as said, the gate at the word `queued_apart`, the place of the word at the end of the welcome, and what a peer leaves out.
+#[cfg(test)]
+mod queued_apart_tests;
