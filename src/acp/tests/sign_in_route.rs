@@ -210,6 +210,45 @@ fn a_first_screen_is_left_by_quitting_it_and_the_agent_is_begun_again_whatever_s
 }
 
 #[test]
+fn a_first_screen_that_is_left_with_the_agent_still_signed_out_says_so_over_the_card_that_comes_back() {
+    for at in AT_TERMINAL.iter().filter(|at| at.first_screen) {
+        let name = at.card.spec().display_name;
+        let words = format!("{name} is still not signed in after you came back from its own screen");
+        let said_in = |told: &[chat::Event]| told.iter().position(|event| matches!(event, chat::Event::Note { text, bad: true } if *text == words));
+        // The first card, before anybody went to the screen, is as it was: nothing is said of a return.
+        let mut talk = signed_out(thread_of(at.card), at.ways);
+        let first = talk.heard();
+        assert!(said_in(&first).is_none() && first.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "{name}: {first:?}");
+        // The person quits the screen and the agent still wants signing in: the card comes back under the words that say why it is the same card.
+        let (ask, ..) = ask_of(&first);
+        talk.says(chat::Input::Answer { ask, choice: Some(at.page) });
+        talk.ev(Ev::LoginDone(Ok(())));
+        let hello = lists(&talk, at.ways);
+        talk.hears(hello);
+        talk.heard();
+        let session = last_id(&talk);
+        talk.hears(wants_signing_in(session));
+        let told = talk.heard();
+        let (said, card) = (said_in(&told), told.iter().position(|event| matches!(event, chat::Event::Ask { .. })));
+        assert!(said.is_some() && card.is_some() && said < card, "{name}: {told:?}");
+        assert!(talk.plain().contains(&words), "{name}: {}", talk.plain());
+        assert_eq!((talk.exit, talk.restarts), (None, 0), "{name}");
+
+        // An agent that is signed in when the person is back says nothing of it, and what was kept does not wait for a later card.
+        let mut talk = signed_out(thread_of(at.card), at.ways);
+        picks(&mut talk, at.page);
+        talk.ev(Ev::LoginDone(Ok(())));
+        let hello = lists(&talk, at.ways);
+        talk.hears(hello);
+        let session = last_id(&talk);
+        talk.hears(json!({"jsonrpc": "2.0", "id": session, "result": {"sessionId": "s1"}}));
+        let told = talk.heard();
+        assert!(said_in(&told).is_none(), "{name}: {told:?}");
+        assert!(!talk.plain().contains("still not signed in"), "{name}: {}", talk.plain());
+    }
+}
+
+#[test]
 fn an_agent_that_signs_itself_in_is_sent_authenticate_as_it_was_and_the_thread_is_told_with_the_way_out() {
     for (card, id, name) in IN_THREAD {
         let shown = card.spec().display_name;

@@ -83,6 +83,22 @@ fn a_screen_that_went_well_leaves_the_card_as_it_was(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_failure_of_the_sign_in_that_is_not_googles_refusal_is_told_in_the_agents_own_words(cx: &mut TestAppContext) {
+    // The same screen with another line under its menu: the agent's own words of why it failed, as the screen printed them.
+    let mut lines: Vec<&str> = gemini_screen::LINES[..15].to_vec();
+    lines.extend(["  Failed to sign in. Message: the project is not set", "  (Use Enter to select)"]);
+    let (notes, refused) = back_from_the_screen(cx, GEMINI, gemini_screen::bytes_of(&lines));
+    assert!(refused, "the screen that the person left said that the sign-in failed, and the window kept it");
+    assert_eq!(notes.len(), 3, "the card's own line, what the agent said, and what is left: {notes:?}");
+    assert_eq!(notes[0], crate::chat_ui::ask_card::SIGN_IN_NOTE);
+    assert!(notes[1].contains("the project is not set") && !notes[1].contains("no longer supported"), "the agent's words and not Google's sentence: {notes:?}");
+    for word in ["Gemini API key", "Vertex AI"] {
+        assert!(notes[2].contains(word), "{word} is named in what is left: {notes:?}");
+    }
+    assert!(crate::sign_in_refused::said(crate::vendors::VendorId::Gemini).is_some_and(|said| said == "the project is not set"));
+}
+
+#[gpui_kit::test]
 fn the_screen_of_another_agent_is_not_read_for_the_refusal_of_this_one(cx: &mut TestAppContext) {
     let (notes, refused) = back_from_the_screen(cx, "Claude Code", gemini_screen::screen());
     assert!(!refused && !crate::sign_in_refused::is_refused(crate::vendors::VendorId::Gemini), "only Gemini CLI's screen is read for it");

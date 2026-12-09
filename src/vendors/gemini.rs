@@ -76,6 +76,40 @@ pub fn individuals_refused(screen: &str) -> bool {
     squeezed(screen).contains(&squeezed(INDIVIDUALS_REFUSED_ON_SCREEN))
 }
 
+/// How the red line of a failed sign-in begins on Gemini CLI's own screen (0.68 says `Failed to sign in. Message: ...`; older versions say `Failed to login. Message: ...`).
+const FAILURE_STARTS: [&str; 3] = ["failed to sign in", "failed to login", "failed to log in"];
+
+/// The most rows that one failure line may go on over (a pane narrower than the line wraps it), and the most letters of what it says that a card keeps.
+const FAILURE_ROWS: usize = 6;
+const FAILURE_CHARS: usize = 300;
+
+/// What Gemini CLI's own screen says when a sign-in on it fails for any reason (a network that is down, an account that needs a project, Google's refusal of a personal account): the words after `Message:` in
+/// its red line, as the program's own. Only a screen that shows the menu of ways to authenticate counts, so that a conversation on that screen that happens to print a line which begins the same way is
+/// no failure of a sign-in. The line goes on in the rows below it where the pane is narrower than it, up to the blank row or to the hint that the screen draws under its menu (`(Use Enter to select)`);
+/// the last such line is the attempt that the person has just made. None where the screen has none, and where the line says nothing after `Message:`.
+pub fn sign_in_failure_on_screen(screen: &str) -> Option<String> {
+    let rows: Vec<&str> = screen.lines().map(str::trim).collect();
+    let start_of = |row: &str| FAILURE_STARTS.into_iter().find(|start| row.get(..start.len()).is_some_and(|head| head.eq_ignore_ascii_case(start))).map(str::len);
+    let at = rows.iter().copied().rposition(|row| start_of(row).is_some())?;
+    // The menu that the failure stands under asks how to authenticate: a screen of a Thread's kind of talk has no such row above its line.
+    if !rows[..at].iter().any(|row| row.to_ascii_lowercase().contains("authenticate")) {
+        return None;
+    }
+    let skip = start_of(rows[at])?;
+    let mut line = String::new();
+    for (n, row) in rows[at..].iter().copied().enumerate().take(FAILURE_ROWS) {
+        if row.is_empty() || (n > 0 && row.starts_with('(')) {
+            break;
+        }
+        if n > 0 {
+            line.push(' ');
+        }
+        line.push_str(if n == 0 { &row[skip..] } else { row });
+    }
+    let said = line.trim_start_matches(|ch: char| ch == '.' || ch == ':' || ch.is_whitespace());
+    crate::wire::tidy(said.strip_prefix("Message:").unwrap_or(said), FAILURE_CHARS)
+}
+
 /// What Gemini CLI's own screen takes where Settings reaches it too (`own_screen`): `/mcp`, `/extensions`, `/memory`, `/hooks` and `/policies`, which lists what was allowed; it has no word for signing out.
 const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     sign_out: super::own_screen::SignOut::Unknown,

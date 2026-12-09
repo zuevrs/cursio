@@ -988,6 +988,9 @@ pub struct Engine {
     /// Whether the agent took a way of signing in that was given to it: one that is wanted again after it was is
     /// not asked for again, but said.
     signed_in: bool,
+    /// Whether the person has just come back from the agent's own first screen (`login_over`) and nothing has shown yet whether they are signed in: the card that comes back, where the agent still
+    /// wants it, is the one they left, so it says so over it (`still_signed_out`) and does not look like a button that did nothing. Cleared when a session is up.
+    back_from_screen: bool,
     /// The title the agent gave the session, that the pane was called by (see `learn_title`).
     titled: Option<String>,
     /// Whether the agent has shown that it names an exchange from Cursio's own note (it gave the start of the note as a name, live) and its summary of the exchange has not come yet: the next name it gives is a summary
@@ -1287,6 +1290,7 @@ impl Engine {
             retries: 0,
             servers_refused: false,
             signed_in: false,
+            back_from_screen: false,
             titled: None,
             note_summary: updates::NoteSummary::NotDue,
             last_turn_stopped: None,

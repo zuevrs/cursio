@@ -405,13 +405,21 @@ pub fn thread_sign_in_warning(spec: &crate::vendors::VendorSpec) -> Option<Strin
 }
 
 /// What a card of a sign-in, and the page of the agent in Settings, say once the agent's own screen refused the account (`sign_in_refused`): Google's sentence as Google's, with its address, and what is left
-/// to do, in the words that both places share. Empty for a card that has no refusal to tell. Google's sentence is the agent's own screen's and stays as it printed it.
+/// to do, in the words that both places share. Empty for a card that has no refusal to tell. Google's sentence is the agent's own screen's and stays as it printed it. Where the screen failed the sign-in
+/// for another reason (a network that was down, an account that needs a project), the agent's own words of it stand in place of Google's, with the ways that do not go through the sign-in on its screen.
 pub fn refused_words(spec: &crate::vendors::VendorSpec) -> Vec<String> {
     match spec.id {
-        crate::vendors::VendorId::Gemini => {
-            let said = tr_f!("Google says: \u{201c}{said}\u{201d}", said = crate::vendors::gemini::INDIVIDUALS_REFUSED_SAYS);
-            std::iter::once(said).chain(refused_ways(spec)).collect()
-        }
+        crate::vendors::VendorId::Gemini => match crate::sign_in_refused::said(spec.id) {
+            // Another failure of the sign-in, printed on the agent's own screen: its own words, and the ways that do not go through that sign-in.
+            Some(said) => vec![
+                tr_f!("{name} says: \u{201c}{said}\u{201d}", name = spec.display_name, said = said),
+                tr!("Try signing in again, or use a Gemini API key or Vertex AI.").to_string(),
+            ],
+            None => {
+                let said = tr_f!("Google says: \u{201c}{said}\u{201d}", said = crate::vendors::gemini::INDIVIDUALS_REFUSED_SAYS);
+                std::iter::once(said).chain(refused_ways(spec)).collect()
+            }
+        },
         _ => Vec::new(),
     }
 }

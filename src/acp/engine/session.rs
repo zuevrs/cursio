@@ -626,6 +626,7 @@ impl Engine {
             self.tell(Self::signing_in_told(), out);
             // A way that was asked for by `--auth` is gone through once: the agent that is begun again is not sent back to its screen when it is still signed out.
             self.signed_in = self.opts.auth.is_some();
+            self.back_from_screen = true;
             match result {
                 // The loop began the agent again after a program that ended well (`Ev::LoginDone`).
                 Ok(()) => self.initialize(out),
@@ -668,6 +669,15 @@ impl Engine {
                 self.ask_to_sign_in(&why, words, out);
             }
         }
+    }
+
+    /// The person came back from the agent's own first screen (`login_over`) and the agent still wants signing in: the card that comes back is the same one that they left, so it is said, over it,
+    /// that nothing came of the screen. The window's card adds what that screen printed where it was read (`sign_in_refused`).
+    fn still_signed_out(&mut self, out: &mut Vec<Out>) {
+        let words = tr_f!("{} is still not signed in after you came back from its own screen", self.who);
+        let shown = format!("{} {words}", self.look.red("\u{2717}"));
+        self.note(out, &shown);
+        self.window(out, chat::Event::Note { text: words, bad: true });
     }
 
     /// An agent that wants signing in, and a person who is there: the ways it offers are asked, as a question of the
@@ -963,6 +973,8 @@ impl Engine {
     }
 
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
+        // A session is up: whoever came back from the agent's own screen is signed in (`still_signed_out`).
+        self.back_from_screen = false;
         // The words of an agent that could not tell the session (`omp_replay_failed`): taken here, so that they are of this load and no other.
         let replay_failed = self.replay_failed.take();
         // The agent that was let go of loaded the session of the Thread: the window has the rows, and is only told that it is up.
@@ -1273,6 +1285,9 @@ impl Engine {
         // A person is there, and the agent offers ways to sign in: they are asked, and one answer does it (not twice:
         // an agent that wants it again after a way it took has more wrong than that).
         if wants_signing_in && !self.methods.is_empty() && self.opts.interactive && self.opts.auth.is_none() && !self.signed_in {
+            if std::mem::take(&mut self.back_from_screen) {
+                self.still_signed_out(out);
+            }
             return self.ask_to_sign_in(&failure.said(), words, out);
         }
         // The agent's own sentence about what went wrong (pi-acp: `Could not start pi: executable not found (command: pi). Pi needs to be installed ...`) is all that is said: what the agent printed
