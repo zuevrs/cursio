@@ -11,6 +11,8 @@
 //! failed (Over)          nothing of either line, at any time (the band of the end says it)
 //! ```
 //!
+//! The table is of a card that keeps the six quiet seconds; a card that names a long first start (dsh, Hermes Agent: `cards::LONG_COUNT_FROM`) has its line and its count from the first second, and its own test below.
+//!
 //! The row that was wrong: while the agent's adapter was being put on this computer for the first time, the second line (`It has not answered yet. Its
 //! Terminal may show why.`) came 20 s into the install, under a first line that said, with the seconds, what Cursio itself was doing: a slow start read as
 //! a silent agent, and the install's own seconds counted against the agent. The silent wait now begins when the install is over and the agent is started.
@@ -22,6 +24,7 @@ use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::Boxes;
 use super::menus_and_slash::slash_window;
 use super::*;
+use crate::chat_ui::cards::LONG_COUNT_FROM;
 use crate::chat_ui::live_line::START_AFTER;
 use std::time::Duration;
 
@@ -129,10 +132,12 @@ fn an_agent_that_says_it_is_getting_itself_ready_is_told_why_under_its_line_wher
     }
 }
 
+/// Mended to the new fact (b5701): the card of dsh names a long first start, so its line and its count come with the first second and no longer with the sixth (the quiet six seconds are every other card's
+/// and `a_start_that_is_started_shows_nothing_for_six_seconds...` keeps them); the pin said `secs >= START_AFTER` for the line and for the card's words under it.
 #[gpui_kit::test]
-fn a_dsh_start_shows_its_count_and_the_minute_it_takes_from_the_sixth_second_and_an_answer_that_comes_late_takes_all_of_it_away(cx: &mut TestAppContext) {
-    // dsh's first start in a new home answered after 60.7 s on a quiet Mac (2026-12-08). What a person sees: nothing for the first six seconds of any start (his A998d), then `Starting dsh... 6s` with the
-    // card's own words under it (a first start takes about a minute), the same through the 30 s that every other program is given and through the minute, where the silent words join them, and no
+fn a_dsh_start_shows_its_count_and_the_minute_it_takes_from_the_first_second_and_an_answer_that_comes_late_takes_all_of_it_away(cx: &mut TestAppContext) {
+    // dsh's first start in a new home answered after 60.7 s on a quiet Mac (2026-12-08). What a person sees: from the first second `Starting dsh... 1s` with the card's own words under it (a first
+    // start takes about a minute), the same through the 30 s that every other program is given and through the minute, where the silent words join them, and no
     // sentence that says the start failed: that one is the engine's, after the card's 120 s (`acp::tests::slow_first_start`). The answer that comes after the silent words takes the whole card away with no restart.
     let _home = crate::testkit::vendors::dsh::TestHome::new("start-table-dsh");
     let _clock = widgets::step_clock_in_test();
@@ -145,11 +150,11 @@ fn a_dsh_start_shows_its_count_and_the_minute_it_takes_from_the_sixth_second_and
             gone = secs;
             let boxes = drawn(window, cx);
             let line = boxes.contains_key("chat-starting");
-            assert_eq!(line, steady() || secs >= START_AFTER.as_secs(), "{secs} s: nothing for the first six seconds and the line of the start after: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert_eq!(line, steady() || secs >= LONG_COUNT_FROM.as_secs(), "{secs} s: the line of a long start from its first second: {:?}", boxes.keys().collect::<Vec<_>>());
             let said = view.read(cx).starting_describe(cx).unwrap_or_default();
             assert!(said.starts_with("Starting ") && said.contains("dsh"), "{secs} s: {said:?}");
             if !steady() {
-                assert_eq!(boxes.contains_key("chat-starting-silent"), secs >= START_AFTER.as_secs(), "{secs} s: the card's words under the count from its first second, and none before it: {:?}", boxes.keys().collect::<Vec<_>>());
+                assert_eq!(boxes.contains_key("chat-starting-silent"), secs >= LONG_COUNT_FROM.as_secs(), "{secs} s: the card's words under the count from its first second, and none before it: {:?}", boxes.keys().collect::<Vec<_>>());
             }
         }
         tell(cx, &terminal, Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) });

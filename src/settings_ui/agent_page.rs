@@ -210,7 +210,7 @@ impl SettingsView {
         Known {
             state: row.state.clone(),
             step_left: matches!(row.line.setup, agents_page::Setup::Off | agents_page::Setup::Part(_)),
-            known_bad: self.catalogue.bad.contains_key(&row.entry.id),
+            known_bad: self.update_for_bad(row.entry),
         }
     }
 
@@ -859,6 +859,8 @@ impl SettingsView {
         let working = self.row_working(entry, &row.line);
         let step = self.row_step(entry, &row.line, stand, working.is_some());
         let (bad, newer, said) = (self.catalogue.bad.get(&entry.id).copied(), self.agent_newer(entry, stand).cloned(), self.agent_said(entry).cloned());
+        // The newest version has the same fault: the card's words are under the head and one more line says that an update does not mend it (the head offers none, `update_for_bad`).
+        let same = bad.and_then(|_| self.bad_newest(entry)).map(|newest| tr_f!("The newest, {newest}, has this too, so an update does not help until a newer one is checked.", newest = newest));
         let told = said.as_ref().map(|said| said.words.clone()).or_else(|| newer.as_ref().map(|newer| newer.drawn()));
         if bad.is_none() && told.is_none() {
             return None;
@@ -881,6 +883,7 @@ impl SettingsView {
         let lines: Vec<AnyElement> = bad
             .map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(words))), || "agent-page-bad".to_string()).into_any_element())
             .into_iter()
+            .chain(same.map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-bad-newest".to_string()).into_any_element()))
             .chain(told.map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-newer".to_string()).into_any_element()))
             .collect();
         let body = div()

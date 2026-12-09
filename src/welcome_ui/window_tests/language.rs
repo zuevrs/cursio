@@ -62,12 +62,14 @@ fn with_russian_the_one_line_under_the_marks_is_russian_and_with_english_it_has_
     let claude = Agent::Claude.title();
     let alone = || vec![signed_out(Agent::Claude), away(Agent::Codex)];
     let said = said_in(cx, Lang::Ru, alone());
-    assert!(said.contains(&format!("  line: {claude}: нужно войти\n")), "{said}");
-    assert!(!said.contains("needs sign-in\n  switch") && !said.lines().any(|line| line.starts_with("  line: ") && line.contains("needs sign-in")), "{said}");
-    assert!(said_in(cx, Lang::En, alone()).contains(&format!("  line: {claude} needs sign-in\n")));
+    // Mended to the new fact: each line goes on after its first sentence to say where to go next, so the old words are the start of the line, and the rest has Russian words too.
+    assert!(said.contains(&format!("  line: {claude}: нужно войти.")), "{said}");
+    assert!(!said.lines().any(|line| line.starts_with("  line: ") && (line.contains("needs sign-in") || line.contains("Settings"))), "{said}");
+    assert!(said_in(cx, Lang::En, alone()).contains(&format!("  line: {claude} needs sign-in.")));
     let none = said_in(cx, Lang::Ru, vec![away(Agent::Codex)]);
-    assert!(none.contains("  line: На этом Mac не найден ни один агент\n"), "{none}");
-    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac\n"));
+    assert!(none.contains("  line: На этом Mac не найден ни один агент."), "{none}");
+    assert!(!none.lines().any(|line| line.starts_with("  line: ") && (line.contains("No agent") || line.contains("Settings"))), "{none}");
+    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac."));
 }
 
 #[test]

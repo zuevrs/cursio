@@ -22,7 +22,7 @@ fn gemini_says_that_its_hooks_do_not_run_over_acp_from_the_version_where_that_wa
     }
     // Mended to the new fact (b2827): the row has a line that mends it, and it is the card's own npm line, so that the Agents page has an Update under the headline `Needs an update`: a version that the
     // card says does not work, with the words and no button to do anything about it, was the worse of the two. The line gets the newest version of the package that the card's feed reads; that this
-    // version runs the hooks over ACP is not seen (the words say "update it when a newer one is out"), and nothing is run here.
+    // version runs the hooks over ACP is not seen, which is why the page offers the line only while the newest version is outside the window (`catalogue::update_mends`), and nothing is run here.
     let npm = VendorId::Gemini.spec().install.iter().find(|way| way.label == "npm").expect("the card has its npm line");
     assert_eq!(row.fix_line, npm.line, "the Update of the row types the line that gets Gemini CLI from the registry");
     assert!(matches!(VendorId::Gemini.spec().update_feed, super::update_feed::Feed::Npm(package) if row.fix_line.ends_with(package)), "the line is for the package that the feed reads");

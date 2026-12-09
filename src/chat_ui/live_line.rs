@@ -21,7 +21,7 @@
 //! The same line says that the agent is on its way up (build81, `b3`: `Starting Claude Code...`, or `Getting Claude Code ready (first time only)...`
 //! while its adapter is put on the computer). It is the ONE place of those words while a Thread opens ready: the field's grey words are the ordinary
 //! ones, and the pill on the field's edge no longer says them over a conversation. It comes after its own `START_AFTER`, six seconds from the beginning
-//! of the start (an agent that is up in less than that shows nothing at all; build240, and six seconds since fix478), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
+//! of the start (an agent that is up in less than that shows nothing at all; build240, and six seconds since fix478; one second for a card that names a long first start, `Facts::start_after`), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
 //! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). Where the
 //! person has said something before the agent is up, which stands in the Thread as a row that waits (`Facts::words_wait`), the line is what that row waits
 //! for, and it comes `COME_AFTER` after those words and not `START_AFTER` after the start. It does not
@@ -84,7 +84,9 @@ const ENTRY_RISE: f32 = 3.0;
 /// that line to have come come with it. It was two seconds, and the starts of his own window take 3.6 to 4.7 s (omp, Claude Code, Codex), so `Starting omp…`
 /// stood for one or two seconds of each of them and was taken back (fix478, his A998d, the second time he asked): six seconds is longer than any of those, and is
 /// where the line begins to count its seconds (`cards::COUNT_FROM`), so it comes as `Starting omp… 6s` and only says what is not usual. The turn's own line
-/// keeps its `COME_AFTER`, for a call that is over in a third of a second is not a thing to hide.
+/// keeps its `COME_AFTER`, for a call that is over in a third of a second is not a thing to hide. The cards that name a long first start (`VendorSpec::initialize_within_secs`: dsh and Hermes Agent, about
+/// a minute) are the exception that his word allowed (b5701): their line comes with the first second of its count (`cards::count_from_of`, `Facts::start_after`), so a person who will wait a minute
+/// is told from the start that it is being counted. This is the quiet of every other card.
 pub(super) const START_AFTER: Duration = Duration::from_secs(6);
 /// The most that the verb and what it is done to may be, in chars cut at a whole cluster (the box cuts a long path with an ellipsis).
 const VERB_MOST: usize = 24;
@@ -515,8 +517,11 @@ pub(super) struct Facts {
     /// The agent's last word is a thought that says that it waits for the person (`waits_in`, in the words of its card): the line says that it may
     /// be waiting for an answer once the agent has told nothing for `WAITS_FROM`, and for as long as that thought is its last word.
     pub waits: bool,
-    /// The line is the line of a START (`start_facts`): it comes `START_AFTER` after the start began, and not `COME_AFTER` after its first frame.
+    /// The line is the line of a START (`start_facts`): it comes `start_after` after the start began, and not `COME_AFTER` after its first frame.
     pub start: bool,
+    /// How long into the start its line comes (only of a start): `START_AFTER` for every card but those that name a long first start, whose line comes with the first second of the count
+    /// (`cards::count_from_of`), so that the line and its count meet as they do at six seconds. Zero (what `Default` gives) stands for `START_AFTER`: read it by `start_wait`.
+    pub start_after: Duration,
     /// A Stop of this window has gone unheard for `STOP_WAIT` and the turn goes on (`ChatView::stop_look` is Force stop): the line says that the agent
     /// has not stopped, in the warning ink, and has no other words to add to the verb. Never of a start, which has no Stop.
     pub not_stopped: bool,
@@ -558,6 +563,11 @@ pub(super) enum Stopped {
 }
 
 impl Facts {
+    /// How long into the start its line comes: the card's own moment (`start_after`), and the common `START_AFTER` for facts that name none (a set of facts that was built from `Default`).
+    pub(super) fn start_wait(&self) -> Duration {
+        if self.start_after.is_zero() { START_AFTER } else { self.start_after }
+    }
+
     /// These facts of a start that has gone on for `age` when the frame is drawn; the facts of a turn are what they were.
     pub(super) fn began_ago(mut self, age: Duration) -> Facts {
         if self.start {
@@ -659,6 +669,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         agent: card.map_or("", |card| card.display_name),
         waits,
         start: false,
+        start_after: START_AFTER,
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
@@ -706,6 +717,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         agent,
         waits: false,
         start: true,
+        start_after: super::cards::count_from_of(card_of(log, command)),
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
@@ -934,16 +946,16 @@ impl Live {
                     None
                 } else {
                     let gap = *self.gap.get_or_insert(now);
-                    // A turn's line comes `COME_AFTER` after the first frame of the turn. The line of a start comes `START_AFTER` after the START, which is older
-                    // than the first frame where the Thread was not in front when it opened (`began_ago`).
+                    // A turn's line comes `COME_AFTER` after the first frame of the turn. The line of a start comes `facts.start_after` after the START (`START_AFTER`, or the first second for a card that
+                    // names a long first start), which is older than the first frame where the Thread was not in front when it opened (`began_ago`).
                     // Where the person has said something and waits for the agent, the wait is the words' own: `COME_AFTER` after the frame that first saw
-                    // them, never later than the start's own `START_AFTER`.
+                    // them, never later than the start's own `start_after`.
                     let (waited, come) = if facts.start {
                         let by_start = now.saturating_duration_since(since).max(facts.began_ago);
-                        if facts.words_wait && by_start < START_AFTER {
+                        if facts.words_wait && by_start < facts.start_wait() {
                             (now.saturating_duration_since(*self.words.get_or_insert(now)), COME_AFTER)
                         } else {
-                            (by_start, START_AFTER)
+                            (by_start, facts.start_wait())
                         }
                     } else {
                         (now.saturating_duration_since(gap), COME_AFTER)

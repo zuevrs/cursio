@@ -154,6 +154,7 @@ mod left_alone;
 mod first_moments;
 mod skip_fetch;
 mod continue_asking;
+mod legend;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -383,7 +384,8 @@ fn an_agent_that_has_to_sign_in_has_an_amber_dot_and_no_button_and_the_one_line_
     drop(view);
     let (handle, view) = open_welcome_window(cx, vec![signed_out(Agent::Claude), away(Agent::Codex)], None, WIDE);
     let said = describe(cx, &view);
-    assert!(said.contains("  line: Claude Code needs sign-in\n") && !said.contains("  switch:"), "{said}");
+    // Mended to the new fact: the line goes on after its first sentence to say where to go next, so the old words are its start and not the whole of it.
+    assert!(said.contains("  line: Claude Code needs sign-in.") && !said.contains("  switch:"), "{said}");
     assert!(!is_drawn(cx, handle, "welcome-switch") && is_drawn(cx, handle, "welcome-next"));
 }
 
@@ -778,7 +780,8 @@ fn with_no_agent_found_the_marks_are_quiet_one_line_says_so_there_is_no_switch_a
     let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
     let (heard, _listening) = listen(cx, &view);
     let said = describe(cx, &view);
-    assert!(said.contains("  line: No agent found on this Mac\n"), "{said}");
+    // Mended to the new fact: the line goes on after its first sentence to say where to go next, so the old words are its start and not the whole of it.
+    assert!(said.contains("  line: No agent found on this Mac."), "{said}");
     for &agent in Agent::all() {
         assert!(said.contains(&format!("  {}: not installed\n", agent.title())), "{agent:?}\n{said}");
     }
@@ -833,7 +836,12 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_any_size_in_any_
                     let across = (ax + aw).min(bx + bw) - ax.max(*bx);
                     let down = (ay + ah).min(by + bh) - ay.max(*by);
                     let one_in_the_other = a.starts_with("welcome-switch") && b.starts_with("welcome-switch");
-                    assert!(one_in_the_other || !(across > 1.0 && down > 1.0), "{state} at {size:?}: {a} and {b} are one over the other");
+                    // Mended to the new fact (b5754): the line that names the dots stands in the body under the marks, so in a low window where the body scrolls what is under its fold is clipped by
+                    // the body and has a place on paper beyond it, over the switch that stands under the body; what is not drawn is not over anything.
+                    let in_the_body = |name: &str| name.starts_with("welcome-mark-") || name == "welcome-legend" || name.starts_with("welcome-failed-");
+                    let low = size.1 < 540.0;
+                    let clipped = low && ((in_the_body(a) && b.starts_with("welcome-switch")) || (a.starts_with("welcome-switch") && in_the_body(b)));
+                    assert!(one_in_the_other || clipped || !(across > 1.0 && down > 1.0), "{state} at {size:?}: {a} and {b} are one over the other");
                 }
             }
         }

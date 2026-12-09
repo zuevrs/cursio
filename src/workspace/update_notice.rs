@@ -356,12 +356,13 @@ impl Newer {
         }
     }
 
-    /// `detail` for a window whose settings let it start a new build on its own (`by_itself`, `Config::install_updates`, on unless the file says `false`): the update from the window then says when that
-    /// happens, which is what `update_window::may_go` and `Busy` hold it to, in the place of the sentence for a person who decides. A card that said that nothing restarts until the person says so, where
-    /// the window does restart at a quiet moment, would say one thing and do another. Every other row says what `detail` says, whatever the switch is.
+    /// `detail` for a window that starts a new build on its own (`by_itself`: `Config::install_updates`, on unless the file says `false`, and `Later` not pressed in this launch): the update from the window
+    /// then says when that happens (away, with nothing running or waiting: what `update_window::may_go` and `Busy` hold it to) and what `Later` does to it, in the place of the sentence for a person who
+    /// decides. A card that said that nothing restarts until the person says so, where the window does restart at a quiet moment, would say one thing and do another; after `Later` that sentence is
+    /// the true one again. Every other row says what `detail` says, whatever the switch is.
     pub(super) fn detail_when(&self, by_itself: bool) -> String {
         match (&self.action, by_itself) {
-            (Action::InWindow, true) => tr_f!("You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes.", installed = self.installed),
+            (Action::InWindow, true) => tr_f!("You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when you are away and nothing is running or waiting for you. Later holds that back until you open Cursio again.", installed = self.installed),
             _ => self.detail(),
         }
     }
@@ -520,6 +521,9 @@ pub(super) struct Notice {
     /// The wait that `Install update when idle` began (`update_window.rs`, b3538): a look every few seconds for the moment that no agent of the window is at work, and the new build is
     /// started then. Held for as long as the wait goes on, so that it is also the flag that says it does; let go of when the build is on its way, the update stopped or the look was turned off.
     pub(super) when_idle: Option<Task<()>>,
+    /// Whether `Later` was pressed on a card that spoke of Cursio's own update from the window: the start that the switch makes by itself (`update_auto`) is held back until the next launch of this build.
+    /// In memory only, so that the next launch is as it was, and the switch alone decides again. A press of `Update` and `Install update when idle` are the person's own words and are not held.
+    pub(super) later: bool,
 }
 
 impl Default for Notice {
@@ -561,6 +565,7 @@ impl Default for Notice {
             in_sight: true,
             sight: None,
             when_idle: None,
+            later: false,
         }
     }
 }
@@ -1021,10 +1026,20 @@ impl Workspace {
         self.update.mark_shown(&card);
     }
 
-    /// `Later`: the card goes, the mark stays.
+    /// `Later`: the card goes, the mark stays. On a card that speaks of Cursio's own update from the window it also holds back the start that the switch would make by itself, until the next launch
+    /// of this build (`update_goes_by_itself`): `Later` put only the card away before, and the new build was brought in and started at the first quiet moment all the same.
     pub(super) fn update_later(&mut self, cx: &mut Context<Self>) {
+        if self.update.card.iter().any(|row| row.action == Action::InWindow) {
+            self.update.later = true;
+        }
         self.update_card_done();
         cx.notify();
+    }
+
+    /// Whether the window brings in and starts a new build of Cursio by itself (`update_auto`): the switch (`Config::install_updates`, on unless the file says `false`) is on and `Later` has not held
+    /// it back for this launch. What `Install update when idle` asks is the person's own word and goes on whatever this says.
+    pub(super) fn update_goes_by_itself(&self) -> bool {
+        self.config.install_updates && !self.update.later
     }
 
     /// The button of a row: what its action does, and the card and the list are put away (the mark stays until the version that runs is
@@ -1157,7 +1172,7 @@ impl Workspace {
         // Before a step is begun the card says what the button does, and where the window starts the new build by itself that says when (`Newer::detail_when`). A card that is up belongs to a window
         // whose look is on and that is this computer's (`update_rows` has nothing for any other), so the switch alone tells whether it does.
         let text = match card {
-            [one] => one.detail_when(self.config.install_updates),
+            [one] => one.detail_when(self.update_goes_by_itself()),
             _ => detail_drawn(card),
         };
         match (card, self.update_download_word()) {

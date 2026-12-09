@@ -10,6 +10,9 @@
 
 use super::*;
 
+/// The size of the number that stands at the lower corner of the menu's button while the bar has no room for all its buttons (`more_button_in`).
+const TOOK_BADGE: f32 = 14.0;
+
 /// What a line of the bar's menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MoreDo {
@@ -160,13 +163,35 @@ impl Workspace {
         // What the schedules have to say is one quiet dot on the menu's button: the menu has the number.
         let news = self.run_news();
         let news_dot = (!news.is_empty()).then(|| widgets::dot(schedules_view::news_fill(theme, news), 6.0).absolute().top(px(3.0)).right(px(3.0)));
+        // The buttons that did not fit in the bar are lines of this menu, and a bar that is narrow has no sign of it: a small number at the button's lower corner says how many are behind it (a person's own hiding
+        // is not counted, they know it), where the dot of the news stands at the upper one.
+        let took = self.bar_took.get();
+        let took_badge = (took > 0).then(|| {
+            div()
+                .absolute()
+                .bottom(px(-5.0))
+                .right(px(-5.0))
+                .h(px(TOOK_BADGE))
+                .min_w(px(TOOK_BADGE))
+                .px(px(3.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .shaped(crate::design::Form::Round)
+                .bg(theme.text_dim)
+                .text_size(px(9.5))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.ground)
+                .child(SharedString::from(took.to_string()))
+        });
+        let tip = if took > 0 { tr!("More: the bar has no room for all its buttons") } else { tr!("More") };
         let in_foot = name == "side-more";
         div().relative().flex_none().child(probe::named(
             controls::bar_button(name, assets::MORE, theme)
                 .in_plate(in_plate)
                 .selected(menu_open)
                 .opens_list(menu_open)
-                .tooltip(widgets::tip(tr!("More"), None, None, theme))
+                .tooltip(widgets::tip(tip, None, None, theme))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if in_foot {
                         this.open_foot_menu(event.position(), window, cx);
@@ -177,6 +202,7 @@ impl Workspace {
             move || name.to_string(),
         ))
         .children(news_dot)
+        .children(took_badge)
     }
 
     /// Opens the menu under the bar's button for it, and over the button where the bar stands at the foot (`bar_menu_y`, `menu_stands`).

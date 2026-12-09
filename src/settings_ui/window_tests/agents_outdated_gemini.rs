@@ -1,6 +1,7 @@
 //! Gemini CLI at the versions where its hooks were seen not to run over ACP (`pack_agents_gemini_grok_tune_m`, `vendors::gemini_tune_tests`: 0.66.0 through 0.72.1): the row says
 //! `Needs an update` in its head and the words of the card under it, in the block `Version` of its page, and has an `Update` in the head, because the row has the line that mends it,
-//! the card's own npm line, as the pi row has its own (b2827: it had no line and no button). A Gemini CLI at any other version stands as it did. The version is the one a stand-in
+//! the card's own npm line, as the pi row has its own (b2827: it had no line and no button), unless the newest version that the check named has the fault too: then an update gives the same version
+//! back, so the row stands as an agent that works, has no `Update` and says in one more line why (b5719). A Gemini CLI at any other version stands as it did. The version is the one a stand-in
 //! program says, read as the window reads a real one (`catalogue::known_bad_in`); nothing real is started.
 
 #[cfg(unix)]
@@ -85,4 +86,78 @@ fn a_gemini_cli_at_a_version_where_its_hooks_did_not_run_over_acp_says_needs_an_
         assert!(seen.contains("  stand codex: Ready [no button]\n"), "{version}: {seen}");
     }
     assert!(!super::agent_page::pick(cx, handle, "codex").has("agent-page-bad"), "the page of another agent says nothing of it");
+}
+
+/// The page told what the check named as the newest version of Gemini CLI, as `About::read` tells it from the check's file (`newest_bad_in`).
+#[cfg(unix)]
+fn told_newest(cx: &mut TestAppContext, view: &Entity<SettingsView>, newest: &str) {
+    let look = crate::update_check::agents::AgentLook { key: VendorId::Gemini.spec().key.into(), installed: String::new(), newest: newest.into() };
+    let record = crate::update_check::Record { agents: vec![look], ..crate::update_check::Record::default() };
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.about.newest_bad = about_page::AgentNewer::newest_bad_in(&record);
+            cx.notify();
+        })
+    });
+}
+
+/// The agents whose newest version the card knows not to work are told, with that version, and no other: it is read from the look's own file, beside the agents that are behind.
+#[cfg(unix)]
+#[test]
+fn the_check_tells_the_page_of_an_agent_whose_newest_version_is_inside_its_window_and_of_no_other() {
+    let gemini = VendorId::Gemini.spec();
+    let (inside, outside) = (gemini.known_bad[0].from, gemini.known_bad[0].before);
+    let look = |key: &str, installed: &str, newest: &str| crate::update_check::agents::AgentLook { key: key.into(), installed: installed.into(), newest: newest.into() };
+    let record = |looks| crate::update_check::Record { agents: looks, ..crate::update_check::Record::default() };
+    assert_eq!(about_page::AgentNewer::newest_bad_in(&record(vec![look(gemini.key, inside, inside)])), [(VendorId::Gemini, inside.to_string())], "the one that runs is the newest, and has the fault");
+    let nothing: Vec<(VendorId, String)> = Vec::new();
+    assert_eq!(about_page::AgentNewer::newest_bad_in(&record(vec![look(gemini.key, inside, outside)])), nothing, "the newest is out of the window: an update mends it");
+    assert_eq!(about_page::AgentNewer::newest_bad_in(&record(vec![look(gemini.key, inside, "")])), nothing, "a look that named no newest version says nothing");
+    assert_eq!(about_page::AgentNewer::newest_bad_in(&record(vec![look(VendorId::Claude.spec().key, "2.1.2", inside)])), nothing, "another card has no window");
+    assert_eq!(about_page::AgentNewer::newest_bad_in(&record(Vec::new())), nothing);
+}
+
+/// Where the newest Gemini CLI has the fault too, the row stands as an agent that works (a Thread does not need the hooks) with no `Update` and no `Needs an update`, the card's words stay under it and one more
+/// line says that an update does not help; where the newest is out of the window, or is not known, the row is as the test above has it, with its `Update`.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_gemini_cli_whose_newest_version_has_the_fault_too_is_offered_no_update_and_one_whose_newest_is_outside_the_window_still_is(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("outdated-gemini-newest");
+    let dir = scratch.create().to_path_buf();
+    let _searching = Searching::in_folder(&dir);
+    let (_guard, handle, view) = the_page(cx, "agents-outdated-gemini-newest", &["Gemini CLI", "Codex"], Vec::new());
+    super::agent_page::pick(cx, handle, "gemini");
+    let card = VendorId::Gemini.spec();
+    let (inside, outside) = (card.known_bad[0].from, card.known_bad[0].before);
+    let (ready, update) = (crate::welcome::stand::Stand::Ready.word(), crate::welcome::stand::Stand::Update.word());
+    gemini_that_says(&dir, inside);
+    told_by_the_look(cx, &view);
+
+    // The newest is inside the window: no Update on the head or in the block, no `Needs an update`, and the line that says why is there.
+    told_newest(cx, &view, inside);
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  stand gemini-cli: {ready} [no button]\n")), "{seen}");
+    assert!(!seen.contains(update), "{seen}");
+    assert!(seen.contains(&format!("  bad gemini-cli: {}\n", card.known_bad[0].words)), "the card's words stay: {seen}");
+    assert!(seen.contains(&format!("  bad newest gemini-cli: {inside}\n")), "{seen}");
+    assert!(boxes.has("agent-page-bad") && boxes.has("agent-page-bad-newest"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("agent-page-action-update") && !boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+
+    // The newest is outside it: the row is the one that mends by an update.
+    told_newest(cx, &view, outside);
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  stand gemini-cli: {update} [Update]\n")), "{seen}");
+    assert!(!seen.contains("bad newest"), "{seen}");
+    assert!(boxes.has("agent-page-bad") && boxes.has("agent-page-action-update") && !boxes.has("agent-page-bad-newest"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+
+    // The check is turned off while the page is open: the newest is not known, and the update is offered as it was.
+    told_newest(cx, &view, inside);
+    cx.update(|cx| view.update(cx, |view, cx| {
+        view.config.check_updates = Some(false);
+        cx.notify();
+    }));
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  stand gemini-cli: {update} [Update]\n")), "with the check off nothing is known of the newest version: {seen}");
 }

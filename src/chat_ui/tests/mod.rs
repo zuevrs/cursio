@@ -56,6 +56,7 @@ mod attach_fill;
 mod start_pill;
 mod start_preparing;
 mod start_seconds;
+mod start_count_first;
 mod start_line;
 mod start_line_old_words;
 mod live_line;

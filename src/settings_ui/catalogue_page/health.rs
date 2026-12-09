@@ -245,7 +245,7 @@ impl SettingsView {
     /// the window's own update, or a version that the card knows not to work).
     pub(super) fn row_head(&self, entry: &Entry, line: &Line, stand: Stand) -> Head {
         let working = self.row_working(entry, line).is_some();
-        let update = self.agent_newer(entry, stand).is_some() || self.agent_said(entry).is_some() || self.catalogue.bad.contains_key(&entry.id) || stand == Stand::Update;
+        let update = self.agent_newer(entry, stand).is_some() || self.agent_said(entry).is_some() || self.update_for_bad(entry) || stand == Stand::Update;
         Head { stand, step: self.row_step(entry, line, stand, working), update }
     }
 

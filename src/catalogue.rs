@@ -1825,7 +1825,28 @@ pub(crate) fn known_bad_with(spec: &crate::vendors::VendorSpec, dirs: &[PathBuf]
         versions.save();
     }
     let version = crate::update_check::agents::installed_in(&said?)?;
-    spec.known_bad.iter().find(|row| row.covers(&version)).map(|row| row.words).or_else(|| crate::known_bad_file::words_in(&more, spec.id, &version))
+    bad_words_in(spec, &more, &version)
+}
+
+/// The words of the first row that covers `version`: the card's own rows first, then the rows of the file (`more`, `known_bad_file::rows_for`).
+fn bad_words_in(spec: &crate::vendors::VendorSpec, more: &[crate::known_bad_file::Row], version: &str) -> Option<&'static str> {
+    spec.known_bad.iter().find(|row| row.covers(version)).map(|row| row.words).or_else(|| crate::known_bad_file::words_in(more, spec.id, version))
+}
+
+/// The words of the first row of `spec`'s `known_bad` (the card's, then the file's) that covers `version`, or none: whether a version that is named, not one that runs here, is one that the card
+/// knows not to work. It reads the kept file of rows, so it is asked for off the window's frames.
+pub(crate) fn known_bad_words_for(spec: &crate::vendors::VendorSpec, version: &str) -> Option<&'static str> {
+    if !has_known_bad(spec) {
+        return None;
+    }
+    bad_words_in(spec, &crate::known_bad_file::rows_for(spec), version)
+}
+
+/// Whether an update mends the version of `spec` that is known not to work: it does not where the NEWEST version that the check named is itself one that the card knows not to work, for the update
+/// fetches that one (Gemini CLI 0.72.1 was the newest and was inside its own window, and the Agents page offered an `Update` that gave the same version back). Where the newest version is not known (the
+/// look is off, or has not run, or its feed named nothing) the update is offered as it always was.
+pub(crate) fn update_mends(spec: &crate::vendors::VendorSpec, newest: Option<&str>) -> bool {
+    newest.is_none_or(|newest| known_bad_words_for(spec, newest).is_none())
 }
 
 /// What `ask` says of the program at `program`, kept in `file` while the program is the file it was (its path, size and time of change) and for a

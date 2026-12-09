@@ -724,7 +724,9 @@ impl Workspace {
             self.update_download_switched(new.downloads(), cx);
         }
         if new.install_updates && !old.install_updates {
-            // On: an update that is whole, or ready, goes on at once where the window cannot be seen (`update_window.rs`).
+            // On: an update that is whole, or ready, goes on at once where the window cannot be seen (`update_window.rs`). Turning the switch on is the person's own word, so a `Later` that held the start
+            // back for this launch is let go of.
+            self.update.later = false;
             self.update_auto(cx);
         }
         if new.search_threads_mb() != old.search_threads_mb() {

@@ -207,6 +207,7 @@ impl Workspace {
             full_screen: Default::default(),
             view_ticked: Default::default(),
             bar_away: Default::default(),
+            bar_took: Default::default(),
             chip_width: Rc::default(),
             strip_moves: Rc::default(),
             spring: Default::default(),

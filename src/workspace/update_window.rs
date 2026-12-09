@@ -542,7 +542,9 @@ impl Workspace {
             return;
         }
         let asked = self.update.when_idle.is_some();
-        if !self.config.install_updates && !asked {
+        // The switch, unless `Later` held the start back for this launch (`update_goes_by_itself`): what `Install update when idle` asked is the person's own word and is not held.
+        let switch = self.update_goes_by_itself();
+        if !switch && !asked {
             return;
         }
         let Some(row) = self.update_rows().iter().find(|row| row.action == Action::InWindow).cloned() else {
@@ -555,7 +557,7 @@ impl Workspace {
         let ready = matches!(phase, Some(Phase::Ready(Language::Same)));
         let busy = if ready { self.update_busy(cx) } else { Busy::default() };
         // The step is told whether the window can be seen: where the person said to go at a quiet moment, it is taken to be out of sight at that moment.
-        let go = may_go(self.config.install_updates, self.update.in_sight, asked, !busy.idle());
+        let go = may_go(switch, self.update.in_sight, asked, !busy.idle());
         let step = auto_step(phase.as_ref(), whole, !go);
         match step {
             Auto::Wait => {}

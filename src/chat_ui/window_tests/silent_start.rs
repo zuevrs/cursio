@@ -99,7 +99,7 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
         let (_guard, handle, _terminal, view) = starting(cx, who);
         // Its words are known from the start of the wait, and are the ones that are drawn at the end of it.
         assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(words), "{who}");
-        // Mended to the new fact (b5659): dsh's card names a long first start now, as Hermes Agent's does, so the line under its count says so from the sixth second (`chat_ui::cards::long_start_tests` holds those words and the
+        // Mended to the new fact (b5659): dsh's card names a long first start now, as Hermes Agent's does, so the line under its count says so from the first second of the count (b5701; `chat_ui::cards::long_start_tests` holds those words and the
         // frames of that line) and the slot that the silent line has is taken by it at first. The words of its silence are read above, and are drawn after the minute that its card says.
         if crate::vendors::acp_vendor(&[], who, false).is_some_and(|card| card.initialize_within_secs.is_some()) {
             continue;

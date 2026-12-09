@@ -8,6 +8,7 @@
 //! card in `vendors`, and a test of the window puts the two side by side.
 
 use super::Agent;
+use super::stand::Stand;
 use crate::agents_health::{self, Found, Grade, Health, Kind};
 use crate::firstrun::{self, Row};
 
@@ -19,6 +20,11 @@ pub const SWITCH_WORDS: &str = tr_const!("Set up my agents so Cursio can tell me
 /// (`os_words` is the window's), so the session server, which has no first screen, has no such line.
 pub fn none_found() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("No agent found on this Mac")))
+}
+
+/// `none_found` and where to go next, in one line: Settings, Agents lists every agent that is not here and shows how to get its program (Cursio runs none of it).
+pub fn none_found_line() -> String {
+    format!("{}. {}", none_found(), tr!("Settings, Agents shows how to install one."))
 }
 
 /// The dot under an agent's mark: green when its program is here (`Ready`: it said, or its files say, that it is signed in; `Found`: nothing says whether it is, which the mark's
@@ -215,6 +221,75 @@ pub fn served(rows: &[Row]) -> Vec<Agent> {
     rows.iter().filter(|row| Dot::of_row(row).serves()).map(|row| row.agent).collect()
 }
 
+/// The colour of a dot of the first screen. Ready and found are one colour: the program is here, and the dot says no more than that of its sign-in (the mark says the rest when it is rested on).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Colour {
+    Green,
+    Amber,
+    Grey,
+    Red,
+}
+
+impl Colour {
+    /// The colour as a dump says it, for the tests and the scripts that read what the window shows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Colour::Green => "green",
+            Colour::Amber => "amber",
+            Colour::Grey => "grey",
+            Colour::Red => "red",
+        }
+    }
+
+    /// The colour of the dot of an agent that stands as `dot`: red where setting it up failed, whatever it stood as before.
+    pub fn of(dot: Dot, failed: bool) -> Colour {
+        match (failed, dot) {
+            (true, _) => Colour::Red,
+            (false, Dot::Ready | Dot::Found) => Colour::Green,
+            (false, Dot::NeedsSignIn) => Colour::Amber,
+            (false, Dot::NotInstalled) => Colour::Grey,
+        }
+    }
+}
+
+/// One entry of the line under the marks that names the dots: a colour and what it says, in the words of `Stand` (the page of Settings, Agents says the same ones).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub colour: Colour,
+    pub words: String,
+}
+
+/// The dots that stand on the screen, each colour named once, in the order green, amber, grey, red; a colour that no mark has is not named. Ready and found, which are one colour, are one entry
+/// that says both words where both stand and the one that stands where only one does. `failed` are the agents that Continue could not set up (their dot is red).
+pub fn legend(rows: &[Row], failed: &[Agent]) -> Vec<Entry> {
+    let (mut ready, mut found, mut amber, mut grey, mut red) = (false, false, false, false, false);
+    for row in rows {
+        let dot = Dot::of_row(row);
+        match Colour::of(dot, failed.contains(&row.agent)) {
+            Colour::Green if dot == Dot::Ready => ready = true,
+            Colour::Green => found = true,
+            Colour::Amber => amber = true,
+            Colour::Grey => grey = true,
+            Colour::Red => red = true,
+        }
+    }
+    let green = match (ready, found) {
+        (true, true) => Some(tr_f!("{ready} or {found}", ready = Stand::Ready.word(), found = Stand::Found.plain())),
+        (true, false) => Some(Stand::Ready.word().to_string()),
+        (false, true) => Some(Stand::Found.word().to_string()),
+        (false, false) => None,
+    };
+    [
+        green.map(|words| Entry { colour: Colour::Green, words }),
+        amber.then(|| Entry { colour: Colour::Amber, words: Stand::SignIn.word().to_string() }),
+        grey.then(|| Entry { colour: Colour::Grey, words: Stand::NotInstalled.word().to_string() }),
+        red.then(|| Entry { colour: Colour::Red, words: tr!("Setup failed").to_string() }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 impl Readiness {
     /// Whether no program of an agent is here. Whether the looking is over is the window's to say.
     pub fn none_found(&self) -> bool {
@@ -226,19 +301,29 @@ impl Readiness {
         !self.ready.is_empty() || !self.found.is_empty()
     }
 
-    /// The one agent that is here and has to sign in, when no agent is here that Continue can write for: the line under the marks says it in the words of its row. Where more than
-    /// one has to, or another is ready or found, the dots say it and no line does.
-    pub fn lone_sign_in(&self) -> Option<Agent> {
-        match self.needs_sign_in.as_slice() {
-            [one] if !self.serves() => Some(*one),
-            _ => None,
-        }
+    /// The agents that are here and have to sign in, when no agent is here that Continue can write for: the line under the marks says it, in the words of their rows, and where to go
+    /// next (`sign_in_line_of`). Where another is ready or found the switch has that place and the dots say it. (Only a lone one had the line before: with two or more that had to sign
+    /// in the screen said nothing but the dots, and a person with two amber dots had no way on.)
+    pub fn sign_in_only(&self) -> Option<&[Agent]> {
+        (!self.serves() && !self.needs_sign_in.is_empty()).then_some(self.needs_sign_in.as_slice())
     }
 }
 
-/// The line of an agent that has to sign in first: `Claude Code needs sign-in`, in the language of the window (`Stand::SignIn` in a sentence, as above).
+/// The line of an agent that has to sign in first, and where to go next: `Claude Code needs sign-in. You can sign in from Settings, Agents.`, in the language of the window
+/// (`Stand::SignIn` in a sentence, as above). Settings, Agents has the agent's own `Sign in`, which opens its screen in a tab, where it signs the person in. The window asks
+/// `sign_in_line_of`, which names one or several; this is the one-agent form that the tests say it by.
+#[cfg(test)]
 pub fn sign_in_line(agent: Agent) -> String {
-    tr_f!("{name} needs sign-in", name = agent.title())
+    sign_in_line_of(&[agent])
+}
+
+/// `sign_in_line` for the agents that have to sign in, one or more: several are named as `told` names them (`names`), and the way on is the same one line.
+pub fn sign_in_line_of(agents: &[Agent]) -> String {
+    let first = match agents {
+        [one] => tr_f!("{name} needs sign-in", name = one.title()),
+        _ => tr_f!("{names} need sign-in", names = names(agents)),
+    };
+    format!("{first}. {}", tr!("You can sign in from Settings, Agents."))
 }
 
 /// What is said once, under the rows of the agents that are only found, of why they are not ready: Cursio cannot see whether they are signed in, and the first message of a Thread
@@ -265,13 +350,15 @@ pub fn node_words(titles: &[&str]) -> String {
     }
 }
 
+/// The agents as a sentence names them: up to three by their names (`Claude Code, Codex and pi`), more by their number (`5 agents`), so that a line about a dozen of them is no list.
+pub fn names(agents: &[Agent]) -> String {
+    let titles: Vec<&str> = agents.iter().map(|agent| agent.title()).collect();
+    if titles.len() > 3 { tr_n!(titles.len(), "{n} agent", "{n} agents") } else { firstrun::and_list(&titles) }
+}
+
 /// What is said once, as a quiet line, when Continue is over: which agents were set up, which could not be, and where each is undone or
 /// tried again. Nothing when nothing was done and nothing failed (the switch was off, or no agent was ready).
 pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
-    let names = |agents: &[Agent]| -> String {
-        let titles: Vec<&str> = agents.iter().map(|agent| agent.title()).collect();
-        if titles.len() > 3 { tr_n!(titles.len(), "{n} agent", "{n} agents") } else { firstrun::and_list(&titles) }
-    };
     match (done.is_empty(), failed.is_empty()) {
         (true, true) => None,
         (false, true) => Some(tr_f!("Cursio is set up for {done}. You can undo it in Settings, Agents.", done = names(done))),
@@ -406,7 +493,6 @@ mod tests {
         let rows = [row(devin, true, Some(false)), row(Agent::Claude, true, Some(true)), row(Agent::Pi, true, None)];
         let who = readiness(&rows);
         assert_eq!((who.ready, who.found, who.needs_sign_in), (vec![Agent::Claude], vec![Agent::Pi], vec![devin]));
-        assert_eq!(sign_in_line(devin), "Devin needs sign-in");
         // It is watched by hooks that Continue writes, and it is not taught: the reason is the card's own, and it is pinned in the table of `each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named`.
         let plan = plan(&[row(devin, true, None)], true);
         assert_eq!(plan.agents(), [devin]);
@@ -458,7 +544,6 @@ mod tests {
 
     #[test]
     fn the_rows_are_split_into_ready_found_and_signed_out_in_the_order_of_the_marks_and_one_signed_out_agent_alone_is_named() {
-        assert_eq!(sign_in_line(Agent::Claude), "Claude Code needs sign-in");
         let rows = vec![
             row(Agent::Claude, true, Some(true)),
             row(Agent::Codex, true, Some(false)),
@@ -474,13 +559,65 @@ mod tests {
         assert!(!readiness(&[row(Agent::Pi, true, None)]).none_found(), "one that is only found is found");
         assert!(readiness(&[row(Agent::Pi, true, None)]).serves(), "and is served");
         assert!(!readiness(&[row(Agent::Codex, true, Some(false))]).serves(), "one that has to sign in first is not");
-        // The one line under the marks names a signed-out agent only where it is the only thing to say: no other agent is here to be set up, and it is the one that has to sign in.
-        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, false, None)]).lone_sign_in(), Some(Agent::Codex));
-        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, Some(true))]).lone_sign_in(), None, "another is ready: the dots say it");
-        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, None)]).lone_sign_in(), None, "another is found: the dots say it");
-        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, Some(false))]).lone_sign_in(), None, "two have to: the dots say it");
-        assert_eq!(readiness(&[row(Agent::Codex, false, None)]).lone_sign_in(), None, "none is here: that is the other line");
+        // The one line under the marks names the signed-out agents only where it is the only thing to say: no other agent is here to be set up. Mended to the new fact: it was only a LONE one that
+        // the line named, so two that had to sign in had two amber dots and no line at all; the line now names both and says where to go (`sign_in_line_of`).
+        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, false, None)]).sign_in_only(), Some(&[Agent::Codex][..]));
+        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, Some(true))]).sign_in_only(), None, "another is ready: the switch has the place, and the dots say it");
+        assert_eq!(readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, None)]).sign_in_only(), None, "another is found: the switch has the place, and the dots say it");
+        assert_eq!(
+            readiness(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, Some(false))]).sign_in_only(),
+            Some(&[Agent::Codex, Agent::Claude][..]),
+            "two have to: the line names them both, in the order of the marks"
+        );
+        assert_eq!(readiness(&[row(Agent::Codex, false, None)]).sign_in_only(), None, "none is here: that is the other line");
     }
+    /// The line that names the dots says each colour that stands once, in the order green, amber, grey, red, and none that does not stand; ready and found are one green and say both
+    /// words where both stand. The words are the ones of `Stand` (not pinned here, a pin of look): which colours are named, and in what order, is the logic.
+    #[test]
+    fn the_legend_names_each_colour_that_stands_once_in_order_and_ready_and_found_are_one_green() {
+        let colours = |rows: &[Row], failed: &[Agent]| legend(rows, failed).into_iter().map(|entry| entry.colour).collect::<Vec<_>>();
+        let all = [
+            row(Agent::Claude, true, Some(true)),
+            row(Agent::Pi, true, None),
+            row(Agent::Codex, true, Some(false)),
+            row(Agent::Cursor, false, None),
+        ];
+        assert_eq!(colours(&all, &[]), [Colour::Green, Colour::Amber, Colour::Grey]);
+        let green = &legend(&all, &[])[0];
+        assert!(green.words.contains(Stand::Ready.word()) && green.words.contains(&Stand::Found.plain()), "ready and found stand: {}", green.words);
+        // Only what stands is named: nothing is said of a colour that no mark has.
+        assert_eq!(colours(&[row(Agent::Claude, true, Some(true))], &[]), [Colour::Green]);
+        assert_eq!(legend(&[row(Agent::Claude, true, Some(true))], &[])[0].words, Stand::Ready.word(), "ready alone says ready");
+        assert_eq!(legend(&[row(Agent::Pi, true, None)], &[])[0].words, Stand::Found.word(), "found alone says found");
+        assert_eq!(colours(&[row(Agent::Cursor, false, None), row(Agent::Codex, false, None)], &[]), [Colour::Grey], "none here: one grey, said once");
+        assert!(colours(&[], &[]).is_empty());
+        // Where setting an agent up failed its dot is red whatever it was, so the green that only it had is not named, and the red is.
+        assert_eq!(colours(&all, &[Agent::Claude]), [Colour::Green, Colour::Amber, Colour::Grey, Colour::Red], "the found one still stands green");
+        assert_eq!(colours(&[row(Agent::Claude, true, Some(true))], &[Agent::Claude]), [Colour::Red]);
+    }
+
+    /// The colour of a dot: ready and found are one green, and a failure is red over any of the four.
+    #[test]
+    fn a_dot_is_green_for_ready_and_found_amber_for_a_sign_in_grey_for_none_and_red_where_it_failed() {
+        assert_eq!(Colour::of(Dot::Ready, false), Colour::Green);
+        assert_eq!(Colour::of(Dot::Found, false), Colour::Green);
+        assert_eq!(Colour::of(Dot::NeedsSignIn, false), Colour::Amber);
+        assert_eq!(Colour::of(Dot::NotInstalled, false), Colour::Grey);
+        for dot in [Dot::Ready, Dot::Found, Dot::NeedsSignIn, Dot::NotInstalled] {
+            assert_eq!(Colour::of(dot, true), Colour::Red, "{dot:?}");
+        }
+    }
+
+    /// The agents that have to sign in are named by their number past three, as `told` names them, so that the one line stays a line.
+    #[test]
+    fn several_agents_that_have_to_sign_in_are_one_line_and_a_crowd_of_them_is_a_count() {
+        let two = sign_in_line_of(&[Agent::Codex, Agent::Claude]);
+        assert!(two.contains(Agent::Codex.title()) && two.contains(Agent::Claude.title()), "{two}");
+        let five = sign_in_line_of(&[Agent::Codex, Agent::Claude, Agent::Pi, Agent::Cursor, Agent::Gemini]);
+        assert!(five.contains('5') && !five.contains(Agent::Codex.title()), "{five}");
+        assert_eq!(sign_in_line(Agent::Pi), sign_in_line_of(&[Agent::Pi]));
+    }
+
     /// The one sentence that says why an agent that is only found is not ready: one for one agent and one for many (the words are not pinned, a pin of look; that the two differ, and that neither is empty, is).
     #[test]
     fn the_sentence_of_an_agent_that_is_only_found_is_one_for_one_and_one_for_many() {
@@ -489,10 +626,13 @@ mod tests {
         assert_eq!(found_note(3), many);
     }
     /// The line is written out whole so that a language has a text to put its words to; the words of `Stand` are what it says in English, and a change of one is a change of the
-    /// other (`the_words_are_spelled_out_in_this_file_alone` keeps the single words out of this file, and cannot see this).
+    /// other (`the_words_are_spelled_out_in_this_file_alone` keeps the single words out of this file, and cannot see this). Mended to the new fact: the line goes on after that sentence
+    /// to say where to go, so it is the start of the line that is the words of `Stand`.
     #[test]
     fn the_sign_in_line_says_the_words_of_stand_in_english() {
-        assert_eq!(sign_in_line(Agent::Claude), format!("{} {}", Agent::Claude.title(), Stand::SignIn.plain()));
+        let line = sign_in_line(Agent::Claude);
+        assert!(line.starts_with(&format!("{} {}.", Agent::Claude.title(), Stand::SignIn.plain())), "{line}");
+        assert!(line.len() > format!("{} {}.", Agent::Claude.title(), Stand::SignIn.plain()).len(), "and it says where to go next: {line}");
     }
     /// With Russian the line has its own words, and the `and` of a list is the language's (`firstrun::and_list`); with English nothing moved.
     #[test]
@@ -500,11 +640,13 @@ mod tests {
         use crate::i18n::{self, Lang};
         {
             let _speaking = i18n::forced::speak(Lang::Ru);
-            assert_eq!(sign_in_line(Agent::Codex), "Codex: нужно войти");
+            let line = sign_in_line(Agent::Codex);
+            assert!(line.starts_with("Codex: нужно войти."), "the first sentence is as it was: {line}");
+            assert!(!line.contains("Settings") && !line.contains("sign in"), "and where to go next has its Russian words: {line}");
             assert_eq!(firstrun::and_list(&["a", "b"]), "a и b");
             assert_eq!(firstrun::and_list(&["a"]), "a", "one name has no `and`");
         }
-        assert_eq!(sign_in_line(Agent::Codex), "Codex needs sign-in");
+        assert!(sign_in_line(Agent::Codex).starts_with("Codex needs sign-in."), "{}", sign_in_line(Agent::Codex));
     }
     /// The sentence of an agent that is only found is said in the language of the window: one for one agent and one for many. What the Russian words are is not pinned (a pin of look); that there are some is.
     #[test]

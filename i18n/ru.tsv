@@ -17,6 +17,16 @@ Only your agents' own settings change	Меняются только собств
 You can undo it any time in Settings, Agents.	Отменить можно в любой момент в Настройках, на странице «Агенты».
 could not be set up	не удалось настроить
 
+# What the first screen says about its dots and where to go next (src/welcome/plan.rs, src/welcome_ui.rs); the badge of the bar's menu button
+Setup failed	Не удалось настроить
+{ready} or {found}	{ready} или {found}
+Settings, Agents shows how to install one.	В Настройках, на странице «Агенты», показано, как установить агента.
+You can sign in from Settings, Agents.	Войти можно в Настройках, на странице «Агенты».
+{names} need sign-in	{names}: нужно войти
+{names} could not be set up: {cause}.	Не удалось настроить: {names}. Причина: {cause}.
+Continue tries again, then goes on.	«Продолжить» попробует ещё раз и пойдёт дальше.
+More: the bar has no room for all its buttons	Ещё: в панели не хватает места для всех кнопок
+
 # The line under the marks for the one agent that has to sign in, the sentence of an agent that is only found, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
 {name} needs sign-in	{name}: нужно войти
 Cursio cannot see whether it is signed in. If it is not, its first message will say so.	Cursio не видит, вошёл ли он. Если нет, об этом скажет его первое сообщение.
@@ -6293,10 +6303,11 @@ Thread copied as markdown	Тред скопирован как markdown
 {} {} is out	{} {}: вышла новая версия
 You have {installed}. Update opens the download page.	У вас {installed}. «Обновить» откроет страницу загрузки.
 You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; ничего не перезапускается, пока вы не скажете.
-You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; Cursio запускает её сам, когда это окно не видно, ничего не работает и не ждёт вас, а вы отошли на несколько минут.
+You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when you are away and nothing is running or waiting for you. Later holds that back until you open Cursio again.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; Cursio запускает её сам, когда вас нет на месте и ничего не работает и не ждёт вас. «Позже» откладывает это, пока вы снова не откроете Cursio.
 You have {installed}. Update runs `{line}`.	У вас {installed}. «Обновить» запускает `{line}`.
 You have {installed}. `{line}` will {words}.	У вас {installed}. `{line}` по словам самого агента: «{words}».
 {versions} · `{line}` will {words}.	{versions} · `{line}` по словам самого агента: «{words}».
+The newest, {newest}, has this too, so an update does not help until a newer one is checked.	В самой новой версии, {newest}, это тоже есть, так что обновление не поможет, пока не проверена более новая.
 {out}. `{line}` will {words}.	{out}. `{line}` по словам самого агента: «{words}».
 # The update that runs where Update is pressed: the row says how it goes (src/agent_update_run.rs, src/workspace/agent_update.rs)
 Updating	Обновляем

@@ -210,6 +210,19 @@ impl AgentNewer {
         }
     }
 
+    /// The agents of `record` whose newest version is one that their card knows not to work (`catalogue::update_mends`), with that version: only a card that has rows is asked, and a look that named no
+    /// newest version for an agent says nothing of it.
+    pub(super) fn newest_bad_in(record: &Record) -> Vec<(crate::vendors::VendorId, String)> {
+        crate::vendors::all()
+            .iter()
+            .filter_map(|&vendor| {
+                let spec = vendor.spec();
+                let look = record.agents.iter().find(|look| look.key == spec.key)?;
+                (!look.newest.is_empty() && !crate::catalogue::update_mends(spec, Some(&look.newest))).then(|| (vendor, look.newest.clone()))
+            })
+            .collect()
+    }
+
     /// The agents of `record` that the look found a newer version of, in the order of the Agents page, each with the line that its card updates it by (none: it is told and
     /// has no button). `About::read` takes them from the file of the check, and a test takes them from a record that a look of its own made.
     pub(super) fn found_in(record: &Record) -> Vec<AgentNewer> {
@@ -316,6 +329,9 @@ pub(super) struct About {
     pub(super) newer: Option<(String, String)>,
     /// The agents that the check found a newer version of, in the order of the Agents page (the page's own lines).
     pub(super) agents: Vec<AgentNewer>,
+    /// The agents whose NEWEST version, as the check named it, is itself one that their card knows not to work, each with that version: an update would give the same fault back, so the page offers none
+    /// and says so (`catalogue::update_mends`, `SettingsView::bad_newest`). It is told whether or not the agent is behind, for the one that runs may be that very version.
+    pub(super) newest_bad: Vec<(crate::vendors::VendorId, String)>,
     /// Whether the path of the settings file was copied by the page's button since the page was opened: the button says `Copied` then. `read`
     /// starts it again, and the page is read whenever it is opened, so a page that is opened again says `Copy path` again.
     pub(super) path_copied: bool,
@@ -362,6 +378,7 @@ impl About {
             installed,
             newer: None,
             agents: Vec::new(),
+            newest_bad: Vec::new(),
             path_copied: false,
             checked: None,
             checking: false,
@@ -382,6 +399,7 @@ impl About {
         let record = Record::load(&Record::path());
         let newer = repo.as_deref().and_then(|repo| record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(repo))));
         let agents = AgentNewer::found_in(&record);
+        let newest_bad = AgentNewer::newest_bad_in(&record);
         let standing = match Record::path().parent() {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
@@ -390,7 +408,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, panes: 0, ending: false, log: ServerLog::default() }
+        About { installed, newer, agents, newest_bad, path_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, panes: 0, ending: false, log: ServerLog::default() }
     }
 
     /// `Last checked 5m ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -452,6 +470,16 @@ impl SettingsView {
         }
         let vendor = crate::vendors::VendorId::from(super::agents_page::follows(entry)?);
         self.about.agents.iter().find(|one| one.vendor == vendor)
+    }
+
+    /// The newest version of this agent that the check named, when its card knows that one not to work either: then an update does not mend the version that runs, and the Agents page offers none and
+    /// says so (`About::newest_bad`). None while the switch is off (a switch that was just turned off takes it away at once, as `about_newer`), for an agent of the person's own, and where nothing is known.
+    pub(super) fn bad_newest(&self, entry: &Entry) -> Option<&str> {
+        if entry.own || !self.config.check_updates() {
+            return None;
+        }
+        let vendor = crate::vendors::VendorId::from(super::agents_page::follows(entry)?);
+        self.about.newest_bad.iter().find(|(one, _)| *one == vendor).map(|(_, newest)| newest.as_str())
     }
 
     /// The rows of the page, in one card: the version that runs, what holds the panes, the line that points to the updates on General, the agents' own Update and the settings file.

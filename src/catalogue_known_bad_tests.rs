@@ -84,3 +84,29 @@ fn what_a_program_said_is_kept_for_the_file_it_was_and_asked_again_when_the_file
     assert_eq!(known_bad_with(VendorId::Pi.spec(), std::slice::from_ref(&dir), LONG, Some(&kept)), None);
     assert_eq!(asks(), 2);
 }
+
+/// An update does not mend a version that is known not to work where the NEWEST version is inside the card's window too (Gemini CLI 0.72.1 was the newest and the last of its own window, and the Agents page offered
+/// an `Update` that gave the same version back); a newest version outside the window, or one that is not known, leaves the update as it was. The windows are the cards' own, so a card that widens its window moves this.
+#[cfg(unix)]
+#[test]
+fn an_update_is_no_mend_where_the_newest_version_is_inside_the_window_too_and_still_is_where_it_is_outside_or_not_known() {
+    let gemini = VendorId::Gemini.spec();
+    let row = gemini.known_bad[0];
+    assert!(!update_mends(gemini, Some(row.from)), "the first version of the window is the newest: an update gives a version that does not work");
+    assert!(update_mends(gemini, Some(row.before)), "the first version out of the window is a way out");
+    assert!(update_mends(gemini, Some("9.9.9")), "a version far past the window is one too");
+    assert!(update_mends(gemini, None), "where no newest version is known the update is offered as it was");
+    assert!(update_mends(gemini, Some("")), "a look that named nothing is not a version in a window");
+    assert!(update_mends(gemini, Some("not a version")), "and neither is a text that is no version");
+    // pi has a window of its own, and the same rule holds for it; a card with no row at all is mended by any update.
+    let pi = VendorId::Pi.spec().known_bad[0];
+    assert!(!update_mends(VendorId::Pi.spec(), Some(pi.from)));
+    assert!(update_mends(VendorId::Pi.spec(), Some(pi.before)));
+    assert!(VendorId::Claude.spec().known_bad.is_empty());
+    assert!(update_mends(VendorId::Claude.spec(), Some(row.from)), "a card without rows is no window for any version");
+    // The rows of the file of known bad versions count as the card's own: a window that only the file has is no mend either.
+    crate::known_bad_file::rows_in_tests(vec![crate::known_bad_file::Row { agent: VendorId::Claude, from: "1.0.0".into(), before: "2.0.0".into(), words: "x" }]);
+    assert!(!update_mends(VendorId::Claude.spec(), Some("1.5.0")), "inside a window that the file holds");
+    assert!(update_mends(VendorId::Claude.spec(), Some("2.0.0")));
+    crate::known_bad_file::rows_in_tests(Vec::new());
+}

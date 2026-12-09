@@ -600,6 +600,8 @@ impl Workspace {
                 first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1))
             };
             self.bar_away.replace(self.one_row_away(files_door));
+            // The Files button that the first head had no room for is the one line here that the room took, and the person's hiding is not (`one_row_away`).
+            self.bar_took.set(usize::from(!files_door && !self.config.bar_buttons().has("files")));
         }
         // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
         self.put_the_lights(top + head.height / 2.0, crate::sidebar::reveal::CAPSULE, window);

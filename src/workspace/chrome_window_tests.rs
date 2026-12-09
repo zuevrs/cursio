@@ -358,6 +358,24 @@ fn the_board_comes_back_while_something_waits_and_goes_again() {
     assert!(!quiet.board, "{quiet:?}");
 }
 
+/// The badge on the menu's button counts what the ROOM took and never what a person hid (`BarDraws::took`): a bar with room for everything took nothing, a button that a person hid is in `away` and not
+/// in `took` at any room, and every button that the room took is one of the menu's lines too.
+#[test]
+fn the_buttons_that_the_room_took_are_told_apart_from_the_ones_a_person_hid() {
+    let (nothing, calm) = (Hidden::saved(&[]), Hidden::calm(Place::Bar));
+    for hidden in [&nothing, &calm] {
+        let wide = bar_draws(900.0, hidden, false, true);
+        assert!(wide.took.is_empty(), "the room holds every button: {wide:?}");
+    }
+    assert!(bar_draws(900.0, &calm, false, true).away.contains(&"bar-board"), "a person's hiding is a line of the menu all the same");
+    assert!(!bar_draws(0.0, &nothing, false, true).took.is_empty(), "a bar with no room for its buttons took some");
+    for room in (-60..900).map(|room| room as f32) {
+        let (now, hidden) = (bar_draws(room, &nothing, false, true), bar_draws(room, &calm, false, true));
+        assert!(now.took.iter().all(|id| now.away.contains(id)), "a taken button is a line of the menu at {room}: {now:?}");
+        assert!(!hidden.took.contains(&"bar-board"), "the board that a person hid is theirs and not the room's at {room}: {hidden:?}");
+    }
+}
+
 /// The buttons of the bar, by their names: none of them may lie over another, or outside the window, at any width, with nothing hidden or with
 /// the calm set; and each width draws what the old rule drew (the board down to a window of 376, the files down to 328; the new task and the layout button are no buttons since fix417).
 #[gpui_kit::test]

@@ -192,15 +192,37 @@ pub(super) fn screen_words_for(who: &str) -> String {
 /// count from the first frame it has: `Starting omp… 6s`. The value did not change; the two meet.
 pub(super) const COUNT_FROM: Duration = Duration::from_secs(6);
 
-/// `starting_words_for` with the seconds that the start has gone on once it is a long one: `Starting omp… 14s` from `COUNT_FROM` on, written as the
-/// live line writes `· 40s` of a turn (`elapsed::took_secs`), so that a start that takes long reads as progress and not as a standstill. The first
+/// From how long into the start the count begins, and the line comes with it, for an agent whose card says that its FIRST start is long (`long_start_card`: dsh and Hermes Agent, whose launchers take about
+/// a minute): the first second, so that a person who waits a minute is shown from the beginning that the seconds are being counted and the start is not stuck. Every other card keeps its six quiet
+/// seconds (his A998d: a start that is no longer than the starts of his own window says nothing at all). Before this a long start was as quiet as any other for six seconds.
+pub(super) const LONG_COUNT_FROM: Duration = Duration::from_secs(1);
+
+/// When the count of a start begins, and its line comes, for the agent of this card: `LONG_COUNT_FROM` where the card names a long first start (`VendorSpec::initialize_within_secs`), else `COUNT_FROM`.
+/// An agent that has no card is a start like any other.
+pub(super) fn count_from_of(card: Option<&crate::vendors::VendorSpec>) -> Duration {
+    if card.is_some_and(|card| card.initialize_within_secs.is_some()) { LONG_COUNT_FROM } else { COUNT_FROM }
+}
+
+/// `count_from_of` for the agent that a Thread names (`who`, and `command` where it has not said who it is), found as `long_start_card` finds it.
+fn count_from_for(who: &str, command: Option<&str>) -> Duration {
+    count_from_of(crate::vendors::acp_vendor(&program_words(command), who, false))
+}
+
+/// `starting_words_for` with the seconds that the start has gone on once it is a long one: `Starting omp… 14s` from `from` on (`count_from_of`: six seconds, one for a card that names a long first start),
+/// written as the live line writes `· 40s` of a turn (`elapsed::took_secs`), so that a start that takes long reads as progress and not as a standstill. The first
 /// install of an adapter (`preparing`) has its own count and keeps it. `waited` is the time of the Thread's own run of frames of the line (`Silent::since`).
-pub(super) fn starting_words_at(who: &str, preparing: Option<u32>, waited: Duration) -> String {
+pub(super) fn starting_words_from(who: &str, preparing: Option<u32>, waited: Duration, from: Duration) -> String {
     let words = starting_words_for(who, preparing);
-    if preparing.is_some() || waited < COUNT_FROM {
+    if preparing.is_some() || waited < from {
         return words;
     }
     format!("{words} {}", crate::elapsed::took_secs(waited.as_secs()))
+}
+
+/// `starting_words_from` for the cards that keep the six quiet seconds, which is every card but those that name a long first start: what the tests say the common start by.
+#[cfg(test)]
+pub(super) fn starting_words_at(who: &str, preparing: Option<u32>, waited: Duration) -> String {
+    starting_words_from(who, preparing, waited, COUNT_FROM)
 }
 
 /// The card of the agent whose first start is long, when the Thread's agent is one, so that a person who reads `Starting Hermes Agent… 14s` is told it is not stuck: where the card names a start
@@ -248,14 +270,20 @@ pub(super) fn first_start_words(typical: u64) -> String {
 /// the count (every second to ten minutes, which `took_secs` tells to the second, and every minute after), and when the wait for the second line ends,
 /// whichever is first. A line has no clock of its own and the spinner asks for no frame where motion is off, so the card asks for a look at that moment.
 /// `counts` is false while the adapter is being put on this computer (that line is told its seconds by the server).
-pub(super) fn next_look(waited: Duration, after: Duration, counts: bool) -> Option<Duration> {
+pub(super) fn next_look_from(waited: Duration, after: Duration, counts: bool, from: Duration) -> Option<Duration> {
     let secs = waited.as_secs();
     let count = counts.then(|| match secs {
-        _ if waited < COUNT_FROM => COUNT_FROM,
+        _ if waited < from => from,
         0..600 => Duration::from_secs(secs + 1),
         _ => Duration::from_secs((secs / 60 + 1) * 60),
     });
     [count, (waited < after).then_some(after)].into_iter().flatten().filter(|at| *at > waited).min()
+}
+
+/// `next_look_from` for the cards that keep the six quiet seconds (`starting_words_at`).
+#[cfg(test)]
+pub(super) fn next_look(waited: Duration, after: Duration, counts: bool) -> Option<Duration> {
+    next_look_from(waited, after, counts, COUNT_FROM)
 }
 
 /// What the field says while the agent is not up (build89, `s3`): who it connects to, by the name its card gives it (`Claude`, `Codex`; its own
@@ -476,7 +504,8 @@ impl RenderOnce for Starting {
         };
         let stacked = |line: Div, under: Div| div().flex().flex_col().gap(px(S1)).child(line).child(under).into_any_element();
         // What the agent printed last goes at the foot of the lines of the wait, from the moment the count begins (`printed_words`); it is told of the agent and not of the time that went by, so a picture that takes no count has none of it.
-        let printed = |waited: Duration, element: AnyElement| match self.printed.as_deref().filter(|line| waited >= COUNT_FROM && !line.trim().is_empty()) {
+        let from = count_from_for(&self.who, self.command.as_deref());
+        let printed = |waited: Duration, element: AnyElement| match self.printed.as_deref().filter(|line| waited >= from && !line.trim().is_empty()) {
             Some(line) => div()
                 .flex()
                 .flex_col()
@@ -512,10 +541,10 @@ impl RenderOnce for Starting {
         }
         let waited = now.saturating_duration_since(state.read(cx).since);
         let after = silent_after(&self.who, self.command.as_deref());
-        let line = first(starting_words_at(&self.who, self.preparing, waited));
+        let line = first(starting_words_from(&self.who, self.preparing, waited, from));
         // The line is different from what is drawn at a few moments (when its count begins, at each change of it, at the end of the wait), and no one
         // else asks for a frame then (the spinner does not where motion is off): look again at the next one, once, when none is asked for already.
-        if let Some(at) = next_look(waited, after, self.preparing.is_none())
+        if let Some(at) = next_look_from(waited, after, self.preparing.is_none(), from)
             && state.read(cx).looked <= waited
         {
             state.update(cx, |silent, _| silent.looked = at);
@@ -531,7 +560,7 @@ impl RenderOnce for Starting {
         // agent and not of the time that went by, so a picture that takes no count has none of it.
         // A card that knows why its agent's start is long says it in every Thread; the words of a FIRST start are said only by the first Thread of the agent that waits this long (`long_start_line`); the next has the count alone.
         let long = long_start_card(&self.who, self.command.as_deref())
-            .filter(|_| waited >= COUNT_FROM)
+            .filter(|_| waited >= from)
             .and_then(|card| long_start_line(card, || says_long_first_start(card.key, window.current_view(), cx)));
         if waited < after {
             return printed(

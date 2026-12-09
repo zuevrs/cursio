@@ -143,6 +143,8 @@ pub(super) struct BarDraws {
     pub(super) carried: bool,
     /// The buttons of this side that are not drawn, whether a person hid them or the room took them: the one menu has a line for each.
     pub(super) away: Vec<&'static str>,
+    /// Of those, the ones that the room took and not the person's hiding: the badge on the menu's button counts them, so that a person who never hid anything sees there is more behind it.
+    pub(super) took: Vec<&'static str>,
 }
 
 /// `bar_draws_with` for a bar that holds the search and the one menu itself: the old rule, which `bar_keeps` says for every room with nothing hidden.
@@ -213,6 +215,7 @@ pub(super) fn bar_draws_for(activity: bool, files_left: bool, carried: bool, roo
     let tail = if carried { KEEPS_RIM } else { KEEPS_TAIL - design::rhythm::CONTROL };
     let split = chrome_buttons::visible(room - tail, slots, &hidden, chrome_buttons::BAR_ORDER);
     let away = chrome_buttons::buttons(chrome_buttons::Place::Bar).map(|button| button.id).filter(|id| split.undrawn(id)).collect();
+    let took = chrome_buttons::buttons(chrome_buttons::Place::Bar).map(|button| button.id).filter(|id| split.overflow.iter().any(|gone| gone == id)).collect();
     BarDraws {
         palette: split.draws("palette") && !carried,
         board: split.draws("bar-board"),
@@ -221,6 +224,7 @@ pub(super) fn bar_draws_for(activity: bool, files_left: bool, carried: bool, roo
         activity: split.draws("bar-activity"),
         carried,
         away,
+        took,
     }
 }
 
@@ -1376,12 +1380,17 @@ impl Workspace {
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
         // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)
+        let mut took = draws.took.len();
         if !carried && (search_given_up || (self.bar_over_the_heads() && room < KEEPS_TAIL)) {
             draws.palette = false;
             if !draws.away.contains(&"palette") {
                 draws.away.push("palette");
+                // It was not a person's hiding that took it (that one is in `away` already), so it is one of the lines the badge counts.
+                took += 1;
             }
         }
+        // The plus that went to the one menu for want of room is counted too, and nothing else of what the doors' plan or a person's hiding leaves out: the badge says what did not fit.
+        self.bar_took.set(took + usize::from(plus_given_up));
         // The last head of the row stops short of where the buttons begin: the place the last frame measured, or until there is one what their slots say (`head_row.rs`).
         if merged {
             self.note_group_left(window_width, &draws, mark_room + caption);

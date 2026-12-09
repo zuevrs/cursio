@@ -47,6 +47,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // Mended to the new fact: the colour a person gave a tab (`tab_wash`) lies over the whole pill with the form of the chip, one more capsule of the tab.
     ("src/workspace/bar.rs", "tab 8, icon 1", "the chips of the tabs and their landing and ring are capsules (the bar's design), the colour a person gave a tab lies over its pill in the chip's own form, the two fades at the ends of the strip in its capsule have the round end of that capsule (so that a square corner does not stand out of it), and the round buttons of the bar stand in a plate"),
     ("src/workspace/bar_capsules.rs", "plate 1", "the plate of a group of round things in the bar"),
+    ("src/workspace/bar_menu.rs", "count 1", "the number at the menu button's corner: how many buttons the bar had no room for, read and not pressed"),
     ("src/workspace/lights_capsule.rs", "plate 1", "the plate of the window's three round buttons in the bar that hides, as the plates of the groups beside it (b4430)"),
     ("src/workspace/browser_view/native_pane.rs", "tab 1", "the chip of a tab of the browser's own strip is a capsule, as the window's tabs are"),
     ("src/workspace/browser_view/tab_chip.rs", "tab 1", "the chip of a tab of the browser is a capsule, as the window's tabs are"),

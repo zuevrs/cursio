@@ -1,7 +1,9 @@
 //! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). It is ONE screen and asks nothing about which agent to start or which tab to
 //! open: a mark for each agent that Cursio knows with its name under it and one dot on it (lit where its program is here, amber where the agent says it is signed out, quiet
-//! where it is not here), one sentence that is also the words of the one switch, and Continue. It has no link, no block of text, no instruction and no button to sign in or to
-//! install: what an agent still needs is said where the agent is used (its Thread, Settings, Agents), and what a mark stands for is said by the mark when it is rested on.
+//! where it is not here), one dim line that names the colours of the dots (`legend`: only the colours that stand), one sentence that is also the words of the one switch, and Continue. It has no
+//! link, no block of text, no instruction and no button to sign in or to install: what an agent still needs is said where the agent is used (its Thread, Settings, Agents) and, where there
+//! is no agent that Continue can write for, by the one line that says why and where to go next (`plan::none_found_line`, `plan::sign_in_line_of`); what a mark stands for is said by the
+//! legend and by the mark when it is rested on. The agents that could not be set up for one reason are told in one red line (`by_cause`).
 //!
 //! Continue gives each agent that is here what its card says (`welcome::plan`), with the code that the Set up switch of Settings, Agents runs, and goes away to the first tab, which is
 //! what a new tab is (`Workspace::open_first_tab`): an empty Thread with the agent that is here, in which no word is sent until the person writes, or a plain shell where
@@ -264,17 +266,44 @@ pub(crate) fn tail(text: &str, most: usize) -> String {
     format!("\u{2026}{}", crate::graphemes::tail(text, most.saturating_sub(1)))
 }
 
-/// What went wrong with one agent, as a sentence a person can use: the first of the lines that the writing gave, with the agent's name
+/// Why the writing for one agent failed, as the words that follow the colon of the sentence a person reads: the first of the lines that the writing gave, with the agent's name
 /// not said twice, the name of the program that said it left off (the line is the command line's) and the number of the system's error
-/// left off (the words before it say the same).
-fn why_not(agent: Agent, lines: &[String]) -> String {
+/// left off (the words before it say the same). Where the writing gave no line, the words say that the settings could not be written.
+fn cause_of(agent: Agent, lines: &[String]) -> String {
     let title = agent.title();
     let first = lines.first().map(String::as_str).unwrap_or(tr!("its settings could not be written"));
     let first = first.strip_prefix("cursio: ").unwrap_or(first);
     let cause = first.strip_prefix(&format!("{title}: ")).unwrap_or(first);
     let cause = cause.strip_prefix("cursio: ").unwrap_or(cause);
     let cause = cause.find(" (os error").map_or(cause, |at| &cause[..at]);
-    tr_f!("{title} could not be set up: {cause}.", title = title, cause = cause.trim().trim_end_matches('.'))
+    cause.trim().trim_end_matches('.').to_string()
+}
+
+/// The sentence for the agents that could not be set up for ONE reason: an agent alone is named, and several are named together (`plan::names`: three by their names, more by their
+/// number), so that a reason that the folders of all of them share (a home that cannot be written to) is said once and not once for each.
+fn failure_said(agents: &[Agent], cause: &str) -> String {
+    match agents {
+        [one] => tr_f!("{title} could not be set up: {cause}.", title = one.title(), cause = cause),
+        _ => tr_f!("{names} could not be set up: {cause}.", names = plan::names(agents), cause = cause),
+    }
+}
+
+/// What went wrong with one agent, as a sentence a person can use (`cause_of`, said with its name): the one-agent form that the tests say it by, the window gathers the agents of one reason (`by_cause`).
+#[cfg(test)]
+fn why_not(agent: Agent, lines: &[String]) -> String {
+    failure_said(&[agent], &cause_of(agent, lines))
+}
+
+/// The agents that failed, gathered by the reason they gave, in the order each reason first came: one entry for each reason, with the agents it is the reason of.
+fn by_cause(failed: &[(Agent, String)]) -> Vec<(Vec<Agent>, String)> {
+    let mut groups: Vec<(Vec<Agent>, String)> = Vec::new();
+    for (agent, cause) in failed {
+        match groups.iter_mut().find(|(_, said)| said == cause) {
+            Some((agents, _)) => agents.push(*agent),
+            None => groups.push((vec![*agent], cause.clone())),
+        }
+    }
+    groups
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, and where their folders are (none:
@@ -304,7 +333,7 @@ pub struct WelcomeView {
     on: bool,
     /// The agents that Continue has set up.
     done: Vec<Agent>,
-    /// The agents that it could not set up, and why, in a sentence each.
+    /// The agents that it could not set up, and the reason each gave (`cause_of`); the red lines say each reason once (`by_cause`).
     failed: Vec<(Agent, String)>,
     /// Whether Continue has put a failure in front of the person once: the next Continue goes on whatever it finds.
     tried: bool,
@@ -527,20 +556,26 @@ impl WelcomeView {
             out.push_str(&format!("  {}: {word}\n", row.agent.title()));
         }
         let readiness = plan::readiness(&self.rows);
+        // The one dim line that names the colours of the dots, each as the dump says its colour (`legend: green Ready or found | grey Not installed`).
+        let legend = self.legend();
+        if !legend.is_empty() {
+            let entries: Vec<String> = legend.iter().map(|entry| format!("{} {}", entry.colour.name(), entry.words)).collect();
+            out.push_str(&format!("  legend: {}\n", entries.join(" | ")));
+        }
         if self.asking {
             out.push_str(&format!("  line: {}\n", tr!(LOOKING)));
             out.push_str("  still asking the programs\n");
         } else if readiness.none_found() {
-            out.push_str(&format!("  line: {}\n", plan::none_found()));
-        } else if let Some(agent) = readiness.lone_sign_in() {
-            out.push_str(&format!("  line: {}\n", plan::sign_in_line(agent)));
+            out.push_str(&format!("  line: {}\n", plan::none_found_line()));
+        } else if let Some(agents) = readiness.sign_in_only() {
+            out.push_str(&format!("  line: {}\n", plan::sign_in_line_of(agents)));
         }
         if !self.done.is_empty() {
             let names: Vec<&str> = self.done.iter().map(|agent| agent.title()).collect();
             out.push_str(&format!("  set up: {}\n", names.join(", ")));
         }
-        for (_, why) in &self.failed {
-            out.push_str(&format!("  failed: {why}\n"));
+        for (agents, cause) in by_cause(&self.failed) {
+            out.push_str(&format!("  failed: {}\n", failure_said(&agents, &cause)));
         }
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
@@ -600,7 +635,7 @@ impl WelcomeView {
             if lines.is_empty() {
                 self.done.push(agent);
             } else {
-                self.failed.push((agent, why_not(agent, &lines)));
+                self.failed.push((agent, cause_of(agent, &lines)));
             }
         }
         // The adapter of each agent that is given a Thread is put on this computer now, while the person reads on, so that the first Thread of
@@ -694,18 +729,54 @@ impl WelcomeView {
     /// How the dot of an agent's mark is lit: the colour of what Cursio knows of it. Green where it is here (ready, or found with nothing said of its sign-in), amber where
     /// it said it is signed out, quiet where it is not here, red where setting it up failed; none while the programs are still being asked.
     fn light(&self, row: &Row) -> Option<Hsla> {
-        let theme = self.theme;
         if self.asking {
             return None;
         }
-        if self.failed.iter().any(|(agent, _)| *agent == row.agent) {
-            return Some(theme.danger);
+        Some(self.ink(plan::Colour::of(Dot::of_row(row), self.failed.iter().any(|(agent, _)| *agent == row.agent))))
+    }
+
+    /// The colour a dot is drawn in (the marks' and the legend's: one table, so that the line that names the dots is in the colours of the dots).
+    fn ink(&self, colour: plan::Colour) -> Hsla {
+        let theme = self.theme;
+        match colour {
+            plan::Colour::Green => theme.ok,
+            plan::Colour::Amber => theme.warn,
+            plan::Colour::Grey => theme.text_faint,
+            plan::Colour::Red => theme.danger,
         }
-        Some(match Dot::of_row(row) {
-            Dot::Ready | Dot::Found => theme.ok,
-            Dot::NeedsSignIn => theme.warn,
-            Dot::NotInstalled => theme.text_faint,
-        })
+    }
+
+    /// What the dots on the marks stand for, each colour once (`plan::legend`): none while the programs are still being asked (no dot is lit yet).
+    fn legend(&self) -> Vec<plan::Entry> {
+        if self.asking {
+            return Vec::new();
+        }
+        let failed: Vec<Agent> = self.failed.iter().map(|(agent, _)| *agent).collect();
+        plan::legend(&self.rows, &failed)
+    }
+
+    /// The one dim line under the marks that names the dots: a small dot in the colour of each, and its words after it, side by side and breaking to a second line where the card is
+    /// too narrow for one. None while there is nothing to name.
+    fn legend_line(&self, entries: &[plan::Entry]) -> Option<AnyElement> {
+        if entries.is_empty() {
+            return None;
+        }
+        let theme = self.theme;
+        let line = div().flex_none().pt(px(self.gap(6.0, 12.0))).flex().flex_wrap().justify_center().gap_x(px(14.0)).gap_y(px(2.0)).text_size(px(NAME)).line_height(px(14.0)).text_color(theme.text_dim);
+        Some(
+            named(
+                line.children(entries.iter().map(|entry| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .child(widgets::dot(self.ink(entry.colour), 7.0))
+                        .child(SharedString::from(entry.words.clone()))
+                })),
+                || "welcome-legend".to_string(),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The mark of one agent: its tile with the dot at the tile's corner, its name under it. An agent that is not installed is its tile at half and its name quiet. The dot says
@@ -888,7 +959,7 @@ impl Render for WelcomeView {
             self.bring_why -= 1;
             if self.bring_why > 0 {
                 cx.notify();
-            } else if let Some(line) = self.scroll.bounds_for_item(1) {
+            } else if let Some(line) = self.scroll.bounds_for_item(1 + usize::from(!self.legend().is_empty())) {
                 let (view, taken) = (self.scroll.bounds(), self.scroll.offset());
                 let fade = f32::from(px(FADE).min(view.size.height / 2.0));
                 let ends = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| (f32::from(bounds.top()), f32::from(bounds.bottom()));
@@ -912,11 +983,23 @@ impl Render for WelcomeView {
         // What Continue gives stands under it and is never scrolled out of the first view: ONE line or ONE switch with its sentence, whichever way things stand. The foot with Continue is under that.
         let mut parts: Vec<AnyElement> =
             vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(marks_per_row(f32::from(viewport.width)))).into_any_element()];
-        for (agent, why) in &self.failed {
-            let slug = probe::slug(agent.title(), String::new);
+        // The dots are named once, in one dim line under the marks (`legend_line`); the reasons that Continue was refused stand under it, one line for each reason (`by_cause`) and not for each agent.
+        parts.extend(self.legend_line(&self.legend()));
+        let reasons = by_cause(&self.failed);
+        let last = reasons.len().saturating_sub(1);
+        for (at, (agents, cause)) in reasons.into_iter().enumerate() {
+            let slug = probe::slug(agents[0].title(), String::new);
+            // What a person does next is said once, at the end of the last reason: the next Continue tries those agents again and goes on, whatever it finds (`press_continue`).
+            let said = if at == last { format!("{} {}", failure_said(&agents, &cause), tr!("Continue tries again, then goes on.")) } else { failure_said(&agents, &cause) };
             parts.push(
                 named(
-                    div().flex_none().pt(px(8.0)).text_size(px(12.5)).line_height(px(18.0)).text_color(theme.danger).child(SharedString::from(why.clone())),
+                    div()
+                        .flex_none()
+                        .pt(px(8.0))
+                        .text_size(px(12.5))
+                        .line_height(px(18.0))
+                        .text_color(theme.danger)
+                        .child(no_widow(&said)),
                     move || format!("welcome-failed-{slug}"),
                 )
                 .into_any_element(),
@@ -932,11 +1015,11 @@ impl Render for WelcomeView {
             let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
             Some(self.line(looking).text_color(theme.text_dim).into_any_element())
         } else if readiness.none_found() {
-            Some(self.line(plan::none_found()).into_any_element())
+            Some(self.line(no_widow(&plan::none_found_line())).into_any_element())
         } else if readiness.serves() {
             Some(self.switch_row(window, cx))
         } else {
-            readiness.lone_sign_in().map(|agent| self.line(plan::sign_in_line(agent)).into_any_element())
+            readiness.sign_in_only().map(|agents| self.line(no_widow(&plan::sign_in_line_of(agents))).into_any_element())
         };
         // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own).
         let settle = settle.filter(|_| !on_folders).map(|one| div().id("welcome-settle").flex_none().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).child(one));
@@ -1192,5 +1275,23 @@ mod tests {
                 "Claude Code could not be set up: cannot link ~/.claude/skills/cursio: Permission denied."
             );
         }
+    }
+
+    /// A reason that several agents share is ONE entry (a refused Continue with a home that cannot be written to was one red sentence for each of thirteen agents), in the order the reasons
+    /// came, and a reason that one agent alone has stays that agent's own sentence, as it was.
+    #[test]
+    fn the_agents_that_failed_for_one_reason_are_one_line_and_each_other_reason_is_its_own() {
+        let denied = "cannot write the settings: Permission denied".to_string();
+        let exists = "cannot link the skill: File exists".to_string();
+        let failed = vec![(Agent::Claude, denied.clone()), (Agent::Pi, exists.clone()), (Agent::Codex, denied.clone()), (Agent::Cursor, denied.clone())];
+        assert_eq!(by_cause(&failed), vec![(vec![Agent::Claude, Agent::Codex, Agent::Cursor], denied), (vec![Agent::Pi], exists)]);
+        assert!(by_cause(&[]).is_empty());
+        // The agents of one reason are named in one sentence, three by their names and more by their number (`plan::names`), so that the line stays one line.
+        let three = failure_said(&[Agent::Claude, Agent::Codex, Agent::Cursor], "x");
+        assert!([Agent::Claude, Agent::Codex, Agent::Cursor].iter().all(|agent| three.contains(agent.title())), "{three}");
+        let four = failure_said(&[Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Pi], "x");
+        assert!(four.contains('4') && !four.contains(Agent::Claude.title()), "{four}");
+        // An agent alone is the sentence it always was.
+        assert_eq!(failure_said(&[Agent::Pi], "x"), why_not(Agent::Pi, &["x".to_string()]));
     }
 }

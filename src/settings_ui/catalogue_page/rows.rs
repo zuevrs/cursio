@@ -124,10 +124,16 @@ impl SettingsView {
     }
 
     /// How the agent stands: what `stand_of` says of its program, unless the look at the program found a version that its card knows not to work, and
-    /// then it needs an update, in the headline and in the dot, and not the green word that the line under it denies (`fix292_pi_card_honest`).
+    /// then it needs an update, in the headline and in the dot, and not the green word that the line under it denies (`fix292_pi_card_honest`). It does not
+    /// where the newest version is itself one that the card knows not to work (`bad_newest`): an update would give the same version back, so the row says nothing of one and the words under it say why.
     pub(super) fn row_stand(&self, entry: &Entry, state: &State, line: &Line) -> Stand {
         let stand = stand_of(state, line);
-        if self.catalogue.bad.contains_key(&entry.id) { stand.when_known_bad() } else { stand }
+        if self.update_for_bad(entry) { stand.when_known_bad() } else { stand }
+    }
+
+    /// Whether the version that the look found not to work is one that an update mends: the version is known not to work and the newest one is not (or is not known).
+    pub(super) fn update_for_bad(&self, entry: &Entry) -> bool {
+        self.catalogue.bad.contains_key(&entry.id) && self.bad_newest(entry).is_none()
     }
 
     /// The line that mends the version that the look found not to work: the `fix_line` of the card's row that said the words, where it has one (the
@@ -180,9 +186,12 @@ impl SettingsView {
                 };
                 out.push_str(&format!("  newer {}: {} [{button}]\n", entry.id, newer.sentence()));
             }
-            // A version that the card knows not to work: the card's words.
+            // A version that the card knows not to work: the card's words, and the newest version when that one is known not to work either (no update is offered then).
             if let Some(words) = self.catalogue.bad.get(&entry.id) {
                 out.push_str(&format!("  bad {}: {words}\n", entry.id));
+                if let Some(newest) = self.bad_newest(entry) {
+                    out.push_str(&format!("  bad newest {}: {newest}\n", entry.id));
+                }
             }
         }
         out

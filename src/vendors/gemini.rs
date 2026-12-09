@@ -230,13 +230,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The fault of its hooks over ACP (see `can_take_session_start_hint`; the source is `github.com/google-gemini/gemini-cli/issues/30129`), for the versions from the one in which it was first seen to the newest that was run. The issue
     // names 0.66.0, and the two real runs since, 0.68.0 (2026-11-21) and 0.72.1 (2026-12-08), BOTH had it (over ACP their `SessionStart`, `BeforeTool`, `AfterTool` and `Notification` did not fire), so the window is 0.66.0 up to and
     // with 0.72.1. 0.66.1 to 0.67.x and 0.69.x to 0.71.x were never run, but the issue names no version that mends it and both ends were seen with the fault, so they are in. A version after 0.72.1 is out until one is run: a window that
-    // reached up to a version that nobody saw would say "known not to work" of it. A person who runs a version of the window is told so, with an `Update` that types the card's npm line, which gets the newest one (0.72.1 was the newest on
-    // 2026-12-08, so for now it gets the same one, and the words say "update it when a newer one is out"). `gemini_tune_tests` pins the window; a wider one goes into `known_bad.json` (`known_bad_file`) when someone decides it. A copy that
+    // reached up to a version that nobody saw would say "known not to work" of it. A person who runs a version of the window is told so, with an `Update` that types the card's npm line, which gets the newest one: unless the newest version that the check named is itself in the window (0.72.1 was the
+    // newest on 2026-12-08, so the line only gave the same version back), and then the page offers none and says so (`catalogue::update_mends`); the words below say what works meanwhile, so they need no "update it". `gemini_tune_tests` pins the window; a wider one goes into `known_bad.json` (`known_bad_file`) when someone decides it. A copy that
     // brew put there is not taken by the button, for no page that was read gives a line of brew that updates it. A Thread works in every version: it takes its state and its asks from ACP.
     known_bad: &[super::first_hour::KnownBad {
         from: "0.66.0",
         before: "0.72.2",
-        words: "In this Gemini CLI the SessionStart and Notification hooks never run over ACP (github.com/google-gemini/gemini-cli/issues/30129), so a Thread takes its state from ACP alone and only its own screen reports through hooks; update it when a newer one is out.",
+        words: "In this Gemini CLI the SessionStart and Notification hooks never run over ACP (github.com/google-gemini/gemini-cli/issues/30129). A Thread does not need them: it takes its state over ACP, so it works as usual. Only Gemini CLI's own screen reports through hooks.",
         fix_line: NPM_LINE,
     }],
     // The first screens of a real 0.68.0 (2026-11-21) in a folder that it had not met: `Do you trust the files in this folder?` with `1. Trust folder (NAME)` (the default), `2. Trust parent folder (NAME)` and

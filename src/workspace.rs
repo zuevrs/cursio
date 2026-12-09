@@ -3076,6 +3076,8 @@ pub struct Workspace {
     /// The buttons of the bar that the last frame did not draw, whether a person hid them or the room took them (`bar::bar_draws`): the
     /// bar's one menu has a line for each, and is built from here when it opens.
     bar_away: std::cell::RefCell<Vec<&'static str>>,
+    /// How many of those lines the room took and not a person's hiding (`bar::BarDraws::took`, and the plus that gave way): the badge on the one menu's button says it.
+    bar_took: Cell<usize>,
     chip_width: Rc<Cell<f32>>,
     /// What the strip keeps for the band of a carried chip and for the plate of the picked tab (`strip_moves.rs`): in memory, never saved.
     strip_moves: Rc<strip_moves::StripMoves>,
