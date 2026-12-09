@@ -468,6 +468,11 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         Some(&OWN_LOG)
     }
 
+    /// Found with a real OpenCode on 2026-12-09: `opencode-pty`, the manager of the terminals of its commands (`own_programs`), which it starts when a command first goes to the background and keeps to the end of the session.
+    fn own_programs(&self) -> &'static [&'static str] {
+        &["opencode-pty"]
+    }
+
     /// The refusal of a model that is not an id (`MODEL_ID_REFUSAL`), when it is the whole answer, is the failure of a model that is not to be had: the window words it as its own line with
     /// the press that picks another model, and the turn does not end in a green `Done` under the agent's sentence (b2375). The sentence stays as the agent said it. The same words among
     /// others are an answer, and so is any cut piece of them.

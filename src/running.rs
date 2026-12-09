@@ -8,7 +8,9 @@
 //! own machinery, which is not a thing it LEFT: the helper that `claude` starts, the servers of its plugins. What tells the two apart is when a
 //! process began. A command's call has a beginning and an end that the engine sees; a process that began while a command's call was open and
 //! is still there after it ended is what that command left (`Watch::look`); one that began when no command ran, and stays, is the agent's own
-//! and is listed apart (`Watch::own_rows`, b2648): a name and a time, no Stop, and nothing in it keeps the Thread awake.
+//! and is listed apart (`Watch::own_rows`, b2648): a name and a time, no Stop, and nothing in it keeps the Thread awake. A program that the
+//! agent's card names as its own machinery (`Look::own`) is that, whenever it began: one that an agent starts in a command's call (OpenCode's
+//! manager of terminals) and keeps for the session is no leaving of the command.
 //!
 //! Everything here is data in, data out: `Watch` is given the calls and the looks and answers with rows, so that a test makes both up and a
 //! real process is needed only for the two small functions at the end (`scan`, which reads the system, and `end`, which signals).
@@ -71,6 +73,9 @@ pub struct Look<'a> {
     /// The numbers of programs that a pane runs. A program in a pane is in the rail already and is not left behind by anything, and what
     /// runs under it is its own.
     pub panes: &'a [i32],
+    /// The names (`name_of`) of the programs that the agent's card says are its own machinery wherever they began (`VendorAcpQuirks::own_programs`): one of them is never what a command left,
+    /// even when it began in the call of one, and what runs under it is looked at as it is.
+    pub own: &'a [&'a str],
 }
 
 /// A program that was left running, as a window is told of it.
@@ -261,6 +266,11 @@ impl Watch {
             if self.left.contains(&key) || is_in_a_pane(seen, &by_pid, look.panes) {
                 continue;
             }
+            // What the agent's card names as its own machinery is its own whenever it began: the time of a command's call says nothing of it (`Look::own`).
+            if is_named_in(&seen.name, look.own) {
+                outside.push(seen);
+                continue;
+            }
             let ago = i64::try_from(look.unix.saturating_sub(seen.started).saturating_mul(1000)).unwrap_or(i64::MAX);
             let born = i64::try_from(look.at.as_millis()).unwrap_or(i64::MAX).saturating_sub(ago);
             if !self.in_a_span(born) {
@@ -392,6 +402,13 @@ impl Watch {
 
 fn key_of(seen: &Seen) -> Key {
     (seen.pid, seen.started)
+}
+
+/// Whether the program called `name` (`name_of`) is one of `names`, as a card writes them: the same letters in any case, and without the `.exe` that Windows puts after a program.
+fn is_named_in(name: &str, names: &[&str]) -> bool {
+    let lowered = name.to_ascii_lowercase();
+    let bare = lowered.strip_suffix(".exe").unwrap_or(&lowered);
+    names.iter().any(|own| bare == own.to_ascii_lowercase())
 }
 
 /// Whether the process stands under one of `mothers` (as a child process stands under its server), as far up as a tree can be followed.
@@ -557,6 +574,8 @@ mod seen_tests;
 mod listed_tests;
 #[cfg(test)]
 mod own_tests;
+#[cfg(test)]
+mod named_own_tests;
 #[cfg(all(test, windows))]
 mod windows_end_tests;
 #[cfg(all(test, windows))]

@@ -16,7 +16,7 @@ fn seen(pid: i32, ppid: i32, started_at: u64, name: &str) -> Seen {
 }
 
 fn look_at<'a>(at: u64, seen: &'a [Seen]) -> Look<'a> {
-    Look { at: secs(at), unix: EPOCH + at, seen, panes: &[] }
+    Look { at: secs(at), unix: EPOCH + at, seen, panes: &[], own: &[] }
 }
 
 /// A watch that ran one command from second 10 to second 12, and nothing else.
@@ -124,8 +124,8 @@ fn the_agents_own_hold_no_stop_no_lines_of_output_and_no_folder() {
 fn a_program_of_a_pane_is_not_the_agents_own() {
     let mut watch = after_one_command();
     let procs = [seen(500, 1, 1, "vim"), seen(501, 500, 2, "node_repl")];
-    watch.look(&Look { at: secs(13), unix: EPOCH + 13, seen: &procs, panes: &[500] });
-    watch.look(&Look { at: secs(40), unix: EPOCH + 40, seen: &procs, panes: &[500] });
+    watch.look(&Look { at: secs(13), unix: EPOCH + 13, seen: &procs, panes: &[500], own: &[] });
+    watch.look(&Look { at: secs(40), unix: EPOCH + 40, seen: &procs, panes: &[500], own: &[] });
     assert!(watch.own_rows().is_empty(), "a pane's program is in the rail already, and what runs under it is its own");
 }
 

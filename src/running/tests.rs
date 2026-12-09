@@ -23,7 +23,7 @@ fn seen(pid: i32, ppid: i32, started_at: u64, name: &str) -> Seen {
 }
 
 fn look_at<'a>(at: u64, seen: &'a [Seen], panes: &'a [i32]) -> Look<'a> {
-    Look { at: secs(at), unix: EPOCH + at, seen, panes }
+    Look { at: secs(at), unix: EPOCH + at, seen, panes, own: &[] }
 }
 
 /// A watch that ran one command from second 10 to second 12 and has looked twice at `procs`, at 13 and 15.

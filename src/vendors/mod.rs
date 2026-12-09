@@ -460,6 +460,9 @@ mod dsh_helper_rows_tests;
 // What dsh's card reads of its helpers from the three answers that its ACP profile gives (`subagent`, `list_agents`, `wait_agent`): the real frames of `traces/dsh/dsh_first.jsonl` with their words replaced, and the shapes that only look like them.
 #[cfg(test)]
 mod dsh_helpers_tests;
+// The programs that a card names as the agent's own machinery (`own_programs`): so far OpenCode's manager of terminals.
+#[cfg(test)]
+mod own_programs_tests;
 // What Droid's card reads of a helper from the two frames of its `Task` call that say it (`Running in background` and the report that ends the call): the real frames of `traces/droid/droid_helper.jsonl` and the shapes that look like them.
 #[cfg(test)]
 mod droid_helpers_tests;
@@ -1769,6 +1772,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// Stop ends its helpers.
     fn stop_leaves_helpers_note(&self, _count: usize) -> Option<String> {
         None
+    }
+
+    /// The names of the programs that this agent starts for its own work and keeps for as long as its session lasts, as the tray calls a program (`running::name_of`). A process by one of these names is the agent's own
+    /// machinery wherever it began, even in the call of a command: it is never what that command left (no row in the tray, no Stop, nothing that keeps the Thread awake), and what runs under it is looked at as it is.
+    /// SEEN on OpenCode (a real run of 2026-12-09, with a command that went to the background): the first such command makes it start `opencode-pty`, the manager of the terminals of its commands, which began in the
+    /// call of that command and stays to the end of the session. Told apart by the time alone it was listed as what the command left, stood for the command under it by a name that nobody knows, was still listed after
+    /// the command ended and kept the Thread from sleeping for good. Empty for every agent whose own programs were not seen to begin in a command.
+    fn own_programs(&self) -> &'static [&'static str] {
+        &[]
     }
 }
 

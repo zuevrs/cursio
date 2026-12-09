@@ -76,7 +76,9 @@ impl Engine {
             self.tray.watch.close_all(self.now);
         }
         // No pane's program is among the processes under an agent (a pane is begun by the server and not by the agent), so none is named.
-        self.tray.watch.look(&Look { at: self.now, unix, seen: &seen, panes: &[] });
+        // What the card names as the agent's own machinery is no command's leaving, wherever it began (`VendorAcpQuirks::own_programs`).
+        let own: &[&str] = self.vendor().map_or(&[], |card| card.acp_quirks.own_programs());
+        self.tray.watch.look(&Look { at: self.now, unix, seen: &seen, panes: &[], own });
         self.tell_tray(out);
         // A command that the agent said went to the background and that this look found left running is listed as the program it is, with its own Stop (`background.rs`).
         self.background_covered(out);

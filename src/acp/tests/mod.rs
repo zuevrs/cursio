@@ -1131,6 +1131,8 @@ mod dsh_no_key;
 mod start_error_mode;
 // The agent's own machinery, told apart from what its commands left: the engine keeps what began outside every command and tells it as its own (b2648).
 mod tray_own;
+// OpenCode's manager of terminals is the agent's own machinery and no leaving of a command, though it began in a command's call (`own_programs`).
+mod tray_opencode_pty;
 // The person's own instructions, one text of Settings that every agent is told: in the system prompt where the agent takes it, as a note at the first turn where it does not (b2751).
 mod custom_instructions;
 // Cursio's tool that asks the person for a secret at the Thread's door: the values go to the project's dotenv file and to nothing else, in no event, row, log or file of the run (b2752).
