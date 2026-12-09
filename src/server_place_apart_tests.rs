@@ -115,9 +115,10 @@ fn a_keyless_start() -> Launch {
     Launch { parent_pane: Some(MANAGER), ..Launch::default() }
 }
 
-/// The pause of a test: a moment, not the second that a look takes.
+/// The pause of a test: a moment, not the second that a look takes. A start that waits says where it stands again after a minute of looks, which is sixty of them whatever a look takes in time, so the moment is long
+/// enough that a test that is slow to read what it was told on a busy machine does not meet a second word that it does not wait for.
 fn a_moment(_: Duration) {
-    std::thread::sleep(Duration::from_millis(5));
+    std::thread::sleep(Duration::from_millis(25));
 }
 
 /// A pause that waits at each look until the test lets it go on, so that a test can do what it does between two looks. A gate that the test has dropped is a moment, as `a_moment` is.
