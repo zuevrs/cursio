@@ -2,6 +2,67 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.10 - 2026-12-09
+
+### In short
+
+- The first screen is a mark for each agent, one sentence with its switch, and Continue
+- An agent can ask for an Automation, and a GitHub pull request can start one
+- Background helpers of Droid, dsh, Hermes Agent and Antigravity stay at work in the Thread
+- Claude Code and Codex are offered only where their own program is installed
+
+### Agents
+
+- Claude Code and Codex are listed as installed or ready only where their own program is: a bundled adapter no longer makes an agent look installed or ready, the menus, the palette, the Agents page and the first screen follow the agent's own program, and no adapter is fetched for an agent that is not on the Mac; an older version of an agent's adapter is removed once a newer one runs, where it used to stay on the disk
+- A first start in a new home can take minutes: dsh and Hermes Agent are waited for past the usual time while they print or say they are preparing, for a quarter of an hour at most, a slow start says what the agent printed last, and a signed-out dsh is told to sign in
+- dsh: a helper that runs in the background stays at work in the list of helpers, and its parent is no longer called done while it works, until the agent lists its agents, a wait ends or the turns close it; `Stop` ends the turn and not the helper, a note under it says that the helper goes on and who ends it, and the end of the next turn that goes well closes its row as stopped
+- dsh over its SDK (`[agent_route]`, `dsh = "sdk"`): a note says what woke the agent (a settled subagent, a job or a message), a `Stop` ends its helpers with the process, and the Thread says that dsh starts again after a `Stop` and that what you type waits until it is open
+- A dsh with no key for its model route is told as `dsh is not signed in` on its terminal screen, in the rail and in the footer, as its Thread already did, and a tool's own words about a missing API key are no longer taken for an agent that is not signed in
+- Droid: a helper that runs in the background shows as a helper at work and its card ends with its report, a command it ran in the background is no longer shown as stopped when its turn ends or you press `Stop` and its row ends when the command's process is gone, and a side question (`Ask on the side`) is answered in its spec mode, which only reads
+- Hermes Agent and Antigravity: a helper that runs in the background stays at work until its own end, even past the turn that began it, and its card ends with it
+- Hermes Agent and Droid show the agent's own line under each mode, and `Shift+Tab` skips full access there too; Hermes Agent's default mode wears the plain dot and not the lock, because it asks before edits only, and Accept Edits and Don't Ask wear the pencil
+- omp: a deck of yes/no cards is one question row for each card, and a card you skip is left out of the answer; the words half typed in omp's own box reach the Thread in all eight shapes that box can be drawn in, and `cursio agent explain` finds its prompt in each; and what omp says after a helper has ended shows as a turn of its own
+- Claude Code: `Escape` in the agent's own screen ends the pane's turn from version 2.1.335 on, and a start that the agent refuses for an invalid settings file ends at once with the agent's own sentence naming the file, the key and the fix, and no longer asks again with fewer tool servers
+- Codex: a Guardian Review that approves a command has no row under it in the Thread, and none while its verdict is awaited; a review with any other verdict still has one
+- OpenCode: its terminal manager is no longer listed as a program that a command left running, so a Thread can sleep once the command has ended
+- Gemini CLI, Grok and Droid: a command whose permission you refused is shown as stopped and not as broken, and counts as no failure, in a Thread that is loaded again too; the Agents page says that every Gemini CLI from 0.66.0 to 0.72.1 runs no hooks in a Thread
+- Grok's sign-in says to open the page and confirm the code, and Hermes Agent and Devin keep the name the agent gives after a first turn that was stopped or failed
+- Mended: `Send now` on a Thread of Codex works again (Codex's adapter starts a short-lived thread beside the chat to write its title, the window took it for the chat's own, and the message was refused with `no active turn to steer` and came back to wait); omp's question with ticks is one card and no longer a new card for each tick (omp 19.0 puts the number of ticked rows in front of its question); a Thread of Hermes Agent that is closed while a turn is at work says its `Stop` first and waits a moment, so the command that the turn started ends with it; an approval mode that you pick in omp while the last pick is being written stays on its chip when that write is refused; and the answer of a Cursor Agent helper loses only the closing blocks that the program adds to it, not the helper's own words that quote them
+
+### Automations
+
+- An agent can ask for an Automation with `cursio automation add`, `edit` or `remove`, or with three tools of `cursio mcp`: nothing is saved until you say yes on a card (`Not now` is the row that `Enter` takes), it can start no more than the agent may start itself, and an Automation that a run began never makes another
+- `on github pr_opened` (a pull request is opened), `on github review_requested` (a review is asked of you) and `on github checks_failed` (the checks of one of your own pull requests fail) start an Automation: Cursio asks the `gh` you are signed in with, in the entry's project, about once a minute, and calls no GitHub address itself, reads no token and opens no port; each new pull request starts one run and the agent is told its number and what happened, and nothing that a person wrote on GitHub; a pull request that was open before is no news, and a `gh` that cannot answer is said once in the history
+- An Automation is switched off after three failed runs in a row and its card says so; a check line (`only_if`) can run first before a run that starts by itself, and when it prints nothing the agent is not woken and the run is told as `Quiet`; the form takes the check and a line of what the Automation is for (`about`), the palette opens it with `New standing agent`, and each run ends in one word, `Said`, `Quiet`, `Failed`, `Missed` or `Skipped`, with `Quiet` in grey
+- `Talk to NAME` stands over the limits in the tab list for each Automation that starts an agent, at most three, in the order of the file: a press brings forward the newest Thread that a run of it began and that is still open, and with none starts a new Thread of the agent in the folder the Automation works in
+- A Thread that an Automation started says so in one muted line under its field (`Started on its time`, `Started by pull request #12 being opened`), and the Board's `Needs you` column can be filtered to one Automation under `From`
+
+### Thread
+
+- `Needs you` lists what waited longest first among what stands alike, and a finish that nobody looked at counts as seen after a day; a finished helper no longer moves a working Manager out of its place; a waiting helper is answered from its row with `Deny`, `Allow once` or a choice, and what asks for more than a press is still answered in the Thread's own card
+- A Thread whose agent holds a wakeup or a repeating loop wears the quiet moon in the tab lists, the rail and the palette, and says `Idle until next run`
+- A start that finds every place for helpers taken waits for one, in the order the starts asked, and says how many starts are before it; a start whose owner is gone drops out of the line, and a `cursio pane split --run` waits the same way
+- When an agent's servers cannot be reached, the Thread says in one plain sentence what happened and whose side it is, with the servers named for an agent whose own program talks to one company's servers (`Cursio cannot reach Claude’s servers from this network`); omp, pi, OpenCode, dsh and Hermes Agent, which talk to any provider you name, keep the general line
+- `Resume Thread` and `Try again` work as soon as the agent has ended, and no longer say that something else is running in the pane while the Thread's own program is still on its way out
+- Mended: the tray of programs left running stays under the card of a failed turn; a draft that is put aside keeps its chips; `Clear` and `Stop all` in the list of helpers follow the helpers they name, so a helper that works again is listed when it ends and `Stop all` never confirms for helpers that began after you were asked; and a closed Thread no longer holds on to its field, with its words and history, in the window
+
+### The window
+
+- The first screen is a mark and a dot for each agent (green where the agent's program is on your Mac, amber where it said it has to sign in, grey where it is not installed, and the same in words when the pointer rests on the mark), one sentence that is also the words of its one switch, `Set up my agents so Cursio can tell me when one needs me`, and `Continue`; it has no links, text blocks or sign-in buttons, `Ready` and `Found`, `What exactly?`, the line about what macOS may ask and the card of your own keys are gone from it, you sign in to an agent in its own Thread, and `Esc` goes to the first tab and sets nothing up
+- The switch, the sentence and `Continue` of the first screen stay in view while only the marks scroll, the marks stand in even rows, `Tab` and `Shift+Tab` walk the screen and the switch flips once, and the line that says why `Continue` was refused is scrolled into view
+- Menus are one clean layer with one edge, and an open chip is told by its fill alone, with no lighter line along its top; the project menu has no line over its button and no second edge inside it, it stands as wide as the list under it, and the Sessions card has the same flat filter row
+- Capsules, tab chips, the project chip and the `Update` chip share one height along the top and at the foot, a capsule's shadow is no longer cut at its own edge, and at the foot the shadow falls toward the panes and the open tab's lift turns over
+- `Move pane to tab...` lists the window's other tabs, and a name typed there that no tab has makes a new tab for the pane; `Change cursor blink interval...` asks for the time in milliseconds in the palette and no longer opens Settings
+- The update card says that Cursio starts the new build by itself once the window cannot be seen, nothing is running or waits for you and you have been away a few minutes (with `Install updates automatically` off it keeps its old sentence), and the `Download updates` row of `About` says that Cursio restarts by itself only through `Install updates automatically`, which is on until you turn it off
+- Mended: a floating pane's grip follows the pointer into the pane and lets go where the button comes up; the tab strip no longer flickers, with its list of all tabs coming and going, when all its tabs fit or while its last tab closes; a text field that is closed with the keyboard in it no longer stays the window's place of the keyboard; a folder on a mount that does not answer no longer holds the window while the palette's list of paths or a crumb of the file viewer reads it; and a pane with no folder keeps its agent when it is brought back
+
+### The command line
+
+- `cursio pane equalize` gives the splits of a tab even shares, `pane park` puts a pane aside and keeps it running, `pane float` floats it or sets it back, and `pane focus` takes `--next`, `--previous`, `--left`, `--right`, `--up` or `--down`; `cursio tab move` moves a tab a place along the row, `tab pin` and `tab unpin` pin it, and `tab reopen` brings back the tab that was closed last; each arranging command takes `--json`
+- An agent can equalize, park and float panes and move, pin and unpin tabs through six more tools of `cursio mcp`, and a window that is older than its server says so and asks for a restart instead of ignoring the new commands
+- `cursio events` also tells renames, new parents, Manager marks and new tabs, and a listener that falls behind is told how many events it missed
+- Usage lines and tab completion name `cursio worktree --cow` and `--no-cow` and `cursio screen --out`
+
 ## 0.1.0-alpha.9 - 2026-12-08
 
 ### In short
