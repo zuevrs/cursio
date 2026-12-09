@@ -133,7 +133,7 @@ fn a_review_that_is_awaited_has_no_row_and_one_that_was_never_decided_has_no_end
     assert!(of_call(&drawn, REVIEW).is_empty(), "no row while the verdict is awaited: {drawn:?}");
     assert_eq!(of_call(&drawn, COMMAND).len(), 1, "the command's row has begun");
     // The turn is stopped before the review is decided: the command's row is stopped, and nothing is told of a row that was never begun.
-    let stopped = transcript.cancel_all();
+    let stopped = transcript.cancel_all_but(&[]);
     assert!(of_call(&stopped, REVIEW).is_empty(), "{stopped:?}");
     assert!(matches!(of_call(&stopped, COMMAND).as_slice(), [Draw::Ended { ok: false, .. }]), "{stopped:?}");
 }

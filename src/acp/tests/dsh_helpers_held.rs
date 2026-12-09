@@ -151,11 +151,11 @@ fn a_helper_that_no_answer_ended_is_stopped_at_the_end_of_the_turn_after_the_one
 }
 
 #[test]
-fn a_stop_ends_the_turn_and_not_the_helper_of_dsh_and_the_note_under_it_says_so() {
+fn a_stop_ends_the_turn_and_not_the_helper_of_dsh_or_the_call_that_began_it_and_the_note_under_it_says_so() {
     let mut talk = at_work();
-    launches(&mut talk, LAUNCH, "researcher");
+    let mut told = launches(&mut talk, LAUNCH, "researcher");
     talk.says(chat::Input::Cancel);
-    let mut told = talk.heard();
+    told.extend(talk.heard());
     ends_turn(&mut talk, "cancelled");
     told.extend(talk.heard());
     let notes: Vec<&str> = told.iter().filter_map(|event| match event { chat::Event::Note { text, bad: false } => Some(text.as_str()), _ => None }).collect();
@@ -163,8 +163,45 @@ fn a_stop_ends_the_turn_and_not_the_helper_of_dsh_and_the_note_under_it_says_so(
     assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
     let stopped = told.iter().any(|event| matches!(event, chat::Event::Subagents { items } if items.iter().any(|item| item.status == AgentStatus::Aborted)));
     assert!(!stopped, "the Stop did not end the helper, so its row is not told as stopped: {told:?}");
+    assert!(!call_ended(&told, LAUNCH), "nor the call that began it, which is the helper at work: {told:?}");
     assert_eq!(background(&talk), Some(1), "the agent is done for now and its helper goes on: {:?}", talk.told);
-    // The turn that the next message begins ends with the helper's end still unsaid: it is closed there, as stopped and never as done.
+    // The Thread keeps the call at work through the Stop, with its helper.
+    let mut log = chat::ChatLog::default();
+    log.apply(chat::Event::Hello { who: "dsh".into(), cwd: "/work".into(), ready: true, session: None });
+    for event in told {
+        log.apply(event);
+    }
+    assert_eq!(log.going_on, [LAUNCH.to_string()]);
+    // The turn that the next message begins ends with the helper's end still unsaid: it is closed there, as stopped and never as done, and the call with it.
+    says_again(&mut talk);
+    ends_the_turn(&mut talk);
+    let told = talk.heard();
+    assert_eq!(roster_of(&told, "researcher"), Some((AgentStatus::Aborted, true)), "{told:?}");
+    assert_eq!(background(&talk), None, "{:?}", talk.told);
+    for event in told {
+        log.apply(event);
+    }
+    assert!(log.going_on.is_empty(), "{:?}", log.going_on);
+}
+
+#[test]
+fn a_second_stop_while_the_helper_of_dsh_goes_on_closes_nothing_and_says_the_same_under_it() {
+    let mut talk = at_work();
+    launches(&mut talk, LAUNCH, "researcher");
+    talk.says(chat::Input::Cancel);
+    talk.heard();
+    ends_turn(&mut talk, "cancelled");
+    talk.heard();
+    says_again(&mut talk);
+    talk.says(chat::Input::Cancel);
+    let mut told = talk.heard();
+    ends_turn(&mut talk, "cancelled");
+    told.extend(talk.heard());
+    let notes: Vec<&str> = told.iter().filter_map(|event| match event { chat::Event::Note { text, bad: false } => Some(text.as_str()), _ => None }).collect();
+    assert_eq!(notes, ["The helper goes on. Ask dsh to end it."], "{told:?}");
+    assert_eq!(roster_of(&told, "researcher"), None, "the second Stop says nothing of the row either: {told:?}");
+    assert_eq!(background(&talk), Some(1), "{:?}", talk.told);
+    // The end of a turn that went well closes it, as before.
     says_again(&mut talk);
     ends_the_turn(&mut talk);
     let told = talk.heard();

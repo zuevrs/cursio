@@ -3004,12 +3004,18 @@ impl ChatLog {
                 let (from, apart) = (self.after_footer(), self.jobs_apart());
                 // What went on through the turn before is settled with this one, whatever it was: the turn after the one that began a helper is the bound of the wait for its word.
                 let before = std::mem::take(&mut self.going_on);
-                // A turn that ended well leaves the call that began a helper at work where the helper's word is still to come (`goes_on`); a turn that was cut or failed leaves nothing.
-                let going = if how == How::Fine { self.goes_on(from) } else { Vec::new() };
+                // A turn that ended well leaves the call that began a helper at work where the helper's word is still to come (`goes_on`); a turn that failed leaves nothing. One that was stopped leaves nothing
+                // either, but for an agent whose Stop does not end its helpers (`vendors::stop_leaves_helpers_of`): the call whose helper the roster still says runs apart goes on with it.
+                let going = match how {
+                    How::Fine => self.goes_on(from),
+                    How::Stopped if crate::vendors::stop_leaves_helpers_of(&self.who) => self.goes_on_by_roster(from),
+                    How::Stopped | How::Failed => Vec::new(),
+                };
                 if how != How::Fine {
                     self.give_up_asks();
-                    // A turn that was cut ends what it had at work; one that ended well leaves what the agent says it still runs to its own word.
-                    self.settle_tools(from, &apart);
+                    // A turn that was cut ends what it had at work, but for the rows of the jobs that run apart and the calls that go on (`going`) with the steps under them.
+                    let keep: Vec<String> = apart.iter().cloned().chain(going.iter().cloned()).chain(self.steps_under(from, &going)).collect();
+                    self.settle_tools(from, &keep);
                 }
                 // A child of the turn that nobody said the end of is not at work when the turn is over, whichever way it ended: the agent that says a
                 // roster says its end when it has one, and the call that began a child is all that another agent says (b631).
@@ -3946,6 +3952,18 @@ impl ChatLog {
             .collect()
     }
 
+    /// The ids of the steps among the items from `from` on that name one of `calls` as the call they are a step of.
+    fn steps_under(&self, from: usize, calls: &[String]) -> Vec<String> {
+        self.items
+            .iter()
+            .skip(from)
+            .filter_map(|item| match item {
+                Item::Tool(tool) if tool.parent.as_ref().is_some_and(|call| calls.contains(call)) => Some(tool.id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A tool of the items from `from` on that was told as begun and never as ended is not at work once nothing more can be said of it: its turn was
     /// stopped or failed, or the program that would say that it ended is gone. It is stopped, as `chat_tools::Tree::state` already shows a call of a
     /// turn that has a footer; a word of the agent that comes later (`ToolEnded`) is still taken. The ones named in `keep` are left at work. The
@@ -4004,7 +4022,15 @@ impl ChatLog {
     /// (`vendors::helper_answers_in_own_turn`) the call stays open, for the helper's word comes in the turn that follows; and the call whose helper the roster says runs apart is open for as long as the
     /// roster says so. A step that a helper made is no call that began one. What goes on ends by its own word, or is settled at the end of the next turn (`settle_carried`), whichever comes first.
     fn goes_on(&self, from: usize) -> Vec<String> {
-        let own_turn = crate::vendors::helper_answers_in_own_turn(&self.who);
+        self.calls_going_on(from, crate::vendors::helper_answers_in_own_turn(&self.who))
+    }
+
+    /// The calls of `goes_on` that the roster alone says go on: the ones whose helper it says runs apart and is at work, whatever the agent says of how its helpers answer. What a Stop leaves at work.
+    fn goes_on_by_roster(&self, from: usize) -> Vec<String> {
+        self.calls_going_on(from, false)
+    }
+
+    fn calls_going_on(&self, from: usize, own_turn: bool) -> Vec<String> {
         let jobs: Vec<&str> = self
             .subagents
             .iter()
@@ -4377,6 +4403,10 @@ mod folder_rules_tests;
 
 #[cfg(test)]
 mod hostile_tests;
+
+// A call that began a helper, when the turn is stopped and the roster says that the helper goes on (`goes_on_by_roster`).
+#[cfg(test)]
+mod stopped_helper_tests;
 
 #[cfg(test)]
 mod replay_tests;

@@ -2263,11 +2263,12 @@ impl Transcript {
     }
 
     /// Every call that is not ended is, now: a turn was cancelled. Which they
-    /// were is given back, as `Draw::Ended` would have said it.
-    pub(super) fn cancel_all(&mut self) -> Vec<Draw> {
+    /// were is given back, as `Draw::Ended` would have said it. The calls in `keep` and the steps under them stay at work: they are the calls that began helpers that a Stop did not end
+    /// (`VendorAcpQuirks::stop_leaves_helpers`).
+    pub(super) fn cancel_all_but(&mut self, keep: &[String]) -> Vec<Draw> {
         let mut ended = Vec::new();
         for (id, tool) in self.tools.iter_mut() {
-            if !tool.ended {
+            if !tool.ended && !keep.contains(id) && !tool.parent.as_ref().is_some_and(|call| keep.contains(call)) {
                 tool.status = "cancelled".to_string();
                 tool.ended = true;
                 // A review that has no row (`Tool::quiet`) was never told of, so no end is told of it.

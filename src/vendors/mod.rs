@@ -1762,8 +1762,8 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// Whether this agent's Stop ends its turn and leaves its helpers at work: a helper that runs apart (`holds_helpers_by_turn`) goes on to its own end after the Stop, and its report comes in a turn of the agent's own. SEEN
     /// on dsh over ACP (a real run of 2026-12-09 on the flash route): a Stop seven seconds after a helper began that ran `sleep 70` ended the turn, the next message was answered at once, and the helper's report came 80 seconds
-    /// later in the turn of that message, which stayed at work all that time. The roster then keeps such a helper at work through the Stop as through any end of a turn (closed at the end of the turn after it, as stopped, where
-    /// nothing said its end), and the Thread says so under the Stop (`stop_leaves_helpers_note`). `false` for every agent whose Stop ends its helpers, and for one whose helper was not seen to outlast a Stop.
+    /// later in the turn of that message, which stayed at work all that time. The roster then keeps such a helper at work through the Stop, and the call that began it with it, and closes it as stopped at the end of the next
+    /// turn that ends well (nothing says its end); the Thread says so under the Stop (`stop_leaves_helpers_note`). `false` for every agent whose Stop ends its helpers, and for one whose helper was not seen to outlast a Stop.
     fn stop_leaves_helpers(&self) -> bool {
         false
     }
@@ -2515,6 +2515,12 @@ pub fn send_now_tip(who: &str) -> Option<&'static str> {
 /// line of its agent: Antigravity, Droid, Grok and Hermes): the call that handed work to a helper is not over when the turn that made it ends, for the helper's word comes in the turn that follows.
 pub fn helper_answers_in_own_turn(who: &str) -> bool {
     by_name(who).is_some_and(|vendor| vendor.spec().acp_quirks.starts_own_turns(&serde_json::Value::Null))
+}
+
+/// Whether the Stop of the agent named `who` in a Thread's `ChatLog` ends its turn and leaves its helpers at work (`VendorAcpQuirks::stop_leaves_helpers`): the call that began a helper goes on with the helper, where the
+/// roster says that it runs apart. The Stop of every other agent settles the calls at work, whatever the roster says of the helper's own row.
+pub fn stop_leaves_helpers_of(who: &str) -> bool {
+    by_name(who).is_some_and(|vendor| vendor.spec().acp_quirks.stop_leaves_helpers())
 }
 
 /// How a Stop is typed into the Terminal pane whose foreground program is `process` and whose agent said it is `agent` (its hooks' word):

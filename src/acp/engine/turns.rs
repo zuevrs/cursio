@@ -463,8 +463,12 @@ impl Engine {
             self.window(out, chat::Event::Plan { steps });
         }
         // The helpers that an agent keeps at work apart from its turns and says no end of are closed by the turns (`held_helpers.rs`), before the Thread is told that the turn is over.
-        // A Stop of an agent that leaves its helpers at work is an end that they are kept through, as one of a turn that went well is (`stop_leaves_helpers`).
-        self.close_held_helpers(how == chat::How::Fine || (how == chat::How::Stopped && self.stop_leaves_helpers()), out);
+        // A Stop of an agent that leaves its helpers at work closes none of them, and keeps them as a turn that went well does (`stop_leaves_helpers`).
+        if how == chat::How::Stopped && self.stop_leaves_helpers() {
+            self.keep_helpers_through_a_stop();
+        } else {
+            self.close_held_helpers(how == chat::How::Fine, out);
+        }
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
         // The row under the turn comes when the files are kept, and what comes next waits for it (`keep_end`).
         self.keep_end(out);
@@ -642,7 +646,9 @@ impl Engine {
             vendor.acp_quirks.stop_leaves_commands()
                 && (self.transcript.command_runs() || vendor.acp_quirks.stop_left_jobs(&self.transcript.stopped_calls(), &self.transcript.jobs))
         });
-        for draw in self.transcript.cancel_all() {
+        // The calls that began the helpers that this agent's Stop leaves at work stay at work with them (`stop_leaves_helpers`).
+        let kept_calls = self.calls_kept_through_a_stop();
+        for draw in self.transcript.cancel_all_but(&kept_calls) {
             self.window_draws(&draw, true, out);
         }
         self.window_works(out, Some(chat::CANCELLING.to_string()));
