@@ -1,4 +1,4 @@
-//! The window's side of the top buttons that show only under the pointer while the tab list is away (`chrome_when_list_away = "hover"`, design40, the owner's A759: Rex
+//! The window's side of the top buttons that show only under the pointer while the tab list is away (`chrome = "hover"`, design40, the owner's A759: Rex
 //! draws its chrome only while the pointer is over it). `crate::sidebar::reveal` is the one rule that says whether the pill is up; this feeds it the pointer, the clock and what
 //! the window knows, draws the pill over the panes, and does what its answer asks.
 //!
@@ -40,7 +40,8 @@
 //! can hide the pointer from it, and it stops nothing. With the key off there is no layer at all.
 
 use super::*;
-use crate::config::ChromeWhenListAway;
+use alacritty_terminal::term::TermMode;
+use crate::config::ChromeShows;
 use crate::design;
 use crate::sidebar::reveal::{self, Glide, Moment, Pill, Shape, Zone};
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
@@ -210,7 +211,6 @@ impl Chrome {
     }
 
     /// How far in the pill was in the last frame (1 where the buttons are not hidden).
-    #[cfg(test)]
     pub(super) fn shown(&self) -> f32 {
         self.corner.shown
     }
@@ -239,17 +239,17 @@ fn view_of(window: &Window) -> View {
     View { active: crate::notify::window_active(window), width: f32::from(crate::scale::viewport(window).width), maximized: crate::caption::maximized(window) }
 }
 
-/// Whether a window hides its top buttons at rest, to bring them as a pill: the key says `hover` and the window is `window_width` design points wide (not under `reveal::NARROW`), and then a
+/// Whether a window hides its top buttons at rest, to bring them as a pill: the key says `hover` or `hidden` and the window is `window_width` design points wide (not under `reveal::NARROW`), and then a
 /// Mac's is the window in one row (`one_row`: the list put away) that is not in full screen (its menu bar hosts the lights there, `fullscreen_host.rs`), while a Windows window (`windows`)
 /// hides its three buttons whatever the tabs are and whatever the window is doing: in a window, maximized and in full screen the top is the same at rest, the buttons away until the pointer
 /// reaches the top right corner (his A1159e of 2026-11-28; a maximized window was once left out, because the system's own buttons stand in its corner, and a window in full screen because
 /// it has none). So whether the window is maximized is not an input of the rule any more: it no longer keeps the buttons drawn. Whether the pill then comes is `chrome_hovers`: not in full
 /// screen, where the window has no buttons to bring.
-pub(super) fn hides_at_rest(key: ChromeWhenListAway, windows: bool, window_width: f32, fullscreen: bool, one_row: bool) -> bool {
-    if key != ChromeWhenListAway::Hover || window_width < reveal::NARROW {
+pub(super) fn hides_at_rest(key: ChromeShows, windows: bool, window_width: f32, fullscreen: bool, row: bool) -> bool {
+    if !key.conceals() || window_width < reveal::NARROW {
         return false;
     }
-    windows || (one_row && !fullscreen)
+    windows || (row && !fullscreen)
 }
 
 /// Where the pointer is for the rule, in design points from the corner that the pill is at: the window's top left one on a Mac, its top right one on Windows.
@@ -266,7 +266,35 @@ impl Workspace {
     /// SHOWN has no pill: the lights and the buttons of the list's title row are drawn all the time.
     pub(super) fn chrome_hovers(&self, window_width: f32, fullscreen: bool) -> bool {
         let windows = crate::caption::windows_window();
-        hides_at_rest(self.config.chrome_when_list_away(), windows, window_width, fullscreen, self.one_row(window_width)) && !(windows && fullscreen)
+        // A Mac's window has a row to conceal when its list is put away (the heads are the row) and when its list is shown at the left (the list's title row is, `list_head_concealed`).
+        let row = self.one_row(window_width) || (!windows && self.bar_goes_over_the_heads(window_width));
+        hides_at_rest(self.config.chrome_shows(), windows, window_width, fullscreen, row) && !(windows && fullscreen)
+    }
+
+    /// Whether the title row of the list that stands at the left (a Mac's window with the list in the layout) is concealed at rest in this frame: the lights, the list's toggle and search and the chip
+    /// of the projects come OVER the first rows of the list when the pointer reaches the top, and the list's stack begins `design::list_rest` from the window's edge whether they are in or not.
+    pub(super) fn list_head_concealed(&self, window_width: f32) -> bool {
+        self.sidebar.chrome.applies() && !crate::caption::windows_window() && self.bar_goes_over_the_heads(window_width)
+    }
+
+    /// Whether the pointer is over something that takes presses, below the gutter above the cards, in a window whose top row is concealed: the row would come over its first lines, so a pointer that
+    /// only passes over them brings nothing, and the row comes from the gutter along the window's edge alone (a row that is up already is not asked).
+    fn program_keeps_the_pointer(&self, cx: &gpui_kit::App) -> bool {
+        self.top_row_concealed() && self.sidebar.chrome.corner.pill.at().is_some_and(|place| place.1 >= design::GLASS_GUTTER && self.presses_under(place, cx))
+    }
+
+    /// Whether something that takes presses is under the pointer at `place`, design points from the window's top left corner: a row of the list that stands at the left, a Thread, or a program that
+    /// asked for the mouse (vim, tmux with `mouse on`). Plain text is not: the row comes over the first lines of a shell and nothing is lost.
+    fn presses_under(&self, place: (f32, f32), cx: &gpui_kit::App) -> bool {
+        if self.list_head_concealed(self.sidebar.chrome.view.width) && place.0 < self.list_edges(self.sidebar.chrome.view.width).left {
+            return true;
+        }
+        self.layout
+            .panes
+            .iter()
+            .find(|(_, rect)| place.0 >= rect.x && place.0 <= rect.right() && place.1 >= rect.y && place.1 <= rect.bottom())
+            .and_then(|(id, _)| self.panes.get(id))
+            .is_some_and(|pane| pane.shows_chat() || pane.terminal.read(cx).mode().intersects(TermMode::MOUSE_MODE))
     }
 
     /// Whether the window listens for the pointer in the strip: the key says hover and, on a Mac, the tabs are in a list, in a window that has a one row at all. It listens before the
@@ -274,7 +302,7 @@ impl Workspace {
     fn chrome_listens(&self) -> bool {
         let windows = crate::caption::windows_window();
         // Zen mode is drawn in one row whatever the tabs are, so a Mac's window in it listens as one whose list is put away does (`zen.rs`).
-        self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && (windows || ((self.vertical() || self.zen_on()) && super::one_row::one_row_allowed(false)))
+        self.config.chrome_shows().conceals() && (windows || ((self.vertical() || self.zen_on()) && super::one_row::one_row_allowed(false)))
     }
 
     /// How many buttons the pill's second capsule holds: the way back for the list, and the new tab's plus unless the person hid it (`pill_buttons`).
@@ -348,8 +376,8 @@ impl Workspace {
         let chrome = &self.sidebar.chrome;
         Moment {
             zone,
-            // The strip is the window's own row, the head of the first card: no program has the mouse there.
-            free: chrome.view.active && !cx.has_active_drag(),
+            // The strip is the window's own row, the head of the first card: no program has the mouse there. A pointer brings it only with `hover`: with `hidden` it waits for a hand (`glance.rs`).
+            free: chrome.view.active && !cx.has_active_drag() && self.config.chrome_shows().pointer_brings() && !self.program_keeps_the_pointer(cx),
             pressed: chrome.pressed,
             held: self.chrome_is_held(),
             covered: self.covers_the_window(),
@@ -441,9 +469,9 @@ impl Workspace {
         }
     }
 
-    /// The key `chrome_when_list_away` was changed: what the old way had (a pill that was up, the window's buttons that were hidden) is let go, and the
+    /// The key `chrome` was changed: what the old way had (a pill that was up, the window's buttons that were hidden) is let go, and the
     /// next frame draws the window as the new way has it.
-    pub(super) fn chrome_when_list_away_changed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn chrome_changed(&mut self, cx: &mut Context<Self>) {
         self.sidebar.chrome.let_go();
         cx.notify();
     }
@@ -529,6 +557,10 @@ impl Workspace {
             let view = self.sidebar.chrome.view;
             return Some(crate::caption::pill::pill(theme, view.active, view.maximized, frame.reveal, frame.up));
         }
+        // The list that is shown at the left draws what comes itself: its title row lies over its first rows (`side_column`), and the bar's buttons over the heads come with the same reveal.
+        if self.list_head_concealed(self.sidebar.chrome.view.width) {
+            return None;
+        }
         let shape = self.chrome_shape();
         let up = frame.up;
         // The buttons are left out of the picture while a drawer's head stands in their place (`drawer_has_the_corner`).
@@ -574,28 +606,30 @@ impl Workspace {
     /// What a scripted run reads of the pill (`describe`): None where the key says always (nothing to tell), else whether the buttons are away at rest now and whether the pill
     /// is up, how far in, and how clear the window's own buttons are (a Windows window's: how much room the pill takes).
     pub(super) fn describe_chrome(&self) -> Option<String> {
-        if self.config.chrome_when_list_away() != ChromeWhenListAway::Hover {
+        let way = self.config.chrome_shows();
+        if !way.conceals() {
             return None;
         }
+        let way = way.word();
         let chrome = &self.sidebar.chrome;
         let windows = crate::caption::windows_window();
         // The lines of a Windows window are written as the lines of a dump are, with the newline that ends them, which `dump_line` takes off for the caller that ends them: a person never reads them.
         Some(match (chrome.corner.applies, windows) {
             (true, true) => dump_line(format!(
-                "chrome: on hover, the caption buttons: pill {} ({:.2}), room {:.0}\n",
+                "chrome: {way}, the caption buttons: pill {} ({:.2}), room {:.0}\n",
                 if chrome.corner.pill.is_up() { "up" } else { "down" },
                 chrome.corner.shown,
                 if chrome.corner.shown > 0.0 { crate::caption::pill::ROOM } else { 0.0 }
             )),
             (true, false) => format!(
-                "chrome: on hover, pill {} ({:.2}), lights {:.2}",
+                "chrome: {way}, pill {} ({:.2}), lights {:.2}",
                 if chrome.corner.pill.is_up() { "up" } else { "down" },
                 chrome.corner.shown,
                 chrome.lights
             ),
-            (false, true) => dump_line("chrome: on hover, the caption buttons are shown (the window is narrow or in full screen)\n".to_string()),
+            (false, true) => dump_line(format!("chrome: {way}, the caption buttons are shown (the window is narrow or in full screen)\n")),
             // The list is shown (or the window is narrow, or in full screen): the lights and the buttons of the title row are drawn all the time, and the line says how clear the lights are asked to be.
-            (false, false) => format!("chrome: on hover, the buttons are shown (the list is shown, or the window is narrow or in full screen), lights {:.2}", chrome.lights),
+            (false, false) => format!("chrome: {way}, the buttons are shown (the list is shown, or the window is narrow or in full screen), lights {:.2}", chrome.lights),
         })
     }
 }

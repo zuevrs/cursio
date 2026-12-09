@@ -31,9 +31,12 @@ const WITH_THE_PILL: [&str; 5] = ["chrome-pill", "chrome-pill-caption", "caption
 /// The controls that stand in the top row, by the start of their probe names (the head's parts, the bar's buttons, the clock that opens the Sessions panel, the list's head, the scope chip and the first
 /// tab of the strip). Boxes that hold others (a card, a head, the strip) are not here. The clock is the first control at the left of the strip since the strip got it back (his A983b, A983c): a row
 /// that leaves it out reads the scope chip, which stands after it, as the first. MENDED to the new fact (`pack_tab_list_one_rule_1202`, his A1212c, rule 8): the first control at the left of the strip is
-/// the one control of the tabs (`bar-hide`), the clock stands after it, and a row that leaves it out reads the clock, which is 36 points to the right of the first, as the first.
-const LEAVES: [&str; 18] = [
+/// the one control of the tabs (`bar-hide`), the clock stands after it, and a row that leaves it out reads the clock, which is 36 points to the right of the first, as the first. MENDED again to the new
+/// fact (`chrome`, rule 8): a strip that comes and goes by itself (the toolbar says `hover` or `hidden`) has its pin or its way back (`bar-keep`, `bar-show`) as the first control, so they are leaves too.
+const LEAVES: [&str; 20] = [
     "bar-hide",
+    "bar-show",
+    "bar-keep",
     "sessions",
     "strip-scope-chip",
     "tab-0",
@@ -360,13 +363,13 @@ fn a_window_hides_its_buttons_at_rest_where_the_key_says_hover_it_is_wide_and_on
         for width in [699.0, 700.0, 1400.0] {
             for fullscreen in [false, true] {
                 for one_row in [false, true] {
-                    let hides = chrome_pill::hides_at_rest(ChromeWhenListAway::Hover, windows, width, fullscreen, one_row);
+                    let hides = chrome_pill::hides_at_rest(ChromeShows::Hover, windows, width, fullscreen, one_row);
                     let wide = width >= reveal::NARROW;
                     // A Mac's is the window in one row and not in full screen (its menu bar hosts the lights); a Windows window hides its three buttons whatever the tabs are and whatever it is doing.
                     let want = wide && if windows { true } else { !fullscreen && one_row };
                     let what = format!("windows {windows}, {width} wide, full screen {fullscreen}, one row {one_row}");
                     assert_eq!(hides, want, "{what}");
-                    assert!(!chrome_pill::hides_at_rest(ChromeWhenListAway::Always, windows, width, fullscreen, one_row), "the key says always: {what}");
+                    assert!(!chrome_pill::hides_at_rest(ChromeShows::Always, windows, width, fullscreen, one_row), "the key says always: {what}");
                 }
             }
         }

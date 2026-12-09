@@ -404,7 +404,7 @@ pub(super) struct Asks {
 }
 
 /// What a pane's head draws while the pointer is not on it. The head is a place to take the pane by and to press its buttons on, and it is drawn only
-/// while it is pointed at (fix401); what is not drawn keeps its room, so nothing in the head moves when the pointer comes. The one thing that is
+/// while it is pointed at (fix401); what is not drawn keeps its room (a card at the top of a window whose toolbar is away has none: `top_room.rs`), so nothing in the head moves when the pointer comes. The one thing that is
 /// drawn at rest is what asks the person for something, so that no pane that waits for them, failed, is dead, asleep, has lost its computer or has a
 /// problem in its notices is left to a pointer that has not come: its tile with the dot, its name, and the chip or the line that says it. A pane that hit
 /// a limit is the exception: nothing is broken, so only its chip stays and the tile and the name are the pointer's, as a pane at work has them.
@@ -1654,6 +1654,11 @@ impl Workspace {
         let at_rest = AtRest { who: at_rest.who || helpers_ask || replaying, words: at_rest.words || replaying, ..at_rest };
         // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
         let head_hidden = self.head_is_hidden(id, asks, helpers_ask);
+        // A card at the window's top gives its head's room back while the top row is concealed (`top_room.rs`): the head then lies over the card's first rows, drawn as far as the row is in and
+        // wherever its pane asks the person for something, and it is no box for a press while it is not drawn, so the first line of the text is the text's.
+        let top_room = self.top_room_of(id);
+        let head_asks = at_rest.who || at_rest.state || at_rest.asleep || at_rest.words || helpers_ask;
+        let head_hidden = head_hidden || (top_room.released && top_room.reveal <= 0.0 && !head_asks && !held_open);
         // `pane_buttons_at_rest` (b3452): the head's tools stay in sight, faint, while the pointer is elsewhere, and come whole with the pointer on the head. Their pictures then wait for
         // no group, and the box that holds them (`controls`, below) is what is faint.
         let rests = tools_rest(self.config.pane_buttons_at_rest, held_open, head_hidden);
@@ -2473,7 +2478,15 @@ impl Workspace {
         let header = probe::named(
             controls::key_stop(
                     header
-                        .when(head_keeps_card && in_row.is_none(), |header| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(theme.card))
+                        // A head over the first rows of its card (`top_room.rs`) has its fill as a scrim under it (`head_scrim`, below), and none of its own.
+                        .when_some(
+                            match (head_keeps_card, top_room.released) {
+                                (true, false) => Some(theme.card),
+                                _ => None,
+                            }
+                            .filter(|_| in_row.is_none()),
+                            |header, fill| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(fill),
+                        )
                         .id(("pane-head", id))
                         // GPUI says on a move of the pointer that it is now on the head or has left it, which is how the head under the pointer is known (`heads_still.rs`, b4681).
                         .on_hover(cx.listener(move |this, on: &bool, _, _| this.heads_still.onto(id, *on)))
@@ -2484,12 +2497,14 @@ impl Workspace {
             ),
             move || format!("pane-head-{id}"),
         );
-        let body = self.pane_body(id, rect, focused, cx);
+        let body = self.pane_body(id, rect, focused, top_room.released, cx);
         // A pane that is not in front is faded when the settings say so (`pane_fade`): its frame, head and tone by `surface` here, what it holds by
         // `content` in `pane_body`. A pane that is not faded, which is every pane by default, is drawn as it always was: the same colours, no layer.
         let fade = self.fades.of(id, widgets::now());
         let clear = 1.0 - fade.surface;
         let header = header.when(fade.surface > 0.0, |head| head.opacity(clear));
+        // A head that was given no room is as clear as the row that it belongs to is far in (a head that asks stays whole).
+        let header = header.when(top_room.released && !head_asks && top_room.reveal < 1.0, |head| head.opacity(clear * top_room.reveal));
         let header = header.when(head_hidden, |head| head.invisible());
         // The Board lies over everything under the bar and leaves the bar's own row uncovered, and a card that stands up into that row (the Glass of a Mac, a head over the panes) showed its fill, its line and its lift there as a box
         // on the Board's ground (b3088 (4), `04_A853_board_open_on_glass_light.png`): while the Board is open the card is faded out wholly, as a pane is that the settings fade, and it is as it was the frame after the Board is put away (`end_overview`).
@@ -2499,10 +2514,17 @@ impl Workspace {
         // In the bar's row the head is a box over the card (`head_row.rs`). In its card it takes the first `head_style.height` of the column, as a box that is empty, and is itself PAINTED LAST of what the card
         // holds but for the zones of a drop and the naming card: a Thread's scene is laid over the whole card, the band of the head included (`Plan::on_card`), and a head that was the first child was painted
         // under the scene's pictures while its buttons still took the pointer (b4679). Where the head is in the column and where it is painted are two things.
+        // The fill of a head that lies over the first rows of its card (`top_room.rs`): solid under the head's words and fading out below its lower edge, so that a line of text that the edge
+        // would have cut in half is faded out instead (the strip's and the list's scrims are the same, `fullscreen_host::scrim`). It is as clear as the head is, and a head that is not drawn has none.
+        let head_scrim = (top_room.released && in_row.is_none() && !head_hidden).then(|| {
+            let fill = ground.filter(|_| !head_keeps_card).unwrap_or_else(|| self.head_over_fill());
+            let shown = if head_asks { 1.0 } else { top_room.reveal };
+            fullscreen_host::scrim(fill, (head_style.height - top_room::HEAD_FADE_LAP).max(0.0), top_room::HEAD_FADE, false).opacity(clear * shown)
+        });
         let (room, inside, above) = match in_row {
             Some(_) => (None, None, Some(header)),
             None => (
-                Some(div().h(px(head_style.height)).flex_none()),
+                Some(div().h(px(head_style.height)).flex_none()).filter(|_| !top_room.released),
                 Some(header.absolute().top_0().left_0().when(under_group <= 0.0, |head| head.right_0())),
                 None,
             ),
@@ -2539,6 +2561,7 @@ impl Workspace {
             })
             .children(room)
             .children(body)
+            .children(head_scrim)
             .children(inside)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
@@ -2580,7 +2603,7 @@ impl Workspace {
     /// What lies under a pane's head, as the split's pane and a float both draw it (`build81`: a float is the pane's own view in another
     /// frame): the body, which is the terminal's view or the Thread with the notes, the veil and the cards over it, and the prompt bar
     /// under it.
-    pub(super) fn pane_body(&self, id: PaneId, rect: Rect, focused: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    pub(super) fn pane_body(&self, id: PaneId, rect: Rect, focused: bool, released: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
         // The backdrop of a Thread lies over its card with the card's own corners: round at all four on a card and on a sheet only at the corners that are the sheet's (`ChatView::set_card_radii`).
@@ -2608,6 +2631,8 @@ impl Workspace {
             .relative()
             .px(px(side))
             .pb(px(foot))
+            // A card that gave its head's room back (`top_room.rs`) has no room above its text: the text keeps the same distance from the card's top as from its foot.
+            .when(released, |this| this.pt(px(foot)))
             // A press on the room round the screen or the Thread, which no view of the pane covers, gives the pane the keyboard (`press_on_body`).
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.press_on_body(id, window, cx)))
             .when(lifted < 1.0, |this| this.opacity(lifted))

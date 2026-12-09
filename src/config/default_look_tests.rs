@@ -1,4 +1,4 @@
-//! What a person's own window has until the file says (`TabsLayout::UNTIL_SAID`, `InterfaceStyle::UNTIL_SAID` and the older `ChromeWhenListAway::UNTIL_SAID`; the owner's A979c and A979e,
+//! What a person's own window has until the file says (`TabsLayout::UNTIL_SAID`, `InterfaceStyle::UNTIL_SAID` and the older `ChromeShows::UNTIL_SAID`; the owner's A979c and A979e,
 //! after A960): the list of tabs down the left side, the Glass look, and the window's buttons under the pointer while the list is away. The old words stay where a script drives the window
 //! and in a unit test, and stay for a person whose file says them; the template and the reference name the same words. Every test here says which window it is with an `OwnWindow`: the
 //! environment is the whole process's, tests run side by side, and a unit test is not a person's own window (`persons_own_window`).
@@ -10,9 +10,9 @@ use crate::testkit::scratch::Scratch;
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
 /// The three words of a file's text as a window reads them: where the tabs are, which look, and what the buttons do while the list is away (read now, for the window that is held).
-fn read(text: &str) -> (TabsLayout, InterfaceStyle, bool, ChromeWhenListAway) {
+fn read(text: &str) -> (TabsLayout, InterfaceStyle, bool, ChromeShows) {
     let config = Config::parse(text).unwrap();
-    (config.tabs, config.interface_style, config.glass, config.chrome_when_list_away())
+    (config.tabs, config.interface_style, config.glass, config.chrome_shows())
 }
 
 /// The word of the file for a layout.
@@ -26,20 +26,20 @@ fn word_of(layout: TabsLayout) -> String {
 fn the_words_that_a_persons_own_window_has_until_the_file_says_are_these_three() {
     assert_eq!(TabsLayout::UNTIL_SAID, TabsLayout::Vertical, "the list down the left side");
     assert_eq!(InterfaceStyle::UNTIL_SAID, InterfaceStyle::Glass, "the look where the desktop shows through");
-    assert_eq!(ChromeWhenListAway::UNTIL_SAID, ChromeWhenListAway::Hover, "the buttons come under the pointer");
+    assert_eq!(ChromeShows::UNTIL_SAID, ChromeShows::Hover, "the buttons come under the pointer");
     // What each enum is by itself is the old way, which a window that a script drives has.
-    assert_eq!((TabsLayout::default(), InterfaceStyle::default(), ChromeWhenListAway::default()), (TabsLayout::Horizontal, InterfaceStyle::Classic, ChromeWhenListAway::Always));
+    assert_eq!((TabsLayout::default(), InterfaceStyle::default(), ChromeShows::default()), (TabsLayout::Horizontal, InterfaceStyle::Classic, ChromeShows::Always));
 }
 
 #[test]
 fn a_file_that_says_nothing_gives_a_persons_own_window_the_list_the_glass_and_the_buttons_under_the_pointer() {
     let _own = OwnWindow::now();
-    let new = (TabsLayout::Vertical, InterfaceStyle::Glass, true, ChromeWhenListAway::Hover);
+    let new = (TabsLayout::Vertical, InterfaceStyle::Glass, true, ChromeShows::Hover);
     for text in ["", "theme = \"dark\"\n", "[terminal]\nscrollback = 5000\n", "tabs_hide = \"auto\"\n", TEMPLATE] {
         assert_eq!(read(text), new, "{text:?}");
     }
     let default = Config::default();
-    assert_eq!((default.tabs, default.interface_style, default.glass, default.chrome_when_list_away()), new, "the defaults of the window are the same as a file that says nothing");
+    assert_eq!((default.tabs, default.interface_style, default.glass, default.chrome_shows()), new, "the defaults of the window are the same as a file that says nothing");
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_file_that_says_the_old_words_keeps_them_in_a_persons_own_window_and_the_oth
     let _own = OwnWindow::now();
     let (strip, list) = (TabsLayout::Horizontal, TabsLayout::Vertical);
     let (classic, glass) = (InterfaceStyle::Classic, InterfaceStyle::Glass);
-    let (always, hover) = (ChromeWhenListAway::Always, ChromeWhenListAway::Hover);
+    let (always, hover) = (ChromeShows::Always, ChromeShows::Hover);
     assert_eq!(read("tabs = \"horizontal\"\n"), (strip, glass, true, hover), "the strip is kept; the look is the new one");
     assert_eq!(read("tabs = \"vertical\"\n"), (list, glass, true, hover));
     assert_eq!(read("interface_style = \"classic\"\n"), (list, classic, false, hover), "the solid look is kept; the list is the new one");
@@ -84,14 +84,14 @@ fn a_word_that_is_none_of_the_choices_is_left_out_and_reads_as_a_key_that_is_not
 #[test]
 fn a_window_that_a_script_drives_and_a_unit_test_keep_the_strip_the_solid_look_and_the_buttons_as_they_always_were() {
     let _script = OwnWindow::scripted();
-    let old = (TabsLayout::Horizontal, InterfaceStyle::Classic, false, ChromeWhenListAway::Always);
+    let old = (TabsLayout::Horizontal, InterfaceStyle::Classic, false, ChromeShows::Always);
     for text in ["", "theme = \"dark\"\n", TEMPLATE] {
         assert_eq!(read(text), old, "{text:?}");
     }
     let default = Config::default();
-    assert_eq!((default.tabs, default.interface_style, default.glass, default.chrome_when_list_away()), old);
+    assert_eq!((default.tabs, default.interface_style, default.glass, default.chrome_shows()), old);
     // Nothing is held back from a file that asks: the new words are read here as anywhere.
-    assert_eq!(read("tabs = \"vertical\"\ninterface_style = \"glass\"\nchrome_when_list_away = \"hover\"\n"), (TabsLayout::Vertical, InterfaceStyle::Glass, true, ChromeWhenListAway::Hover));
+    assert_eq!(read("tabs = \"vertical\"\ninterface_style = \"glass\"\nchrome_when_list_away = \"hover\"\n"), (TabsLayout::Vertical, InterfaceStyle::Glass, true, ChromeShows::Hover));
 }
 
 #[test]

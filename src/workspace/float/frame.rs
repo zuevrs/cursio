@@ -330,7 +330,7 @@ impl Workspace {
             .child(skin.fill(float_fill(&theme)).element())
             // The head takes its band of the column as an empty box and is painted after the body, over a scene that lies behind the Thread (the split's head does the same: `pane_view`, b4679).
             .child(div().h(px(HEAD)).flex_none())
-            .children(self.pane_body(id, rect, has_it, cx))
+            .children(self.pane_body(id, rect, has_it, false, cx))
             .child(head)
             .children(grips)
             .child(skin.ring(if has_it { theme.pane_focus } else { design::edge_on(&theme, float_fill(&theme)) }, gpui_kit::px(1.0)).element());

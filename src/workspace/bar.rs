@@ -1437,8 +1437,15 @@ impl Workspace {
         // A bar whose tabs hide along the top comes and goes as ONE row (`bar_row_hides`, his A1144d): the lights, the clock, the chip of the project, the tabs and the buttons fade together and slide `STRIP_SLIDE` points toward
         // the window's top edge for what is missing. It is the host of its row (`fullscreen_host.rs`): it comes over the panes, and in full screen its row stands under the menu bar's place.
         let whole = self.bar_row_hides();
+        // A window whose list is shown at the left conceals its row at rest too (`top_room.rs`): the buttons over the heads come with the window's own buttons, fade and come down the same `reveal::lift`.
+        let out = if over { self.bar_over_the_heads_out(f32::from(crate::scale::viewport(window).width)) } else if whole { self.strip_out() } else { 1.0 };
         let (row_top, row_height, row_right, pad_right) = if over {
-            (seen.panes.y + super::one_row::PANE_EDGE, design::pane_head().height, edges.right + seen.margins.right, design::pane_head().right + super::one_row::PANE_EDGE + caption)
+            (
+                seen.panes.y + super::one_row::PANE_EDGE + if out < 1.0 { crate::sidebar::reveal::lift(out) } else { 0.0 },
+                design::pane_head().height,
+                edges.right + seen.margins.right,
+                design::pane_head().right + super::one_row::PANE_EDGE + caption,
+            )
         } else {
             (self.host_lowered(), if at_foot { foot_row() } else { bar_height }, edges.right, INSET + caption)
         };
@@ -1611,7 +1618,7 @@ impl Workspace {
                     this.top(px(row_top)).left(px(left + if over { seen.margins.left } else { 0.0 })).right(px(row_right)).h(px(row_height))
                 }
             })
-            .when(whole && self.strip_out() < 1.0, |this| this.opacity(self.strip_out()))
+            .when((whole || over) && out < 1.0, |this| this.opacity(out))
             .pl(px(pad_left))
             .pr(px(pad_right))
             .flex()

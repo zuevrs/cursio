@@ -374,8 +374,12 @@ impl Workspace {
             // The other side than the one it stands on: the same word of the file that the choice `Tab list side` of Settings writes (`tabs_side`, build187).
             Command::TabsSide => cx.emit(WorkspaceEvent::Setting(Pick::TabsSide(self.config.tabs_side.other()))),
             Command::TabsStripAt => cx.emit(WorkspaceEvent::Setting(Pick::StripAt(self.config.strip_at.other()))),
-            // The other way than the one the window has now: the same word of the file that the choice `Bar when the list is away` of Settings writes (`chrome_when_list_away`).
-            Command::ChromeOnHover => cx.emit(WorkspaceEvent::Setting(Pick::ChromeWhenListAway(self.config.chrome_when_list_away().other()))),
+            // One word of the file each, the same the row `Toolbar` of Settings writes (`chrome`).
+            Command::ToolbarOnHover => cx.emit(WorkspaceEvent::Setting(Pick::Chrome(crate::config::ChromeShows::Hover))),
+            Command::ToolbarAlways => cx.emit(WorkspaceEvent::Setting(Pick::Chrome(crate::config::ChromeShows::Always))),
+            Command::ToolbarHidden => cx.emit(WorkspaceEvent::Setting(Pick::Chrome(crate::config::ChromeShows::Hidden))),
+            // The row that is `hidden` comes by hand for a few seconds: the glance at the bar, which brings what the window keeps away at the top (`glance.rs`).
+            Command::RevealToolbar => self.reveal_the_toolbar(cx),
             // The whole tabs put away or brought back, the list at either side and the bar along the top or the foot alike (his A1212c), is the window's own memory, as a swipe's (`sidebar_swipe.rs`):
             // nothing is written.
             Command::HideTabList => self.put_the_tabs_away(cx),

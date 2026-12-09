@@ -213,7 +213,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("TaskWorktree", vec![Pick::TaskWorktree(config::TaskWorktree::Ask), Pick::TaskWorktree(config::TaskWorktree::Always), Pick::TaskWorktree(config::TaskWorktree::Never)]),
         ("WorktreeMadeCommand", vec![Pick::WorktreeMadeCommand("alpha".to_string()), Pick::WorktreeMadeCommand("beta".to_string())]),
         ("WorktreeRemovedCommand", vec![Pick::WorktreeRemovedCommand("alpha".to_string()), Pick::WorktreeRemovedCommand("beta".to_string())]),
-        ("ChromeWhenListAway", vec![Pick::ChromeWhenListAway(config::ChromeWhenListAway::Always), Pick::ChromeWhenListAway(config::ChromeWhenListAway::Hover)]),
+        ("Chrome", vec![Pick::Chrome(config::ChromeShows::Always), Pick::Chrome(config::ChromeShows::Hover), Pick::Chrome(config::ChromeShows::Hidden)]),
         ("MachineOrder", vec![Pick::MachineOrder(vec!["alpha".to_string()]), Pick::MachineOrder(vec!["beta".to_string(), "gamma".to_string()]), Pick::MachineOrder(Vec::new())]),
         ("SoundVolume", vec![Pick::SoundVolume(config::SoundVolume::Quiet), Pick::SoundVolume(config::SoundVolume::Normal), Pick::SoundVolume(config::SoundVolume::Loud)]),
         ("WorkingTone", vec![Pick::WorkingTone(config::SoundTone::Tick), Pick::WorkingTone(config::SoundTone::Rise), Pick::WorkingTone(config::SoundTone::Fall), Pick::WorkingTone(config::SoundTone::Bell), Pick::WorkingTone(config::SoundTone::Chime), Pick::WorkingTone(config::SoundTone::Drop), Pick::WorkingTone(config::SoundTone::Knock), Pick::WorkingTone(config::SoundTone::Trill)]),

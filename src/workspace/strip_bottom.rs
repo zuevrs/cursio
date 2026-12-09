@@ -32,7 +32,18 @@ impl Workspace {
     /// Whether the strip hides until it is asked for (`tabs_hide = "auto"` or `"hidden"` with the tabs along the top, or `Always` with a bar that a hand put away: `StripHiding::away`): the list's key read for
     /// the strip. With `auto` or a bar put away the pointer at its edge asks; with `hidden` only a hand does (`tabs_hidden.rs`).
     pub(super) fn strip_hides(&self) -> bool {
-        self.config.tabs == TabsLayout::Horizontal && (self.config.tabs_hide.hides() || self.sidebar.hiding.strip.away) && !self.zen_on()
+        self.config.tabs == TabsLayout::Horizontal && (self.strip_hide().hides() || self.sidebar.hiding.strip.away) && !self.zen_on()
+    }
+
+    /// The word that hides the tabs where they stand: the strip's (`strip_hide`) with the tabs along the top or the foot, the list's own key with the tabs in the list.
+    pub(super) fn tabs_hide_word(&self) -> crate::config::TabsHide {
+        self.strip_hide()
+    }
+
+    /// What the tabs along the top or the foot do about hiding: the key of the tabs (`tabs_hide`) and the key of the window's top row (`chrome`) both ask, because the strip is part of that row, so the stronger
+    /// word wins (`TabsHide::with_row`): a row that comes under the pointer takes the strip with it, and a row that waits for a hand does too. With the tabs in the list the list's own key is all there is.
+    pub(super) fn strip_hide(&self) -> crate::config::TabsHide {
+        if self.config.tabs == TabsLayout::Horizontal { self.config.tabs_hide.with_row(self.config.chrome_shows()) } else { self.config.tabs_hide }
     }
 
     /// How much of the window's height the bar's row takes in the LAYOUT: the whole row where the bar stands at the foot and does not hide, nothing everywhere else (a bar along the top is the row that the cards

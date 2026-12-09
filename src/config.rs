@@ -2790,7 +2790,8 @@ impl PaneStyle {
 
 /// When the head of a pane is drawn, as `pane_head` says it (Rex Beta's `paneHeaderVisibility`): `hover` (the default, the head as it always was: clear until the pointer is on its pane,
 /// and drawn at rest where its pane asks the person for something), `always` (every head whole at all times) or `hidden` (a head is drawn only where its pane asks the person for
-/// something, or where `Reveal pane head` brought it). A head that is not drawn keeps its room (`workspace/pane_head_shows.rs`).
+/// something, or where `Reveal pane head` brought it). A head that is not drawn keeps its room (`workspace/pane_head_shows.rs`), except for a card at the window's top while the toolbar is away
+/// (`chrome`): that card begins at the window's edge and its head lies over its first lines (`workspace/top_room.rs`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum PaneHeadShows {
@@ -3041,6 +3042,16 @@ impl TabsHide {
     pub fn hides(self) -> bool {
         self != TabsHide::Never
     }
+
+    /// What the strip of tabs along the top or the foot does when the window's top row (`chrome`) says its word too: the strip is part of that row, so it is away if either says so, and it waits
+    /// for a hand if either says `hidden`.
+    pub fn with_row(self, row: ChromeShows) -> TabsHide {
+        match (self, row.strip_word()) {
+            (TabsHide::Hidden, _) | (_, TabsHide::Hidden) => TabsHide::Hidden,
+            (TabsHide::Auto, _) | (_, TabsHide::Auto) => TabsHide::Auto,
+            _ => TabsHide::Never,
+        }
+    }
 }
 
 /// Which side of the window the list of the vertical tabs stands on, as `tabs_side` says it (build187, b673): `left` is what the window has always
@@ -3196,7 +3207,7 @@ pub(crate) fn language_chosen() -> Language {
 }
 
 /// Whether the window being made is a person's own, which is the one question that every key with a word that is new asks (`TabsLayout::UNTIL_SAID`, `InterfaceStyle::UNTIL_SAID`,
-/// `ChromeWhenListAway::UNTIL_SAID`, `EyeGroup::UNTIL_SAID`, `EACH_PROCESS_UNTIL_SAID`): a key that the file does not have takes the new word in a person's own window, and keeps the old one in a window that a script drives and in a unit
+/// `ChromeShows::UNTIL_SAID`, `EyeGroup::UNTIL_SAID`, `EACH_PROCESS_UNTIL_SAID`): a key that the file does not have takes the new word in a person's own window, and keeps the old one in a window that a script drives and in a unit
 /// test, so that no old script, picture or pin moves. It is the rule of the set of buttons (`chrome_buttons::calm_window`), which `CURSIO_CHROME=calm` bends for a script, and a test that
 /// must see what a person's own window gets holds an `OwnWindow` for its length instead (the environment is the whole process's, and tests run side by side).
 pub(crate) fn persons_own_window() -> bool {
@@ -3238,14 +3249,8 @@ impl Drop for OwnWindow {
     }
 }
 
-/// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away, as `chrome_when_list_away` says it (design40, the owner's A759:
-/// Rex shows its chrome only while the pointer is over it). `always` is the one row as it was: the head of the first pane wears the room of the window's buttons,
-/// the way back for the list and Sessions. `hover` draws none of those buttons at rest, keeps their place clear at the left of the first head, and they come as a pill over the
-/// top left corner while the pointer is there (`workspace/chrome_pill.rs`). While the list is shown at the left edge, `hover` hides the list's own title row the same way (the window's own
-/// buttons, the button that puts the list away and the search: b3172), and the stack of the list stands at the window's top, the row coming over it (his A1234c). On a Mac a window that is full screen or under 700 points keeps `always`, and so does a list at the
-/// right edge. On Windows the key means the three buttons of the window (minimize, maximize, close), whatever the tabs are: `hover` draws none of them at rest and they come as one pill over the top
-/// right corner while the pointer is there (`caption/pill.rs`), `always` draws them all the time, and so does a window under 700 points; a maximized window hides them like any other
-/// (his A1159e of 2026-11-28), and a window in full screen draws none of them whatever the key says, so it has no pill.
+/// The words of the older key `chrome_when_list_away` (design40, the owner's A759), which is only READ now: a file that has it and no `chrome` of its own keeps what it chose
+/// (`ChromeShows::of_old`). Nothing writes it any more; the window's top row and its three words are `ChromeShows`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum ChromeWhenListAway {
@@ -3254,26 +3259,59 @@ pub enum ChromeWhenListAway {
     Hover,
 }
 
-impl ChromeWhenListAway {
-    /// What a person's own window does until the file says a word. `hover`, by the owner's word of 2026-11-17 10:58 (A960: «я не говорил всегда его показывать»): while the list is put away the
-    /// traffic lights and the two top buttons are not drawn and come as a pill under the pointer in the top left corner (design40, his A759), and `always` is a choice (Settings, Appearance, or
-    /// the palette line). His line of 2026-11-16 12:55 (A932a, `chrome_when_list_away = "always"`) had been read as the other way, which kept the lights on show for a day. It is this one
-    /// line, and `config::chrome_when_list_away_tests` pins this word and that the file's template and the reference name the same one.
-    pub const UNTIL_SAID: ChromeWhenListAway = ChromeWhenListAway::Hover;
+/// What the window's top row does, as `chrome` says it: the traffic lights, the window's buttons and, where the tabs stand along the top or the foot, the strip, in every layout of the
+/// window (Rex Beta's three words for its toolbar: `Always show`, `Show on hover`, `Hidden`). `always` draws the row all the time, and it takes its room. `hover` draws none of it at rest and gives
+/// its room to the panes and the list, which begin at the window's top edge with the window's own margin; it comes OVER them, without moving anything, while the pointer is in the row along the
+/// top, and goes when the pointer has left it. `hidden` is `hover` with the pointer taken out of it: the row comes only when a hand asks (`Reveal toolbar` in the palette), for a few seconds.
+/// The older key `chrome_when_list_away` is still read for a file that has no `chrome` of its own: its `always` is `always` and its `hover` is `hover`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum ChromeShows {
+    #[default]
+    Always,
+    Hover,
+    Hidden,
+}
+
+impl ChromeShows {
+    /// What a person's own window does until the file says a word: the row comes under the pointer, as Rex's does. A window that a script drives and a unit test keep `always`
+    /// (`Config::chrome_shows`), so that no old script, picture or pin moves.
+    pub const UNTIL_SAID: ChromeShows = ChromeShows::Hover;
 
     /// The word the file has for it.
     pub fn word(self) -> &'static str {
         match self {
-            ChromeWhenListAway::Always => "always",
-            ChromeWhenListAway::Hover => "hover",
+            ChromeShows::Always => "always",
+            ChromeShows::Hover => "hover",
+            ChromeShows::Hidden => "hidden",
         }
     }
 
-    /// The other way, which the palette's one command goes to.
-    pub fn other(self) -> Self {
+    /// Whether the row is away at rest: everything but `always`.
+    pub fn conceals(self) -> bool {
+        self != ChromeShows::Always
+    }
+
+    /// Whether the pointer at the top brings the row: `hover` only. With `hidden` the row waits for a hand.
+    pub fn pointer_brings(self) -> bool {
+        self == ChromeShows::Hover
+    }
+
+    /// What the older key says in the new key's words.
+    pub fn of_old(old: ChromeWhenListAway) -> ChromeShows {
+        match old {
+            ChromeWhenListAway::Always => ChromeShows::Always,
+            ChromeWhenListAway::Hover => ChromeShows::Hover,
+        }
+    }
+
+    /// The word of `tabs_hide` that the strip of tabs along the top or the foot hides by when this says so: the strip is part of the row, so the row that is away takes it away, and `hidden` takes the
+    /// pointer out of it as `tabs_hide = "hidden"` does.
+    pub fn strip_word(self) -> TabsHide {
         match self {
-            ChromeWhenListAway::Always => ChromeWhenListAway::Hover,
-            ChromeWhenListAway::Hover => ChromeWhenListAway::Always,
+            ChromeShows::Always => TabsHide::Never,
+            ChromeShows::Hover => TabsHide::Auto,
+            ChromeShows::Hidden => TabsHide::Hidden,
         }
     }
 }
@@ -5699,10 +5737,13 @@ pub struct Config {
     /// makes a Terminal new (`pane-reset`), are off until a person turns them on in Customize View, which writes `+pane-rename` or `+pane-reset` in the list: no other word turns
     /// them on, and the calm set has them off.
     pub pane_buttons_hidden: Option<Vec<String>>,
-    /// `always` or `hover`: whether the window's top buttons stay drawn while the list of the vertical tabs is put away (design40; `workspace/chrome_pill.rs`). Not
-    /// written, `ChromeWhenListAway::UNTIL_SAID` in a person's own window and `always` in a window that a script drives and in a unit test, unless
-    /// `CURSIO_CHROME=calm` (as the calm set of buttons is). Read it through `chrome_when_list_away`.
+    /// `always` or `hover`: whether the window's top buttons stay drawn while the list of the vertical tabs is put away (design40; `workspace/chrome_pill.rs`). The older key of `chrome`: it
+    /// is still read when the file has no `chrome` of its own and nothing writes it any more. Read it through `chrome_shows`.
     pub chrome_when_list_away: Option<ChromeWhenListAway>,
+    /// `always`, `hover` or `hidden`: what the window's top row (the traffic lights, the window's buttons and, with the tabs along the top or the foot, the strip) does in every layout of
+    /// the window (`workspace/chrome_pill.rs`). Not written, the older key's word where the file has that, else `ChromeShows::UNTIL_SAID` in a person's own window and `always` in a window
+    /// that a script drives and in a unit test, unless `CURSIO_CHROME=calm` (as the calm set of buttons is). Read it through `chrome_shows`.
+    pub chrome: Option<ChromeShows>,
     /// `native` or `mirror`: what the Browser's pages that the person opens are drawn by (`browser/native`). `native` is the system's own web view (macOS 14 and later; on Windows the one that Windows has of its own, where the PC has it, and Cursio installs none) with the
     /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`, which is
     /// `native`), and `mirror` wherever the system cannot show the native page. `mirror` is the way back that a file can still ask for: no text of the window says it. Read it
@@ -6045,6 +6086,7 @@ impl Default for Config {
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
             chrome_when_list_away: None,
+            chrome: None,
             browser_view: None,
             agent_start: std::collections::BTreeMap::new(),
             agent_route: std::collections::BTreeMap::new(),
@@ -6110,11 +6152,13 @@ impl Config {
         crate::chrome_buttons::Hidden::of(crate::chrome_buttons::Place::Pane, self.pane_buttons_hidden.as_deref())
     }
 
-    /// What the window does with its top buttons while the list is away: the file's word, else `ChromeWhenListAway::UNTIL_SAID` for a person's own window and
-    /// `always` where a script drives the window and in a unit test, unless `CURSIO_CHROME=calm` asks (`chrome_buttons::calm_window`), so that every old script,
-    /// picture and test keeps the buttons it always clicked.
-    pub fn chrome_when_list_away(&self) -> ChromeWhenListAway {
-        self.chrome_when_list_away.unwrap_or(if persons_own_window() { ChromeWhenListAway::UNTIL_SAID } else { ChromeWhenListAway::Always })
+    /// What the window's top row does: the file's `chrome`, else what the older key `chrome_when_list_away` says in the new words (a person who set it keeps his choice), else
+    /// `ChromeShows::UNTIL_SAID` for a person's own window and `always` where a script drives the window and in a unit test, unless `CURSIO_CHROME=calm` asks
+    /// (`chrome_buttons::calm_window`).
+    pub fn chrome_shows(&self) -> ChromeShows {
+        self.chrome
+            .or_else(|| self.chrome_when_list_away.map(ChromeShows::of_old))
+            .unwrap_or(if persons_own_window() { ChromeShows::UNTIL_SAID } else { ChromeShows::Always })
     }
 
     /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
@@ -7083,13 +7127,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Two tools of the head, the pencil that names the pane ("pane-rename") and the one that makes a Terminal new ("pane-reset"), are off until you turn them on in Customize View,
 # which writes "+pane-rename" or "+pane-reset" in the list.
 
-# "always" or "hover": what the window's top buttons do while the list of the vertical tabs is put away. "always" keeps the room of the window's
-# buttons, the way back for the list and Sessions in the head of the first pane. "hover" draws none of those buttons, keeps their place clear in the head of the first pane and
-# brings them, as a pill over the top left corner, while the pointer is in the top row of the window; the pill goes as soon as the pointer has left that row and the 12 points under it. While the
-# list is shown at the left edge, "hover" hides the list's title row the same way (the window's own buttons, the button that puts the list away and the search; the list stands at the top of the window at rest and moves down to make room for them). A window in
-# full screen or under 700 points wide keeps "always", and so does a list at the right edge. Settings has no row of its own for it; the palette's "Show the top buttons only on hover while the tab list
-# is away" and "Always show the top buttons while the tab list is away" write this.
-# chrome_when_list_away = "hover"
+# "always", "hover" or "hidden": what the window's top row does, in every layout: the traffic lights, the window's buttons and, with the tabs along the top or the foot, the strip.
+# "always" draws it all the time and it takes its room. "hover" draws none of it at rest and gives its room to the panes and the list, which begin at the window's top edge; the row comes
+# over them, moving nothing, while the pointer is in the top row of the window, and goes when the pointer has left that row and the 12 points under it. "hidden" brings it only when you
+# ask, with "Reveal toolbar" in the palette. A window in full screen or under 700 points wide keeps "always". Settings, Appearance, has the row "Toolbar" for it. The older key
+# chrome_when_list_away ("always" or "hover") is still read when this one is missing, and means the same.
+# chrome = "hover"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -12244,9 +12287,9 @@ mod windows_template_tests;
 #[cfg(test)]
 mod template_family_tests;
 
-// `chrome_when_list_away` (design40): the top buttons that stay drawn while the list is away, or come under the pointer.
+// `chrome`: what the window's top row does in every layout, and the older key `chrome_when_list_away` that is still read.
 #[cfg(test)]
-mod chrome_when_list_away_tests;
+mod chrome_shows_tests;
 
 // What a person's own window has until the file says: the list of tabs and the Glass look (his A979c, A979e), with the buttons of A960.
 #[cfg(test)]

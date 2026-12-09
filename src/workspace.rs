@@ -1172,11 +1172,13 @@ mod antigravity_pill_window_tests;
 // reads its state like the others'.
 #[cfg(all(test, feature = "offscreen"))]
 mod hermes_pill_window_tests;
-// The window's top buttons that show only under the pointer while the list is away (`chrome_when_list_away`, design40): the window's side of the pill, its ears, its frame and its glide
+// The window's top row that shows only under the pointer while it is away (`chrome`, design40): the window's side of the pill, its ears, its frame and its glide
 // (the rule is `sidebar::reveal`).
 mod chrome_pill;
 // The soft tone under the pill that comes over the panes (b3303).
 mod chrome_scrim;
+// The room that the top row gives back while it is concealed: the cards begin at the window's edge and the heads lie over their first rows.
+mod top_room;
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_pill_tests;
 // The name of the first head while the tab list goes away and comes back: never under the window's buttons, and no jump between two frames (`fix461`, his A979h).
@@ -4135,10 +4137,13 @@ impl Render for Workspace {
             layer.extend(self.render_files_fill(rect, window, cx));
         }
         // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes. The bar that hides comes there too, with its scrim under it.
-        if over || ((hosted || hosted_at_foot) && self.strip_shown()) {
+        if (over && self.bar_over_the_heads_is_drawn(f32::from(viewport.width))) || ((hosted || hosted_at_foot) && self.strip_shown()) {
             layer.extend(self.host_scrim());
             let bar = self.render_bar(edges, window, cx);
             if at_foot { foot = Some(bar) } else { layer.push(bar) }
+        } else if over {
+            // The bar's buttons over the heads are not drawn while the row is away, so nothing measures where they begin: the heads have nothing to stop short of until they come.
+            self.sidebar.one_row.group_left.set(f32::MAX);
         }
         if !self.strip_hides() {
             layer.extend(foot.take());

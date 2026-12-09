@@ -462,6 +462,17 @@ pub(super) fn text_contrast_about() -> &'static str {
 /// one choice that is not plain does (Hidden still draws the head of a pane that needs the person), in the page's one sentence: no full stop, no more than 72 letters.
 pub(super) const PANE_HEAD_ABOUT: &str = tr_const!("Hidden: only a pane that needs you keeps its head");
 pub(super) const PANE_HEAD_WORDS: &str = "pane head header title bar strip tile name buttons show hide hidden hover always reveal draw bring back visibility";
+/// What the row `Toolbar` (`chrome`) says under its title for the choice that stands, and the words a search for it goes by: the row says what the traffic lights, the window's buttons and the strip of tabs
+/// along the top or the foot do at rest, in every layout of the window. None begins with the word of the choice beside it, none ends with a full stop, and each is two lines at most beside the three choices.
+pub(super) fn toolbar_words(way: config::ChromeShows) -> &'static str {
+    match way {
+        config::ChromeShows::Always => tr!("The lights, the buttons and the tabs stay in their row at the top"),
+        config::ChromeShows::Hover => tr!("Away at rest; the pointer at the top edge brings it over the panes"),
+        config::ChromeShows::Hidden => tr!("Away until Reveal toolbar in the palette brings it for a moment"),
+    }
+}
+pub(super) const TOOLBAR_WORDS: &str =
+    "toolbar top row title bar traffic lights window buttons chrome strip tabs hide show hover hidden always reveal away room edge space empty bring pointer mouse";
 pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
 /// What the row `Tint with theme` says under its title (`tint_with_theme`, b3480), one sentence with no full stop as the rows beside it have, and what the search matches it against: the
 /// page's row and the search's table share them. What it says is what OFF does, since on is how the window always was.
@@ -700,6 +711,15 @@ impl SettingsView {
             Pick::PaneHead,
             cx,
         );
+        // What the window's top row does in every layout (`chrome`): the traffic lights, the window's buttons and the strip of tabs. Always as it has stood, or away at rest and brought by the pointer, or away until a hand
+        // brings it. It is the same three words as the row of the pane head.
+        let toolbar = self.segments(
+            "toolbar",
+            &[(tr!("Always"), config::ChromeShows::Always), (tr!("On hover"), config::ChromeShows::Hover), (tr!("Hidden"), config::ChromeShows::Hidden)],
+            config.chrome_shows(),
+            Pick::Chrome,
+            cx,
+        );
         let ui_scale = self.stepper_walk(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -894,6 +914,10 @@ impl SettingsView {
             self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
             self.row(tr!("Diff colors"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
+            // What the window's top row does (`chrome`) and when the head of a pane is drawn: a card of their own, the two choices are the same one for the window and for a pane, after the rows that a script clicks
+            // without scrolling. They stood in `Window style`, which was over the cap of rows already.
+            Item::Heading(tr!("Toolbar and pane heads")),
+            self.row_told(tr!("Toolbar"), Some((toolbar_words(config.chrome_shows()).into(), self.theme.text_dim)), TOOLBAR_WORDS, toolbar),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.
             self.row(tr!("Pane head"), tr!(PANE_HEAD_ABOUT), PANE_HEAD_WORDS, pane_head),
             // The looks, one strip for each mode under `Light Mode` and `Dark Mode` (`theme_pair.rs`): the last of what is about the window's look, after every row that a script clicks without
@@ -946,19 +970,7 @@ impl SettingsView {
             Some(heard) => format!("{says}\n{heard}"),
             None => says,
         };
-        let says = match self.chrome_kept_line() {
-            Some(kept) => format!("{says}\n{kept}"),
-            None => says,
-        };
         words_room(words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), tab_list_keywords(), control), "settings-words-tab-list"), TAB_LIST_WORDS_LEAST)
-    }
-
-    /// The line under the sentence of the row `Tab list` that says where the top buttons are changed, only while the file keeps them drawn while the list is away (`chrome_when_list_away = "always"`, the file's own
-    /// word and not the window's default): the page has no row for that choice since his A1163d (the list put away is one event, and has this one row), so a person who set it is told here, where the list is
-    /// chosen, what changes it now. The default says nothing, and neither does a window whose tabs are along the top, where there is no list to put away.
-    pub(super) fn chrome_kept_line(&self) -> Option<String> {
-        let kept = self.config.chrome_when_list_away == Some(config::ChromeWhenListAway::Always) && self.config.tabs == config::TabsLayout::Vertical;
-        kept.then(|| tr!("Top buttons stay drawn; the palette can change it").to_string())
     }
 
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one
@@ -1039,11 +1051,9 @@ impl SettingsView {
         format!("  tabs side: {}{idle}\n", self.config.tabs_side.word())
     }
 
-    /// What the window does with its top buttons while the list is away (`chrome_when_list_away`; Settings has no row for it, the palette's lines write it), for a script: the word the window has (the file's, or what
-    /// it does until the file says) and, with the tabs along the top, that there is no list to put away.
+    /// What the window does with its top row (`chrome`; the row `Toolbar` and the palette's lines write it), for a script: the word the window has (the file's, or what it does until the file says).
     pub(super) fn describe_chrome_away(&self) -> String {
-        let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to put away)" };
-        format!("  chrome when list away: {}{idle}\n", self.config.chrome_when_list_away().word())
+        format!("  toolbar: {}\n", self.config.chrome_shows().word())
     }
 
     /// What the row `Tab list` says, for a script: the word the file has for `tabs_hide` (it hides the strip along the top or the bottom as it hides the list: his A1039f); and, while the list is hidden at the edge and a

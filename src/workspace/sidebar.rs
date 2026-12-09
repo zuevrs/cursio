@@ -343,7 +343,7 @@ pub(super) struct SidebarState {
     pub(super) hiding: super::sidebar_hide::Hiding,
     /// What the last frame decided about the one row that a list put away leaves (`one_row.rs`): in memory, never saved.
     pub(super) one_row: super::one_row::OneRowState,
-    /// What the window keeps of the pill that shows the top buttons under the pointer while the list is away (`chrome_when_list_away`, `chrome_pill.rs`): the rule, its clock
+    /// What the window keeps of the pill that shows the top buttons under the pointer while the list is away (`chrome`, `chrome_pill.rs`): the rule, its clock
     /// and its glide. In memory, never saved.
     pub(super) chrome: super::chrome_pill::Chrome,
     /// The plate under the row in front, as the frame before left it (`model::plate`, `side_plate`). In memory, never saved.
@@ -1170,7 +1170,7 @@ impl Workspace {
     /// How tall the row is that the chip of the projects has under the title row in a window this wide: `CHIP_ROW` where the last column drew it apart (`chip_apart`), else nothing. The list of
     /// the tabs begins this much under the bar's row.
     pub(super) fn list_chip_row(&self, window_width: f32) -> f32 {
-        if self.list_has_chip(window_width) && self.sidebar.chip_apart.get() { CHIP_ROW } else { 0.0 }
+        if self.list_has_chip(window_width) && self.sidebar.chip_apart.get() && !self.list_head_concealed(window_width) { CHIP_ROW } else { 0.0 }
     }
 
     /// What the heading of this Mac says when a computer stands beside it: the name that the settings give it (`this_mac_name`), or `This Mac`
@@ -2604,7 +2604,13 @@ impl Workspace {
         let limit_lines = self.list_limit_lines();
         // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
         let standing_lines = self.standing_lines();
-        let column = (f32::from(viewport.height) - bar_row() - FOOT - list_limits::height(limit_lines.len()) - standing_strip::height(standing_lines.len()) - if apart { CHIP_ROW } else { 0.0 }).max(0.0);
+        // Where the window conceals the list's title row until the pointer reaches the top (`chrome` is `hover` or `hidden`, `top_room.rs`), the stack of the list begins at the window's top, with the row
+        // away AND with it in: the row comes over the stack and nothing under it moves (his A1234c: a stack that went down with the row took the project's chip away from the pointer that came for it).
+        // The drawer's head and a list at the right edge are not that row.
+        // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
+        let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
+        let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
+        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_lines.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3350,6 +3356,34 @@ impl Workspace {
                 ),
             || "side-edge".to_string(),
         );
+        // Where the row is concealed at rest the column's first child only holds the stack's place (`head_h` tall, the same whether the row is in or not) and the row itself, with the chip of the projects
+        // under it where it has a row of its own, is laid over the stack, last, over the window's top, on the window's ground so that the rows under it do not show through its buttons: it fades and
+        // comes down as the window's own buttons do (`reveal::lift`), and nothing under it moves. At rest there is no row to draw and what is at the window's top is the stack.
+        let (first, chip_row, over) = match head_shown {
+            None => (top, chip_row, None),
+            Some(shown) => {
+                let whole = bar_row() + if apart { CHIP_ROW } else { 0.0 };
+                let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) };
+                let over = (shown > 0.0).then(|| {
+                    probe::named(
+                        div()
+                            .absolute()
+                            .top(px(crate::sidebar::reveal::lift(shown)))
+                            .left_0()
+                            .w(px(width))
+                            .h(px(whole))
+                            .flex()
+                            .flex_col()
+                            .opacity(shown)
+                            .child(super::fullscreen_host::scrim(ground, whole, super::chrome_scrim::FADE, false))
+                            .child(top)
+                            .children(chip_row),
+                        || "side-head".to_string(),
+                    )
+                });
+                (div().flex_none().h(px(head_h)), None, over)
+            }
+        };
         probe::named(
             div()
                 .absolute()
@@ -3363,13 +3397,14 @@ impl Workspace {
                 // The list paints no fill and no line of its own, on the Glass as in Classic: it is the window's ground. On the Glass that ground is the
                 // sidebar's fill, laid once under the whole window (`Workspace::render`), so the rim round the cards and the gaps between them are the
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
-                .child(top)
+                .child(first)
                 .children(chip_row)
                 .child(scrolling)
                 .children(standing)
                 .children(limits)
                 .child(foot)
-                .child(edge),
+                .child(edge)
+                .children(over),
             || "sidebar".to_string(),
         )
     }

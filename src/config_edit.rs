@@ -727,10 +727,9 @@ pub enum Pick {
     WorktreeMadeCommand(String),
     /// The command that runs in a Worktree just before it is taken away (`worktree_removed_command`): the same.
     WorktreeRemovedCommand(String),
-    /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): both words are written,
-    /// `always` too, so that a command that goes back and forth changes one key in place, and a person's word is kept when what a window does until it
-    /// is said changes. The palette's `ChromeOnHover` is its one door: Settings has no row for it (his A1163d), the bar follows the list.
-    ChromeWhenListAway(config::ChromeWhenListAway),
+    /// What the window's top row does in every layout (`chrome`): all three words are written, `always` too, so that a press that goes back and forth changes one key in place, and a person's
+    /// word is kept when what a window does until it is said changes. The row `Toolbar` of Settings and the palette's three lines are its doors. The older key `chrome_when_list_away` is only read.
+    Chrome(config::ChromeShows),
     /// The order of the Computers by name (`machine_order`): the whole list, in the order a line of Settings, Computers was let go in. It is one key, and no
     /// line of a `[[machine]]` table moves for it.
     MachineOrder(Vec<String>),
@@ -1398,7 +1397,7 @@ impl Pick {
             Pick::WorktreeMadeCommand(text) => one("", "worktree_made_command", Setting::Text(text.trim().to_string())),
             Pick::WorktreeRemovedCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "worktree_removed_command" }],
             Pick::WorktreeRemovedCommand(text) => one("", "worktree_removed_command", Setting::Text(text.trim().to_string())),
-            Pick::ChromeWhenListAway(way) => one("", "chrome_when_list_away", Setting::Text(way.word().to_string())),
+            Pick::Chrome(row) => one("", "chrome", Setting::Text(row.word().to_string())),
             Pick::MachineOrder(names) => one("", "machine_order", Setting::List(names.clone())),
             Pick::SoundVolume(volume) => one("notifications", "sound_volume", Setting::Text(volume.word().to_string())),
             Pick::WorkingTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Working), Setting::Text(tone.word().to_string())),

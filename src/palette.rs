@@ -654,11 +654,18 @@ pub enum Command {
     /// words (`app::full_screen_words`). A Mac has the green button as well, and a window of Windows has no other door to it. Its key is Control-Command-F on a Mac. This is the
     /// window itself, not `RailOverFullScreen`, which is where the rail shows over the full-screen windows of other apps.
     ToggleFullScreen,
-    /// The window's top buttons come only under the pointer while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): `Show the top
-    /// buttons only on hover while the tab list is away` while they stay drawn, `Always show the top buttons while the tab list is away` while they hide
-    /// (`title_while_on`, the same way as the other switches). Listed while the tabs are vertical. It has no key of its own, and it is the one door to
-    /// the key `chrome_when_list_away`: Settings has no row for it since his A1163d, the bar follows the list.
-    ChromeOnHover,
+    /// The window's top row (the traffic lights, the window's buttons and the strip of tabs along the top or the foot) comes only under the pointer, in every layout (`chrome`):
+    /// `Show the toolbar on hover`. Listed while the row says anything else. It has no key of its own, and with the next two and `RevealToolbar` it is one of the doors of the key
+    /// `chrome` (the row `Toolbar` of Settings is the fourth).
+    ToolbarOnHover,
+    /// The window's top row is drawn all the time and takes its room (`chrome = "always"`): `Always show the toolbar`. Listed while the row says anything else.
+    ToolbarAlways,
+    /// The window's top row is away until a hand brings it (`chrome = "hidden"`): `Hide the toolbar`. The pointer at the top brings nothing then, and `RevealToolbar` does. Listed
+    /// while the row says anything else.
+    ToolbarHidden,
+    /// The window's top row comes for a few seconds, over the panes, as it comes under the pointer: `Reveal toolbar` (Rex Beta's command of the name). Listed where the row is away and
+    /// nothing has brought it, which is what `hidden` is for; a press in a pane or Escape puts it away at once.
+    RevealToolbar,
     /// The sessions of the agents that run right now, whoever started them, as a list to open the agent's own screen on one of them in a new pane, for an agent that has a
     /// door onto a session that runs; a press on one that cannot be joined says in one line why (`workspace/card/join.rs`, `build273`). It never starts a second agent on a
     /// session. Listed where the window is on this computer. It has no key of its own, and the `+` menu has the same line.
@@ -747,7 +754,7 @@ pub enum Command {
     /// The same for the side that is worn while the system is dark (`theme_dark`).
     ChangeDarkTheme,
     /// What the window hides at the top comes for a few seconds, without the pointer going to find it: the list's drawer or the strip of the tabs that hide (`tabs_hide`) and the top
-    /// buttons that come under the pointer (`chrome_when_list_away`); each goes the way the pointer's goes when the time is over, and a press in a pane ends it at once
+    /// buttons that come under the pointer (`chrome`); each goes the way the pointer's goes when the time is over, and a press in a pane ends it at once
     /// (`workspace/glance.rs`). Listed while the window hides something that is not on show. Its key is Option-Command-B on a Mac and it has none on Windows.
     GlanceAtBar,
     /// The head of every pane of the tab in front is drawn whole for a few seconds, as it is while a menu of the pane hangs from it, and each is as it was at rest when the time is over
@@ -1218,7 +1225,10 @@ impl Command {
         Command::PreviousComputer,
         Command::OpenConfigFile,
         Command::ToggleFullScreen,
-        Command::ChromeOnHover,
+        Command::ToolbarOnHover,
+        Command::ToolbarAlways,
+        Command::ToolbarHidden,
+        Command::RevealToolbar,
         Command::JoinSession,
         Command::OpenSubscriptions,
         Command::RevealTabs,
@@ -1574,7 +1584,10 @@ impl Command {
             Command::PreviousComputer => tr_const!("Previous computer"),
             Command::OpenConfigFile => tr_const!("Open config file"),
             Command::ToggleFullScreen => tr_const!("Enter full screen"),
-            Command::ChromeOnHover => tr_const!("Show the top buttons only on hover while the tab list is away"),
+            Command::ToolbarOnHover => tr_const!("Show the toolbar on hover"),
+            Command::ToolbarAlways => tr_const!("Always show the toolbar"),
+            Command::ToolbarHidden => tr_const!("Hide the toolbar"),
+            Command::RevealToolbar => tr_const!("Reveal toolbar"),
             Command::JoinSession => tr_const!("Join a session\u{2026}"),
             Command::OpenSubscriptions => tr_const!("Open usage and limits"),
             Command::ChangeCursorStyle => tr_const!("Change cursor style"),
@@ -1705,7 +1718,6 @@ impl Command {
             Command::ToggleActivity => tr!("Show every tab in the tab list"),
             Command::TabsSide => tr!("Put the tab list on the left"),
             Command::TabsStripAt => tr!("Put the tabs at the top"),
-            Command::ChromeOnHover => tr!("Always show the top buttons while the tab list is away"),
             Command::TogglePromptBar => tr!("Disable prompt bar"),
             Command::ToggleReplayBar => tr!("Hide replay bar"),
             Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
@@ -2056,7 +2068,10 @@ impl Command {
             | Command::PreviousComputer
             | Command::OpenConfigFile
             | Command::ArchivedSessions
-            | Command::ChromeOnHover
+            | Command::ToolbarOnHover
+            | Command::ToolbarAlways
+            | Command::ToolbarHidden
+            | Command::RevealToolbar
             | Command::JoinSession
             | Command::OpenSubscriptions
             | Command::RevealTabs
@@ -2557,7 +2572,10 @@ impl Command {
             Command::OpenConfigFile => tr_const!("open config file settings toml edit text editor configuration"),
             Command::OpenSshConfig => tr_const!("open ssh config configuration file hosts host computers computer remote edit text editor identity agent keys"),
             Command::ToggleFullScreen => tr_const!("full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation"),
-            Command::ChromeOnHover => tr_const!("top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet"),
+            Command::ToolbarOnHover => tr_const!("toolbar show on hover top bar buttons chrome window lights traffic pointer mouse over hide away reveal appear quiet title row strip tabs sidebar"),
+            Command::ToolbarAlways => tr_const!("toolbar always show top bar buttons chrome window lights traffic keep drawn all the time title row strip tabs sidebar"),
+            Command::ToolbarHidden => tr_const!("toolbar hidden hide never top bar buttons chrome window lights traffic away reveal title row strip tabs sidebar"),
+            Command::RevealToolbar => tr_const!("reveal toolbar show bring top bar buttons chrome window lights traffic glance peek hidden away title row strip tabs sidebar"),
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
             Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page"),
             Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
@@ -7977,9 +7995,9 @@ mod version_info_tests;
 mod rex_commands_tests;
 #[cfg(test)]
 mod tabs_hide_tests;
-// The command for the window's top buttons while the list is away (`chrome_when_list_away`, design40): its words, and that it has no key or list.
+// The commands for the window's top row (`chrome`): their words, and that none has a key or a list.
 #[cfg(test)]
-mod chrome_on_hover_tests;
+mod toolbar_commands_tests;
 #[cfg(test)]
 mod tab_mark_tests;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape (as `chat_ui::window_tests`).

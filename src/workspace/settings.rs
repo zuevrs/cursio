@@ -388,9 +388,10 @@ impl Workspace {
             // The list leaves the layout, or comes back to it: what the old way had (a list put away by a swipe, a drawer, a menu) is let go.
             self.tabs_hide_changed(new.tabs_hide, cx);
         }
-        if new.chrome_when_list_away() != old.chrome_when_list_away() {
-            // The top buttons are drawn at rest, or come with the pointer: what the old way had (a pill that was up, the clock that ends it) is let go.
-            self.chrome_when_list_away_changed(cx);
+        if new.chrome_shows() != old.chrome_shows() {
+            // The top row is drawn at rest, or comes with the pointer, or waits for a hand: what the old way had (a pill that was up, the clock that ends it, a strip that was brought) is let go.
+            self.chrome_changed(cx);
+            self.strip_way_changed(cx);
         }
         if new.strip_at != old.strip_at || new.tabs != old.tabs {
             // The strip goes to the other edge, or the tabs go to the list: what the old place had (a strip that was up, the clock that ends it) is let go.

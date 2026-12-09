@@ -1975,6 +1975,17 @@ pub fn top_row() -> TopRow {
     density_metrics(pane_style()).0
 }
 
+/// How far from the window's top edge the stack of the list begins while the window conceals the list's title row until the pointer reaches the top (`chrome` is `hover` or `hidden`, `top_room.rs`):
+/// Rex Beta's own distance for its sidebar with the title row hidden, read from its build 2077 (8 points in the comfortable look, 10 in the compact one). The row that comes under the pointer lies
+/// over the stack and moves nothing of it (a stack that went down with the row took the project's chip away from the pointer that came for it, his A1234c); this is also how high the strip is that
+/// holds the window by its edge while the row is away.
+pub fn list_rest() -> f32 {
+    match pane_style() {
+        PaneStyle::Comfortable => 8.0,
+        PaneStyle::Compact => 10.0,
+    }
+}
+
 /// How far past its own row, in points, a pointer still keeps a strip that hides (`tabs_hide = "auto"`): the strip is brought by the pointer in its row, and kept while it stays within this much beyond it.
 /// It brings nothing, and a press in it is a press over the panes. It is the only room the pointer is given: the strip waits for nothing once the pointer is further.
 pub const STRIP_MARGIN: f32 = 12.0;

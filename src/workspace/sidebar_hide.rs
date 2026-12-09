@@ -489,6 +489,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The way of the top row was changed (`chrome`): the bar along the top that hides by itself starts afresh (what it had brought, the clock that ends it), and nothing else of the window does. A list
+    /// that was put away stays away, whatever the toolbar is asked to do.
+    pub(super) fn strip_way_changed(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.hiding.strip.forget();
+        cx.notify();
+    }
+
     // ---- the frame ---------------------------------------------------------------------------------------------------------------------------
 
     /// Looked at in each frame before it is drawn: what the rule says for this frame, and the glide of the drawer. It gives how far out the

@@ -19,7 +19,7 @@
 //! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where the window does not see through, no fill at all where it does
 //! (`under`, `glass::sees_through`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the buttons stand in `buttons_tests`.
 //!
-//! A window that is asked to hide its buttons at rest (`chrome_when_list_away = "hover"`, the person's own window) draws none of them in the bar: they come, the same strip, over the top right
+//! A window that is asked to hide its buttons at rest (`chrome = "hover"`, the person's own window) draws none of them in the bar: they come, the same strip, over the top right
 //! corner while the pointer is there (`pill`, drawn by the workspace), and what keeps clear of them keeps clear of it only while it is shown (`room`).
 
 mod late;

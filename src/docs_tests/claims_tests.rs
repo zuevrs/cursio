@@ -25,6 +25,8 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
     "keymap_prefix",
     // Written by Settings, Computers when a person lets one computer's line go on another's: there is no order to comment out until one is made.
     "machine_order",
+    // The older name of `chrome`: a file that has it is still read and keeps its word, but the new file has no line for it (its line for `chrome` says so), so there is nothing to comment out.
+    "chrome_when_list_away",
 ];
 
 /// A word that the pages quote from the windows, and the file of the code that has it as a string. A rename in the code fails here, and

@@ -12,7 +12,7 @@ use super::sidebar::{head_room, HeadHolds};
 use super::sidebar_hide_tests::{draw, open_with, pass, point_at, press_at, press_named, settle, Scene};
 use super::strip_scope::{chip_form, ChipForm, BARE_ROOM, FOLDER_ROOM, WORDS_ROOM};
 use super::*;
-use crate::config::{ChromeWhenListAway, ListButtons, TabsHide, TabsLayout, TabsSide};
+use crate::config::{ChromeShows, ListButtons, TabsHide, TabsLayout, TabsSide};
 use crate::design::rhythm::{BETWEEN_THINGS, CONTROL};
 use crate::sidebar as model;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -225,21 +225,55 @@ fn a_chip_that_has_its_name_has_it_in_the_same_row_in_a_wide_column_and_the_head
     assert!(usual.list[1] < bar_row() + super::sidebar::CHIP_ROW, "the rows begin under the one title row, with none of the older head's second row between: {usual:?}");
 }
 
+/// MENDED to the new fact (`chrome`, rule 8): with `always` the row is drawn all the time and nothing of it moves or goes wherever the pointer is, as before; with `hover` it is concealed at rest (the
+/// next test), so it is no longer the same in every frame.
 #[gpui_kit::test]
-fn nothing_of_the_row_moves_or_goes_wherever_the_pointer_is_on_hover_or_always(cx: &mut TestAppContext) {
-    for way in [ChromeWhenListAway::Hover, ChromeWhenListAway::Always] {
-        let (_guard, handle, workspace) = scene(cx, 1100.0, model::WIDTH, |config| config.chrome_when_list_away = Some(way));
-        let rest = head(cx, handle);
-        for place in [IN_THE_STRIP, middle(rest.chip), ON_THE_PANES, middle(rest.hide), ON_A_ROW, middle(rest.search), (20.0, 20.0)] {
-            point_at(cx, handle, place.0, place.1);
-            for _ in 0..4 {
-                pass(cx, handle, 200);
-                assert_eq!(head(cx, handle), rest, "{way:?}: the pointer at {place:?} moved something of the head");
-                assert_eq!(read(cx, &workspace, |ws| ws.sidebar.chrome.lights()), 1.0, "{way:?}: the window's own buttons are asked to be clear with the pointer at {place:?}");
-                assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "{way:?}: a list that is shown has no pill to hide");
-            }
+fn with_always_nothing_of_the_row_moves_or_goes_wherever_the_pointer_is(cx: &mut TestAppContext) {
+    let way = ChromeShows::Always;
+    let (_guard, handle, workspace) = scene(cx, 1100.0, model::WIDTH, |config| config.chrome = Some(way));
+    let rest = head(cx, handle);
+    for place in [IN_THE_STRIP, middle(rest.chip), ON_THE_PANES, middle(rest.hide), ON_A_ROW, middle(rest.search), (20.0, 20.0)] {
+        point_at(cx, handle, place.0, place.1);
+        for _ in 0..4 {
+            pass(cx, handle, 200);
+            assert_eq!(head(cx, handle), rest, "{way:?}: the pointer at {place:?} moved something of the head");
+            assert_eq!(read(cx, &workspace, |ws| ws.sidebar.chrome.lights()), 1.0, "{way:?}: the window's own buttons are asked to be clear with the pointer at {place:?}");
+            assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "{way:?}: a list that is shown has no pill to hide");
         }
-        assert!(!crate::probe::all().contains("chrome-pill"), "{way:?}: no pill is drawn over a shown list");
+    }
+    assert!(!crate::probe::all().contains("chrome-pill"), "{way:?}: no pill is drawn over a shown list");
+}
+
+/// With `hover` the title row of a list that is shown is away at rest (it gives its room back, and the window's own buttons are asked away), comes OVER the first rows of the list when the pointer
+/// reaches the top of the window, each time to the very same places and with the rows of the list where they were, and goes again when the pointer is far from it.
+#[gpui_kit::test]
+fn with_hover_the_row_of_the_list_is_away_at_rest_and_comes_to_the_same_places_each_time(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 1100.0, model::WIDTH, |config| config.chrome = Some(ChromeShows::Hover));
+    let away = |cx: &mut TestAppContext| spots(cx, handle, "side-hide").is_empty() && spots(cx, handle, "side-search").is_empty();
+    point_at(cx, handle, ON_THE_PANES.0, ON_THE_PANES.1);
+    pass(cx, handle, 200);
+    assert!(away(cx), "at rest the toggle and the search are not drawn");
+    assert_eq!(read(cx, &workspace, |ws| ws.sidebar.chrome.lights()), 0.0, "and the window's own buttons are asked to be away");
+    assert!(!crate::probe::all().contains("chrome-pill"), "no pill is drawn over a list that is shown: its row is what comes");
+    point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
+    pass(cx, handle, 200);
+    let brought = head(cx, handle);
+    assert_eq!(read(cx, &workspace, |ws| ws.sidebar.chrome.lights()), 1.0, "the pointer at the top brings the window's own buttons");
+    for place in [IN_THE_STRIP, middle(brought.chip), middle(brought.hide), middle(brought.search), (20.0, 20.0)] {
+        point_at(cx, handle, place.0, place.1);
+        for _ in 0..4 {
+            pass(cx, handle, 200);
+            assert_eq!(head(cx, handle), brought, "the pointer at {place:?} moved something of the head");
+        }
+    }
+    for place in [ON_THE_PANES, ON_A_ROW] {
+        point_at(cx, handle, place.0, place.1);
+        pass(cx, handle, 400);
+        assert!(away(cx), "the pointer at {place:?} is far from the row, which goes");
+        assert_eq!(read(cx, &workspace, |ws| ws.sidebar.chrome.lights()), 0.0, "and so do the window's own buttons");
+        point_at(cx, handle, IN_THE_STRIP.0, IN_THE_STRIP.1);
+        pass(cx, handle, 200);
+        assert_eq!(head(cx, handle), brought, "it comes back to the same places, and the rows of the list are where they were");
     }
 }
 

@@ -12,8 +12,8 @@ fn with_an_empty_config_in_a_persons_own_window_the_bar_is_on_hover_the_tabs_are
     let _own = OwnWindow::now();
     let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &Config::parse("").unwrap());
     let line = said(cx, &view);
-    // The line reads `config.chrome_when_list_away()`, the call that the window itself asks, so a line that says `hover` is what the window does before the file says a word.
-    assert!(line.contains("chrome when list away: hover\n"), "`hover` is what the window does with its top buttons before the file says a word: {line}");
+    // The line reads `config.chrome_shows()`, the call that the window itself asks, so a line that says `hover` is what the window does before the file says a word.
+    assert!(line.contains("toolbar: hover\n"), "`hover` is what the window does with its top row before the file says a word: {line}");
     assert!(line.contains("tabs layout: Vertical\n"), "{line}");
     assert!(line.contains("interface style: glass;"), "{line}");
 }
@@ -26,7 +26,7 @@ fn a_config_that_says_the_old_words_keeps_them_in_a_persons_own_window(cx: &mut 
     let line = said(cx, &view);
     assert!(line.contains("tabs layout: Horizontal\n"), "{line}");
     assert!(line.contains("interface style: classic;"), "{line}");
-    assert!(line.contains("chrome when list away: always (the tabs are along the top: no list to put away)\n"), "{line}");
+    assert!(line.contains("toolbar: always\n"), "{line}");
 }
 
 #[gpui_kit::test]
@@ -36,5 +36,5 @@ fn in_a_window_that_a_script_drives_an_empty_config_is_the_old_way(cx: &mut Test
     let line = said(cx, &view);
     assert!(line.contains("tabs layout: Horizontal\n"), "{line}");
     assert!(line.contains("interface style: classic;"), "{line}");
-    assert!(line.contains("chrome when list away: always (the tabs are along the top: no list to put away)\n"), "{line}");
+    assert!(line.contains("toolbar: always\n"), "{line}");
 }

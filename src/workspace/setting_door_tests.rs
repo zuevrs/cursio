@@ -121,7 +121,7 @@ fn the_palette_lists_a_door_for_each_row_of_the_table_that_has_no_command_once(c
 }
 
 /// His A1163d (`settings_dups`, rule 8: the test of his A1144d, which said the door to `Bar when the list is away` came with the tabs in a list at the side, is mended to the new fact): the row is gone, so a window of
-/// either layout has no door to it; the palette's own line for the key (`Command::ChromeOnHover`) is the one way, and it is listed while the tabs are in a list at the side (`chrome_on_hover_tests`).
+/// either layout has no door to it; the key is now the row `Toolbar` (`chrome`), and the palette's three lines for it (`Command::ToolbarOnHover` and its two neighbours, `toolbar_commands_tests`) are the other door.
 #[gpui_kit::test]
 fn there_is_no_door_to_the_bar_when_the_list_is_away_with_the_tabs_at_the_side_or_along_the_top(cx: &mut TestAppContext) {
     let o = open(cx);

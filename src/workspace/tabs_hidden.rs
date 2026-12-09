@@ -16,7 +16,7 @@ use crate::config::TabsHide;
 impl Workspace {
     /// Whether the palette offers `Reveal the tabs`: the tabs are `hidden` and neither the list's drawer nor the strip is on show. Said wherever the tabs stand, as the other words of the setting are.
     pub(super) fn reveal_is_offered(&self) -> bool {
-        self.config.tabs_hide == TabsHide::Hidden && !self.sidebar.hiding.drawer.is_up() && !self.strip_is_up()
+        self.tabs_hide_word() == TabsHide::Hidden && !self.sidebar.hiding.drawer.is_up() && !self.strip_is_up()
     }
 
     /// `Reveal the tabs`: the list's drawer comes where the tabs are in the list, and the strip where they are along the top or the foot, for a PEEK (b3171, Rex's `Reveal Toolbar`): they go by themselves

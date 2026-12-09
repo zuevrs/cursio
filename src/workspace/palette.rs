@@ -706,8 +706,6 @@ impl Workspace {
             Command::MoveToWindow if self.agent.is_some() => while_on(command, entry),
             // The title says where a press goes: back beside the panes while the panel fills the window, over it otherwise.
             Command::FilesFill if self.files.fills => while_on(command, entry),
-            // The same for the choice of two ways to show the top buttons while the list is away: the title says the way a press goes to.
-            Command::ChromeOnHover if self.config.chrome_when_list_away() == crate::config::ChromeWhenListAway::Hover => while_on(command, entry),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },
@@ -921,8 +919,12 @@ impl Workspace {
                     Command::TabsSide => self.vertical(),
                     // The edge of the strip is said where the strip is: with the list there is no strip and the key stays in the file.
                     Command::TabsStripAt => !self.vertical(),
-                    // The top buttons have a list that can be away only where the tabs are vertical: with the tabs along the top the key stays in the file and nothing is offered.
-                    Command::ChromeOnHover => self.vertical(),
+                    // The window's top row says what it does in every layout (`chrome`): each of the three ways is offered while the row is not that way already, so a title says where a press goes.
+                    Command::ToolbarOnHover => self.config.chrome_shows() != crate::config::ChromeShows::Hover,
+                    Command::ToolbarAlways => self.config.chrome_shows() != crate::config::ChromeShows::Always,
+                    Command::ToolbarHidden => self.config.chrome_shows() != crate::config::ChromeShows::Hidden,
+                    // A row that is `hidden` is brought by hand while it is away (`glance.rs`): it comes for a few seconds, as a glance at the bar does.
+                    Command::RevealToolbar => self.config.chrome_shows() == crate::config::ChromeShows::Hidden && self.toolbar_is_away(),
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.

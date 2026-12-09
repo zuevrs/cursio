@@ -593,7 +593,7 @@ Comfortable	Свободно
 Compact	Компактно
 Compact layout	Компактный вид
 Tighter list rows and pane head	Плотнее строки списков и заголовок панели
-Top buttons stay drawn; the palette can change it	Верхние кнопки остаются на месте; это меняет палитра
+The lights, the buttons and the tabs stay in their row at the top	Светофор, кнопки и вкладки остаются в своей строке сверху
 Pane style	Стиль панелей
 Interface font	Шрифт интерфейса
 The words of the window, not the panes	Слова окна, а не панелей
@@ -8463,7 +8463,13 @@ Minimize all floating panes	Свернуть все плавающие пане�
 Put the tab list on the right	Поместить список вкладок справа
 Zoom window	Развернуть окно
 Open config file	Открыть файл настроек
-Show the top buttons only on hover while the tab list is away	Показывать верхние кнопки только при наведении, пока список вкладок скрыт
+Show the toolbar on hover	Показывать панель инструментов при наведении
+Hide the toolbar	Скрыть панель инструментов
+Reveal toolbar	Показать панель инструментов
+Toolbar	Панель инструментов
+Toolbar and pane heads	Панель инструментов и заголовки панелей
+Away at rest; the pointer at the top edge brings it over the panes	Скрыта в покое; указатель у верхнего края возвращает её поверх панелей
+Away until Reveal toolbar in the palette brings it for a moment	Скрыта, пока «Показать панель инструментов» в палитре не вернёт её на мгновение
 Change cursor style	Изменить вид курсора
 Import Thread…	Импортировать Тред…
 Reveal pane head	Показать заголовок панели
@@ -8481,7 +8487,7 @@ Hide model under Threads	Скрыть модель под Тредами
 Use calm file icons	Использовать спокойные значки файлов
 Hide activity in tabs	Скрыть активность во вкладках
 Put the tab list on the left	Поместить список вкладок слева
-Always show the top buttons while the tab list is away	Всегда показывать верхние кнопки, пока список вкладок скрыт
+Always show the toolbar	Всегда показывать панель инструментов
 Disable prompt bar	Выключить строку промпта
 Disable secure keyboard entry	Выключить защищённый ввод с клавиатуры
 Exit full screen	Выйти из полноэкранного режима
@@ -8710,7 +8716,10 @@ previous computer machine remote switch other host ssh back	предыдущий
 open config file settings toml edit text editor configuration	открыть файл конфигурации настройки править текстовый редактор конфигурация
 open ssh config configuration file hosts host computers computer remote edit text editor identity agent keys	открыть конфигурацию ssh файл хосты хост компьютеры удалённый править текстовый редактор идентификация агент ключи
 full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation	полный экран полноэкранный переключить войти выйти весь экран без рамки погружение презентация
-top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet	верхняя панель кнопки окно светофор наведение указатель мышь скрыть показать убрать список вкладки боковая панель вертикальный одна строка таблетка угол появляться всегда тихо
+toolbar show on hover top bar buttons chrome window lights traffic pointer mouse over hide away reveal appear quiet title row strip tabs sidebar	панель инструментов показать при наведении верхняя панель кнопки окно светофор указатель мышь скрыть убрать появляться тихо строка заголовка полоса вкладки боковая панель
+toolbar always show top bar buttons chrome window lights traffic keep drawn all the time title row strip tabs sidebar	панель инструментов всегда показывать верхняя панель кнопки окно светофор держать на месте строка заголовка полоса вкладки боковая панель
+toolbar hidden hide never top bar buttons chrome window lights traffic away reveal title row strip tabs sidebar	панель инструментов скрыта скрыть никогда верхняя панель кнопки окно светофор убрать показать строка заголовка полоса вкладки боковая панель
+reveal toolbar show bring top bar buttons chrome window lights traffic glance peek hidden away title row strip tabs sidebar	показать панель инструментов вернуть верхняя панель кнопки окно светофор заглянуть скрытая убрать строка заголовка полоса вкладки боковая панель
 join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same	присоединиться подключиться второй экран другой терминал запущенная сессия сессии общий сервер постоянный удалённый смотреть следить перехватить открыть та же
 usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page	использование и лимиты подписки подписка тариф лимит использовано потрачено стоимость токены квота пять часов неделя месяц сброс осталось обновить агенты аккаунт оплата страница настроек
 cursor style shape block bar underline beam line box rounded auto program caret terminal	вид курсора форма блок полоса подчёркивание линия рамка скруглённый авто программа каретка терминал

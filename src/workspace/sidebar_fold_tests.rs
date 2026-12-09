@@ -38,7 +38,7 @@ const FRAMES: u64 = 24;
 /// How far from the place that the curve gives an element may be in a frame, in points: the rounding of a probe and of a spring's last digit.
 const OFF_CURVE: f32 = 2.0;
 
-/// A place in the very top strip at the top left corner, where the pointer that stays brings the pill. (The title row of a shown list is never hidden since his A1283i.)
+/// A place in the very top strip at the top left corner, where the pointer that stays brings the pill, or the title row of a list that is shown (`chrome` says `hover`: that row is concealed at rest too).
 const IN_THE_STRIP: (f32, f32) = (40.0, 3.0);
 
 /// The first pane as a box, as the layout gives it (it is not a control that a script can name, so it is put among the others under this name).

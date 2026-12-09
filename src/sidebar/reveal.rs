@@ -1,4 +1,4 @@
-//! The window's top buttons that show only under the pointer while the tab list is away (`chrome_when_list_away = "hover"`, design40, the owner's A759: Rex draws
+//! The window's top buttons that show only under the pointer while the tab list is away (`chrome = "hover"`, design40, the owner's A759: Rex draws
 //! its chrome only while the pointer is over it): the one rule that says whether the pill is on show now, the glide that it comes and goes on, and where its
 //! capsules stand.
 //!
@@ -194,6 +194,11 @@ impl Pill {
             self.up = false;
         }
         self.up
+    }
+
+    /// Where the pointer is for the rule, if it is anywhere (design points from the corner the pill stands at).
+    pub fn at(&self) -> Option<(f32, f32)> {
+        self.at
     }
 
     /// A key asked for a glance at the pill (`glance.rs`): it is up now, and the rule takes it away as it takes the pointer's, once nothing holds it and the pointer is not in its reach.

@@ -8,7 +8,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
 use super::*;
-use crate::config::{ChromeWhenListAway, PaneStyle, SidebarSwipe, TabsHide, TabsLayout, TabsSide};
+use crate::config::{ChromeShows, ChromeWhenListAway, PaneStyle, SidebarSwipe, TabsHide, TabsLayout, TabsSide};
 use crate::sidebar as model;
 use crate::sidebar::hide::{Cause, EDGE, LEAVE};
 use gpui_kit::test::TestWindowExt as _;
@@ -250,7 +250,7 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
 fn put_away(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     // The title row of a shown list is never hidden since his A1283i, so the button is drawn at rest; the pointer goes to the top row first, where a hand finds it (and where the pill, once the
     // list is away, comes for the place of the button).
-    if read(cx, workspace, |ws| ws.config.chrome_when_list_away()) == ChromeWhenListAway::Hover {
+    if read(cx, workspace, |ws| ws.config.chrome_shows()) == ChromeShows::Hover {
         point_at(cx, handle, OVER_THE_LIST, 3.0);
     }
     press_named(cx, handle, "side-hide");

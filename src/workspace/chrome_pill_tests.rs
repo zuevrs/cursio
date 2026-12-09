@@ -9,7 +9,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
 use super::*;
-use crate::config::{ChromeWhenListAway, TabsLayout};
+use crate::config::{ChromeShows, ChromeWhenListAway, TabsLayout};
 use crate::palette::Choice;
 use crate::sidebar::reveal;
 use gpui_kit::test::TestWindowExt as _;
@@ -546,11 +546,12 @@ fn with_motion_off_it_shows_and_hides_at_once(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_list_put_away_under_the_pointer_in_the_strip_leaves_the_buttons_where_they_were(cx: &mut TestAppContext) {
-    // The list is shown: the corner has no pill, and the list's own title row has its buttons all the time (his A1283i: it is never hidden).
+    // The list is shown: the corner has no pill, and the list's own title row is the row that `hover` conceals at rest (MENDED to the new fact, `chrome`: it was never hidden since his A1283i).
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100]);
     assert!(motion(cx, true), "motion is on");
     names(cx, handle);
-    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "the list is shown: the corner hides nothing, and neither does the list's row");
+    assert!(read(cx, &workspace, |ws| ws.list_head_concealed(900.0)), "the list is shown: the corner has no pill to hide, and the list's own row is what hover conceals");
+    assert!(!names(cx, handle).contains_key("chrome-pill"), "and no pill is drawn for it");
     point_at(cx, handle, IN_THE_STRIP);
     // The list is put away: the pill is up in the first frame, with nothing that glides, because the buttons were under the pointer.
     edit(cx, &workspace, |ws, cx| {
@@ -628,7 +629,7 @@ fn the_list_comes_back_from_the_pill_and_the_buttons_are_the_corner_again(cx: &m
     settle(cx);
     draw(cx, handle);
     assert!(!read(cx, &workspace, |ws| ws.sidebar.away), "the way back for the list brought it back");
-    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "a window with its list shown has no pill to hide (its title row is never hidden)");
+    assert!(read(cx, &workspace, |ws| ws.list_head_concealed(900.0)), "a window with its list shown has no pill: its title row is the row that hover conceals (MENDED to the new fact, `chrome`)");
     // The pointer is still in the strip where the pill's button was pressed, and the list's row is whole in the first frame: the buttons do not blink (b3172).
     assert_eq!(lights(cx, &workspace), 1.0, "and its own buttons are clear");
     assert!(!names(cx, handle).contains_key("chrome-pill"));
@@ -656,8 +657,8 @@ fn the_key_changed_to_always_gives_the_corner_back_with_the_pill_up(cx: &mut Tes
 // ---- the palette --------------------------------------------------------------------------------------------------------------------------
 
 /// What the palette of the window lists for the command now: its title, where it is offered.
-fn offered(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<String> {
-    cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().find(|entry| entry.choice == Choice::Command(Command::ChromeOnHover)).map(|entry| entry.title.clone()))
+fn offered(cx: &mut TestAppContext, workspace: &Entity<Workspace>, command: Command) -> Option<String> {
+    cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().find(|entry| entry.choice == Choice::Command(command)).map(|entry| entry.title.clone()))
 }
 
 /// What the window asks of its shell from now on: the settings that came out of it.
@@ -675,19 +676,37 @@ fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<
     picks
 }
 
+/// The window's top row says `way` from now on, in the new key's words.
+fn set_toolbar(cx: &mut TestAppContext, workspace: &Entity<Workspace>, way: ChromeShows) {
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { chrome: Some(way), ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        });
+    });
+    settle(cx);
+}
+
 #[gpui_kit::test]
-fn the_command_is_offered_with_a_list_says_the_state_it_goes_to_and_writes_the_one_key(cx: &mut TestAppContext) {
+fn the_other_two_ways_are_offered_with_their_own_titles_and_each_writes_the_one_key(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Always, true, &[100]);
-    assert_eq!(offered(cx, &workspace).as_deref(), Some("Show the top buttons only on hover while the tab list is away"), "with the key at always the command goes to hover");
+    assert_eq!(offered(cx, &workspace, Command::ToolbarOnHover).as_deref(), Some("Show the toolbar on hover"), "with the row at always the first way to go is hover");
+    assert_eq!(offered(cx, &workspace, Command::ToolbarHidden).as_deref(), Some("Hide the toolbar"), "and the other is hidden");
+    assert_eq!(offered(cx, &workspace, Command::ToolbarAlways), None, "the way the row has is not offered");
+    assert_eq!(offered(cx, &workspace, Command::RevealToolbar), None, "nothing is away, so there is nothing to reveal");
     let picks = listen(cx, &workspace);
-    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ChromeOnHover, window, cx))).expect("the window is open");
-    assert_eq!(*picks.borrow(), [Pick::ChromeWhenListAway(ChromeWhenListAway::Hover)], "one word for the file, and the layout of the tabs is not touched");
-    set_way(cx, &workspace, ChromeWhenListAway::Hover);
-    assert_eq!(offered(cx, &workspace).as_deref(), Some("Always show the top buttons while the tab list is away"), "with hover on it goes back");
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToolbarOnHover, window, cx))).expect("the window is open");
+    assert_eq!(*picks.borrow(), [Pick::Chrome(ChromeShows::Hover)], "one word for the file, and the layout of the tabs is not touched");
+    set_toolbar(cx, &workspace, ChromeShows::Hover);
+    assert_eq!(offered(cx, &workspace, Command::ToolbarOnHover), None);
+    assert_eq!(offered(cx, &workspace, Command::ToolbarAlways).as_deref(), Some("Always show the toolbar"), "with hover on, the way back is always");
     picks.borrow_mut().clear();
-    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ChromeOnHover, window, cx))).expect("the window is open");
-    assert_eq!(*picks.borrow(), [Pick::ChromeWhenListAway(ChromeWhenListAway::Always)]);
-    // With the tabs along the top there is no list to put away: nothing to offer.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToolbarHidden, window, cx))).expect("the window is open");
+    assert_eq!(*picks.borrow(), [Pick::Chrome(ChromeShows::Hidden)]);
+    picks.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToolbarAlways, window, cx))).expect("the window is open");
+    assert_eq!(*picks.borrow(), [Pick::Chrome(ChromeShows::Always)]);
+    // The toolbar has one word in every layout: with the tabs along the top the ways are offered all the same.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             let config = Config { tabs: TabsLayout::Horizontal, ..ws.config.clone() };
@@ -695,7 +714,22 @@ fn the_command_is_offered_with_a_list_says_the_state_it_goes_to_and_writes_the_o
         });
     });
     settle(cx);
-    assert_eq!(offered(cx, &workspace), None, "the command is not offered with the tabs along the top");
+    assert!(offered(cx, &workspace, Command::ToolbarOnHover).is_some() || offered(cx, &workspace, Command::ToolbarAlways).is_some(), "the commands are offered with the tabs along the top too");
+}
+
+#[gpui_kit::test]
+fn with_the_row_hidden_the_pointer_brings_nothing_and_reveal_toolbar_brings_it_for_a_moment(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    set_toolbar(cx, &workspace, ChromeShows::Hidden);
+    names(cx, handle);
+    point_at(cx, handle, IN_THE_STRIP);
+    assert!(!up(cx, &workspace), "a row that is hidden is not brought by the pointer at the top");
+    assert_eq!(offered(cx, &workspace, Command::RevealToolbar).as_deref(), Some("Reveal toolbar"), "and the palette offers to bring it while it is away");
+    leave(cx, handle, OVER_THE_PANES);
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::RevealToolbar, window, cx))).expect("the window is open");
+    draw(cx, handle);
+    assert!(up(cx, &workspace), "the command brings the row");
+    assert!(read(cx, &workspace, |ws| ws.bar_glance_holds()), "and holds it for a moment, as the glance at the bar does");
 }
 
 /// The system lays its buttons out afresh when they are shown again and puts them at its own place, high in the pill's capsule (A862): the place the window last gave them must be
@@ -801,3 +835,6 @@ mod rex_numbers;
 
 // The scrim under the pill that comes over the panes (b3303): read in its own file.
 mod scrim;
+
+// The room that the top row gives back while it is concealed, and the pointer that brings it: read in its own file.
+mod top_room;

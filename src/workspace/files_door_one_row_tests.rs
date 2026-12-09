@@ -90,6 +90,13 @@ fn on_the_head_of(cx: &mut TestAppContext, handle: AnyWindowHandle, pane: PaneId
     (head[0] + head[2] / 2.0, head[1] + head[3] / 2.0)
 }
 
+/// The pointer goes onto the head of a pane whose row is concealed (`chrome` says `hover`): over a Thread the row comes from the gutter along the window's top edge alone (its first lines take
+/// presses), so the pointer reaches that edge first, above the head, and then goes down onto it.
+fn point_on_the_head(cx: &mut TestAppContext, handle: AnyWindowHandle, on_head: (f32, f32)) {
+    point_at(cx, handle, (on_head.0, 2.0));
+    point_at(cx, handle, on_head);
+}
+
 /// A point of the body of the pane, well under its head.
 fn in_the_body_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> (f32, f32) {
     let rect = cx.update(|cx| workspace.read(cx).layout.rect_of(pane)).expect("the pane is drawn");
@@ -167,7 +174,7 @@ fn in_one_row_the_first_head_draws_the_files_door_before_the_windows_door_and_a_
     for width in [1180.0, 700.0] {
         let (_guard, handle, workspace) = open(cx, width, &[100], &HIS_HIDDEN, true);
         let on_head = on_the_head_of(cx, handle, 100);
-        point_at(cx, handle, on_head);
+        point_on_the_head(cx, handle, on_head);
         let seen = boxes(cx, handle);
         let head = seen["pane-head-100"];
         eprintln!("{width} points, inside the first head from the left: {:?}", inside(&seen, head).iter().map(|(name, b)| format!("{name}@{:.0}", b[0])).collect::<Vec<_>>());
@@ -213,7 +220,7 @@ fn the_files_door_is_clear_at_rest_drawn_with_the_pointer_on_the_head_and_never_
     assert_eq!(picture(cx, handle, "pane-files", 100), Some(false), "but its picture is not drawn while the pointer is somewhere else");
     assert_eq!(picture(cx, handle, "bar-more", 100), Some(false), "as the window's door is not");
     let head = on_the_head_of(cx, handle, 100);
-    point_at(cx, handle, head);
+    point_on_the_head(cx, handle, head);
     let pointed = boxes(cx, handle);
     assert_eq!(picture(cx, handle, "pane-files", 100), Some(true), "the pointer on the head brings it, with the head's other signs");
     assert_eq!(picture(cx, handle, "bar-more", 100), Some(true));
@@ -234,10 +241,10 @@ fn the_files_door_is_clear_at_rest_drawn_with_the_pointer_on_the_head_and_never_
     assert_eq!(told.get("pane-files-100").copied(), Some((theme.chrome_rest, Some(theme.text_dim))), "at rest it wears the ink of the frame: {:?}", told.get("pane-files-100"));
     assert_eq!(told.get("pane-files-100"), told.get("bar-more-100"), "as the window's door does");
     press(cx, handle, "files");
-    point_at(cx, handle, body);
+    // MENDED to the new fact (`chrome`, rule 8): the door is in the head, which is part of the row that `hover` conceals, so with the pointer in the body it goes with the row; the pointer stays on the head here.
     boxes(cx, handle);
     assert!(card_is_open(cx, &workspace));
-    assert_eq!(picture(cx, handle, "pane-files", 100), None, "while its card is open it waits for no group: it is drawn with the pointer in the body of the pane");
+    assert_eq!(picture(cx, handle, "pane-files", 100), None, "while its card is open it waits for no group: it is drawn, with the pointer on the head");
     assert_eq!(inks(cx).get("pane-files-100").copied(), Some((theme.text, None)), "and it is lit, the text's colour");
     press(cx, handle, "files");
     point_at(cx, handle, body);
@@ -359,7 +366,7 @@ fn with_files_hidden_by_the_person_the_head_has_no_door_and_the_windows_menu_has
     let hidden = ["bar-new-task", "bar-board", "files"];
     let (_guard, handle, workspace) = open(cx, 1180.0, &[100], &hidden, true);
     let on_head = on_the_head_of(cx, handle, 100);
-    point_at(cx, handle, on_head);
+    point_on_the_head(cx, handle, on_head);
     let seen = boxes(cx, handle);
     assert!(!seen.contains_key("files"), "the person hid it: {:?}", seen.keys().collect::<Vec<_>>());
     assert_eq!(signs(&seen), ["bar-more", "chat-find-open", "pane-move-100", "pane-close-100"], "the head is as it was");
@@ -396,7 +403,7 @@ fn a_person_who_hides_the_button_while_the_head_has_its_door_loses_the_door_and_
 fn with_the_list_in_the_layout_the_bar_has_the_only_files_button_and_the_head_draws_none(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1180.0, &[100], &HIS_HIDDEN, false);
     let on_head = on_the_head_of(cx, handle, 100);
-    point_at(cx, handle, on_head);
+    point_on_the_head(cx, handle, on_head);
     let seen = boxes(cx, handle);
     crate::controls::forget_pictures();
     for _ in 0..2 {

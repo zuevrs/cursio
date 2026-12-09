@@ -756,7 +756,7 @@ pub mod swipe;
 pub mod wheel;
 // What is on show while the list hides itself: the drawer's one rule (`tabs_hide`, build124 t3).
 pub mod hide;
-// The window's top buttons that show only under the pointer while the list is away: the pill's one rule and its glide (`chrome_when_list_away`, design40).
+// The window's top buttons that show only under the pointer while the list is away: the pill's one rule and its glide (`chrome`, design40).
 pub mod reveal;
 // One key shows what hides at the top for a few seconds: the clock of the span, and what the two rules above are asked.
 pub mod glance;

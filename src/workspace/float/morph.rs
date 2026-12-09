@@ -315,7 +315,7 @@ impl Workspace {
                 .flex_col()
                 .opacity(stage.face)
                 .child(div().h(px(HEAD)).flex_none())
-                .children(self.pane_body(id, room, has_it, cx))
+                .children(self.pane_body(id, room, has_it, false, cx))
         });
         // The marks are one row as wide as the card that goes from the room of the head to the room of the chip, and the tile and the name in it are the head's own at one end and the chip's own at
         // the other.

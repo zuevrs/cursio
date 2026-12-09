@@ -1,4 +1,4 @@
-//! The three buttons shown over the top right corner for a window of Windows that hides them at rest (`chrome_when_list_away = "hover"`, his A979b of 2026-11-17: «светофор с другой
+//! The three buttons shown over the top right corner for a window of Windows that hides them at rest (`chrome = "hover"`, his A979b of 2026-11-17: «светофор с другой
 //! стороны и его бы тоже как-то прятать»; his A1159d of 2026-11-28 on how they looked: «не нравится как светофор виндоус выглядит»). The Mac hides the buttons of its corner and brings
 //! them as a pill under the pointer (`workspace::chrome_pill`, `sidebar::reveal` is the one rule that says when); a Windows window does the same at the other corner, with the same rule and
 //! the same coming and going (120 ms, fading, no wait), and what comes is the three buttons of the caption: minimize, maximize, close, in the order of Windows, the very strip that the bar

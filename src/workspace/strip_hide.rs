@@ -158,7 +158,7 @@ impl Workspace {
     /// with the move of the pointer that goes beyond: no wait, so no timer. The list's drawer has its own (`Reach::LIST`). With `hidden` the row brings nothing (an edge of no depth, `tabs_hidden.rs`): the pointer
     /// in a strip that a hand or a peek brought is still the rule's to read, for it keeps the strip while it is in its row or within the margin.
     fn strip_reach(&self) -> Reach {
-        let edge = if self.config.tabs_hide == TabsHide::Hidden { 0.0 } else { self.strip_bring_depth() };
+        let edge = if self.strip_hide() == TabsHide::Hidden { 0.0 } else { self.strip_bring_depth() };
         Reach { edge, margin: design::STRIP_MARGIN, leave: Duration::ZERO }
     }
 
@@ -231,7 +231,7 @@ impl Workspace {
         // The band that brings the strip: at the top the gutter above the cards, and at the foot the last row over the panes, where a program that has the mouse (a pane that asked for it) keeps the strip
         // from coming over it.
         let free = match at {
-            Some(at) if self.config.tabs_hide != TabsHide::Hidden && hide::within(place, self.strip_bring_depth(), 0.0) => !self.program_has_the_mouse(at, cx),
+            Some(at) if self.strip_hide() != TabsHide::Hidden && hide::within(place, self.strip_bring_depth(), 0.0) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let in_the_band = hide::within(place, self.strip_bring_depth(), 0.0);
@@ -429,13 +429,13 @@ impl Workspace {
 
     /// What the setting says of hiding, as the bar sees it: a bar that a hand put away comes and goes as one that hides by `On hover` does, so `is_host` and the rest are told that word for it.
     pub(super) fn bar_hide_word(&self) -> TabsHide {
-        if self.sidebar.hiding.strip.away { TabsHide::Auto } else { self.config.tabs_hide }
+        if self.sidebar.hiding.strip.away { TabsHide::Auto } else { self.strip_hide() }
     }
 
     /// The bar is put away (`Always` with the tabs along the top or the foot): it leaves the layout, the panes take its room, and it comes and goes as the bar that hides does until a hand lays it back. The
     /// list has this since its first button (`put_the_list_away`); nothing is done where the bar hides by the setting already, or where the tabs are in the list.
     pub(super) fn put_the_bar_away(&mut self, cx: &mut Context<Self>) {
-        if self.vertical() || self.config.tabs_hide.hides() || self.sidebar.hiding.strip.away || self.zen_on() {
+        if self.vertical() || self.strip_hide().hides() || self.sidebar.hiding.strip.away || self.zen_on() {
             return;
         }
         self.sidebar.hiding.strip.forget();
@@ -487,7 +487,7 @@ impl Workspace {
         if !in_drawer {
             return Some(TabsControl::Hide);
         }
-        if self.config.tabs_hide.hides() {
+        if self.tabs_hide_word().hides() {
             return Some(if self.tabs_are_pinned() { TabsControl::Unpin } else { TabsControl::Pin });
         }
         (!self.vertical()).then_some(TabsControl::Show)

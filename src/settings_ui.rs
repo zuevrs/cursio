@@ -4861,7 +4861,8 @@ impl SettingsView {
                 (tr!("Animation style"), terminal_page::animation_style_words(&self.config, self.motion_less), terminal_page::ANIMATION_STYLE_WORDS, None),
                 // After `Animation style` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Diff colors"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
-                // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
+                // The card `Toolbar and pane heads`, after `Window style` and before the block of the looks (the page's order, `terminal_page.rs`).
+                (tr!("Toolbar"), terminal_page::toolbar_words(self.config.chrome_shows()).to_string(), terminal_page::TOOLBAR_WORDS, None),
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
                 // The block of the looks, one strip for each mode (`theme_pair.rs`): after the last row of the look's own and before the list of the person's own looks (the page's order, `terminal_page.rs`).
                 (tr!("Color schemes"), String::new(), theme_carousel::WORDS, None),

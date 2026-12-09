@@ -1251,7 +1251,8 @@ mod translations {
         // Lowered by 1 where the seven names of the kinds that Customize counts (`settings_ui/customize.rs`, `things`) are asked for through `tr!`: one of them was counted bare: 199 to 198 (the scanner of this file said so).
         // Lowered by 3 where the row `Dock badge counts` left (pack_settings_same_thing_twice_1129: it said what the Badge cells of the grid say): its two segment words and its sentence were bare English
         // in `notify_grid.rs`; 198 to 195 (the scanner of this file said so).
-        ("Settings", 195),
+        // Lowered by 1 with the row `Toolbar` (`settings_ui/terminal_page.rs`): the bare line that the row `Bar when the list is away` said under its words is gone: 194.
+        ("Settings", 194),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

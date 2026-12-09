@@ -1,6 +1,6 @@
 //! The row `Bar when the list is away` is gone from the Appearance page (his A1163d, `settings_dups`): the list put away is one event and has the one row `Tab list`, and the bar follows the list. What stays is
-//! the key (`chrome_when_list_away`: the palette's two lines write it, `palette::chrome_on_hover_tests`), the line `describe` gives a script, and the way a person finds the row: a search for the old title or its words
-//! lands on `Tab list`, with the tabs at the side and with the strip along the top alike.
+//! the key (`chrome` since the toolbar has one word for every layout, with the older `chrome_when_list_away` still read: the palette's lines write it, `palette::toolbar_commands_tests`), the line `describe` gives a script,
+//! and the way a person finds the row: a search for the old title or its words lands on `Tab list`, with the tabs at the side and with the strip along the top alike.
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -21,11 +21,11 @@ fn the_appearance_page_has_no_row_for_the_bar_and_has_the_row_of_the_list(cx: &m
 }
 
 #[gpui_kit::test]
-fn the_line_for_a_script_says_that_there_is_no_list_to_put_away_with_the_tabs_along_the_top(cx: &mut TestAppContext) {
+fn the_line_for_a_script_says_the_word_of_the_toolbar_with_the_tabs_along_the_top_too(cx: &mut TestAppContext) {
     let top = Config::parse("tabs = \"horizontal\"\nchrome_when_list_away = \"hover\"\n").unwrap();
     let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &top);
     let line = said(cx, &view);
-    assert!(line.contains("chrome when list away: hover (the tabs are along the top: no list to put away)"), "{line}");
+    assert!(line.contains("toolbar: hover\n"), "the older key's word is the toolbar's, whatever the tabs are: {line}");
 }
 
 /// A person who looks for the old row by its title, or by what it was about, finds the row that took its place and no row of the old title: the words of the old row were given to `Tab list`.

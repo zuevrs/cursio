@@ -41,7 +41,7 @@ pub(super) struct OneRow {
     /// The window's buttons stand at the left of the row (not in full screen), so that the room they take is a place to take the window by. Not while they are the pill's.
     pub lights: bool,
     /// The window's buttons, the way back for the list and Sessions are not drawn in the head at rest: they are the pill's, which comes with the pointer (`chrome_pill.rs`,
-    /// `chrome_when_list_away = "hover"`). The head of the first card draws none of them, and still keeps the place where the pill comes empty (`pad`, fix390).
+    /// `chrome = "hover"`). The head of the first card draws none of them, and still keeps the place where the pill comes empty (`pad`, fix390).
     pub hover: bool,
     /// The bar is not gone but at the window's foot (`bar_at_foot`): the corner is the room of the window's buttons and no more. Its buttons, the window's menu and the door to Files and Changes are the bar's, drawn at
     /// the foot, and the names of the bar's controls are the bar's own (they are not let go of).

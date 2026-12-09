@@ -4,7 +4,7 @@
 //! THE TOP BAR (tabs that hide, top buttons that come under the pointer).
 //!
 //! The key asks for each thing that is away at rest, as the pointer would, and holds it with the rule's own `held` for `SPAN`: the list's drawer (`tabs_hide` `auto` or `hidden`, or a list put away by hand), the strip of
-//! the tabs along the top or the foot, and the top buttons of a window whose list is away (`chrome_when_list_away`). When the span is over, what was brought goes the way the pointer's goes
+//! the tabs along the top or the foot, and the top row of a window whose toolbar is away (`chrome`). When the span is over, what was brought goes the way the pointer's goes
 //! (the drawer waits its 400 ms, the strip and the buttons go at once). A press anywhere, and Escape, end the glance, so that it goes as a pointer's drawer goes when a pane is pressed. A
 //! second press of the key gives the span afresh. A window that hides nothing has nothing to bring, and the key does nothing in it.
 //!
@@ -38,6 +38,32 @@ impl Workspace {
     /// now. The palette offers `Show the bar for a few seconds` only then; the key does nothing where there is nothing.
     pub(super) fn bar_has_something_away(&self) -> bool {
         (self.drawer_on() && !self.sidebar.hiding.drawer.is_up()) || (self.strip_hides() && !self.strip_is_up()) || self.sidebar.chrome.is_away()
+    }
+
+    /// Whether the toolbar is away at this moment: the traffic lights and the window's buttons that come under the pointer, or the strip of tabs that hides, and none of it on show now. The list's
+    /// drawer is not part of it. The palette offers `Reveal toolbar` only then.
+    pub(super) fn toolbar_is_away(&self) -> bool {
+        (self.strip_hides() && !self.strip_is_up()) || self.sidebar.chrome.is_away()
+    }
+
+    /// `Reveal toolbar` (the palette): the toolbar comes for a few seconds as the pointer at the top edge would bring it, over the cards and without moving them; the list's drawer stays as it is. Where the
+    /// toolbar is set to `Hidden` this is how it comes at all.
+    pub(super) fn reveal_the_toolbar(&mut self, cx: &mut Context<Self>) {
+        let mut brought = false;
+        if self.strip_hides() && !self.strip_is_up() {
+            self.sidebar.hiding.strip.drawer.glance();
+            brought = true;
+        }
+        if self.sidebar.chrome.is_away() {
+            self.sidebar.chrome.glance();
+            brought = true;
+        }
+        if !brought && !self.bar_glance_holds() {
+            return;
+        }
+        self.sidebar.glances.bar.begin(widgets::now());
+        self.arm_the_bar_glance(cx);
+        cx.notify();
     }
 
     /// The key (or the palette): the top bar comes for a few seconds. Each thing that hides and is not on show is asked for as the pointer would ask; what is on show already is left as it is. The key

@@ -75,7 +75,7 @@ pub(super) fn veil_foot(out: f32, row: f32) -> f32 {
 
 /// The scrim of a bar that hides, laid from the edge it comes from: `whole` points of the window's ground that hold what is under them, then `fade` points of the same ground that grow clear. From the
 /// window's top edge, or, with `at_foot`, from its foot, where it is the same drawing turned over (a gradient's angle is the way it runs: 180 degrees runs down, 0 runs up).
-fn scrim(ground: Hsla, whole: f32, fade: f32, at_foot: bool) -> gpui_kit::Div {
+pub(super) fn scrim(ground: Hsla, whole: f32, fade: f32, at_foot: bool) -> gpui_kit::Div {
     let clear = Hsla { a: 0.0, ..ground };
     let angle = if at_foot { 0.0 } else { 180.0 };
     div()
@@ -119,10 +119,11 @@ impl Workspace {
         if self.bar_is_a_host() { lowered(self.sidebar.hiding.strip.menu_bar(), self.strip_out()) } else { 0.0 }
     }
 
-    /// The gutter above the first cards, as a place to take the window by: the bar that is not there leaves nothing else at the window's top edge to move it with but the free parts of the heads
-    /// (`heads_the_window`). It is as wide as the window and as deep as the gutter, which is also the depth that brings the bar (`strip_bring_depth`). None in full screen, which has nothing to move.
+    /// The gutter above the first cards, as a place to take the window by: the top row that is not there (a bar that is not in the layout, the pill's row) leaves nothing else at the window's top edge to
+    /// move it with, now that the heads under it give their room back and take no press while they are not drawn (`top_room.rs`). It is as wide as the window and as deep as the gutter, which is also the depth
+    /// that brings the bar (`strip_bring_depth`). None in full screen, which has nothing to move.
     pub(super) fn host_edge_drag(&self, window: &Window) -> Option<gpui_kit::AnyElement> {
-        (self.bar_is_a_host() && !window.is_fullscreen()).then(|| {
+        (self.top_row_concealed() && !window.is_fullscreen()).then(|| {
             probe::named(
                 crate::caption::drags_the_window(div().absolute().top_0().left_0().right_0().h(px(design::GLASS_GUTTER))),
                 || "bar-edge-drag".to_string(),
