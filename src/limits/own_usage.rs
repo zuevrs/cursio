@@ -104,7 +104,8 @@ mod tests {
             assert!(WORDS[..at].iter().all(|(earlier, _)| earlier != id), "{id:?} is in the table twice");
             assert!(!matches!(id, VendorId::Claude | VendorId::Codex | VendorId::Antigravity), "{id:?} has its own card of plan windows");
             // Cursor Agent is both: its older program has only the screen's `/usage` (named here), and the unified one is asked (`installed` leaves it out where `can_ask_here`, the next test).
-            assert!(!crate::limits::can_ask(id.spec().display_name) || *id == VendorId::Cursor, "{id:?} can be asked for its limits, so it has a sign and a card of its own");
+            // Mended to the new fact: Grok is both too, since its own program prints the plan's limits where its service runs (`limits::usage_ask`): the word of its screen stays where it cannot be asked.
+            assert!(!crate::limits::can_ask(id.spec().display_name) || matches!(id, VendorId::Cursor | VendorId::Grok), "{id:?} can be asked for its limits, so it has a sign and a card of its own");
         }
     }
 
@@ -115,6 +116,15 @@ mod tests {
         assert_eq!(names(), ["Cursor Agent", "Devin"], "the older program has only its screen's word");
         let _unified = crate::limits::cursor_ask::present_in_test();
         assert_eq!(names(), ["Devin"], "the unified program is asked and has a card of its own with the sign: it is not named a second time");
+    }
+
+    #[test]
+    fn grok_is_named_by_its_screen_only_where_its_program_cannot_be_asked_for_its_limits() {
+        let _here = present_in_test(&[VendorId::Grok, VendorId::Devin]);
+        let names = || installed().iter().map(|own| own.name).collect::<Vec<_>>();
+        assert_eq!(names(), ["Devin", "Grok Build"], "its service does not run, so nothing is asked and its screen's word is what the page says");
+        let _asked = crate::limits::usage_ask::present_in_test(crate::limits::usage_ask::Which::Grok);
+        assert_eq!(names(), ["Devin"], "where it can be asked it has a card of its own with the sign, and is not named a second time");
     }
 
     #[test]

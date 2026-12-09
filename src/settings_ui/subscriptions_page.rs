@@ -81,9 +81,16 @@ pub(super) struct Subs {
     pub(super) reading: Option<Task<()>>,
 }
 
+/// The agents whose own programs print the limits of their plan and that the Thread asks by itself when it is at rest (`limits::ask_if_due`): Grok and omp. Their card stands only once they have said numbers, after
+/// the others': a program that is not signed in or has no plan data shows nothing, and no card that says it has not been asked.
+fn asked_by_the_thread() -> [&'static str; 2] {
+    [crate::vendors::VendorId::Grok.spec().display_name, crate::vendors::VendorId::Omp.spec().display_name]
+}
+
 /// An agent that has told: its name and what it said, with the windows that are over already left out (`limits::said_for`).
 fn told_agents() -> Vec<(&'static str, limits::Said)> {
-    PLAN_AGENTS.iter().chain(ASKED_AGENTS.iter()).filter_map(|name| Some((*name, limits::said_for(name)?))).collect()
+    let by_the_thread = asked_by_the_thread();
+    PLAN_AGENTS.iter().chain(ASKED_AGENTS.iter()).chain(by_the_thread.iter()).filter_map(|name| Some((*name, limits::said_for(name)?))).collect()
 }
 
 /// The agents that are asked, have said nothing (or what they said has reset) and are on this computer: each has a card with the sign that asks it. An agent that is not installed has nothing to ask.

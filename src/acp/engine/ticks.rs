@@ -76,6 +76,7 @@ impl Engine {
             || !self.pending_steers.is_empty()
             || self.keeping.counts_time()
             || self.cancelling.is_some()
+            || !self.helper_stops.is_empty()
             || self.spinner
             || self.restarting.is_some()
     }

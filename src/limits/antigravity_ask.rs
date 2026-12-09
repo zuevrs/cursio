@@ -295,6 +295,13 @@ pub(crate) fn answer_in_test(outcome: Result<Limits, Failure>) -> Answering {
 /// Starts the program with no terminal and in a group of its own, reads what it prints (what it says to its error stream too: where it says that no account is signed in is its own choice) and ends it with what it
 /// started, whatever the answer was. Gives up after `within`.
 pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits, Failure> {
+    let (text, success) = run_text(launch, within)?;
+    answer_of(&text, success, now)
+}
+
+/// The start and the reading of `run`, with what the program printed handed back as it is: the text of both its streams, and how it ended when that is known. A program that prints a document (`usage_ask`
+/// reads a JSON one) is read by its own reader and not by the report's.
+pub(crate) fn run_text(launch: &Launch, within: Duration) -> Result<(String, Option<bool>), Failure> {
     let deadline = Instant::now() + within;
     let mut command = crate::os_exec::command(&launch.program);
     command
@@ -341,7 +348,7 @@ pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits,
     let _ = crate::os_process::kill_hard_group(pid);
     let _ = child.kill();
     let _ = child.wait();
-    answer_of(&text, success, now)
+    Ok((text, success))
 }
 
 /// What the program printed until both its streams closed (true), or until the time was out (false).

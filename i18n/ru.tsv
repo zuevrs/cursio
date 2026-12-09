@@ -3358,6 +3358,14 @@ Cursor Agent told no limits	Cursor Agent не назвал лимиты
 Cursor Agent would not say	Cursor Agent не стал говорить
 Cursor Agent said: {said}	Cursor Agent сообщил: {said}
 No usage counted yet in Cursor Agent	В Cursor Agent расход ещё не засчитан
+# src/limits/usage_ask.rs
+{who} is not installed	{who} не установлен
+Sign in to {who} to refresh	Войдите в {who}, чтобы обновить
+{who} did not answer	{who} не ответил
+{who} told no limits	{who} не назвал лимиты
+{who} would not say	{who} не стал говорить
+{who} said: {said}	{who} сообщил: {said}
+No usage counted yet in {who}	В {who} расход ещё не засчитан
 # src/macos.rs
 the Trash is not used in a test	Корзина в тесте не используется
 its name is not text	его имя не текст
@@ -7882,6 +7890,7 @@ Once, {when}	Один раз, {when}
 Every {span}	Период: {span}
 When files that match {glob} change and are quiet for {span}	Когда изменились файлы по маске {glob} и затем была тишина: {span}
 When {seat} of {rig} is done	Когда закончит {seat} из {rig}
+When {seat} of {rig} fails	Когда у {seat} из {rig} случится сбой
 When a pull request is opened	Когда открыт пулл-реквест
 When a review of a pull request is asked of you	Когда у вас просят ревью пулл-реквеста
 When the checks of one of your pull requests fail	Когда падают проверки вашего пулл-реквеста
@@ -7913,6 +7922,7 @@ late, after the time was missed	с опозданием, после пропущ
 by hand	вручную
 by a change in the files	по изменению файлов
 by an agent that finished	по завершению агента
+by an agent that failed	по сбою агента
 by pull request #{number} being opened	из-за нового пулл-реквеста #{number}
 by a review of pull request #{number} being asked of you	из-за запроса вашего ревью пулл-реквеста #{number}
 by the checks of pull request #{number} failing	из-за упавших проверок пулл-реквеста #{number}
@@ -9656,6 +9666,7 @@ The automation “{name}” was not changed: {why}	Автоматизация «
 Started on its time	Запущено в своё время
 Started by a change in the files	Запущено по изменению файлов
 Started by an agent that finished	Запущено по завершению агента
+Started by an agent that failed	Запущено из-за сбоя агента
 Started by pull request #{number} being opened	Запущено из-за нового пулл-реквеста #{number}
 Started by a review being asked on pull request #{number}	Запущено из-за запроса ревью пулл-реквеста #{number}
 Started by the checks of pull request #{number} failing	Запущено из-за упавших проверок пулл-реквеста #{number}

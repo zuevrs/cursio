@@ -65,6 +65,8 @@ mod mcp_sign_in;
 mod plan_file;
 // A command that the agent put in the background, kept in the roster after its call, its turn and a Stop: what the tray lists with no program of ours to name.
 mod background;
+// The commands that omp runs in the background, read from its own `/jobs` by the bridge: a row of the tray for each, with the Stop where omp takes one.
+mod omp_jobs;
 // How often the program asks for a tick: quickly while the engine counts something, once for each beat while it waits for the person.
 pub(super) mod ticks;
 // An update of a kind that nothing here has a name for: counted by name and said in the window's own log, where it was dropped with no sign.
@@ -2088,7 +2090,7 @@ impl Engine {
                 }
             }
             chat::Input::StopTask { id } => {
-                if !self.helper_stop(&id, out) {
+                if !self.helper_stop(&id, out) && !self.omp_job_stop(&id, out) {
                     self.air_task_stop(&id, out);
                 }
             }

@@ -9,13 +9,13 @@ use crate::chat::{Event, How, Item};
 use crate::limits::{self, Limits, Shown, Window};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A moment, on a clock that is the zone of nobody (the offset is 0).
 const NOW: i64 = 1_790_000_000;
 
 /// What the program of a Thread of `who` tells when it is up and has answered a message.
-fn at_rest(who: &str, pane: PaneId) -> Vec<Event> {
+pub(super) fn at_rest(who: &str, pane: PaneId) -> Vec<Event> {
     vec![
         Event::Reset,
         Event::Hello { who: who.into(), cwd: format!("/w/near/{pane}"), ready: true, session: Some(format!("near-test-{pane}")) },
@@ -25,7 +25,7 @@ fn at_rest(who: &str, pane: PaneId) -> Vec<Event> {
 }
 
 /// A window with the Thread of `pane` in front (and, when `behind`, a shell tab in front of it instead), told `then` after it is up.
-fn window_with_thread(cx: &mut TestAppContext, who: &str, pane: PaneId, behind: bool) -> Opened {
+pub(super) fn window_with_thread(cx: &mut TestAppContext, who: &str, pane: PaneId, behind: bool) -> Opened {
     crate::notify::pretend_active(Some(false));
     let opened = popover_kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -38,7 +38,7 @@ fn window_with_thread(cx: &mut TestAppContext, who: &str, pane: PaneId, behind: 
     opened
 }
 
-fn hear(cx: &mut TestAppContext, opened: &Opened, pane: PaneId, events: Vec<Event>) {
+pub(super) fn hear(cx: &mut TestAppContext, opened: &Opened, pane: PaneId, events: Vec<Event>) {
     let terminal = cx.update(|cx| opened.2.read(cx).panes[&pane].terminal.clone());
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| {
@@ -59,7 +59,7 @@ fn claude_told(five: f32, five_in: i64, week: f32) -> Shown {
         seen_at: 0,
         plan: None,
     };
-    Shown { claude: Some(limits), codex: None, antigravity: None, cursor: None }
+    Shown { claude: Some(limits), codex: None, antigravity: None, cursor: None, grok: None, omp: None }
 }
 
 /// The window looks at what the agents said, at `NOW + later`; how many lines it put in Threads.

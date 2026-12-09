@@ -35,8 +35,10 @@ usage: cursio schedule list [--json]
 
 A schedule is a [[schedule]] in the config: a name, a `when` (`every 30m`, `daily 09:00`,
 `weekdays 18:30`, `weekly mon 10:00`, a cron line, `on file_changed \"src/**/*.rs\" debounce 30s`,
-`on agent_done \"NAME/SEAT\"`, `on github pr_opened`), and what it starts: an `agent` or a
-`command` with a `project`. `on github` also takes `review_requested` and `checks_failed`: the
+`on agent_done \"NAME/SEAT\"`, `on agent_failed \"NAME/SEAT\"`, `on github pr_opened`), and what it
+starts: an `agent` or a `command` with a `project`. `on agent_failed` starts a rescuer once for each
+failure of that agent, and not again for an agent that fails straight after it, before it has
+finished a turn. `on github` also takes `review_requested` and `checks_failed`: the
 session server asks the `gh` you are signed in with, in the `project`, about once a minute, and
 each pull request that is news starts one run (an agent is told its number, and no more).
 The session server keeps them: it must be running (it stays up while a schedule

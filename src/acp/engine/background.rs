@@ -187,7 +187,7 @@ impl Engine {
     }
 
     /// The roster as it stands, told to the window.
-    fn tell_roster(&mut self, out: &mut Vec<Out>) {
+    pub(super) fn tell_roster(&mut self, out: &mut Vec<Out>) {
         let items = self.chat.roster.agents().to_vec();
         self.window(out, chat::Event::Subagents { items });
     }

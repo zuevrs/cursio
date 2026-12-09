@@ -39,8 +39,9 @@ fn an_event_on_github_that_is_said_wrong_is_pointed_at_with_what_would_be_right(
         ("on github pr-opened", 10, "is not a GitHub event"),
         ("on github PR_OPENED;", 10, "is not a GitHub event"),
         ("on github \"\"", 10, "is not a GitHub event"),
-        ("on gitlab pr_opened", 3, "`gitlab` is not an event: file_changed, agent_done or github"),
-        ("on", 2, "what happens (file_changed, agent_done, github) is missing"),
+        // Mended to the new fact: a failed agent is an event too (`agent_failed`), so the two lines that list the events list it.
+        ("on gitlab pr_opened", 3, "`gitlab` is not an event: file_changed, agent_done, agent_failed or github"),
+        ("on", 2, "what happens (file_changed, agent_done, agent_failed, github) is missing"),
         ("github pr_opened", 0, "`github` does not start a schedule"),
     ];
     for (said, at, words) in table {

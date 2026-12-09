@@ -82,6 +82,8 @@ mod subscriptions_used;
 mod subscriptions_antigravity;
 // The card of the unified Cursor Agent, whose program prints its plan's usage limit and is asked by the sign on its card.
 mod subscriptions_cursor;
+// The cards of Grok and omp, whose own programs print the limits of the plan: none until they have said numbers.
+mod subscriptions_grok_omp;
 mod project_choice;
 mod rex_rail;
 mod mac_only_rows;

@@ -50,6 +50,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use super::omp_logout::{LogoutRead, SigningOut, logout_done_update};
 
+// omp's background commands: the `/jobs` that the bridge asks for after a turn that left the session unsettled, and the `/jobs kill` of a Stop (`omp_jobs` reads the words).
+mod jobs;
+
 /// Thinking effort level supported by `omp --mode rpc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -4313,6 +4316,8 @@ pub struct OmpRpcBridge {
     pending_btw: HashMap<String, Option<String>>,
     req_commands: HashMap<String, String>,
     roster: plan::Roster,
+    /// The commands that omp runs in the background, and the prompts of the bridge's own that ask for them and stop them (`jobs.rs`).
+    jobs: jobs::Jobs,
     host_tool_defs: Vec<RpcHostToolDef>,
     host_tool_backends: Vec<HostToolBackend>,
     host_tool_routes: HashMap<String, usize>,
@@ -4506,6 +4511,7 @@ impl OmpRpcBridge {
             pending_btw: HashMap::new(),
             req_commands: HashMap::new(),
             roster: plan::Roster::default(),
+            jobs: jobs::Jobs::default(),
             host_tool_defs: Vec::new(),
             host_tool_backends: Vec::new(),
             host_tool_routes: HashMap::new(),
@@ -5119,6 +5125,8 @@ impl OmpRpcBridge {
                             self.send_cmd(RpcCommand::Goal { op, objective, token_budget }, &mut to_rpc);
                         }
                     }
+                    // A Stop of a command that omp runs in the background: the plain prompt of omp's own `/jobs kill`, never a signal (`jobs.rs`).
+                    "omp/stop_job" => self.jobs_stop(&params, &mut to_rpc, &mut to_engine),
                     "omp/cancel_subagent" | "omp/cancel_job" => {
                         if let Some(id) = params
                             .get("subagentId")
@@ -5408,6 +5416,10 @@ impl OmpRpcBridge {
                                 to_engine.push(Message::Response { id: acp_id, result });
                             }
                         }
+                        // A run that omp began by itself (a job woke the agent) has no prompt that `prompt_result` ends: where it ended waiting for another job, the commands that run are asked for here.
+                        if !pause && self.held_end.is_none() && !self.jobs_prompt_is_out() && awaiting_async_work.as_bool() == Some(true) {
+                            self.jobs_after(true, &mut to_rpc);
+                        }
                     }
                     RpcEvent::MessageEnd { message, .. } => {
                         let inner = message.get("message").unwrap_or(message);
@@ -5509,7 +5521,13 @@ impl OmpRpcBridge {
                             );
                         }
                     }
+                    // The end of a prompt of the bridge's own is no end of a turn: it answers nobody and settles nothing (`jobs.rs`).
+                    RpcEvent::PromptResult { id, .. } if self.jobs_result(id.as_deref(), &mut to_rpc) => {
+                        return (to_rpc, to_engine, None);
+                    }
                     RpcEvent::PromptResult { status, error, session_settled, .. } => {
+                        // Whether this ends a prompt that the person is waiting for: only the end of a turn of theirs asks for the commands that run.
+                        let theirs = self.pending_prompt_acp_id.is_some() || self.held_end.is_some();
                         self.streaming = false;
                         self.picking = None;
                         self.cancel_all_host_tools();
@@ -5518,6 +5536,7 @@ impl OmpRpcBridge {
                         // this ends is not told as one that waits for it (`close_jobs_apart`; the frame `session_settled` that follows says the same, and closes none again).
                         if *session_settled == Some(true) {
                             to_engine.extend(self.close_jobs_apart());
+                            self.jobs_settled(&mut to_engine);
                         }
                         // What omp says of the session goes to the engine ahead of the answer, for the end of the turn is a done-for-now where something could wake the session (`omp_settle`, b4798).
                         if self.held_end.is_some() {
@@ -5548,6 +5567,8 @@ impl OmpRpcBridge {
                                 });
                             }
                         }
+                        // The turn is over and the line is free: where omp says something could still wake the session, the commands that run are asked for.
+                        self.jobs_after(theirs && *session_settled == Some(false), &mut to_rpc);
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::SessionSettled { status, .. } => {
@@ -5556,6 +5577,7 @@ impl OmpRpcBridge {
                         // omp says here that no background work remains: a helper that ran apart and was never told to end is over, and the engine is told so for
                         // each call that began one, so that no row of the roster (its card, the tray, the count that the Done carries) outlives its job.
                         to_engine.extend(self.close_jobs_apart());
+                        self.jobs_settled(&mut to_engine);
                         // An answer that waited for omp's word on the session has it now: the session is quiet.
                         self.release_end(None, &mut to_engine);
                         if let Some(acp_id) = self.pending_prompt_acp_id.take() {
@@ -5573,6 +5595,7 @@ impl OmpRpcBridge {
                         if self.unsettled_told {
                             to_engine.push(self.settle_notice(true));
                         }
+                        self.jobs_pump(&mut to_rpc);
                         return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ConfigUpdate {
@@ -5625,6 +5648,11 @@ impl OmpRpcBridge {
                         if let Some(sid) = session_id.as_deref().filter(|s| !s.is_empty()) {
                             self.session_id = sid.to_string();
                         }
+                    }
+                    RpcEvent::AvailableCommandsUpdate { commands } => self.jobs_commands_said(commands),
+                    // The reply to a `/jobs` that the bridge asked for is read for the commands that run and is no card of the Thread (`jobs.rs`).
+                    RpcEvent::CommandOutput { command, text } if self.jobs_output(command.as_deref(), text, &mut to_rpc, &mut to_engine) => {
+                        return (to_rpc, to_engine, None);
                     }
                     // The person's own `/compact` is told by what the bridge says when it sends the command and by the answer to it (`compact`): the events
                     // that omp 18.13.3 puts around the same compaction would tell it twice.
@@ -5825,6 +5853,11 @@ impl OmpRpcBridge {
         if let Some(id) = &resp.id {
             self.req_commands.remove(id);
         }
+        // The answer to a prompt of the bridge's own (`/jobs`, `/jobs kill`) is no answer to the person's prompt.
+        if resp.command == "prompt" && self.jobs_owns(resp.id.as_deref()) {
+            self.jobs_answered(&resp, to_rpc, to_engine);
+            return;
+        }
         match resp.command.as_str() {
             "get_available_models" => {
                 self.models_answered = true;
@@ -5919,6 +5952,7 @@ impl OmpRpcBridge {
             }
             "get_available_commands" | "get_commands" => {
                 if let Some(commands) = resp.data.as_ref().and_then(|d| d.get("commands")).and_then(Value::as_array) {
+                    self.jobs_commands_said(commands);
                     to_engine.extend(translate_event_to_acp(
                         &self.session_id,
                         &RpcEvent::AvailableCommandsUpdate { commands: commands.clone() },
@@ -6996,6 +7030,10 @@ mod change_in_flight_tests;
 /// What the bridge tells the engine of the helpers that run apart from their turn when omp says that its session has settled.
 #[cfg(test)]
 mod settled_closes_jobs_tests;
+
+/// What the bridge does for the background commands of omp (`jobs.rs`): asking `/jobs` after a turn that left the session unsettled, the Stop that is a plain prompt, and what it never asks.
+#[cfg(test)]
+mod jobs_tests;
 
 #[cfg(test)]
 mod tests {

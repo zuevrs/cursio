@@ -736,6 +736,11 @@ impl Engine {
                 self.omp_settle(update.get("settled").and_then(Value::as_bool).unwrap_or(true), out);
                 return;
             }
+            Some("omp_jobs") => {
+                // The commands that omp runs in the background, as the bridge read them from its `/jobs` (`acp::omp_jobs`): a row of the tray for each, and the Stop where omp takes one.
+                self.omp_jobs(update, out);
+                return;
+            }
             Some("omp_replay_failed") => {
                 // omp could not send the messages of the session it went back to (`omp_rpc::replay_failed_words`): it is told once the agent is up
                 // (`session_ready`), where the preview's rows stay and a note says why. A note told now would be taken back with the others of the start.

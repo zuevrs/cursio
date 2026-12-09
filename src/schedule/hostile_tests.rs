@@ -26,6 +26,7 @@ fn a_spec_in_any_script_is_a_spec_or_an_error_that_points_into_it() {
         "@daily",
         "on file_changed \"src/**/*.rs\" debounce 30s",
         "on agent_done \"review/builder\"",
+        "on agent_failed \"review/builder\"",
     ] {
         hostile::each_splice(base, said);
     }

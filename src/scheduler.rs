@@ -50,6 +50,9 @@ pub(crate) fn unix_now() -> Unix {
 /// The Automations that wait for something on GitHub (`on github pr_opened`): what is asked of the host for them, and what the host keeps between two looks.
 pub(crate) mod github;
 
+/// The Automations that wait for an agent to fail (`on agent_failed`): a rescuer is started once for each failure of a seat, and never again for a seat that fails straight after it.
+mod rescue;
+
 // ---- what a run starts ---------------------------------------------------------------------
 
 /// What one run starts: a pane named after the run (`nightly-7/run`).
@@ -201,6 +204,10 @@ pub trait Host {
     fn look(&mut self, run: u64, seats: &[Seat], age: i64) -> Vec<Look>;
     /// The names of the panes of this computer whose agent finished a turn since the last call.
     fn turns(&mut self) -> Vec<String>;
+    /// The names of the panes of this computer whose agent stopped because something went wrong since the last call: each failure once (what a pane said before it was first seen is no news). A host that cannot tell says none.
+    fn failures(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// Starts the run. The seats that are up; or why none is, with what was started ended again.
     fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String>;
     /// Ends panes.
@@ -353,6 +360,9 @@ pub struct Engine {
     chains: HashMap<u64, Vec<String>>,
     /// The chain that a run which waits for the one before it (`on_overlap = "queue"`) will have, by the name of its Automation.
     queued_chains: HashMap<String, Vec<String>>,
+    /// The rescuers that were started, as the name of the Automation and the pane that it was started for, until that pane finishes a turn (`rescue`): a worker that fails again straight after its rescuer is not rescued again,
+    /// which is what keeps a rescuer and a worker that fails every time from running for ever. It is kept in memory: a server that starts again begins anew.
+    rescued: Vec<(String, String)>,
     /// When GitHub was last asked what the Automations that wait on it need.
     github_asked: Unix,
     /// The Automations that the guard switched off since the last `take_switched_off`: the thread writes `enabled = false` for each into the config.
@@ -388,6 +398,7 @@ impl Engine {
             finished: Vec::new(),
             chains: HashMap::new(),
             queued_chains: HashMap::new(),
+            rescued: Vec::new(),
             github_asked: now - github::EVERY,
             switched_off: Vec::new(),
         };
@@ -618,23 +629,27 @@ impl Engine {
         self.fire_in(i, why, now, host, Vec::new());
     }
 
-    /// The same for a run that has a chain behind it (`chain`, which ends with this Automation), which it keeps if it waits for the run before it.
-    fn fire_in(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host, chain: Vec<String>) {
+    /// The same for a run that has a chain behind it (`chain`, which ends with this Automation), which it keeps if it waits for the run before it. It says whether a run began or now waits for the one before it:
+    /// not when the run was skipped, or one was waiting already.
+    fn fire_in(&mut self, i: usize, why: &str, now: Unix, host: &mut dyn Host, chain: Vec<String>) -> bool {
         let name = self.slots[i].schedule.name.clone();
         if let Some(going) = self.active(&name).map(|run| run.id) {
-            match self.slots[i].schedule.on_overlap {
-                Overlap::Queue => {
-                    if self.slots[i].queued.is_none() {
-                        self.slots[i].queued = Some(why.to_string());
-                        self.queued_chains.insert(name, chain);
-                    }
+            return match self.slots[i].schedule.on_overlap {
+                Overlap::Queue if self.slots[i].queued.is_none() => {
+                    self.slots[i].queued = Some(why.to_string());
+                    self.queued_chains.insert(name, chain);
+                    true
                 }
-                Overlap::Skip => self.skip(&name, why, now, format!("run {going} was still going")),
-            }
-            return;
+                Overlap::Queue => false,
+                Overlap::Skip => {
+                    self.skip(&name, why, now, format!("run {going} was still going"));
+                    false
+                }
+            };
         }
         let id = self.begin(i, why, now, host);
         self.remember_chain(id, chain);
+        true
     }
 
     /// Starts a run of the schedule at once, as a person asks: also one that is off, and not while it goes on.
@@ -785,7 +800,7 @@ impl Engine {
                 }
             }
         }
-        let turns = self.slots.iter().any(|slot| slot.schedule.enabled && matches!(slot.spec, Spec::AgentDone { .. }));
+        let turns = self.slots.iter().any(|slot| slot.schedule.enabled && matches!(slot.spec, Spec::AgentDone { .. } | Spec::AgentFailed { .. }));
         if turns && !machines.contains(&None) {
             machines.push(None);
         }
@@ -815,7 +830,12 @@ impl Engine {
             }
         }
         if turns {
-            for pane in host.turns() {
+            let done = host.turns();
+            // A pane that finished a turn is a worker that works again: a failure of it is a new one, and gets a rescuer of its own.
+            for pane in &done {
+                self.forgive(pane);
+            }
+            for pane in done {
                 let chain = self.chain_of(&pane);
                 let hits: Vec<usize> = (0..self.slots.len())
                     .filter(|&i| {
@@ -839,6 +859,9 @@ impl Engine {
                     chain.push(name);
                     self.fire_in(i, "agent_done", now, host, chain);
                 }
+            }
+            for pane in host.failures() {
+                self.rescue(&pane, now, host);
             }
         }
     }
@@ -941,6 +964,8 @@ pub struct Live {
     listed: HashMap<String, Vec<PaneInfo>>,
     serials: HashMap<u32, u64>,
     turned: Vec<String>,
+    /// The panes whose agent stopped because something went wrong since `failures` was last asked, the newest last (`rescue::MOST_TOLD` of them are kept: nobody may be waiting for them).
+    failed: Vec<String>,
     /// The runs whose prompts are not said yet: their agents are not done, whatever the agents say before it.
     pending: Arc<Mutex<HashSet<u64>>>,
     told: Arc<Mutex<Vec<(u64, String)>>>,
@@ -951,6 +976,29 @@ pub struct Live {
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What the panes of this computer said since they were last looked at, by the serial of what each says: the names of those whose agent finished a turn, and of those whose agent stopped because something
+/// went wrong. A pane is news when its serial is higher than the one that was seen before, and only then: what a pane said when it was first seen is no news, and the same words that stand there for
+/// hours are one failure, not one at each look.
+fn news_of(serials: &mut HashMap<u32, u64>, panes: &[PaneInfo]) -> (Vec<String>, Vec<String>) {
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    for pane in panes {
+        let Some(status) = &pane.status else {
+            continue;
+        };
+        let before = serials.insert(pane.id, status.serial);
+        if before.is_some_and(|before| before < status.serial)
+            && let Some(name) = &pane.name
+        {
+            match status.state {
+                AgentState::Done => done.push(name.clone()),
+                AgentState::Error => failed.push(name.clone()),
+                AgentState::Working | AgentState::Waiting => {}
+            }
+        }
+    }
+    (done, failed)
 }
 
 /// Forgets the serial of every pane that is not listed any more: a pane's number is never given again, and a server that runs for weeks
@@ -1065,6 +1113,7 @@ impl Live {
             listed: HashMap::new(),
             serials: HashMap::new(),
             turned: Vec::new(),
+            failed: Vec::new(),
             pending: Arc::new(Mutex::new(HashSet::new())),
             told: Arc::new(Mutex::new(Vec::new())),
             files: HashMap::new(),
@@ -1103,17 +1152,10 @@ impl Host for Live {
         }
         // The first time a pane is seen is what it already said: only what it says after is a turn that ended.
         if let Some(panes) = self.listed.get(&String::new()) {
-            for pane in panes {
-                let Some(status) = &pane.status else {
-                    continue;
-                };
-                let before = self.serials.insert(pane.id, status.serial);
-                if before.is_some_and(|before| before < status.serial)
-                    && status.state == AgentState::Done
-                    && let Some(name) = &pane.name
-                {
-                    self.turned.push(name.clone());
-                }
+            let (done, failed) = news_of(&mut self.serials, panes);
+            self.turned.extend(done);
+            for name in &failed {
+                rescue::tell(&mut self.failed, name);
             }
             forget_gone(&mut self.serials, panes);
         }
@@ -1140,6 +1182,10 @@ impl Host for Live {
 
     fn turns(&mut self) -> Vec<String> {
         std::mem::take(&mut self.turned)
+    }
+
+    fn failures(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failed)
     }
 
     fn start(&mut self, job: &Job) -> Result<Vec<Seat>, String> {
@@ -1468,6 +1514,8 @@ mod guard_tests;
 
 #[cfg(test)]
 mod gate_tests;
+#[cfg(test)]
+mod rescue_tests;
 
 #[cfg(test)]
 mod tests {

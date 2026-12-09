@@ -90,6 +90,7 @@ pub(super) fn started_by_words(why: &str) -> Option<String> {
         "schedule" | "catch-up" => Some(tr!("Started on its time").to_string()),
         "file_changed" => Some(tr!("Started by a change in the files").to_string()),
         "agent_done" => Some(tr!("Started by an agent that finished").to_string()),
+        "agent_failed" => Some(tr!("Started by an agent that failed").to_string()),
         _ => None,
     }
 }

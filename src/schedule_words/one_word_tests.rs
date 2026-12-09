@@ -18,7 +18,7 @@ fn capital(word: &str) -> String {
 }
 
 /// Every state a run is in and what may have started it, one case for each ending and the two that a skipped run is told by.
-const CASES: [(Status, &str); 10] = [
+const CASES: [(Status, &str); 11] = [
     (Status::Running, "schedule"),
     (Status::NeedsYou, "manual"),
     (Status::Done, "schedule"),
@@ -29,6 +29,7 @@ const CASES: [(Status, &str); 10] = [
     (Status::Skipped, "schedule"),
     (Status::Done, "file_changed"),
     (Status::Failed, "agent_done"),
+    (Status::Done, "agent_failed"),
 ];
 
 #[test]
@@ -71,4 +72,11 @@ fn each_word_and_the_lines_that_begin_with_it_are_said_in_russian_too() {
         assert!(history_words(&run, now).starts_with(word), "{status:?} by {why}: {}", history_words(&run, now));
         assert!(last_words(std::slice::from_ref(&run), "nightly", now).starts_with(word), "{status:?} by {why}: {}", last_words(std::slice::from_ref(&run), "nightly", now));
     }
+}
+
+#[test]
+fn a_run_that_a_failed_agent_started_says_so_in_the_history() {
+    let now = 10_000;
+    assert!(history_words(&run(Status::Done, "agent_failed"), now).contains("by an agent that failed"), "{}", history_words(&run(Status::Done, "agent_failed"), now));
+    assert!(!history_words(&run(Status::Done, "agent_done"), now).contains("failed"), "a finished agent is not a failed one");
 }

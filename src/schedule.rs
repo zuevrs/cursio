@@ -8,6 +8,7 @@
 //! at 2026-11-06 09:00                                         (one moment, by the clock of the schedule's zone; it runs once)
 //! on file_changed "src/**/*.rs" debounce 30s                  (files changed, and quiet for 30 seconds)
 //! on agent_done "review/builder"                              (the agent in a pane called review/builder is done with its turn)
+//! on agent_failed "review/builder"                            (that agent stopped because something went wrong: a rescuer starts, once for each failure)
 //! on github pr_opened                                         (a pull request is opened in the project's repository)
 //! on github review_requested                                  (a review of a pull request is asked of you)
 //! on github checks_failed                                     (the checks of one of your pull requests fail)
@@ -121,6 +122,9 @@ pub enum Spec {
     /// The agent in a pane called `NAME/SEAT`, or in a run of the Automation called `NAME`, is done with its turn: the first field is the
     /// NAME and the second the SEAT.
     AgentDone { rig: String, seat: String },
+    /// The agent in a pane called `NAME/SEAT`, or in a run of the Automation called `NAME`, stopped because something went wrong (its state became `Error`): the first field is the NAME and the second the SEAT. What starts is
+    /// a rescuer, once for each failure (`scheduler::Engine::follow` holds that, so that a rescuer whose worker fails again is no loop).
+    AgentFailed { rig: String, seat: String },
     /// Something happens to the pull requests of the entry's project on GitHub, which is asked through the person's own `gh` about once a minute (`gitops::PrEvent`, `scheduler::github`).
     Github { event: PrEvent },
 }
@@ -370,6 +374,15 @@ fn calendar(times: Vec<(u8, u8)>, weekdays: u8, any_weekday: bool) -> Calendar {
     Calendar { times, months: 0x1ffe, days: 0xffff_fffe, weekdays, any_day: true, any_weekday }
 }
 
+/// The seat that an event of an agent names (`on agent_done "NAME/SEAT"`, `on agent_failed "NAME/SEAT"`), as its NAME and its SEAT: the third word of the spec.
+fn seat_of(words: &[Word], spec: &str) -> Result<(String, String), SpecError> {
+    let seat = need(words, 2, spec, "the seat (\"NAME/SEAT\")")?;
+    match seat.text.split_once('/') {
+        Some((front, name)) if !front.is_empty() && !name.is_empty() && !name.contains('/') => Ok((front.to_string(), name.to_string())),
+        _ => fail(seat.at, "a seat is written as NAME/SEAT: a pane called NAME/SEAT, or a run of the Automation NAME"),
+    }
+}
+
 /// Where the next word must be, and a way to say it is missing.
 fn need<'a>(words: &'a [Word], n: usize, spec: &str, what: &str) -> Result<&'a Word, SpecError> {
     words.get(n).ok_or(SpecError { at: spec.chars().count(), message: format!("{what} is missing") })
@@ -418,7 +431,7 @@ impl Spec {
                 (Spec::Once { wall: day * DAY + i64::from(hour) * 3600 + i64::from(minute) * 60 }, 3)
             }
             "on" => {
-                let kind = need(&words, 1, spec, "what happens (file_changed, agent_done, github)")?;
+                let kind = need(&words, 1, spec, "what happens (file_changed, agent_done, agent_failed, github)")?;
                 match kind.text.to_ascii_lowercase().as_str() {
                     "file_changed" => {
                         let glob = need(&words, 2, spec, "the files (a glob, in quotes)")?;
@@ -434,13 +447,12 @@ impl Spec {
                         }
                     }
                     "agent_done" => {
-                        let seat = need(&words, 2, spec, "the seat (\"NAME/SEAT\")")?;
-                        match seat.text.split_once('/') {
-                            Some((front, name)) if !front.is_empty() && !name.is_empty() && !name.contains('/') => {
-                                (Spec::AgentDone { rig: front.to_string(), seat: name.to_string() }, 3)
-                            }
-                            _ => return fail(seat.at, "a seat is written as NAME/SEAT: a pane called NAME/SEAT, or a run of the Automation NAME"),
-                        }
+                        let (rig, seat) = seat_of(&words, spec)?;
+                        (Spec::AgentDone { rig, seat }, 3)
+                    }
+                    "agent_failed" => {
+                        let (rig, seat) = seat_of(&words, spec)?;
+                        (Spec::AgentFailed { rig, seat }, 3)
                     }
                     "github" => {
                         let what = need(&words, 2, spec, "what happens on GitHub (pr_opened, review_requested, checks_failed)")?;
@@ -450,7 +462,7 @@ impl Spec {
                         }
                     }
                     other => {
-                        return fail(kind.at, format!("`{other}` is not an event: file_changed, agent_done or github"));
+                        return fail(kind.at, format!("`{other}` is not an event: file_changed, agent_done, agent_failed or github"));
                     }
                 }
             }
@@ -484,7 +496,7 @@ impl Spec {
 
     /// Whether it is an event, not a time.
     pub fn is_event(&self) -> bool {
-        matches!(self, Spec::FileChanged { .. } | Spec::AgentDone { .. } | Spec::Github { .. })
+        matches!(self, Spec::FileChanged { .. } | Spec::AgentDone { .. } | Spec::AgentFailed { .. } | Spec::Github { .. })
     }
 
     /// `parse`, and what only the clock knows (the form and `cursio schedule check` ask it): a moment that is behind `now` (a year that has gone
@@ -541,7 +553,7 @@ pub fn next_after(spec: &Spec, now: Unix, zone: &Zone) -> Option<Unix> {
         Spec::Every(seconds) => Some(now + seconds),
         Spec::At(calendar) => calendar.next_after(now, zone),
         Spec::Once { .. } => instant_of(spec, zone).filter(|at| *at > now),
-        Spec::FileChanged { .. } | Spec::AgentDone { .. } | Spec::Github { .. } => None,
+        Spec::FileChanged { .. } | Spec::AgentDone { .. } | Spec::AgentFailed { .. } | Spec::Github { .. } => None,
     }
 }
 
@@ -648,6 +660,8 @@ mod once_tests;
 mod cron_day_tests;
 #[cfg(test)]
 mod github_tests;
+#[cfg(test)]
+mod agent_failed_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

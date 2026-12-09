@@ -46,6 +46,8 @@ mod omp_redirect;
 // What a start line of omp's own protocol is, in either of its two modes (`--mode rpc`, `--mode rpc-ui`): the one place that reads those words.
 pub(crate) mod omp_mode;
 pub mod omp_rpc;
+// The commands that omp runs in the background, as its own `/jobs` lists them: read for rows of the tray, and the prompt that stops one (`omp_rpc::jobs`, `engine::omp_jobs`).
+mod omp_jobs;
 // pi's own protocol (`pi --mode rpc`), the road of a Thread of pi unless a word picks the adapter: the bridge between the engine and the program (`vendors::pi::Route`).
 pub mod pi_rpc;
 // The accounts that omp has a login for, as the window of `/logout` asks for them: the reading that waits for the answers of the bridge, and the updates it tells (b2394).

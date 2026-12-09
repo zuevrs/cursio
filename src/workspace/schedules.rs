@@ -99,7 +99,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What started the run that began the pane `id`, when an Automation of this computer made it (`runs::Run::why`: `schedule`, `file_changed`, `agent_done`, a pull request): the
+    /// What started the run that began the pane `id`, when an Automation of this computer made it (`runs::Run::why`: `schedule`, `file_changed`, `agent_done`, `agent_failed`, a pull request): the
     /// Thread of the pane says it in one muted line under its field (`chat_ui::started_by`). The pane is the run's by its number and the name it was started with together
     /// (`runs::began_by`). None for a pane that a person began and for a pane of another computer.
     pub(super) fn started_by_of(&self, id: PaneId) -> Option<String> {

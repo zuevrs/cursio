@@ -1293,6 +1293,9 @@ mod default_profile_tests;
 mod limit_near;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_near_window_tests;
+// The Thread in front asks Grok or omp for the limits of its plan by itself, when it is at rest (`limits::usage_ask`).
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_ask_window_tests;
 // The picture of the window in front, which a key took, goes into the draft of the Thread that has the focus and is not sent (`window_capture`, b2604).
 #[cfg(all(test, feature = "offscreen"))]
 mod capture_door_tests;

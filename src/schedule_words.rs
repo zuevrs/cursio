@@ -100,6 +100,7 @@ pub fn when_words_in(when: &str, year_now: i64) -> String {
         Spec::Every(seconds) => tr_f!("Every {span}", span = long_span(seconds)),
         Spec::FileChanged { glob, debounce } => tr_f!("When files that match {glob} change and are quiet for {span}", glob = glob, span = long_span(debounce)),
         Spec::AgentDone { rig, seat } => tr_f!("When {seat} of {rig} is done", seat = seat, rig = rig),
+        Spec::AgentFailed { rig, seat } => tr_f!("When {seat} of {rig} fails", seat = seat, rig = rig),
         Spec::Github { event } => match event {
             PrEvent::Opened => tr!("When a pull request is opened").to_string(),
             PrEvent::ReviewRequested => tr!("When a review of a pull request is asked of you").to_string(),
@@ -224,6 +225,7 @@ fn why_words(why: &str) -> String {
         "manual" => tr!("by hand"),
         "file_changed" => tr!("by a change in the files"),
         "agent_done" => tr!("by an agent that finished"),
+        "agent_failed" => tr!("by an agent that failed"),
         // What is told when GitHub could not be asked, or came with more pull requests than start runs (`scheduler::github`).
         "github" => tr!("asking GitHub"),
         other => other,
@@ -315,6 +317,7 @@ mod tests {
         assert_eq!(when_words("0 9 * * 1-5"), "On the cron line 0 9 * * 1-5");
         assert_eq!(when_words("on file_changed \"src/**/*.rs\""), "When files that match src/**/*.rs change and are quiet for 30 seconds");
         assert_eq!(when_words("on agent_done \"duo/builder\""), "When builder of duo is done");
+        assert_eq!(when_words("on agent_failed \"duo/builder\""), "When builder of duo fails");
         assert_eq!(when_words("sometimes"), "sometimes", "what is no schedule is given back as it was typed");
     }
 

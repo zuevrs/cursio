@@ -1713,7 +1713,7 @@ pub fn pane_tools() -> Vec<Tool> {
             Effect::Does,
             vec![
                 text("name", "What it is called.").must(),
-                text("when", "`daily 09:00`, `every 30m`, `weekdays 18:30`, a cron line, or `on agent_done \"NAME/SEAT\"`.").must(),
+                text("when", "`daily 09:00`, `every 30m`, `weekdays 18:30`, a cron line, `on agent_done \"NAME/SEAT\"`, or `on agent_failed \"NAME/SEAT\"` (a rescuer, once for each failure).").must(),
                 text("agent", "The agent's start line, such as `claude`. This or command."),
                 text("command", "A program to run in place of an agent (at most 160 characters)."),
                 text("prompt", "What the agent is asked first (at most 220 characters: the card shows it whole)."),
