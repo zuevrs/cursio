@@ -322,3 +322,5 @@ mod key_steps_option_modes;
 mod started_by_words;
 // What the row of a helper that waits carries to answer it: Deny and Allow once, or a chip for each choice, and which helper a question is.
 mod helper_answers;
+// The words of a web page that a mention names, read from a text of ampersands that name nothing, and where an entity ends.
+mod page_text_hostile;

@@ -705,7 +705,8 @@ fn decode(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        match rest.find(';').filter(|&semi| semi <= 10).and_then(|semi| entity(&rest[1..semi]).map(|ch| (ch, semi))) {
+        // An entity ends within ten bytes of its `&`, so the `;` is looked for no further: a text of `&` run together was read to its end from each of them, the square of its size.
+        match rest.bytes().take(11).position(|byte| byte == b';').and_then(|semi| entity(&rest[1..semi]).map(|ch| (ch, semi))) {
             Some((ch, semi)) => {
                 out.push(ch);
                 rest = &rest[semi + 1..];
