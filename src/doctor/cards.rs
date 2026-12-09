@@ -171,6 +171,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "commands_end_only_by_cancel",
             // Mended to the new fact: `holds_helpers_by_turn` says that the answer `dispatched` in the `background` of a delegation is a helper at work that nothing later ends, so the turns close it (`helper_frame` reads the launch).
             "holds_helpers_by_turn",
+            // Mended to the new fact: `tool_search` names the tool through which it looks up the tools of a server (it keeps them out of its own list and reads no `instructions`), so the words of its Thread say how to find the one that starts an agent.
+            "tool_search",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

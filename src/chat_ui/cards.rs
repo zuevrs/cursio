@@ -197,10 +197,17 @@ pub(super) const COUNT_FROM: Duration = Duration::from_secs(6);
 /// seconds (his A998d: a start that is no longer than the starts of his own window says nothing at all). Before this a long start was as quiet as any other for six seconds.
 pub(super) const LONG_COUNT_FROM: Duration = Duration::from_secs(1);
 
-/// When the count of a start begins, and its line comes, for the agent of this card: `LONG_COUNT_FROM` where the card names a long first start (`VendorSpec::initialize_within_secs`), else `COUNT_FROM`.
+/// Whether the card names a first start that is long as the agent's usual one: `initialize_within_secs` (the wait that a slow start is given) and a `typical_start_secs` that is longer than the common one. The second half
+/// is what keeps a card that says only that a start MAY be slow from the line and the words of a long start. Antigravity's is that card: its start answers in 1 to 4 s on a quiet computer, so a line from the first second would
+/// come and go at the third (his A998d), and the words `The first start takes about a minute` would say what no recorded start of it did; dsh and Hermes Agent do take about a minute.
+pub(super) fn names_a_long_start(card: &crate::vendors::VendorSpec) -> bool {
+    card.initialize_within_secs.is_some() && card.typical_start_secs > crate::vendors::DEFAULT_TYPICAL_START_SECS
+}
+
+/// When the count of a start begins, and its line comes, for the agent of this card: `LONG_COUNT_FROM` where the card names a long first start (`names_a_long_start`), else `COUNT_FROM`.
 /// An agent that has no card is a start like any other.
 pub(super) fn count_from_of(card: Option<&crate::vendors::VendorSpec>) -> Duration {
-    if card.is_some_and(|card| card.initialize_within_secs.is_some()) { LONG_COUNT_FROM } else { COUNT_FROM }
+    if card.is_some_and(names_a_long_start) { LONG_COUNT_FROM } else { COUNT_FROM }
 }
 
 /// `count_from_of` for the agent that a Thread names (`who`, and `command` where it has not said who it is), found as `long_start_card` finds it.
@@ -227,11 +234,9 @@ pub(super) fn starting_words_at(who: &str, preparing: Option<u32>, waited: Durat
 
 /// The card of the agent whose first start is long, when the Thread's agent is one, so that a person who reads `Starting Hermes Agent… 14s` is told it is not stuck: where the card names a start
 /// that takes long (`VendorSpec::initialize_within_secs`: the launcher of Hermes Agent syncs a new data root before it answers, 20 to 82 s) the first start takes about as long as the card's own
-/// number of seconds (`typical_start_secs`), told in minutes by `first_start_words`. None for an agent whose card says nothing of a long start. `command` finds the card as the clock of a start finds it.
+/// number of seconds (`typical_start_secs`), told in minutes by `first_start_words`. None for an agent whose card says nothing of a long start (`names_a_long_start`). `command` finds the card as the clock of a start finds it.
 fn long_start_card(who: &str, command: Option<&str>) -> Option<&'static crate::vendors::VendorSpec> {
-    let card = crate::vendors::acp_vendor(&program_words(command), who, false)?;
-    card.initialize_within_secs?;
-    Some(card)
+    crate::vendors::acp_vendor(&program_words(command), who, false).filter(|card| names_a_long_start(card))
 }
 
 /// Which Thread said the long first start of each agent in this run of the app: the card's key, and the view that drew the line. The words say what a FIRST start is, so a person is told once, by the

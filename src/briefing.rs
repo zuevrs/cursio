@@ -133,24 +133,28 @@ pub struct Inputs {
     pub ask: Ask,
     /// Whether the person turned the visuals on (`draw_visuals`). Read by a Thread only.
     pub visuals: bool,
+    /// The tool through which the agent looks up the tools it was given, where its card says that it keeps them out of its own list (`VendorAcpQuirks::tool_search`) and the tools it was given can start another
+    /// agent: the Tools fact then says how to find them and which of them starts an agent, because such an agent reads no `instructions` of a tool server, where Cursio says it. Read by a Thread only.
+    pub search: Option<&'static str>,
 }
 
 impl Inputs {
     /// The inputs of a place that is no Thread, or that knows nothing of the tools: the lines the person keeps and nothing more.
     pub fn of_lines(kept: Kept) -> Inputs {
-        Inputs { kept, tools: None, ask: Ask::No, visuals: false }
+        Inputs { kept, tools: None, ask: Ask::No, visuals: false, search: None }
     }
 }
 
-/// What the agent of a Thread can do with Cursio's tools at the level that the request carries, in the words that follow "you can": the words of the Tools page for the tool server that
-/// the level starts (`ChatTools::serve`, `mcp::Options::can`), so that a tool or a group that is added reaches the Thread with no sentence edited here. None where the level gives no tools.
-fn tools_can(tools: ChatTools) -> Option<String> {
+/// The tool server that a Thread's level starts, as `mcp::Options` reads the words that start it (`ChatTools::serve`): what the agent can do with it, in the words of the Tools page (`Options::can`), so that a tool or a
+/// group that is added reaches the Thread with no sentence edited here, and whether it can start another agent (`Options::starts_agents`). None where the level gives no tools.
+fn tools_options(tools: ChatTools) -> Option<crate::mcp::Options> {
     let args: Vec<String> = tools.serve()?.iter().map(|word| (*word).to_string()).collect();
-    crate::mcp::Options::parse(&args).ok().map(|options| options.can())
+    crate::mcp::Options::parse(&args).ok()
 }
 
 /// What a Thread gives the briefing: the lines that the person keeps (`kept`), the tools at the level `tools`, how to ask the user where Cursio's own tool that asks is among them (`question_tool`) and the
-/// agent has none of its own (`VendorSpec::lacks_question_tool`), or only in one mode (`acp_quirks`): both are facts of the card, never a name; and whether the visuals are on.
+/// agent has none of its own (`VendorSpec::lacks_question_tool`), or only in one mode (`acp_quirks`), how to find the tools where the agent keeps them out of its own list (`acp_quirks.tool_search`) and they can start
+/// an agent: all of them facts of the card, never a name; and whether the visuals are on.
 pub fn thread_inputs(card: Option<&VendorSpec>, tools: ChatTools, question_tool: bool, visuals: bool, kept: Kept) -> Inputs {
     let ask = match card {
         Some(card) if question_tool && tools != ChatTools::None && card.lacks_question_tool => match card.acp_quirks.question_tool_in_one_mode() {
@@ -159,7 +163,9 @@ pub fn thread_inputs(card: Option<&VendorSpec>, tools: ChatTools, question_tool:
         },
         _ => Ask::No,
     };
-    Inputs { kept, tools: tools_can(tools), ask, visuals }
+    let options = tools_options(tools);
+    let search = card.and_then(|card| card.acp_quirks.tool_search()).filter(|_| options.as_ref().is_some_and(|options| options.starts_agents()));
+    Inputs { kept, tools: options.map(|options| options.can()), ask, visuals, search }
 }
 
 /// The briefing of a Thread whose agent is `card` (none for a program that is no known agent) and has Cursio's tools at the level `tools`.
@@ -232,7 +238,7 @@ fn says(fact: Fact, surface: Surface, inputs: &Inputs) -> bool {
 /// and the visuals would word it.
 #[cfg(test)]
 pub fn fact_words(fact: Fact, surface: Surface) -> String {
-    let inputs = Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::Ours, visuals: true };
+    let inputs = Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::Ours, visuals: true, search: None };
     words(fact, surface, &inputs)
 }
 
@@ -271,14 +277,25 @@ const VISUALS: &str = "To draw a chart, mockup or demo in your reply, write one 
 /// What a Thread says of its agent that was given none of Cursio's tools.
 const NO_TOOLS: &str = "You have none of Cursio's tools in this Thread.";
 
+/// What an agent that keeps the tools of a server out of its own list (`VendorAcpQuirks::tool_search`) is told besides where it has Cursio's tools and they can start an agent: how to find them, and the one that starts another
+/// agent, with what goes after it. The server's own `instructions` say it for an agent that reads them, and this one does not (SEEN on 2026-12-09: asked for OpenCode, a Hermes Agent typed `opencode run` into its own terminal and
+/// then into a shell pane, so Cursio saw no helper). It names no agent: the program that is not to be typed is "its own". The tools named are the Panes group's (`agent_start`, `pane_wait`, `pane_read`, `agent_prompt`, `pane_spawn`).
+fn search_words(search: &str) -> String {
+    format!(
+        "If they are not in your own list of tools, look one up with `{search}`. To start another coding agent when the user asks, use `agent_start` with its `prompt`, then `pane_wait` and `pane_read`; `agent_prompt` sends it more. \
+         Do not start it by running its own program in a terminal of your own: Cursio cannot see it there. `pane_spawn` is for a shell or a program that is no coding agent."
+    )
+}
+
 /// The words of one fact, for one surface.
 fn words(fact: Fact, surface: Surface, inputs: &Inputs) -> String {
     match fact {
         Fact::Where => where_words(surface),
         Fact::Manual => manual_words(),
-        Fact::Tools => match &inputs.tools {
-            Some(can) => format!("You have Cursio's tools: with them you can {can}."),
-            None => NO_TOOLS.to_string(),
+        Fact::Tools => match (&inputs.tools, inputs.search) {
+            (Some(can), Some(search)) => format!("You have Cursio's tools: with them you can {can}. {}", search_words(search)),
+            (Some(can), None) => format!("You have Cursio's tools: with them you can {can}."),
+            (None, _) => NO_TOOLS.to_string(),
         },
         Fact::Act => ACT.to_string(),
         Fact::Ask => match &inputs.ask {

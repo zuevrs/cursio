@@ -132,14 +132,25 @@ fn what_is_told_to_one_agent_is_told_to_another_with_the_same_data_and_nothing_h
     // fact that differs is how to ask, and it differs by the mode that the card names, and only then.
     let thread = |card: &'static crate::vendors::VendorSpec| thread_briefing(Some(card), ChatTools::Panes, true, false, Kept::TODAY);
     let cards: Vec<&'static crate::vendors::VendorSpec> = VendorId::ALL.into_iter().map(VendorId::spec).collect();
+    // Mended to the new fact: an agent whose card says that it keeps the tools of a server out of its own list (`tool_search`) is told how to find them, so it is no longer told the same bytes as the others whose data
+    // are the same. The cards that name no search are held to the same bytes as before, and a card that names one is held to differ from them by the words of the search and by nothing else.
     for lacks in [false, true] {
         for mode in [None, Some("Plan")] {
             let same: Vec<String> = cards
                 .iter()
-                .filter(|card| card.lacks_question_tool == lacks && card.acp_quirks.question_tool_in_one_mode().map(|own| own.mode) == mode)
+                .filter(|card| card.lacks_question_tool == lacks && card.acp_quirks.question_tool_in_one_mode().map(|own| own.mode) == mode && card.acp_quirks.tool_search().is_none())
                 .map(|card| thread(card).text())
                 .collect();
             assert!(same.windows(2).all(|pair| pair[0] == pair[1]), "lacks {lacks}, mode {mode:?}: agents with the same data are told different words");
+            let searching = cards.iter().filter(|card| card.lacks_question_tool == lacks && card.acp_quirks.question_tool_in_one_mode().map(|own| own.mode) == mode);
+            for card in searching {
+                let Some(search) = card.acp_quirks.tool_search() else { continue };
+                let told = thread(card).text();
+                assert!(told.contains(&search_words(search)), "{}: the words of the search are in its briefing", card.key);
+                if let Some(plain) = same.first() {
+                    assert_eq!(&told.replace(&format!(" {}", search_words(search)), ""), plain, "{}: told what the others are, and the words of the search besides", card.key);
+                }
+            }
         }
     }
     for card in cards.iter().filter(|card| card.lacks_question_tool) {
@@ -155,7 +166,7 @@ fn what_is_told_to_one_agent_is_told_to_another_with_the_same_data_and_nothing_h
 #[test]
 fn a_fact_that_only_a_thread_tells_is_told_by_a_thread_and_only_for_what_it_has() {
     let none = Inputs::of_lines(Kept::TODAY);
-    let rich = Inputs { kept: Kept::TODAY, tools: Some("look".to_string()), ask: Ask::Ours, visuals: true };
+    let rich = Inputs { kept: Kept::TODAY, tools: Some("look".to_string()), ask: Ask::Ours, visuals: true, search: None };
     for surface in [Surface::Terminal, Surface::Either] {
         // Off a Thread the inputs that are a Thread's change nothing.
         assert_eq!(briefing(surface, &rich).facts(), briefing(surface, &none).facts(), "{surface:?}");
@@ -227,8 +238,8 @@ fn a_switch_that_is_off_takes_out_the_facts_it_keeps_on_every_surface_and_only_t
 fn the_words_are_pure_one_line_for_each_fact_with_no_number_or_path_of_this_machine_and_the_same_every_time() {
     let inputs = [
         Inputs::of_lines(Kept::TODAY.with(Line::Name, true)),
-        Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::OursOutside("Plan".to_string()), visuals: true },
-        Inputs { kept: Kept::TODAY, tools: None, ask: Ask::Ours, visuals: false },
+        Inputs { kept: Kept::TODAY.with(Line::Name, true), tools: Some("look at what Cursio shows".to_string()), ask: Ask::OursOutside("Plan".to_string()), visuals: true, search: None },
+        Inputs { kept: Kept::TODAY, tools: None, ask: Ask::Ours, visuals: false, search: None },
     ];
     for input in &inputs {
         for surface in Surface::ALL {

@@ -23,10 +23,15 @@ fn start_of(who: &str) -> Facts {
 fn only_the_cards_that_name_a_long_first_start_count_from_the_first_second() {
     for id in crate::testkit::vendors::all() {
         let spec = id.spec();
-        let expected = if spec.initialize_within_secs.is_some() { LONG_COUNT_FROM } else { COUNT_FROM };
+        // Mended to the new fact: Antigravity's card says that a start MAY be slow (`initialize_within_secs`, for its wait and its words) but its typical start is the common one, so the one second is for the cards whose start is long too.
+        let long = spec.initialize_within_secs.is_some() && spec.typical_start_secs > crate::vendors::DEFAULT_TYPICAL_START_SECS;
+        let expected = if long { LONG_COUNT_FROM } else { COUNT_FROM };
         assert_eq!(count_from_of(Some(spec)), expected, "{}: one second where the card names a long start, six everywhere else", spec.display_name);
     }
     assert_eq!(count_from_of(None), COUNT_FROM, "an agent with no card is a start like any other");
+    let antigravity = VendorId::Antigravity.spec();
+    assert!(antigravity.initialize_within_secs.is_some(), "its card names a start that may be slow");
+    assert_eq!(count_from_of(Some(antigravity)), COUNT_FROM, "and its start of 1 to 4 s shows no line that comes at the first second and goes at the third");
     // The two that the owner named do name a long start; without this the loop above would pass for a list that has none.
     for id in [VendorId::Dsh, VendorId::Hermes] {
         assert!(id.spec().initialize_within_secs.is_some(), "{}: its card names a long first start", id.spec().display_name);

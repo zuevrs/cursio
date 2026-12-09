@@ -1715,6 +1715,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// The name of the tool through which this agent looks up the tools of a tool server, for an agent that keeps them out of its own list: Hermes Agent hides every tool of a server behind `tool_search` (its frames
+    /// say it: `tool_search: Searching tools`), reads no `instructions` of a server and takes no `systemPrompt`, so the paragraph that spells out how to hand work to another agent never reaches it. SEEN on 2026-12-09:
+    /// asked to start another agent it typed that agent's own command into its terminal tool, and told to go through Cursio it started a shell pane with the same command, so no helper was made. The briefing of its Thread
+    /// then says how to find the tools and which of them starts an agent (`briefing::Inputs::search`). `None` for every agent that has a server's tools in front of it, or reads the server's `instructions`.
+    fn tool_search(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `call`, the `toolCallId` of a `session/request_permission`, is this agent's ask to be let call Cursio's OWN question tool: an agent that puts every call of a tool of a server to the person before
     /// it runs puts that one too, in a card whose title is the whole call and not the question, and the question card follows when the call runs. The Thread then answers the ask itself with the offer that
     /// lets the call go once and draws nothing (the person's step is the question card). Said of the call by its id alone: only that tool of the Cursio server, never another tool of it, and never a tool of

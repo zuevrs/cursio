@@ -307,6 +307,13 @@ impl VendorAcpQuirks for HermesQuirks {
         true
     }
 
+    /// The tools of a server are not in its own list: it looks them up with `tool_search` and reads one with `tool_describe` before it calls it (SEEN on 0.23.2, the titles of `traces/hermes/hermes_question.jsonl` and
+    /// `hermes_tools.jsonl`). It reads no `instructions` of a server and its `session/new` takes no `systemPrompt` (its `initialize` has none in `sessionCapabilities`), so the words of its Thread's first turn are the one
+    /// place that can tell it how Cursio starts an agent (`agent_start`): the session of the 2026-12-09 that was asked for OpenCode had been told that it could "run agents in Cursio's panes" and typed `opencode run` itself.
+    fn tool_search(&self) -> Option<&'static str> {
+        Some("tool_search")
+    }
+
     /// SEEN on 0.23.2 (the real call of Cursio's `pane_list`, and the `tool_describe` that came before it): the adapter writes the result of a call for its model, as the name that the model knows the tool by and the
     /// word `result` on a first line, and the result after it as a bullet (`mcp__editor_cursio_86ff2559__pane_list result`, then `- **result:** []`): a name with a number in it, and markup of its own, around the
     /// two characters that the tool returned. The row says the result alone (see `result_of`). The answer of `tool_describe` is the schema of a tool in nested bullets, which only the model reads, and its row says

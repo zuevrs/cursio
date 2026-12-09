@@ -47,6 +47,17 @@ fn it_is_started_as_its_own_pages_say() {
 }
 
 #[test]
+fn a_start_that_may_be_slow_is_given_the_wait_of_one_and_its_typical_start_stays_the_common_one() {
+    let spec = VendorId::Antigravity.spec();
+    // The recorded starts: seven on a quiet Mac answered `initialize` in 0.1 to 1.2 s, one signed out took 12.2 s, and three of six at a load of 36 to 50 said nothing for the 30 s that a program on the disk is given
+    // (C209 of the matrix of real checks). 60 s is twice those 30; the engine holds a card's number to 30 at the least, so a number under it would add nothing, and one past it is what lengthens the wait.
+    assert_eq!(spec.initialize_within_secs, Some(60), "twice the 30 s that three loaded starts overran; no start was timed past 30 s");
+    assert!(spec.initialize_within_secs.is_some_and(|secs| secs > 30), "a number that is not past the 30 s that every program is given changes no wait");
+    assert_eq!(spec.typical_start_secs, super::DEFAULT_TYPICAL_START_SECS, "its common start is a few seconds: the default stays, so the count of its start begins at six seconds");
+    assert!(include_str!("antigravity.rs").contains("three of six starts on a Mac at a load of 36 to 50"), "the card gives the numbers and the reason");
+}
+
+#[test]
 fn it_stands_in_the_catalogue_once_as_a_chat_that_has_a_screen_with_its_homepage() {
     let entries = crate::catalogue::builtin();
     let found: Vec<_> = entries.iter().filter(|entry| entry.name.starts_with("Antigravity")).collect();

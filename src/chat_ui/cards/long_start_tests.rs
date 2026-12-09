@@ -29,8 +29,11 @@ fn an_agent_whose_card_says_nothing_of_a_long_first_start_is_told_nothing() {
     for id in crate::testkit::vendors::all() {
         let spec = id.spec();
         let words = long_start_words(spec.display_name, None);
-        assert_eq!(words.is_some(), spec.initialize_within_secs.is_some(), "{}: the line is there where the card names a long start and nowhere else", spec.display_name);
+        // Mended to the new fact: Antigravity's card gives a start that MAY be slow a longer wait (`initialize_within_secs`) and keeps the common typical start, so it has no words of a long first start; they are for the cards that name one as the usual (`names_a_long_start`).
+        assert_eq!(words.is_some(), names_a_long_start(spec), "{}: the line is there where the card names a long start and nowhere else", spec.display_name);
     }
+    let antigravity = crate::vendors::VendorId::Antigravity.spec();
+    assert!(antigravity.initialize_within_secs.is_some() && long_start_words(antigravity.display_name, None).is_none(), "a start that may be slow is given its wait, and no word that it takes a minute");
     assert_eq!(long_start_words("", None), None, "an agent that is not known by name or by program has no card to say it");
     assert_eq!(long_start_words("Some other agent", None), None);
 }

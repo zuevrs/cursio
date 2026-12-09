@@ -329,6 +329,12 @@ impl Options {
             None => "use Cursio's tools".to_string(),
         }
     }
+
+    /// Whether an agent that starts `cursio mcp` with these options can start another agent (`agent_start`): the panes' tools are served and the server is not read-only, which withholds every tool that does more than read
+    /// (`Server::new`).
+    pub fn starts_agents(&self) -> bool {
+        self.groups.contains(&Group::Panes) && !self.read_only
+    }
 }
 
 // ---- what a tool takes -------------------------------------------------------------------

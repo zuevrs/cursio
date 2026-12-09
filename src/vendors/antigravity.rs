@@ -898,7 +898,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The other three ways (`oauth-business`, `agent-platform` and the key) were not seen to open a page that ends in a code, so they stay with the agent, and the Thread offers the terminal while
     // one of them waits.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
-    initialize_within_secs: None,
+    // A start that is slow when it is slow, and quick otherwise. Seven recorded starts of `agy acp` on a quiet Mac answered `initialize` in 0.1 to 1.2 s (0.1, 0.21, 0.36, 0.52, 0.53, 1.0 and 1.2 s) and a Thread was ready 2.0 to 3.8 s after it was opened;
+    // one start of a signed-out `agy` took 12.2 s; and three of six starts on a Mac at a load of 36 to 50 said nothing for the 30 s that every program on the disk is given (the `initialize` went out at 0.3 s and no word came, and the router
+    // answered in 0.2 s a minute later), and were told as "does it speak the protocol?". So the card says that a start may be slow, which gives it the wait of a slow start and its words (`Engine::start_window`, `slow_start_words`), and the number is
+    // 60 s: twice those 30 s, the first that a card's number can be past the 30 it is held to, and the load's own factor multiplies it. No start was timed past 30 s, so this is no table of starts, and `typical_start_secs` stays the default above.
+    // What the Thread shows of its start is as it was: the count begins at six seconds and no word says that the start takes a minute, since a start of 1 to 4 s is the common one (`chat_ui::cards::names_a_long_start` asks a typical start that is long too).
+    initialize_within_secs: Some(60),
     own_screen: OWN_SCREEN,
     // Antigravity's page of commands lists `/exit` and `/quit`, two names of the command that ends the program (`chat_offer::four_pages_tests` walks the page word by word); the card types the first.
     exit_line: Some("/exit"),

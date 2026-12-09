@@ -1268,6 +1268,8 @@ mod dsh_sdk_process;
 mod gemini_question_tool;
 // Hermes Agent is given Cursio's question tool at the Thread's address as well, though its real handshake says no `mcpCapabilities`: its card says the address, the person's own servers go beside it, and a call is a card.
 mod hermes_question_tool;
+// Hermes Agent keeps the tools of a server behind its own search and reads no `instructions`, so the note of its first turn says how to find the tool that starts an agent and what goes after it (the frames are the recorded ones).
+mod hermes_starts_agents;
 // Gemini CLI's `[MODE_UPDATE] NAME` message is a change of mode, said where `current_mode_update` says it, and no words of the agent's; the same text inside other words or from another agent stays.
 mod gemini_mode_words;
 // Grok tells its own prompts (the plan writer of `/goal`, the fires of `/loop`) in the voice of the person: in a live session only what this window sent is the person's, a fire is one quiet note, and a replay is untouched.
