@@ -226,3 +226,10 @@ fn a_line_that_the_change_does_not_show_stands_by_the_nearest_or_at_the_head() {
     assert_eq!(stand_on(&Diff { hunks: Vec::new(), binary: false }, 3), Stand::Head, "a file that only moved has no line of its own");
     assert_eq!(stand_on(&Diff { hunks: Vec::new(), binary: true }, 3), Stand::Head, "nor has a file that is not text");
 }
+
+#[test]
+fn a_column_after_the_line_of_a_hash_place_is_part_of_the_place() {
+    // GitHub names a column too: `#L12C5`, and a range `#L7C1-L9C2`.
+    let got = read("src/a.rs#L12C5 the column form\nsrc/b.rs#L7C1-L9C2: a range with columns\n");
+    assert_eq!(got, vec![found("src/a.rs", 12, "the column form"), found("src/b.rs", 7, "a range with columns")]);
+}

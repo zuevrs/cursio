@@ -1953,3 +1953,8 @@ mod console_tests;
 #[cfg(test)]
 #[path = "term_images_head_cap_tests.rs"]
 mod head_cap_tests;
+
+/// Where a picture is while the text scrolls: the row it is read from, with the history full and after the history is cleared.
+#[cfg(test)]
+#[path = "term_images_scroll_tests.rs"]
+mod scroll_tests;

@@ -786,6 +786,9 @@ mod tests {
 mod option_tests;
 
 #[cfg(test)]
+mod option_text_tests;
+
+#[cfg(test)]
 mod windows_edit_tests;
 
 #[cfg(test)]

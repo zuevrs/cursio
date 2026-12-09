@@ -243,6 +243,17 @@ mod tests {
     }
 
     #[test]
+    fn a_column_after_the_line_of_a_hash_place_is_not_said_and_does_not_stop_the_chip() {
+        // GitHub names a column too: `#L12C5`, and a range `#L12C5-L14C8`.
+        assert_eq!(said("src/main.rs#L12C5"), Some(("src/main.rs", Some("12".into()))));
+        assert_eq!(said("src/main.rs#L12C5-L14C8"), Some(("src/main.rs", Some("12-14".into()))));
+        assert_eq!(said("src/main.rs#L12-L14C8"), Some(("src/main.rs", Some("12-14".into()))));
+        for code in ["a.rs#L12Cx", "a.rs#LC5", "a.rs#L12C"] {
+            assert_eq!(said(code), None, "{code:?}");
+        }
+    }
+
+    #[test]
     fn code_that_is_not_the_name_of_a_file_is_none() {
         for code in [
             "", "a", "ab", "foo", "self", "x + y", "foo(bar)", "Vec<String>", "a=b.c", "--flag", "-x.rs", "https://a.org/b.rs", "std::fs::read", "127.0.0.1:8080", "1.2.3", "v1.2", "...", "src/", "~/a.rs", "$HOME/a.rs",
