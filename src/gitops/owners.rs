@@ -11,6 +11,23 @@ use std::path::Path;
 /// The places GitHub looks for the file, in its order.
 const PLACES: [&str; 3] = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
+/// The most bytes of a file that are read: GitHub reads no CODEOWNERS file of more than 3 MB.
+const MOST_BYTES: u64 = 3 << 20;
+
+/// The most rules (lines that are no blank line or comment) that a file may hold to be used: every path that is asked about is matched against the rules one after the other, and
+/// the owners of a path are asked for each file of a long list of changes on the thread of the window.
+const MOST_RULES: usize = 10_000;
+
+/// The text of the file at `path`, when it is a plain file of a size that GitHub reads. A repository that was cloned is another person's, and may hold a link to a device that has no
+/// end or a pipe that never answers in the place of the file: the read of one holds the window for good, or fills the memory.
+fn text_of(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MOST_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
 /// The lines of one CODEOWNERS file.
 pub struct Owners {
     /// Each line's pattern and the owners it names, in the order of the file.
@@ -20,9 +37,11 @@ pub struct Owners {
 }
 
 impl Owners {
-    /// The file of the repository at `root`, where there is one.
+    /// The file of the repository at `root`, where there is one that can be used: a plain file that GitHub would read (`MOST_BYTES`), of no more rules than `MOST_RULES`.
     pub fn read(root: &Path) -> Option<Owners> {
-        PLACES.iter().find_map(|place| std::fs::read_to_string(root.join(place)).ok()).map(|text| Owners::parse(root, &text))
+        let text = PLACES.iter().find_map(|place| text_of(&root.join(place)))?;
+        let rules = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).count();
+        (rules <= MOST_RULES).then(|| Owners::parse(root, &text))
     }
 
     /// The lines of a file: blank lines and comments are none, and a comment after the owners ends them.
@@ -147,3 +166,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
