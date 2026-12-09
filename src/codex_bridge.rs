@@ -1034,13 +1034,59 @@ pub fn command(args: &[String]) -> i32 {
     if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 }
 }
 
+/// How many ephemeral threads, and requests for a turn in one, the relay keeps in mind at once: a chat that goes on for days may be given a good many.
+const MOST_REMEMBERED: usize = 64;
+
+/// Adds to what the relay keeps in mind about threads that it does not follow, and lets the oldest go when there is too much.
+fn remember<T>(list: &mut Vec<T>, item: T) {
+    if list.len() >= MOST_REMEMBERED {
+        list.remove(0);
+    }
+    list.push(item);
+}
+
 /// What the relay knows of the active thread and turn on the app-server connection, so a `turn/steer` request can
 /// supply the server's own thread and turn identifiers even when the caller only knows the ACP prompt number.
+///
+/// Only a thread that lasts is followed. The adapter also makes an ephemeral thread beside the chat, to write its title, a moment after the first
+/// turn begins: a turn begins and ends in it while the chat's own goes on, and followed, it took the place of the chat's thread and turn, its end
+/// cleared the turn, and a steer of the chat named a thread that has no turn that runs (the server refused it: "no active turn to steer").
 #[derive(Default)]
 struct ActiveTurn {
     thread_id: Option<String>,
     turn_id: Option<String>,
     steer_replies: Vec<(Value, UnixStream)>,
+    /// The threads that the server called ephemeral, which nothing is followed from.
+    ephemeral: Vec<String>,
+    /// The `turn/start` requests that were made for one of those threads and are not answered yet. The answer names the turn that was made and no
+    /// thread, so the number of the request is how it is known to be theirs.
+    ephemeral_turns: Vec<Value>,
+}
+
+impl ActiveTurn {
+    fn is_ephemeral(&self, thread: &str) -> bool {
+        self.ephemeral.iter().any(|known| known == thread)
+    }
+
+    /// Takes in a thread as the server describes it (`thread/started`, or the answer to a `thread/start` or a `thread/resume`): one that lasts becomes the
+    /// thread that is followed, an ephemeral one is only remembered.
+    fn note_thread(&mut self, thread: &Value) {
+        let Some(id) = thread.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) else { return };
+        if thread.get("ephemeral").and_then(Value::as_bool).unwrap_or(false) {
+            if !self.is_ephemeral(id) {
+                remember(&mut self.ephemeral, id.to_string());
+            }
+        } else {
+            self.thread_id = Some(id.to_string());
+        }
+    }
+
+    /// Whether `answer_to` is the number of a `turn/start` that was made for an ephemeral thread: it is then not waited for any more.
+    fn take_ephemeral_turn(&mut self, answer_to: &Value) -> bool {
+        let Some(at) = self.ephemeral_turns.iter().position(|asked| asked == answer_to) else { return false };
+        self.ephemeral_turns.remove(at);
+        true
+    }
 }
 
 /// Inspects a line going to the app-server, records any thread or turn identifier it carries, and normalises a
@@ -1053,7 +1099,16 @@ fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<Uni
     if matches!(method.as_str(), "thread/resume" | "thread/start" | "turn/start")
         && let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty())
     {
-        state.thread_id = Some(tid.to_string());
+        if state.is_ephemeral(tid) {
+            // Not followed, but the answer to its `turn/start` will name a turn and no thread: the number of the request is kept to know it then.
+            if method == "turn/start"
+                && let Some(id) = value.get("id")
+            {
+                remember(&mut state.ephemeral_turns, id.clone());
+            }
+        } else {
+            state.thread_id = Some(tid.to_string());
+        }
     }
     if method == "turn/steer" {
         if let Some(obj) = value.as_object_mut() {
@@ -1089,12 +1144,17 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
     let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
     match value.get("method").and_then(Value::as_str) {
         Some("thread/started") => {
-            if let Some(tid) = value.pointer("/params/thread/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                state.thread_id = Some(tid.to_string());
+            if let Some(thread) = value.pointer("/params/thread") {
+                state.note_thread(thread);
             }
         }
         Some("turn/started") => {
-            if let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let thread = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty());
+            // The turn of an ephemeral thread is not the one that a steer is for.
+            if thread.is_some_and(|tid| state.is_ephemeral(tid)) {
+                return None;
+            }
+            if let Some(tid) = thread {
                 state.thread_id = Some(tid.to_string());
             }
             if let Some(turn_id) = value.pointer("/params/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
@@ -1102,6 +1162,10 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
             }
         }
         Some("turn/completed") => {
+            // The end of an ephemeral thread's turn is no end of the chat's: it comes while the chat's turn runs.
+            if value.pointer("/params/threadId").and_then(Value::as_str).is_some_and(|tid| state.is_ephemeral(tid)) {
+                return None;
+            }
             // The turn that ended is cleared only when it is the one held, or when the line names none: the completion of a turn that was
             // replaced by a newer one comes late, and clearing the newer turn then would make a steer carry the number of the prompt, which
             // the app-server refuses, while the turn that runs is the one it must name.
@@ -1111,10 +1175,14 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
             }
         }
         None => {
-            if let Some(tid) = value.pointer("/result/thread/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                state.thread_id = Some(tid.to_string());
+            // Whatever the answer is, the request of an ephemeral thread's turn that it answers is not waited for any more.
+            let ephemeral_turn = value.get("id").is_some_and(|id| state.take_ephemeral_turn(id));
+            if let Some(thread) = value.pointer("/result/thread") {
+                state.note_thread(thread);
             }
-            if let Some(turn_id) = value.pointer("/result/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            if !ephemeral_turn
+                && let Some(turn_id) = value.pointer("/result/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty())
+            {
                 state.turn_id = Some(turn_id.to_string());
             }
             if let Some(id) = value.get("id")
@@ -1331,6 +1399,10 @@ mod windows_no_place_tests;
 #[cfg(test)]
 mod late_completion_tests;
 
+/// The thread that the adapter makes beside a chat to write its title, which the relay leaves alone.
+#[cfg(test)]
+mod ephemeral_thread_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1455,6 +1527,8 @@ mod tests {
         let mut chunk = [0u8; 4096];
         let mut upgraded = false;
         let mut active_turn: Option<String> = None;
+        // The threads it made ephemeral, which `thread/start` asks for with `"ephemeral": true`.
+        let mut ephemeral: Vec<String> = Vec::new();
         loop {
             let Ok(n) = input.read(&mut chunk) else { return };
             if n == 0 {
@@ -1498,6 +1572,15 @@ mod tests {
                         let next = if upto < loaded.len() { json!(upto.to_string()) } else { Value::Null };
                         say(&mut from_daemon, json!({"id": id, "result": {"data": loaded[from..upto], "nextCursor": next}}));
                     }
+                    // A thread that lasts for a moment beside the chat, as the adapter makes one to write the chat's title: the server calls it ephemeral
+                    // in the answer and in the notice that follows it.
+                    "thread/start" if message["params"]["ephemeral"] == true => {
+                        let tid = format!("e-{}", ephemeral.len() + 1);
+                        ephemeral.push(tid.clone());
+                        let thread = json!({"id": tid, "ephemeral": true});
+                        say(&mut from_daemon, json!({"id": id, "result": {"thread": thread}}));
+                        say(&mut from_daemon, json!({"method": "thread/started", "params": {"thread": thread}}));
+                    }
                     "thread/resume" | "thread/start" => {
                         let tid = message["params"]["threadId"]
                             .as_str()
@@ -1509,9 +1592,16 @@ mod tests {
                     "turn/start" => {
                         let tid = message["params"]["threadId"].as_str().unwrap_or("t-1").to_string();
                         let turn_id = message["params"]["turnId"].as_str().unwrap_or("turn-1").to_string();
-                        active_turn = Some(turn_id.clone());
+                        // The turn of an ephemeral thread is not the turn that a steer is for, and it ends at once here (on the real server, in seconds).
+                        let beside = ephemeral.contains(&tid);
+                        if !beside {
+                            active_turn = Some(turn_id.clone());
+                        }
                         say(&mut from_daemon, json!({"method": "turn/started", "params": {"threadId": tid, "turn": {"id": turn_id}}}));
                         say(&mut from_daemon, json!({"id": id, "result": {"turn": {"id": turn_id}}}));
+                        if beside {
+                            say(&mut from_daemon, json!({"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": turn_id}}}));
+                        }
                     }
                     "turn/steer" => {
                         let tid = message["params"]["threadId"].as_str().unwrap_or_default();
@@ -2195,5 +2285,74 @@ mod tests {
         assert!(steered.get("jsonrpc").is_none(), "codex app-server frames omit jsonrpc: {steered}");
         assert_eq!(steered["params"]["expectedTurnId"], "turn-live-7");
         assert_eq!(steered["params"]["input"][0]["text"], "also check Cargo.toml");
+    }
+
+    #[test]
+    fn a_thread_made_beside_the_chat_to_write_its_title_does_not_take_the_steer_from_the_turn_that_runs() {
+        let (link, server) = stand_in(&["t-1"], 50, true);
+        let (adapter_reader, mut adapter_in) = pipe();
+        let (mut adapter_out, relay_out) = pipe();
+        let steer_sock = steer_socket_for_child();
+        let steer_copy = steer_sock.clone();
+        let relay_thread = std::thread::spawn(move || {
+            pump_with_steer(io::BufReader::new(adapter_reader), relay_out, link, Some(&steer_copy))
+        });
+
+        let mut out_lines = io::BufReader::new(&mut adapter_out);
+        // What the relay says, up to and with the first line that `wanted` takes.
+        let mut next = |wanted: &dyn Fn(&Value) -> bool| -> Value {
+            loop {
+                let mut line = String::new();
+                assert_ne!(out_lines.read_line(&mut line).unwrap(), 0, "the relay ended before it said what was waited for");
+                let value: Value = serde_json::from_str(&line).unwrap();
+                if wanted(&value) {
+                    return value;
+                }
+            }
+        };
+
+        // The chat's own thread, and the turn that runs in it.
+        writeln!(adapter_in, "{}", json!({"id": 1, "method": "thread/resume", "params": {"threadId": "t-1"}})).unwrap();
+        assert_eq!(next(&|said| said["id"] == 1)["result"]["thread"]["id"], "t-1");
+        writeln!(adapter_in, "{}", json!({"id": 2, "method": "turn/start", "params": {"threadId": "t-1", "turnId": "turn-live-7"}})).unwrap();
+        assert_eq!(next(&|said| said["id"] == 2)["result"]["turn"]["id"], "turn-live-7");
+
+        // A moment later the adapter makes a thread of its own for the title: the server calls it ephemeral, and one turn begins and ends in it
+        // while the chat's turn goes on.
+        writeln!(adapter_in, "{}", json!({"id": 3, "method": "thread/start", "params": {"ephemeral": true}})).unwrap();
+        assert_eq!(next(&|said| said["id"] == 3)["result"]["thread"]["id"], "e-1");
+        writeln!(adapter_in, "{}", json!({"id": 4, "method": "turn/start", "params": {"threadId": "e-1", "turnId": "turn-title-1"}})).unwrap();
+        assert_eq!(next(&|said| said["id"] == 4)["result"]["turn"]["id"], "turn-title-1");
+        // The relay passes a line on after it has read it, so with the end of the title's turn passed on it has read all that came before.
+        next(&|said| said["method"] == "turn/completed");
+
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+        while !steer_sock.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The Thread names the session ("s1") and the number of its prompt ("3"), as the engine does.
+        let steer_req = json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "turn/steer",
+            "params": {
+                "threadId": "s1",
+                "expectedTurnId": "3",
+                "input": [{"type": "text", "text": "also check Cargo.toml", "text_elements": []}],
+            },
+        })
+        .to_string();
+        let reply = send_steer_via_socket(&steer_sock, &steer_req).expect("steer reply");
+        let reply_val: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply_val["id"], 9);
+        assert_eq!(reply_val["result"]["turnId"], "turn-live-7", "the server did not take it for a steer of the chat's turn: {reply_val}");
+
+        drop(adapter_in);
+        assert_eq!(relay_thread.join().unwrap(), 0);
+        server.thread.join().unwrap();
+        let heard = server.heard.lock().unwrap();
+        let steered = heard.messages.iter().find(|m| m["method"] == "turn/steer").expect("daemon heard turn/steer");
+        assert_eq!(steered["params"]["threadId"], "t-1", "the chat's thread, and not the title's: {steered}");
+        assert_eq!(steered["params"]["expectedTurnId"], "turn-live-7", "the chat's turn, and not the title's or the number of the prompt: {steered}");
     }
 }
