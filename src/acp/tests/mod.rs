@@ -1318,3 +1318,4 @@ mod codex_helper_closed;
 mod picture_scan_hostile;
 // A permission whose call the agent ended while the card still stood: the card goes, the agent is answered as given up, and the question behind it is asked.
 mod permission_overtaken;
+mod duplicate_choices;

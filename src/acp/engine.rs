@@ -612,6 +612,9 @@ pub(super) fn few_choices(choices: Vec<chat::Choose>, current: &str) -> Vec<chat
 
 /// `few_choices` for `most` values (one at least): what a window takes of a list that it is told whole in one event (`ask_fit::fit_list`).
 pub(super) fn fewer_choices(mut choices: Vec<chat::Choose>, current: &str, most: usize) -> Vec<chat::Choose> {
+    // A value that the agent lists twice (one model from two sources, one mode in two groups) is one row: picking either does the same, and a menu that said it twice looked like a fault.
+    let mut listed = std::collections::HashSet::new();
+    choices.retain(|choice| listed.insert(choice.value.clone()));
     let most = most.max(1);
     if choices.len() <= most {
         return choices;

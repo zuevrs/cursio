@@ -1144,11 +1144,16 @@ pub fn used_here(roots: &[PathBuf], most: usize, within: Option<Duration>) -> Ve
 
 /// A count of tokens, in as few letters as there can be: `812`, `9.9k`, `123k`, `1.3M`.
 pub fn tokens_said(count: u64) -> String {
+    // A tenth is counted in whole numbers: 9_999 is `10k`, as the range above it writes ten thousand, and not `10.0k` (`{:.1}` rounds up into the next range's width).
+    let tenths = |count: u64, unit: u64, letter: char| match (count + unit / 20) / (unit / 10) {
+        tenths @ 100.. => format!("{}{letter}", tenths / 10),
+        tenths => format!("{}.{}{letter}", tenths / 10, tenths % 10),
+    };
     match count {
         0..1000 => count.to_string(),
-        1000..10_000 => format!("{:.1}k", count as f64 / 1000.0),
+        1000..10_000 => tenths(count, 1000, 'k'),
         10_000..1_000_000 => format!("{}k", count / 1000),
-        1_000_000..10_000_000 => format!("{:.1}M", count as f64 / 1_000_000.0),
+        1_000_000..10_000_000 => tenths(count, 1_000_000, 'M'),
         _ => format!("{}M", count / 1_000_000),
     }
 }
@@ -3261,10 +3266,12 @@ mod tests {
             (999, "999"),
             (1000, "1.0k"),
             (9_940, "9.9k"),
+            (9_999, "10k"),
             (12_345, "12k"),
             (999_999, "999k"),
             (1_000_000, "1.0M"),
             (1_340_000, "1.3M"),
+            (9_999_999, "10M"),
             (48_000_000, "48M"),
         ] {
             assert_eq!(tokens_said(count), said, "{count}");

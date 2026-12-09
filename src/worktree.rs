@@ -42,6 +42,8 @@ mod odd_names_tests;
 mod unread_status_tests;
 #[cfg(test)]
 mod raced_add_tests;
+#[cfg(all(test, unix))]
+mod spaced_top_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -336,6 +338,17 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
 /// What git writes, trimmed, when it ends well; else its complaint.
 fn ask(dir: &Path, args: &[&str]) -> Result<String, String> {
     ask_within(dir, args, GIT_QUICK)
+}
+
+/// `ask` for an answer that is ONE PATH (`rev-parse --show-toplevel`): git ends it with a line break and only that comes off, so a folder whose name begins or ends
+/// with a space (Finder lets a person name one so) is the folder that it is. `trim` made it a folder that is not there, and the project could not be looked at.
+fn ask_path(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let said = run(dir, args, GIT_QUICK)?;
+    if !said.ok {
+        return Err(said.complaint());
+    }
+    let line = said.out.strip_suffix('\n').unwrap_or(&said.out);
+    Ok(line.strip_suffix('\r').unwrap_or(line).to_string())
 }
 
 /// `ask` with the time that git has to answer given: for a question that is only a courtesy and must not hold up what asks it
@@ -650,7 +663,7 @@ impl Project {
 /// Looks at the project that `dir` is in.
 pub fn look(dir: &Path) -> Result<Project, String> {
     // Git's own words for a folder that is no project say it all (and twice, if they were put in brackets after ours).
-    let top = ask(dir, &["rev-parse", "--show-toplevel"]).map_err(|error| {
+    let top = ask_path(dir, &["rev-parse", "--show-toplevel"]).map_err(|error| {
         let home = crate::procinfo::home();
         if error.starts_with("not a git repository") {
             no_repository_words(shown(dir, home.as_deref()))
