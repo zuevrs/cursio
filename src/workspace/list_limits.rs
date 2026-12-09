@@ -29,14 +29,14 @@ fn agents() -> [&'static str; 2] {
 const NAMED: usize = 2;
 
 /// How tall a line is, and the room kept over the first one so that the strip does not touch the last row of the list.
-const LINE: f32 = 22.0;
-const TOP: f32 = 4.0;
+pub(super) const LINE: f32 = 22.0;
+pub(super) const TOP: f32 = 4.0;
 /// How wide the meter is and how thick: a thin pill, the thickness of the rail's meters. The words have what is left of the row; a window of them that does not fit (the narrowest column, with the
 /// bars saying what is left) wraps under the first and is clipped by the row, so that a line never reaches out of its column and a window is never cut in the middle.
 const METER: f32 = 32.0;
 const METER_THICK: f32 = 4.0;
 /// The size of the words of a line: the size of the small words of the list's rows.
-const WORDS: f32 = 11.5;
+pub(super) const WORDS: f32 = 11.5;
 
 /// One window a line names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,7 +94,7 @@ pub(super) fn figure(piece: &Piece, left: bool) -> String {
 }
 
 /// The agent's mark, flat and quiet as the marks of the list are: its logo in the ink of the small words, or its letters where it has no logo.
-fn mark_of(who: &str, theme: Theme) -> gpui_kit::AnyElement {
+pub(super) fn mark_of(who: &str, theme: Theme) -> gpui_kit::AnyElement {
     match crate::mark::auto_logo(who) {
         Some(path) => glyph(path, crate::controls::ICON_SMALL, theme.text_dim).into_any_element(),
         None => div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(rail::monogram(who))).into_any_element(),

@@ -2598,7 +2598,9 @@ impl Workspace {
         self.sidebar.chip_says_scope.set(apart || strip_scope::chip_form(head.room) == strip_scope::ChipForm::Words);
         // The limits of the agents that have told stand over the foot, a line for each (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
         let limit_lines = self.list_limit_lines();
-        let column = (f32::from(viewport.height) - bar_row() - FOOT - list_limits::height(limit_lines.len()) - if apart { CHIP_ROW } else { 0.0 }).max(0.0);
+        // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
+        let standing_lines = self.standing_lines();
+        let column = (f32::from(viewport.height) - bar_row() - FOOT - list_limits::height(limit_lines.len()) - standing_strip::height(standing_lines.len()) - if apart { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3250,6 +3252,7 @@ impl Workspace {
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let limits = self.list_limits_strip(&limit_lines, cx);
+        let standing = self.standing_strip(&standing_lines, cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
         let right_widths: Vec<f32> = [
             update.as_ref().map(|_| update_notice::chip_width(self.update_mark_count(), update_shown)),
@@ -3359,6 +3362,7 @@ impl Workspace {
                 .child(top)
                 .children(chip_row)
                 .child(scrolling)
+                .children(standing)
                 .children(limits)
                 .child(foot)
                 .child(edge),

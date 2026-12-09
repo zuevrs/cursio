@@ -126,6 +126,25 @@ impl Workspace {
         self.float.panes(tab).into_iter().find_map(|id| self.automation_of_pane(id))
     }
 
+    /// The pane of this window that the newest run of the Automation `name` began, among the panes still there: the Thread that a person goes back to when they talk to that Automation's
+    /// agent (`talk_to_standing_agent`). The runs are told apart by their numbers, a later run having the greater; the name is held as the file holds it, so `Nightly review` and
+    /// `nightly-review` are one. None where no run of it has a pane here, and for a window of another computer, whose panes are not those of this Mac's runs.
+    pub(super) fn newest_pane_of_automation(&self, name: &str) -> Option<PaneId> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let held = crate::config::rig_held(name);
+        self.panes
+            .iter()
+            .filter_map(|(id, pane)| {
+                let own = pane.own_name.as_deref()?;
+                let run = self.runs.began_by(*id, own).filter(|run| crate::config::rig_held(&run.schedule) == held)?;
+                Some((run.id, *id))
+            })
+            .max()
+            .map(|(_, id)| id)
+    }
+
     /// Whether this window has a pane of this number: a run's panes that are still there are in tabs.
     pub fn has_pane(&self, pane: PaneId) -> bool {
         self.panes.contains_key(&pane)

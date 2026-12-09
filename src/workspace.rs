@@ -1379,6 +1379,8 @@ mod key_commands_tests;
 mod list_limits;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_limits_window_tests;
+// The standing agents at the foot of the tab list, a line `Talk to NAME` for each Automation that starts an agent, made as the strip of the limits is: its rule and the action of a press.
+mod standing_strip;
 // A Thread with no project works in a folder made for it, and a line of its tab's menu turns that folder into a project (`scratch_threads`).
 mod thread_scratch;
 #[cfg(all(test, feature = "offscreen"))]

@@ -8331,6 +8331,9 @@ Save selection as prompt…	Сохранить выделенное как пр�
 Run an automation…	Запустить автоматизацию…
 Show automation runs	Показать запуски автоматизаций
 New standing agent	Новый постоянный агент
+Talk to {name}	Поговорить с {name}
+Opens its latest Thread, or starts a new one in its folder	Открывает его последний Тред или начинает новый в его папке
+{name} cannot be started as a Thread here, so nothing was opened	{name} нельзя запустить здесь как Тред, поэтому ничего не открыто
 Unzoom pane	Вернуть размер панели
 Undo the last turn	Отменить последний ход
 Hand off this session…	Передать эту сессию…
