@@ -990,7 +990,7 @@ pub(crate) fn path_of_word(word: &str) -> String {
 
 /// Whether the file is a picture, as the agents that take pictures are given one: by its ending.
 pub(crate) fn is_picture(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| matches!(extension.to_string_lossy().to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+    path.extension().is_some_and(|extension| matches!(extension.to_string_lossy().to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "jfif" | "jpe" | "gif" | "webp"))
 }
 
 /// Why a file is not attached, when it is not: it is over the most that goes with any message, or it is a picture (`picture` is set only

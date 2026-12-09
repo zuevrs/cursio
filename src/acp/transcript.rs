@@ -811,7 +811,7 @@ fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option
     let ext = joined.extension().and_then(|e| e.to_str())?.to_ascii_lowercase();
     let (kind, mime) = match ext.as_str() {
         "png" => ("png", "image/png"),
-        "jpg" | "jpeg" => ("jpg", "image/jpeg"),
+        "jpg" | "jpeg" | "jfif" | "jpe" => ("jpg", "image/jpeg"),
         "gif" => ("gif", "image/gif"),
         "webp" => ("webp", "image/webp"),
         _ => return None,

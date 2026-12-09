@@ -383,7 +383,7 @@ pub(super) fn mime_of(name: &str) -> Option<&'static str> {
     let extension = Path::new(name).extension()?.to_string_lossy().to_ascii_lowercase();
     Some(match extension.as_str() {
         "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
+        "jpg" | "jpeg" | "jfif" | "jpe" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
         "pdf" => "application/pdf",
@@ -569,6 +569,15 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_photo_saved_as_jfif_or_jpe_goes_along_to_the_agent_as_a_jpeg() {
+        for name in ["a.jpg", "b.JPEG", "c.jfif", "d.JPE"] {
+            assert_eq!(mime_of(name), Some("image/jpeg"), "{name}");
+        }
+        assert_eq!(mime_of("e.png"), Some("image/png"));
+        assert_eq!(mime_of("f.bin"), None);
+    }
 
     #[test]
     fn what_a_terminal_acts_on_is_left_out_of_what_an_agent_says_and_the_rest_is_not_touched() {

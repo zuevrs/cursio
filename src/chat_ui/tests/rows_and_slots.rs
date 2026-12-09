@@ -228,7 +228,7 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(refusal_words("a.png", 10, true, "").as_deref(), Some("The agent takes no pictures, so a.png was not attached"));
         assert_eq!(refusal_words("big.mov", chat::MOST_FILE + 1, false, "Pi").as_deref(), Some("big.mov is larger than 50 MB, so it was not attached"));
         assert_eq!(refusal_words("big.mov", chat::MOST_FILE, false, "Pi"), None, "the most is allowed");
-        for name in ["a.PNG", "b.jpg", "c.jpeg", "d.gif", "e.webp"] {
+        for name in ["a.PNG", "b.jpg", "c.jpeg", "d.gif", "e.webp", "f.jfif", "g.JPE"] {
             assert!(is_picture(Path::new(name)), "{name}");
         }
         assert!(!is_picture(Path::new("notes.md")) && !is_picture(Path::new("png")));

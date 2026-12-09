@@ -298,7 +298,7 @@ fn asks_the_system() -> bool {
 pub fn is_picture_file(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|kind| kind.to_str())
-        .is_some_and(|kind| ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|known| kind.eq_ignore_ascii_case(known)))
+        .is_some_and(|kind| ["png", "jpg", "jpeg", "jfif", "jpe", "gif", "webp"].iter().any(|known| kind.eq_ignore_ascii_case(known)))
 }
 
 /// Opens the file of a picture in the program that the system keeps for it (`Open in default app` of a picture's menu and of its sheet). Only a
@@ -433,6 +433,14 @@ mod tests {
 
     fn at(line: i32, column: usize) -> Point {
         Point::new(Line(line), Column(column))
+    }
+
+    #[test]
+    fn a_photo_saved_as_jfif_or_jpe_is_a_picture_like_one_saved_as_jpg() {
+        for name in ["a.png", "b.JPG", "c.jpeg", "d.jfif", "E.JPE", "f.webp", "g.GIF"] {
+            assert!(is_picture_file(std::path::Path::new(name)), "{name}");
+        }
+        assert!(!is_picture_file(std::path::Path::new("notes.md")) && !is_picture_file(std::path::Path::new("jfif")));
     }
 
     #[test]
