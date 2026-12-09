@@ -260,8 +260,9 @@ fn yaml_scalar(line: &str, start: usize, flow: usize, t: &mut Tiler) -> usize {
     }
     let text = line[start..end].trim_end();
     if text.is_empty() {
-        // Nothing but space (which may be a space of more than a byte): go past one character of it.
-        return start + line[start..].chars().next().map_or(1, char::len_utf8);
+        // Nothing but space (a form feed, a space of more than a byte): go past all of it at once. Going past one character and
+        // looking for the end again from there took the square of the length of the run.
+        return end.max(start + line[start..].chars().next().map_or(1, char::len_utf8));
     }
     let stop = start + text.len();
     let kind = if flow > 0 && bytes.get(end) == Some(&b':') {

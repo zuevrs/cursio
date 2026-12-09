@@ -46,6 +46,9 @@ mod eleven_tests;
 #[cfg(test)]
 #[path = "highlight_span_cache_tests.rs"]
 mod span_cache_tests;
+// A line of odd spaces is read in linear time, in every language.
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(feature = "gui")]
 pub use colors::{Palette, palette_on};
