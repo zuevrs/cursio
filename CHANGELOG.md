@@ -9,7 +9,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - Long Threads and streaming answers draw more smoothly
 - Codex shows a command's output in its row, and its helpers end as done
 - Gemini CLI's plan comes as a card that asks you to approve it
-- Hermes Agent and Antigravity show a calm note while they compact a conversation
 - `End all panes` ends a server that is stuck, and says when it stays
 
 ### Agents

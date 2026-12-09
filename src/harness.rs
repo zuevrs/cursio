@@ -4387,9 +4387,9 @@ mod tests {
     fn frames_over_a_beat_of_the_screen_are_counted_for_each_beat() {
         // 8.3 ms is a beat of a 120 Hz screen, 16.7 ms of a 60 Hz one, 33.3 ms two of them: a frame is counted for every beat it is over.
         let times = [2.0, 8.0, 8.4, 16.6, 16.8, 33.0, 33.4, 90.0];
-        assert_eq!(late_counts(&times), [("over_8", 5), ("over_16", 3), ("over_33", 2)]);
-        assert_eq!(late_lines(&times), "over_8 5\nover_16 3\nover_33 2\n");
-        assert_eq!(late_words(&times, " "), "over_8=5 over_16=3 over_33=2");
+        assert_eq!(late_counts(&times), [("over_8", 6), ("over_16", 4), ("over_33", 2)]);
+        assert_eq!(late_lines(&times), "over_8 6\nover_16 4\nover_33 2\n");
+        assert_eq!(late_words(&times, " "), "over_8=6 over_16=4 over_33=2");
         assert_eq!(late_words(&[], "\t"), "over_8=0\tover_16=0\tover_33=0", "no frames, no late frames");
     }
 
