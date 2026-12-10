@@ -54,7 +54,7 @@ impl Workspace {
         let found = round(&order, own.as_deref(), way, |root| self.folded.contains(root)).and_then(|root| self.tab_to_land_in(root));
         match found {
             Some(ix) => self.select_tab_at(ix, window, cx),
-            None => self.say_here(tr!("No other project to go to").to_string(), false, cx),
+            None => self.say_plain_here(tr!("No other project to go to").to_string(), cx),
         }
     }
 
@@ -72,7 +72,7 @@ impl Workspace {
         let Some(front) = self.tabs.get(self.active).map(|tab| tab.id) else { return };
         match self.tab_in_another_project(front) {
             Some(ix) => self.select_tab_at(ix, window, cx),
-            None => self.say_here(tr!("No other project to go back to").to_string(), false, cx),
+            None => self.say_plain_here(tr!("No other project to go back to").to_string(), cx),
         }
     }
 
@@ -90,7 +90,7 @@ impl Workspace {
         let at = self.tab_to_return_to_in_project(self.active).and_then(|id| self.tabs.iter().position(|tab| tab.id == id));
         match at {
             Some(ix) => self.select_tab_at(ix, window, cx),
-            None => self.say_here(tr!("No other tab in this project to go back to").to_string(), false, cx),
+            None => self.say_plain_here(tr!("No other tab in this project to go back to").to_string(), cx),
         }
     }
 }

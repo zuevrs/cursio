@@ -28,8 +28,9 @@ pub(super) fn panel(theme: &Theme) -> Div {
 pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (String, Line) {
     // What is lost and what is only here are clauses that each tell their own count, so a language gives each its own form; the sentences join them.
     let lost = |changed: usize| tr_n!(changed, "{n} uncommitted file will be lost", "{n} uncommitted files will be lost");
-    let only_here = |alone: usize| tr_n!(alone, "{n} commit exists only here", "{n} commits exist only here");
     let branch = state.branch.as_deref().unwrap_or(tr!("its branch"));
+    // The commits are never lost: the branch keeps them after the Worktree goes, and the sentence says so wherever it speaks of them, with files that are lost or without.
+    let kept = |alone: usize| tr_n!(alone, "{n} commit exists only here; {branch} keeps it.", "{n} commits exist only here; {branch} keeps them.", branch = branch);
     let (mut words, how) = match (state.changed, state.alone) {
         // Git could not say what is not committed: nothing is promised, whatever else is true (`State::unread`).
         _ if state.unread => (unread_words(state), Line::Warning),
@@ -40,11 +41,9 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
         (0, 0) if state.merged => (tr_f!("All of it is in {}: the branch goes too.", state.base), Line::Good),
         (0, 0) => (tr_f!("Nothing is lost: {branch} keeps its commits.", branch = branch), Line::Plain),
         (changed, 0) => (tr_f!("{lost}.", lost = lost(changed)), Line::Bad),
-        (0, alone) => (
-            tr_n!(alone, "{n} commit exists only here; {branch} keeps it.", "{n} commits exist only here; {branch} keeps them.", branch = branch),
-            Line::Warning,
-        ),
-        (changed, alone) => (tr_f!("{lost}, and {here}.", lost = lost(changed), here = only_here(alone)), Line::Bad),
+        (0, alone) => (kept(alone), Line::Warning),
+        // Both: the files are what is lost, and the commits are only here until the branch is looked at, so the one sentence does not read as if they went with the files.
+        (changed, alone) => (format!("{} {}", tr_f!("{lost}.", lost = lost(changed)), kept(alone)), Line::Bad),
     };
     if agent_working {
         words.push(' ');
@@ -235,8 +234,18 @@ mod tests {
         assert_eq!(words, "2 commits exist only here; cursio/fix keeps them.");
         assert!(matches!(how, Line::Warning));
         assert_eq!(archive_words(&state(0, 1, 1, false), false).0, "1 commit exists only here; cursio/fix keeps it.");
-        let (words, _) = archive_words(&state(2, 1, 1, false), false);
-        assert_eq!(words, "2 uncommitted files will be lost, and 1 commit exists only here.");
+    }
+
+    /// Files that are lost and a commit that is only on the branch, in one question: the sentence says that the branch keeps the commit, as the sentence of a commit alone does. It was
+    /// "2 uncommitted files will be lost, and 1 commit exists only here.", which reads as if the commit went too (the Worktree is removed and the branch stays, with the commit).
+    #[test]
+    fn archiving_files_and_commits_together_says_the_branch_keeps_the_commits() {
+        let (words, how) = archive_words(&state(2, 1, 1, false), false);
+        assert!(matches!(how, Line::Bad), "the files are lost: the line stays the warning of a loss");
+        assert!(words.contains("2 uncommitted files will be lost"), "what is lost is named: {words}");
+        assert!(words.contains("cursio/fix"), "the branch that keeps the commit is named: {words}");
+        let (words, _) = archive_words(&state(1, 3, 3, false), false);
+        assert!(words.contains("1 uncommitted file will be lost") && words.contains("3 commits") && words.contains("cursio/fix"), "{words}");
     }
 
     #[test]

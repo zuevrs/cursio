@@ -17,6 +17,7 @@ fn asked_to_bring_back_a_tab_when_none_was_closed_the_window_says_so_as_a_plain_
         let note = ws.panes[&71].note.as_ref().expect("the word is said in the pane's corner");
         assert_eq!(note.text, "No tab was closed lately");
         assert!(!note.bad, "it is no failure: no red triangle");
+        assert!(note.plain, "and it is no success either: no tick, which would say that a tab came back");
         assert_eq!(note.lasts, SETTLED, "and it is gone in the short time of a note, not the long one of a trouble");
 
         // The list of the closed tabs, from the palette.
@@ -24,7 +25,7 @@ fn asked_to_bring_back_a_tab_when_none_was_closed_the_window_says_so_as_a_plain_
         ws.open_closed_tabs(window, cx);
         let note = ws.panes[&71].note.as_ref().expect("the word is said again");
         assert_eq!(note.text, "No tab was closed lately");
-        assert!(!note.bad, "the list says it as a plain note too");
+        assert!(!note.bad && note.plain, "the list says it as a plain note too, with no mark");
         assert_eq!(note.lasts, SETTLED);
     });
 }

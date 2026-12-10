@@ -456,8 +456,13 @@ impl Workspace {
     // ---- going to what is found ----------------------------------------------------
 
     /// Goes back to a session that an agent had, as the card's row of it does: a tab in the folder it was in, which tells the agent
-    /// to carry on from it. `as_chat` is the agent's conversation, drawn by Cursio; `beside` is a split of the pane in front.
+    /// to carry on from it. `as_chat` is the agent's conversation, drawn by Cursio; `beside` is a split of the pane in front. A session that a
+    /// pane is in comes to the front and is not opened a second time (two panes in one session make each other wait), unless a split beside
+    /// this pane was asked for.
     pub(super) fn resume_found(&mut self, past: &sessions::Past, as_chat: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !beside && self.reveal_holder(&past.id, window, cx) {
+            return;
+        }
         self.resume_found_pane(past, as_chat, beside, window, cx);
     }
 
@@ -508,8 +513,8 @@ impl Workspace {
     /// Goes to the Thread that a message of the words that were looked for is in, as a row of the sessions does (`resume_found`): a tab in
     /// the folder it was in, with the agent going back to its session. The message is what a person looks for, and it can be shown only
     /// in the Thread, the conversation that Cursio draws: so where the agent has one that is what opens, and the agent's own screen is
-    /// what `own_screen` (⌥↵) asks for (the sessions of the panel and of the one search open that screen first, and the Thread by the
-    /// other key). `beside` is a split of the pane in front.
+    /// what `own_screen` (⌥↵) asks for (as the sessions of the panel and of the one search, which open the Thread first and the agent's
+    /// own screen by the other key). `beside` is a split of the pane in front.
     pub(super) fn open_found_words(
         &mut self,
         hit: &session_index::Hit,

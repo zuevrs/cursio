@@ -3076,6 +3076,11 @@ mod session_worker_clause_tests;
 #[path = "session_resume_tests.rs"]
 mod session_resume_tests;
 
+// The one search goes back to a session as the card's row does: as a Thread, with the other key in the agent's own screen, and not a second time.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_search_route_tests.rs"]
+mod session_search_route_tests;
+
 // The group `Running` over the earlier sessions: its place, its rows, its press, what a pane holds and the six cases of a reader, at the three widths of the panel
 // (180, 244 and 420 points; design41, build272).
 #[cfg(all(test, feature = "offscreen"))]

@@ -410,7 +410,7 @@ impl Workspace {
             Command::FoldLongOutput => {
                 let folded = self.focused_pane().map(|pane| pane.view.clone()).is_some_and(|view| view.update(cx, |view, cx| view.fold_long_output(cx)));
                 if !folded {
-                    self.say_here(tr!("No long output here").to_string(), false, cx);
+                    self.say_plain_here(tr!("No long output here").to_string(), cx);
                 }
             }
             // Copy mode: the Terminal pane in front goes into it or out of it, and the window says so when the pane in front is a Thread, which has no screen to go over.

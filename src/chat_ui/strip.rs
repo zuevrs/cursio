@@ -109,6 +109,19 @@ pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> Str
     }
 }
 
+/// The words of a computer's chip taken apart: `box · Disconnected` is the name `box` and the state `Disconnected` (`computer_item_words` puts them together). A narrow strip cuts the
+/// name and never the state, which is what the chip is there to say; where the link is not down there is no state and all of the words are the name. The LAST separator splits, so a
+/// name that has one in it stays whole.
+pub(super) fn computer_words_apart(words: &str, link: LinkState) -> (&str, Option<&str>) {
+    if !matches!(link, LinkState::Reconnecting | LinkState::Lost) {
+        return (words, None);
+    }
+    match words.rsplit_once(" \u{b7} ") {
+        Some((name, state)) if !name.is_empty() && !state.trim().is_empty() => (name, Some(state)),
+        _ => (words, None),
+    }
+}
+
 fn norm_tools(tools: Option<&str>) -> Option<&str> {
     tools.map(str::trim).filter(|level| !level.is_empty() && !level.eq_ignore_ascii_case("none"))
 }
@@ -459,6 +472,24 @@ mod tests {
                 link: LinkState::Reconnecting,
             }]
         );
+    }
+
+    #[test]
+    fn a_chip_with_the_link_down_says_the_name_apart_from_the_state_so_that_a_narrow_strip_cuts_the_name_and_never_the_state() {
+        for (link, state) in [(LinkState::Reconnecting, "Reconnecting\u{2026}"), (LinkState::Lost, "Disconnected")] {
+            for (machine, name) in [(Some("box"), "box"), (Some("build-box"), "build-box"), (Some("a \u{b7} b"), "a \u{b7} b"), (None, "Remote")] {
+                let words = computer_item_words(machine, link);
+                assert_eq!(computer_words_apart(&words, link), (name, Some(state)), "{words:?} at {link:?}");
+            }
+        }
+        // Where the link is not down there is no state: all of the words are the name, whatever is in them.
+        for link in [LinkState::Up, LinkState::Working, LinkState::Ended] {
+            assert_eq!(computer_words_apart("a \u{b7} b", link), ("a \u{b7} b", None), "{link:?}");
+        }
+        // Words that have no name or no state before and after the separator are all name too.
+        assert_eq!(computer_words_apart("box", LinkState::Lost), ("box", None));
+        assert_eq!(computer_words_apart(" \u{b7} Lost", LinkState::Lost), (" \u{b7} Lost", None));
+        assert_eq!(computer_words_apart("box \u{b7}  ", LinkState::Lost), ("box \u{b7}  ", None));
     }
 
     #[test]

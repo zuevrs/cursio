@@ -1869,7 +1869,7 @@ impl Workspace {
 
     /// Brings the pane of this window that is in `session` to the front, as the one search does, and says whether there was one: two programs in
     /// one session make each other wait, so a session that a pane holds is not gone back to a second time (fix216, A596).
-    fn reveal_holder(&mut self, session: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn reveal_holder(&mut self, session: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(holder) = self.holder_of_session(PaneId::MAX, session, cx) else { return false };
         self.reveal(holder.pane, window, cx)
     }

@@ -177,7 +177,7 @@ impl Workspace {
         let usable = self.trail_usable(reach);
         match self.nav.trail.recent(here, &usable) {
             Some(pane) => self.go_to_trail_pane(pane, window, cx),
-            None => self.say_here(tr!("There is no other pane to go to").to_string(), false, cx),
+            None => self.say_plain_here(tr!("There is no other pane to go to").to_string(), cx),
         }
     }
 
@@ -188,7 +188,7 @@ impl Workspace {
         let usable = self.trail_usable(reach);
         match self.nav.trail.back(here, reach, &usable) {
             Some(pane) => self.go_to_trail_pane(pane, window, cx),
-            None => self.say_here(tr!("There is no earlier pane to go back to").to_string(), false, cx),
+            None => self.say_plain_here(tr!("There is no earlier pane to go back to").to_string(), cx),
         }
     }
 
@@ -206,7 +206,7 @@ impl Workspace {
         let usable = self.trail_usable(Reach::Project);
         match self.nav.trail.back(here, Reach::Project, &usable) {
             Some(pane) => self.go_to_trail_pane(pane, window, cx),
-            None => self.say_here(tr!("There is no earlier pane to go back to").to_string(), false, cx),
+            None => self.say_plain_here(tr!("There is no earlier pane to go back to").to_string(), cx),
         }
     }
 

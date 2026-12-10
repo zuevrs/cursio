@@ -1337,7 +1337,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         if at >= self.closed.len() {
-            self.say_here(tr!("No tab was closed lately").to_string(), false, cx);
+            self.say_plain_here(tr!("No tab was closed lately").to_string(), cx);
             return;
         }
         let closed = self.closed.remove(at);

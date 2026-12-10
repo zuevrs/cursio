@@ -1647,6 +1647,10 @@ impl ChatView {
                 super::strip::LinkState::Reconnecting => (legible(theme.warn, theme), theme.warn),
                 _ => (dim, theme.text_faint),
             };
+            // The name gives way to a narrow strip (cut with `…`) and the state after it never does: the chip is there to say the state.
+            let (place, state) = super::strip::computer_words_apart(&name, link);
+            let state = state.map(|state| SharedString::from(format!("\u{b7} {state}")));
+            let place = SharedString::from(place.to_string());
             let chip = named(
                 div()
                     .id("chat-footer-env-pill")
@@ -1663,7 +1667,8 @@ impl ChatView {
                     .text_size(px(META))
                     .text_color(ink)
                     .child(glyph(assets::SERVER, crate::controls::ICON_SMALL, ink))
-                    .child(div().min_w_0().truncate().child(SharedString::from(name)))
+                    .child(div().min_w_0().truncate().child(place))
+                    .children(state.map(|state| div().flex_none().child(state)))
                     .child(div().w(px(6.0)).h(px(6.0)).shaped(Form::Round).bg(dot_color).flex_none()),
                 || "chat-footer-env".to_string(),
             );

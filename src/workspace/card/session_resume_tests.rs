@@ -11,10 +11,10 @@ use crate::workspace::door_tests::tab_of;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::sync::Arc;
 
-const ID: &str = "d0000002-bbbb-4ccc-8ddd-000000000002";
+pub(super) const ID: &str = "d0000002-bbbb-4ccc-8ddd-000000000002";
 
 /// A session of `product`, in a folder that is there (a window goes back to a session in the folder it was in).
-fn session_of(product: Product) -> sessions::Past {
+pub(super) fn session_of(product: Product) -> sessions::Past {
     sessions::Past {
         product,
         id: ID.to_string(),
@@ -29,7 +29,7 @@ fn session_of(product: Product) -> sessions::Past {
 
 /// The command without Cursio's own tools for a Thread (`--tools panes`, which the window adds from the config key `chat_tools`): what is
 /// looked at here is which program is started and for which session.
-fn without_tools(command: &str) -> String {
+pub(super) fn without_tools(command: &str) -> String {
     let mut words = command.split(' ');
     let mut kept = Vec::new();
     while let Some(word) = words.next() {

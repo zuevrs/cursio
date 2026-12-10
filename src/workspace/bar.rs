@@ -2043,7 +2043,7 @@ impl Workspace {
             }
         }
         if others.is_empty() {
-            self.say_here(tr!("There is no other project to fold").to_string(), false, cx);
+            self.say_plain_here(tr!("There is no other project to fold").to_string(), cx);
             return;
         }
         for root in others {

@@ -801,7 +801,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         if self.closed.is_empty() {
-            self.say_here(tr!("No tab was closed lately").to_string(), false, cx);
+            self.say_plain_here(tr!("No tab was closed lately").to_string(), cx);
             return;
         }
         let home = crate::procinfo::home();
@@ -1407,8 +1407,12 @@ impl Workspace {
                 let cwd = self.current_directory(cx);
                 self.open_tab(cwd, Some(format!("{}\r", setup.command())), window, cx);
             }
-            // As the card's row of it: in a tab of its own, beside this pane with the first key, as a chat with the second.
-            Choice::Session(past) => self.resume_found(&past, other, alternate, window, cx),
+            // As the card's row of it (`session_route`): in a tab of its own, as the Thread where the agent has one and with ⌥ in the agent's own screen;
+            // ⌘ puts it beside this pane.
+            Choice::Session(past) => {
+                let as_chat = !other && past.product.resume_as_chat(&past.id).is_some();
+                self.resume_found(&past, as_chat, alternate, window, cx)
+            }
             // The Thread that a message is in, as the row of a session goes back to it: with ⌥ the agent's own screen, with ⌘ beside this pane.
             Choice::Words(hit) => self.open_found_words(&hit, other, alternate, window, cx),
             // What the quick find of the Files card does.

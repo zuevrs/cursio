@@ -4114,6 +4114,9 @@ pub struct Palette {
     entries: Vec<Entry>,
     rows: Vec<Row>,
     selected: usize,
+    /// A key or the pointer has put the light on a row since what was typed last changed the rows. Rows that come late (the sessions, the files) keep the light where a hand put it, and
+    /// take it to the best row where none did: a light that nobody moved is the list's own and stays on its first row, whatever comes above the row it had.
+    by_hand: bool,
     /// The list that draws the rows that are in sight, and scrolls them.
     list: Entity<Rows>,
     /// The rows are to be made again from `rows`, and the list is to be taken to the row that is chosen,
@@ -4568,6 +4571,7 @@ impl Palette {
             entries,
             rows: Vec::new(),
             selected: 0,
+            by_hand: false,
             list,
             remake: true,
             reveal: true,
@@ -4714,9 +4718,9 @@ impl Palette {
         one.sources = sources;
         // The project may be known now (the files came), and the words after `%` wait for it.
         self.look_in_text(cx);
-        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone());
+        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
         self.rank_with(&self.query(cx));
-        self.selected = chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)).unwrap_or(0);
+        self.selected = chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)).unwrap_or_else(|| self.best.unwrap_or(0));
         self.keep_selected_in_view();
         cx.notify();
     }
@@ -4861,14 +4865,15 @@ impl Palette {
 
     /// Swaps the list, as when more agents were found; what was typed stays.
     pub fn set_entries(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
-        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone());
+        let chosen = self.rows.get(self.selected).map(|row| row.entry.choice.clone()).filter(|_| self.by_hand);
         self.entries = entries;
         self.rank_with(&self.query(cx));
-        if let Some(chosen) = chosen
-            && let Some(at) = self.rows.iter().position(|row| row.entry.choice == chosen)
-        {
-            self.selected = at;
-        }
+        // Where a hand put the light, it stays on that row if the new list has it; where none did, the light is on the best row of the list that is there now.
+        self.selected = match chosen.and_then(|chosen| self.rows.iter().position(|row| row.entry.choice == chosen)) {
+            Some(at) => at,
+            None if self.by_hand => self.selected,
+            None => self.best.unwrap_or(0),
+        };
         self.keep_selected_in_view();
         cx.notify();
     }
@@ -5002,6 +5007,7 @@ impl Palette {
         self.rank_with(&self.query(cx));
         // The rows of a tree come in the order of the tree, not of the match: the light is on the best match, wherever it stands.
         self.selected = self.best.unwrap_or(0);
+        self.by_hand = false;
         self.reveal = true;
         self.moved(cx);
         cx.notify();
@@ -5193,6 +5199,7 @@ impl Palette {
     fn point_at(&mut self, row: usize, cx: &mut Context<Self>) {
         if self.selected != row {
             self.selected = row;
+            self.by_hand = true;
             // A key that is recorded for a command is left when the pointer goes to another row.
             let elsewhere = self.key_recording.as_ref().is_some_and(|now| !matches!(self.rows.get(row).map(|row| &row.entry.choice), Some(Choice::Command(command)) if *command == now.command));
             if elsewhere {
@@ -5227,6 +5234,7 @@ impl Palette {
             return;
         }
         self.selected = (self.selected as isize + delta).rem_euclid(count) as usize;
+        self.by_hand = true;
         self.keep_selected_in_view();
         self.moved(cx);
         cx.notify();
@@ -5242,6 +5250,7 @@ impl Palette {
     /// The row `at` is lit and brought into view.
     fn light(&mut self, at: usize, cx: &mut Context<Self>) {
         self.selected = at;
+        self.by_hand = true;
         self.keep_selected_in_view();
         self.moved(cx);
         cx.notify();

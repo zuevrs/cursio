@@ -41,7 +41,7 @@ impl Workspace {
     /// viewer and picked in it. Where no line was picked yet there is nothing to go through, and the corner of the pane says so.
     pub(super) fn step_search_result(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(hits) = self.goto.text_hits.as_mut() else {
-            self.say_here(tr!("No search results to go through yet: search the text of the files first").to_string(), false, cx);
+            self.say_plain_here(tr!("No search results to go through yet: search the text of the files first").to_string(), cx);
             return;
         };
         let (path, line) = hits.step(forward).clone();

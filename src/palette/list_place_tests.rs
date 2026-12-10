@@ -250,4 +250,53 @@ mod window_tests {
         let said_none = cx.update(|cx| palette.read(cx).describe(cx));
         assert!(!said_none.contains('<'), "no tab is said to work or to be done: {said_none}");
     }
+    /// The tabs and the commands that make one, as the window gives them to the search after they were read.
+    fn tabs_and_commands(tabs: Vec<Entry>) -> Vec<Entry> {
+        let mut entries = vec![Entry::command(Command::NewTab), Entry::command(Command::NewChat)];
+        entries.extend(tabs);
+        entries
+    }
+
+    fn come(cx: &mut TestAppContext, handle: AnyWindowHandle, palette: &Entity<Palette>, entries: Vec<Entry>) {
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.set_entries(entries, cx))).expect("the window is open");
+        settle(cx, handle);
+    }
+
+    /// The search is open on a page whose rows are still being read (here the tabs page with no tab yet and its one pinned row) and the rows come while nobody has touched the light: the
+    /// light is on the first row of what is there now, and Return takes it, not the row that happened to be lit when the first one was all there was.
+    #[gpui_kit::test]
+    fn rows_that_come_late_take_the_light_when_no_hand_has_moved_it(cx: &mut TestAppContext) {
+        let (_guard, handle, palette) = open_over(cx, Vec::new(), "#");
+        assert_eq!(rows(cx, &palette), [Command::NewTab.label().to_string()], "only the pinned way to make a tab is there at first");
+        assert_eq!(lit(cx, &palette), 0);
+        come(cx, handle, &palette, tabs_and_commands(three_tabs()));
+        assert_eq!(rows(cx, &palette).len(), 4, "the three tabs and the pinned row: {:?}", rows(cx, &palette));
+        assert_eq!(lit(cx, &palette), 0, "the light is on the first tab, not on the row that was lit when it was the only one");
+    }
+
+    /// A hand that moved the light keeps it: the rows that come are drawn around the row it is on, and no row moves under a person who reads.
+    #[gpui_kit::test]
+    fn rows_that_come_late_leave_the_light_on_the_row_a_hand_put_it_on(cx: &mut TestAppContext) {
+        let (_guard, handle, palette) = open(cx, "#");
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.step(1, cx))).expect("the window is open");
+        settle(cx, handle);
+        assert_eq!(lit(cx, &palette), 1, "a key moved the light to the second tab");
+        let before = rows(cx, &palette)[1].clone();
+        let mut more = three_tabs();
+        more.push(Entry::tab(3, "gamma", None));
+        come(cx, handle, &palette, tabs_and_commands(more));
+        let after = rows(cx, &palette);
+        assert_eq!(after[lit(cx, &palette)], before, "the light is still on the tab it was moved to: {after:?}");
+    }
+
+    /// What is typed after that is a new list, and the light starts on its first row again, as it always did.
+    #[gpui_kit::test]
+    fn a_new_word_puts_the_light_on_the_first_row_again_after_a_hand_moved_it(cx: &mut TestAppContext) {
+        let (_guard, handle, palette) = open(cx, "#");
+        cx.update_window(handle, |_, _, cx| palette.update(cx, |palette, cx| palette.step(1, cx))).expect("the window is open");
+        type_in(cx, handle, &palette, "alpha");
+        assert_eq!(lit(cx, &palette), 0, "the words found two tabs and the light is on the first");
+        come(cx, handle, &palette, tabs_and_commands(three_tabs()));
+        assert_eq!(lit(cx, &palette), 0, "and rows that come after that find no hand's choice to keep");
+    }
 }

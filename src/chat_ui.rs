@@ -569,8 +569,9 @@ const PILL: f32 = 24.0;
 /// The height of a chip in the strip under the field, and of what is small beside it. The controls of the bar in the card are
 /// `slots::HEIGHT`, the Send button's.
 const CHIP: f32 = 26.0;
-/// The widest the name of the computer is in the chip of the strip under the field: a longer name is cut, and the menu has all of it.
-const COMPUTER_MAX: f32 = 140.0;
+/// The widest the chip of the computer is in the strip under the field: a longer NAME is cut (`strip::computer_words_apart`), so that the state word after it (`Reconnecting…`,
+/// `Disconnected`) is always whole, and the menu has all of the name. 140 held the name alone and cut the state word of even a short name.
+const COMPUTER_MAX: f32 = 240.0;
 /// How many characters of the note under a value the menu of a setting shows: it is one line in a menu that is 320 points wide at most.
 /// (The menus of the model and of the mode do not cut a note: they wrap it or have it as a tooltip.)
 const MENU_NOTE_WORDS: usize = 42;

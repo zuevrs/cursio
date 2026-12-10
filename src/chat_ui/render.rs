@@ -1617,6 +1617,9 @@ impl ChatView {
                         cx.stop_propagation();
                     }
                 }))
+                // A Thread is typed in before a file is brought to it, and a key leaves the window in keyboard mode, where no element is hovered and a file let go is taken by none
+                // (`file_drag`). The pane of a terminal has this listener; the Thread's own window needs it too, for the field and the card of a question alike.
+                .on_drag_move::<ExternalPaths>(crate::view::file_drag::wake_the_pointer)
                 .child(
                     div()
                         .flex_1()

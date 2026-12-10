@@ -481,6 +481,7 @@ mod forced_level_menu;
 mod ran_level_menu;
 mod report_row;
 mod family_head_buttons;
+mod file_drop_after_key;
 mod file_drop_quiet;
 mod files_row;
 mod printed_call;

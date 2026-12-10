@@ -6240,12 +6240,10 @@ A Worktree on the Computer {machine} is cleared from there: run {command} in a t
 Build output is being cleared already.	Результаты сборки уже очищаются.
 # src/workspace/tasks/sheet.rs
 {n} uncommitted file will be lost	Будет потерян {n} незакоммиченный файл	Будут потеряны {n} незакоммиченных файла	Будут потеряны {n} незакоммиченных файлов
-{n} commit exists only here	{n} коммит есть только здесь	{n} коммита есть только здесь	{n} коммитов есть только здесь
 its branch	её ветка
 All of it is in {}: the branch goes too.	Всё это есть в {}: ветка тоже будет удалена.
 Nothing is lost: {branch} keeps its commits.	Ничего не потеряется: {branch} сохранит свои коммиты.
 {n} commit exists only here; {branch} keeps it.	{n} коммит есть только здесь; {branch} сохранит его.	{n} коммита есть только здесь; {branch} сохранит их.	{n} коммитов есть только здесь; {branch} сохранит их.
-{lost}, and {here}.	{lost}, а также {here}.
 An agent is working in it and will be stopped.	В нём работает агент, он будет остановлен.
 {n} commit of {branch} is only here, and it keeps it.	{n} коммит ветки {branch} есть только здесь, и ветка его сохранит.	{n} коммита ветки {branch} есть только здесь, и ветка их сохранит.	{n} коммитов ветки {branch} есть только здесь, и ветка их сохранит.
 Merged into {} as #{number}. {kept}	Слито в {} как #{number}. {kept}
