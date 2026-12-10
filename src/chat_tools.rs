@@ -1604,6 +1604,67 @@ pub fn left_words(path: &str) -> String {
     tr_f!("{path} was written whole in this turn, and what it held before is not in the changes: it is left as it is", path = path)
 }
 
+/// Where a path stands once the disk is asked: the part of it that is there is made real (links followed), and what is not there, or is not there any more, is put after it as it was written. A file that was taken away has no real path
+/// of its own, and the folder that held it tells its place.
+fn real_place(path: &std::path::Path) -> std::path::PathBuf {
+    let mut rest = Vec::new();
+    let mut here = path;
+    loop {
+        if let Ok(real) = crate::os_fs::canonical(here) {
+            return rest.iter().rev().copied().fold(real, |place, part| place.join(part));
+        }
+        match (here.parent(), here.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                here = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// Whether `target` lies outside the folder `root`, by where each of them stands on the disk: a link, or the `/private` in front of a temporary folder, does not change the answer. A share or a device of Windows that the folder is not on is
+/// outside without the disk being asked.
+fn lies_outside(root: &std::path::Path, target: &std::path::Path) -> bool {
+    if crate::os_fs::is_far_from(target, Some(root)) {
+        return true;
+    }
+    !crate::os_fs::is_within(&real_place(target), &real_place(root))
+}
+
+/// What is said of the files of a turn that lie outside the folder `root` of its checkpoints, once for each file, in the words that the patches refuse such a path with (`outside_the_folder`): no checkpoint holds such a file, so a turn that was put back
+/// through them has left it as it was, and a window never writes there (`resolve_hunk_path`). `cwd` is the folder of the Thread, which a relative path is under; a hunk comes with the words of its tool, for where it names no file itself.
+pub fn left_outside_words(root: &std::path::Path, cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if root.as_os_str().is_empty() {
+        return out;
+    }
+    for (fallback, hunk) in hunks {
+        let Some(raw) = hunk.path.as_deref().or(fallback.as_deref()) else { continue };
+        let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+        if cleaned.is_empty() {
+            continue;
+        }
+        let direct = std::path::Path::new(cleaned);
+        // Without a folder of the Thread, a relative path has no place to be read from, and nothing is said of it.
+        let target = if direct.is_absolute() {
+            direct.to_path_buf()
+        } else if cwd.as_os_str().is_empty() {
+            continue;
+        } else {
+            cwd.join(direct)
+        };
+        if !lies_outside(root, &target) {
+            continue;
+        }
+        let words = outside_the_folder(raw);
+        if !out.contains(&words) {
+            out.push(words);
+        }
+    }
+    out
+}
+
 /// Writes a file of the person's, which is their own work, whole or not at all: a plain write cuts the file to nothing first, and a disk
 /// that fills up half way (or a size limit, a crash) leaves half of it. The new file is made beside it and takes its place, with the mode
 /// that the file has. Whether the file may be written at all is asked first, as a plain write asks it: a file that is read only, or is
@@ -1768,6 +1829,8 @@ mod server_call_words_tests;
 mod hunk_read_hostile_tests;
 #[cfg(test)]
 mod cut_line_tests;
+#[cfg(test)]
+mod outside_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

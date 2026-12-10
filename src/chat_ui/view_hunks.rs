@@ -8,6 +8,10 @@ pub(super) fn model_menu_key() -> &'static str {
     crate::keymap::live::chord_or("\u{2318}/", "ctrl-/")
 }
 
+/// What an undo of a turn is about (`ChatView::turn_hunks_to_put_back`): the folder of the Thread; the hunks to put back, each with the words of its tool; where in the last part each of those stands; and every hunk of the turn
+/// that is the person's, as (tool id, hunk, row).
+pub(super) type TurnHunks = (PathBuf, Vec<(Option<String>, chat_tools::ToolHunk)>, Vec<usize>, Vec<(String, usize, usize)>);
+
 /// The marks of the hunks that were kept or put back (`ChatView::hunk_states`, by the id of the tool, or by its row where it has none) once the list is cut before the row `keep`
 /// (a rewind): the marks of the tools in the rows that are cut go, and those of the rows that stay are as they were. A tool that has no id is known by its row, so its mark would be
 /// inherited by whatever tool stands in that row after the rewind.
@@ -838,11 +842,10 @@ impl ChatView {
         }
     }
 
-    /// The turn's file patches are put back directly on disk (the inverse of each patch, with a check for what was changed since): the way for a turn that kept no checkpoints, and for one whose
-    /// checkpoints cannot be read.
-    pub(super) fn revert_by_patches(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
-        let (cwd, pending_hunks, pending_at, all_ids) = self
-            .terminal
+    /// What an undo of the turn that ends at `footer_ix` is about, as `revert_by_patches` reads it off the Thread: the folder of the Thread; the hunks that are not put back already and are not of the agent's own files, each with the words of its
+    /// tool for where it names no file itself; where in the last part each of those stands; and every hunk of the turn that is the person's, as (tool id, hunk, row).
+    pub(super) fn turn_hunks_to_put_back(&self, footer_ix: usize, cx: &App) -> TurnHunks {
+        self.terminal
             .read(cx)
             .chat()
             .map(|log| {
@@ -875,7 +878,13 @@ impl ChatView {
                 }
                 (cwd, hunks, hunk_at, ids)
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    /// The turn's file patches are put back directly on disk (the inverse of each patch, with a check for what was changed since): the way for a turn that kept no checkpoints, and for one whose
+    /// checkpoints cannot be read.
+    pub(super) fn revert_by_patches(&mut self, footer_ix: usize, cx: &mut Context<Self>) {
+        let (cwd, pending_hunks, pending_at, all_ids) = self.turn_hunks_to_put_back(footer_ix, cx);
 
         // The hunks (by their place in `all_ids`) whose file the undo left as it was: a file that the agent wrote whole and that is not known to be one that the turn made (`chat_tools::ToolHunk::made`),
         // for what is put back of it is nothing and the diffs do not say what it was before. They are not marked as put back, and a turn that has one is not undone. A file that the turn made is taken

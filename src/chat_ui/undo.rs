@@ -325,6 +325,16 @@ impl ChatView {
         })
     }
 
+    /// What a turn that is put back through its checkpoints leaves where they do not reach: a file outside the folder of the project is in none of them, and a window never writes there, so the card that comes to say `Undone` says,
+    /// once for each such file, that it was left (`chat_tools::left_outside_words`), as the patches do where they are what puts the turn back.
+    fn say_what_lies_outside(&mut self, turn: &Turn, cx: &mut Context<Self>) {
+        let Some(footer_ix) = self.footer_of(turn, cx) else { return };
+        let (cwd, hunks, ..) = self.turn_hunks_to_put_back(footer_ix, cx);
+        for words in chat_tools::left_outside_words(&turn.root, &cwd, &hunks) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        }
+    }
+
     /// Begins the undo of `turn`: what it would do is read off the thread of the window (git is asked), and the line under the turn says what comes of it. A second press while the first is at
     /// its reading or its writing does nothing (b4843).
     fn begin_undo_as(&mut self, turn: Turn, by_card: bool, cx: &mut Context<Self>) {
@@ -390,6 +400,7 @@ impl ChatView {
             // The card's own word is what says that the files are back already: it stands at `Undone`, and nothing is written or said.
             Ok(reading) if reading.is_back() && by_card => {
                 self.undo = None;
+                self.say_what_lies_outside(&turn, cx);
                 if let Some(footer_ix) = self.footer_of(&turn, cx) {
                     self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
                 }
@@ -513,6 +524,7 @@ impl ChatView {
         match done {
             Ok((turn, report)) => {
                 self.undo = None;
+                self.say_what_lies_outside(&turn, cx);
                 if let Some(footer_ix) = self.footer_of(&turn, cx) {
                     self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
                 }
