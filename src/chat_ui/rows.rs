@@ -2651,12 +2651,12 @@ pub(super) fn opens_to_more(shown: &[Detail], whole: &[Detail], cut: usize) -> b
 /// What a row that stands for lines that are not shown says: `12 unchanged lines` for the lines that are the same on both sides between two
 /// changes, `12 more lines` for the end that a card cuts, `5 lines left out` for the lines of a print between its first lines and its last and
 /// `2,981 lines not shown` for the lines of a change that a stretch of lines is cut short of. None for any other row. The number is written as
-/// every count is, with its thousands told apart (`diff::thousands`).
+/// every count is, with its thousands told apart (`diff::thousands`), and a count of one is a singular (`1 unchanged line`).
 pub(super) fn gap_words(line: &Detail) -> Option<String> {
     match line {
-        Detail::Skip(count) => Some(tr_f!("{} unchanged lines", crate::diff::thousands(*count))),
-        Detail::More(count) => Some(tr_f!("{} more lines", crate::diff::thousands(*count))),
-        Detail::Left(count) => Some(tr_f!("{} lines left out", crate::diff::thousands(*count))),
+        Detail::Skip(count) => Some(tr_n!(*count, "{n} unchanged line", "{n} unchanged lines", n = crate::diff::thousands(*count))),
+        Detail::More(count) => Some(tr_n!(*count, "{n} more line", "{n} more lines", n = crate::diff::thousands(*count))),
+        Detail::Left(count) => Some(tr_n!(*count, "{n} line left out", "{n} lines left out", n = crate::diff::thousands(*count))),
         Detail::Cut { .. } => line.cut_words(),
         _ => None,
     }

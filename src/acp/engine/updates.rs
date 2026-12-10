@@ -1200,9 +1200,9 @@ impl Engine {
             Detail::Added(line) => format!("    {}", self.look.green(&format!("+ {}", cut(line, room)))),
             Detail::Removed(line) => format!("    {}", self.look.red(&format!("- {}", cut(line, room)))),
             Detail::Same(line) => format!("    {}", self.look.dim(&format!("  {}", cut(line, room)))),
-            Detail::Skip(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} unchanged lines"))),
-            Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more lines"))),
-            Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} lines left out"))),
+            Detail::Skip(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} unchanged {}", if *count == 1 { "line" } else { "lines" }))),
+            Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more {}", if *count == 1 { "line" } else { "lines" }))),
+            Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} {} left out", if *count == 1 { "line" } else { "lines" }))),
             Detail::Cut { .. } => format!("    {}", self.look.dim(&format!("\u{2026} {}", detail.cut_words().unwrap_or_default()))),
             Detail::Exit(code) => format!("    {}", self.look.red(&format!("exit {code}"))),
             // The place of a change in its file is for the numbers of the Thread's card: `glance` leaves it out before a line of the screen is made.

@@ -152,7 +152,7 @@ pub(super) fn capped<'a>(lines: Vec<Line<'a>>, keep: &dyn Fn(&chat_options::Mode
 
 /// What the last line of a list says where `capped` left `left` models out.
 pub(super) fn more_words(left: usize) -> String {
-    tr_f!("{} more models; type to narrow the list", crate::diff::thousands(left))
+    tr_n!(left, "{n} more model; type to narrow the list", "{n} more models; type to narrow the list", n = crate::diff::thousands(left))
 }
 
 /// How many presses of the arrow down light the model in use in a list that opens with no row lit and the model in use out of the first rows (`FIRST_SCREEN`): the first press goes to the

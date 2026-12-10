@@ -1698,7 +1698,7 @@ fn more_rows(left: usize, above: bool, theme: &Theme) -> AnyElement {
 }
 
 fn more(left: usize, theme: &Theme) -> AnyElement {
-    div().pt(px(XS)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tr_f!("{count} more lines", count = crate::diff::thousands(left)))).into_any_element()
+    div().pt(px(XS)).text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(tr_n!(left, "{count} more line", "{count} more lines", count = crate::diff::thousands(left)))).into_any_element()
 }
 
 // ---- the view ---------------------------------------------------------------------------------

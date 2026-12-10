@@ -175,9 +175,9 @@ pub(super) fn more_calls_words(more: usize) -> String {
     tr_n!(more, "\u{2026} and {count} more call", "\u{2026} and {count} more calls", count = crate::diff::thousands(more))
 }
 
-/// What the head of a hunk says when lines of the file lie between it and the hunk before it: `+120 lines`.
+/// What the head of a hunk says when lines of the file lie between it and the hunk before it: `+120 lines`, and `+1 line` for one.
 pub(super) fn skip_words(skip: usize) -> String {
-    tr_f!("+{} lines", crate::diff::thousands(skip))
+    tr_n!(skip, "+{n} line", "+{n} lines", n = crate::diff::thousands(skip))
 }
 
 /// How many letters the head of a hunk has room for in all, the file and the words after it (` · Hunk 3`): the line between its picture and its

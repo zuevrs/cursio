@@ -6689,7 +6689,7 @@ Search {} models…	Искать среди моделей {}…
 Search agents…	Искать агентов…
 Search starred models…	Искать среди отмеченных моделей…
 The agent offered {} models; the list has the first {}	Агент предложил моделей: {}; в списке первые {}
-{} more models; type to narrow the list	Ещё моделей: {}; введите часть названия
+{n} more model; type to narrow the list	Ещё моделей: {n}; введите часть названия	Ещё моделей: {n}; введите часть названия	Ещё моделей: {n}; введите часть названия
 Models appear when a Thread opens.	Модели появятся, когда откроется Тред.
 Models appear when a Thread opens. Cursio has not run “{command}”.	Модели появятся, когда откроется Тред. Cursio не запускал «{command}».
 As {} listed them {ago}	Так их перечислил {} — {ago}
@@ -7448,7 +7448,7 @@ it could not be reached	до него не удалось достучаться
 No results	Нет результатов
 {count} result	{count} результат	{count} результата	{count} результатов
 … {count} more place	… ещё {count} место	… ещё {count} места	… ещё {count} мест
-+{} lines	+{} стр.
++{n} line	+{n} стр.	+{n} стр.	+{n} стр.
 Hunk {}	Фрагмент {}
 Hunk {} · {after}	Фрагмент {} · {after}
 {count} tool	{count} инструмент	{count} инструмента	{count} инструментов
@@ -7506,9 +7506,9 @@ Copy the answer	Скопировать ответ
 Worked for {}	Работал {}
 Message is too long to display	Сообщение слишком длинное для показа
 Steered	Направлено
-{} unchanged lines	Неизменённых строк: {}
-{} more lines	Ещё строк: {}
-{} lines left out	Пропущено строк: {}
+{n} unchanged line	Неизменённых строк: {n}	Неизменённых строк: {n}	Неизменённых строк: {n}
+{n} more line	Ещё строк: {n}	Ещё строк: {n}	Ещё строк: {n}
+{n} line left out	Пропущено строк: {n}	Пропущено строк: {n}	Пропущено строк: {n}
 Show all {} lines	Показать все строки ({})
 Show {} of {} lines	Показать строки: {} из {}
 # src/chat_ui/running_card.rs
@@ -8332,7 +8332,7 @@ Pebble	Pebble
 {count} more bytes	ещё байт: {count}
 {count} more above	ещё выше: {count}
 {count} more below	ещё ниже: {count}
-{count} more lines	ещё строк: {count}
+{count} more line	ещё строк: {count}	ещё строк: {count}	ещё строк: {count}
 # src/typeahead/words.rs
 Accept a word	Принять слово
 Accept all	Принять всё
