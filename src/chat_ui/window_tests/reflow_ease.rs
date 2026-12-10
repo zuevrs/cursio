@@ -356,8 +356,10 @@ fn a_drag_of_an_edge_is_followed_by_the_rows_a_little_behind_it_and_ends_on_the_
     assert!(top_held(&plan, &tops), "the row at the top stands where it stood while the pane is dragged: {tops:.1?} against {} before and {} at the last width", plan.top.1, plan.top_after);
 }
 
-/// What a change of the pane's width costs the list in the frames that follow it: how many rows it was asked for.
-fn change_cost(cx: &mut TestAppContext, turns: usize, calm: bool) -> (usize, usize) {
+/// What a change of the pane's width costs the list in the frames that follow it: how many rows it was asked for in each of the eight, and how many items the Thread has. The sum is what is
+/// pinned; the rows of each frame are said when a pin fails, because the same Thread asked for a different number in different runs (124 and 124, 155 and 135, 135 and 205 rows over the eight frames
+/// for the short Thread and the long one), and which frame asks for more than the rest is what tells a cost that grows with the Thread from a frame that lays out again.
+fn change_cost(cx: &mut TestAppContext, turns: usize, calm: bool) -> (Vec<usize>, usize) {
     let opened = thread(turns).open(cx, BIG);
     opened.put(cx, Start::Above(400.0));
     opened.settle(cx, 300);
@@ -366,25 +368,32 @@ fn change_cost(cx: &mut TestAppContext, turns: usize, calm: bool) -> (usize, usi
     opened.draw(cx);
     rows_asked::take();
     resize(&opened, cx, (SMALL.0, BIG.1));
+    let mut each = Vec::new();
     for _ in 0..8 {
         opened.frame(cx);
+        each.push(rows_asked::take());
     }
-    let asked = rows_asked::take();
     holds.let_go(cx);
-    (asked, items)
+    (each, items)
 }
 
 /// A change of the pane in a Thread of twenty thousand items costs the frames no more rows than in a short one, and the easing asks for no more than the layout
 /// that has none: the list lays out the rows it shows at the new width once in each frame, as it did, and the move is made of the heights that it measures there.
 #[gpui_kit::test]
 fn a_change_of_the_pane_in_a_thread_of_twenty_thousand_items_costs_a_frame_no_more_than_in_a_short_one(cx: &mut TestAppContext) {
-    let (plain, items) = change_cost(cx, 30, true);
-    let (eased, _) = change_cost(cx, 30, false);
+    let (plain_frames, items) = change_cost(cx, 30, true);
+    let (eased_frames, _) = change_cost(cx, 30, false);
     let turns = (20_000 * 30usize).div_ceil(items) + 1;
-    let (long, long_items) = change_cost(cx, turns, false);
-    eprintln!("a change of the pane over 8 frames: {items} items: {plain} rows asked with no motion, {eased} eased; {long_items} items: {long} eased");
+    let (long_frames, long_items) = change_cost(cx, turns, false);
+    let (plain, eased, long) = (plain_frames.iter().sum::<usize>(), eased_frames.iter().sum::<usize>(), long_frames.iter().sum::<usize>());
+    eprintln!(
+        "a change of the pane over 8 frames: {items} items: {plain} rows asked with no motion {plain_frames:?}, {eased} eased {eased_frames:?}; {long_items} items: {long} eased {long_frames:?}"
+    );
     assert!(long_items >= 20_000, "the Thread is long: {long_items} items");
-    assert!(eased <= plain + plain / 4 + 8, "the easing asked for {eased} rows against {plain} of the change that is not eased");
-    assert!(long <= eased + eased / 4 + 8, "the long Thread asked for {long} rows against {eased} of the short one: the cost grows with the Thread");
+    assert!(eased <= plain + plain / 4 + 8, "the easing asked for {eased} rows against {plain} of the change that is not eased: {eased_frames:?} against {plain_frames:?}");
+    assert!(
+        long <= eased + eased / 4 + 8,
+        "the long Thread asked for {long} rows against {eased} of the short one: the cost grows with the Thread (a row count for each frame: {long_frames:?} against {eased_frames:?})"
+    );
     assert!(long < 800, "and {long} rows are far from the {long_items} that a frame that builds them all would ask for");
 }
