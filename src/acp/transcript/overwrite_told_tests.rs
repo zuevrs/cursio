@@ -60,15 +60,39 @@ fn a_file_written_whole_over_the_one_that_was_there_is_told_as_the_lines_that_di
     assert_eq!(lines_of(&details), (vec!["2", "six"], vec!["two"]), "{details:?}");
 }
 
+/// The files that the draws say a call made: the call and the path.
+fn made_of(draws: &[Draw]) -> Vec<(String, String)> {
+    draws.iter().filter_map(|draw| if let Draw::Made { id, path } = draw { Some((id.clone(), path.clone())) } else { None }).collect()
+}
+
 #[test]
-fn a_file_that_the_call_made_is_told_as_all_put_in() {
-    let dir = crate::testkit::scratch::fresh("overwrite-new-file");
+fn a_file_that_is_not_there_when_a_whole_write_is_first_named_is_made_by_it_and_told_so_once() {
+    let dir = crate::testkit::scratch::fresh("overwrite-made");
     let path = dir.join("new.rs").to_string_lossy().into_owned();
     let mut transcript = live(&dir);
-    transcript.update(&begins(&path));
+    assert_eq!(made_of(&transcript.update(&begins(&path))), [("w1".to_string(), path.clone())], "the file is not there before the call writes it");
     std::fs::write(dir.join("new.rs"), "a\nb\n").unwrap();
-    let details = end_of(&mut transcript, ends(&path, "a\nb\n"));
-    assert_eq!(lines_of(&details), (vec!["a", "b"], Vec::new()), "{details:?}");
+    // The diff comes with the end of the call, when the file is there: the file is not told as made again, and all of its lines are put in.
+    let draws = transcript.update(&ends(&path, "a\nb\n"));
+    assert!(made_of(&draws).is_empty(), "told once");
+    let ended: Vec<&Draw> = draws.iter().filter(|draw| matches!(draw, Draw::Ended { .. })).collect();
+    let [Draw::Ended { details, .. }] = &ended[..] else { panic!("one end: {draws:?}") };
+    assert_eq!(lines_of(details), (vec!["a", "b"], Vec::new()), "{details:?}");
+}
+
+#[test]
+fn a_file_that_is_there_is_not_told_as_made_and_nor_is_one_that_an_edit_names() {
+    let dir = crate::testkit::scratch::fresh("overwrite-not-made");
+    std::fs::write(dir.join("there.rs"), "one\n").unwrap();
+    let there = dir.join("there.rs").to_string_lossy().into_owned();
+    assert!(made_of(&live(&dir).update(&begins(&there))).is_empty(), "a file that is there is overwritten");
+    let missing = dir.join("missing.rs").to_string_lossy().into_owned();
+    let mut edit = begins(&missing);
+    edit["_meta"] = json!({"claudeCode": {"toolName": "Edit"}});
+    assert!(made_of(&live(&dir).update(&edit)).is_empty(), "an edit makes no file");
+    // A session that is told again from its past tells no file as made: the files are all there by then.
+    let mut told_again = Transcript { folder: dir.clone(), ..Transcript::default() };
+    assert!(made_of(&told_again.update(&begins(&missing))).is_empty(), "told again from the past");
 }
 
 #[test]

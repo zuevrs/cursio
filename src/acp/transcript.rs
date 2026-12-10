@@ -288,15 +288,26 @@ impl Tool {
     }
 
     /// Reads the file that the call writes whole, once, at the first telling that names it and before the call has ended. The agent has not written it yet when its input is first said (it asks first, or the input comes
-    /// as the model makes it), and the engine runs where the agent does, so the disk says what the file was. A file that is not there is a file that the call makes (`made_in`), and says nothing here. A session that is
-    /// told again from its past (`live` is false: no turn of ours has begun) tells calls that were made long ago, and the disk says what the file is now and not what it was.
-    fn look_before(&mut self, folder: &std::path::Path, live: bool) {
+    /// as the model makes it), and the engine runs where the agent does, so the disk says what the file was. A file that is not there is a file that the call makes: its path is given back, to be told as made (`made_in` says
+    /// the same of a diff that is told before the write, and Claude Code's adapter tells its diff with the end of the call, when the file is there). A session that is told again from its past (`live` is false: no turn of
+    /// ours has begun) tells calls that were made long ago, and the disk says what the file is now and not what it was.
+    fn look_before(&mut self, folder: &std::path::Path, live: bool) -> Option<String> {
         if !live || self.looked || self.ended || matches!(self.status.as_str(), "completed" | "failed") || !self.writes_whole() {
-            return;
+            return None;
         }
-        let Some(file) = self.named_file() else { return };
+        let file = self.named_file()?;
         self.looked = true;
-        self.before = read_before(&file, folder).map(|text| (file, text));
+        if let Some(text) = read_before(&file, folder) {
+            self.before = Some((file, text));
+            return None;
+        }
+        if !is_not_there(&file, folder) || self.sighted.iter().any(|told| *told == file) {
+            return None;
+        }
+        if self.sighted.len() < MOST_SIGHTED {
+            self.sighted.push(file.clone());
+        }
+        Some(file)
     }
 
     /// Puts the text that the file held before the call into the diffs of `content` that say no old text and are of that file, so that what the call changed is the lines that differ and not every line of the file. A diff
@@ -2045,8 +2056,10 @@ impl Transcript {
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
         }
-        // What a file that this call writes whole held before it (`Tool::look_before`).
-        tool.look_before(&self.folder, self.turned);
+        // What a file that this call writes whole held before it, or that it makes (`Tool::look_before`).
+        if let Some(path) = tool.look_before(&self.folder, self.turned) {
+            draws.push(Draw::Made { id: id.to_string(), path });
+        }
         // The files that this call makes (b2595): told when their diffs are first told, which is before the agent writes them.
         if let Some(content) = update.get("content").and_then(Value::as_array) {
             for path in tool.made_in(content, &self.folder) {
