@@ -2,7 +2,7 @@
 //! on it shows the file in the window. Only a file that is THERE under the folder of the Thread is a chip: any other code stays code, set as the library sets it (a method such as `self.value`, a
 //! command, a path that is no file), so a chip never says what is not so.
 //!
-//! What names a file is `file_ref`, which reads no disk: one word with no space or bracket in it, that has a separator in it or ends in an extension, and the lines that may follow it (`:12`,
+//! What names a file is `file_ref`, which reads no disk: one word with no space in it and no bracket but the pair that opens a part of a router's path (`app/[id]/page.tsx`), that has a separator in it or ends in an extension, and the lines that may follow it (`:12`,
 //! `:12:5`, `:12-20`, `#L12`, `#L12-L20`). Whether the file is there is asked when the Markdown is parsed (`Files::parse`), which is once for each change of the words and not for each frame, under
 //! the folder that the Thread's own frame has set for it (`keep_root`): a plugin has no window to ask. `turn::open_target` says which file a path is, and refuses another computer's.
 
@@ -73,14 +73,33 @@ pub(super) fn file_of_link(url: &str) -> Option<&str> {
     file_ref(url).map(|each| each.said)
 }
 
+/// What stands after the pair of brackets that opens a part of a path written for a router (`[id]`, `[[...slug]]`, `(auth)`), when the part opens with one: one or two of a kind round a name of
+/// letters, digits and `_ - .`, with as many closing as opening. The part as it is where it does not.
+fn after_route_pair(part: &str) -> &str {
+    let (open, close) = if part.starts_with('[') {
+        ('[', ']')
+    } else if part.starts_with('(') {
+        ('(', ')')
+    } else {
+        return part;
+    };
+    let inside = part.trim_start_matches(open);
+    let opened = part.len() - inside.len();
+    let name = inside.find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'))).unwrap_or(inside.len());
+    let rest = &inside[name..];
+    let closed = rest.len() - rest.trim_start_matches(close).len();
+    if opened <= 2 && name > 0 && closed == opened { &rest[closed..] } else { part }
+}
+
 /// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a space, a bracket, a quote or an operator in it, for an address
-/// (`https://`, `a::b`), for a flag (`-x`), and for a word that has neither a separator nor an extension in it.
+/// (`https://`, `a::b`), for a flag (`-x`), and for a word that has neither a separator nor an extension in it. A bracket is let through only as the pair that opens a part between slashes
+/// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file.
 pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
     let code = code.trim();
     if code.len() < 3 || code.len() > MOST_WORD || code.contains("://") || code.contains("::") || code.starts_with(['-', '~', '$']) {
         return None;
     }
-    if code.chars().any(|ch| ch.is_whitespace() || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch)) {
+    if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| ch.is_whitespace() || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
         return None;
     }
     // The lines are after a hash (`a.rs#L12-L20`) or after the colon that ends the place (`a.rs:12:5`).
@@ -282,5 +301,31 @@ mod tests {
             assert_eq!(said(code), None, "{code:?}");
         }
         assert_eq!(said(&format!("{}.rs", "a".repeat(MOST_WORD))), None, "a word that long is no file");
+    }
+
+    #[test]
+    fn the_pair_that_opens_a_part_of_a_routers_path_is_part_of_the_name_of_a_file() {
+        for (code, name, lines) in [
+            ("app/[id]/page.tsx", "app/[id]/page.tsx", None),
+            ("app/(auth)/login/page.tsx:12", "app/(auth)/login/page.tsx", Some("12")),
+            ("src/routes/[slug]/+page.svelte#L3-L9", "src/routes/[slug]/+page.svelte", Some("3-9")),
+            ("app/docs/[...slug]/page.tsx", "app/docs/[...slug]/page.tsx", None),
+            ("app/[[...slug]]/page.tsx", "app/[[...slug]]/page.tsx", None),
+            ("pages/posts/[id].tsx:5:3", "pages/posts/[id].tsx", Some("5")),
+            ("app/(.)photo/[id]/page.tsx", "app/(.)photo/[id]/page.tsx", None),
+            ("[id]/page.tsx", "[id]/page.tsx", None),
+        ] {
+            assert_eq!(said(code), Some((name, lines.map(str::to_string))), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn a_bracket_that_is_not_such_a_pair_still_makes_code_no_file() {
+        for code in [
+            "a[0].rs", "arr[i]/x.rs", "app/[id/page.tsx", "app/id]/page.tsx", "app/[]/page.tsx", "app/[a b]/page.tsx", "app/[[id]/page.tsx", "app/[id]]/page.tsx", "app/[[[id]]]/page.tsx",
+            "app/[id](x)/page.tsx", "src/foo(bar).rs", "x/[a+b]/y.rs",
+        ] {
+            assert_eq!(said(code), None, "{code:?}");
+        }
     }
 }
