@@ -1,6 +1,6 @@
 //! The follow of the end (`build120_thread_calm`, t4; his form `thread_calm`, Q3 A): the list goes after its end on a 100 to 120 ms ease only while the
 //! agent works and at once when it does not; a hand that comes back down to within `RETAKE` points of the end takes the end again (the library asks for one
-//! point, and a hand does not stop on one); and the room that the line at the end takes in a pane under `rest::TALL` comes and goes without moving the
+//! point, and a hand does not stop on one); and the room that the line at the end takes comes and goes without moving the
 //! rows of a reader who is not at the end. `fix162_thread_scroll_jumps` stands: its scan (`scroll_scan`, `scroll_proof`) is the proof that the wheel moves
 //! the rows by what the hand turned, and it is run as it was.
 
@@ -97,14 +97,14 @@ fn a_hand_that_comes_back_down_to_within_four_points_of_the_end_takes_the_end_ag
     assert!(!at_the_end(cx, &view).0, "a hand that goes up three points leaves the end: it is not taken back by what is near it");
 }
 
-/// The room that the line takes at the end of a pane under `rest::TALL` high comes (`COME_AFTER`, 300 ms) and goes (the turn ends): the first message that
+/// The room that the line takes at the end of a pane comes (`COME_AFTER`, 300 ms) and goes (the turn ends): the first message that
 /// the window draws is read in each frame of both, and it stays where it was, for a reader who is `up_by` points from the end. `in_view` is whether the end
 /// of the list, and so the line, is in view of that reader: a list draws only the rows in view, so a reader far from the end has no line to read in it.
 fn the_line_comes_and_goes_under_a_reader(cx: &mut TestAppContext, up_by: f32, in_view: bool) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
-    // The window is 560 points high, under `rest::TALL`: the line has its room taken from the rows. The reader goes up before the line comes.
+    // The window is 560 points high: the line has its room taken from the rows. The reader goes up before the line comes.
     drawn(cx, handle, &view);
     wheel(cx, handle, &view, up_by);
     assert_eq!(at_the_end(cx, &view), (false, true), "the reader is {up_by} points from the end");

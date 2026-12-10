@@ -1,5 +1,5 @@
-//! The room under the last row gives up the height of a bar that came over the field (fix153 t4, b488): the arithmetic of `Room::give_up`,
-//! `Room::drawn` and `Marks::room_under`. What a window does with it, frame by frame, is `window_tests/bar_stands.rs`.
+//! The room under the last row gives up the height of a bar that came over the field (b488): the arithmetic of `Room::give_up`, `Room::drawn` and `Marks::room_under`.
+//! What a window does with it, frame by frame, is `window_tests/bar_stands.rs`.
 
 use super::*;
 
@@ -7,20 +7,12 @@ fn after(start: Instant, ms: u64) -> Instant {
     start + Duration::from_millis(ms)
 }
 
-/// A room that has been `at` for a while, as the end of a turn at work has it.
-fn resting(at: f32, start: Instant) -> Room {
-    let mut room = Room::default();
-    room.lay(Some(at), start, true);
-    room
-}
-
 #[test]
 fn a_bar_that_the_room_can_give_up_to_is_taken_from_it_and_nothing_is_owed() {
     let start = Instant::now();
-    let mut room = resting(300.0, start);
-    // A bar of 62 points came over the field: the foot of the list moved up by 62, and the last row of that frame stood on 300 less 62.
-    room.give_up(-62.0, 238.0);
-    assert_eq!(room.to, Some(238.0), "the room that is to be moved with the foot");
+    let mut room = Room::default();
+    // The line asks 300 points under the last row. A bar of 62 points came over the field: the foot of the list moved up by 62, and the last row of that frame stood on 300 less 62.
+    room.give_up(238.0);
     assert_eq!(room.drawn(238.0, after(start, 16), true), 238.0, "the next frame is laid out with the room that is left: no part is missing");
     assert!(room.owed.is_none());
     assert!(!room.owing(after(start, 16)), "and no frame is asked for");
@@ -29,10 +21,9 @@ fn a_bar_that_the_room_can_give_up_to_is_taken_from_it_and_nothing_is_owed() {
 #[test]
 fn a_bar_that_is_more_than_the_room_has_makes_the_part_that_is_missing_come_up_over_the_leave_time() {
     let start = Instant::now();
-    let mut room = resting(60.0, start);
-    // 100 points of bar, 60 of room: the rows stood where they were, on a room of less than none (60 less 100).
-    room.give_up(-100.0, -40.0);
-    assert_eq!(room.to, Some(0.0), "a room is never less than none");
+    let mut room = Room::default();
+    // 100 points of bar, 60 of room: the rows stood where they were, on a room of 60 less 100.
+    room.give_up(-40.0);
     let first = room.drawn(0.0, after(start, 16), true);
     assert_eq!(first, -40.0, "the frame that lays the room out again stands where the frame of the bar left the rows");
     assert!(room.owing(after(start, 16)), "a frame is asked for while it comes up");
@@ -52,9 +43,9 @@ fn a_bar_that_is_more_than_the_room_has_makes_the_part_that_is_missing_come_up_o
 #[test]
 fn the_room_that_the_live_line_keeps_is_where_the_part_that_is_missing_comes_up_to() {
     let start = Instant::now();
-    let mut room = resting(60.0, start);
-    room.give_up(-100.0, -40.0);
-    // The line of what the agent does needs 28 points under the last row whatever the rest asks for: the rows rise to that, by 68 in all.
+    let mut room = Room::default();
+    room.give_up(-40.0);
+    // The line of what the agent does needs 28 points under the last row: the rows rise to that, by 68 in all.
     assert_eq!(room.drawn(28.0, after(start, 16), true), -40.0);
     assert_eq!(room.drawn(28.0, after(start, 216), true), 28.0);
     assert!(!room.owing(after(start, 216)));
@@ -63,37 +54,43 @@ fn the_room_that_the_live_line_keeps_is_where_the_part_that_is_missing_comes_up_
 #[test]
 fn where_motion_is_not_wanted_the_room_is_what_it_is_to_be_at_once() {
     let start = Instant::now();
-    let mut room = resting(60.0, start);
-    room.give_up(-100.0, 0.0);
+    let mut room = Room::default();
+    room.give_up(0.0);
     assert_eq!(room.drawn(0.0, after(start, 16), false), 0.0);
     assert!(room.owed.is_none(), "nothing is owed, and no frame is asked for");
-    let mut room = resting(60.0, start);
-    room.give_up(-100.0, 0.0);
+    let mut room = Room::default();
+    room.give_up(0.0);
     assert_eq!(room.drawn(28.0, after(start, 16), false), 28.0, "the line's room is there whole in the same frame");
 }
 
 #[test]
-fn a_bar_that_goes_gives_its_height_back_and_the_rows_stand() {
+fn a_bar_that_goes_gives_its_height_back_and_the_rows_come_down_over_the_leave_time() {
     let start = Instant::now();
-    let mut room = resting(138.0, start);
-    // The bar went: the foot moved down by 62 and the last row stood on 138 and 62 more.
-    room.give_up(62.0, 200.0);
-    assert_eq!(room.to, Some(200.0));
-    assert_eq!(room.drawn(200.0, after(start, 16), true), 200.0, "the room that the rest asks for is the one that the rows stood on");
-    assert!(!room.owing(after(start, 16)));
+    let mut room = Room::default();
+    // The bar went: the foot of the list moved down by 62, and the last row stood on 138 and 62 more. The room that is asked for is the 138.
+    room.give_up(200.0);
+    assert_eq!(room.drawn(138.0, after(start, 16), true), 200.0, "the frame of the move stands where the rows were");
+    assert!(room.owing(after(start, 16)), "a frame is asked for while they come down");
+    let mut last = 200.0;
+    for ms in (24..=216).step_by(8) {
+        let shown = room.drawn(138.0, after(start, ms), true);
+        assert!(shown <= last, "{ms} ms: {shown} is not less than {last}: the rows come down and never rise again");
+        last = shown;
+    }
+    assert_eq!(last, 138.0, "and the room is what the line asks for when the time is gone");
+    assert!(!room.owing(after(start, 216)));
 }
 
 #[test]
 fn a_second_bar_while_the_first_is_still_paid_goes_on_from_where_the_rows_stand() {
     let start = Instant::now();
-    let mut room = resting(60.0, start);
-    room.give_up(-100.0, -40.0);
+    let mut room = Room::default();
+    room.give_up(-40.0);
     room.drawn(0.0, after(start, 16), true);
     let halfway = room.drawn(0.0, after(start, 116), true);
     assert!(halfway < 0.0 && halfway > -40.0, "{halfway} is on its way");
     // 30 points more of bar in the frame after that one: the rows stood on what the frame laid out, less 30.
-    room.give_up(-30.0, halfway - 30.0);
-    assert_eq!(room.to, Some(0.0));
+    room.give_up(halfway - 30.0);
     let next = room.drawn(0.0, after(start, 132), true);
     assert!((next - (halfway - 30.0)).abs() < 0.01, "no step: the rows stand where the frame of the second bar left them, {next}");
     let mut last = next;

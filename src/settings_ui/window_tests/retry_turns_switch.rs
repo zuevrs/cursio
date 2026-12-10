@@ -1,11 +1,11 @@
 //! The switch `Retry when the server fails` on the Agents page, behind More, beside the other choices of a Thread (`build53_retry_after_failure`):
-//! one row, right after `New message at the top`, with the words that say what it does and what off is, and a switch that is on until the file
+//! one row, right after `What a Thread shows`, with the words that say what it does and what off is, and a switch that is on until the file
 //! says it is not and writes its key (`Pick::RetryTurns`). A file that says it is off opens More, as the other choices of a Thread do, and a
 //! search finds the row. What the key does to a turn is in `acp/tests/retry_turns.rs`; the script is `thread_retry_gui.sh`.
 
 use super::*;
 
-/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (see `new_page_switch.rs`).
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (as a script would).
 fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
@@ -25,7 +25,7 @@ fn is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_one_row_for_the_retry_right_after_the_new_page_with_the_words_that_say_what_off_is(cx: &mut TestAppContext) {
+fn the_more_of_the_agents_page_has_one_row_for_the_retry_right_after_what_a_thread_shows_with_the_words_that_say_what_off_is(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -37,8 +37,8 @@ fn the_more_of_the_agents_page_has_one_row_for_the_retry_right_after_the_new_pag
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Retry when the server fails").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the task says: {titles:?}");
-            let page = titles.iter().position(|title| *title == "New message at the top").expect("the row of the new page is there");
-            assert_eq!(at[0], page + 1, "it comes right after the choices of a Thread that are there: {titles:?}");
+            let shows = titles.iter().position(|title| *title == catalogue_page::more::THREAD_SHOWS).expect("the row of what a Thread shows is there");
+            assert_eq!(at[0], shows + 1, "it comes right after the choices of a Thread that are there: {titles:?}");
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),
@@ -74,13 +74,13 @@ fn the_switch_is_on_until_the_file_says_it_is_not_and_a_press_picks_the_other_en
 
 #[gpui_kit::test]
 fn the_switch_does_not_move_the_switches_beside_it_and_they_do_not_move_it(cx: &mut TestAppContext) {
-    // Each key has its own switch: a file with `new_page = false` alone leaves the retry on, and a press on the retry says only its own key.
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { new_page: Some(false), ..Config::default() });
+    // Each key has its own switch: a file with `show_thoughts = false` alone leaves the retry on, and a press on the retry says only its own key.
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { show_thoughts: Some(false), ..Config::default() });
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     page_down_to(cx, handle, &view, "settings-retry-turns");
     click(cx, handle, "settings-retry-turns");
-    assert_eq!(*picked.borrow(), [Pick::RetryTurns(false)], "the retry is on while the page is off: a press turns the retry off");
+    assert_eq!(*picked.borrow(), [Pick::RetryTurns(false)], "the retry is on while the thoughts are off: a press turns the retry off");
 }
 
 #[gpui_kit::test]

@@ -247,7 +247,7 @@ fn a_pick_is_the_projects_only_where_a_project_may_say_it_and_this_project_is_ch
     assert_eq!(asked(cx, Pick::DefaultChatAgent(String::new())), format!("reset {FOLDER} {:?}", Key::DefaultChatAgent));
     assert_eq!(asked(cx, Pick::Checkpoints(false)), format!("project {FOLDER} {:?}", Pick::Checkpoints(false)));
     // What no project may say stays the general one, in both: a list's button, a look, a switch of the Terminal.
-    for pick in [Pick::NewPage(false), Pick::Theme(ThemeChoice::Dark), Pick::DockBadge(false), Pick::NotifyCommands(true)] {
+    for pick in [Pick::RetryTurns(false), Pick::Theme(ThemeChoice::Dark), Pick::DockBadge(false), Pick::NotifyCommands(true)] {
         assert_eq!(asked(cx, pick.clone()), "general", "{pick:?}");
     }
     // A page that has no choice has no project either, whatever was chosen on the one before.

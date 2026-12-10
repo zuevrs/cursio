@@ -152,25 +152,6 @@ fn the_end_of_the_turn_brings_what_is_left_into_view_and_lets_go() {
 }
 
 #[test]
-fn a_pace_that_the_page_ends_shows_all_that_came_at_the_next_look_and_lets_go_whatever_the_clock_says() {
-    let text = words(400);
-    let (cache, mut pace) = (SaidCache::default(), Reveal::default());
-    assert!(!pace.end_at_once(), "no answer is paced: nothing is ended");
-    pace.advance(&running(&text), &cache, false, true, at(0));
-    pace.advance(&running(&text), &cache, false, true, at(34));
-    let (_, begun) = cache.cut().expect("the answer is on its way");
-    assert!(begun < text.len() / 2, "{begun} of {}", text.len());
-    // The page lands the move of the message: the reader is away from the end from now on, and the clock is where it was (`fix222`).
-    assert!(pace.end_at_once());
-    let outcome = pace.advance(&running(&text), &cache, true, true, at(34));
-    assert!(outcome.changed && outcome.next.is_none(), "all of it is in view at this look, and no frame is asked for");
-    assert!(pace.is_idle() && cache.cut().is_none(), "the pace let go and the rows are made of all that came");
-    // The next look does not begin it again for a reader who is away.
-    let later = pace.advance(&running(&text), &cache, true, true, at(50));
-    assert!(pace.is_idle() && !later.changed && cache.cut().is_none());
-}
-
-#[test]
 fn a_conversation_that_begins_again_lets_go_of_the_pace() {
     let text = words(60);
     let (cache, mut pace) = (SaidCache::default(), Reveal::default());

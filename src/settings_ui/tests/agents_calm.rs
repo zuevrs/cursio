@@ -47,8 +47,6 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::thread_shows_says(crate::config::ThreadCalls::Detailed),
         more::SWITCH_CARRIES,
         more::SWITCH_CARRIES_ABOUT,
-        more::NEW_PAGE,
-        more::NEW_PAGE_ABOUT,
         more::SEND_WITH,
         more::SEND_WHILE_WORKING,
         more::SEND_WHILE_WORKING_ABOUT,

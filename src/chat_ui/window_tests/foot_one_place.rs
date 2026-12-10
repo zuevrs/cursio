@@ -15,8 +15,7 @@ use super::foot_height::drawn_in;
 use super::*;
 use crate::chat::{Quiet, QuietKey};
 
-/// The widths at which the line is looked at, and the heights of a pane that is not tall and of one that is (`rest::TALL`: from there a Thread at work rests
-/// its end half way up the pane). 200 is the narrowest pane there is a picture of: the line is 144 wide there, and the working line (116 kept) and `+N` need
+/// The widths at which the line is looked at, and the heights of a pane that is not tall and of one that is (the end of a Thread at work is at the same place in both). 200 is the narrowest pane there is a picture of: the line is 144 wide there, and the working line (116 kept) and `+N` need
 /// 162, so the working line gives way and nothing hangs over the card's right side.
 const WIDTHS: [f32; 5] = [200.0, 300.0, 410.0, 700.0, 1100.0];
 const HEIGHTS: [f32; 2] = [560.0, 836.0];

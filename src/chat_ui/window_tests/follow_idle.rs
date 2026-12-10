@@ -133,17 +133,15 @@ fn press_the_call(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entit
 }
 
 /// What the Thread knows of where the reader is, as the press on a row reads it (`near_end`): whether he is near the end, how far below the bottom of the
-/// list the last row ends (less than nothing where there is room under it), the room of the rest, whether a page owns the end and whether the list follows.
+/// list the last row ends (less than nothing where there is room under it) and whether the list follows.
 fn reading(cx: &mut TestAppContext, view: &Entity<ChatView>) -> String {
     cx.update(|cx| {
         let this = view.read(cx);
         let last = crate::chat_ui::list_slots::last_drawn(&this.slots);
         format!(
-            "near {}, gap {:?}, room {:.1}, page owns the end {}, follows {}",
+            "near {}, gap {:?}, follows {}",
             this.near_the_end(cx),
             last.and_then(|last| this.spans.borrow().end_gap(last)),
-            this.rest.marks.room_to(),
-            this.rest.page.owns_the_end(),
             this.list.read(cx).is_following_tail()
         )
     })
@@ -181,8 +179,7 @@ fn the_answer_goes_on(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal
         if !follows(cx, view) {
             problems.push(format!("{why}: the list does not follow its end after piece {n} of the answer has settled"));
         }
-        // In a tall pane the room under the end is the rest's to move as the answer grows (`rest`), so only where the pane is not tall is the end where it was.
-        if height < crate::chat_ui::rest::TALL && (now - rest).abs() > 1.5 {
+        if (now - rest).abs() > 1.5 {
             problems.push(format!("{why}: after piece {n} the end of the last row is {now} points above the bottom of the list, and it was {rest} before the call was opened"));
         }
     }
@@ -204,13 +201,10 @@ fn shut_the_call_then_the_answer_goes_on(cx: &mut TestAppContext, up: f32, heigh
     assert!(open.contains_key(&format!("chat-tool-body-{ix}")), "the press opened the call: {:?}", open.keys().collect::<Vec<_>>());
     // MENDED to the new fact (the press on a row keeps that row where it is, `MessageScrollerState::press`): the list used to follow its end while the call was open, and the press carried the head of
     // the call up by what it opened. Now the press lets go of the end, the head stands where it stood and the call grows below it; the reader goes down to the end of it, where the list follows
-    // again, and what is read from there on is what this test was always about. Where the pane is tall the room under the last row may take the card in, so the end may stay in sight and the
-    // list may take it again at once: only a pane that is not tall says that the press let go (`scroller/press_tests.rs` says the rest of it).
-    if height < crate::chat_ui::rest::TALL {
-        assert!(!follows(cx, &view), "the press let the list go of its end: the call grows below its head");
-        let now = open[&format!("chat-tool-{ix}")];
-        assert!((now.1 - head.1).abs() <= 0.5, "the head of the call stood {} points from the top of the window and now stands {}", head.1, now.1);
-    }
+    // again, and what is read from there on is what this test was always about (`scroller/press_tests.rs` says the rest of it).
+    assert!(!follows(cx, &view), "the press let the list go of its end: the call grows below its head");
+    let now = open[&format!("chat-tool-{ix}")];
+    assert!((now.1 - head.1).abs() <= 0.5, "the head of the call stood {} points from the top of the window and now stands {}", head.1, now.1);
     cx.update(|cx| view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx))));
     let open = frames(cx, handle, &view, height);
     assert!(follows(cx, &view), "the list follows its end once the reader has gone to it, with the call open");
@@ -238,7 +232,7 @@ fn shut_the_call_then_the_answer_goes_on(cx: &mut TestAppContext, up: f32, heigh
     if !follows(cx, &view) {
         problems.push("the list does not follow its end once the shut call has left it at the end".to_string());
     }
-    if height < crate::chat_ui::rest::TALL && (shut_rest - rest).abs() > 1.5 {
+    if (shut_rest - rest).abs() > 1.5 {
         problems.push(format!("the end of the last row is {shut_rest} points above the bottom of the list when the call is shut, and it was {rest} before it was opened"));
     }
     problems.extend(the_answer_goes_on(cx, handle, &terminal, &view, rest, height, &format!("after the call was shut (the reader {up} points up)")));

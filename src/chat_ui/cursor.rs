@@ -805,10 +805,6 @@ impl ChatView {
                 } else {
                     this.his_selects()
                 };
-                // A click that selects words ends what a message that was sent does by itself: the page lets go and the list stops following.
-                if selected {
-                    this.page_selected(cx);
-                }
                 this.picked = selected.then(|| {
                     let top = row.and_then(|ix| this.spans.borrow().top_of(ix).map(|top| (ix, top)));
                     Picked { actions, row: top, ..Picked::new("", at) }

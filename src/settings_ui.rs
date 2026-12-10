@@ -5311,7 +5311,6 @@ impl SettingsView {
                     ),
                     (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
                     (tr!(catalogue_page::more::THREAD_SHOWS), catalogue_page::more::thread_shows_says(self.config.thread_shows()).to_string(), catalogue_page::more::THREAD_SHOWS_WORDS, more),
-                    (catalogue_page::more::NEW_PAGE, catalogue_page::more::NEW_PAGE_ABOUT.to_string(), catalogue_page::more::NEW_PAGE_WORDS, more),
                     (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
                     (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
                     (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),

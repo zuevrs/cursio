@@ -4,7 +4,7 @@
 //! (`monotonic-streaming`) and lets a settled answer keep that height (`reservedMinHeight`). What these walks found is that the body of an answer here never gets shorter, written
 //! a piece at a time (every mark that Markdown has, and a link whose address is some lines long, cut at every place), nor when the turn ends: `mend_stream` closes what is open and
 //! keeps a half-written address out of the words, `blocks_held` keeps a block that is not whole from being drawn, and the room that stands under the end while the turn works is a space
-//! of its own, outside the body, which is the page's to give and to take (`page`, `rest`; the rows over it stand where they were, `new_page.rs`). So no mechanism holds a height: the walks pin
+//! of its own, outside the body, which is the end's to give and to take (`rest`; the rows over it stand where they were). So no mechanism holds a height: the walks pin
 //! what is true, and a change that makes a streaming body shorter for a frame is red here before it is a jump on his screen.
 //!
 //! What the walks did find moved a reader, and not by a height: `motion::at_the_end` said that a reader is at the end of the conversation when it is no further below the list than ONE ROW, and the

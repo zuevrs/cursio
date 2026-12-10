@@ -21,7 +21,6 @@ const MOVED: [(&str, &str); 27] = [
     ("What a Thread shows, by the older key of the thoughts", "show_thoughts = false"),
     ("What a Thread shows, by the older key of the calls left out", "hide_calls = \"worked\""),
     ("What a Thread shows", "thread_calls = \"answers\""),
-    ("New message at the top", "new_page = false"),
     ("Let idle tabs sleep", "thread_sleep = \"off\""),
     ("Carry on agents after a restart", "resume_agents = false"),
     // The key is off until it is said, so `true` is the word that moves it (the row stood on the About page until b4532).
@@ -56,7 +55,6 @@ const SAID: [&str; 20] = [
     "computer_card = true",
     "show_thoughts = true",
     "hide_calls = \"none\"",
-    "new_page = true",
     "thread_sleep = \"30m\"",
     "checkpoints = true",
     "resume_agents = true\nagents_may_focus = false",
@@ -89,7 +87,7 @@ fn the_note_at_a_session_start_does_not_open_it_because_a_switch_outside_the_fol
     // The Set up switch of an agent's row leaves `tell_agents = true` in the file: the fold must not open under the hand that pressed there.
     assert!(!opens("tell_agents = true"), "the note is not a reason to open More");
     // With a real reason beside it the fold opens all the same, and one reason is enough.
-    assert!(opens("tell_agents = true\nnew_page = false"));
+    assert!(opens("tell_agents = true\nthread_sleep = \"off\""));
 }
 
 #[test]

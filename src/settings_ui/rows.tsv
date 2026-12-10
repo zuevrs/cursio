@@ -253,7 +253,6 @@ agents	agents	Keep a checkpoint at each turn
 agents	agents	Checkpoint limits
 agents	agents	Search the words of Threads
 agents	agents	What a Thread shows
-agents	agents	New message at the top
 agents	agents	Retry when the server fails
 agents	agents	Let idle tabs sleep
 agents	agents	When I switch agent, carry

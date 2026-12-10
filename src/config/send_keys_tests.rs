@@ -53,7 +53,7 @@ fn the_template_says_each_key_in_as_many_words_as_the_default_and_with_the_keys_
         assert!(!TEMPLATE.lines().any(|line| line.starts_with(&format!("{key} "))), "nothing is written until a word is picked");
     }
     let at = |key: &str| TEMPLATE.find(key).unwrap_or_else(|| panic!("{key} is in the template"));
-    assert!(at("# new_page") < at("# send_with") && at("# send_with") < at("# send_while_working") && at("# send_while_working") < at("# diff_view"), "they stand with the Thread's own choices");
+    assert!(at("# hide_calls") < at("# send_with") && at("# send_with") < at("# send_while_working") && at("# send_while_working") < at("# diff_view"), "they stand with the Thread's own choices");
 }
 
 #[test]
@@ -83,8 +83,7 @@ fn the_picks_of_the_settings_write_their_key_once_and_it_is_read_back() {
 
 #[test]
 fn the_keys_beside_them_keep_their_own_words() {
-    let config = Config::parse("new_page = false\nsend_with = \"command-return\"\nthread_calls = \"every\"\nsend_while_working = \"steer\"").unwrap();
-    assert!(!config.new_page());
+    let config = Config::parse("send_with = \"command-return\"\nthread_calls = \"every\"\nsend_while_working = \"steer\"").unwrap();
     assert_eq!((config.send_with(), config.send_while_working()), (SendWith::CommandReturn, SendWhileWorking::Steer));
     assert_eq!(config.thread_calls(), ThreadCalls::Every);
 }

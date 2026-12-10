@@ -13,8 +13,7 @@
 //!   than a third of a second behind what came;
 //! - what is shown changes at most once in `STEP_MS` (29 steps in a second) and only by whole words, so that a half word never flashes (the
 //!   rest of a word that the stream stopped in is waited for for as long as `HOLD_MS`, and not at all when the turn is over);
-//! - when the turn ends, or something else follows the answer, what is left comes in within `END_MS` and one step; where the page has put the list on
-//!   the message that was sent (`end_at_once`) it comes in at the next look, whatever the clock says.
+//! - when the turn ends, or something else follows the answer, what is left comes in within `END_MS` and one step.
 
 use super::cut;
 
@@ -53,12 +52,11 @@ impl Ramp {
     }
 }
 
-/// The end of the turn: when it was seen and what was in view then, and whether what is left is due at the next look and not over `END_MS`.
+/// The end of the turn: when it was seen and what was in view then.
 #[derive(Clone, Copy, Debug)]
 struct Ending {
     at: u64,
     shown: usize,
-    at_once: bool,
 }
 
 /// What to draw at a moment, and when to ask again.
@@ -119,15 +117,7 @@ impl Governor {
 
     /// The turn is over, or something else follows the answer: what is left comes into view within `END_MS` and a step of now.
     pub fn end(&mut self, now: u64) {
-        self.ending.get_or_insert(Ending { at: now, shown: self.shown, at_once: false });
-    }
-
-    /// The page put the list on the message that was sent, so the reader is away from the end of the answer: what is left comes into view at the next
-    /// look, whatever the time is, and not within `END_MS` of a clock that may not go by (a run that is stepped by hand gives a frame no time at all, and
-    /// the page works out the room under the answer from what is in view, so a pace that still waits for the clock leaves it the first words of a long
-    /// answer). It is the same as `end` for what is shown, never more than came and never a cut of it: only the wait is gone.
-    pub fn end_at_once(&mut self) {
-        self.ending.get_or_insert(Ending { at: 0, shown: self.shown, at_once: true }).at_once = true;
+        self.ending.get_or_insert(Ending { at: now, shown: self.shown });
     }
 
     /// How many characters came, in all.
@@ -135,7 +125,7 @@ impl Governor {
         self.arrived
     }
 
-    /// Whether `end` or `end_at_once` was called.
+    /// Whether `end` was called.
     pub fn is_ending(&self) -> bool {
         self.ending.is_some()
     }
@@ -161,7 +151,7 @@ impl Governor {
         self.settled = settled;
         let mut raw = self.settled as f64 + self.ramps.iter().map(|ramp| ramp.chars as f64 * ramp.progress(t)).sum::<f64>();
         if let Some(end) = self.ending {
-            let way = if end.at_once { 1.0 } else { (t.saturating_sub(end.at) as f64 / END_MS as f64).min(1.0) };
+            let way = (t.saturating_sub(end.at) as f64 / END_MS as f64).min(1.0);
             raw = raw.max(end.shown as f64 + self.arrived.saturating_sub(end.shown) as f64 * way);
         }
         let mut next = None;

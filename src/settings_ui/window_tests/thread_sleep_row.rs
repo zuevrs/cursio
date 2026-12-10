@@ -6,7 +6,7 @@
 use super::*;
 use crate::config::ThreadSleep;
 
-/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (as `new_page_switch.rs` does).
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (as the other switch tests do).
 fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
@@ -26,7 +26,7 @@ fn more_is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_the_new_page_with_words_that_say_what_it_does(cx: &mut TestAppContext) {
+fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_the_retry_with_words_that_say_what_it_does(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -38,14 +38,8 @@ fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Let idle tabs sleep").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner said: {titles:?}");
-            // MENDED to the new fact (r115: `Retry when the server fails` of build53 came in between the new page's row and this one, so the
-            // pin of build55 that said "right after the new page" was false on the merge): the three choices of a Thread's own stand together,
-            // in this order, and this one is the last of them.
-            let page = titles.iter().position(|title| *title == "New message at the top").expect("the row of the new page is there");
-            // MENDED to the new fact (r115, build53): the choice `Retry when the server fails` stands between the new page's and this one, so the
-            // choices of a Thread's own are three in a line and this one is the last of them.
+            // The choices of a Thread's own stand together, in this order: what it shows, the retry, and this one.
             let retry = titles.iter().position(|title| *title == catalogue_page::more::RETRY_TURNS).expect("the row of the retry is there");
-            assert_eq!(retry, page + 1, "the retry comes right after the new page: {titles:?}");
             assert_eq!(at[0], retry + 1, "it comes right after the other choices of a Thread's own: {titles:?}");
             let row = rows[at[0]];
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));

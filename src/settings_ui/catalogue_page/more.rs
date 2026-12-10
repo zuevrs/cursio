@@ -40,9 +40,6 @@ pub(in crate::settings_ui) const SWITCH_CARRIES_WORDS: &str = "switch carry carr
 /// that with the room that a word left at the end of a line wastes is 250. The row keeps its words that room (`words_room`) and the choice goes under them where it would leave them less:
 /// with the 120 points that every row keeps, the words were five lines beside the choice at the 900 points of a window and the 480 (b3088, `08_A1013d_carry_900.png`).
 pub(in crate::settings_ui) const SWITCH_CARRIES_ROOM: f32 = 250.0;
-pub(in crate::settings_ui) const NEW_PAGE: &str = tr_const!("New message at the top");
-pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = tr_const!("A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.");
-pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
 /// The two rows about the keys of a Thread's field: which key sends (the other begins a new line), and what the key that sends does while the agent works.
 pub(in crate::settings_ui) const SEND_WITH: &str = tr_const!("Send a message with");
 pub(in crate::settings_ui) const SEND_WITH_WORDS: &str = "send key return enter command ctrl control shift new line newline message field submit paragraph write thread chat";
@@ -203,7 +200,6 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.thread_calls() != start.thread_calls()
         || config.hide_calls() != start.hide_calls()
         || config.switch_carries() != start.switch_carries()
-        || config.new_page() != start.new_page()
         || config.send_with() != start.send_with()
         || config.send_while_working() != start.send_while_working()
         || config.queue_send_now() != start.queue_send_now()
@@ -281,8 +277,6 @@ impl SettingsView {
         let shows_reset = shows_moved.then(|| Pick::ResetRow(vec![("", "thread_calls"), ("", "show_thoughts"), ("", "hide_calls")]));
         let shows = self.with_reset("settings-thread-calls", shows, shows_reset, cx);
         inside.push(self.row(tr!(THREAD_SHOWS), thread_shows_says(config.thread_shows()), THREAD_SHOWS_WORDS, shows));
-        let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
-        inside.push(self.row(tr!(NEW_PAGE), tr!(NEW_PAGE_ABOUT), NEW_PAGE_WORDS, new_page));
         let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);
         inside.push(self.row(tr!(RETRY_TURNS), tr!(RETRY_TURNS_ABOUT), RETRY_TURNS_WORDS, retry_turns));
         let let_sleep = self.segments(

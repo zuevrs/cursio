@@ -507,27 +507,9 @@ impl ChatView {
         self.reveal_frame(cx);
         // The end of the list glides in its box while the reader follows it and motion is wanted (see `glide`).
         self.find_end(cx);
-        // While a turn is at work the end of the list rests above the card, with room under it, and the room goes when the turn ends (see `rest`).
+        // What the foot of the list did in the frame before (a bar came over the field or went) is taken into the room under the last row (see `rest`).
         let up = self.list.read(cx).is_scrolled_up();
-        let following = self.list.read(cx).is_following_tail();
-        let room = self.room_now(working, up, following, window);
-        // The message that was sent has come to its line (the move of `page`): the list is put to stand on it before the rows are laid out.
-        if let Some((owner, margin)) = self.rest.page.take_settle() {
-            // The room of this frame was worked out from the answer as far as it was in view: what is left of it comes into view now, so that the next
-            // frame sees the whole answer and says whether it outgrows the room (`reveal_ends_at_settle`). The list is put on the message after it.
-            self.reveal_ends_at_settle(cx);
-            self.reveal_inset(owner, S4 - margin, cx);
-        }
-        // The page gave the end to the follow in this frame (the answer outgrew the room under it): the list is put to the end, and follows it,
-        // before the rows are laid out, so that no frame is drawn with the end out of the box. The rows stand where they stood and come to their
-        // place as a move, and are not taken there in one frame (`rows_stand_on`).
-        if self.rest.page.take_hand_over() {
-            let stood = self.rest.page.take_hand_over_stood();
-            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
-            if let Some(stood) = stood {
-                self.rows_stand_on(stood);
-            }
-        }
+        self.take_the_foot(working, up);
         // A glide of the list to a message that a key between messages went to (`prompt_walk`): the list is taken the part of the way that the time says,
         // before the rows are laid out, and put at the message to the last bit when the time is up.
         self.glide_walk(window, cx);
@@ -578,10 +560,9 @@ impl ChatView {
         let hold = self.turn_hold(cx).filter(|_| laid.line.is_none() && !laid.quiet);
         // In a Thread that is not wide the question of an `ask` and its two buttons do not stand on one line (`turn_hold::stacked`).
         let hold_stacked = turn_hold::stacked(self.narrow_class());
-        // The room of the tray of to-dos is told to the page before the page is asked for the room under the end: a message that the tray pushes down is not one that the reader moved.
+        // The room of the tray of to-dos is the top of the list; the room under the end is what the line and the hold keep, and is one number (see `rest`).
         let todos_room = self.todos_room(cx);
-        self.rest.page.tray_is(todos_room);
-        let room = self.room_for_rows(room.max(laid.room).max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))), working, window);
+        let room = self.room_for_rows(laid.room.max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))), working, window);
         // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
         let line_up = laid.line.is_some();
         let live = laid.line;
@@ -670,7 +651,6 @@ impl ChatView {
             let foot = foot.clone();
             let row_marks = marks.clone();
             let moves = widgets::moves();
-            let sent_room = self.rest.page.owns_the_end();
             // While the way back to the latest is up, the foot of the list lets go of the rows over clear ground that the way back stands on: a soft band of the
             // pane's colour where the pane is solid, and rows cut above that ground (`cursor::above_foot`, as `below_stand` cuts them under the stand) where it
             // is see-through, for nothing of the Thread's own can be painted in the colour of such a pane.
@@ -681,12 +661,12 @@ impl ChatView {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
                 // A row that cannot be made is caught here: the Thread says so in a card and the window goes on (`undrawable::guard_row`).
                 let (row, ends) = undrawable::guard_row(&guard, cx, |cx| row_at(at, window, cx));
-                let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 }, sent_room);
+                let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 });
                 if see_through { cursor::above_foot(cursor::below_stand(row, &foot), &rows_rise) } else { row }
             })
             .jump_button(self.pill_in_this_frame(cx))
-            // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still, unless a sent message's page owns the end (`takes_the_end_back`).
-            .with_idle_relatch(!sent_room)
+            // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still (`takes_the_end_back`).
+            .with_idle_relatch()
             .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
@@ -743,9 +723,9 @@ impl ChatView {
                 .chat()
                 .is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })));
         let written = !self.empty || !self.files.is_empty() || has_waiting_queue;
-        // A message that was sent and has not come into the Thread yet (`Page::in_flight`) is still being sent: the field is empty and no turn is at work in those frames, and the button was the
+        // A message that was sent and has not come into the Thread yet (`Latest::in_flight`) is still being sent: the field is empty and no turn is at work in those frames, and the button was the
         // microphone for them, a blink of the round button at every message (the arrow, the microphone, the Stop). It stays the arrow until the turn takes it over.
-        let in_flight = terminal.read(cx).chat().is_some_and(|log| self.rest.page.in_flight(log.items.len()));
+        let in_flight = terminal.read(cx).chat().is_some_and(|log| self.rest.latest.in_flight(log.items.len()));
         let sending = (written || in_flight) && usable;
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
         // The question to sign in is no turn of the agent's to stop: nothing runs while it waits, and a stop square there asked what it would stop

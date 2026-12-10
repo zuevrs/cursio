@@ -97,7 +97,7 @@ fn the_word_that_is_lit_follows_the_keys_as_a_file_says_them() {
 
 #[test]
 fn a_press_of_the_choice_writes_the_one_key_and_takes_the_older_ones_out_whatever_the_file_had() {
-    let had = "show_thoughts = false\nhide_calls = \"all\"\nthread_calls = \"every\"\nnew_page = false\n";
+    let had = "show_thoughts = false\nhide_calls = \"all\"\nthread_calls = \"every\"\nretry_failed_turns = false\n";
     for start in [TEMPLATE, "", had] {
         for calls in ALL {
             let text = apply(start, &Pick::ThreadCalls(calls).changes()).unwrap();
@@ -110,7 +110,7 @@ fn a_press_of_the_choice_writes_the_one_key_and_takes_the_older_ones_out_whateve
     }
     // The key beside them is not touched by it, and a second press changes the one line and adds none.
     let once = apply(had, &Pick::ThreadCalls(ThreadCalls::Answers).changes()).unwrap();
-    assert!(once.contains("new_page = false"), "{once}");
+    assert!(once.contains("retry_failed_turns = false"), "{once}");
     let twice = apply(&once, &Pick::ThreadCalls(ThreadCalls::Quiet).changes()).unwrap();
     assert_eq!(Config::parse(&twice).unwrap().thread_calls, Some(ThreadCalls::Quiet), "{twice}");
     assert_eq!(twice.lines().filter(|line| line.starts_with("thread_calls = ")).count(), 1, "{twice}");

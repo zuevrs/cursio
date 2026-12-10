@@ -13,15 +13,10 @@
 //!   was restored with the session, a message of the user and a thought are shown as they always were.
 //! - When the turn ends, something else follows the answer (a tool, a plan), the reader scrolls away from the end or motion is turned off, what
 //!   is left comes into view within a hundred milliseconds and a step, and the pace lets go.
-//! - When the message that the reader sent comes to its line and the list is put on it (the move of the page lands, `page`), what is left comes into
-//!   view at once, in that frame (`reveal_ends_at_settle`, `fix222`): the room that the page keeps under the end was worked out from the answer as far
-//!   as it was in view, and the next frame has to see the answer whole to say whether it is taller than the box. A wait of a hundred milliseconds of a
-//!   clock that a run stepped by hand does not move kept the first words of a long answer, and under them the room that was worked out for those words
-//!   alone. The pace that begins again in that look begins from all that came and not from the rows, which are made again of it only after the look
+//! - The pace that begins again in the look after one that ended begins from all that came and not from the rows, which are made again of it only after the look
 //!   (`Reveal::ended`, b1005).
-//! - A page that holds does not make the reader away from the end: the message is at the top and the answer grows under it into the room, which is where
-//!   the reader is looking, so the answer that is written under a page comes into view at its pace as it does anywhere else (`ChatView::reader_is_away`,
-//!   b977). It is away only when the list is scrolled up and the end of what was said last is not in sight.
+//! - The reader is away when the list is scrolled up (`ChatView::reader_is_away`): a message that was sent goes to the end like every other and the answer grows
+//!   under it, where the reader is looking, so the answer comes into view at its pace.
 //!
 //! What it does to the rest of the window:
 //! - Selection is of what the text view draws, which is what is in view: what has not come into view cannot be selected. The Copy under an
@@ -84,7 +79,7 @@ pub(super) struct Outcome {
 pub(super) struct Reveal {
     epoch: Option<Instant>,
     active: Option<Active>,
-    /// The answer whose pace ended in the last look, and how many bytes of it were in view then (all that came: the pace ends at once when the page lands, `end_at_once`). The
+    /// The answer whose pace ended in the last look, and how many bytes of it were in view then (all that came). The
     /// rows are made again of it after that look, and the look that follows in the same frame (`ChatView::sync`) begins a pace for the same answer from where the rows say
     /// they were made, which is for less: it begins from this instead. It is read once, by the next look.
     ended: Option<(usize, usize)>,
@@ -200,14 +195,6 @@ impl Reveal {
         self.active.as_ref().map_or(0, |active| active.gov.waiting())
     }
 
-    /// The page put the list on the message that was sent: what is left of the answer that is being written comes into view at the next look, whatever
-    /// the time is (`Governor::end_at_once`), and the pace lets go in that look. Whether an answer was being paced, which is whether the rows are to be
-    /// made again.
-    pub(super) fn end_at_once(&mut self) -> bool {
-        let Some(active) = self.active.as_mut() else { return false };
-        active.gov.end_at_once();
-        true
-    }
 }
 
 impl ChatView {
@@ -228,22 +215,8 @@ impl ChatView {
         self.reveal.sleep_until(outcome.next, outcome.now, cx);
     }
 
-    /// Whether the reader is away from the end of the Thread, which is what the pace of the answer (and the count of what is new) asks: the list is scrolled up for the kit, and
-    /// the end of what was said last is not in sight under a page that holds. The kit's own value is true while a page holds, because there is room under the end (`page`), and a
-    /// reader who sent his message from the end is at the end, so every place that asks says it this way and an answer that is written under a page comes in at its pace (b977,
-    /// brought back in b1005: fix222 put `page.settled()` in its place, which made the reader away for as long as a page holds and the answer came in a burst under every page).
+    /// Whether the reader is away from the end of the Thread, which is what the pace of the answer (and the count of what is new) asks: the list is scrolled up for the kit.
     pub(super) fn reader_is_away(&self, cx: &App) -> bool {
-        let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
-        self.list.read(cx).is_scrolled_up() && !self.rest.page.reads_end(end)
-    }
-
-    /// The move of the message that was sent landed in this frame (`Page::take_settle`): the pace of the answer that is being written ends at once and
-    /// its rows are made again of all that came, before the rows are laid out. The room that the page took was worked out from the answer as far as it
-    /// was in view; whole, the answer says in the next frame whether it is taller than the room (`Page::frame`, `outgrown`), and the list follows its end
-    /// if it is, as it does where the first chunk comes after the move (`fix222`).
-    pub(super) fn reveal_ends_at_settle(&mut self, cx: &mut Context<Self>) {
-        if self.reveal.end_at_once() {
-            self.reveal_frame(cx);
-        }
+        self.list.read(cx).is_scrolled_up()
     }
 }

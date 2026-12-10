@@ -19,9 +19,9 @@ use crate::widgets;
 use std::time::Duration;
 
 const WIDTH: f32 = 900.0;
-/// A pane that keeps no room under its end (under `rest::TALL`): what the end of the Thread takes in is taken from the rows.
+/// A pane of 600 points: what the end of the Thread takes in is taken from the rows.
 const FULL: f32 = 600.0;
-/// A pane that keeps room of its own (over `rest::TALL`).
+/// A pane of 900 points, the height a window opens at.
 const TALL: f32 = 900.0;
 /// How far a thing of the Thread may go from one frame to the next. The boxes are read exactly, so this is no rounding: it is the width of a nudge that
 /// no eye sees.

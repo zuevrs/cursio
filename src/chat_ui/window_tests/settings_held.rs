@@ -12,7 +12,6 @@ impl ChatView {
             ("thoughts_shown", format!("{:?}", self.thought_rows)),
             ("calls_grouped", format!("{:?}", self.calls)),
             ("hide_calls", format!("{:?}", self.hide_calls)),
-            ("new_page", self.new_page.to_string()),
             ("column_look", format!("{:?}", self.column_look)),
             ("send_keys", format!("{:?}", self.send_choice)),
             ("draws_visuals", self.draws_visuals.to_string()),

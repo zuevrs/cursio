@@ -347,7 +347,7 @@ pub(super) fn snap(view: &Entity<ChatView>, cx: &App) -> Snap {
         pill: probe::drawn_of("chat-latest").is_some(),
         sticky: probe::drawn_of("chat-sticky-prompt").map(|(_, y, _, h, ..)| (y, h)),
         line: probe::drawn_of("chat-new-line").map(|(_, y, ..)| y),
-        room: this.rest.marks.room_to(),
+        room: this.rest.marks.room_laid(),
     }
 }
 

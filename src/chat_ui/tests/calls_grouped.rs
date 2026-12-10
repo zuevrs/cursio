@@ -114,12 +114,12 @@ fn the_slots_of_the_last_turn_set_on_the_ones_before_are_the_slots_of_the_whole_
 }
 
 #[test]
-fn a_page_waits_for_a_fold_only_where_the_work_folds_when_the_turn_ends() {
+fn the_end_waits_for_a_fold_only_where_the_work_folds_when_the_turn_ends() {
     let items = forty();
     let grouped = set(Calls::Grouped, &items, 0, &[]);
     let every = set(Calls::Every, &items, 0, &[]);
-    assert!(!page::work_folds(Calls::Grouped, &grouped[1..]), "grouped work is shut from the first: nothing folds when the turn ends");
-    assert!(page::work_folds(Calls::Every, &every[1..]), "work that is set one row for each call folds into its line at the end");
+    assert!(!rest::work_folds(Calls::Grouped, &grouped[1..]), "grouped work is shut from the first: nothing folds when the turn ends");
+    assert!(rest::work_folds(Calls::Every, &every[1..]), "work that is set one row for each call folds into its line at the end");
     let going = set(Calls::Every, &items[..items.len() - 2], 0, &[]);
-    assert!(!page::work_folds(Calls::Every, &going[1..]), "and has not folded while the turn goes on");
+    assert!(!rest::work_folds(Calls::Every, &going[1..]), "and has not folded while the turn goes on");
 }

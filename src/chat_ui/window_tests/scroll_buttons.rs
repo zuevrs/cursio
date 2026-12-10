@@ -139,11 +139,11 @@ fn a_message_goes_up_in_one_move(cx: &mut TestAppContext, scene: &str, pane: (f3
         opened.put(cx, start);
         let scan = opened.scan_of(cx, |opened, cx| opened.send(cx, "A question that sends the page up"));
         say(scene, pane, &format!("send from {}", start.label()), &scan);
-        // What is held is the turn at work in the wide pane, whose readout is believed: one run of frames that go one way. A pane under 700
-        // points has a second, later move, the room that the line which says what the agent does takes when it comes (`live_line::ROOM`, a
-        // design of its own): it is in the table and not held here. The other scenes are in the table too, their readout is not believed.
+        // What is held is the turn at work in the wide pane, whose readout is believed: the message goes in one run of frames that go one way, and nothing goes back. Mended to
+        // the new fact: the Thread keeps no room of its own in a tall pane any more, so in a pane of any height the line that says what the agent does may take its own room
+        // (`live_line::ROOM`, a design of its own) in a second, later run, as it always did in a pane under 700 points. The other scenes are in the table, their readout is not believed.
         let moved = Move::of(&scan);
-        if scene == "at_work" && pane == BIG && (moved.runs.len() != 1 || moved.bounces()) {
+        if scene == "at_work" && pane == BIG && (moved.runs.len() > 2 || moved.bounces()) {
             faults.push(format!("{scene} {}x{}, send from {}: the rows moved in runs {:?}{}", pane.0, pane.1, start.label(), moved.runs, if moved.bounces() { " and bounced" } else { "" }));
         }
     }

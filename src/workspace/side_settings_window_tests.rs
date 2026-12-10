@@ -30,7 +30,6 @@ fn turns() -> Vec<Turn> {
     table.push(("thoughts_shown", |config: Config| Config { show_thoughts: Some(false), ..config }));
     table.push(("calls_grouped", |config: Config| Config { thread_calls: Some(ThreadCalls::Grouped), ..config }));
     table.push(("hide_calls", |config: Config| Config { hide_calls: Some(HideCalls::All), ..config }));
-    table.push(("new_page", |config: Config| Config { new_page: Some(false), ..config }));
     table.push(("column_look", |config: Config| Config { thread_width: Some(ThreadWidth::Wide), ..config }));
     table.push(("send_keys", |config: Config| Config { send_with: Some(SendWith::CommandReturn), ..config }));
     table.push(("draws_visuals", |config: Config| Config { draw_visuals: !config.draw_visuals, ..config }));

@@ -60,7 +60,6 @@ mod welcome_settings;
 mod shortcut_keys;
 mod theme_row_least;
 mod thinking_switch;
-mod new_page_switch;
 mod agents_calm;
 mod projects_calm;
 mod tools_calm;

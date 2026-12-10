@@ -38,7 +38,7 @@ fn the_template_says_the_key_in_as_many_words_as_the_default_and_after_the_key_o
     assert_eq!(config.thread_sleep, Some(ThreadSleep::After30), "the template's line says it in as many words");
     assert!(!TEMPLATE.lines().any(|line| line.starts_with("thread_sleep")), "nothing is written until a word is picked");
     let at = |key: &str| TEMPLATE.find(key).unwrap_or_else(|| panic!("{key} is in the template"));
-    assert!(at("# new_page") < at("# thread_sleep") && at("# thread_sleep") < at("# diff_view"), "it stands with the Thread's own choices");
+    assert!(at("# hide_calls") < at("# thread_sleep") && at("# thread_sleep") < at("# diff_view"), "it stands with the Thread's own choices");
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn the_pick_of_the_settings_writes_its_key_once_and_it_is_read_back() {
             assert_eq!(Config::parse(&again).unwrap().thread_sleep(), ThreadSleep::Off, "{again}");
             assert_eq!(again.lines().filter(|line| line.starts_with("thread_sleep = ")).count(), 1, "{again}");
             // The Thread's other choices beside it are not touched by it.
-            assert!(Config::parse(&again).unwrap().new_page() && Config::parse(&again).unwrap().show_thoughts(), "{again}");
+            assert!(Config::parse(&again).unwrap().show_thoughts(), "{again}");
         }
     }
 }

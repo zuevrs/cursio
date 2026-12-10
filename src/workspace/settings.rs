@@ -760,13 +760,6 @@ impl Workspace {
                 chat.update(cx, |chat, cx| chat.set_hide_calls(hide, cx));
             }
         }
-        if new.new_page() != old.new_page() {
-            // The next message that is sent from the end of an open Thread gets a page, or does not, as the switch says.
-            let on = new.new_page();
-            for chat in self.thread_views(cx) {
-                chat.update(cx, |chat, _| chat.set_new_page(on));
-            }
-        }
         if new.thread_width() != old.thread_width() || new.wrap_code() != old.wrap_code() {
             // Every open Thread lays its rows out by the new width and wrap, with no restart.
             let (width, wrap) = (new.thread_width(), new.wrap_code());
@@ -1066,50 +1059,6 @@ mod tests {
 
     /// The pane that shows the Thread.
     const THREAD: PaneId = 91;
-
-    /// Whether the Thread of the pane is given the page for the next message that is sent from its end (`ChatView::set_new_page`).
-    fn gives_pages(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
-        cx.update(|cx| workspace.read(cx).panes[&THREAD].chat.as_ref().expect("the pane has a Thread").read(cx).gives_pages())
-    }
-
-    #[gpui_kit::test]
-    fn the_switch_for_the_new_page_reaches_a_thread_that_is_open_and_no_other_setting_touches_it(cx: &mut TestAppContext) {
-        let (_guard, _handle, workspace) = window(cx, |window, cx| {
-            let mut ws = quiet_workspace(window, cx);
-            tab_of(&mut ws, &[THREAD], "thread", window, cx);
-            ws
-        });
-        // What a program that began a conversation would have told: the pane shows a Thread (its own session, so that no other test reads it).
-        cx.update(|cx| {
-            let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
-            let hello = crate::chat::Event::Hello {
-                who: "omp".into(),
-                cwd: format!("/w/{THREAD}"),
-                ready: true,
-                session: Some(format!("page-switch-test-{THREAD}")),
-            };
-            terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
-        });
-        cx.run_until_parked();
-        assert!(cx.update(|cx| workspace.read(cx).panes[&THREAD].shows_chat()), "the pane shows a Thread");
-        assert!(gives_pages(cx, &workspace), "a Thread gives a page unless the file says it does not");
-        let start = cx.update(|cx| workspace.read(cx).config.clone());
-        // The switch is turned off in the settings: the Thread that is open takes it up, with no restart.
-        let off = Config { new_page: Some(false), ..start.clone() };
-        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&off, cx)));
-        assert!(!gives_pages(cx, &workspace), "the open Thread took the switch");
-        // Another setting that is saved says nothing of the page: the Thread stays as the switch left it.
-        let other = Config { show_thoughts: Some(false), ..off.clone() };
-        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&other, cx)));
-        assert!(!gives_pages(cx, &workspace), "a save of another switch did not put the page back");
-        // The file says it is on, in as many words, or says nothing: the same.
-        let on = Config { new_page: Some(true), ..other.clone() };
-        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&on, cx)));
-        assert!(gives_pages(cx, &workspace), "the open Thread took the switch back");
-        let unsaid = Config { new_page: None, ..off.clone() };
-        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
-        assert!(gives_pages(cx, &workspace), "a file that says nothing is the same as on");
-    }
 
     /// Whether the Thread of the pane offers the grey prediction of the next message (`ChatView::set_suggest_next`).
     fn suggests_next(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {

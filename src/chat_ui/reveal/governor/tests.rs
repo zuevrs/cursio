@@ -448,36 +448,3 @@ fn text_that_is_not_ascii_is_counted_in_characters_and_cut_in_bytes() {
     assert_eq!(frame.chars, cut::chars_of(text));
     assert!(frame.bytes > frame.chars, "two bytes a letter");
 }
-
-#[test]
-fn a_pace_that_is_ended_at_once_shows_all_that_came_at_the_next_look_whatever_the_clock_says() {
-    // A wall that is only begun to come into view: with the clock where it was, `end` shows no more than that, and `end_at_once` all of it (`fix222`).
-    let text = prose(4000, 31);
-    let total = cut::chars_of(&text);
-    let mut gov = Governor::begin(0, 0);
-    gov.arrive(0, total);
-    let begun = gov.show(40, &text);
-    assert!(begun.chars > 0 && begun.chars < total / 2, "{}", begun.chars);
-    gov.end(40);
-    let waits = gov.show(40, &text);
-    assert!(waits.chars < total / 2 && waits.next.is_some(), "the end that waits for the clock shows {} of {total} when the clock does not move", waits.chars);
-    gov.end_at_once();
-    assert!(gov.is_ending());
-    let all = gov.show(40, &text);
-    assert_eq!((all.chars, all.bytes, all.next), (total, text.len(), None), "all of it, at the same time of the clock");
-    // Asked first, the same; and what is shown never goes back.
-    let mut gov = Governor::begin(0, 0);
-    gov.arrive(0, total);
-    gov.end_at_once();
-    assert_eq!(gov.show(0, &text).chars, total);
-    // What came is shown whole, and no more than came: half a word that the stream stopped in is not held back any more.
-    let mut gov = Governor::begin(0, 0);
-    gov.arrive(0, 9);
-    assert!(gov.show(0, "hello wor").chars <= 5, "the half word waits for its rest");
-    gov.end_at_once();
-    let frame = gov.show(0, "hello wor");
-    assert_eq!((frame.chars, frame.bytes, frame.next), (9, 9, None));
-    // What comes after that is in view at once too: a pace that ended keeps no wait.
-    gov.arrive(0, 12);
-    assert_eq!(gov.show(0, "hello world ").chars, 12);
-}

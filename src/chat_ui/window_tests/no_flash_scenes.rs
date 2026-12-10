@@ -33,22 +33,6 @@ const MEASURING: bool = true;
 
 // ---- the stage ---------------------------------------------------------------------------------------------------------------------------
 
-/// The move of the message to its line is on for the scene, as it is in a window with motion, and is given back when the scene ends, also when it fails.
-struct Gliding;
-
-impl Gliding {
-    fn on() -> Self {
-        crate::chat_ui::page::glide_in_test(true);
-        Self
-    }
-}
-
-impl Drop for Gliding {
-    fn drop(&mut self) {
-        crate::chat_ui::page::glide_in_test(false);
-    }
-}
-
 /// The rows are named for the scene (`flash_frames::want`), and not any more when it ends, also when it fails.
 struct Wanting;
 
@@ -112,7 +96,6 @@ pub(super) struct Stage {
     terminal: Entity<Terminal>,
     view: Entity<ChatView>,
     pub(super) rec: Recorder,
-    _glide: Gliding,
     _wanting: Wanting,
     _clock: crate::widgets::TestStepClockGuard,
     _guard: WindowGuard,
@@ -138,7 +121,6 @@ impl Stage {
         (width, height): (f32, f32),
         make: OpensWindow,
     ) -> Stage {
-        let glide = Gliding::on();
         let wanting = Wanting::on();
         let clock = crate::widgets::step_clock_in_test();
         let (guard, handle, terminal, view) = make(cx, true, history);
@@ -148,7 +130,7 @@ impl Stage {
         })
         .expect("the window is open");
         bring_to_front(cx, handle);
-        Stage { handle, terminal, view, rec: Recorder::default(), _glide: glide, _wanting: wanting, _clock: clock, _guard: guard }
+        Stage { handle, terminal, view, rec: Recorder::default(), _wanting: wanting, _clock: clock, _guard: guard }
     }
 
     /// What the agent tells, heard by the window. No frame is drawn.
@@ -515,7 +497,7 @@ fn a_thread_of_200_rows_comes_back(cx: &mut TestAppContext) -> Stage {
     stage
 }
 
-/// The second message of a Thread that is shorter than its pane: the page takes it to the top (A979k: the message went away and came back).
+/// The second message of a Thread that is shorter than its pane: the list goes to it as it does for every message (A979k: the message went away and came back).
 fn the_second_message_of_a_short_thread(cx: &mut TestAppContext) -> Stage {
     let mut stage = Stage::open(cx, Vec::new(), PANE);
     stage.frames(cx, 4);

@@ -80,8 +80,7 @@ fn the_picks_of_the_settings_write_their_key_once_and_it_is_read_back() {
 
 #[test]
 fn the_keys_beside_them_keep_their_own_words() {
-    let config = Config::parse("send_with = \"command-return\"\nthread_width = \"wide\"\nnew_page = false\nwrap_code = true").unwrap();
+    let config = Config::parse("send_with = \"command-return\"\nthread_width = \"wide\"\nwrap_code = true").unwrap();
     assert_eq!((config.thread_width(), config.wrap_code()), (ThreadWidth::Wide, true));
     assert_eq!(config.send_with(), SendWith::CommandReturn);
-    assert!(!config.new_page());
 }

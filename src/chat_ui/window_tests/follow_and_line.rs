@@ -1,7 +1,7 @@
 //! A tool row that comes at the end of a Thread at work, in a window, and what moves the rows above it (`fix81_chat_follow_glide`). The row's
 //! own way (its box and the gap above it, 38 points: more than the 28 of `glide::LONG_ABOVE`) is followed on `Tempo::FOLLOW_LONG`. The line
 //! at the end of the Thread (`design18_thread_alive`) is a move of its own: in a pane that keeps no room under its end (this one is 560 points
-//! high, under `rest::TALL`) it lifts the end of the list by `ROOM` over `Tempo::LEAVE` in the frame in which it comes. Once the line has settled it
+//! high) it lifts the end of the list by `ROOM` over `Tempo::LEAVE` in the frame in which it comes. Once the line has settled it
 //! adds nothing to the glide of the row; a row that comes in the very frame of the line goes up with both moves, and the track of the rows above
 //! holds their sum. This is what `chat_follow_gui.sh` reads in the app: 36.8 / 63.2 / 92.1 per cent at 17 / 33 / 67 ms is the row's own glide, and
 //! the 59.1 / 86.4 that were read before the script let the line settle (r94) are the two moves together. The time is the window's motion clock,

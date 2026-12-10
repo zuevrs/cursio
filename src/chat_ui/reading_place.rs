@@ -168,8 +168,7 @@ impl ChatView {
     /// The item at the top of the list when the reader is away from the end of the Thread, for the window to keep when the pane goes to the
     /// agent's own screen. `None` when the end is in sight (nothing is to be kept: a Thread begins there) or nothing is drawn yet.
     pub(crate) fn reading_place(&self, cx: &App) -> Option<usize> {
-        let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
-        if !self.list.read(cx).is_scrolled_up() || self.rest.page.reads_end(end) {
+        if !self.list.read(cx).is_scrolled_up() {
             return None;
         }
         let spans = self.spans.borrow();

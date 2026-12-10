@@ -90,7 +90,6 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("ClipboardOsc52", vec![Pick::ClipboardOsc52(config::ClipboardOsc52::Write), Pick::ClipboardOsc52(config::ClipboardOsc52::Off)]),
         ("TerminalMinContrast", vec![Pick::TerminalMinContrast(true), Pick::TerminalMinContrast(false)]),
         ("PasteConfirm", vec![Pick::PasteConfirm(true), Pick::PasteConfirm(false)]),
-        ("NewPage", vec![Pick::NewPage(true), Pick::NewPage(false)]),
         ("ThreadSleep", vec![Pick::ThreadSleep(config::ThreadSleep::Off), Pick::ThreadSleep(config::ThreadSleep::After10), Pick::ThreadSleep(config::ThreadSleep::After30)]),
         ("CheckUpdates", vec![Pick::CheckUpdates(true), Pick::CheckUpdates(false)]),
         ("DownloadUpdates", vec![Pick::DownloadUpdates(true), Pick::DownloadUpdates(false)]),

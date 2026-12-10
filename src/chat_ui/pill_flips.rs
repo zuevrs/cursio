@@ -1,6 +1,6 @@
 //! The record of the way back to the latest coming and going (`fix392`, the owner's A794: "when the agent works, a blue Latest button flickers over the
 //! field"). A window of the tests never draws the pill the way a real one orders its frames, so the flash cannot be seen there, and what a real window does
-//! with it is told by this file: every time the word that the kit is told (`ChatView::pill_in_this_frame`, from the numbers of the list: `Page::pill`) is not the
+//! with it is told by this file: every time the word that the kit is told (`ChatView::pill_in_this_frame`, from the numbers of the list: `latest::pill`) is not the
 //! word it was told in the frame before, ONE line is added to `pill-flips.jsonl` in Cursio's data folder, and the newest `KEPT` lines stay:
 //!
 //! ```text
@@ -9,10 +9,10 @@
 //! ```
 //!
 //! `ms` is the time of the clock of this computer, `offered` the word now (the line before it held the other one) and `frames` how many frames the other word held.
-//! `raw` is what the numbers alone say in this frame (the list does not follow its end and its end is further below its box than `RETAKE` points), which is the word
-//! unless a page owns the end and no hand has moved the list yet. `owns_end` says whether a page owns the end of the list in this frame and `end_known` whether the end
-//! of what was said last was drawn in the frame before (a row that came was not): the pill is not asked of it any more, and the line keeps it so that a word that flips
-//! with it can be seen to be no longer the pill's. `viewport` is how tall the box of the list was laid out in points, `content` how tall its rows are (the box's height
+//! `raw` is what the numbers alone say in this frame (the list does not follow its end and its end is further below its box than `RETAKE` points), which is the word.
+//! `owns_end` is false in every line that is written now: it said whether the room under a message that was sent to the top of the list was kept, and the field stays so that older
+//! lines and what reads them keep their shape. `end_known` says whether the end of what was said last was drawn in the frame before (a row that came was not): the pill is not
+//! asked of it, and the line keeps it so that a word that flips with it can be seen to be no longer the pill's. `viewport` is how tall the box of the list was laid out in points, `content` how tall its rows are (the box's height
 //! where they fit in it) and `following` whether the list follows its end (fix399, the owner's A817: a viewport that is shorter for a few frames is read off two lines,
 //! and whether a hand or the window took the list from its end is read off `following`; lines written before it have none of the three, and read back as 0 and false).
 //! `distance` is how many points of rows are below the box (to a tenth: the number that the way back is asked of, against `RETAKE`) and `hand_ms` how many milliseconds ago
@@ -47,14 +47,13 @@ fn no_hand() -> i64 {
 pub(super) struct Flip {
     /// When, in milliseconds since 1970 (`switch_timeline::unix_ms`).
     pub(super) ms: u64,
-    /// What the numbers of the list say in this frame, before a page that owns the end holds the word back: the list does not follow its end and the end is further
-    /// below its box than `RETAKE` points.
+    /// What the numbers of the list say in this frame: the list does not follow its end and the end is further below its box than `RETAKE` points.
     pub(super) raw: bool,
     /// How many frames in a row the other word held, up to this one.
     pub(super) frames: u64,
     /// What the kit was told in this frame (`jump_button`): the word that flipped.
     pub(super) offered: bool,
-    /// A page owns the end of the list in this frame (`Page::owns_the_end`): the one case in which `offered` is not `raw`.
+    /// Always false now (see the top of the file): lines written before a message that was sent stopped being kept at the top of the list say whether a page owned the end.
     pub(super) owns_end: bool,
     /// The end of what was said last was drawn in the frame before (`Spans::end_of` knew it). The pill is not asked of it.
     pub(super) end_known: bool,

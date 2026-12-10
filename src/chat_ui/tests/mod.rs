@@ -19,11 +19,10 @@ mod strip_levels;
 mod strip_lists;
 mod going_back;
 mod language_thread_a;
-mod new_page;
 mod pill_record;
+mod latest_flight;
 mod pill_by_distance;
 mod thoughts_off;
-mod page_fold;
 mod thoughts_and_permissions;
 mod suggested_files;
 mod suggestion_cost;
@@ -33,8 +32,6 @@ mod strip_over;
 mod foot_clear;
 mod foot_strip_shape;
 mod tool_pictures;
-mod page_switch;
-mod send_room;
 mod row_look;
 mod new_room;
 mod new_room_glide;
@@ -188,11 +185,6 @@ mod slash_exit_doors;
 mod slash_upgrade_door;
 // `/mcp`, `/mcps` and `/connectors` as one door to the sheet of the agent's servers, for the agents whose card has servers that are read.
 mod slash_servers_door;
-mod page_over_air;
-// Where the end stood when the page gave it to the follow, for the rows to come to their place as a move (his A1254c).
-mod page_hand_over_stood;
-// Where the page hands the end to the follow while the line keeps its room under the row: where the follow puts the end, and not past it (his A1254c).
-mod page_line_room;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
 mod chip_opens_in_thread;
 // The words of the live line stand 1200 ms before others take their place, and a change of verb rolls in over 300 ms (b2491, his A987a).
@@ -314,8 +306,6 @@ mod vendor_tool_rows;
 mod vendor_read_rows;
 // The time of a helper's row and panel: a row that says Working counts although its call ended, a launch call is timed to the last step of the helper, and a helper that is over keeps its time.
 mod helper_clock;
-// The page and the tray of to-dos: a message that the tray pushes down is where it was, and a message that stands lower than the tray puts it is the reader's move.
-mod page_tray_room;
 // The rows of Hermes Agent's mode menu are found under the id of the option that is its mode, and none of them is the lock.
 mod hermes_mode_kinds;
 // The key that steps the mode passes over the mode that asks nothing, found in both lists of the card (the `Mode` setting's values and an option's).

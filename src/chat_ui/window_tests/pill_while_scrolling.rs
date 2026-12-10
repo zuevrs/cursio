@@ -1,9 +1,9 @@
 //! The way back to the latest while a reader scrolls a Thread whose agent is writing (the owner's third report of the pill over the field that goes away and comes back while he
 //! scrolls). The pill is asked in every frame, and what it asks is the numbers of the list: how far the end of the list is below its box, whether the list follows it, and whether a
-//! hand has moved the list (`Page::pill`). It is not asked which row was drawn in the frame before, and the end of a row that streams is a row that is not drawn in some frames.
+//! hand has moved the list (`latest::pill`). It is not asked which row was drawn in the frame before, and the end of a row that streams is a row that is not drawn in some frames.
 //!
 //! The run: a Thread whose rows reach far beyond its box (the list measures the rows round its box, some two and a half times as tall as the box and no more, whatever the Thread
-//! has before them), a message sent from its end (a page holds), and an answer that grows in nearly every frame. The reader turns the
+//! has before them), a message sent from its end, and an answer that grows in nearly every frame. The reader turns the
 //! wheel up one step, holds for forty frames, reads along the end of the answer (up and down across the places where its end crosses the foot of the box), turns it up in a run, holds
 //! for forty, goes down to the end, up again, and reads along the end once more; a second run does it with the notches of a mouse wheel. In each frame the window says what the kit was
 //! told (`jump_button`): from the frame that sees the hand's move until the end of the list is within `RETAKE` points, the pill is offered in EVERY frame, and it never flips in a frame in
@@ -62,13 +62,13 @@ impl<'a> Run<'a> {
             hears(cx, self.opened, vec![said("word ".repeat(2), false)]);
         }
         self.opened.pass(cx, FRAME);
-        cx.update(|cx| self.opened.view.read(cx).rest.page.forget_told());
+        cx.update(|cx| self.opened.view.read(cx).rest.latest.forget_told());
         self.opened.draw(cx);
         // What the frame was told and what it was told it by (the numbers that the pill read of the list in the frame itself), and how the list stood when it was drawn.
         let (told, extent, place) = cx.update(|cx| {
             let view = self.opened.view.read(cx);
             let list = view.list.read(cx);
-            (view.rest.page.told(), list.extent(), list.place())
+            (view.rest.latest.told(), list.extent(), list.place())
         });
         let told = *told.last().expect("the frame asked the way back");
         let beat = Beat { phase, told: told.offered, below: told.look.below, following: told.look.following, hands: told.look.hands, extent, place };
@@ -115,7 +115,7 @@ impl<'a> Run<'a> {
     }
 }
 
-/// A Thread of rows that reach far beyond its box, with a message just sent from its end: the page holds, and the agent has begun to write.
+/// A Thread of rows that reach far beyond its box, with a message just sent from its end: the list follows its end, and the agent has begun to write.
 fn start(cx: &mut TestAppContext) -> Opened {
     let scene = Scene { name: "pill_scroll", history: finished(TURNS), later: Vec::new(), front: true, find: false };
     let opened = scene.open(cx, BIG);
@@ -183,7 +183,7 @@ fn by_phase(beats: &[Beat], frames: &[usize]) -> String {
 fn the_pill_is_offered_in_every_frame_while_a_reader_is_above_the_end_of_a_thread_that_streams_and_in_none_within_four_points_of_it(cx: &mut TestAppContext) {
     let opened = start(cx);
     let mut run = Run::new(&opened);
-    // The page holds and nobody has touched the list: the answer grows into the room under it, and there is nothing to go back to.
+    // The list follows its end and nobody has touched it: the answer grows at the end, and there is nothing to go back to.
     run.hold(cx, "writing", 20);
     let (box_height, rows) = run.beats.last().expect("frames were drawn").extent;
     assert!(rows >= 2.5 * box_height, "the rows reach far beyond the box: {rows} points of rows in a box of {box_height}");
@@ -316,8 +316,8 @@ fn the_follow_is_let_go_of_by_the_hand_and_taken_again_by_the_hand_that_comes_do
     let opened = start(cx);
     let mut run = Run::new(&opened);
     run.hold(cx, "writing", 12);
-    assert!(run.beats.last().is_some_and(|beat| !beat.told), "no hand has moved the list: the page's own, and no way back");
-    // One step of the wheel takes the list from where the page put it; the row at its top stays there while the answer grows for forty frames, and the way back is up in all of them.
+    assert!(run.beats.last().is_some_and(|beat| !beat.told), "no hand has moved the list: it follows its end, and no way back");
+    // One step of the wheel takes the list from its end; the row at its top stays there while the answer grows for forty frames, and the way back is up in all of them.
     run.wheel(cx, "one step", 40.0);
     let anchor = anchor_of(&opened, cx);
     for k in 0..40 {
@@ -352,7 +352,7 @@ fn box_changes(opened: &Opened, cx: &mut TestAppContext, by: f32) {
 
 #[gpui_kit::test]
 fn what_the_window_does_to_the_list_neither_lets_go_of_the_follow_nor_takes_it_again(cx: &mut TestAppContext) {
-    // A turn at work whose answer the list follows: nobody sent the message from here, so no page holds.
+    // A turn at work whose answer the list follows: nobody sent the message from here.
     let scene = Scene { name: "pill_follow", history: finished(TURNS), later: Vec::new(), front: true, find: false };
     let opened = scene.open(cx, BIG);
     hears(cx, &opened, vec![user("Go through the rows"), Event::Started, said(format!("It begins here. {}", "word ".repeat(30)), true)]);

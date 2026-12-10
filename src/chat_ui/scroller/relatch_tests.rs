@@ -10,10 +10,9 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppCon
 const ROWS: usize = 40;
 const ROW: f32 = 100.0;
 
-/// A list of `ROWS` rows of `ROW` points. `allowed` is what the owner of the list says of the end in a frame (`MessageScroller::with_idle_relatch`).
+/// A list of `ROWS` rows of `ROW` points that takes its end back by itself (`MessageScroller::with_idle_relatch`).
 struct Bare {
     list: Entity<MessageScrollerState>,
-    allowed: Rc<Cell<bool>>,
 }
 
 impl Render for Bare {
@@ -21,7 +20,7 @@ impl Render for Bare {
         let row = |_: usize, _: &mut Window, _: &mut App| div().w_full().h(px(ROW));
         MessageScroller::new("relatch", self.list.clone(), row)
             .jump_button(false)
-            .with_idle_relatch(self.allowed.get())
+            .with_idle_relatch()
             .with_row_style(StyleRefinement::default().pb(px(0.0)))
             .into_any_element()
     }
@@ -59,12 +58,11 @@ fn below(cx: &mut TestAppContext, list: &Entity<MessageScrollerState>) -> f32 {
 fn a_list_that_a_small_step_left_short_of_its_end_follows_it_again_once_the_hand_is_still(cx: &mut TestAppContext) {
     let _guard = probe::lock_window();
     let _clock = crate::widgets::step_clock_in_test();
-    let allowed = Rc::new(Cell::new(true));
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
         gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
             let list = cx.new(|cx| MessageScrollerState::new(ROWS, cx));
-            cx.new(|_| Bare { list, allowed: allowed.clone() })
+            cx.new(|_| Bare { list })
         })
         .expect("a window")
     });
@@ -100,18 +98,6 @@ fn a_list_that_a_small_step_left_short_of_its_end_follows_it_again_once_the_hand
     cx.update(|cx| list.update(cx, |list, cx| list.append(1, cx)));
     frames(cx, handle, &view, 3);
     assert!(!follows(cx, &list) && below(cx, &list) > RETAKE, "what is added is not followed for him");
-
-    // Back at the end by his own way, and two points up again where the owner says that the end is not the list's to take (a page that a sent message keeps): nothing is
-    // taken, however long the hand is still.
-    cx.update(|cx| list.update(cx, |list, cx| list.scroll_to_end(cx)));
-    frames(cx, handle, &view, 3);
-    assert!(follows(cx, &list), "the way to the end gives the end back");
-    allowed.set(false);
-    step_up(cx, &list, 2.0);
-    frames(cx, handle, &view, 2);
-    crate::widgets::advance_clock(Duration::from_secs(2));
-    frames(cx, handle, &view, 2);
-    assert!(!follows(cx, &list), "the owner keeps the end: the list does not take it");
 }
 
 #[test]

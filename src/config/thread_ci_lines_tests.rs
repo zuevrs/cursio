@@ -17,8 +17,8 @@ fn the_line_of_the_checks_is_on_unless_the_file_says_it_is_not() {
 #[test]
 fn the_key_is_its_own_and_no_other_switch_of_the_threads_carries_it() {
     let off = Config::parse("thread_ci_lines = false").unwrap();
-    assert!(off.new_page() && off.show_thoughts() && off.retry_failed_turns(), "the switches beside it stay as they were");
-    let others_off = Config::parse("new_page = false\nshow_thoughts = false\nretry_failed_turns = false").unwrap();
+    assert!(off.show_thoughts() && off.retry_failed_turns(), "the switches beside it stay as they were");
+    let others_off = Config::parse("show_thoughts = false\nretry_failed_turns = false").unwrap();
     assert!(others_off.thread_ci_lines(), "and it is not turned off by them");
 }
 

@@ -5280,8 +5280,8 @@ pub struct Config {
     /// call that failed or that asks) or `answers` (as `all`, and the thoughts have none either). Not said, `none`. Read it through `hide_calls`. Read as ever, never written by Settings since
     /// his A1163d: `thread_calls` says it with `quiet` and `answers`, and wins over this where it has one of those words.
     pub hide_calls: Option<HideCalls>,
-    /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
-    /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
+    /// Read and ignored: a message that is sent goes to the end of the Thread like every other, and the switch `New message at the top` that this key was is gone. A file
+    /// that still has the key is not wrong.
     pub new_page: Option<bool>,
     /// Which key sends a message from the field of a Thread: `return` (not said: Return sends, Shift and Return begin another line) or `command-return` (Command and
     /// Return sends, Return begins another line). Read it through `send_with()`; the file's own word is kept so that a default is not written out.
@@ -6328,11 +6328,6 @@ impl Config {
     /// or a line of the palette that says only one of them shows the switch on, and a press of the switch puts both the same way.
     pub fn compact_layout(&self) -> bool {
         self.density == Density::Compact || self.pane_style == PaneStyle::Compact
-    }
-
-    /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
-    pub fn new_page(&self) -> bool {
-        self.new_page.unwrap_or(true)
     }
 
     /// Which key sends a message from the field of a Thread: Return unless the file says Command and Return.
@@ -7893,11 +7888,6 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the words "quiet" and "answers" of thread_calls, above, which win over this where they are
 # there, and take this out of the file when that choice is pressed.)
 # hide_calls = "none"
-# Whether a message that you send from the end of a thread rises to the top of the list like a
-# new page, with the answer growing under it (in a window that is tall enough). false keeps the
-# thread at its end, as a plain list does; a thread that is open takes it up at its next message.
-# (The settings, Agents, More, switch it on or off.)
-# new_page = true
 # Which key sends a message from the field of a thread. "return": Return sends and Shift and Return
 # begin another line. "command-return": Command and Return sends (Ctrl and Enter on a PC) and Return
 # begins another line, for messages of several paragraphs. (The settings, Agents, More, choose it.)
@@ -10523,25 +10513,10 @@ mod tests {
     }
 
     #[test]
-    fn a_message_may_get_a_page_unless_the_file_says_it_may_not() {
-        assert!(Config::default().new_page());
-        assert_eq!(Config::default().new_page, None, "a default is not written out");
-        assert!(Config::parse("").unwrap().new_page());
-        assert!(!Config::parse("new_page = false").unwrap().new_page());
-        assert!(Config::parse("new_page = true").unwrap().new_page());
-        assert!(Config::parse("new_page = \"no\"").is_err());
-        // The two switches that sit side by side on the Agents page are two keys: one does not carry the other.
-        let thoughts_off = Config::parse("show_thoughts = false").unwrap();
-        assert!(thoughts_off.new_page() && !thoughts_off.show_thoughts());
-        // The template says it, at its default, in a line that is read apart from the tables before it, and next to the switch that it sits
-        // beside on the Agents page.
-        let line: String =
-            TEMPLATE.lines().filter(|line| line.starts_with("# new_page")).map(|line| format!("{}\n", &line[2..])).collect();
-        assert_eq!(line.lines().count(), 1);
-        assert!(Config::parse(&line).unwrap().new_page());
-        assert_eq!(Config::parse(&line).unwrap().new_page, Some(true), "the template's line says it in as many words");
-        let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
-        assert!(at("# show_thoughts") < at("# new_page") && at("# new_page") < at("# diff_view"), "it stands after the thoughts' key and before the next group");
+    fn the_key_of_the_switch_that_is_gone_is_still_read_and_the_template_no_longer_offers_it() {
+        assert_eq!(Config::parse("new_page = false").unwrap().new_page, Some(false), "a file that still has the key keeps parsing");
+        assert!(Config::parse("new_page = \"no\"").is_err(), "and a word that is not a switch is still a mistake");
+        assert!(!TEMPLATE.lines().any(|line| line.contains("new_page")), "the template says nothing of it");
     }
 
     #[test]

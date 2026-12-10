@@ -69,7 +69,7 @@ fn a_row_that_comes_when_the_line_has_settled_never_stands_over_it_and_the_line_
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
     drawn(cx, handle, &view);
-    // The line comes 300 ms after the first frame and lifts the end of this pane (560 points high, under `rest::TALL`) by its room over 200 ms:
+    // The line comes 300 ms after the first frame and lifts the end of this pane (560 points high) by its room over 200 ms:
     // let it be there, and still, before the call comes.
     pass(300);
     drawn(cx, handle, &view);

@@ -96,8 +96,8 @@ impl Column {
         self.heights.extend(after.into_iter().map(|(row, height)| (row - old.len() + count, height)));
     }
 
-    /// The mean height of the rows that were drawn, less the one at `last`: that is the row that holds the blank under the end of the Thread (a page that keeps room under
-    /// the message just sent), which is hundreds of points and a measure of no row.
+    /// The mean height of the rows that were drawn, less the one at `last`: that is the row that holds the room under the end of the Thread (the line of the agent at work, the
+    /// hold of a plugin, the room a bar gives up), which is a measure of no row.
     fn mean(&self, last: usize) -> Option<f64> {
         let (sum, rows) = match self.heights.get(&last) {
             Some(height) => (self.total - f64::from(*height), self.heights.len() - 1),

@@ -19,8 +19,8 @@ fn a_failed_turn_is_sent_again_unless_the_file_says_it_is_not() {
 #[test]
 fn the_key_is_its_own_and_no_other_switch_of_the_page_carries_it() {
     let off = Config::parse("retry_failed_turns = false").unwrap();
-    assert!(off.new_page() && off.show_thoughts() && off.checkpoints_in_chats(), "the switches beside it stay as they were");
-    let others_off = Config::parse("new_page = false\nshow_thoughts = false").unwrap();
+    assert!(off.show_thoughts() && off.checkpoints_in_chats(), "the switches beside it stay as they were");
+    let others_off = Config::parse("show_thoughts = false").unwrap();
     assert!(others_off.retry_failed_turns(), "and it is not turned off by them");
 }
 
@@ -32,7 +32,7 @@ fn the_template_says_the_key_at_its_default_in_a_line_that_is_read_apart_from_th
     assert!(Config::parse(TEMPLATE).unwrap().retry_failed_turns(), "the template's line is a comment: nothing is written until the switch is pressed");
     assert!(!TEMPLATE.lines().any(|line| line.starts_with("retry_failed_turns")));
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
-    assert!(at("# new_page") < at("# retry_failed_turns") && at("# retry_failed_turns") < at("# diff_view"), "it stands after the other switches of the Threads");
+    assert!(at("# hide_calls") < at("# retry_failed_turns") && at("# retry_failed_turns") < at("# diff_view"), "it stands after the other switches of the Threads");
 }
 
 #[test]

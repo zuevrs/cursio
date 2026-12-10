@@ -7,7 +7,7 @@
 use super::*;
 use crate::config::KeepAwake;
 
-/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (see `new_page_switch.rs`).
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (as a script would).
 fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));

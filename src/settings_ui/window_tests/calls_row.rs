@@ -71,14 +71,14 @@ fn a_word_taken_from_the_list_of_the_seven_is_picked(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_reset_of_the_row_takes_the_three_keys_out(cx: &mut TestAppContext) {
     // The three keys at once, as a file that was written by the three older rows has them: the choice is not as it starts, and its Reset is there.
-    let file = "thread_calls = \"answers\"\nshow_thoughts = false\nhide_calls = \"all\"\nnew_page = false\n";
+    let file = "thread_calls = \"answers\"\nshow_thoughts = false\nhide_calls = \"all\"\nretry_failed_turns = false\n";
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::parse(file).unwrap());
     let (picked, _listening) = listen(cx, &view);
     into_view(cx, handle, &view, "settings-thread-calls-reset");
     click(cx, handle, "settings-thread-calls-reset");
     assert_eq!(*picked.borrow(), [Pick::ResetRow(vec![("", "thread_calls"), ("", "show_thoughts"), ("", "hide_calls")])], "the row's three keys and nothing else");
     let after = apply(file, &picked.borrow()[0].changes()).expect("the file is a config");
-    assert!(!after.contains("thread_calls") && !after.contains("show_thoughts") && !after.contains("hide_calls") && after.contains("new_page = false"), "{after}");
+    assert!(!after.contains("thread_calls") && !after.contains("show_thoughts") && !after.contains("hide_calls") && after.contains("retry_failed_turns = false"), "{after}");
 }
 
 #[gpui_kit::test]

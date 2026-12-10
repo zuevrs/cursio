@@ -469,13 +469,6 @@ impl MessageScrollerState {
         true
     }
 
-    /// The list stops following its end and stays where it stands, as it does when a hand turns the wheel up; it follows again when the reader
-    /// is at the end (a click that selects words ends the follow of a message that was sent, `ChatView::page_selected`).
-    pub fn pause_following(&mut self, cx: &mut Context<Self>) {
-        self.list_state.pause_following_tail();
-        cx.notify();
-    }
-
     /// A press on a row that opens or shuts something under it: the list lets go of the end that it follows, so that the pressed row stays where the pointer is and what it opens grows
     /// below it. A list that follows its end keeps the END where it stands and carries the row up by whatever grows under it, out of sight or under what sticks to the top, where a second press
     /// has nothing to land on. Cursor's list does what this does: before a row's disclosure changes it swaps the pin to the bottom for an anchor on that row, at its distance from the top of the box,
@@ -510,9 +503,8 @@ impl MessageScrollerState {
     }
 
     /// Before a frame is laid out: a list that does not follow its end but stands within `RETAKE` points of it, and that no hand has touched for `IDLE`, follows it again (`takes_the_end_back`),
-    /// so that what the frame that is being laid out has grown at the end is followed too. `busy` is a move of the wheel or a key that is on its way, which has the list; `allowed` is the
-    /// Thread's word that nothing keeps the end from the list in this frame (a page that owns the end does, `Page::owns_the_end`), and a press that holds the list (`press`) keeps it
-    /// too. True when the end was taken.
+    /// so that what the frame that is being laid out has grown at the end is followed too. `busy` is a move of the wheel or a key that is on its way, which has the list; `allowed` is
+    /// whether this list takes its end back by itself (`with_idle_relatch`), and a press that holds the list (`press`) keeps it too. True when the end was taken.
     fn relatch(&mut self, now: Instant, busy: bool, allowed: bool) -> bool {
         if !allowed || busy || self.held.is_some() || self.list_state.is_following_tail() {
             return false;
@@ -1093,10 +1085,9 @@ impl MessageScroller {
         }
     }
 
-    /// Whether the list takes its end back by itself when a hand left it a few points short of it and has been off it for `IDLE` (`takes_the_end_back`): the owner of the list says no for a
-    /// frame in which the end is not the list's to take (a page that a sent message keeps owns it).
-    pub fn with_idle_relatch(mut self, allowed: bool) -> Self {
-        self.relatch = allowed;
+    /// The list takes its end back by itself when a hand left it a few points short of it and has been off it for `IDLE` (`takes_the_end_back`).
+    pub fn with_idle_relatch(mut self) -> Self {
+        self.relatch = true;
         self
     }
 

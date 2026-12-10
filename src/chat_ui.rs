@@ -138,7 +138,8 @@ pub(crate) use omp_settings::Door as OmpDoor;
 pub(crate) use omp_settings::stand_in_for_omp;
 // The windows that omp opens on its own screen (its sessions to go back to, its models), drawn over the Thread as ONE sheet (`build66_omp_overlays`).
 mod omp_sheets;
-mod page;
+// Whether the way back to the latest is offered, and the message that was sent and has not come into the conversation yet: the whole of what the end of the list keeps between frames.
+mod latest;
 // What a real window does with the way back to the latest, one line each time its raw word flips (`pill-flips.jsonl`): for the blink over the field while an agent works.
 mod pill_flips;
 // The detector of a flash for scripts and tests (`flashes.jsonl`): every frame written down as a table of places, and one pure function that says what vanished, moved,
@@ -1707,9 +1708,6 @@ pub struct ChatView {
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
     /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
     history: usize,
-    /// Whether a message sent from the end of the Thread may get a page (the switch `New message at the top` of the settings: what the file says
-    /// when the Thread is made, and what the settings say after that, read when the next message is sent: `page_sends`).
-    new_page: bool,
     /// Whether a block whose language is `visual` is drawn as a page (the switch `Draw visuals in replies` of the settings: what the file says when the Thread is made, and what the settings say
     /// after that, `set_draws_visuals`).
     draws_visuals: bool,
@@ -2370,7 +2368,6 @@ impl ChatView {
             text_step: text_size::of_the_thread(),
             hide_calls,
             history,
-            new_page: config_of_the_thread().new_page(),
             draws_visuals: config_of_the_thread().draw_visuals,
             suggest_next: config_of_the_thread().suggest_next(),
             sticky_prompt: config_of_the_thread().sticky_prompt(),
