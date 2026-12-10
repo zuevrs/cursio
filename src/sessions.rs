@@ -46,6 +46,8 @@ mod no_turn_tests;
 mod wall_pin_tests;
 #[cfg(test)]
 mod device_id_tests;
+#[cfg(test)]
+mod tokens_said_tests;
 mod live;
 // A session found by its id alone, wherever its agent filed it (what a Thread that knows an id asks, `live::has_content`).
 mod filed;
