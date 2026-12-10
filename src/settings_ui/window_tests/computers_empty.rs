@@ -13,7 +13,7 @@ fn with_a_computer() -> Config {
 
 #[gpui_kit::test]
 fn a_list_with_only_this_mac_says_what_it_is_for_in_its_card_and_the_field_that_adds_one_is_under_it_with_no_button_between(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, _view) = computers_window(cx, &Config::default());
     let boxes = drawn(cx, handle);
     for name in ["machine-list", "computers-empty", "machine-host"] {
         assert!(boxes.has(name), "{name} is drawn: {:?}", boxes.0.keys().filter(|name| name.starts_with("machine") || name.starts_with("computers")).collect::<Vec<_>>());
@@ -26,7 +26,7 @@ fn a_list_with_only_this_mac_says_what_it_is_for_in_its_card_and_the_field_that_
 
 #[gpui_kit::test]
 fn a_list_with_a_computer_has_not_the_words(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, _view) = computers_window(cx, &with_a_computer());
     let boxes = drawn(cx, handle);
     assert!(boxes.has("machine-list"));
     assert!(!boxes.has("computers-empty"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("computers")).collect::<Vec<_>>());
@@ -35,7 +35,7 @@ fn a_list_with_a_computer_has_not_the_words(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_block_of_the_ssh_agent_stands_with_no_computer_and_says_how_many_keys_the_agent_holds(cx: &mut TestAppContext) {
     say_in_test(Standing::Keys(3), &[]);
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = computers_window(cx, &Config::default());
     let boxes = drawn(cx, handle);
     assert!(boxes.has("ssh-agent-card") && boxes.has("ssh-agent-status"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("ssh")).collect::<Vec<_>>());
     let line = said(cx, &view).lines().find(|line| line.trim_start().starts_with("ssh agent:")).unwrap_or_default().to_string();

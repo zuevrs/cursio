@@ -54,7 +54,6 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     // `Set up` puts it back; the sheet of the Mac, whose button ends the panes, is drawn by `controls::destructive_button` and is not one.
     ("src/settings_ui/leave.rs", 1, "while the sheet that takes Cursio out of all the agents asks: its button Take Cursio out, until it is pressed"),
     ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),
-    ("src/settings_ui/plugins_get.rs", 1, "while the Plugins page is open: Install of a plugin from a line, dim until something is typed"),
     ("src/settings_ui/plugins_page.rs", 2, "while it is asked: Turn on and Remove, the two confirm steps of a plugin (Remove is the card that says what taking a plugin away means; the row's own button stays Quiet)"),
     ("src/settings_ui/schedule_form/view.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations; build171 moved it here with the form's drawing)"),
     // MENDED to the new fact (the Updates page): the row of Cursio is on its own page now, and the lines are written one to a place so that this table counts both.

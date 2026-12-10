@@ -35,10 +35,10 @@ fn the_list_begins_with_general_which_is_the_first_page_of_the_first_cluster() {
     assert_eq!(Page::ALL[0], Page::General, "the settings open on the first page of the list");
     // Mended to the new fact (b2449): the page `Set up this PC` is the twenty-first slot of the enum, standing after the Computers (About stays the last of the list), so it was twenty and is twenty-one.
     // Mended again to the new fact (the Updates page): it stands right before Diagnostics, so the enum has twenty-two slots (About stays the last of the list).
-    assert_eq!(Page::ALL.len(), 22, "mended to the new fact (b2756): the Accounts page is the nineteenth slot of the enum, standing after the page of the plans (About stays the last of the list)");
+    assert_eq!(Page::ALL.len(), 21, "mended to the new fact: the page `Places` is gone (its table of limits is in docs/plugins.md), so the enum has one slot less (About stays the last of the list)");
     // Customize is a sheet and has no row, the plans are drawn on the Accounts page and have none, the page of macOS permissions has none in a Windows list, and the page that sets a PC up has none in a Mac's:
-    // a list is eighteen long on either (mended to the new fact: the plans' own row went into the Accounts page).
-    assert_eq!(Page::listed_pages().len(), 18 + usize::from(Page::Permissions.listed()) + usize::from(Page::PcSetup.listed()), "Customize is a sheet and the plans have no row");
+    // a list is seventeen long on either (mended to the new fact: the page `Places` had a row of its own).
+    assert_eq!(Page::listed_pages().len(), 17 + usize::from(Page::Permissions.listed()) + usize::from(Page::PcSetup.listed()), "Customize is a sheet and the plans have no row");
     assert_eq!(Page::listed_pages()[0], Page::General);
     assert_eq!((Page::General.title(), Page::General.name()), ("General", "general".to_string()));
     // MENDED to the NEW fact (the calm list has no groups with a name over them): the five words Personal, Work, Agents, Integrations, Automation and About that each page had are gone; a page is

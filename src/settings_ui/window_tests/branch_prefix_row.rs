@@ -32,10 +32,12 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 #[gpui_kit::test]
 fn the_block_stands_after_the_rows_of_worktrees_and_a_search_finds_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let items = items_of(cx, handle, &view);
+    let items = flat_items_with_folds(&items);
     let at_block = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Branch prefix")).expect("the page has the block");
     let at_row = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("the page has the row {title}"));
-    assert!(at_block > at_row("Worktree for each new Task") && at_block > at_row("Clean up merged Tasks"), "after the rows of Worktrees, and not at the head of the page");
+    assert!(at_block > at_row("New Task Worktree") && at_block > at_row("Clean merged Tasks"), "after the rows of Worktrees, and not at the head of the page");
     let boxes = drawn(cx, handle);
     for name in ["branch-prefix-field", "branch-prefix-use", "branch-prefix-reset"] {
         assert!(boxes.has(name), "{name} is on the page: {:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -49,6 +51,7 @@ fn the_block_stands_after_the_rows_of_worktrees_and_a_search_finds_it(cx: &mut T
 #[gpui_kit::test]
 fn the_field_shows_the_prefix_in_use_and_use_picks_what_was_typed_and_reset_takes_the_key_out(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let (picked, _listening) = listen(cx, &view);
     assert_eq!(held(cx, &view), "cursio/", "the prefix in use, while the file says none");
     assert!(said(cx, &view).contains("  worktrees: branch prefix cursio/\n"), "{}", said(cx, &view));
@@ -63,6 +66,7 @@ fn the_field_shows_the_prefix_in_use_and_use_picks_what_was_typed_and_reset_take
     // The pick is written and read back, and the window shows it.
     let written = crate::config_edit::apply("", &picked.borrow()[0].changes()).unwrap();
     show(cx, handle, &view, &Config::parse(&written).unwrap());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     assert!(said(cx, &view).contains("  worktrees: branch prefix rz/\n"), "{}", said(cx, &view));
     scrolled_press(cx, handle, &view, "branch-prefix-use");
     assert_eq!(picked.borrow().len(), 1, "the same again picks nothing");
@@ -72,6 +76,7 @@ fn the_field_shows_the_prefix_in_use_and_use_picks_what_was_typed_and_reset_take
     scrolled_press(cx, handle, &view, "branch-prefix-use");
     assert_eq!(picked.borrow().last(), Some(&Pick::WorktreeBranchPrefix(Some(String::new()))));
     show(cx, handle, &view, &Config { worktree_branch_prefix: Some(String::new()), ..Config::default() });
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     assert!(said(cx, &view).contains("  worktrees: branch prefix none\n"), "{}", said(cx, &view));
 
     // Reset: the key goes, and the field shows what is in use again.
@@ -83,6 +88,7 @@ fn the_field_shows_the_prefix_in_use_and_use_picks_what_was_typed_and_reset_take
 #[gpui_kit::test]
 fn return_in_the_field_does_what_use_does(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let (picked, _listening) = listen(cx, &view);
     typed(cx, handle, &view, "feature/");
     super::keyboard_page::touch(cx, handle, &view, "branch-prefix-field");
@@ -94,6 +100,7 @@ fn return_in_the_field_does_what_use_does(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_prefix_that_git_would_refuse_is_told_and_nothing_is_picked(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let (picked, _listening) = listen(cx, &view);
     for bad in ["a b/", "-x/", "/x", "a..b/", "a.lock/"] {
         typed(cx, handle, &view, bad);

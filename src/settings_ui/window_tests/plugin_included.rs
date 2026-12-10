@@ -26,6 +26,9 @@ fn tell(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 fn a_plugin_that_comes_with_cursio_says_so_has_no_remove_and_says_what_it_declares(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
     tell(cx, handle, &view, vec![plugin("grounds", true, true), plugin("mine", false, true)]);
+    // What a plugin says of itself stands under its line, which a press opens.
+    plugin_open(cx, handle, "grounds");
+    plugin_open(cx, handle, "mine");
 
     let boxes = drawn(cx, handle);
     let seen = || boxes.0.keys().collect::<Vec<_>>();

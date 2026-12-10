@@ -29,9 +29,9 @@ fn a_wrong_address_is_told_under_the_address_and_not_under_the_name(cx: &mut Tes
     connect(cx, handle, &view, "me@bad host", "xbox");
     let page = drawn(cx, handle);
     assert!(said(cx, &view).contains("machine note: That address is not valid"), "the refusal is the address's");
-    let (host, note, open, name) = (page.at("machine-host"), page.at("machine-host-note"), page.at("machine-name-open"), page.at("machine-name"));
+    let (host, note, name) = (page.at("machine-host"), page.at("machine-host-note"), page.at("machine-name"));
     assert!(note.y >= host.bottom() && note.y - host.bottom() < 12.0, "the sentence is right under the address box: {host:?} {note:?}");
-    assert!(note.bottom() <= open.y && open.bottom() <= name.y, "and over Name it and the name box, which it is not about: {note:?} {open:?} {name:?}");
+    assert!(note.bottom() <= name.y, "and over the name box, which it is not about: {note:?} {name:?}");
     assert!(!page.has("machine-name-note"), "the name has nothing to say");
 }
 
@@ -45,7 +45,7 @@ fn a_name_that_is_taken_is_told_under_the_name(cx: &mut TestAppContext) {
     assert!(said(cx, &view).contains("machine note: There is one with that name already"));
     let (name, note) = (page.at("machine-name"), page.at("machine-name-note"));
     assert!(note.y >= name.bottom() && note.y - name.bottom() < 12.0, "the sentence is right under the name box that is open: {name:?} {note:?}");
-    assert!(page.at("machine-host-note").h > 0.0 && page.at("machine-host-note").bottom() <= page.at("machine-name-open").y, "the row under the address stays, and is empty");
+    assert!(page.at("machine-host-note").h > 0.0 && page.at("machine-host-note").bottom() <= name.y, "the row under the address stays, and is empty");
 }
 
 /// Return in the name box that is open and empty (b903): the name is the one thing that the form does not need (it is made from where ssh goes),

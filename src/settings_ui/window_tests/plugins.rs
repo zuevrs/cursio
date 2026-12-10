@@ -47,6 +47,9 @@ fn plugins_page_draws_get_plugins_provenance_update_rollback_and_catalog_control
         })
     }).unwrap();
 
+    // The line of the plugin is open and the rows behind `More` are shut: a person opens each to reach what is under it.
+    plugin_open(cx, handle, "open-prs");
+    fold_open(cx, handle, &view, super::plugins_page::MORE_ID);
     let boxes = drawn(cx, handle);
     for control in [
         "plugin-card-open-prs",
@@ -76,6 +79,13 @@ fn plugins_page_draws_get_plugins_provenance_update_rollback_and_catalog_control
     }).unwrap();
     drawn(cx, handle);
     click(cx, handle, "plugins-install");
+    // The catalog is narrowed to what is typed above it, so the field is emptied before an entry of it is pressed.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.type_plugin_install("", window, cx);
+        });
+    }).unwrap();
+    drawn(cx, handle);
     click(cx, handle, "catalog-install-ci-watch");
 
     assert_eq!(

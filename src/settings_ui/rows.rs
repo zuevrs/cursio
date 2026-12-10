@@ -7,7 +7,7 @@
 //! (`CURSIO_BLESS=1`, which the test says), and a row that a page loses loses its door the same way. A door is found by the NAME of the row; what a row is found by in Settings
 //! (its words) is what the search of that window is for.
 //!
-//! The pages whose rows are a person's own things (projects, automations, plugins) or only say how things stand (Diagnostics, macOS permissions, Places, Usage and limits) have no
+//! The pages whose rows are a person's own things (projects, automations, plugins) or only say how things stand (Diagnostics, macOS permissions, Usage and limits) have no
 //! doors: what they list has its words in the palette, or is no setting. The keys of the commands, which the Keyboard page lists one by one, are reached by the name of each command.
 
 use super::{Page, mac_only, switches};

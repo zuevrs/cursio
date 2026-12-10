@@ -1,7 +1,7 @@
-//! The fold `Your projects` of the Projects page (a project's name and logo, `[projects."/folder"]` keys `name` and `logo`): it is the last part of the page, so that nothing above it moves; it is
-//! shut while no project has been given words and open once one has; its form is about one of the projects the window lists; a choice of another project shows what that one was given;
-//! `Use` (and Return in a field) picks what differs from what the project has, and `Use the folder's name` takes the keys out; a name that is too long is refused under the field
-//! and nothing is picked; and a search finds the fold. Nothing here pins a size, a colour or a word.
+//! The list of projects at the head of the Projects page (a project's name and logo, `[projects."/folder"]` keys `name` and `logo`): a line for each project the window lists, shut until a press opens it; what
+//! stands under an open line is about that project, and a press on another line shows what that one was given; `Use` (and Return in a field) picks what differs from what the project has, and
+//! `Use the folder's name` takes the keys out; a name that is too long is refused under the field and nothing is picked; a line says the branch the folder has checked out and the agent a new Thread starts
+//! with where one is named; and a search finds the list. Nothing here pins a size, a colour or a word.
 
 use super::*;
 use crate::testkit::atomic_file::kit;
@@ -44,45 +44,63 @@ pub(super) fn scrolled_press(cx: &mut TestAppContext, handle: AnyWindowHandle, v
     click(cx, handle, name);
 }
 
-/// The fold is opened by its line, as a person does.
+/// The line of the project at `at` in the list is pressed, as a person opens it.
+pub(super) fn line_pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, at: usize) {
+    scrolled_press(cx, handle, view, &format!("project-line-{at}"));
+}
+
+/// The first project of the list is opened by its line.
 pub(super) fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
-    scrolled_press(cx, handle, view, "settings-advanced-your-projects");
+    line_pressed(cx, handle, view, 0);
+    drawn(cx, handle);
 }
 
 #[gpui_kit::test]
-fn the_fold_is_the_last_part_of_the_page_and_shut_while_no_project_was_given_words(cx: &mut TestAppContext) {
+fn the_list_has_a_line_for_each_project_and_what_is_done_to_one_is_behind_its_line_until_a_press_opens_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let (alpha, beta) = two();
     known(cx, handle, &view, &[alpha, beta]);
     let items = items_of(cx, handle, &view);
-    let at = items.iter().position(|item| matches!(item, Item::Advanced(group) if group.id == "your-projects")).expect("the page has the fold");
-    assert_eq!(at, items.len() - 1, "the last part of the page, and nothing above it moves");
-    assert!(matches!(&items[at], Item::Advanced(group) if !group.open), "shut while nothing was given");
+    assert!(items.iter().any(|item| matches!(item, Item::Card { label, .. } if *label == "Your projects")), "the list is one card of the page");
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("settings-advanced-your-projects"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!boxes.has("your-project-use"), "the form is behind the line");
+    for name in ["project-line-0", "project-line-1"] {
+        assert!(boxes.has(name), "{name} is a line of the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    assert!(!boxes.has("your-project-use"), "what is done to a project is behind its line");
+    assert!(said(cx, &view).contains("  your projects: 2 listed, 0 given words\n"), "{}", said(cx, &view));
     opened(cx, handle, &view);
     let boxes = drawn(cx, handle);
-    for name in ["select-your-project", "your-project-name", "your-project-logo", "your-project-use", "your-project-reset"] {
-        assert!(boxes.has(name), "{name} is in the fold: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    for name in ["project-detail-0", "your-project-name", "your-project-logo", "your-project-use", "your-project-reset", "project-agent-row-0"] {
+        assert!(boxes.has(name), "{name} is under the open line: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    assert!(said(cx, &view).contains("  your projects: 2 listed, 0 given words\n"), "{}", said(cx, &view));
+    assert!(!boxes.has("project-detail-1"), "one line is open at a time");
+    // A second press on the open line shuts it.
+    line_pressed(cx, handle, &view, 0);
+    assert!(!drawn(cx, handle).has("your-project-use"), "the line shut");
     for typed in ["rename", "logo", "your projects"] {
         let found = super::agent_list::found(cx, handle, &view, typed);
-        assert!(found.iter().any(|row| row.ends_with("/Your projects")), "{typed:?} finds the fold: {found:?}");
+        assert!(found.iter().any(|row| row.ends_with("/Your projects")), "{typed:?} finds the list: {found:?}");
     }
 }
 
 #[gpui_kit::test]
-fn the_fold_is_open_by_itself_once_a_project_was_given_a_name(cx: &mut TestAppContext) {
+fn a_page_that_lists_no_project_says_so_in_one_line_and_has_no_form(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    known(cx, handle, &view, &[]);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("projects-none"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("project-line-0") && !boxes.has("your-project-use"), "no line and no form");
+}
+
+#[gpui_kit::test]
+fn a_project_that_was_given_a_name_has_its_line_open_nowhere_but_its_fields_hold_the_words(cx: &mut TestAppContext) {
     let (alpha, beta) = two();
     let config = Config::parse(&format!("[projects.\"{}\"]\nname = \"Daily pages\"\n", crate::testkit::in_toml(&alpha))).unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
     known(cx, handle, &view, &[alpha, beta]);
-    let items = items_of(cx, handle, &view);
-    assert!(items.iter().any(|item| matches!(item, Item::Advanced(group) if group.id == "your-projects" && group.open)), "open: something was given");
-    let boxes = drawn(cx, handle);
-    assert!(boxes.has("your-project-use"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!drawn(cx, handle).has("your-project-use"), "a name does not open the line");
+    assert_eq!(held(cx, &view).0, "Daily pages");
+    assert!(said(cx, &view).contains("  your projects: 2 listed, 1 given words\n"), "{}", said(cx, &view));
 }
 
 #[gpui_kit::test]
@@ -125,7 +143,7 @@ fn use_picks_the_name_and_the_logo_that_differ_and_the_window_draws_the_project_
 }
 
 #[gpui_kit::test]
-fn a_choice_of_another_project_shows_what_that_one_was_given_and_return_in_a_field_does_what_use_does(cx: &mut TestAppContext) {
+fn a_press_on_another_line_shows_what_that_project_was_given_and_return_in_a_field_does_what_use_does(cx: &mut TestAppContext) {
     let (alpha, beta) = two();
     let text = format!(
         "[projects.\"{}\"]\nname = \"First\"\nlogo = \"1\"\n\n[projects.\"{}\"]\nname = \"Second\"\n",
@@ -136,9 +154,10 @@ fn a_choice_of_another_project_shows_what_that_one_was_given_and_return_in_a_fie
     let (picked, _listening) = listen(cx, &view);
     known(cx, handle, &view, &[alpha.clone(), beta.clone()]);
     assert_eq!(held(cx, &view), ("First".to_string(), "1".to_string()), "the first project listed is the one of the form");
-    scrolled_press(cx, handle, &view, "select-your-project");
-    click(cx, handle, "your-project-second");
-    assert_eq!(held(cx, &view), ("Second".to_string(), String::new()), "the project that was chosen, with what it was given");
+    line_pressed(cx, handle, &view, 1);
+    drawn(cx, handle);
+    assert_eq!(held(cx, &view), ("Second".to_string(), String::new()), "the project that was pressed, with what it was given");
+    assert!(drawn(cx, handle).has("project-detail-1"), "and its line is the open one");
     typed(cx, handle, &view, "Second one", "");
     super::keyboard_page::touch(cx, handle, &view, "your-project-name");
     cx.update_window(handle, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");
@@ -164,8 +183,41 @@ fn a_name_that_is_too_long_is_refused_under_the_field_and_nothing_is_picked(cx: 
     assert_eq!(picked.borrow().len(), 2, "what fits is picked");
 }
 
+#[gpui_kit::test]
+fn a_line_says_the_branch_the_folder_has_checked_out_and_the_agent_a_new_thread_starts_with_where_one_is_named(cx: &mut TestAppContext) {
+    // Folders of its own: the pair of `two` is made again by every test that asks for it, and a test that runs beside this one would take the `.git` out of it.
+    let (alpha, beta) = (kit::folder("yours-branch-alpha"), kit::folder("yours-branch-beta"));
+    std::fs::create_dir_all(alpha.join(".git")).unwrap();
+    std::fs::write(alpha.join(".git").join("HEAD"), "ref: refs/heads/feature/lists\n").unwrap();
+    let config = Config::parse(&format!("[projects.\"{}\"]\ndefault_chat_agent = \"Mine\"\n", crate::testkit::in_toml(&beta))).unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
+    known(cx, handle, &view, &[alpha, beta]);
+    let said = said(cx, &view);
+    assert!(said.contains("| branch feature/lists"), "{said}");
+    assert!(said.contains("| agent Mine"), "{said}");
+    assert!(drawn(cx, handle).has("project-agent-1"), "the agent is on the line of the project that names it");
+}
+
 #[test]
-fn the_reference_names_the_fold_of_the_keys() {
+fn the_branch_is_read_from_the_head_of_the_folder_or_of_the_worktree_it_points_to_and_from_nothing_else() {
+    let repo = kit::folder("branch-of-repo");
+    assert_eq!(crate::settings_ui::your_projects::branch_of(&repo), None, "a folder that is no repository has none");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert_eq!(crate::settings_ui::your_projects::branch_of(&repo).as_deref(), Some("main"));
+    std::fs::write(repo.join(".git").join("HEAD"), "0123456789abcdef0123456789abcdef01234567\n").unwrap();
+    assert_eq!(crate::settings_ui::your_projects::branch_of(&repo), None, "a detached head names no branch");
+    // A Worktree has a `.git` file that says where its own head is kept.
+    let tree = kit::folder("branch-of-tree");
+    let home = repo.join(".git").join("worktrees").join("tree");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("HEAD"), "ref: refs/heads/task-one\n").unwrap();
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", home.display())).unwrap();
+    assert_eq!(crate::settings_ui::your_projects::branch_of(&tree).as_deref(), Some("task-one"));
+}
+
+#[test]
+fn the_reference_names_the_list_of_the_keys() {
     let reference = include_str!("../../../docs/REFERENCE.md");
     // The keys of a project's table are the row of that table among the tables of their own (the top table is for the keys of the top of the file).
     let row = reference.lines().find(|line| line.starts_with("| `[projects.\"/folder\"]` |")).expect("REFERENCE.md has a row for the table of a project");

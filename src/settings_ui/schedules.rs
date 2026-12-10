@@ -1,10 +1,9 @@
 //! The Automations page of the settings (`Page::Schedules`): "New automation" at the top, at the right of the line that names the
 //! list (the form is `schedule_form.rs`, and takes that line's place while it is open), and under it one row for each automation
-//! of the config. A row is one line: a dot that says how it stands, its name, when it runs in words, how long to the next run
-//! (`in 13h`: the line says it at rest, `build171_automation_form_calm`), how its last run went in one word, and its switch; in a narrow
-//! window the words of the time give their place to the next run, and the open row has them. A press on the line opens the rest under
-//! it: when it comes next, what it starts, how its runs went, and
-//! Run now, Edit and Delete. The ones the config's reader refused are a line and the one sentence of what is wrong with them. A
+//! of the config. A row is one line: a dot that says how it stands, its name, how long to the next run (`in 13h`) and its switch;
+//! a run that failed, needs the person or goes on has its word before that, and a failed one has under the line the one line of why it
+//! failed with `Open Thread`. A press on the line opens the rest under it: when it runs in words, when it comes next, what it starts, how
+//! its runs went, and Run now, Edit and Delete. The ones the config's reader refused are a line and the one sentence of what is wrong with them. A
 //! page with none says so in one line and lists four to start from; a press on one opens the form with it filled in. The way to
 //! the file is the link at the foot of the Settings window: the form writes the keys it knows, and the rest is said there.
 
@@ -22,20 +21,13 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 const MOST_HISTORY: usize = 6;
 /// How many rows a list has before only the ones near the screen are drawn.
 const WINDOWED_FROM: usize = 16;
-/// How wide the word for the last run is: the same in every row, so that the words line up whichever each says (Said, Needs you).
+/// How wide the word for the last run is where the list says one it has no room for (a row that is refused): the same in every such row, so that the words line up.
 const RESULT_WIDTH: f32 = 64.0;
-/// How wide the words that say when it runs may be before they are cut with an ellipsis: the name keeps the rest of the line.
-const WHEN_WIDTH: f32 = 220.0;
-/// How wide the words for the next run are in a wide window (`in 13h`, `in 12h 40m`, `Due now`): the same in every row, also in a row that has none, so
-/// that the words of the time and the words for the last run line up whichever row says what. A narrow window gives each its own width.
+/// How wide the words for the next run are in a wide window (`in 13h`, `in 12h 40m`, `Due now`): the same in every row, also in a row that has none, so that the switches line up
+/// whichever row says what. A narrow window gives each its own width.
 const NEXT_WIDTH: f32 = 72.0;
-/// How big the mark of the agent that an automation starts is, before its name.
-const AVATAR: f32 = 20.0;
-/// One dot of the small chart of a row's last runs, and the gap between two of them.
-const SPARK_DOT: f32 = 5.0;
-const SPARK_GAP: f32 = 3.0;
-/// How wide the chart is with all its dots: the same room in every row, so that the word for the last run lines up whichever row has how many runs.
-const SPARK_WIDTH: f32 = MOST_HISTORY as f32 * SPARK_DOT + (MOST_HISTORY - 1) as f32 * SPARK_GAP;
+/// The most letters of why a run failed that the one line under its row shows: the rest is in the Thread that `Open Thread` opens, and in the history of the open row.
+const REASON_LETTERS: usize = 90;
 
 /// What the search of the settings finds the page's blocks by, besides their words over them.
 /// Besides what the blocks said before, it keeps the words of the strip and of the line about the file that this page no longer has
@@ -90,14 +82,10 @@ fn history_line(run: &Run, row_tells_it: bool, now: i64) -> String {
 #[derive(Clone)]
 struct CachedRow {
     standing: Standing,
-    /// When it runs, in words: all the line has of the time.
+    /// When it runs, in words: the open row has them first.
     when: String,
-    /// How its last run went, in one word.
+    /// How its last run went, in one word: the line says it only where it is not the quiet kind (failed, asks, goes on).
     result: &'static str,
-    /// How its last runs went, the oldest first: the dots of the small chart before that word.
-    recent: Vec<Status>,
-    /// What the card of the agent that it starts calls it, when its word names one: the mark before its name.
-    agent: Option<&'static str>,
     /// Why it is off, when the guard switched it off (after failures in a row), said first when the row is open.
     guard: Option<String>,
     /// What it is for, in its owner's words (`about`), said under that when the row is open.
@@ -185,17 +173,6 @@ fn recent_of(history: &[Run], name: &str) -> Vec<Status> {
     recent
 }
 
-/// The dot of a run in the chart: how that run ended, in the tones of the dot at the head of the row.
-fn spark_ink(status: Status, theme: &Theme) -> Hsla {
-    match status {
-        Status::Done => theme.ok,
-        Status::Failed | Status::TimedOut => theme.danger,
-        Status::NeedsYou => theme.waiting,
-        Status::Running => theme.working(),
-        Status::Skipped | Status::Quiet => theme.text_faint,
-    }
-}
-
 /// What the card of the agent that an automation starts calls it, where the agent's word names a card: a word that none names is a command and has no mark.
 fn agent_of(schedule: &ScheduleConfig) -> Option<&'static str> {
     let word = schedule.agent.as_deref()?;
@@ -268,6 +245,23 @@ fn refused_words(problem: &str) -> Refused {
         }
     };
     Refused { name, said: tr_f!("Not read: {said}", said = said), named, when }
+}
+
+/// Why a run failed, in the one line the row shows under itself: the first line of what the run's note says, cut to `REASON_LETTERS`. Nothing where the run said nothing, so that the row
+/// says the word of how it went instead.
+pub(super) fn failure_reason(run: &Run) -> Option<String> {
+    let line = run.note.as_deref()?.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(crate::graphemes::head(line, REASON_LETTERS).to_string())
+}
+
+/// What a row says under itself when its last run failed: the run's number, why (the first line of its note, or the word for how it ended where the run said nothing) and whether the run
+/// has a Thread to open. Nothing for a row whose last run did not fail.
+fn failure_of(history: &[Run], name: &str, standing: Standing, result: &str) -> Option<(u64, String, bool)> {
+    if standing != Standing::Failed {
+        return None;
+    }
+    let run = runs::last_run(history, name)?;
+    Some((run.id, failure_reason(run).unwrap_or_else(|| result.to_string()), !run.seats.is_empty()))
 }
 
 impl SettingsView {
@@ -379,8 +373,6 @@ impl SettingsView {
             standing: standing_of(schedule.enabled, history, &schedule.name),
             when: when_line(schedule, history),
             result: result_of(history, &schedule.name),
-            recent: recent_of(history, &schedule.name),
-            agent: agent_of(schedule),
             guard: (!schedule.enabled && runs::guarded(history, &schedule.name).is_some()).then(guard_words),
             about: schedule.about_text().map(str::to_string),
             next_line: next_line(schedule, history, now),
@@ -496,9 +488,10 @@ impl SettingsView {
         named(self.list_card(rows), || "schedule-list".to_string())
     }
 
-    /// One automation: a line, and under it, once the line is pressed, the rest. The line is a dot that says how it stands, its name,
-    /// when it runs in words, how it last went in one word, a chevron and its switch (which is not part of the press). What the
-    /// person asked of it (a run, a delete) is told inside the open part.
+    /// One automation: a line, and under it, once the line is pressed, the rest. The line is a dot that says how it stands, its name, how long to
+    /// its next run and its switch (which is not part of the press); a run that failed, needs the person or goes on says so in one word before the
+    /// next run. A failed one has, under the line and open or not, the one line of why it failed and the way into its Thread. What the person asked of
+    /// it (a run, a delete) is told inside the open part.
     fn schedule_row(&self, ix: usize, schedule: &ScheduleConfig, now: i64, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let n = ix + 1;
@@ -513,30 +506,19 @@ impl SettingsView {
             Standing::Going => (theme.working(), theme.text_dim),
         };
         let (press_name, switch_name) = (name.clone(), name.clone());
-        // In a narrow window the line has no room for the words of the time and the next run beside a name (a name of seven letters has 57 points at 410): the next
-        // run stays, since it is what the line is for, and the open row has the words.
+        // In a narrow window the next run has no fixed room: it takes what it says.
         let narrow = self.rows_wrap.get();
-        let when = cached.when.clone();
         let next = cached.next.clone().map(|next| {
             named(
                 div().flex_none().when(!narrow, |column| column.w(px(NEXT_WIDTH))).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(next)),
                 move || format!("schedule-next-{n}"),
             )
         });
-        // The mark of the agent that it starts, before its name: an automation that runs a command has none.
-        let avatar = cached.agent.map(|title| named(crate::welcome_ui::agent_tile(theme, title, AVATAR, None), move || format!("schedule-avatar-{n}")));
-        // A small chart of how its last runs went, the oldest at the left and the newest beside the word for how it went; a narrow window keeps the word alone.
-        let spark = (!narrow).then(|| {
+        // A word before the next run only for what is not quiet: a run that failed, one that asks, one that goes on. A row that is fine says it with its dot.
+        let told = matches!(cached.standing, Standing::Failed | Standing::Asks | Standing::Going).then(|| {
             named(
-                div()
-                    .flex_none()
-                    .w(px(SPARK_WIDTH))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(SPARK_GAP))
-                    .children(cached.recent.iter().map(|&status| widgets::dot(spark_ink(status, &theme), SPARK_DOT))),
-                move || format!("schedule-spark-{n}"),
+                div().flex_none().whitespace_nowrap().text_size(px(12.0)).text_color(ink).child(cached.result),
+                move || format!("schedule-result-{n}"),
             )
         });
         let press = named(
@@ -545,7 +527,6 @@ impl SettingsView {
                 .id(("schedule-row", ix))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&press_name, cx)))
                 .child(widgets::dot(dot, 8.0))
-                .children(avatar)
                 .child(named(
                     div()
                         .flex_1()
@@ -559,28 +540,10 @@ impl SettingsView {
                         .child(SharedString::from(name.clone())),
                     move || format!("schedule-text-{n}"),
                 ))
-                .when(!narrow, |line| {
-                    line.child(named(
-                        div()
-                            .min_w_0()
-                            .max_w(px(WHEN_WIDTH))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(12.0))
-                            .text_color(theme.text_dim)
-                            .child(SharedString::from(when)),
-                        move || format!("schedule-when-{n}"),
-                    ))
-                })
-                // A wide window keeps the place of the next run in a row that has none, so that the rows line up.
+                .children(told)
+                // A wide window keeps the place of the next run in a row that has none, so that the switches line up.
                 .when(next.is_none() && !narrow, |line| line.child(div().flex_none().w(px(NEXT_WIDTH))))
                 .children(next)
-                .children(spark)
-                .child(named(
-                    div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(ink).child(cached.result),
-                    move || format!("schedule-result-{n}"),
-                ))
                 .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
                 &format!("schedule-row-{n}"),
                 cx,
@@ -589,12 +552,57 @@ impl SettingsView {
         );
         let switch = self.switch_for(("schedule-on", ix), format!("schedule-switch-{n}"), schedule.enabled, move |on| Pick::ScheduleEnabled(switch_name.clone(), on), cx);
         let line = self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(switch));
-        div().flex_none().flex().flex_col().child(line).when(open, |row| row.child(self.schedule_unfolded(ix, schedule, &cached, narrow, now, cx)))
+        let failure = self.schedule_failure(ix, schedule, &cached, cx);
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(line)
+            .children(failure)
+            .when(open, |row| row.child(self.schedule_unfolded(ix, schedule, &cached, now, cx)))
     }
 
-    /// What a row says once it is pressed: when it comes next, what it starts, how its last runs went and what can be done to it.
+    /// The one line under a row whose last run failed: why, in the words of the run's note cut to a line, and the way into the Thread that the run began (`Open Thread`, where it
+    /// has a pane that is still to be found; the shell says so if it is gone). Nothing for a row whose last run did not fail.
+    fn schedule_failure(&self, ix: usize, schedule: &ScheduleConfig, cached: &CachedRow, cx: &mut Context<Self>) -> Option<Div> {
+        let (id, reason, has_thread) = failure_of(&self.schedules.history, &schedule.name, cached.standing, cached.result)?;
+        let theme = self.theme;
+        let n = ix + 1;
+        let thread = has_thread.then(|| {
+            named(
+                widgets::button(("schedule-thread", ix), tr!("Open Thread"), Kind::Quiet, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenRun(id)))),
+                move || format!("schedule-thread-{n}"),
+            )
+        });
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::MD))
+                .pl(px(controls::MD + 8.0 + controls::MD))
+                .pr(px(controls::MD))
+                .pb(px(controls::SM))
+                .child(named(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(theme.danger)
+                        .child(SharedString::from(reason)),
+                    move || format!("schedule-why-{n}"),
+                ))
+                .children(thread),
+        )
+    }
+
+    /// What a row says once it is pressed: when it runs, when it comes next, what it starts, how its last runs went and what can be done to it.
     /// It is in line with the name of the row, under it.
-    fn schedule_unfolded(&self, ix: usize, schedule: &ScheduleConfig, cached: &CachedRow, narrow: bool, now: i64, cx: &mut Context<Self>) -> Div {
+    fn schedule_unfolded(&self, ix: usize, schedule: &ScheduleConfig, cached: &CachedRow, now: i64, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let history = &self.schedules.history;
         let name = schedule.name.clone();
@@ -603,6 +611,8 @@ impl SettingsView {
         let sure = self.schedules.form.sure.as_deref() == Some(name.as_str());
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
         let runs_shown = history_of(history, &name, MOST_HISTORY);
+        // The line under the row has told why the newest run failed: the history does not tell it again.
+        let why_told = cached.standing == Standing::Failed;
         let (run_name, edit_name, delete_name) = (name.clone(), name.clone(), name.clone());
         let n = ix + 1;
         let actions = div()
@@ -641,10 +651,10 @@ impl SettingsView {
             .pl(px(controls::MD + 8.0 + controls::MD))
             .pr(px(controls::MD))
             .pb(px(controls::MD))
-            // The words of the time, where the line of a narrow window had no room for them.
-            .when(narrow, |column| column.child(named(line(cached.when.clone(), theme.text_dim), move || format!("schedule-open-when-{n}"))))
             // What the guard did is first: an Automation that is off for this reason is not off because the person said so.
             .children(cached.guard.clone().map(|text| named(line(text, theme.warn), move || format!("schedule-guard-{n}"))))
+            // The words of the time, which the line of the row no longer has.
+            .child(named(line(cached.when.clone(), theme.text_dim), move || format!("schedule-open-when-{n}")))
             // What it is for, as its owner wrote it.
             .children(cached.about.clone().map(|text| named(line(text, theme.text_dim), move || format!("schedule-about-{n}"))))
             .children(cached.next_line.clone().map(|next| line(next, theme.text_dim)))
@@ -660,8 +670,8 @@ impl SettingsView {
                     .text_color(theme.text_dim)
                     .when(runs_shown.is_empty(), |lines| lines.child(tr!("No runs yet")))
                     // A run whose check said nothing is a grey line: there was nothing to read.
-                    .children(runs_shown.iter().map(|run| {
-                        div().when(run.status == Status::Quiet, |line| line.text_color(theme.text_faint)).child(SharedString::from(history_line(run, false, now)))
+                    .children(runs_shown.iter().enumerate().map(|(at, run)| {
+                        div().when(run.status == Status::Quiet, |line| line.text_color(theme.text_faint)).child(SharedString::from(history_line(run, why_told && at == 0, now)))
                     })),
             )
             .when_some(said, |column, said| column.child(line(said.text, if said.wrong { theme.danger } else { theme.ok })))
@@ -823,7 +833,7 @@ impl SettingsView {
         }
         for (ix, schedule) in self.config.schedules.list.iter().enumerate() {
             out.push_str(&format!(
-                "    {}: {} | {} | {} | next {} | last {}{}{}{}{}{}\n",
+                "    {}: {} | {} | {} | next {} | last {}{}{}{}{}{}{}\n",
                 ix + 1,
                 schedule.name,
                 if schedule.enabled { "on" } else { "off" },
@@ -843,6 +853,9 @@ impl SettingsView {
                     .filter(|recent| !recent.is_empty())
                     .map_or(String::new(), |recent| format!(" | runs {}", recent.iter().map(|status| status.word()).collect::<Vec<_>>().join(","))),
                 agent_of(schedule).map_or(String::new(), |title| format!(" | agent {title}")),
+                // The line under a row that failed: why, and whether it can open the Thread of the run.
+                failure_of(history, &schedule.name, standing_of(schedule.enabled, history, &schedule.name), result_of(history, &schedule.name))
+                    .map_or(String::new(), |(_, why, thread)| if thread { format!(" | failed: {why} (Open Thread)") } else { format!(" | failed: {why}") }),
             ));
         }
         for problem in &self.config.schedules.problems {

@@ -4,8 +4,8 @@
 //! A place is somewhere in the window that shows what a plugin GAVE (a chip, a line, an item of a menu, a scene) and never what a plugin drew or computed: the data is read and checked by the
 //! host or by the window and the plugin's program has no part in how it looks. A place that a call fills says which keys of the data it draws and which it needs (`Take`, `Place::fit`), so
 //! that a line with a picture or an item with no command is refused where the plugin can read why. This table is what the host checks a plugin against at each `ui.place.set` and at each read of a plugin's scenes, the Turn on card
-//! and `cursio plugin enable` say the places from it, and the page of Settings that lists the places is written from the same rows, so that no place can be filled without being said,
-//! checked and listed (`places_guard_tests` pins that every place the host takes has its row, and that every row is one that the host takes).
+//! and `cursio plugin enable` say the places from it, and `docs/plugins.md` is written from the same rows (`luau_host/guide_tests.rs` pins the page against them; Settings has no page of its own
+//! for them), so that no place can be filled without being said, checked and documented (`places_guard_tests` pins that every place the host takes has its row, and that every row is one that the host takes).
 //!
 //! The permission is the first word of `capabilities` that Cursio keeps and does not only show: a plugin that did not write `capabilities = ["places"]` in its `plugin.toml` is refused
 //! with `permission_denied` (`Denied`). The manifest's bytes are what the person approved at the turn-on, so a plugin cannot give itself the word later without being turned on again.
@@ -30,8 +30,9 @@ pub enum Fill {
     Manifest(&'static str),
 }
 
-/// A number that a limit holds, and what it counts: the page says it in words (it is a typed number here, so that it cannot differ from the constant that the host holds).
+/// A number that a limit holds, and what it counts: the docs say it in words (it is a typed number here, so that it cannot differ from the constant that the host holds). Only the guard tests read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub enum Amount {
     /// So many things.
     Count(u64),
@@ -53,6 +54,7 @@ pub enum Amount {
 
 /// One limit of a place: what is held (a plain noun phrase) and how much.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct Limit {
     pub what: &'static str,
     pub amount: Amount,
@@ -122,8 +124,9 @@ impl Take {
     pub const NOTHING: Take = Take { keys: &[], needs: Needs::All(&[]), lacks: "" };
 }
 
-/// One place of the window that a plugin may fill.
+/// One place of the window that a plugin may fill. The shape, the rule and the limits are what `docs/plugins.md` says of it and what the guard tests read; the window no longer shows them.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub struct Place {
     /// Its name in `ui.place.set` and in the page: lower case, with a dot between the part of the window and the thing in it.
     pub id: &'static str,

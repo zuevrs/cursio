@@ -1,4 +1,4 @@
-//! What a press on Connect makes of what is typed, without a window: the Computers page asks for one field (where ssh goes) and makes the
+//! What a press on Add makes of what is typed, without a window: the Computers page asks for one field (where ssh goes) and makes the
 //! name of the computer from it, unless the name was given behind `Name it`. (The page itself is `window_tests/computers_calm.rs`.)
 
 use super::*;

@@ -12,38 +12,30 @@ use crate::config::project::Key;
 use crate::config::{TaskWorktree, CLEAN_DAYS_ON, MOST_CLEAN_DAYS};
 
 /// The title of the row of how a new Task starts, and the words that find it.
-pub(super) const TASK_TITLE: &str = tr_const!("Worktree for each new Task");
+pub(super) const TASK_TITLE: &str = tr_const!("New Task Worktree");
 pub(super) const TASK_WORDS: &str = "worktree worktrees task tasks new task start folder project isolated chip ask always never branch";
 
 /// What stands under that row's title for each way: what a new Task does and what its chip can still do. The row and the search's table say it with
 /// this one function.
 pub(super) fn task_about(how: TaskWorktree) -> &'static str {
     match how {
-        TaskWorktree::Ask => tr!("A new Task starts with a Worktree of the project, and its chip can turn that off for the Task"),
-        TaskWorktree::Always => tr!("Every new Task works in a Worktree of the project and has no chip to turn that off"),
-        TaskWorktree::Never => tr!("A new Task starts in the folder itself, and its chip can turn a Worktree on for the Task"),
+        TaskWorktree::Ask => tr!("A new Task starts in a Worktree; its chip can turn that off"),
+        TaskWorktree::Always => tr!("Every new Task works in a Worktree, with no chip to turn that off"),
+        TaskWorktree::Never => tr!("A new Task starts in the folder itself; its chip can turn a Worktree on"),
     }
 }
 
-/// The word over the card of what a merge brings (b4532: the line of a merge's message stood under `Clean up` with the rules that clean Worktrees, and is no clean-up): the clean-up of the Worktree of
-/// a merged Task some days after it, and the line that names an agent in the message of the commit the merge makes. The rows before it are the card of the Editor row.
-pub(super) const MERGE_HEAD: &str = tr_const!("After a merge");
-
-/// The word over the card of the rows that clean Worktrees away by themselves whether or not a merge came: the rule for a Task that nobody has used and the two caps (`cap_items`). The page's cards hold
-/// two to eight rows each, and one card of all of them would hold more.
-pub(super) const CLEAN_HEAD: &str = tr_const!("Clean up");
-
 /// The title of the switch's row and the words that find it.
-pub(super) const CLEAN_TITLE: &str = tr_const!("Clean up merged Tasks");
+pub(super) const CLEAN_TITLE: &str = tr_const!("Clean merged Tasks");
 pub(super) const CLEAN_WORDS: &str =
     "worktree worktrees task tasks clean cleanup clean up merged merge pull request days remove delete archive disk space folders branch";
 
 /// The title of the number's row, and the words that find it.
-pub(super) const DAYS_TITLE: &str = tr_const!("Days after the merge");
+pub(super) const DAYS_TITLE: &str = tr_const!("Days after merge");
 pub(super) const DAYS_WORDS: &str = "days wait after merge merged worktree clean cleanup number how long week";
 
 /// The title of the switch of the rule for a Task that nobody has used, and the words that find it.
-pub(super) const IDLE_TITLE: &str = tr_const!("Clean up idle Tasks");
+pub(super) const IDLE_TITLE: &str = tr_const!("Clean idle Tasks");
 pub(super) const IDLE_WORDS: &str =
     "worktree worktrees task tasks clean cleanup clean up idle unused stale old forgotten days remove delete archive disk space folders branch";
 
@@ -52,7 +44,7 @@ pub(super) const IDLE_DAYS_TITLE: &str = tr_const!("Days without use");
 pub(super) const IDLE_DAYS_WORDS: &str = "days idle unused without use wait how long week month stale";
 
 /// What stands under the number's title of that rule: what stays where it is.
-pub(super) const IDLE_DAYS_ABOUT: &str = tr_const!("A Worktree with uncommitted files, commits that no remote has or a tab open in it stays, and the window says so once");
+pub(super) const IDLE_DAYS_ABOUT: &str = tr_const!("A Worktree with changes, unpushed commits or an open tab stays");
 
 /// What the number of days steps through: plain numbers a person reaches in a few presses, a week among them.
 pub(super) const DAY_STEPS: [u32; 13] = [1, 2, 3, 5, 7, 10, 14, 21, 30, 60, 90, 180, MOST_CLEAN_DAYS];
@@ -61,29 +53,23 @@ pub(super) const DAY_STEPS: [u32; 13] = [1, 2, 3, 5, 7, 10, 14, 21, 30, 60, 90, 
 /// with this one function.
 pub(super) fn clean_about(days: u32) -> String {
     if days == 0 {
-        tr!("Off: the Worktree of a merged Task stays until you archive the Task").to_string()
+        tr!("Off: a merged Task's Worktree stays until you archive the Task").to_string()
     } else {
-        tr_f!(
-            "On: {} after its pull request is merged, the Worktree is cleaned away if Archive Task would take it without asking. The branch stays",
-            crate::worktree::clean::days_set(days)
-        )
+        tr_f!("On: {} after the merge, if Archive Task would take it unasked. The branch stays", crate::worktree::clean::days_set(days))
     }
 }
 
 /// What stands under the switch of the idle rule: what it does when it is on and what happens when it is not. The row and the search's table say it with this one function.
 pub(super) fn idle_about(days: u32) -> String {
     if days == 0 {
-        tr!("Off: the Worktree of an idle Task stays until you archive the Task").to_string()
+        tr!("Off: an idle Task's Worktree stays until you archive the Task").to_string()
     } else {
-        tr_f!(
-            "On: a Worktree that nobody has used for {days}, merged or not, is cleaned away if Archive Task would take it without asking. The branch stays",
-            days = crate::worktree::clean::days_set(days)
-        )
+        tr_f!("On: after {days} unused, if Archive Task would take it unasked. The branch stays", days = crate::worktree::clean::days_set(days))
     }
 }
 
 /// What stands under the number's title: what stays where it is, so that a person is not left to wonder about the Worktree that is still there.
-pub(super) const DAYS_ABOUT: &str = tr_const!("A Worktree with uncommitted files, commits after the merge or a tab open in it stays, and the window says so once");
+pub(super) const DAYS_ABOUT: &str = tr_const!("A Worktree with changes, new commits or an open tab stays");
 
 /// The numbers one press down and one press up from `days`: the steps that are below and above it, so that a number that the file says by hand
 /// (8) still has a step on each side. None at the ends.
@@ -95,15 +81,21 @@ pub(super) fn neighbours(days: u32) -> (Option<u32>, Option<u32>) {
 }
 
 impl SettingsView {
-    /// The row of how a new Task starts and the row of the folder that the Worktrees are made in (`worktree_folder_row`) stand in the card of the row of the editor above them (a head over one row
-    /// is gone, build170 p5). Under the head `After a merge` stand the switch of the clean-up of merged Tasks and, with it on, its number's row, and the switch of the agent's line in the message of
-    /// a merge (`merge_line_row`); under `Clean up` the switch of the rule for a Task that nobody has used and, with it on, its number's row, and then the two caps (`cap_items`). The page's rows are cards of two to eight.
-    pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        // Where `This project` is chosen the four rows of the clean-up show the project's own days (`project_scope.rs`); the one before them is a general setting.
-        let view = self.shown();
-        let (how, days, idle) = (self.config.task_worktree, view.worktree_clean_days, view.worktree_idle_days);
+    /// The row of how a new Task starts: with a Worktree that its chip can turn off (Ask, what a Task always did), with a Worktree and no chip (Always), or in the folder itself (Never). It stands in
+    /// sight on the Projects page; the rows of `clean_items` are behind its `More`.
+    pub(super) fn task_row(&self, cx: &mut Context<Self>) -> Item {
+        let how = self.config.task_worktree;
         let ways = [(tr!("Ask"), TaskWorktree::Ask), (tr!("Always"), TaskWorktree::Always), (tr!("Never"), TaskWorktree::Never)];
         let start = self.segments("task-worktree", &ways, how, Pick::TaskWorktree, cx);
+        calm::calmed(self.row(tr!(TASK_TITLE), task_about(how), TASK_WORDS, start))
+    }
+
+    /// The row of the folder that the Worktrees are made in (`worktree_folder_row`), the switch of the clean-up of merged Tasks and, with it on, its number's row, the switch of the agent's line in the
+    /// message of a merge (`merge_line_row`), the switch of the rule for a Task that nobody has used and, with it on, its number's row. They are the page's rows behind `More`, with no head over
+    /// them: each name says what it is. Where `This project` is chosen the four rows of the clean-up show the project's own days (`project_scope.rs`).
+    pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let view = self.shown();
+        let (days, idle) = (view.worktree_clean_days, view.worktree_idle_days);
         let on = self.switch(
             "clean-merged",
             days > 0,
@@ -112,9 +104,7 @@ impl SettingsView {
         );
         let told = |text: String| Some((SharedString::from(text), self.theme.text_dim));
         let mut items = vec![
-            self.row(tr!(TASK_TITLE), task_about(how), TASK_WORDS, start),
             self.worktree_folder_row(cx),
-            Item::Heading(tr!(MERGE_HEAD)),
             self.differing(&view, Key::WorktreeCleanDays, self.row_told(tr!(CLEAN_TITLE), told(clean_about(days)), CLEAN_WORDS, on), cx),
         ];
         if days > 0 {
@@ -124,8 +114,7 @@ impl SettingsView {
         }
         // What a merge leaves in its message: with the clean-up of what was merged, the other thing that a merge brings.
         items.push(self.merge_line_row(cx));
-        // The rule for a Task that nobody has used does not wait for a merge: it begins the card that the two caps go on in.
-        items.push(Item::Heading(tr!(CLEAN_HEAD)));
+        // The rule for a Task that nobody has used does not wait for a merge.
         let idle_on = self.switch("clean-idle", idle > 0, |on| Pick::CleanIdleAfter(if on { CLEAN_DAYS_ON } else { 0 }), cx);
         items.push(self.differing(&view, Key::WorktreeIdleDays, self.row_told(tr!(IDLE_TITLE), told(idle_about(idle)), IDLE_WORDS, idle_on), cx));
         if idle > 0 {
@@ -133,27 +122,32 @@ impl SettingsView {
             let stepper = self.stepper_walk("idle-days", idle.to_string(), Some(Pick::CleanIdleAfter(idle)), down.map(Pick::CleanIdleAfter), up.map(Pick::CleanIdleAfter), number_drag::Walk::along(DAY_STEPS.iter().map(|days| f64::from(*days)).collect(), f64::from(idle), |days| Pick::CleanIdleAfter(days as u32)), cx);
             items.push(self.may_differ(self.row(tr!(IDLE_DAYS_TITLE), tr!(IDLE_DAYS_ABOUT), IDLE_DAYS_WORDS, stepper)));
         }
-        items
+        items.into_iter().map(calm::calmed).collect()
     }
 
     /// The rows of this part that the search reads, in the order of `clean_items`.
     pub(super) fn clean_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let days = self.config.worktree_clean_days;
+        let more = Some(roots::MORE_ID);
         let mut rows = vec![
-            (tr!(TASK_TITLE), task_about(self.config.task_worktree).to_string(), TASK_WORDS, None),
-            (tr!(worktree_folder_row::FOLDER_TITLE), self.worktree_folder_about(), worktree_folder_row::FOLDER_WORDS, None),
-            (tr!(CLEAN_TITLE), clean_about(days), CLEAN_WORDS, None),
+            (tr!(worktree_folder_row::FOLDER_TITLE), self.worktree_folder_about(), worktree_folder_row::FOLDER_WORDS, more),
+            (tr!(CLEAN_TITLE), clean_about(days), CLEAN_WORDS, more),
         ];
         if days > 0 {
-            rows.push((tr!(DAYS_TITLE), tr!(DAYS_ABOUT).to_string(), DAYS_WORDS, None));
+            rows.push((tr!(DAYS_TITLE), tr!(DAYS_ABOUT).to_string(), DAYS_WORDS, more));
         }
         rows.push(self.merge_line_searchable());
         let idle = self.config.worktree_idle_days;
-        rows.push((tr!(IDLE_TITLE), idle_about(idle), IDLE_WORDS, None));
+        rows.push((tr!(IDLE_TITLE), idle_about(idle), IDLE_WORDS, more));
         if idle > 0 {
-            rows.push((tr!(IDLE_DAYS_TITLE), tr!(IDLE_DAYS_ABOUT).to_string(), IDLE_DAYS_WORDS, None));
+            rows.push((tr!(IDLE_DAYS_TITLE), tr!(IDLE_DAYS_ABOUT).to_string(), IDLE_DAYS_WORDS, more));
         }
         rows
+    }
+
+    /// The row of how a new Task starts, as the search reads it: it stands in sight, so in no fold.
+    pub(super) fn task_searchable(&self) -> (&'static str, String, &'static str, Option<&'static str>) {
+        (tr!(TASK_TITLE), task_about(self.config.task_worktree).to_string(), TASK_WORDS, None)
     }
 
     /// The line a script reads for this part.

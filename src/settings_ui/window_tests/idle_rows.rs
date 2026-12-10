@@ -12,7 +12,7 @@ use crate::settings_ui::clean_rows::{IDLE_DAYS_TITLE, IDLE_TITLE};
 
 fn titles_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Projects, window, cx))).expect("the window is open");
-    items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
+    flat_rows(&items).into_iter().map(|row| row.title).collect()
 }
 
 #[gpui_kit::test]
@@ -21,15 +21,16 @@ fn the_switch_follows_the_merged_rows_and_the_agent_line_and_its_number_is_there
         let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config { worktree_idle_days: days, ..Config::default() });
         let titles = titles_of(cx, handle, &view);
         let at = |title: &str| titles.iter().position(|have| *have == title).unwrap_or_else(|| panic!("{title} is a row of the page ({days} days): {titles:?}"));
-        assert!(at(IDLE_TITLE) > at("Clean up merged Tasks"), "after the clean-up of what was merged ({days} days): {titles:?}");
+        assert!(at(IDLE_TITLE) > at("Clean merged Tasks"), "after the clean-up of what was merged ({days} days): {titles:?}");
         // MENDED to the new fact (b4532, rule 8): the line that a merge leaves stands with the clean-up of what was merged, under `After a merge`, and the idle rule begins the card `Clean up` after them.
-        assert!(at("Remove agent Co-Authored-By line") < at(IDLE_TITLE), "the line that a merge leaves is before the rule of what nobody used ({days} days): {titles:?}");
+        assert!(at("Drop agent credit") < at(IDLE_TITLE), "the line that a merge leaves is before the rule of what nobody used ({days} days): {titles:?}");
         assert_eq!(titles.contains(&IDLE_DAYS_TITLE), days > 0, "the number is a row while the switch is on and none while it is off: {titles:?}");
         if days > 0 {
             assert_eq!(at(IDLE_DAYS_TITLE), at(IDLE_TITLE) + 1, "the number is the row under its switch: {titles:?}");
         }
+        fold_open(cx, handle, &view, super::roots::MORE_ID);
         let boxes = drawn(cx, handle);
-        assert!(boxes.has("clean-idle") && boxes.has("settings-row-clean-up-idle-tasks"), "named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.has("clean-idle") && boxes.has("settings-row-clean-idle-tasks"), "named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
 }
 
@@ -104,7 +105,7 @@ fn this_project_shows_the_projects_own_days_with_the_dot_and_the_way_back_and_a_
     );
     // The four rows are what the project may say, so none of them is dimmed as the same for every project; a row of the page that is the same for every project is.
     let boxes = drawn(cx, handle);
-    for name in ["settings-same-clean-up-merged-tasks", "settings-same-days-after-the-merge", "settings-same-clean-up-idle-tasks", "settings-same-days-without-use"] {
+    for name in ["settings-same-clean-merged-tasks", "settings-same-days-after-merge", "settings-same-clean-idle-tasks", "settings-same-days-without-use"] {
         assert!(!boxes.has(name), "{name}: a row that the project may say is not dimmed: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     assert!(boxes.0.keys().any(|name| name.starts_with("settings-same-")), "the rest of the page is dimmed where it is the same for every project: {:?}", boxes.0.keys().collect::<Vec<_>>());

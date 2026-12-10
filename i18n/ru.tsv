@@ -857,7 +857,7 @@ Point at the screen	Указать на экран
 Next waiting agent	Следующий ждущий агент
 Capture the window in front	Снимок окна впереди
 Off	Выкл.
-# Settings: the Dictation page and the Projects page (src/settings_ui.rs, your_projects.rs, your_projects_remove.rs, places_page.rs)
+# Settings: the Dictation page and the Projects page (src/settings_ui.rs, your_projects.rs, your_projects_remove.rs)
 System	Система
 Auto goes by the keyboard; another language is set in config.toml	«Авто» выбирает язык по клавиатуре; другой язык задаётся в config.toml
 Dictation uses the input chosen in Sound settings	Диктовка использует вход, выбранный в настройках звука
@@ -890,7 +890,6 @@ Found {}: {} and {more} more	Найдено {}: {} и ещё {more}
 Found {}: {}	Найдено {}: {}
 # Settings: the Projects page: the list of projects, the Worktrees, the branch and the caps (src/settings_ui/your_projects.rs, your_projects_remove.rs, worktree_*.rs, cap_rows.rs, branch_prefix_row.rs, row_fields.rs)
 Your projects	Ваши проекты
-Give a project a name and a logo	Дайте проекту название и логотип
 No project yet. Open a folder.	Проектов пока нет. Откройте папку.
 A name has {} letters at most	В названии не больше {} букв
 A logo has {} characters at most	В логотипе не больше {} символов
@@ -921,20 +920,9 @@ Command for a new Worktree	Команда для нового рабочего �
 Command before a Worktree is removed	Команда перед удалением рабочего дерева
 Runs in each new Worktree, after the project's own setup. The Worktree is kept if it does not end well.	Выполняется в каждом новом рабочем дереве после собственной настройки проекта. Если команда завершилась неудачно, рабочее дерево остаётся.
 Runs in the Worktree just before it is taken away, by you or by the clean-up. It is taken away if the command does not end well.	Выполняется в рабочем дереве прямо перед тем, как его уберёте вы или очистка. Дерево убирается, даже если команда завершилась неудачно.
-Most Worktrees for each Project	Больше всего рабочих деревьев на один проект
-Most room for all Worktrees, in GB	Больше всего места для всех рабочих деревьев, в ГБ
 Off: no limit on the number of Worktrees a Project keeps	Выключено: число рабочих деревьев проекта не ограничено
 Off: no limit on the room the Worktrees take together	Выключено: место, которое занимают все рабочие деревья, не ограничено
-On: a Project with more than {count} Worktrees of Tasks loses the one used longest ago, if Archive Task would take it without asking. A Worktree with changes, a tab open in it, or used in the last day stays. The branch stays	Включено: если у проекта больше {count} рабочих деревьев задач, уходит то, которым давнее всего пользовались, — если «Архивировать задачу» убрало бы его без вопросов. Рабочее дерево с изменениями, с открытой в нём вкладкой или использованное за последние сутки остаётся. Ветка остаётся
-On: over {gb} GB together, the Worktree of a Task used longest ago goes first, with the same care as for the number of Worktrees. The branch stays	Включено: если всего больше {gb} ГБ, первым уходит рабочее дерево задачи, которой давнее всего пользовались, с той же осторожностью, что и при числе рабочих деревьев. Ветка остаётся
-Clean up	Очистка
-After a merge	После слияния
-Clean up idle Tasks	Очищать неиспользуемые задачи
 Days without use	Дней без использования
-A Worktree with uncommitted files, commits that no remote has or a tab open in it stays, and the window says so once	Рабочее дерево с незафиксированными файлами, с коммитами, которых нет ни в одном удалённом репозитории, или с открытой в нём вкладкой остаётся, и окно сообщает об этом один раз
-Off: the Worktree of a merged Task stays until you archive the Task	Выключено: рабочее дерево слитой задачи остаётся, пока вы не архивируете задачу
-Off: the Worktree of an idle Task stays until you archive the Task	Выключено: рабочее дерево неиспользуемой задачи остаётся, пока вы не архивируете задачу
-On: a Worktree that nobody has used for {days}, merged or not, is cleaned away if Archive Task would take it without asking. The branch stays	Включено: рабочее дерево, которым никто не пользовался {days}, очищается, слита ветка или нет, если «Архивировать задачу» убрало бы его без вопросов. Ветка остаётся
 Branch prefix	Префикс ветки
 A branch cannot begin with a dash	Ветка не может начинаться с дефиса
 A prefix cannot begin with a slash, nor a part with a dot	Префикс не может начинаться со слэша, а его часть — с точки
@@ -949,8 +937,6 @@ Same as Editor	Как основной редактор
 Custom instructions	Свои инструкции
 For example: Answer in French. Keep replies short.	Например: Отвечай по-французски. Отвечай коротко.
 {used} of {most}	{used} из {most}
-Remove agent Co-Authored-By line	Убирать строку Co-Authored-By агента
-A merge leaves it out of the message of the commit it makes	При слиянии её не будет в сообщении коммита, который оно создаёт
 Show ignored files	Показывать игнорируемые файлы
 The Files panel also lists what git ignores: node_modules, target	Панель файлов показывает и то, что игнорирует git: node_modules, target
 Search engine	Поисковая система
@@ -1553,7 +1539,7 @@ Open SSH config	Открыть конфигурацию SSH
 SSH agent	SSH-агент
 Where ssh finds your keys	Где ssh находит ваши ключи
 The ssh configuration could not be opened: {}	Не удалось открыть конфигурацию ssh: {}
-# Settings: the Computers page, the Places page, the readout of the swipe and the rest of the page rows (src/settings_ui/computers.rs, places_page.rs, terminal_page.rs, page_leads.rs, ...)
+# Settings: the Computers page, the readout of the swipe and the rest of the page rows (src/settings_ui/computers.rs, terminal_page.rs, page_leads.rs, ...)
 Your computers	Ваши компьютеры
 Add a computer	Добавить компьютер
 Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer	Копирует этот Cursio в ~/.local/bin/cursio на том компьютере, если он такого же типа
@@ -1660,22 +1646,6 @@ Installed plugins	Установленные плагины
 Get plugins	Получить плагины
 {} found	Найдено: {}
 What macOS lets Cursio do.	Что macOS позволяет Cursio.
-Where plugins may put things, and their limits.	Куда плагины могут что-то поместить, и их пределы.
-{n} a second	{n} в секунду
-{n} letter	{n} буква	{n} буквы	{n} букв
-{n} byte	{n} байт	{n} байта	{n} байт
-{n} MiB	{n} МиБ
-{n} megapixels	{n} Мпикс
-from 0 to {top}	от 0 до {top}
-{far} points	{far} пт
-{table} in plugin.toml	{table} в plugin.toml
-How {place} is filled	Как заполняется {place}
-Data of {place}	Данные {place}
-Rule of {place}	Правило {place}
-Permission for {place}	Разрешение для {place}
-Written as capabilities = ["{word}"] in plugin.toml.	Записывается как capabilities = ["{word}"] в plugin.toml.
-Limits of {place}	Лимиты {place}
-More limits of {place}	Ещё лимиты {place}
 Copy link	Копировать ссылку
 Reset to default	Сбросить по умолчанию
 Display P3	Display P3
@@ -3733,18 +3703,14 @@ Stopped selecting an element	Выбор элемента остановлен
 Finding the earlier messages…	Ищем прежние сообщения…
 {who} did not say in time which earlier messages this screen had, so this Thread starts a new one.	{who} не успел сказать, какие сообщения были на этом экране, поэтому этот Тред начинает новый.
 # The words of the page `Set up this PC` that a Windows PC shows (src/settings_ui/pc_setup_page.rs, page_leads.rs): the four steps, what each finds, and the commands' captions (b2449)
-Your Mac reaches this PC over ssh. Each step is checked while this page is open; Cursio changes nothing on this PC.	Ваш Mac подключается к этому ПК по ssh. Каждый шаг проверяется, пока открыта эта страница; Cursio ничего не меняет на этом ПК.
 Looking at this PC…	Смотрим на этот ПК…
-All four steps are ready. Add this PC on the Mac with step 4.	Все четыре шага готовы. Добавьте этот ПК на Mac с помощью шага 4.
 Some of this PC could not be checked.	Не всё на этом ПК удалось проверить.
 Where Cursio is	Где находится Cursio
 The Mac starts Cursio on this PC with this command.	Mac запускает Cursio на этом ПК этой командой.
-OpenSSH Server and port 22	OpenSSH Server и порт 22
-The service must run and the firewall must let the Mac in.	Служба должна работать, а брандмауэр — пускать Mac.
+The service runs, and the firewall lets the Mac in on port 22.	Служба работает, а брандмауэр пускает Mac на порт 22.
 The Mac's key	Ключ Mac
 Lets the Mac in without a password; only administrators may change the file.	Пускает Mac без пароля; файл могут менять только администраторы.
 On the Mac	На Mac
-Type these on the Mac once steps 1 to 3 are ready.	Введите это на Mac, когда шаги 1–3 готовы.
 Paste into a PowerShell opened with Run as administrator:	Вставьте в PowerShell, открытый через «Запуск от имени администратора»:
 In the box of Add a computer, on the Computers page:	В поле «Добавить компьютер» на странице «Компьютеры»:
 Or, where the Mac cannot find the name of this PC, its address:	Или, если Mac не находит имя этого ПК, его адрес:
@@ -4041,7 +4007,6 @@ The release's signature did not check	Подпись релиза не прош�
 This release has no signature to check against	У релиза нет подписи, с которой можно сверить сборку
 The signed list has no line for this program	В подписанном списке нет строки для этой программы
 This build holds no release key to check with	В этой сборке нет ключа релиза для проверки
-Off while Look for updates is off	Выключено, пока выключено «Проверять обновления»
 Only the newest release is checked	Проверяется только самый новый релиз
 Checked once Cursio has looked for updates	Проверяется, когда Cursio посмотрит обновления
 The release's list could not be fetched; Cursio asks again tomorrow	Список релиза не удалось получить; Cursio спросит снова завтра
@@ -4206,14 +4171,6 @@ Open in a tab	Открыть во вкладке
 Undo can take back a whole turn. It uses disk space in big projects.	Отмена может вернуть целый ход. В больших проектах она занимает место на диске.
 
 # Settings: src/settings_ui/clean_rows.rs
-Worktree for each new Task	Рабочее дерево для каждой новой задачи
-A new Task starts with a Worktree of the project, and its chip can turn that off for the Task	Новая задача начинается с рабочего дерева проекта, а её метка может это отключить для задачи
-Every new Task works in a Worktree of the project and has no chip to turn that off	Каждая новая задача работает в рабочем дереве проекта, и метки, чтобы это отключить, у неё нет
-A new Task starts in the folder itself, and its chip can turn a Worktree on for the Task	Новая задача начинается в самой папке, а её метка может включить для задачи рабочее дерево
-Clean up merged Tasks	Убирать слитые задачи
-Days after the merge	Дней после слияния
-On: {} after its pull request is merged, the Worktree is cleaned away if Archive Task would take it without asking. The branch stays	Включено: через {} после слияния его пулл-реквеста рабочее дерево очищается, если «Архивировать задачу» убрало бы его без вопросов. Ветка остаётся
-A Worktree with uncommitted files, commits after the merge or a tab open in it stays, and the window says so once	Рабочее дерево с незафиксированными файлами, коммитами после слияния или открытой в нём вкладкой остаётся, и окно один раз об этом сообщает
 Ask	Спрашивать
 
 # Settings: src/settings_ui/command_row.rs
@@ -4383,8 +4340,6 @@ Update available	Есть обновление
 Roll back	Откатить
 Install	Установить
 Checking for updates…	Проверяем обновления…
-Install from a git repository or folder	Установить из git-репозитория или папки
-Installed plugins start OFF.	Установленные плагины ВЫКЛЮЧЕНЫ.
 Installed	Установлено
 Installing {btn_id}…	Устанавливаем {btn_id}…
 
@@ -4393,7 +4348,6 @@ Small programs that add commands, chips and tabs. Plugins of your agents are in 
 Declares: {}	Объявляет: {}
 Type, then press Enter	Введите и нажмите Enter
 Remove a plugin	Удалить плагин
-New plugin…	Новый плагин…
 Reload all	Перезагрузить все
 Plugins live in ~/.config/cursio/plugins	Плагины лежат в ~/.config/cursio/plugins
 Remove “{name}”?	Удалить «{name}»?
@@ -9789,3 +9743,35 @@ git is stopped by a lock file that was left behind: delete {path} if no other gi
 Settings file, {cause} ({place})	Файл настроек, {cause} ({place})
 Settings file, {cause}. Cursio started with its own settings and left the file as it is ({place})	Файл настроек, {cause}. Cursio запустился со своими настройками, а файл оставил как есть ({place})
 there are too many programs running	запущено слишком много программ
+New Task Worktree	Рабочее дерево новой задачи
+A new Task starts in a Worktree; its chip can turn that off	Новая задача начинается в рабочем дереве; её метка может это отключить
+Every new Task works in a Worktree, with no chip to turn that off	Каждая новая задача работает в рабочем дереве, и метки, чтобы это отключить, нет
+A new Task starts in the folder itself; its chip can turn a Worktree on	Новая задача начинается в самой папке; её метка может включить рабочее дерево
+Clean merged Tasks	Убирать слитые задачи
+Days after merge	Дней после слияния
+On: {} after the merge, if Archive Task would take it unasked. The branch stays	Включено: через {} после слияния, если «Архивировать задачу» убрало бы его без вопросов. Ветка остаётся
+A Worktree with changes, new commits or an open tab stays	Рабочее дерево с изменениями, новыми коммитами или открытой вкладкой остаётся
+Clean idle Tasks	Очищать неиспользуемые задачи
+A Worktree with changes, unpushed commits or an open tab stays	Рабочее дерево с изменениями, неотправленными коммитами или открытой вкладкой остаётся
+Off: a merged Task's Worktree stays until you archive the Task	Выключено: рабочее дерево слитой задачи остаётся, пока вы не архивируете задачу
+Off: an idle Task's Worktree stays until you archive the Task	Выключено: рабочее дерево неиспользуемой задачи остаётся, пока вы не архивируете задачу
+On: after {days} unused, if Archive Task would take it unasked. The branch stays	Включено: после {days} без использования, если «Архивировать задачу» убрало бы его без вопросов. Ветка остаётся
+Most Worktrees	Больше всего рабочих деревьев
+Most room (GB)	Больше всего места (ГБ)
+On: past {count} in a Project, the least used goes; one with changes stays	Включено: сверх {count} в проекте уходит наименее используемое; с изменениями остаётся
+On: past {gb} GB together, the least used goes; one with changes stays	Включено: сверх {gb} ГБ вместе уходит наименее используемое; с изменениями остаётся
+Drop agent credit	Убирать строку агента
+A merge leaves the Co-Authored-By line out of its commit message	При слиянии строка Co-Authored-By не попадёт в сообщение коммита
+Open Thread	Открыть Тред
+An agent writes it for you	Его напишет агент
+Changed since you turned it on	Изменился после включения
+Looks at where each plugin came from	Смотрит, откуда пришёл каждый плагин
+New plugin	Новый плагин
+Reads every plugin from its folder again	Заново читает каждый плагин из его папки
+For plugin authors	Для авторов плагинов
+How a plugin is written and what it may fill	Как пишут плагин и что он может занять в окне
+All set. Now add this PC on the Mac.	Всё готово. Теперь добавьте этот ПК на Mac.
+Type these on the Mac once the three above are ready.	Введите это на Mac, когда три шага выше готовы.
+Off while Look for updates is off	Выключено, пока выключено «Проверять обновления»
+OpenSSH Server	Сервер OpenSSH
+Catalog	Каталог

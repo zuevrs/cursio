@@ -47,7 +47,7 @@ fn the_pick_of_merge_drop_agent_line_writes_one_key_at_the_top_whatever_the_file
 fn the_reference_tells_merge_drop_agent_line() {
     let start = "| `merge_drop_agent_line` |";
     let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for merge_drop_agent_line");
-    for word in ["`false`", "Co-Authored-By", "squash", "Remove agent Co-Authored-By line"] {
+    for word in ["`false`", "Co-Authored-By", "squash", "Drop agent credit"] {
         assert!(row.contains(word), "the row of merge_drop_agent_line does not say {word}: {row}");
     }
 }

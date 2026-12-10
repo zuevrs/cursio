@@ -1,6 +1,6 @@
 //! The sentences under the address box of the Computers page (`build134_rex_small_words`, the address-field rows of Rex's 40 small things):
 //! each is one line in its row at the width of a small window, since the row is one line tall (`NOTE_HEIGHT`) and a longer sentence would
-//! wrap over `Name it`, which is under it; and the one that names the computer that has an address says it under the address box.
+//! wrap over what is under it; and the one that names the computer that has an address says it under the address box.
 
 use super::welcome_settings::narrow;
 use super::*;

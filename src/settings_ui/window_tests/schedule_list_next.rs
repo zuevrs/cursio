@@ -1,6 +1,7 @@
-//! The next run on the line of a row at rest (`build171_automation_form_calm`, f3): how long to it (`in 13h`) stands beside how the last run went, so a row says when
-//! it comes next without being opened. What has no next time (off, an event) leaves its place empty, and in a narrow window, where the words of the time and the next
-//! run do not both fit beside a name, the next run is what the line keeps.
+//! The next run on the line of a row at rest (`build171_automation_form_calm`, f3): how long to it (`in 13h`) stands on the line, so a row says when it comes next
+//! without being opened. What has no next time (off, an event) leaves its place empty, a row whose last run was fine says no word of how it went, and in a
+//! narrow window the next run is what the line keeps beside the name. MENDED to the new fact (the calm line): the words of the time moved into the open row and the
+//! word for the last run is said only where it is not the quiet kind, so the pins of where each stood on the line (left to right, one under another) are deleted.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -22,15 +23,15 @@ fn at_rest(told: &str, n: usize) -> Option<String> {
 }
 
 #[gpui_kit::test]
-fn a_row_at_rest_names_the_next_run_beside_how_the_last_one_went(cx: &mut TestAppContext) {
+fn a_row_at_rest_names_the_next_run_and_one_that_is_off_or_an_event_names_none(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &three());
     let shut = drawn(cx, handle);
-    for probe in ["schedule-when-1", "schedule-next-1", "schedule-result-1"] {
+    for probe in ["schedule-text-1", "schedule-next-1", "schedule-switch-1"] {
         assert!(shut.has(probe), "{probe} is on the line of a row that is shut; what is: {:?}", shut.0.keys().collect::<Vec<_>>());
     }
-    let (when, next, result) = (shut.at("schedule-when-1"), shut.at("schedule-next-1"), shut.at("schedule-result-1"));
-    assert!(when.right() <= next.x + 1.0 && next.right() <= result.x + 1.0, "the words of the time, then the next run, then how it went: {when:?} {next:?} {result:?}");
-    assert!(same(next.y, result.y) && same(next.h, result.h), "on one line: {next:?} {result:?}");
+    let (text, next, switch) = (shut.at("schedule-text-1"), shut.at("schedule-next-1"), shut.at("schedule-switch-1"));
+    assert!(text.right() <= next.x + 1.0 && next.right() <= switch.x + 1.0, "the name, then the next run, then the switch: {text:?} {next:?} {switch:?}");
+    assert!(!shut.has("schedule-when-1") && !shut.has("schedule-result-1"), "the words of the time are in the open row, and a run that was never made has no word of how it went");
 
     let told = said(cx, &view);
     let first = at_rest(&told, 1).unwrap_or_else(|| panic!("the line says what it has for the next run: {told}"));
@@ -40,31 +41,29 @@ fn a_row_at_rest_names_the_next_run_beside_how_the_last_one_went(cx: &mut TestAp
     // One that is off has no next run, and an event has its own words on the line: the place stays empty, and has no control.
     assert!(!shut.has("schedule-next-2") && !shut.has("schedule-next-3"), "no next run to name for an off one or an event");
     assert_eq!((at_rest(&told, 2), at_rest(&told, 3)), (None, None), "{told}");
-    assert!(same(shut.at("schedule-result-2").x, result.x) && same(shut.at("schedule-result-3").x, result.x), "the words for the last run line up whichever row has a next run");
-    assert!(same(shut.at("schedule-when-3").right(), when.right()), "and so do the words of the time: the place of the next run is kept");
+    assert!(same(shut.at("schedule-switch-2").x, switch.x) && same(shut.at("schedule-switch-3").x, switch.x), "the switches line up whichever row has a next run");
 
-    // The line is where it was when the row opens.
+    // The line is where it was when the row opens, and the open row says when it runs in words.
     click(cx, handle, "schedule-row-1");
     let open = drawn(cx, handle);
     assert!(open.has("schedule-next-1") && same(open.at("schedule-next-1").x, next.x) && same(open.at("schedule-next-1").y, next.y), "the line does not move when the row opens");
-    assert!(!open.has("schedule-open-when-1"), "the words of the time are on the line, so the open row does not say them again");
+    assert!(open.has("schedule-open-when-1"), "the open row says when it runs: {:?}", open.0.keys().collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
 fn in_a_narrow_window_the_line_keeps_the_next_run_and_the_name_has_room(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &three());
     let boxes = narrow(cx, handle, 410.0, 836.0);
-    for probe in ["schedule-text-1", "schedule-next-1", "schedule-result-1", "schedule-switch-1"] {
+    for probe in ["schedule-text-1", "schedule-next-1", "schedule-switch-1"] {
         assert!(boxes.has(probe), "{probe} is on the line at 410 points; what is: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    assert!(!boxes.has("schedule-when-1"), "the words of the time are not on a line of 410 points, where the next run and the name need the room: the open row has them");
-    let (text, next, result) = (boxes.at("schedule-text-1"), boxes.at("schedule-next-1"), boxes.at("schedule-result-1"));
-    // 57 points at 410, measured: room for a name of seven letters (`nightly`) whole, which is what the line gives the name when it has no words of the time beside it.
+    let (text, next) = (boxes.at("schedule-text-1"), boxes.at("schedule-next-1"));
+    // 57 points at 410, measured before: room for a name of seven letters (`nightly`) whole, which is what the line gives the name when it has nothing else of words beside it.
     assert!(text.w >= 50.0, "the name has room to be read: {text:?}");
-    assert!(text.right() <= next.x + 1.0 && next.right() <= result.x + 1.0, "the name, the next run, how it went: {text:?} {next:?} {result:?}");
+    assert!(text.right() <= next.x + 1.0, "the name, then the next run: {text:?} {next:?}");
     assert!(boxes.at("schedule-switch-1").right() <= 410.0, "and the switch is inside the window");
 
-    // The words of the time are the first line of the open row, which the line had no room for.
+    // The words of the time are the first line of the open row.
     click(cx, handle, "schedule-row-1");
     let open = drawn(cx, handle);
     assert!(open.has("schedule-open-when-1"), "the open row says when it runs: {:?}", open.0.keys().collect::<Vec<_>>());

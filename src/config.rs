@@ -5215,7 +5215,7 @@ pub struct Config {
     pub worktree_idle_days: u32,
     /// Whether the merge that a window makes (the sheet of a Task, the loop of a pull request) leaves the lines out of the message of the commit that name an agent as a co-author
     /// (`merge_drop_agent_line`, `Co-Authored-By: Claude <noreply@anthropic.com>`): `false` (the default) is the message as GitHub makes it of the commits. A line that names a person stays.
-    /// Settings, Projects has the switch `Remove agent Co-Authored-By line`; `cursio git pr merge` has no config and keeps the message as it is (`gitops::MergeAs`).
+    /// Settings, Projects has the switch `Drop agent credit`; `cursio git pr merge` has no config and keeps the message as it is (`gitops::MergeAs`).
     pub merge_drop_agent_line: bool,
     /// The most Worktrees of Tasks that one Project keeps (`worktree_max_count`, b3715): `0` (the default) is no cap, and nothing is ever taken away by itself. Over it, the look that a
     /// window of this Mac makes every half hour takes away the Worktree that was used longest ago, and only where Archive Task would take it without asking (`worktree::cap`). Settings,
@@ -8069,7 +8069,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # GitHub makes the message of the commit from the commits of the pull request, with the line that an agent put into
 # each of them to name itself as a co-author (Co-Authored-By: Claude <noreply@anthropic.com>). true leaves the lines
 # that name an agent out of that message, and a line that names a person stays; false (the default) leaves the
-# message as GitHub makes it. Settings, Projects has the switch Remove agent Co-Authored-By line. `cursio git pr
+# message as GitHub makes it. Settings, Projects has the switch Drop agent credit. `cursio git pr
 # merge` keeps the message as it is.
 # merge_drop_agent_line = false
 # Caps on the Worktrees of Tasks, with a clean-up that a Cursio window makes by itself every half hour while it is open. `worktree_max_count` is the most Worktrees of Tasks that

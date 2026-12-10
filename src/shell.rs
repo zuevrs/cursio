@@ -1563,6 +1563,11 @@ impl Shell {
                 self.open_machine(name, true, window, cx);
             }
             SettingsEvent::ReconnectMachine(name) => self.reconnect_machine(name, window, cx),
+            SettingsEvent::OpenRun(run) => {
+                // The panes of a run of an automation of this computer, shown as a tab in the first window, which comes forward.
+                self.show_in_main(from_sheet, window, cx);
+                self.open_run(&None, *run, window, cx);
+            }
             SettingsEvent::StartChat(line) | SettingsEvent::TypeInNewTab(line) => {
                 // The tab is in the first window, which comes forward to show it.
                 let run = matches!(event, SettingsEvent::StartChat(_));

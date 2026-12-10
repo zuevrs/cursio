@@ -87,7 +87,7 @@ fn every_saying_and_every_word_of_the_page_has_its_russian_row_with_nothing_of_t
     for state in [State::Looking, State::Ready, State::Todo, State::Unsure, State::Waits] {
         assert!(cyrillic(state_word(state)), "{state:?}");
     }
-    for words in [INTRO, THIS_PC, LOOKING_AT_PC, ALL_READY, NOT_SURE, PASTE, HOST_CAPTION, ADDRESS_CAPTION, COMMAND_CAPTION, WAITING_FOR_LOOK] {
+    for words in [THIS_PC, LOOKING_AT_PC, ALL_READY, NOT_SURE, PASTE, HOST_CAPTION, ADDRESS_CAPTION, COMMAND_CAPTION, WAITING_FOR_LOOK] {
         assert!(cyrillic(tr!(words)), "{words:?}");
     }
     assert!(cyrillic(&tr_n!(1, "{n} step needs something from you", "{n} steps need something from you")));

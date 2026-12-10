@@ -2,11 +2,10 @@
 //! (`src/settings_ui/plugins_page.rs`).
 
 use super::*;
-use crate::plugin_install::{CatalogEntry, InstallOptions, load_all_catalogs};
+use crate::plugin_install::{InstallOptions, load_all_catalogs};
 use crate::plugin_proto::PluginSummary;
 use crate::settings_ui::plugins_page::PluginDo;
 use crate::workspace::plugins::{self as plugin_words, PluginProgressState};
-use crate::design::{Form, Shaped};
 
 impl SettingsView {
     /// Updates the non-blocking install / update / rollback / check-updates progress shown on the Plugins page.
@@ -146,7 +145,7 @@ impl SettingsView {
         }
         let theme = self.theme;
         let id = plugin.id.clone();
-        let mut col = div().pl(px(44.0)).flex().flex_col().gap(px(4.0));
+        let mut col = div().flex().flex_col().gap(px(4.0));
 
         if has_source || plugin.behind {
             let mut row = div().flex().items_center().gap(px(controls::SM));
@@ -256,31 +255,13 @@ impl SettingsView {
         Some(col)
     }
 
-    /// Renders the `Get plugins` section below the installed plugin cards:
-    /// - one text field (`plugins-install-field`) + `Install` button (`plugins-install`)
-    /// - `Check for updates` button (`plugins-check-updates`)
-    /// - non-blocking progress / error line
-    /// - configured catalog rows (`catalog-install-ID`)
-    pub(super) fn plugins_get_section(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The block `Get plugins`: one field and `Install` beside it, and the line that says how an install, an update or a check goes (non-blocking progress, or the error). What is typed also narrows the
+    /// catalogue below it (`plugins_catalogue`), so the one field finds a plugin by its name and takes a link to one that is not listed.
+    pub(super) fn plugins_get_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        let stacked = Self::plugins_stacked(window);
-        let busy_install = self
-            .plugins
-            .progress
-            .as_ref()
-            .is_some_and(|p| !p.done && p.what.starts_with("install:"));
-        let busy_check = self
-            .plugins
-            .progress
-            .as_ref()
-            .is_some_and(|p| !p.done && p.what == "outdated");
-
+        let busy_install = self.plugins.progress.as_ref().is_some_and(|p| !p.done && p.what.starts_with("install:"));
         let field_el: AnyElement = if let Some(field) = self.plugins.install_field.clone() {
-            let state = if field.read(cx).focus.is_focused(window) {
-                controls::FieldState::Focused
-            } else {
-                controls::FieldState::Rest
-            };
+            let state = if field.read(cx).focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
             named(
                 div()
                     .id("plugins-install-field-box")
@@ -299,87 +280,19 @@ impl SettingsView {
         } else {
             div().flex_1().into_any_element()
         };
-
         // Nothing to install from: the button is dim and does not take a click, and not a press that does nothing and says nothing.
         let nothing_typed = self.plugins.install_field.as_ref().is_none_or(|field| field.read(cx).text().trim().is_empty());
         let install_btn = named(
-            widgets::button(
-                "plugins-install-btn",
-                if busy_install { tr!("Installing\u{2026}") } else { tr!("Install") },
-                Kind::Primary,
-                theme,
-            )
-            .disabled(busy_install || nothing_typed)
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.trigger_install_from_field(cx);
-            })),
+            widgets::button("plugins-install-btn", if busy_install { tr!("Installing\u{2026}") } else { tr!("Install") }, Kind::Primary, theme)
+                .disabled(busy_install || nothing_typed)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.trigger_install_from_field(cx);
+                })),
             || "plugins-install".to_string(),
         );
-
-        let check_btn = named(
-            widgets::button(
-                "plugins-check-updates-btn",
-                if busy_check { tr!("Checking\u{2026}") } else { tr!("Check for updates") },
-                Kind::Secondary,
-                theme,
-            )
-            .disabled(busy_check)
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.plugins.progress = Some(PluginProgressState {
-                    what: "outdated".to_string(),
-                    text: tr!("Checking for updates\u{2026}").to_string(),
-                    done: false,
-                    error: false,
-                });
-                this.plugin_do(PluginDo::CheckUpdates, cx);
-            })),
-            || "plugins-check-updates".to_string(),
+        let mut block = div().w_full().flex_none().flex().flex_col().gap(px(controls::SM)).child(
+            div().w_full().flex().items_center().gap(px(controls::SM)).px(px(controls::MD)).child(field_el).child(install_btn),
         );
-
-        let mut card = controls::settings_group()
-            .gap(px(controls::SM))
-            .p(px(controls::MD))
-            .shaped(Form::Card)
-            .bg(design::fill(&theme, Tone::Raised))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .gap(px(controls::MD))
-                    // Narrow, the check of updates goes under the words and not beside them (see `plugins_page::STACK_BELOW`).
-                    .when(stacked, |row| row.flex_col().items_start())
-                    .when(!stacked, |row| row.items_center().justify_between())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.5))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(tr!("Install from a git repository or folder")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(theme.text_dim)
-                                    .child(tr!("Installed plugins start OFF.")),
-                            ),
-                    )
-                    .child(check_btn),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(field_el)
-                    .child(install_btn),
-            );
-
         if let Some(ref prog) = self.plugins.progress
             && !prog.text.is_empty()
         {
@@ -391,130 +304,8 @@ impl SettingsView {
                 theme.text_dim
             };
             let text = plugin_words::cut(&prog.text, 180);
-            card = card.child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(color)
-                    .child(SharedString::from(text)),
-            );
+            block = block.child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(color).child(SharedString::from(text)));
         }
-
-        if !self.plugins.catalog_entries.is_empty() {
-            let rows: Vec<Div> = self
-                .plugins
-                .catalog_entries
-                .iter()
-                .map(|entry| self.catalog_entry_row(entry, cx))
-                .collect();
-            card = card.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(controls::SM))
-                    .pt(px(controls::XS))
-                    .children(rows),
-            );
-        }
-
-        card
-    }
-
-    fn catalog_entry_row(&self, entry: &CatalogEntry, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let id = entry.id.clone();
-        let installed = self.plugins.list.iter().any(|p| p.id == id);
-        let installing_this = self
-            .plugins
-            .progress
-            .as_ref()
-            .is_some_and(|p| !p.done && (p.what == format!("install:{id}") || p.what == format!("install:{}", entry.source)));
-
-        let label = if installed {
-            tr!("Installed")
-        } else if installing_this {
-            tr!("Installing\u{2026}")
-        } else {
-            tr!("Install")
-        };
-        let src = entry.source.clone();
-        let ref_ = entry.reference.clone();
-        let btn_id = id.clone();
-        let btn = named(
-            widgets::button(
-                SharedString::from(format!("catalog-install-btn-{id}")),
-                label,
-                if installed { Kind::Quiet } else { Kind::Secondary },
-                theme,
-            )
-            .disabled(installed || installing_this)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.plugins.progress = Some(PluginProgressState {
-                    what: format!("install:{btn_id}"),
-                    text: tr_f!("Installing {btn_id}\u{2026}", btn_id = btn_id),
-                    done: false,
-                    error: false,
-                });
-                this.plugin_do(
-                    PluginDo::Install {
-                        source: src.clone(),
-                        ref_: ref_.clone(),
-                    },
-                    cx,
-                );
-            })),
-            {
-                let name = format!("catalog-install-{id}");
-                move || name
-            },
-        );
-
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .pt(px(controls::XS))
-            .border_t_1()
-            .border_color(theme.card_border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                    .text_color(theme.text)
-                                    .child(SharedString::from(entry.name.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(theme.text_faint)
-                                    .child(SharedString::from(crate::plugin_proto::short_source_url(
-                                        &entry.source,
-                                        None,
-                                    ))),
-                            ),
-                    )
-                    .when(!entry.description.is_empty(), |col| {
-                        col.child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(theme.text_dim)
-                                .child(SharedString::from(entry.description.clone())),
-                        )
-                    }),
-            )
-            .child(btn)
+        block
     }
 }

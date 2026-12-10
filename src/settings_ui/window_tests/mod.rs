@@ -321,6 +321,55 @@ pub(super) fn open_list_fold(cx: &mut TestAppContext, view: &Entity<SettingsView
     });
 }
 
+/// A fold `More` of a page opened by a press on its line, unless the page opened it by itself (it holds something that was set): what stands behind a fold is drawn only while it is open.
+pub(super) fn fold_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, id: &str) {
+    if !cx.update(|cx| view.read(cx).expanded_advanced.contains(id)) {
+        click(cx, handle, &format!("settings-advanced-{id}"));
+    }
+    drawn(cx, handle);
+}
+
+/// The line of the plugin `id` is opened by a press on it, unless it is open already: what stands under it (its buttons, its settings, where it came from) is drawn after that.
+pub(super) fn plugin_open(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &str) {
+    if !drawn(cx, handle).has(&format!("plugin-detail-{id}")) {
+        click(cx, handle, &format!("plugin-card-{id}"));
+    }
+    drawn(cx, handle);
+}
+
+/// The items of a page with the ones inside a fold in place, in the order the page has them, and the line of each fold kept before what stands behind it (`flat_items` takes the folds
+/// apart and leaves no line of them, and takes the items, where this one only looks at them).
+pub(super) fn flat_items_with_folds(items: &[Item]) -> Vec<&Item> {
+    let mut flat = Vec::new();
+    for item in items {
+        flat.push(item);
+        if let Item::Advanced(group) = item {
+            flat.extend(flat_items_with_folds(&group.items));
+        }
+    }
+    flat
+}
+
+/// The rows of a page's items, the ones inside a fold too, in the order the page has them.
+pub(super) fn flat_rows(items: &[Item]) -> Vec<&Row> {
+    let mut rows = Vec::new();
+    for item in items {
+        match item {
+            Item::Row(row) => rows.push(row),
+            Item::Advanced(group) => rows.extend(flat_rows(&group.items)),
+            _ => {}
+        }
+    }
+    rows
+}
+
+/// The window of the page of the computers with its fold `More` open, for a test that reads what stands behind it: this Mac's name, `Only online` and the SSH agent.
+pub(super) fn computers_window(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let (guard, handle, view) = settings_window(cx, Page::Computers, config);
+    fold_open(cx, handle, &view, super::computers::MORE_ID);
+    (guard, handle, view)
+}
+
 pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let (x, y) = (0..4)
         .find_map(|_| {
@@ -624,8 +673,6 @@ mod scene_card_small;
 mod scene_card_changed;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
-// The page `Places`: a block for each place of the table that the host checks, its rows in the order of the table, the search that finds them and the narrowest window (b2703).
-mod places_page;
 // The setup of the capture of the window in front under those rows: the switch that is off, the leave to record the screen, and the key (b2604).
 mod capture_setup;
 // The row `Threads working at once` behind More on the Agents page: off until a number is asked for, a stepper, and a search that finds it.
@@ -670,7 +717,7 @@ mod show_ignored_row;
 mod browser_search_row;
 // The row `Default zoom` among the Browser's rows in `More` of the Tools page: the zoom a page opens at (`browser_zoom`).
 mod browser_zoom_row;
-// The switch `Remove agent Co-Authored-By line` of the Projects page: whether a merge leaves the agent's line out of its message (`merge_drop_agent_line`).
+// The switch `Drop agent credit` of the Projects page: whether a merge leaves the agent's line out of its message (`merge_drop_agent_line`).
 mod merge_line_row;
 // The card `Help and feedback` of About: the guide, the list of settings, the way to tell what is wrong and the licenses, one button each.
 mod about_doors;

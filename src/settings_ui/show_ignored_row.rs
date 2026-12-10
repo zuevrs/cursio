@@ -14,12 +14,12 @@ impl SettingsView {
     /// The switch's row.
     pub(super) fn show_ignored_row(&self, cx: &mut Context<Self>) -> Item {
         let on = self.switch("settings-show-ignored-files", self.config.show_ignored_files, Pick::ShowIgnoredFiles, cx);
-        self.row(tr!(IGNORED_TITLE), tr!(IGNORED_ABOUT), IGNORED_WORDS, on)
+        calm::calmed(self.row(tr!(IGNORED_TITLE), tr!(IGNORED_ABOUT), IGNORED_WORDS, on))
     }
 
     /// The row as the search reads it, in the order of `project_items`.
     pub(super) fn show_ignored_searchable(&self) -> (&'static str, String, &'static str, Option<&'static str>) {
-        (tr!(IGNORED_TITLE), tr!(IGNORED_ABOUT).to_string(), IGNORED_WORDS, None)
+        (tr!(IGNORED_TITLE), tr!(IGNORED_ABOUT).to_string(), IGNORED_WORDS, Some(roots::MORE_ID))
     }
 
     /// The line a script reads: whether the Files panel lists what git leaves out.

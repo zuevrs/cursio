@@ -15,7 +15,9 @@ fn plugins_with_none_say_so_as_every_list_does_and_the_hint_is_under_the_sentenc
     assert!(boxes.has("state-plugins-empty-hint"), "and so is the line under it");
     let (title, hint) = (boxes.at("state-plugins-empty-title"), boxes.at("state-plugins-empty-hint"));
     assert!(hint.y >= title.bottom() - 1.0, "the hint is under the sentence, not beside it: {title:?} {hint:?}");
-    // The button that makes a plugin is the page head's, a line above: the state has none of its own, and the hint names it.
-    assert!(boxes.has("plugins-new"), "the head's New plugin is there");
-    assert!(boxes.at("plugins-new").bottom() <= title.y, "above the state, not in it");
+    // The button that makes a plugin is the row `New plugin` under the list: the state has none of its own.
+    // (The pin that put it above the state, a place on the page, is deleted: the row stands under the list now, as every list has its add.)
+    assert!(boxes.has("plugins-new"), "the row's New plugin is there");
+    let new = boxes.at("plugins-new");
+    assert!(new.y >= hint.bottom() - 1.0 || new.bottom() <= title.y + 1.0, "and not inside the state: {new:?} {title:?} {hint:?}");
 }

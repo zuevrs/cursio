@@ -20,6 +20,7 @@ mod project_choice;
 mod plugin_scene_row;
 // The words of the row that holds the scene behind the Threads, and of the plugin that gives scenes (A1145).
 mod thread_background_words;
+mod schedule_failure_reason;
 mod scroll_rows;
 // The words of the choices made from tables of English have a row in the Russian table (b4921).
 mod choice_words;
@@ -67,8 +68,6 @@ mod web_links;
 mod diagnostics;
 // The page `macOS permissions` without a window: the standings, the buttons and the panes (b2608).
 mod permissions;
-// The page `Places`: its place after the plugins, its name, its picture and its lead (b2703).
-mod places;
 // What the page of one agent may write of an agent's files: Codex's four keys by a press, and nothing else (his answer `d69_writes`).
 mod agent_page_writes;
 // Where the page of a throwaway home looks for the folder of each agent that has hooks: one list, made from the cards, so a card that is added needs no member of its own.
@@ -105,3 +104,5 @@ mod tools_door_note;
 mod agents_look_again;
 // The card `Server log` of About: what it keeps of the server's log, what it takes out of it and where it cuts a line.
 mod server_log_card;
+// The row `For plugin authors` of the Plugins page opens the page of the docs that names the places a plugin may fill.
+mod plugin_authors_row;

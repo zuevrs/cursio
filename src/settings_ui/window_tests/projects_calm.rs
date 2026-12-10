@@ -1,6 +1,6 @@
-//! The calm Projects page (the owner's choice A of `design6_settings_calm`, built by `build6_settings_pages2`): one sentence, one card of
-//! the folders, a quiet button that shows the field of a typed path, and the Editor row that says what it is for. One test for each
-//! promise, named for it.
+//! The calm Projects page (the owner's choice A of `design6_settings_calm`, built by `build6_settings_pages2`): one sentence, the list of projects, one card of
+//! the folders, a quiet button that shows the field of a typed path, the row of how a new Task starts and the Editor row that says what it is for; the rows that are set once stand behind
+//! `More`. One test for each promise, named for it.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -49,7 +49,7 @@ fn shown_field(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_field_and_no_open_folder_button(cx: &mut TestAppContext) {
+fn the_page_at_rest_is_a_sentence_a_card_of_folders_the_task_row_and_the_editor_row_with_no_field_and_no_open_folder_button(cx: &mut TestAppContext) {
     let home = a_home("rest", &["Projects"]);
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let boxes = drawn(cx, handle);
@@ -68,9 +68,13 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
     assert_eq!(pressable, ["root-suggest-0", "root-type", "select-editor"], "{inside:?}");
     // DELETED (pack_wv_set_links, item 5): the pin of HOW MANY named boxes the page has at rest (twelve) was an inventory of the page's look, and it broke with every row that
     // the page gained (the row of the folder of the Worktrees is two boxes more); the boxes that matter are named in the checks that follow.
-    assert!(["clean-merged", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
+    // The rows that are set once (the clean-up of merged Tasks among them) stand behind `More`, shut here: opened, they are on the page.
+    assert!(!inside.iter().any(|have| have == "clean-merged"), "{inside:?}");
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
+    let opened = named_in_the_body(&drawn(cx, handle));
+    assert!(["clean-merged", "settings-row-clean-merged-tasks"].iter().all(|name| opened.iter().any(|have| have == name)), "{opened:?}");
     assert!(
-        ["task-worktree-ask", "task-worktree-always", "task-worktree-never", "settings-row-worktree-for-each-new-task"].iter().all(|name| inside.iter().any(|have| have == name)),
+        ["task-worktree-ask", "task-worktree-always", "task-worktree-never", "settings-row-new-task-worktree"].iter().all(|name| inside.iter().any(|have| have == name)),
         "{inside:?}"
     );
     assert!(!inside.iter().any(|have| have == "settings-header-worktrees"), "the head over the one row is gone: {inside:?}");

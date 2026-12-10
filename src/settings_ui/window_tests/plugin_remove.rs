@@ -1,4 +1,4 @@
-//! Taking a plugin away from Settings -> Plugins: a Remove button on every card, a card that says what goes before anything is sent, and a
+//! Taking a plugin away from Settings -> Plugins: a Remove button under every open line, a card that says what goes before anything is sent, and a
 //! request only from the `Remove` of that card (the page's own way of asking, as turning a plugin on has).
 
 use super::*;
@@ -28,6 +28,8 @@ fn a_card_asks_before_it_removes_a_plugin_and_only_its_remove_sends_the_request(
         })
         .unwrap();
     tell(cx, handle, &view, vec![plugin("notes", PluginStatus::Running), plugin("script", PluginStatus::Off)]);
+    plugin_open(cx, handle, "notes");
+    plugin_open(cx, handle, "script");
 
     let boxes = drawn(cx, handle);
     assert!(
@@ -67,7 +69,8 @@ fn a_card_asks_before_it_removes_a_plugin_and_only_its_remove_sends_the_request(
 fn the_card_that_asks_to_remove_goes_when_the_plugin_is_gone_and_takes_the_place_of_the_one_that_turns_on(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
     tell(cx, handle, &view, vec![plugin("notes", PluginStatus::Off), plugin("script", PluginStatus::Off)]);
-    drawn(cx, handle);
+    plugin_open(cx, handle, "notes");
+    plugin_open(cx, handle, "script");
 
     click(cx, handle, "plugin-remove-notes");
     assert!(drawn(cx, handle).has("plugin-remove-confirm"));

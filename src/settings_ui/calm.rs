@@ -209,6 +209,30 @@ pub(super) fn hang_on(on: bool, rows: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
     if on { rows() } else { Vec::new() }
 }
 
+/// One line of a calm list (`SettingsView::calm_list`): the row, what stands under it while it is open, and the name that a script finds the line by.
+pub(super) struct ListLine {
+    pub(super) row: Item,
+    pub(super) under: Option<AnyElement>,
+    pub(super) probe: Option<String>,
+}
+
+impl ListLine {
+    /// A line with nothing under it.
+    pub(super) fn new(row: Item) -> Self {
+        ListLine { row, under: None, probe: None }
+    }
+
+    /// What stands under the line while it is open (`None` while it is shut).
+    pub(super) fn under(self, under: Option<AnyElement>) -> Self {
+        ListLine { under, ..self }
+    }
+
+    /// The name that the box of the line is known by to the scripts.
+    pub(super) fn probe(self, probe: impl Into<String>) -> Self {
+        ListLine { probe: Some(probe.into()), ..self }
+    }
+}
+
 // ---- the numbers (one set) -----------------------------------------------------------------------------------------
 
 /// A row with a name and a control: 36 points. The control is 28 high (`controls::CONTROL`), so there are four above and below it.
@@ -282,7 +306,6 @@ pub(super) const LIST: [Page; Page::ALL.len()] = [
     Page::Subscriptions,
     Page::Accounts,
     Page::Plugins,
-    Page::Places,
     Page::Permissions,
     Page::PcSetup,
     Page::Diagnostics,
@@ -445,6 +468,24 @@ impl SettingsView {
         items
     }
 
+    /// A list of things (computers, automations, plugins, the steps of a set-up) as ONE card of calm lines with a rule between them, where what a line opens stands under it inside the card.
+    /// The card is one thing of the page, so a list that grows is no row-count offender and a search lists it by its `label`; the lines are the shell's own (`calm_line`: 36 high, 44 with a hint).
+    pub(super) fn calm_list(&self, label: &'static str, words: &'static str, lines: Vec<ListLine>) -> Item {
+        let theme = self.theme;
+        let mut card = controls::settings_card(&theme);
+        for (at, line) in lines.into_iter().enumerate() {
+            let Item::Row(row) = line.row else { continue };
+            let drawn_line = self.calm_line(row, false);
+            let drawn_line = match line.probe {
+                Some(probe) => named(div().w_full().child(drawn_line), move || probe).into_any_element(),
+                None => drawn_line,
+            };
+            let piece = div().w_full().flex_none().relative().when(at > 0, |piece| piece.child(rule(&theme))).child(drawn_line);
+            card = card.child(piece).children(line.under);
+        }
+        Item::Card { label, words, body: card.into_any_element() }
+    }
+
     /// The fold `More` at the foot of a page: the rows behind it, with their number on its line.
     pub(super) fn calm_more(&self, fold: MoreFold, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
         self.calm_more_with(fold, None, rows, cx)
@@ -471,6 +512,11 @@ impl SettingsView {
         let open = self.expanded_advanced.contains(fold.id);
         let header = self.calm_more_line(fold, label, open, stop, cx);
         Item::Advanced(Advanced { id: fold.id, open, header, items: rows })
+    }
+
+    /// The same fold for what is not rows (a block of its own for each thing): the line says how many things there are, which the caller counts.
+    pub(super) fn calm_more_of(&self, fold: MoreFold, count: usize, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        self.calm_fold_of(fold, MoreFold::label(count), None, items, cx)
     }
 
     /// The chevron at the end of the line of a fold: down while it is shut and up while it is open. The fold that was pressed last turns between the two for `FOLD_TURN` (where motion is

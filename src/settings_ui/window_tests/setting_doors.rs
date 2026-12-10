@@ -153,7 +153,8 @@ fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_
         "terminal\tterminal\tLigatures",
         "terminal\tterminal\tHistory file",
         "dictation\tdictation-more\tSend with Return",
-        "computers\t-\tOnly online",
+        // Mended to the new fact: the row stands behind `More` of the Computers page, so its group is the fold's.
+        "computers\tcomputers\tOnly online",
         "shortcuts\tkeyboard-more\tKey sequence hints",
     ] {
         assert!(doors.contains(line), "no door for {line:?}");

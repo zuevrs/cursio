@@ -96,7 +96,7 @@ impl Shell {
 
     /// Shows the panes of a run as a tab, and reads the run: the window comes forward on the first of its panes that is
     /// still there. A run whose panes are gone says so, and opens nothing.
-    fn open_run(&mut self, machine: &Option<String>, run: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_run(&mut self, machine: &Option<String>, run: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.schedule_rows(machine, cx).into_iter().find(|row| row.run == run) else {
             return;
         };

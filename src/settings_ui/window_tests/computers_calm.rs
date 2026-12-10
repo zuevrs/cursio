@@ -255,7 +255,7 @@ fn a_press_on_the_line_of_a_computer_opens_what_there_is_to_say_and_a_second_pre
     assert!(shut.has("try-machine-1") && shut.has("try-machine-2"), "a computer that was never asked has Check");
 }
 
-/// "A new computer is one field": where ssh goes, and Connect; the name is behind a press, `Name it`, and is made from the address when
+/// "A new computer is one field": where ssh goes, and Add; the name is behind a press, `Name it`, and is made from the address when
 /// it is left alone.
 #[gpui_kit::test]
 fn adding_a_computer_asks_for_one_field_and_the_name_is_behind_a_press(cx: &mut TestAppContext) {

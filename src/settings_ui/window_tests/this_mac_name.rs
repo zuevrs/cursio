@@ -22,7 +22,7 @@ fn is_set(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 
 #[gpui_kit::test]
 fn the_block_is_on_the_computers_page_with_a_field_and_two_buttons_and_says_this_mac_while_it_is_empty(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = computers_window(cx, &Config::default());
     touch(cx, handle, &view, "this-mac-name-field");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("this-mac-name-field") && boxes.has("this-mac-name-use") && boxes.has("this-mac-name-clear"));
@@ -35,7 +35,7 @@ fn the_block_is_on_the_computers_page_with_a_field_and_two_buttons_and_says_this
 
 #[gpui_kit::test]
 fn use_picks_what_was_typed_trimmed_and_return_in_the_field_does_the_same(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = computers_window(cx, &Config::default());
     let (picks, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, "  Studio  ");
     touch(cx, handle, &view, "this-mac-name-use");
@@ -55,7 +55,7 @@ fn use_picks_what_was_typed_trimmed_and_return_in_the_field_does_the_same(cx: &m
 
 #[gpui_kit::test]
 fn reset_puts_this_mac_back_and_empties_the_field(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config { this_mac_name: "Studio".to_string(), ..Config::default() });
+    let (_guard, handle, view) = computers_window(cx, &Config { this_mac_name: "Studio".to_string(), ..Config::default() });
     let (picks, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "this-mac-name-clear");
     assert_eq!(*picks.borrow(), [Pick::ThisMacName(String::new())]);
@@ -65,14 +65,14 @@ fn reset_puts_this_mac_back_and_empties_the_field(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_field_starts_with_what_the_file_says(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = settings_window(cx, Page::Computers, &Config { this_mac_name: "Studio".to_string(), ..Config::default() });
+    let (_guard, _handle, view) = computers_window(cx, &Config { this_mac_name: "Studio".to_string(), ..Config::default() });
     let typed = cx.update(|cx| view.read(cx).this_mac_name.read(cx).text().to_string());
     assert_eq!(typed, "Studio");
 }
 
 #[gpui_kit::test]
 fn the_line_says_what_this_mac_is_called_as_the_list_shows_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = computers_window(cx, &Config::default());
     is_set(cx, handle, &view, "Studio");
     assert_eq!(line(cx, &view), "It is called Studio.");
     is_set(cx, handle, &view, "   ");
@@ -90,7 +90,7 @@ fn the_pages_own_line_for_this_mac_takes_the_name_its_probes_stay_and_a_computer
         machines: vec![config::MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false }],
         ..Config::default()
     };
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
+    let (_guard, handle, view) = computers_window(cx, &config);
     let boxes = drawn(cx, handle);
     assert_eq!(cx.update(|cx| view.read(cx).this_mac_shown()), "Studio", "the line of this Mac is drawn with its name");
     assert!(boxes.has("machine-row-this-mac"), "a script finds the line by the name it had: {:?}", boxes.0.keys().collect::<Vec<_>>());

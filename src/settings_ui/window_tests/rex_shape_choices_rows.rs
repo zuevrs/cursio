@@ -88,7 +88,7 @@ fn the_switch_of_the_windows_width_stands_after_the_tab_list_row_is_off_until_th
 /// other), it is off until the file says it is on, and a press picks the other end of the key.
 #[gpui_kit::test]
 fn the_computers_page_has_the_switch_only_online_once_there_is_a_computer_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = computers_window(cx, &Config::default());
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("computers-only-online"), "with no computer in the list the page has no switch of it: {:?}", boxes.0.keys().filter(|name| name.contains("online")).collect::<Vec<_>>());
     let titles: Vec<&str> = cx.update(|cx| view.read(cx).searchable_of(Page::Computers)).into_iter().map(|(title, ..)| title).collect();
@@ -96,7 +96,7 @@ fn the_computers_page_has_the_switch_only_online_once_there_is_a_computer_and_a_
     drop(_guard);
 
     let config = Config { machines: vec![machine("studio", "me@studio")], ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
+    let (_guard, handle, view) = computers_window(cx, &config);
     let (picked, _listening) = listen(cx, &view);
     let boxes = into_view(cx, handle, &view, "computers-only-online");
     assert!(boxes.has("settings-row-only-online"), "the row is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.starts_with("settings-row-")).collect::<Vec<_>>());
@@ -111,7 +111,7 @@ fn the_computers_page_has_the_switch_only_online_once_there_is_a_computer_and_a_
     drop(_guard);
     // The file says it is on: a press turns it off.
     let on = Config { machines: vec![machine("studio", "me@studio")], computers_only_online: true, ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &on);
+    let (_guard, handle, view) = computers_window(cx, &on);
     let (picked, _listening) = listen(cx, &view);
     into_view(cx, handle, &view, "computers-only-online");
     click(cx, handle, "computers-only-online");

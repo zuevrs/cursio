@@ -15,6 +15,9 @@ use crate::design::{Form, Shaped};
 /// Key in `meters` for this computer's own readings.
 pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
 
+/// The fold behind the list and the form: its name to the scripts is `settings-advanced-computers`.
+pub(super) const MORE_ID: &str = "computers";
+
 /// How tall the room for what a computer says about itself is once it has been asked: the one sentence, of up to two lines of 17
 /// points (a narrow card, or a long host, takes the second), with the one button beside it, which is 28 high. It is kept from the
 /// press that asks (`reach` marks the computer in the same call) and not before: a computer that was never asked has none and is one
@@ -155,7 +158,7 @@ pub(super) fn glued_end(text: &str) -> String {
     }
 }
 
-/// Why a press on Connect adds nothing: the one sentence that says it, and whether the name it stopped on was made from the address
+/// Why a press on Add adds nothing: the one sentence that says it, and whether the name it stopped on was made from the address
 /// (then `Name it` is opened, since the name is what is to be changed).
 pub(super) struct Refused {
     pub(super) note: String,
@@ -168,7 +171,7 @@ pub(super) const ADDRESS_MISSING: &str = tr_const!("Say where ssh goes: user@hos
 
 /// What the form says of an address that is no place (a space in it, a dash at its start, a user with no host). It names the same two
 /// forms and not only `not valid`, so that the person knows what to write. One line at 640 points: the row under the box is one line
-/// tall (`NOTE_HEIGHT`) and a second line would stand over `Name it`.
+/// tall (`NOTE_HEIGHT`) and a second line would stand over what is under it.
 pub(super) const ADDRESS_NOT_VALID: &str = tr_const!("That address is not valid: use user@host or an ssh config name");
 
 /// How much of a name `address_taken` shows: the line under the box is one line at 640 points, and a name may be of wide letters.
@@ -209,7 +212,7 @@ pub(super) fn same_name(a: &str, b: &str) -> bool {
     crate::fold::held(a) == crate::fold::held(b)
 }
 
-/// What a press on Connect makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
+/// What a press on Add makes of what is in the fields: the name and the place to add, or why it adds nothing. A name that was
 /// left empty is made from the place (`name_from_host`). The same place under another name is the same computer twice, so it is
 /// refused and the computer that has it is named; that comes before the name's own refusal, because a person who typed the same address
 /// again is told which one it is, and not asked to find another name for it.
@@ -2029,34 +2032,38 @@ impl SettingsView {
         let mut items = vec![
             Item::Block { label: tr!("Your computers"), words, body: self.machine_list(window, cx).into_any_element() },
             Item::Block { label: tr!("Add a computer"), words, body: self.machine_form(window, cx).into_any_element() },
-            // Last, so that nothing above it moves: what this Mac is called in the list of tabs and in the list above (`this_mac_name_row.rs`).
-            Item::Block {
-                label: page_words::name_this_computer(),
-                words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
-                body: self.this_mac_name_block(window, cx).into_any_element(),
-            },
         ];
-        // The one line under the page, where nothing above it moves for it: where the list is kept and when Cursio connects
-        // (`build134_rex_small_words`). It speaks of a list, so it stands once there is one.
-        let listed = !self.config.machines.is_empty();
-        if listed {
-            // The switch `Only online` (`computers_only_online`, his A1046c) is about that list as well, so it stands once there is a computer in it, and stands last, after the block that names this Mac as that block does
-            // among the first three: what stands above it does not move, which is what the scripts that press the controls of this page without scrolling look for. The search has it under the same condition (`searchable_plan`).
+        // Behind `More`, what is set once and not looked at again, last so that nothing above it moves: what this Mac is called in the list of tabs and in the list above
+        // (`this_mac_name_row.rs`), whether the list is only the computers that answer (his A1046c, once there is a computer in it), and the agent that ssh asks for keys, which stands whether or not
+        // there is a computer (Rex Beta's page has its SSH group always): a person who has none yet is the one who wants to know that ssh can reach their keys before the first is added.
+        let mut more = vec![Item::Block {
+            label: page_words::name_this_computer(),
+            words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
+            body: self.this_mac_name_block(window, cx).into_any_element(),
+        }];
+        if !self.config.machines.is_empty() {
             let only_online = self.switch("computers-only-online", self.config.computers_only_online, Pick::ComputersOnlyOnline, cx);
-            items.push(self.row(tr!("Only online"), only_online_about(), ONLY_ONLINE_WORDS, only_online));
+            more.push(self.calm_row(calm::Row::new(tr!("Only online")).hint(only_online_about()).words(ONLY_ONLINE_WORDS), only_online));
         }
-        // The block of the agent that ssh asks for keys stands whether or not there is a computer (Rex Beta's page has its SSH group always): a person who has none yet is the one who wants to know that
-        // ssh can reach their keys before the first is added. It follows the row above where there is one, so that nothing above it moves.
-        items.push(Item::Block { label: tr!("SSH agent"), words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
-        if listed {
-            items.push(Item::About(page_words::COMPUTERS_FOOTER));
+        more.push(Item::Block { label: tr!("SSH agent"), words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
+        let things = more.len();
+        // The one line about where the list is kept and when Cursio connects (`build134_rex_small_words`) stands at the foot of the fold, once there is a list for it to speak of; it has no label, so a search does not list it.
+        if !self.config.machines.is_empty() {
+            let line = div().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!(page_words::COMPUTERS_FOOTER));
+            more.push(Item::Block { label: "", words: "", body: line.into_any_element() });
         }
-        // One quiet line, last, where nothing above it moves: git has been several times slower than its work needs (`git_pace`), which on Windows is most often an antivirus that scans what
+        items.push(self.calm_more_of(calm::MoreFold { id: MORE_ID }, things, more, cx));
+        // One quiet line, last, where nothing above it moves for it: git has been several times slower than its work needs (`git_pace`), which on Windows is most often an antivirus that scans what
         // git opens. A scripted run may say it is so on any system, to have the line drawn.
         if (super::mac_only::windows_here() || crate::git_pace::drawn_anywhere()) && crate::git_pace::slow().is_some() {
             items.push(Item::About(tr!(page_words::GIT_SLOW)));
         }
         items
+    }
+
+    /// Whether anything behind `More` of the page has been set, so that the fold is open when the page is: this Mac has a name, the list is the computers that answer, or ssh asks another agent.
+    pub(super) fn computers_more_is_set(config: &Config) -> bool {
+        !config.this_mac_name.trim().is_empty() || config.computers_only_online || config.ssh_agent != crate::ssh_agent::Choice::System
     }
 
     /// Whether the file lists the computer as disconnected (`computers_disconnected`, b4147): nothing of it is held, so what it said when it was last asked is not what it says now.
@@ -2526,7 +2533,6 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(self.block_title(tr!("Your computers"), ""))
             .children(filter)
             .child(named(self.list_card(rows), || "machine-list".to_string()))
     }
@@ -2579,7 +2585,8 @@ impl SettingsView {
                 .collect()
         };
         let suggestions = chips(crate::machines::Found::Config, 10, cx);
-        let seen_before = chips(crate::machines::Found::KnownHosts, 8, cx);
+        // One row of names and not two: the hosts ssh has been to are offered only where the config names none.
+        let seen_before = if suggestions.is_empty() { chips(crate::machines::Found::KnownHosts, 8, cx) } else { Vec::new() };
         // Where the one that is named in the field goes, when its config says.
         let goes_to = self
             .ssh_hosts
@@ -2597,12 +2604,25 @@ impl SettingsView {
         let note = self.machine_note.clone();
         let about_name = note.as_deref() == Some(tr!(NAME_TAKEN));
         let (address_note, name_note) = if about_name { (None, note) } else { (note, None) };
+        // The press that opens the name stands at the end of the title, so that nothing floats under the address box and the row of a refusal is the last thing of the field.
+        let name_it = named(
+            self.row_stop(
+                // The chip of the select, with the chevron that says which way the field under it goes: it is read as a control and not as a label.
+                controls::fold_chip("machine-name-open", tr!("Name it"), name_open, &theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.computers.name_open = !this.computers.name_open;
+                    cx.notify();
+                })),
+                "machine-name-open",
+                cx,
+            ),
+            || "machine-name-open".to_string(),
+        );
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title(tr!("Add a computer"), ""))
+            .child(div().w_full().flex_none().flex().items_center().gap(px(8.0)).child(self.block_title(tr!("Add a computer"), "").flex_1().min_w_0()).child(name_it))
             .when(!suggestions.is_empty(), |column| {
                 column.child(suggestion_row(tr!("From your ssh config"), theme.text_dim, suggestions))
             })
@@ -2613,24 +2633,12 @@ impl SettingsView {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })
             .child(div().flex().items_center().gap(px(8.0)).child(host).child(named(
-                widgets::button("add-machine", tr!("Connect"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("add-machine", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
                 || "add-machine".to_string(),
             )))
             // The row of a refusal is kept under the address, so that nothing moves when one comes.
             .child(named(self.note_under_field(address_note.map(SharedString::from)), || "machine-host-note".to_string()))
-            .child(named(
-                self.row_stop(
-                    // The chip of the select, with the chevron that says which way the field under it goes: it is read as a control and not as a label.
-                    controls::fold_chip("machine-name-open", tr!("Name it"), name_open, &theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.computers.name_open = !this.computers.name_open;
-                        cx.notify();
-                    })),
-                    "machine-name-open",
-                    cx,
-                ),
-                || "machine-name-open".to_string(),
-            ))
             .when_some(name_field, |column, field| column.child(field))
             .when_some(name_note, |column, note| {
                 column.child(named(self.note_under_field(Some(SharedString::from(note))), || "machine-name-note".to_string()))

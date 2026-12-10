@@ -1,8 +1,9 @@
-//! The end of the fold `Your projects` (a project taken out of the list, and put back; `removed` of `[projects."/folder"]`): `Remove` asks first and the question names the folder and the Worktrees that
-//! stay on the disk; `Keep it` picks nothing and `Take it out` picks the removal of the project of the form and no other; the projects that were taken out are listed under the form with `Put back`,
-//! which picks the key out again; and the fold is open by itself while one is out. Nothing here pins a size, a colour or a word.
+//! The end of the list of projects (a project taken out of the list, and put back; `removed` of `[projects."/folder"]`): `Remove` asks first and the question names the folder and the Worktrees that
+//! stay on the disk; `Keep it` picks nothing and `Take it out` picks the removal of the open project and no other; the projects that were taken out are listed behind `More` with `Put back`,
+//! which picks the key out again; and `More` is open by itself while one is out. Nothing here pins a size, a colour or a word.
 
 use super::your_projects::{known, opened, scrolled_press, show};
+use crate::settings_ui::roots::MORE_ID;
 use super::*;
 use crate::testkit::atomic_file::kit;
 
@@ -44,6 +45,7 @@ fn remove_asks_first_and_names_what_stays_and_only_the_second_press_takes_the_pr
     assert!(text.contains("  taken out: 1\n"), "{text}");
     assert!(text.contains(&format!("drawn as {:?}\n", crate::projects::name_of(&beta))), "the form went to the project that is left: {text}");
     assert!(alpha.is_dir() && beta.is_dir(), "the folders are where they were");
+    fold_open(cx, handle, &view, MORE_ID);
     assert!(drawn(cx, handle).has("your-project-back-1"), "the project that was taken out has its way back");
 
     // `Put back` takes the key out of the file again, and the project is listed again.
@@ -57,20 +59,20 @@ fn remove_asks_first_and_names_what_stays_and_only_the_second_press_takes_the_pr
 }
 
 #[gpui_kit::test]
-fn the_fold_is_open_by_itself_while_a_project_is_out_and_lists_it_with_its_way_back(cx: &mut TestAppContext) {
+fn more_is_open_by_itself_while_a_project_is_out_and_lists_it_with_its_way_back(cx: &mut TestAppContext) {
     let (alpha, beta) = (kit::folder("out-alpha"), kit::folder("out-beta"));
     let config = Config::parse(&format!("[projects.\"{}\"]\nremoved = true\n", crate::testkit::in_toml(&alpha))).unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
     known(cx, handle, &view, &[alpha, beta]);
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Projects, window, cx))).expect("the window is open");
-    assert!(items.iter().any(|item| matches!(item, Item::Advanced(group) if group.id == "your-projects" && group.open)), "open: a project is out");
+    assert!(items.iter().any(|item| matches!(item, Item::Advanced(group) if group.id == MORE_ID && group.open)), "open: a project is out");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("your-project-back-1"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(said(cx, &view).contains("  your projects: 1 listed, 0 given words\n"), "a project that is out is not one of those the form is about: {}", said(cx, &view));
 }
 
 #[test]
-fn the_reference_names_the_fold_of_the_key_that_takes_a_project_out() {
+fn the_reference_names_the_list_of_the_key_that_takes_a_project_out() {
     let reference = include_str!("../../../docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `[projects.\"/folder\"]` |")).expect("REFERENCE.md has a row for the table of a project");
     assert!(row.contains("`removed`"), "the row of the table of a project does not name the key removed: {row}");

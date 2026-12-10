@@ -115,6 +115,9 @@ fn shown_number(value: &Value) -> String {
     }
 }
 
+/// The fold behind the page's other rows: `settings-advanced-plugins`.
+pub(super) const MORE_ID: &str = "plugins";
+
 /// What the page says of itself, in its lead line: these are Cursio's own plugins, which are not the ones that an agent installs for itself (those
 /// are listed in Customize, under Plugins).
 pub(super) const LEAD: &str =
@@ -123,7 +126,7 @@ pub(super) const LEAD: &str =
 /// What a plugin declares, as the lines that stand under its name in the card that turns it on and in the card of a plugin that comes with Cursio, which asks nothing: the words that are only
 /// declared, and the places of the window that it may fill, each with quieter words that say whether Cursio keeps it. A line is there only where the plugin declares something for it; `ids` are
 /// the names that a script clicks or reads them by.
-fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 2]) -> Vec<AnyElement> {
+pub(super) fn declared_lines(theme: Theme, plugin: &PluginSummary, ids: [String; 2]) -> Vec<AnyElement> {
     let [declares_id, places_id] = ids;
     let mut lines = Vec::new();
     let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
@@ -205,7 +208,7 @@ impl SettingsView {
     }
 
     /// The switch of a card was flipped: off is at once, and on asks first.
-    fn plugin_flip(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn plugin_flip(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         // A plugin that this Cursio will not turn on says why on its card and asks nothing: the host would refuse the turn-on anyway.
         if on && self.plugins.list.iter().any(|plugin| plugin.id == id && plugin.cannot_turn_on.is_some()) {
             return;
@@ -239,7 +242,7 @@ impl SettingsView {
     }
 
     /// `Remove` on a card: it only asks. The card that says what is deleted opens at the top, and the one that asks to turn a plugin on closes.
-    fn plugin_ask_remove(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn plugin_ask_remove(&mut self, id: &str, cx: &mut Context<Self>) {
         self.plugins.removing = Some(id.to_string());
         self.plugins.asking = None;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -259,7 +262,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn plugin_toggle_card(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn plugin_toggle_card(&mut self, id: &str, cx: &mut Context<Self>) {
         if !self.plugins.open.remove(id) {
             self.plugins.open.insert(id.to_string());
         }
@@ -395,12 +398,11 @@ impl SettingsView {
             items.push(Item::Trouble(SharedString::from(tr!(plugin_words::OLDER_SERVER))));
             return items;
         }
-        items.push(Item::Block {
-            label: tr!("Plugins"),
-            words: "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
-            // The buttons end where the rows' controls do: the head has the right-hand room of a row, as its words have the left.
-            body: div().w_full().flex_none().pr(px(controls::MD)).child(self.plugins_head(window, cx)).into_any_element(),
-        });
+        // The head has said what a plugin is; what is left of the lead (where the plugins of the agents are) is one line under it.
+        let rest = self.plugins_lead_line();
+        if !rest.is_empty() {
+            items.push(Item::About(rest));
+        }
         if let Some(asking) = self.plugins.asking.clone()
             && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == asking).cloned()
         {
@@ -426,43 +428,18 @@ impl SettingsView {
                 body: self.plugins_empty().into_any_element(),
             });
         } else {
-            let list = self.plugins.list.clone();
-            let cards: Vec<Div> = list.iter().map(|plugin| self.plugin_card(plugin, window, cx)).collect();
-            items.push(Item::Block {
-                label: tr!("Installed plugins"),
-                words: "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback",
-                body: div().w_full().flex_none().flex().flex_col().gap(px(controls::MD)).children(cards).into_any_element(),
-            });
+            items.push(self.plugins_installed(window, cx));
         }
+        items.push(self.plugins_new_row(cx));
         items.push(Item::Block {
             label: tr!("Get plugins"),
-            words: "plugins get install url github repository folder catalog check updates outdated",
-            body: self.plugins_get_section(window, cx).into_any_element(),
+            words: "plugins get install url github repository folder catalog catalogue",
+            body: self.plugins_get_block(window, cx).into_any_element(),
         });
+        items.extend(self.plugins_catalogue(cx));
+        let more = self.plugins_more_rows(cx);
+        items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         items
-    }
-
-    /// The line about plugins, and the two things that are done to all of them.
-    fn plugins_head(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        // Quiet, as `Reload all` beside it is: the one primary of the page is `Install` (one accent, one thing to do first).
-        let new = named(
-            widgets::button("plugins-new", tr!("New plugin\u{2026}"), Kind::Secondary, self.theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::New, cx))),
-            || "plugins-new".to_string(),
-        );
-        let reload = named(
-            widgets::button("plugins-reload-all", tr!("Reload all"), Kind::Secondary, self.theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::ReloadAll, cx))),
-            || "plugins-reload-all".to_string(),
-        );
-        let lead = self.lead(self.plugins_lead_line());
-        let buttons = div().flex_none().flex().items_center().gap(px(controls::SM)).child(reload).child(new);
-        if Self::plugins_stacked(window) {
-            // The lead has the whole width, and its buttons are on the line under it.
-            div().w_full().flex_none().flex().flex_col().gap(px(controls::SM)).child(lead).child(buttons)
-        } else {
-            div().w_full().flex_none().flex().items_center().gap(px(controls::MD)).child(div().flex_1().min_w_0().child(lead)).child(buttons)
-        }
     }
 
     /// What the page says when there is no plugin: where they live. That an agent can write one is the lead's line, a line above, so the state does not say it again (his A1163d, "the same thing twice"). It is the empty state of every other
@@ -581,223 +558,9 @@ impl SettingsView {
             .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(turn_on))
     }
 
-    /// One plugin: its tile, name and status, what can be done to it, and (when it is open) its settings.
-    fn plugin_card(&self, plugin: &PluginSummary, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let id = plugin.id.clone();
-        let (_, mood) = plugin_words::standing(&plugin.status);
-        // The wash of the tile and of the pill is a mark, and the letter and the words on them are read (`mood_colours` says which is which).
-        let (tint, ink) = plugin_words::mood_colours(mood, &theme);
-        let failed = matches!(plugin.status, PluginStatus::Failed(_));
-        let on = matches!(plugin.status, PluginStatus::Running | PluginStatus::Building | PluginStatus::Failed(_));
-        let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode) && plugin.cannot_turn_on.is_none();
-        let (offers_reload, offers_logs) = plugin_words::offers(&plugin.status, self.plugins.logged.contains(&plugin.id));
-        let open = self.plugins.open.contains(&plugin.id);
-        // A plugin that gives scenes has a card to open even where it declares no setting: its first row is `Scene` (A1145).
-        let has_settings = !plugin.settings.is_empty() || super::scene_rows::gives_scenes(&crate::chat_ui::backdrops::all(), &plugin.id);
-        let name = plugin_words::shown_name(plugin).to_string();
-        let initial: String = name.chars().next().map(|letter| letter.to_uppercase().collect()).unwrap_or_default();
-
-        let tile = div()
-            .flex_none()
-            .size(px(32.0))
-            .shaped(Form::Chip)
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(tint.opacity(0.16))
-            .text_size(px(14.0))
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(ink)
-            .child(SharedString::from(initial));
-        // A plugin that is off has no pill (its switch says it) and a failure's reason is the line under the name, so each is said once.
-        let pill = plugin_words::card_says(&plugin.status).map(|(words, _)| {
-            div()
-                .flex_none()
-                .h(px(20.0))
-                .px(px(8.0))
-                .shaped(Form::Round)
-                .flex()
-                .items_center()
-                .text_size(px(11.5))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(ink)
-                .bg(tint.opacity(0.14))
-                .child(SharedString::from(words))
-        });
-        // A plugin that comes with Cursio says so in a quiet chip of its own, before its status: where it comes from is no state of it but the kind of it, which is a rectangle of the ladder.
-        let included = plugin.included.then(|| {
-            named(
-                div()
-                    .flex_none()
-                    .h(px(20.0))
-                    .px(px(8.0))
-                    .shaped(Form::Chip)
-                    .flex()
-                    .items_center()
-                    .text_size(px(11.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text_dim)
-                    .bg(theme.text_faint.opacity(0.14))
-                    .child(SharedString::from(tr!("Included"))),
-                {
-                    let name = format!("plugin-included-{id}");
-                    move || name
-                },
-            )
-        });
-        let title = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name.clone())))
-            .when(!plugin.version.is_empty(), |row| {
-                row.child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(plugin.version.clone())))
-            })
-            .children(included)
-            .children(pill);
-        let head_id = id.clone();
-        let head = named(
-            div()
-                .id(SharedString::from(format!("plugin-card-{id}")))
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(controls::MD))
-                .when(has_settings, |head| {
-                    head.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_toggle_card(&head_id, cx)))
-                })
-                .child(tile)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(title)
-                        .when(!plugin.description.trim().is_empty(), |column| {
-                            column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(plugin.description.clone())))
-                        }),
-                )
-                .when(has_settings, |head| {
-                    head.child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, crate::controls::ICON, theme.text_faint))
-                }),
-            {
-                let name = format!("plugin-card-{id}");
-                move || name
-            },
-        );
-        let reload_id = id.clone();
-        let reload = named(
-            widgets::button(SharedString::from(format!("plugin-reload-btn-{id}")), tr!("Reload"), Kind::Quiet, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Reload(reload_id.clone()), cx))),
-            {
-                let name = format!("plugin-reload-{id}");
-                move || name
-            },
-        );
-        let logs_id = id.clone();
-        let logs = named(
-            widgets::button(SharedString::from(format!("plugin-logs-btn-{id}")), tr!("Logs"), Kind::Quiet, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::Logs(logs_id.clone()), cx))),
-            {
-                let name = format!("plugin-logs-{id}");
-                move || name
-            },
-        );
-        let flip_id = id.clone();
-        let toggle = named(
-            div().id(SharedString::from(format!("plugin-toggle-box-{id}"))).flex().flex_none().child(
-                Switch::new(SharedString::from(format!("plugin-toggle-switch-{id}")))
-                    .checked(on)
-                    .disabled(!can_flip)
-                    .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.plugin_flip(&flip_id, *flipped, cx))),
-            ),
-            {
-                let name = format!("plugin-toggle-{id}");
-                move || name
-            },
-        );
-        // Reload, Logs and Remove stand beside the switch, and where the window is narrow (`STACK_BELOW`) under the words, in their column,
-        // so that the description keeps its width.
-        let remove_id = id.clone();
-        let remove = named(
-            widgets::button(SharedString::from(format!("plugin-remove-btn-{id}")), tr!("Remove"), Kind::Quiet, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_ask_remove(&remove_id, cx))),
-            {
-                let name = format!("plugin-remove-{id}");
-                move || name
-            },
-        );
-        // A plugin that comes with Cursio has no Remove: its folder is the app's, so only the switch is the person's, and where that leaves no button the row has no empty place for one.
-        let buttons = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(controls::XS))
-            .when(offers_reload, |buttons| buttons.child(reload))
-            .when(offers_logs, |buttons| buttons.child(logs))
-            .when(!plugin.included, |buttons| buttons.child(remove));
-        let any_button = offers_reload || offers_logs || !plugin.included;
-        let (beside, under) = match (any_button, Self::plugins_stacked(window)) {
-            (false, _) => (None, None),
-            (true, true) => (None, Some(buttons)),
-            (true, false) => (Some(buttons), None),
-        };
-        let mut card = controls::settings_group()
-            .gap(px(controls::SM))
-            .p(px(controls::MD))
-            .shaped(Form::Card)
-            .bg(design::fill(&theme, Tone::Raised))
-            .border_1()
-            .border_color(if failed { theme.danger.opacity(0.7) } else { gpui_kit::transparent_black() })
-            .child(div().w_full().flex().items_center().gap(px(controls::MD)).child(head).children(beside).child(toggle));
-        // A plugin that comes with Cursio is turned on without a card that asks, so its card says what it declares, as the card that asks would.
-        let declared = if plugin.included { declared_lines(theme, plugin, [format!("plugin-declares-{id}"), format!("plugin-places-{id}")]) } else { Vec::new() };
-        if !declared.is_empty() {
-            card = card.child(div().pl(px(44.0)).flex().flex_col().gap(px(2.0)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).children(declared));
-        }
-        // What went wrong, whole, under the name (the pill says only that it did); what a plugin that changed has to say.
-        if let Some(line) = plugin_words::failure_line(&plugin.status) {
-            card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
-        }
-        if matches!(plugin.status, PluginStatus::NeedsApproval) {
-            // Luau code is not built, so what changed is its code and there is no build to blame (b2707).
-            let words = if plugin.kind == crate::plugin_proto::PluginKind::Luau {
-                tr!("Its manifest or its code changed since you turned it on. Turn it on again to approve the change.")
-            } else {
-                tr!("Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change.")
-            };
-            card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child(words));
-        }
-        // Why this Cursio will not turn it on, before the switch is pressed.
-        if let Some(words) = plugin.cannot_turn_on.as_deref() {
-            card = card.child(named(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(words.to_string())), {
-                let name = format!("plugin-cannot-turn-on-{id}");
-                move || name
-            }));
-        }
-        if let Some(under) = under {
-            // 44 points is the column of the words; the buttons have 14 of their own before theirs, so that Reload starts where they do.
-            card = card.child(div().pl(px(44.0 - 14.0)).child(under));
-        }
-        if let Some(provenance) = self.plugin_card_provenance(plugin, cx) {
-            card = card.child(provenance);
-        }
-        if open && has_settings {
-            // The row `Scene` of a plugin that gives scenes comes first, above the settings that the plugin declares (`Scene parallax` among them).
-            let scene = self.plugin_scene_row(&id, Self::plugins_stacked(window), cx);
-            let rows: Vec<AnyElement> = scene.into_iter().chain(plugin.settings.iter().map(|setting| self.plugin_setting(&id, setting, window, cx))).collect();
-            card = card.child(div().w_full().flex().flex_col().gap(px(controls::SM)).pt(px(controls::SM)).pl(px(44.0)).children(rows));
-        }
-        card
-    }
-
     /// One setting of a plugin, as the manifest declares it: a switch, a number that steps between its least and its most, a line of
     /// text, or a choice. What it shows is what the host says the value is: a click asks, and the answer is the next list.
-    fn plugin_setting(&self, id: &str, setting: &PluginSettingSummary, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn plugin_setting(&self, id: &str, setting: &PluginSettingSummary, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let probe_name = format!("plugin-setting-{id}-{}", setting.key);
         let (plugin, key) = (id.to_string(), setting.key.clone());

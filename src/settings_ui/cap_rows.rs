@@ -17,11 +17,11 @@ pub(super) const GB_WORDS: &str = "worktree worktrees task tasks most limit cap 
 
 /// The title of the first row, and of the second.
 pub(super) fn count_title() -> &'static str {
-    tr!("Most Worktrees for each Project")
+    tr!("Most Worktrees")
 }
 
 pub(super) fn gb_title() -> &'static str {
-    tr!("Most room for all Worktrees, in GB")
+    tr!("Most room (GB)")
 }
 
 /// The numbers one press down and one press up from `now` among `steps`: the steps that are below and above it, so that a number that the file says by hand (8) still has a step
@@ -41,10 +41,7 @@ pub(super) fn count_about(count: u32) -> String {
     if count == 0 {
         tr!("Off: no limit on the number of Worktrees a Project keeps").to_string()
     } else {
-        tr_f!(
-            "On: a Project with more than {count} Worktrees of Tasks loses the one used longest ago, if Archive Task would take it without asking. A Worktree with changes, a tab open in it, or used in the last day stays. The branch stays",
-            count = count
-        )
+        tr_f!("On: past {count} in a Project, the least used goes; one with changes stays", count = count)
     }
 }
 
@@ -53,7 +50,7 @@ pub(super) fn gb_about(gb: u32) -> String {
     if gb == 0 {
         tr!("Off: no limit on the room the Worktrees take together").to_string()
     } else {
-        tr_f!("On: over {gb} GB together, the Worktree of a Task used longest ago goes first, with the same care as for the number of Worktrees. The branch stays", gb = gb)
+        tr_f!("On: past {gb} GB together, the least used goes; one with changes stays", gb = gb)
     }
 }
 
@@ -67,16 +64,16 @@ impl SettingsView {
         let by_room = self.stepper_walk("worktree-max-gb", number_said(gb), Some(Pick::WorktreeMaxGb(gb)), gb_down.map(Pick::WorktreeMaxGb), gb_up.map(Pick::WorktreeMaxGb), number_drag::Walk::along(GB_STEPS.iter().map(|gb| f64::from(*gb)).collect(), f64::from(gb), |gb| Pick::WorktreeMaxGb(gb as u32)), cx);
         let told = |text: String| Some((SharedString::from(text), self.theme.text_dim));
         vec![
-            self.row_told(count_title(), told(count_about(count)), COUNT_WORDS, by_count),
-            self.row_told(gb_title(), told(gb_about(gb)), GB_WORDS, by_room),
+            calm::calmed(self.row_told(count_title(), told(count_about(count)), COUNT_WORDS, by_count)),
+            calm::calmed(self.row_told(gb_title(), told(gb_about(gb)), GB_WORDS, by_room)),
         ]
     }
 
     /// The rows of this part that the search reads, in the order of `cap_items`.
     pub(super) fn cap_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         vec![
-            (count_title(), count_about(self.config.worktree_max_count), COUNT_WORDS, None),
-            (gb_title(), gb_about(self.config.worktree_max_gb), GB_WORDS, None),
+            (count_title(), count_about(self.config.worktree_max_count), COUNT_WORDS, Some(roots::MORE_ID)),
+            (gb_title(), gb_about(self.config.worktree_max_gb), GB_WORDS, Some(roots::MORE_ID)),
         ]
     }
 

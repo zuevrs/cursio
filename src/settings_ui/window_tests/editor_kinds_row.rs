@@ -32,10 +32,11 @@ fn rows_of(fold: &Advanced) -> Vec<&Row> {
 fn the_fold_stands_after_the_rows_of_the_page_shut_while_no_kind_is_named_and_has_a_row_for_each_kind(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let items = items_of(cx, handle, &view);
-    let row_at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
-    let fold_at = items.iter().position(|item| matches!(item, Item::Advanced(advanced) if advanced.id == "editor-kinds")).expect("the fold is a part of the page");
+    let flat = flat_items_with_folds(&items);
+    let row_at = |title: &str| flat.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
+    let fold_at = flat.iter().position(|item| matches!(item, Item::Advanced(advanced) if advanced.id == "editor-kinds")).expect("the fold is a part of the page");
     assert!(row_at("Editor") < fold_at && row_at("Show ignored files") < fold_at, "it stands after the rows of the Files panel");
-    assert!(row_at("Clean up merged Tasks") < fold_at, "and after the rows of the Worktrees: a fold in the middle of the rows would leave the rows after it a card with no head");
+    assert!(row_at("Clean merged Tasks") < fold_at, "and after the rows of the Worktrees: a fold in the middle of the rows would leave the rows after it a card with no head");
     let fold = fold_of(&items).expect("the fold");
     assert!(!fold.open, "no kind is named: the fold is shut, and the page is what it was");
     let titles: Vec<&str> = rows_of(fold).iter().map(|row| row.title).collect();

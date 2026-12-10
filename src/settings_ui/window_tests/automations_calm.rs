@@ -44,9 +44,11 @@ fn three_runs() -> Vec<Run> {
     ]
 }
 
-/// "A rule of an automation is one row": a dot, its name, when it runs in words, how it last went in one word and its switch, in
-/// one line; when it comes next, what it starts, how its runs went and Run now, Edit and Delete are behind a press on the line, and
-/// opening them moves nothing of the line itself.
+/// "A rule of an automation is one row": a dot, its name, how long to its next run and its switch, in one line (a word before the next run
+/// only for a run that failed, asks or goes on); when it runs in words, when it comes next, what it starts, how its runs went and Run now,
+/// Edit and Delete are behind a press on the line, and opening them moves nothing of the line itself.
+/// MENDED to the new fact (the calm line): the old test also pinned the words of the time and the word for the last run on every line, from left to
+/// right; those two pins of look are deleted with the line that had them.
 #[gpui_kit::test]
 fn a_rule_of_an_automation_is_one_row_of_one_line_and_the_rest_is_behind_a_press(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &three_rules());
@@ -54,19 +56,16 @@ fn a_rule_of_an_automation_is_one_row_of_one_line_and_the_rest_is_behind_a_press
     let shut = drawn(cx, handle);
     for n in 1..=3 {
         let at = |what: &str| shut.at(&format!("schedule-{what}-{n}"));
-        let (row, text, when, result, switch) = (at("row"), at("text"), at("when"), at("result"), at("switch"));
+        let (row, text, switch) = (at("row"), at("text"), at("switch"));
         assert!(row.h <= LINE, "rule {n} is one line, and its row is {} points high", row.h);
-        assert!(
-            text.right() <= when.x + 1.0 && when.right() <= result.x + 1.0 && result.right() <= switch.x + 1.0,
-            "rule {n}: its name, when it runs, how it went and its switch, from left to right: {text:?} {when:?} {result:?} {switch:?}"
-        );
-        for (what, spot) in [("name", text), ("when", when), ("result", result), ("switch", switch)] {
+        assert!(text.right() <= switch.x + 1.0, "rule {n}: its name, then its switch: {text:?} {switch:?}");
+        for (what, spot) in [("name", text), ("switch", switch)] {
             assert!(spot.y >= row.y - 1.0 && spot.bottom() <= row.bottom() + 1.0, "rule {n}: its {what} is on the line {row:?}, and is {spot:?}");
         }
-        for (what, spot) in [("name", text), ("when", when), ("result", result)] {
-            assert!(spot.h <= 28.0, "rule {n}: its {what} is one line of words, not {} points high", spot.h);
-        }
+        assert!(text.h <= 28.0, "rule {n}: its name is one line of words, not {} points high", text.h);
     }
+    // A run that is fine says nothing but its dot; the one that goes on and the one that failed say a word before the next run.
+    assert!(!shut.has("schedule-result-1") && shut.has("schedule-result-2") && shut.has("schedule-result-3"), "a word only for a run that is not quiet: {:?}", shut.0.keys().collect::<Vec<_>>());
     for n in 1..3 {
         let (above, below) = (shut.at(&format!("schedule-row-{n}")), shut.at(&format!("schedule-row-{}", n + 1)));
         assert!(same(below.y, above.bottom()), "the rows are one under the other with nothing between them: {above:?} {below:?}");
@@ -84,13 +83,13 @@ fn a_rule_of_an_automation_is_one_row_of_one_line_and_the_rest_is_behind_a_press
     click(cx, handle, "schedule-row-1");
     let open = drawn(cx, handle);
     assert!(said(cx, &view).contains("1: morning-triage") && said(cx, &view).contains("| history shown"), "{}", said(cx, &view));
-    for behind in ["schedule-run-1", "schedule-edit-morning-triage", "schedule-delete-morning-triage"] {
+    for behind in ["schedule-run-1", "schedule-edit-morning-triage", "schedule-delete-morning-triage", "schedule-open-when-1"] {
         assert!(open.has(behind), "{behind} is under the row once it is pressed; what is drawn: {:?}", open.0.keys().collect::<Vec<_>>());
     }
     let (run, edit, delete) = (open.at("schedule-run-1"), open.at("schedule-edit-morning-triage"), open.at("schedule-delete-morning-triage"));
     assert!(run.y >= open.at("schedule-row-1").bottom(), "under the line");
     assert!(same(run.y, edit.y) && same(edit.y, delete.y) && run.right() <= edit.x && edit.right() <= delete.x, "Run now, Edit and Delete are one row of buttons");
-    for what in ["row", "text", "when", "result", "switch"] {
+    for what in ["row", "text", "switch"] {
         let name = format!("schedule-{what}-1");
         let (before, after) = (shut.at(&name), open.at(&name));
         assert!(

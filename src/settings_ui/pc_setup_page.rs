@@ -13,27 +13,23 @@ use crate::controls::card_kit;
 use crate::pc_setup::{self, Facts, Mark, Say, Start, State, Step, Typing, Which, Who};
 use gpui_kit::ClipboardItem;
 use std::time::Duration;
-use crate::design::{Form, Shaped};
 
 /// How often the PC is looked at again while the page is open: a person who pastes the commands and comes back finds the step ready without pressing anything.
 const EVERY: Duration = Duration::from_secs(15);
 
-const INTRO: &str = tr_const!(
-    "Your Mac reaches this PC over ssh. Each step is checked while this page is open; Cursio changes nothing on this PC."
-);
 const THIS_PC: &str = tr_const!("This PC");
 const LOOKING_AT_PC: &str = tr_const!("Looking at this PC\u{2026}");
-const ALL_READY: &str = tr_const!("All four steps are ready. Add this PC on the Mac with step 4.");
+const ALL_READY: &str = tr_const!("All set. Now add this PC on the Mac.");
 const NOT_SURE: &str = tr_const!("Some of this PC could not be checked.");
 
 const CURSIO_TITLE: &str = tr_const!("Where Cursio is");
 const CURSIO_ABOUT: &str = tr_const!("The Mac starts Cursio on this PC with this command.");
-const SSH_TITLE: &str = tr_const!("OpenSSH Server and port 22");
-const SSH_ABOUT: &str = tr_const!("The service must run and the firewall must let the Mac in.");
+const SSH_TITLE: &str = tr_const!("OpenSSH Server");
+const SSH_ABOUT: &str = tr_const!("The service runs, and the firewall lets the Mac in on port 22.");
 const KEY_TITLE: &str = tr_const!("The Mac's key");
 const KEY_ABOUT: &str = tr_const!("Lets the Mac in without a password; only administrators may change the file.");
 const MAC_TITLE: &str = tr_const!("On the Mac");
-const MAC_ABOUT: &str = tr_const!("Type these on the Mac once steps 1 to 3 are ready.");
+const MAC_ABOUT: &str = tr_const!("Type these on the Mac once the three above are ready.");
 
 const PASTE: &str = tr_const!("Paste into a PowerShell opened with Run as administrator:");
 const HOST_CAPTION: &str = tr_const!("In the box of Add a computer, on the Computers page:");
@@ -41,7 +37,7 @@ const ADDRESS_CAPTION: &str = tr_const!("Or, where the Mac cannot find the name 
 const COMMAND_CAPTION: &str = tr_const!("In the entry of that Computer in the config file:");
 const WAITING_FOR_LOOK: &str = tr_const!("The name of this PC and the place of Cursio could not be read.");
 
-const PC_WORDS: &str = "set up this pc windows computer ssh mac remote check again steps ready checklist";
+const PC_WORDS: &str = "set up this pc windows computer ssh mac remote check again steps ready checklist reaches over changes nothing";
 const CURSIO_WORDS: &str = "set up this pc windows where cursio is command launcher path program computer mac";
 const SSH_WORDS: &str = "set up this pc windows openssh server sshd port 22 ssh network private public firewall rule service start boot administrator powershell copy";
 const KEY_WORDS: &str = "set up this pc windows key keys authorized administrators file access list icacls public key mac password sshd administrator powershell copy";
@@ -54,6 +50,8 @@ pub(super) struct PcSetup {
     reading: Option<Task<()>>,
     polling: Option<Task<()>>,
     copied: Option<Copied>,
+    /// The steps that are open once the person has pressed a line (none of them, or some): until they do, the first step that has something to do is open.
+    picked: Option<Vec<Which>>,
 }
 
 /// What a `Copy` button puts on the clipboard.
@@ -216,6 +214,7 @@ impl SettingsView {
         if self.page != Page::PcSetup {
             self.pc_setup.polling = None;
             self.pc_setup.copied = None;
+            self.pc_setup.picked = None;
             return;
         }
         self.pc_setup_look(cx);
@@ -263,28 +262,85 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the page: what the page is for, a line that sums up how the PC stands with the button that looks again, and a card for each of the four steps.
+    /// The items of the page: ONE card of five lines, the PC (how it stands, and the button that looks again) and the four steps with how each stands; what a step found and the commands that
+    /// mend it stand under its line while it is open. The step that has something to do is open until the person presses another.
     pub(super) fn pc_setup_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let (steps, summary) = self.pc_setup_plan();
+        let theme = self.theme;
         let again = named(
             widgets::button(
                 "pc-setup-check-again",
                 if self.pc_setup.reading.is_some() { tr!("Looking\u{2026}") } else { tr!("Check again") },
                 Kind::Secondary,
-                self.theme,
+                theme,
             )
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pc_setup_look(cx))),
             || "pc-setup-check-again".to_string(),
         );
-        let theme = self.theme;
-        let head = card_kit::Row::new(card_kit::Lead::Nothing, tr!(THIS_PC)).note(SharedString::from(summary.0)).note_ink(self.pc_setup_ink(summary.1)).tail(again).parts("pc-setup-summary");
-        let summary_card = named(controls::settings_card(&theme).p(px(controls::MD)).child(head.build(&theme)), || "pc-setup-summary".to_string());
-        let mut items = vec![Item::About(tr!(INTRO)), Item::Card { label: tr!(THIS_PC), words: PC_WORDS, body: summary_card.into_any_element() }];
-        for (at, step) in steps.iter().enumerate() {
-            let (title, _, words) = step_words(step.which);
-            items.push(Item::Card { label: title, words, body: self.pc_setup_card(at, step, cx).into_any_element() });
+        let this_pc = match self.row_told(tr!(THIS_PC), Some((SharedString::from(calm::cut_hint(&summary.0)), self.pc_setup_ink(summary.1))), PC_WORDS, again) {
+            Item::Row(row) => Item::Row(super::Row { calm: true, ..row }),
+            other => other,
+        };
+        let open = self.pc_setup_open(&steps);
+        let this = cx.entity();
+        let mut lines = vec![calm::ListLine::new(this_pc).probe("pc-setup-summary")];
+        for step in &steps {
+            let (title, about, words) = step_words(step.which);
+            let which = step.which;
+            let shown = open.contains(&which);
+            let stem = format!("pc-step-{}", which.name());
+            let state = named(
+                div().flex_none().text_size(px(13.0)).text_color(self.pc_setup_ink(state_ink(step.state))).child(SharedString::from(state_word(step.state))),
+                {
+                    let name = format!("{stem}-state");
+                    move || name
+                },
+            );
+            let control = div()
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .child(state)
+                .child(glyph(if shown { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim));
+            let flip: Flip = {
+                let this = this.clone();
+                Rc::new(move |_: &ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| this.update(cx, |this, cx| this.pc_setup_toggle(which, cx)))
+            };
+            let row = match self.row_told(title, Some((SharedString::from(about), theme.text_dim)), words, control) {
+                Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), ..row }),
+                other => other,
+            };
+            lines.push(calm::ListLine::new(row).probe(stem).under(shown.then(|| self.pc_setup_detail(step, cx).into_any_element())));
         }
+        let mut items = vec![self.calm_list(tr!(THIS_PC), PC_WORDS, lines)];
+        // The four steps are drawn inside that card, so the search is told of them as of rows it can go to.
+        items.extend(steps.iter().map(|step| {
+            let (title, about, words) = step_words(step.which);
+            Item::Within { title, detail: about.to_string(), words }
+        }));
         items
+    }
+
+    /// The steps that are open: the ones the person has left open, or, until they press a line, the first that has something to do.
+    fn pc_setup_open(&self, steps: &[Step]) -> Vec<Which> {
+        match &self.pc_setup.picked {
+            Some(picked) => picked.clone(),
+            None => steps.iter().find(|step| step.state == State::Todo).map(|step| step.which).into_iter().collect(),
+        }
+    }
+
+    /// A press on the line of a step: it opens, or, where it was open, shuts; the others stay as they are.
+    fn pc_setup_toggle(&mut self, which: Which, cx: &mut Context<Self>) {
+        let (steps, _) = self.pc_setup_plan();
+        let mut open = self.pc_setup_open(&steps);
+        match open.iter().position(|one| *one == which) {
+            Some(at) => {
+                open.remove(at);
+            }
+            None => open.push(which),
+        }
+        self.pc_setup.picked = Some(open);
+        cx.notify();
     }
 
     /// What a search looks through on this page, which must be what `searchable(items)` makes of the page's items.
@@ -292,8 +348,8 @@ impl SettingsView {
         let (steps, _) = self.pc_setup_plan();
         let mut rows = vec![(tr!(THIS_PC), String::new(), PC_WORDS, None)];
         rows.extend(steps.iter().map(|step| {
-            let (title, _, words) = step_words(step.which);
-            (title, String::new(), words, None)
+            let (title, about, words) = step_words(step.which);
+            (title, about.to_string(), words, None)
         }));
         rows
     }
@@ -326,36 +382,10 @@ impl SettingsView {
         out
     }
 
-    /// The round mark at the head of a step: its number, or a check where it is ready and a sign where something is to be done.
-    fn pc_setup_badge(&self, at: usize, state: State) -> Div {
-        let theme = self.theme;
-        let badge = div().size(px(controls::ICON_LARGE)).flex_none().flex().items_center().justify_center().shaped(Form::Round).text_size(px(11.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD);
-        match state {
-            State::Ready => badge.bg(theme.ok).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)),
-            State::Todo => badge.bg(theme.waiting).child(glyph(assets::ALERT, controls::ICON_SMALL, theme.on_fill)),
-            State::Looking | State::Unsure | State::Waits => badge.tone(&theme, Tone::Sunken).text_color(theme.text_faint).child((at + 1).to_string()),
-        }
-    }
-
-    /// The card of one step: its head (number, name, what it is for and how it stands), a line for each thing that was checked, and what is to be pasted or typed.
-    fn pc_setup_card(&self, at: usize, step: &Step, cx: &mut Context<Self>) -> Div {
+    /// What stands under the line of an open step: a line for each thing that was checked, and what is to be pasted or typed.
+    fn pc_setup_detail(&self, step: &Step, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let stem = format!("pc-step-{}", step.which.name());
-        let (title, about, _) = step_words(step.which);
-        let state = named(
-            div()
-                .flex_none()
-                .text_size(px(card_kit::NOTE))
-                .line_height(px(card_kit::NOTE_LINE))
-                .text_color(self.pc_setup_ink(state_ink(step.state)))
-                .child(SharedString::from(state_word(step.state))),
-            {
-                let name = format!("{stem}-state");
-                move || name
-            },
-        );
-        let mark = self.pc_setup_badge(at, step.state).into_any_element();
-        let head = card_kit::Row::new(card_kit::Lead::Mark(mark), title).note(about).tail(state).parts(format!("{stem}-head"));
         let mut rows: Vec<AnyElement> = step.lines.iter().enumerate().map(|(place, line)| self.pc_setup_line(&stem, place, line)).collect();
         if let Some(commands) = &step.commands {
             rows.push(self.pc_setup_commands(step.which, commands, cx));
@@ -364,11 +394,17 @@ impl SettingsView {
         if step.which == Which::Mac && step.typed.is_empty() && step.state == State::Unsure {
             rows.push(self.pc_setup_caption(tr!(WAITING_FOR_LOOK)));
         }
-        let mut body = div().w_full().flex().flex_col().child(head.build(&theme));
-        if !rows.is_empty() {
-            body = body.child(card_kit::hairline(&theme, Tone::Card, 0.0)).children(card_kit::between(rows, |_| card_kit::hairline(&theme, Tone::Card, controls::MD).into_any_element()));
-        }
-        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
+        named(
+            div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .px(px(controls::MD))
+                .pb(px(controls::MD))
+                .children(card_kit::between(rows, |_| card_kit::hairline(&theme, Tone::Card, 0.0).into_any_element())),
+            move || format!("{stem}-detail"),
+        )
     }
 
     /// One thing that was checked: a dot that says how it stands, the sentence, and a second line where there is one.

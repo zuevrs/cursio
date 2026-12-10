@@ -15,6 +15,8 @@ fn a_plugin_that_needs_a_newer_cursio_says_so_under_its_name_and_its_switch_does
     let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(vec![plugin("future", Some(NEEDS)), plugin("now", None)], true, cx))).unwrap();
 
+    plugin_open(cx, handle, "future");
+    plugin_open(cx, handle, "now");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("plugin-cannot-turn-on-future"), "the reason is drawn under the name; drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("plugin-cannot-turn-on-now"), "and only for the plugin that has one");

@@ -53,7 +53,7 @@ mod show_ignored_row;
 // The Projects page's block `Branch prefix`: what the branch of a new Task begins with (`worktree_branch_prefix`), and the fields of blocks like it (`row_fields`).
 mod branch_prefix_row;
 mod row_fields;
-// The Projects page's switch `Remove agent Co-Authored-By line`: whether a merge leaves the line that names an agent out of its message (`merge_drop_agent_line`).
+// The Projects page's switch `Drop agent credit`: whether a merge leaves the line that names an agent out of its message (`merge_drop_agent_line`).
 mod merge_line_row;
 mod customize;
 /// A throwaway home for a window test outside this module that opens the sheet: the sheet reads that, never the home of whoever runs the test.
@@ -61,6 +61,7 @@ mod customize;
 pub(crate) use customize::Stand as CustomizeStand;
 mod library_page;
 pub(crate) mod plugins_get;
+mod plugins_list;
 pub(crate) mod plugins_page;
 mod schedules;
 mod schedule_form;
@@ -100,6 +101,7 @@ mod editor_kinds_row;
 // The fold `Your projects` at the end of the Projects page: a name and a logo for a project, and the projects that were taken out of the list (`[projects."/folder"]`).
 // The palette's `Rename project...` asks it which names it refuses (`name_fault`).
 pub(crate) mod your_projects;
+mod projects_list;
 // Its end: where the project is set up, `Remove` with the question it asks first, and the projects that were taken out with `Put back`.
 mod your_projects_remove;
 pub(crate) mod login_item;
@@ -191,8 +193,6 @@ mod diagnostics_live;
 mod permissions_page;
 // The sentence that the row `Update channel` says under its title for a channel, which the palette's page of the channels says under each of its rows too.
 pub(crate) use about_page::channel_detail as update_channel_sentence;
-// The page `Places`: the places of the window that a plugin may fill, written from the table that the host checks a plugin against (b2703).
-mod places_page;
 // The page `Accounts`: every account of each agent in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
 mod accounts_page;
 // The page `Set up this PC`: the four steps that let a Mac open tabs and agents on a Windows PC, each checked while the page is open, with the commands to copy where one is not right (b2449).
@@ -323,6 +323,9 @@ pub enum SettingsEvent {
     ForgetAllowed(String),
     /// `Update all` of the Updates page: the agents that have an `Update` go one after the other, as the same button of the window's list sends them. Cursio's own row is not part of it.
     UpdateAll,
+    /// `Open Thread` under an automation whose last run failed: the window shows that run's panes as a tab, as the history of the bar does (`Shell::open_run`); the first window
+    /// comes forward and the settings window stays open.
+    OpenRun(u64),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -568,10 +571,6 @@ pub enum Page {
     /// It is a Mac's page: a Windows window does not list it (`listed`). It stands after Computers in the list, in the group of the integrations; it is the last of the
     /// enum, after Diagnostics, so that no page moved its place in it.
     Permissions,
-    /// The places of the window that a plugin may fill, one block for each: what the place is, how a plugin fills it, the data it takes, the word it must declare and what holds it
-    /// (`places_page.rs`, b2703). It is written from the table that the host checks a plugin against (`plugin_host::places::TABLE`), so a place that is added there has its block here.
-    /// It is the last of the enum, after the page of macOS permissions, so that no page moved its place in it; the list has it right after the plugins, in the group of the automations.
-    Places,
     /// Every account of each agent that has one, in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again
     /// (`accounts_page.rs`, b2756). A look at what the Agents page and the engine already do: nothing is moved here. It is the last of the enum, after the page of the places, so that
     /// no page moved its place in it; the list has it right after the page of the plans, in the group of the agents.
@@ -588,7 +587,7 @@ pub enum Page {
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 22] = [
+    const ALL: [Page; 21] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -607,7 +606,6 @@ impl Page {
         Page::Permissions,
         Page::Schedules,
         Page::Plugins,
-        Page::Places,
         Page::Updates,
         Page::Diagnostics,
         Page::About,
@@ -659,8 +657,6 @@ impl Page {
             Page::Diagnostics => assets::EYE,
             // The padlock: what macOS lets a program do is a leave that it gives (the glyph of a locked project is the same one, in another list).
             Page::Permissions => assets::LOCK,
-            // The pin: a place is where something is put (the pin of a tab is a different line of the window, and no other page wears it).
-            Page::Places => assets::PIN,
             // The two arrows that change places: the account that is in use changes to the next one (the line `Move to` of a tab's menu wears the same, which is another list).
             Page::Accounts => assets::SWAP,
             // The numbered list: the page is four steps in a row (no other page wears it).
@@ -692,7 +688,6 @@ impl Page {
             Page::About => tr!("About"),
             Page::Diagnostics => tr!("Diagnostics"),
             Page::Permissions => tr!("macOS permissions"),
-            Page::Places => tr!("Places"),
             Page::Accounts => tr!("Accounts"),
             Page::PcSetup => tr!("Set up this PC"),
             Page::Updates => tr!("Updates"),
@@ -727,7 +722,6 @@ impl Page {
             Page::Rail => "rail".to_string(),
             Page::About => "about".to_string(),
             Page::Diagnostics => "diagnostics".to_string(),
-            Page::Places => "places".to_string(),
             Page::Accounts => "accounts".to_string(),
             Page::PcSetup => "set-up-this-pc".to_string(),
             Page::Updates => "updates".to_string(),
@@ -935,13 +929,14 @@ fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static st
         Page::Notifications => long_pages::notifications_folds_set(config),
         Page::Agents if catalogue_page::more::more_is_set(config) => vec![ADVANCED_AGENTS],
         Page::Tools if tools_page::more_is_set(limits_on) => vec![tools_page::ADVANCED_TOOLS],
+        Page::Computers if SettingsView::computers_more_is_set(config) => vec![computers::MORE_ID],
         Page::Projects => {
             let mut open = Vec::new();
+            if SettingsView::projects_more_is_set(config) {
+                open.push(roots::MORE_ID);
+            }
             if editor_kinds_row::kinds_are_set(config) {
                 open.push(editor_kinds_row::ADVANCED_KINDS);
-            }
-            if your_projects::words_are_set(config) {
-                open.push(your_projects::YOURS);
             }
             open
         }
@@ -2217,7 +2212,6 @@ impl SettingsView {
             + &self.describe_own_themes(cx)
             + &self.subscriptions_describe()
             + &self.diagnostics_describe()
-            + &self.places_describe()
             + &self.accounts_page_describe()
             + &self.pc_setup_describe()
     }
@@ -4416,7 +4410,6 @@ impl SettingsView {
             Page::About => self.about_items(cx),
             Page::Diagnostics => self.diagnostics_items(window, cx),
             Page::Permissions => self.permissions_items(cx),
-            Page::Places => self.places_items(cx),
             Page::Accounts => self.accounts_items(cx),
             Page::PcSetup => self.pc_setup_items(cx),
             Page::Updates => self.updates_items(cx),
@@ -5259,17 +5252,18 @@ impl SettingsView {
             Page::Tools => self.tools_searchable(),
             Page::Computers => {
                 let words = page_words::COMPUTERS_WORDS;
+                let more = Some(computers::MORE_ID);
                 let mut rows = vec![
                     (tr!("Your computers"), String::new(), words, None),
                     (tr!("Add a computer"), String::new(), words, None),
-                    (page_words::name_this_computer(), String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, None),
+                    (page_words::name_this_computer(), String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, more),
                 ];
                 // The row `Only online` stands once the list has a computer (`computers_items`): the table has it under the same condition.
                 if !self.config.machines.is_empty() {
-                    rows.push((tr!("Only online"), computers::only_online_about().to_string(), computers::ONLY_ONLINE_WORDS, None));
+                    rows.push((tr!("Only online"), computers::only_online_about().to_string(), computers::ONLY_ONLINE_WORDS, more));
                 }
                 // The block of the agent stands with no computer too, after that row where there is one (`computers_items`).
-                rows.push((tr!("SSH agent"), String::new(), ssh_agent_block::SSH_AGENT_WORDS, None));
+                rows.push((tr!("SSH agent"), String::new(), ssh_agent_block::SSH_AGENT_WORDS, more));
                 rows
             }
             Page::Schedules => self.schedules_searchable(),
@@ -5282,38 +5276,38 @@ impl SettingsView {
                         None,
                     )];
                 }
-                let mut entries = vec![(
-                    tr!("Plugins"),
-                    String::new(),
-                    "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
-                    None,
-                )];
+                let mut entries = Vec::new();
                 if self.plugins.asking.as_ref().is_some_and(|asking| self.plugins.list.iter().any(|plugin| &plugin.id == asking)) {
                     entries.push((tr!("Turn on a plugin"), String::new(), "plugins turn on enable trust approve code runs account", None));
+                }
+                if self.plugins.removing.as_ref().is_some_and(|removing| self.plugins.list.iter().any(|plugin| &plugin.id == removing)) {
+                    entries.push((
+                        tr!("Remove a plugin"),
+                        String::new(),
+                        "plugins remove delete uninstall take away folder approval settings data",
+                        None,
+                    ));
                 }
                 if self.plugins.list.is_empty() {
                     entries.push((tr!("No plugins yet"), String::new(), "plugins none empty folder config cursio plugins new", None));
                 } else {
-                    entries.push((
-                        tr!("Installed plugins"),
-                        String::new(),
-                        "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback",
-                        None,
-                    ));
+                    entries.push((tr!(plugins_list::INSTALLED_TITLE), String::new(), plugins_list::INSTALLED_WORDS, None));
                 }
-                entries.push((
-                    tr!("Get plugins"),
-                    String::new(),
-                    "plugins get install url github repository folder catalog check updates outdated",
-                    None,
-                ));
+                entries.push((tr!("New plugin"), tr!("An agent writes it for you").to_string(), plugins_list::NEW_WORDS, None));
+                entries.push((tr!("Get plugins"), String::new(), "plugins get install url github repository folder catalog catalogue", None));
+                if !self.plugins.catalog_entries.is_empty() {
+                    entries.push((tr!(plugins_list::CATALOGUE_TITLE), String::new(), plugins_list::CATALOGUE_WORDS, None));
+                }
+                let more = Some(plugins_page::MORE_ID);
+                entries.push((tr!("Reload all"), tr!("Reads every plugin from its folder again").to_string(), plugins_list::RELOAD_WORDS, more));
+                entries.push((tr!("Check for updates"), tr!("Looks at where each plugin came from").to_string(), plugins_list::CHECK_WORDS, more));
+                entries.push((tr!("For plugin authors"), tr!("How a plugin is written and what it may fill").to_string(), plugins_list::AUTHORS_WORDS, more));
                 entries
             }
             Page::Subscriptions => self.subscriptions_searchable(),
             Page::About => self.about_searchable(),
             Page::Diagnostics => self.diagnostics_searchable(),
             Page::Permissions => self.permissions_searchable(),
-            Page::Places => self.places_searchable(),
             Page::Accounts => self.accounts_searchable(),
             Page::PcSetup => self.pc_setup_searchable(),
             Page::Updates => self.updates_searchable(),

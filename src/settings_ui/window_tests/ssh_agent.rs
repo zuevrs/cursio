@@ -28,12 +28,12 @@ fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
 #[gpui_kit::test]
 fn the_block_stands_with_no_computer_and_with_one_and_the_switch_only_online_waits_for_the_first(cx: &mut TestAppContext) {
     {
-        let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
+        let (_guard, handle, _view) = computers_window(cx, &Config::default());
         let boxes = drawn(cx, handle);
         assert!(boxes.has("ssh-agent-card") && !boxes.has("computers-only-online"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     // The lock of the windows is let go before the next window is opened: a test that held both would wait for itself.
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, _view) = computers_window(cx, &with_a_computer());
     let boxes = drawn(cx, handle);
     assert!(boxes.has("ssh-agent-card") && boxes.has("computers-only-online"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }
@@ -52,7 +52,7 @@ fn the_search_finds_the_block_by_what_it_is_about_with_a_computer_and_without_on
 
 #[gpui_kit::test]
 fn the_choice_is_system_on_this_mac_and_custom_where_this_is_a_mac_and_a_press_on_a_word_picks_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, view) = computers_window(cx, &with_a_computer());
     let (picks, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("ssh-agent-system") && boxes.has("ssh-agent-custom"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -95,11 +95,11 @@ fn in_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<
 #[gpui_kit::test]
 fn the_field_for_the_socket_is_there_under_custom_only_with_its_button_and_starts_with_what_the_file_says(cx: &mut TestAppContext) {
     {
-        let (_guard, handle, view) = settings_window(cx, Page::Computers, &with_a_computer());
+        let (_guard, handle, view) = computers_window(cx, &with_a_computer());
         assert!(!drawn(cx, handle).has("ssh-agent-path"), "the system's agent has no path to type");
         assert!(line(cx, &view).starts_with("ssh agent: system path None place None"), "{}", line(cx, &view));
     }
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &custom("~/.ssh/agent.sock"));
+    let (_guard, handle, view) = computers_window(cx, &custom("~/.ssh/agent.sock"));
     touch(cx, handle, &view, "ssh-agent-path");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("ssh-agent-path") && boxes.has("ssh-agent-use") && boxes.has("ssh-agent-path-note"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -113,7 +113,7 @@ fn what_is_at_the_typed_path_is_said_as_it_is_typed(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&folder).expect("a folder");
     let plain = folder.join("plain.txt");
     std::fs::write(&plain, "x").expect("a file");
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &custom(""));
+    let (_guard, handle, view) = computers_window(cx, &custom(""));
     assert!(line(cx, &view).contains("place Some(Blank)"), "nothing is typed, and nothing is said against it: {}", line(cx, &view));
     type_path(cx, handle, &view, &folder.join("none.sock").display().to_string());
     assert!(line(cx, &view).contains("place Some(Nothing)"), "{}", line(cx, &view));
@@ -131,7 +131,7 @@ fn what_is_at_the_typed_path_is_said_as_it_is_typed(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn use_picks_the_typed_path_trimmed_return_does_the_same_and_escape_leaves_the_field_and_keeps_the_settings(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &custom(""));
+    let (_guard, handle, view) = computers_window(cx, &custom(""));
     let (picks, _listening) = listen(cx, &view);
     let closes = Rc::new(RefCell::new(0usize));
     let counted = closes.clone();
@@ -182,7 +182,7 @@ fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsVi
 #[gpui_kit::test]
 fn the_agent_is_asked_when_the_page_opens_and_what_it_says_is_a_line_with_a_button_that_asks_again(cx: &mut TestAppContext) {
     say_in_test(Standing::Keys(2), &[]);
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, view) = computers_window(cx, &with_a_computer());
     assert!(line(cx, &view).contains("standing Some(Keys(2)) asking false"), "{}", line(cx, &view));
     let boxes = drawn(cx, handle);
     assert!(boxes.has("ssh-agent-status") && boxes.has("ssh-agent-check"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -198,7 +198,7 @@ fn the_agent_is_asked_when_the_page_opens_and_what_it_says_is_a_line_with_a_butt
 #[gpui_kit::test]
 fn what_was_said_stays_while_the_page_is_open_and_is_asked_again_when_it_is_opened_again(cx: &mut TestAppContext) {
     say_in_test(Standing::Keys(1), &[]);
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, view) = computers_window(cx, &with_a_computer());
     assert!(line(cx, &view).contains("standing Some(Keys(1))"), "{}", line(cx, &view));
     // The agent changes its mind; the page, left alone, does not ask: a program is not started for each frame.
     say_in_test(Standing::NotRunning, &[]);
@@ -216,7 +216,7 @@ fn what_was_said_stays_while_the_page_is_open_and_is_asked_again_when_it_is_open
 fn a_change_of_the_choice_or_of_the_path_asks_again_and_a_change_of_something_else_does_not(cx: &mut TestAppContext) {
     let base = custom("/run/a.sock");
     say_in_test(Standing::Keys(2), &[]);
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &base);
+    let (_guard, handle, view) = computers_window(cx, &base);
     say_in_test(Standing::NoKeys, &[]);
     show(cx, handle, &view, &Config { this_mac_name: "Studio".into(), ..base.clone() });
     assert!(line(cx, &view).contains("standing Some(Keys(2))"), "an unrelated setting is no reason to ask: {}", line(cx, &view));
@@ -242,7 +242,7 @@ fn a_change_made_while_the_page_is_away_is_not_asked_about_until_the_page_is_ope
 #[gpui_kit::test]
 fn a_page_with_no_computer_asks_the_agent_once_and_has_its_line_too(cx: &mut TestAppContext) {
     say_in_test(Standing::Keys(2), &[]);
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = computers_window(cx, &Config::default());
     assert!(line(cx, &view).contains("standing Some(Keys(2)) asking false"), "{}", line(cx, &view));
     assert!(drawn(cx, handle).has("ssh-agent-status"));
 }
@@ -252,7 +252,7 @@ use super::super::ssh_agent_block::identity_words;
 #[gpui_kit::test]
 fn a_note_stands_for_the_computers_whose_ssh_configuration_names_an_agent_and_goes_when_none_does(cx: &mut TestAppContext) {
     say_in_test(Standing::Keys(1), &["devbox"]);
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, view) = computers_window(cx, &with_a_computer());
     assert!(line(cx, &view).contains("named [\"devbox\"]"), "{}", line(cx, &view));
     assert!(drawn(cx, handle).has("ssh-agent-note"), "the choice does not reach that computer, and the page says so");
     say_in_test(Standing::Keys(1), &[]);
@@ -270,7 +270,7 @@ fn the_note_counts_the_computers_and_is_none_for_none() {
 
 #[gpui_kit::test]
 fn the_button_opens_the_file_of_ssh_through_the_one_door(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Computers, &with_a_computer());
+    let (_guard, handle, view) = computers_window(cx, &with_a_computer());
     assert!(drawn(cx, handle).has("ssh-config-open"));
     let before = crate::ssh_agent::opened_in_test();
     touch(cx, handle, &view, "ssh-config-open");

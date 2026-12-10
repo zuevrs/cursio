@@ -24,6 +24,7 @@ fn typed(cx: &mut TestAppContext, view: &Entity<SettingsView>, which: Which) -> 
 #[gpui_kit::test]
 fn the_card_stands_after_the_clean_up_row_with_a_field_and_two_buttons_for_each_command_and_says_that_nothing_runs(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let boxes = drawn(cx, handle);
     for name in [
         "worktree-made-field",
@@ -54,6 +55,7 @@ fn the_card_stands_after_the_clean_up_row_with_a_field_and_two_buttons_for_each_
 #[gpui_kit::test]
 fn use_picks_what_was_typed_trimmed_for_its_own_command_and_reset_takes_it_out_and_empties_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let (picked, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, Which::Made, "  npm install  ");
     assert!(picked.borrow().is_empty(), "typing picks nothing: {:?}", picked.borrow());
@@ -77,6 +79,7 @@ fn use_picks_what_was_typed_trimmed_for_its_own_command_and_reset_takes_it_out_a
 #[gpui_kit::test]
 fn return_in_a_field_does_what_use_does_for_that_field_alone(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let (picked, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, Which::Removed, "docker compose down");
     type_in(cx, handle, &view, Which::Made, "make setup");
@@ -95,6 +98,7 @@ fn return_in_a_field_does_what_use_does_for_that_field_alone(cx: &mut TestAppCon
 fn the_fields_start_with_what_the_file_says_and_the_lines_follow_the_file(cx: &mut TestAppContext) {
     let config = Config::parse("worktree_made_command = \"npm install\"\nworktree_removed_command = \"docker compose down\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
+    fold_open(cx, handle, &view, super::roots::MORE_ID);
     assert_eq!((typed(cx, &view, Which::Made), typed(cx, &view, Which::Removed)), ("npm install".to_string(), "docker compose down".to_string()));
     let seen = said(cx, &view);
     assert!(seen.contains("  worktrees: when made runs npm install\n") && seen.contains("  worktrees: before removed runs docker compose down\n"), "{seen}");

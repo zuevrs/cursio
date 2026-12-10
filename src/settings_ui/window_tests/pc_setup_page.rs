@@ -35,6 +35,16 @@ fn the_page(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Se
     (guard, handle, view)
 }
 
+/// Presses the line of a step that is shut, so that what stands under it is drawn (the step that has something to do is open by itself, and one that was pressed open is not pressed shut again here).
+fn open_step(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, step: &str) {
+    let open = drawn(cx, handle).has(&format!("pc-step-{step}-detail"));
+    if !open {
+        click(cx, handle, &format!("pc-step-{step}"));
+    }
+    drawn(cx, handle);
+    let _ = view;
+}
+
 /// What the page's own commands for a step are, as the model makes them for those facts.
 fn commands_of(text: &str, at: usize) -> String {
     pc_setup::steps(&Facts::parse(text))[at].commands.clone().expect("the step has commands")
@@ -89,6 +99,11 @@ fn the_four_steps_are_drawn_one_under_the_other_and_a_pc_that_is_right_has_only_
     found(cx, handle, &view, RIGHT);
     let seen = said(cx, &view);
     assert!(seen.contains("  pc-setup: cursio ready; openssh ready; key ready; mac ready\n"), "{seen}");
+    // MENDED to the new fact (the calm list): a step that is right is a line with its state word, and what it found stands under it once it is pressed open.
+    assert!(!drawn(cx, handle).has("pc-line-sshd-runs"), "no step is open by itself where all are right");
+    for step in ["cursio", "openssh", "key", "mac"] {
+        open_step(cx, handle, &view, step);
+    }
     let boxes = drawn(cx, handle);
     let tops: Vec<f32> = ["cursio", "openssh", "key", "mac"].iter().map(|step| boxes.at(&format!("pc-step-{step}")).y).collect();
     assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "the steps stand in their order: {tops:?}");
@@ -111,6 +126,12 @@ fn a_step_that_is_not_right_offers_its_commands_and_the_step_of_the_mac_waits_fo
     assert!(seen.contains("  pc-setup: cursio ready; openssh todo; key todo; mac waits\n"), "{seen}");
     assert!(seen.contains("  pc-setup openssh command: Start-Service -Name sshd\n"), "{seen}");
     assert!(seen.contains("  pc-setup key command: Add-Content -Path 'C:\\ProgramData\\ssh\\administrators_authorized_keys'"), "{seen}");
+    // MENDED to the new fact: the first step that has something to do is open by itself, and the others are pressed open.
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("pc-setup-copy-openssh") && !boxes.has("pc-setup-copy-key"), "only the first step to do is open until another is pressed");
+    for step in ["key", "mac"] {
+        open_step(cx, handle, &view, step);
+    }
     let boxes = drawn(cx, handle);
     assert!(boxes.has("pc-setup-copy-openssh") && boxes.has("pc-setup-copy-key"));
     assert!(!boxes.has("pc-setup-copy-cursio"));
@@ -126,6 +147,7 @@ fn copy_puts_exactly_the_commands_of_the_step_on_the_clipboard_and_says_copied_u
     drawn(cx, handle);
     assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "a page that is only drawn copies nothing");
 
+    open_step(cx, handle, &view, "key");
     super::cursor_rows::into_view(cx, handle, &view, "pc-setup-copy-openssh");
     click(cx, handle, "pc-setup-copy-openssh");
     assert_eq!(clipboard(cx), Some(commands_of(&broken, 1)), "the commands of step 2, as they are shown");
@@ -149,7 +171,7 @@ fn copy_puts_exactly_the_commands_of_the_step_on_the_clipboard_and_says_copied_u
 fn the_two_things_to_type_on_the_mac_copy_as_the_name_the_address_and_the_line_of_the_settings_file(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx);
     found(cx, handle, &view, RIGHT);
-    drawn(cx, handle);
+    open_step(cx, handle, &view, "mac");
     for (button, text) in [
         ("pc-setup-copy-host", "alice@DESK-4F2K"),
         ("pc-setup-copy-address", "alice@192.168.1.20"),
@@ -167,6 +189,8 @@ fn a_look_that_found_nothing_says_not_sure_for_every_step_and_offers_only_the_co
     found(cx, handle, &view, "");
     let seen = said(cx, &view);
     assert!(seen.contains("  pc-setup: cursio unsure; openssh unsure; key unsure; mac unsure\n"), "{seen}");
+    open_step(cx, handle, &view, "openssh");
+    open_step(cx, handle, &view, "mac");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("pc-setup-copy-openssh"), "the commands of a step that could not be read are those that change nothing that is already right");
     assert!(!boxes.has("pc-setup-copy-host") && !boxes.has("pc-setup-copy-command"), "no name and no place are known, so nothing is offered to be typed");
@@ -194,6 +218,7 @@ fn the_page_is_said_in_russian_when_the_window_speaks_it_and_its_controls_are_th
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let (_guard, handle, view) = the_page(cx);
     found(cx, handle, &view, &stopped_and_keyless());
+    open_step(cx, handle, &view, "key");
     let boxes = drawn(cx, handle);
     for name in ["pc-step-cursio", "pc-step-openssh", "pc-step-key", "pc-step-mac", "pc-setup-copy-openssh", "pc-setup-copy-key", "pc-setup-check-again"] {
         assert!(boxes.has(name), "{name} is not drawn in Russian: {:?}", boxes.0.keys().filter(|name| name.starts_with("pc-")).collect::<Vec<_>>());

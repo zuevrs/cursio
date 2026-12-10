@@ -1,4 +1,4 @@
-//! The rows under the form of `Your projects` that say where the project is set up (`project_setup_lines`): its folder, the config file that its table (`[projects."/folder"]`) is written in and
+//! The rows under an open line of the list of projects that say where the project is set up (`project_setup_lines`): its folder, the config file that its table (`[projects."/folder"]`) is written in and
 //! read from, and where its Worktrees are made. They are said from what the window knows and nothing is read from the disk, so a folder that is gone is told as well as one that is there.
 //! Nothing here pins a size, a colour or a word: the rows are read for the places they name.
 

@@ -1,9 +1,9 @@
-//! The row of an automation wears the mark of the agent that it starts and a small chart of how its last runs went (b3714): the mark only where the agent's word names a
-//! card, the dots the newest six runs with the oldest at the left, and a window too narrow for the words of the time keeps the word for the last run alone.
+//! What the page says of how an automation's runs went: the newest six runs and the name of the agent that it starts (what a script reads of a row), and the one line under a row
+//! whose last run failed: why, and the way into the Thread of that run (`Open Thread`). MENDED to the new fact (the calm line): the mark of the agent and the chart of dots, with the
+//! pins of where each stood on the line (their place, their width, the room kept for them), are deleted with the two things; what a row says of its runs is read from `describe`.
 
-use super::welcome_settings::narrow;
 use super::*;
-use crate::runs::{Run, Status};
+use crate::runs::{Run, Seat, Status};
 
 fn ran(id: u64, schedule: &str, status: Status) -> Run {
     Run { id, schedule: schedule.to_string(), started: 1, finished: Some(2), status, why: "manual".into(), seats: Vec::new(), note: None, read: false }
@@ -30,22 +30,25 @@ fn with_history(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.set_schedule_history(history))).expect("the window is open");
 }
 
+/// The runs that a press on `Open Thread` asked the window to open.
+fn listen_for_runs(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<u64>>>, gpui_kit::Subscription) {
+    let asked: Rc<RefCell<Vec<u64>>> = Rc::new(RefCell::new(Vec::new()));
+    let sink = asked.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::OpenRun(run) = event {
+                sink.borrow_mut().push(*run);
+            }
+        })
+    });
+    (asked, listening)
+}
+
 #[gpui_kit::test]
-fn a_row_has_the_mark_of_its_agent_and_the_chart_of_its_last_six_runs_and_a_command_has_no_mark(cx: &mut TestAppContext) {
+fn a_row_tells_its_newest_six_runs_oldest_first_and_the_agent_it_starts_and_a_command_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &two_rules());
     with_history(cx, handle, &view, history());
-    let shut = drawn(cx, handle);
-    assert!(shut.has("schedule-avatar-1") && !shut.has("schedule-avatar-2"), "the rule that starts an agent has its mark, and the one that runs a command has none");
-    let (row, avatar, text) = (shut.at("schedule-row-1"), shut.at("schedule-avatar-1"), shut.at("schedule-text-1"));
-    assert!(avatar.x >= row.x && avatar.right() <= text.x + 1.0, "the mark is before the name: {avatar:?} {text:?}");
-    assert!(avatar.y >= row.y - 1.0 && avatar.bottom() <= row.bottom() + 1.0, "and on the line of the row: {avatar:?} {row:?}");
-    // The chart stands between what says when it runs and the word for the last run, in the room that every row keeps for it, so that the words after it line up.
-    for n in 1..=2 {
-        let (spark, result, row) = (shut.at(&format!("schedule-spark-{n}")), shut.at(&format!("schedule-result-{n}")), shut.at(&format!("schedule-row-{n}")));
-        assert!(spark.x >= row.x && spark.right() <= result.x + 1.0, "rule {n}: the chart ends where the word for the last run begins: {spark:?} {result:?}");
-        assert!(spark.y >= row.y - 1.0 && spark.bottom() <= row.bottom() + 1.0, "rule {n}: and is on the line of the row: {spark:?} {row:?}");
-    }
-    assert!(same(shut.at("schedule-spark-1").x, shut.at("schedule-spark-2").x), "the charts of the rows line up, whichever has how many runs");
+    drawn(cx, handle);
     let told = said(cx, &view);
     assert!(told.contains("| runs skipped,done,needs you,done,timed out,done"), "the newest six of eight, the oldest first: {told}");
     assert!(told.contains("1: ask | on") && told.contains("| agent Claude Code"), "the mark is the card's own name for the agent: {told}");
@@ -53,22 +56,41 @@ fn a_row_has_the_mark_of_its_agent_and_the_chart_of_its_last_six_runs_and_a_comm
 }
 
 #[gpui_kit::test]
-fn a_rule_that_has_not_run_has_no_dots_and_a_word_that_no_card_names_is_a_command_with_no_mark(cx: &mut TestAppContext) {
+fn a_rule_that_has_not_run_says_nothing_of_runs_and_a_word_that_no_card_names_is_a_command(cx: &mut TestAppContext) {
     let config = Config::parse("[[schedule]]\nname = \"odd\"\nwhen = \"every 1h\"\nagent = \"aider-ish\"\nprompt = \"Look at it.\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &config);
     with_history(cx, handle, &view, Vec::new());
-    let shut = drawn(cx, handle);
-    assert!(!shut.has("schedule-avatar-1"), "no card names the word, so there is no mark to put before the name");
-    assert!(shut.has("schedule-spark-1"), "the room of the chart is kept in a row that has none, so that the rows line up");
+    drawn(cx, handle);
     let told = said(cx, &view);
-    assert!(!told.contains("| runs") && !told.contains("| agent"), "nothing is said of runs that were not made: {told}");
+    assert!(!told.contains("| runs") && !told.contains("| agent") && !told.contains("| failed"), "nothing is said of runs that were not made: {told}");
 }
 
 #[gpui_kit::test]
-fn a_narrow_window_keeps_the_word_for_the_last_run_alone(cx: &mut TestAppContext) {
+fn a_run_that_failed_says_why_under_its_row_and_its_thread_opens_from_there(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &two_rules());
-    with_history(cx, handle, &view, history());
-    let boxes = narrow(cx, handle, 410.0, 836.0);
-    assert!(boxes.has("schedule-result-1"), "the word for the last run stays");
-    assert!(!boxes.has("schedule-spark-1") && !boxes.has("schedule-spark-2"), "the chart has no room in a narrow window");
+    let seat = Seat { pane: 3, name: "ask".into(), machine: None, watch: true };
+    let failed = Run { seats: vec![seat], note: Some("\n  the model said no: key refused\nand a second line\n".into()), ..ran(7, "ask", Status::Failed) };
+    with_history(cx, handle, &view, vec![ran(6, "ask", Status::Done), failed, ran(20, "build", Status::Done)]);
+    let (asked, _listening) = listen_for_runs(cx, &view);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("schedule-why-1") && boxes.has("schedule-thread-1"), "the row that failed says why and has its Thread: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("schedule-why-2") && !boxes.has("schedule-thread-2"), "the row that did not fail has neither");
+    let told = said(cx, &view);
+    assert!(told.contains("| failed: the model said no: key refused (Open Thread)"), "the first line of the note, cut to a line: {told}");
+    assert!(!told.contains("and a second line"), "{told}");
+
+    click(cx, handle, "schedule-thread-1");
+    assert_eq!(*asked.borrow(), vec![7], "the press asks for the run that failed");
+    assert!(!said(cx, &view).contains("| history shown"), "and does not open the row: the line under it is not a press on the row");
+}
+
+#[gpui_kit::test]
+fn a_run_that_failed_and_said_nothing_gives_the_word_for_how_it_ended_and_has_no_thread_when_it_made_none(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Schedules, &two_rules());
+    with_history(cx, handle, &view, vec![ran(8, "ask", Status::TimedOut)]);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("schedule-why-1"), "a row whose run timed out says so under itself: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("schedule-thread-1"), "a run that started no pane has no Thread to open");
+    let told = said(cx, &view);
+    assert!(told.contains("| failed: ") && !told.contains("(Open Thread)"), "{told}");
 }

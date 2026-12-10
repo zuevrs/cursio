@@ -1,19 +1,9 @@
 # The rows of the settings that break the calm shape and have not been made calm yet (`window_tests/calm_words.rs`). The list only shrinks: a pack that makes a page calm takes its lines out.
 # One line for an offender: what is broken (`name`: more than three words; `hint`: a line under it of more than ninety letters; `group`: a title over a card of more than two words; `rows`: more
 # rows than seven before `More`), the page, the row (a dash for the page) and how far it goes, with a tab between them.
-group	places	Limits of composer.line	3
-group	places	Limits of pane.chip	3
-group	places	Limits of pane.menu	3
-group	places	Limits of thread.background	3
-group	projects	After a merge	3
 hint	appearance	Idle processes in activity	135
 hint	appearance	Import theme	115
 hint	appearance	Tab icon bounce	101
-hint	places	Data of thread.background	130
-hint	places	Rule of composer.line	147
-hint	places	Rule of pane.chip	129
-hint	places	Rule of pane.menu	95
-hint	projects	Worktree for each new Task	93
 hint	terminal	Anchor the last line while resizing	109
 hint	terminal	Blink interval	92
 hint	terminal	Cursor trail	103
@@ -39,40 +29,6 @@ name	appearance	Resize the window with the tab list	7
 name	appearance	Show activity in tabs	4
 name	appearance	Show back and forward buttons	5
 name	appearance	Switch tabs with the wheel	5
-name	places	Changes of the chip	4
-name	places	Changes of the item	4
-name	places	Changes of the line	4
-name	places	Chips of a plugin	4
-name	places	Depth of a layer	4
-name	places	How composer.line is filled	4
-name	places	How pane.chip is filled	4
-name	places	How pane.menu is filled	4
-name	places	How thread.background is filled	4
-name	places	Items of a plugin	4
-name	places	Layers of a scene	4
-name	places	Lines of a plugin	4
-name	places	Name of a scene	4
-name	places	Name of an icon or a command	7
-name	places	Name of the item's command	5
-name	places	Name of the line's icon or command	7
-name	places	Parallax of a scene, on each axis	7
-name	places	Path of a picture	4
-name	places	Pixels of the chip's picture	5
-name	places	Scenes of a plugin	4
-name	places	Size of a picture	4
-name	places	Size of all the pictures of a scene	8
-name	places	Size of the chip's picture	5
-name	places	Tip of the chip	4
-name	places	Tip of the line	4
-name	places	Words of the chip	4
-name	places	Words of the item	4
-name	places	Words of the line	4
-name	projects	Clean up idle Tasks	4
-name	projects	Clean up merged Tasks	4
-name	projects	Most Worktrees for each Project	5
-name	projects	Most room for all Worktrees, in GB	7
-name	projects	Remove agent Co-Authored-By line	4
-name	projects	Worktree for each new Task	5
 name	terminal	Amount of the fade	4
 name	terminal	Anchor the last line while resizing	6
 name	terminal	Ask before pasting several lines	5
@@ -102,5 +58,3 @@ name	terminal	Show the rest of a command	6
 name	terminal	Slide lines while resizing	4
 name	terminal	Thickness of the line	4
 name	terminal	Tone of the lines	4
-rows	places	-	40
-rows	projects	-	12

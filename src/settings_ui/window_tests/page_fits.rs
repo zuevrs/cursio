@@ -144,9 +144,8 @@ fn a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit(cx: 
     // The measure is not blind: where the rows are more than the room, the page goes down by them, in a short window and in a tall one.
     // MENDED to the new fact (his A1163d, "the same thing twice"): the six rows about tabs left the Rail page for the Appearance page, so Rail is the rail's own eight rows and goes
     // only 13 points down in a window 900 high at 640; the tall window is measured with the Appearance page, which is longer than any.
-    for (page, width, height) in
-        [(Page::Appearance, 900.0, 600.0), (Page::Terminal, 900.0, 600.0), (Page::Shortcuts, 640.0, 600.0), (Page::Appearance, 640.0, 900.0), (Page::Projects, 900.0, 600.0)]
-    {
+    // DELETED: the Projects page at 900 by 600. It is a short calm page now (a line for each project and the rest behind `More`), so its length was never a thing to pin.
+    for (page, width, height) in [(Page::Appearance, 900.0, 600.0), (Page::Terminal, 900.0, 600.0), (Page::Shortcuts, 640.0, 600.0), (Page::Appearance, 640.0, 900.0)] {
         let (_guard, handle, view) = settings_window(cx, page, &Config::default());
         let boxes = narrow(cx, handle, width, height);
         let body = boxes.at("settings-body");

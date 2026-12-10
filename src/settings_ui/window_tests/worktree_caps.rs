@@ -36,7 +36,7 @@ fn the_two_rows_follow_the_clean_up_rows_with_their_words_and_the_steppers_are_n
     for name in [by_count.as_str(), by_room.as_str(), "worktree-max-count-down", "worktree-max-count-up", "worktree-max-gb-down", "worktree-max-gb-up"] {
         assert!(boxes.has(name), "{name} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    let (clean, count, room) = (boxes.at("settings-row-clean-up-merged-tasks"), boxes.at(&by_count), boxes.at(&by_room));
+    let (clean, count, room) = (boxes.at("settings-row-clean-merged-tasks"), boxes.at(&by_count), boxes.at(&by_room));
     assert!(clean.y < count.y && count.y < room.y, "after the clean-up row, the number of Worktrees first and then the room: {clean:?} {count:?} {room:?}");
     let (body, up) = (boxes.at("settings-body"), boxes.at("worktree-max-gb-up"));
     assert!(up.y >= body.y && up.bottom() <= body.bottom() + 1.0, "the last control is in the page's window once the page is taken down to it: {body:?} {up:?}");
@@ -59,12 +59,9 @@ fn the_rows_say_off_until_the_file_says_a_number_and_then_what_the_cap_does_and_
         assert_eq!(line_of(gb_title()), gb_about(gb), "{count} {gb}");
         let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Projects, window, cx))).unwrap();
         let under = |title: &str| {
-            items
-                .iter()
-                .find_map(|item| match item {
-                    Item::Row(row) if row.title == title => row.detail.as_ref().map(|(text, _)| text.to_string()),
-                    _ => None,
-                })
+            flat_rows(&items)
+                .into_iter()
+                .find_map(|row| if row.title == title { row.detail.as_ref().map(|(text, _)| text.to_string()) } else { None })
                 .unwrap_or_else(|| panic!("the row {title} has a line under its title"))
         };
         assert_eq!(under(count_title()), line_of(count_title()), "the row and the search say the same words");

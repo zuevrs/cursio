@@ -111,18 +111,19 @@ dictation	dictation-more	On this Mac	on device, offline, local, privacy, private
 dictation	-	Language	speech language, locale, accent, voice language
 dictation	-	Microphone input
 dictation	dictation-more	Words that send
+projects	-	Your projects	rename project, logo, icon, remove project, hidden
 projects	-	Project folders	roots, code folder, workspace folder, repos, directory, where projects
+projects	-	New Task Worktree	git worktree, isolated, branch per task, checkout, copy
 projects	-	Editor	ide, open in, vscode, code editor, external editor, cursor
-projects	-	Worktree for each new Task	git worktree, isolated, branch per task, checkout, copy
-projects	-	Clean up merged Tasks
-projects	-	Clean up idle Tasks
-projects	-	Most Worktrees for each Project
-projects	-	Most room for all Worktrees, in GB
-projects	-	Branch prefix	git branch, naming, prefix, feature branch, name branches
-projects	-	Commands of a Worktree
-projects	-	Remove agent Co-Authored-By line
-projects	-	Show ignored files
-projects	-	Worktree folder
+projects	projects	Show ignored files
+projects	projects	Worktree folder
+projects	projects	Clean merged Tasks
+projects	projects	Drop agent credit
+projects	projects	Clean idle Tasks
+projects	projects	Most Worktrees
+projects	projects	Most room (GB)
+projects	projects	Commands of a Worktree
+projects	projects	Branch prefix	git branch, naming, prefix, feature branch, name branches
 projects	editor-kinds	Rust
 projects	editor-kinds	Python
 projects	editor-kinds	JavaScript and TypeScript
@@ -131,7 +132,6 @@ projects	editor-kinds	Java and Kotlin
 projects	editor-kinds	Swift
 projects	editor-kinds	C and C++
 projects	editor-kinds	Markdown
-projects	your-projects	Your projects	rename project, logo, icon, remove project, hidden
 terminal	-	Copy on select	copy, clipboard, selection, auto copy, highlight
 terminal	terminal	Flash copied text
 terminal	terminal	Ask before pasting several lines
@@ -298,9 +298,9 @@ tools	tools	Claude Code limits	show claude code's limits
 tools	tools	Thread briefing	tell a thread’s agent where it runs
 computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes
 computers	-	Add a computer	new host, connect, ssh host, remote machine, add server
-computers	-	Name this Mac
-computers	-	Only online	hide offline, filter, reachable, available, connected
-computers	-	SSH agent
+computers	computers	Name this Mac
+computers	computers	Only online	hide offline, filter, reachable, available, connected
+computers	computers	SSH agent
 updates	-	Last checked
 updates	-	Cursio	update, upgrade, install update, new version, auto update
 updates	updates-more	Look for updates	check for update, new version, upgrade, version
