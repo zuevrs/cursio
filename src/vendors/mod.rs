@@ -164,6 +164,9 @@ mod draft_frame_real_tests;
 // The raw streams of the same captures, replayed through the app's own emulator (fix203, t8).
 #[cfg(test)]
 mod replay_tests;
+// What the tab and the typing guard make of the questions that an agent asks in a folder it has not met, on the recordings and on stand-ins.
+#[cfg(test)]
+mod first_run_screens_tests;
 // The other readers of a screen on the same captures (fix203, t4).
 #[cfg(test)]
 mod readers_tests;

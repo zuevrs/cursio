@@ -188,12 +188,32 @@ const ASKED: &[&str] = &[
     "waiting for approval",
     "run (once)",
     "add to allowlist",
+    // Pages of a first run that wait for a choice: every page of Antigravity's ends with the same line of keys (`↑/↓ Navigate · enter Confirm`), its sign-in
+    // menu is headed `Select login method:`, and Codex offers a newer version on its own screen before it works.
+    "enter confirm",
+    "select login method",
+    "skip until next version",
+    // The line of keys under the boxes of Claude Code (`Enter to confirm · Esc to cancel`) and of Droid (`Enter to confirm · Esc to exit`): a box that waits for Enter. It is said
+    // before `esc to cancel` is taken for the line of a turn at work, which it is not here.
+    "enter to confirm",
 ];
 
 /// The question that an agent asks of a folder it has not met, before it works there: what it lets run is the folder's own hooks, rules and servers, so the
-/// answer is the person's. Devin and Grok word it each their way (Codex's is Grok's, with numbers). It is read of a program that is known to be an agent
-/// (`seen`) and is never a sign that a program is one (`looks_like_agent`): a script may well ask whether you trust a directory.
-const TRUST: &[&str] = &["do you trust the authors of this directory?", "do you trust the contents of this directory?"];
+/// answer is the person's. Devin and Grok word it each their way (Codex's is Grok's, with numbers), Gemini CLI asks it of the files in the folder (the words of a
+/// real 0.68.0), Claude Code of today asks whether the folder is a project that the person made or trusts (the words of a real
+/// 2.1: its offers are `No, exit`, under its cursor, and `Yes, I trust this folder`, with no numbers), Droid titles its box with it, Antigravity asks it of the project and
+/// Cursor Agent stops at a screen with a title that says it is needed. A longer phrase stands before the shorter one it contains, so that the question is given whole. It is
+/// read of a program that is known to be an agent (`seen`) and is never a sign that a program is one (`looks_like_agent`): a script may well ask whether you trust a directory.
+const TRUST: &[&str] = &[
+    "do you trust the authors of this directory?",
+    "do you trust the contents of this directory?",
+    "do you trust the contents of this project?",
+    "do you trust the files in this folder?",
+    "do you trust this folder?",
+    "is this a project you created or one you trust?",
+    "trust this folder?",
+    "workspace trust required",
+];
 
 /// The words of the question of trust that a line asks, as the line has them (a mark may stand before them: Devin draws `✱ `), or `None` for a line that asks no such thing.
 pub fn asks_trust(line: &str) -> Option<&str> {
@@ -402,6 +422,72 @@ mod tests {
             said.push_str(&format!("line {line} of the answer\n"));
         }
         assert_eq!(seen(&said), None);
+    }
+
+    /// The pages of a first run that wait for a choice, which a pane that has said nothing yet would otherwise show with no sign on its tab.
+    #[test]
+    fn the_pages_of_a_first_run_that_wait_for_a_choice_make_the_tab_say_that_the_pane_waits() {
+        for screen in [
+            "  [Next]\n  \u{2191}/\u{2193} Navigate \u{b7} enter Confirm\n                          Gemini 3.1 Pro \u{b7} low\n",
+            " Welcome to the Antigravity CLI. You are currently not signed in.\n\n Select login method:\n\n > 1. Google OAuth\n   2. Use a Google Cloud project\n",
+            "  Update available \u{b7} 0.166.0 \u{2192} 0.167.0\n\n\u{203a} 1. Update now\n  2. Skip\n  3. Skip until next version\n\n  Press enter to continue\n",
+        ] {
+            assert_eq!(seen(screen), Some(Seen::Asking), "{screen}");
+        }
+        // Antigravity's screen that is ready for a message says none of it.
+        assert_eq!(seen("> half typed again\n\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\n                      Gemini 3.1 Pro \u{b7} low\n"), None);
+    }
+
+    /// The question of trust: Droid, Gemini CLI, Antigravity and Cursor Agent ask it in their own words, the tab of such a pane says that it waits, and the question is given whole.
+    #[test]
+    fn the_question_of_trust_in_the_words_of_droid_gemini_antigravity_and_cursor_is_an_ask_too() {
+        for (line, whole) in [
+            ("  Trust this folder?", "Trust this folder?"),
+            ("  Do you trust this folder?", "Do you trust this folder?"),
+            ("  Do you trust the contents of this project?", "Do you trust the contents of this project?"),
+            ("  Workspace Trust Required", "Workspace Trust Required"),
+        ] {
+            assert_eq!(seen(line), Some(Seen::Asking), "{line}");
+            assert_eq!(asks_trust(line), Some(whole), "{line}");
+            assert!(!looks_like_agent(line), "{line}");
+        }
+        // An offer of the question is not the question: it stays on the screen after the question has gone up.
+        for line in ["  1. Trust this folder", "  Do you trust this person?", "  Trust this folder", "  The workspace is trusted"] {
+            assert_eq!(seen(line), None, "{line}");
+        }
+    }
+
+    /// The first question of Claude Code 2.1 in a folder it has not met, as a real run drew it (no numbers, the cursor on `No, exit`), and the question of a real Gemini CLI 0.68.0. The line of keys under
+    /// Claude's box says `Esc to cancel`, which is also what a turn at work says, so the tab of this pane said that it worked while it waited for the person.
+    #[test]
+    fn the_first_question_of_claude_code_and_gemini_cli_in_a_new_folder_makes_the_tab_say_that_the_pane_waits() {
+        let claude = "\
+────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /tmp
+
+ Quick safety check: Is this a project you created or one you trust?
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel
+";
+        assert_eq!(seen(claude), Some(Seen::Asking));
+        assert!(!looks_like_agent(claude));
+        assert_eq!(asks_trust("  Quick safety check: Is this a project you created or one you trust?"), Some("Is this a project you created or one you trust?"));
+        let gemini = " Do you trust the files in this folder?\n\n ● 1. Trust folder (app)\n   2. Trust parent folder (work)\n   3. Don't trust\n";
+        assert_eq!(seen(gemini), Some(Seen::Asking));
+        assert_eq!(asks_trust(" Do you trust the files in this folder?"), Some("Do you trust the files in this folder?"));
+        // Any other box of Claude Code waits for Enter too; a turn at work stays work, and a line that only says the word is no question.
+        assert_eq!(seen(" Select model\n\n ❯ Default (recommended)\n   Opus\n\n Enter to confirm · Esc to cancel\n"), Some(Seen::Asking));
+        assert_eq!(seen(CLAUDE_WORKING), Some(Seen::Working));
+        assert_eq!(asks_trust(" Is this a project you trust?"), None);
     }
 
     #[test]

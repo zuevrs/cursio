@@ -40,6 +40,9 @@ mod codex_fixture;
 mod digest_tests;
 #[cfg(test)]
 mod dsh_screen_tests;
+// What each card types to start its screen, with an id and with none, and that a word that is no id is never typed.
+#[cfg(test)]
+mod resume_forms_tests;
 #[cfg(test)]
 mod no_turn_tests;
 #[cfg(test)]

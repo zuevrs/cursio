@@ -40,13 +40,12 @@ fn the_box_of_claude_code_codex_and_omp_is_a_prompt_in_every_state_but_work() {
     assert_eq!(seen, 12 + 12 + 5);
 }
 
-/// What a pane that has just printed says on the captures where it is more than nothing, and never `prompt`: the spinner that Droid, Grok, Hermes Agent and pi
-/// turn at work (`explain` reads the glyph of braille in a row), and Gemini CLI's four numbered tips, which `menu::find` takes for a choice (`vendors::readers_tests`,
-/// `MENU_GAPS`, a named gap).
+/// What a pane that has just printed says on the captures where it is more than nothing, and never `prompt`: the spinner that Droid, Gemini CLI, Grok, Hermes Agent and pi
+/// turn at work (`explain` reads the glyph of braille in a row). Gemini CLI's four numbered tips over its box were read as a choice (`menu: Tips for getting started:`) until
+/// `menu::hints_choosing` left out its line `esc to cancel, 2s`, which says how to stop the turn and not how to choose.
 fn busy_says(screen: &Screen) -> Option<&'static str> {
     match (screen.key, screen.state) {
-        ("droid" | "grok" | "hermes" | "pi", "working") => Some("spinner"),
-        ("gemini", "working") => Some("menu: Tips for getting started:"),
+        ("droid" | "gemini" | "grok" | "hermes" | "pi", "working") => Some("spinner"),
         _ => None,
     }
 }
@@ -64,7 +63,7 @@ fn the_box_of_the_six_newer_agents_with_a_mark_is_a_prompt_at_rest_and_the_box_o
     for screen in SCREENS.iter().filter(|screen| matches!(screen.key, "droid" | "grok" | "gemini" | "devin" | "antigravity" | "hermes")) {
         let says = said_of(screen, AT_REST).unwrap_or_default();
         if screen.state == "working" {
-            // At work it is a spinner, a menu of tips or nothing, and never a prompt: but Antigravity's capture at 110 columns was taken before its work row was drawn,
+            // At work it is a spinner or nothing, and never a prompt: but Antigravity's capture at 110 columns was taken before its work row was drawn,
             // so the screen is the empty box (`vendors::readers_tests`, `KNOWN_GAPS`).
             if (screen.key, screen.columns) == ("antigravity", 110) {
                 assert_eq!(says, "prompt: >", "{}", screen.label());

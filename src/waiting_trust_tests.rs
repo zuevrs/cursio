@@ -7,8 +7,8 @@
 //! a helper (the owner's rule of 2026-10-24).
 //!
 //! The screens are what the agents draw, as far as their SHAPE goes (the question, the folder, the offers): they are stand-ins written from the
-//! shape, never copied from a real run, and no real agent was started. Whether `claude`, `codex` and `cursor-agent` ask at all in a fresh Worktree,
-//! and in which words, is a real check that is still owed.
+//! shape, and no real agent was started. The words of Claude Code 2.1 (`CLAUDE_TRUST_NEW`) and of Gemini CLI 0.68.0 (`GEMINI_TRUST_FILES`) are those that real
+//! runs showed; whether `codex` and `cursor-agent` ask in a fresh Worktree in the words written here is a real check that is still owed.
 
 use crate::server::{HeldInput, InputDecision, Server};
 use std::sync::Arc;
@@ -56,7 +56,36 @@ const GEMINI_TRUST: &str = "\
  Use Enter to select
 ";
 
-/// Cursor Agent's question, drawn with a letter in brackets in front of each offer and not a number.
+/// Claude Code 2.1's question in a folder it has not met, as a real run drew it: no numbers, and the cursor starts on `No, exit`, so the Enter that ends a first prompt would end the program.
+const CLAUDE_TRUST_NEW: &str = "\
+────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ /work/app-task-1
+
+ Quick safety check: Is this a project you created or one you trust?
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel
+";
+
+/// Gemini CLI 0.68.0's question, with the words of a real run: it asks of the files in the folder, and offers three numbered ways.
+const GEMINI_TRUST_FILES: &str = "\
+ Do you trust the files in this folder?
+
+ ● 1. Trust folder (app-task-1)
+   2. Trust parent folder (work)
+   3. Don't trust
+";
+
+/// Cursor Agent's question: the title is what its screen says in a folder it does not trust yet, and each offer is drawn with a letter in brackets in front
+/// of it and not a number (the offers are a stand-in written from that shape).
 const CURSOR_TRUST: &str = "\
  Workspace Trust Required
 
@@ -96,8 +125,15 @@ fn is_refused(decision: &InputDecision) -> bool {
 }
 
 #[test]
-fn a_first_prompt_is_held_back_while_a_question_of_trust_with_numbered_offers_is_on_the_screen() {
-    for (agent, screen) in [("Claude Code", CLAUDE_TRUST), ("Codex", CODEX_TRUST), ("Gemini CLI", GEMINI_TRUST)] {
+fn a_first_prompt_is_held_back_while_a_question_of_trust_is_on_the_screen() {
+    for (agent, screen) in [
+        ("Claude Code", CLAUDE_TRUST),
+        ("Claude Code 2.1", CLAUDE_TRUST_NEW),
+        ("Codex", CODEX_TRUST),
+        ("Gemini CLI", GEMINI_TRUST),
+        ("Gemini CLI 0.68.0", GEMINI_TRUST_FILES),
+        ("Cursor Agent", CURSOR_TRUST),
+    ] {
         let server = seat(screen);
         let held = first_prompt(&server);
         assert!(is_refused(&held), "{agent}: the prompt was not held back: {held:?}");
@@ -108,7 +144,14 @@ fn a_first_prompt_is_held_back_while_a_question_of_trust_with_numbered_offers_is
 
 #[test]
 fn the_same_prompt_goes_once_the_question_is_answered_and_the_agent_is_ready() {
-    for (agent, screen) in [("Claude Code", CLAUDE_TRUST), ("Codex", CODEX_TRUST), ("Gemini CLI", GEMINI_TRUST)] {
+    for (agent, screen) in [
+        ("Claude Code", CLAUDE_TRUST),
+        ("Claude Code 2.1", CLAUDE_TRUST_NEW),
+        ("Codex", CODEX_TRUST),
+        ("Gemini CLI", GEMINI_TRUST),
+        ("Gemini CLI 0.68.0", GEMINI_TRUST_FILES),
+        ("Cursor Agent", CURSOR_TRUST),
+    ] {
         let server = seat(screen);
         assert!(is_refused(&first_prompt(&server)), "{agent}");
         show(&server, READY);
@@ -120,15 +163,4 @@ fn the_same_prompt_goes_once_the_question_is_answered_and_the_agent_is_ready() {
 fn a_prompt_to_a_pane_that_asks_nothing_goes_at_once() {
     let server = seat(READY);
     assert_eq!(first_prompt(&server), InputDecision::Send);
-}
-
-/// Cursor Agent's question is drawn here with a letter in brackets in front of each offer, and nothing in `menu::find` reads that as offers: it knows
-/// numbers, a mark with the keys that move it, a row of buttons and a yes-or-no. So the guard sees no menu, and the first prompt WOULD be typed into
-/// the question, where its first `a` is the offer `Trust this workspace`. This pins what IS, not what should be: the shape is a stand-in (whether the
-/// real screen is drawn so is a real check that is owed), and when `menu::find` learns such offers this test is mended to the new fact: held back,
-/// as the three above are, and Cursor goes into their list.
-#[test]
-fn known_gap_offers_chosen_by_a_letter_in_brackets_are_no_menu_to_the_guard_and_the_first_prompt_goes() {
-    let server = seat(CURSOR_TRUST);
-    assert_eq!(first_prompt(&server), InputDecision::Send, "the guard now holds this question: move Cursor into the first test above");
 }

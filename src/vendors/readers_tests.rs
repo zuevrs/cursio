@@ -49,24 +49,15 @@ const KNOWN_GAPS: &[(&str, &str, usize)] = &[
     ("antigravity", "working", 110),
 ];
 
-/// The captures that `menu::find` takes for a choice although the agent is at work and nothing is asked: Gemini CLI's `Tips for getting started:` with
-/// four numbered tips (`1. Create GEMINI.md files ...`) stay on the screen while it thinks, and a numbered list with a question over it is a list.
-const MENU_GAPS: &[(&str, &str)] = &[("gemini", "working")];
-
+/// No capture is a choice. Gemini CLI's working screens at 110 and 70 columns had been the two exceptions of this test (a table of them stood here): its `Tips for getting started:`
+/// with four numbered tips stay on the screen while it thinks, and the line `esc to cancel, 2s` under them was read as the words that say how to choose from a list.
+/// `menu::hints_choosing` leaves that line out, so the table is gone and every capture has to be none.
 #[test]
 fn no_real_screen_is_a_menu() {
-    let mut gaps = 0;
     for screen in SCREENS {
         let found = menu::find(screen.text).map(|menu| (menu.kind, menu.question));
-        if MENU_GAPS.contains(&(screen.key, screen.state)) {
-            assert!(found.is_some(), "{}: the gap is mended, take it off MENU_GAPS", screen.label());
-            gaps += 1;
-        } else {
-            assert!(found.is_none(), "{}: {found:?}", screen.label());
-        }
+        assert!(found.is_none(), "{}: {found:?}", screen.label());
     }
-    // Gemini CLI's working screens at 110 and 70 columns.
-    assert_eq!(gaps, 2);
 }
 
 #[test]

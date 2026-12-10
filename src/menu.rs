@@ -127,9 +127,10 @@ fn option(line: &str) -> Option<(usize, String, bool)> {
     Some((number.parse().ok()?, rest.to_string(), cursor))
 }
 
-/// The words that say a list is to be chosen from.
+/// The words that say a list is to be chosen from. Gemini CLI's line of a turn at work counts the seconds after them (`esc to cancel, 7s`): that says how to stop
+/// the turn and is no way to choose, so it is left out, or the numbered tips on its start screen would be a question while it works.
 fn hints_choosing(text: &str) -> bool {
-    let text = text.to_lowercase();
+    let text = text.to_lowercase().replace("esc to cancel,", "");
     ["to select", "to navigate", "to confirm", "↑/↓", "↑↓", "arrow keys", "esc to cancel", "enter to"]
         .iter()
         .any(|hint| text.contains(hint))
@@ -310,6 +311,7 @@ pub fn find(screen: &str) -> Option<Menu> {
         .or_else(|| row(screen, &lines))
         .or_else(|| yes_no(&lines))
         .or_else(|| trust(&lines))
+        .or_else(|| keyed_page(&lines))
 }
 
 /// A row that ticks something, as a list draws it (`[ ] Tests`, `[x] Tests`): whether it is ticked, and what it says
@@ -840,8 +842,18 @@ const TRUST_BELOW: usize = 10;
 
 /// One offer of the question that an agent asks of a folder it has not met, as its words: not an offer of a numbered list (`option`: a dot or a bracket after the number) and not a button of a row.
 /// Grok draws the words and, after a gap at the end of the row, the key that answers (`Yes, proceed      y`); Devin draws a number and the words (`1 Yes, trust`), the one under its cursor
-/// behind a mark that `CURSORS` has not (`❭`).
+/// behind a mark that `CURSORS` has not (`❭`). Cursor Agent is taken to draw the key that answers before the words, in brackets (`[a] Trust this workspace`): the title of its screen was seen, and a real check pressed `a` at it; the rest of
+/// the offers are the shape that was written for them. Claude Code draws neither a number nor a key, only the words, with its cursor's mark before the one it stands on (`❯ No, exit` over `Yes, I trust this folder`): an offer is a short line, with no
+/// full stop, that opens with a `Yes, ` or a `No, `.
 fn trust_offer(line: &str) -> Option<String> {
+    if let Some(rest) = line.strip_prefix('[')
+        && let Some((key, words)) = rest.split_once("] ")
+        && key.chars().count() == 1
+        && key.chars().all(|ch| ch.is_ascii_alphanumeric())
+        && !words.trim().is_empty()
+    {
+        return Some(words.trim().to_string());
+    }
     if let Some((words, key)) = line.rsplit_once(char::is_whitespace)
         && words.ends_with(char::is_whitespace)
         && key.len() == 1
@@ -853,13 +865,16 @@ fn trust_offer(line: &str) -> Option<String> {
     let rest = line.trim_start_matches(|ch: char| !ch.is_alphanumeric()).trim_start();
     let digits = rest.chars().take_while(char::is_ascii_digit).count();
     if digits == 0 || digits > 2 {
-        return None;
+        let words = line.trim_start_matches(|ch: char| CURSORS.contains(&ch) || ch.is_whitespace()).trim_end();
+        let lower = words.to_lowercase();
+        let short = words.chars().count() <= 40 && !words.ends_with(['.', '?', ':']);
+        return (short && (lower.starts_with("yes, ") || lower.starts_with("no, "))).then(|| words.to_string());
     }
     let words = rest[digits..].strip_prefix(' ')?.trim();
     (!words.is_empty()).then(|| words.to_string())
 }
 
-/// The question that Devin and Grok ask of a folder they have not met (`agent_sense::asks_trust`) with its two offers under it. The answer is the person's, for it lets the folder's own hooks, rules and servers run,
+/// The question that Devin, Grok and Cursor Agent ask of a folder they have not met (`agent_sense::asks_trust`) with its two offers under it. The answer is the person's, for it lets the folder's own hooks, rules and servers run,
 /// so the offers are read to tell that the pane waits and no key is made for any of them: a row with no cursor (`answer` presses nothing for it). It is the last reader that is asked, so a list of numbers
 /// under the same words (Codex's) is the list that `list` reads.
 fn trust(lines: &[&str]) -> Option<Menu> {
@@ -871,6 +886,27 @@ fn trust(lines: &[&str]) -> Option<Menu> {
     }
     let options: Vec<String> = below.iter().filter_map(|line| trust_offer(line)).collect();
     (options.len() >= 2).then(|| Menu { kind: Kind::Row, question: Some(question.to_string()), options, cursor: None, more: false })
+}
+
+/// A page of a first run that is chosen from with the arrows and confirmed with Enter, whose line of keys stands at the foot: Antigravity's page of colours has a preview of them
+/// between its list and that line, which no reader of a list reaches over. The line of keys and the buttons over it are read, so that the pane is told to wait; the choices are
+/// not, and no key is made for any of it (`answer` has no cursor to start from). It is the last reader that is asked, so a list that another one reads is theirs.
+fn keyed_page(lines: &[&str]) -> Option<Menu> {
+    let filled: Vec<usize> = (0..lines.len()).filter(|&at| !inside(lines[at]).is_empty() && !is_rule(inside(lines[at]))).collect();
+    let keys = *filled.iter().rev().take(3).find(|&&at| {
+        let line = lines[at].to_lowercase();
+        line.contains("navigate") && line.contains("enter confirm")
+    })?;
+    let buttons = *filled.iter().rev().find(|&&at| at < keys)?;
+    let options: Vec<String> = inside(lines[buttons])
+        .split('[')
+        .skip(1)
+        .filter_map(|part| part.split_once(']'))
+        .map(|(label, _)| label.trim())
+        .filter(|label| !label.is_empty() && label.chars().all(|ch| ch.is_alphabetic() || ch == ' '))
+        .map(str::to_string)
+        .collect();
+    (!options.is_empty()).then(|| Menu { kind: Kind::Row, question: None, options, cursor: None, more: false })
 }
 
 /// Whether a row is what a person typed after the mark of an agent's own box (`❯ Continue? [y/N]` in the box of Claude Code, `» ...` in Codex's): the
@@ -2004,6 +2040,82 @@ Which parts? (2/2)
         assert_eq!((menu.kind, menu.cursor), (Kind::Row, None));
         // The words of the question alone make no menu: with no offer under it there is nothing to choose from.
         assert_eq!(find("  Do you trust the contents of this directory?\n\n  /work/app\n"), None);
+    }
+
+    /// Gemini CLI's start screen has four numbered tips over the box, and while a turn runs its line of work says `esc to cancel, 0s`. Those words say how to stop the turn,
+    /// so the tips are not a question that waits for a choice (a Manager's input would be refused, and a person's words not sent, for as long as the tips are on the screen).
+    #[test]
+    fn the_numbered_tips_of_gemini_over_its_line_of_a_turn_at_work_are_no_question() {
+        let at_work = "\n Gemini CLI v0.68.0\n\n Tips for getting started:\n 1. Create GEMINI.md files to customize your interactions\n 2. /help for more information\n 3. Ask coding questions, edit code or run commands\n 4. Be specific for the best results\n\n > Reply with the single word PONG and nothing else.\n ⠋ Thinking... (esc to cancel, 0s)       ? for shortcuts\n ──────────────────────────────────────────\n Shift+Tab to accept edits\n >   Type your message or @path/to/file\n workspace (/directory)       sandbox       /model\n /work/app       no sandbox       gemini-2.5-flash\n";
+        assert_eq!(find(at_work), None);
+        // A list with no cursor that is chosen from by the way the footer says (a plain `Esc to cancel` among the keys) is still a question.
+        let dialog = "\n Which one?\n 1. Keep it\n 2. Drop it\n\n Enter to confirm · Esc to cancel\n";
+        assert!(find(dialog).is_some(), "a list that says how to confirm it is a question");
+        let only_cancel = "\n Which one?\n 1. Keep it\n 2. Drop it\n\n Esc to cancel\n";
+        assert!(find(only_cancel).is_some(), "a dialog that says only how to leave it is still a dialog");
+        // The same words with the seconds counted say that something works.
+        assert_eq!(find("\n Which one?\n 1. Keep it\n 2. Drop it\n\n ⠋ Working (esc to cancel, 3s)\n"), None);
+    }
+
+    /// Cursor Agent stops at a screen titled `Workspace Trust Required` (seen on a real run); its offers are drawn here with the key in brackets, a shape written for them and not yet seen.
+    /// The pane waits for the person, and no key of Cursio's is made for either offer.
+    #[test]
+    fn the_question_of_trust_of_cursor_agent_with_the_keys_of_its_offers_in_brackets_is_a_row_that_no_key_answers() {
+        let screen = "\n Workspace Trust Required\n\n Cursor Agent can execute code and access files in this directory.\n\n [a] Trust this workspace\n [q] Quit\n";
+        let menu = find(screen).expect("the offers that a key in brackets chooses");
+        assert_eq!((menu.kind, menu.cursor), (Kind::Row, None));
+        assert_eq!(menu.question.as_deref(), Some("Workspace Trust Required"));
+        assert_eq!(menu.options, ["Trust this workspace", "Quit"]);
+        for option in 0..menu.options.len() {
+            assert!(answer(&menu, option).is_empty(), "the trust of a folder is the person's to give: no key for option {option}");
+        }
+        // The title alone, or the title with one offer, is no menu.
+        assert_eq!(find("\n Workspace Trust Required\n"), None);
+        assert_eq!(find("\n Workspace Trust Required\n\n [a] Trust this workspace\n"), None);
+    }
+
+    /// Claude Code 2.1 in a folder it has not met, as a real run drew it: the offers have no numbers and no keys, and its cursor starts on `No, exit`, so the Enter that ends a first prompt would end the program.
+    /// The typing guard has to read the question, and no key is made for it.
+    #[test]
+    fn the_question_of_trust_of_claude_code_with_offers_in_plain_words_is_a_row_that_no_key_answers() {
+        let screen = "────────────────────────────────────────────────────────────\n Accessing workspace:\n\n /tmp\n\n Quick safety check: Is this a project you created or one you trust?\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n";
+        let menu = find(screen).expect("the question that waits for the person");
+        assert_eq!((menu.kind, menu.cursor), (Kind::Row, None));
+        assert_eq!(menu.question.as_deref(), Some("Is this a project you created or one you trust?"));
+        assert_eq!(menu.options, ["No, exit", "Yes, I trust this folder"]);
+        for option in 0..menu.options.len() {
+            assert!(answer(&menu, option).is_empty(), "the trust of a folder is the person's to give: no key for option {option}");
+        }
+        // The question with no offers under it, or with sentences that open with a yes or a no, is no menu.
+        assert_eq!(find("\n Quick safety check: Is this a project you created or one you trust?\n\n Security guide\n"), None);
+        assert_eq!(find("\n Is this a project you created or one you trust?\n\n Yes, they said so earlier in this thread.\n No, they did not, and that is a long sentence.\n"), None);
+    }
+
+    /// Antigravity's first page asks for a colour scheme: a list, a preview of the colours under it, the buttons and the line of keys at the foot. The list is too far above that line for any reader of
+    /// a list, so the buttons and the line of keys are read: the pane waits, and no key is made for either button.
+    #[test]
+    fn a_page_of_a_first_run_with_the_line_of_its_keys_far_below_its_list_is_a_row_that_no_key_answers() {
+        let mut page = String::from("\n Welcome to Antigravity CLI!\n Choose your color scheme:      \u{256d}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{256e}\n");
+        for (list, preview) in [
+            ("> terminal", "you: add a greeting"),
+            ("  light", ""),
+            ("  dark", "tool: write_file"),
+            ("  tokyo night", ""),
+            ("", "error: compilation failed"),
+            ("", "warning: deprecation"),
+            ("", "link: file:///main.go"),
+            ("", "accent: highlighted"),
+        ] {
+            page.push_str(&format!(" {list:<30}\u{2502} {preview:<22}\u{2502}\n"));
+        }
+        let foot = "                               \u{2570}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{256f}\n";
+        let keys = "  \u{2191}/\u{2193} Navigate \u{b7} enter Confirm\n                                     Gemini 3.1 Pro \u{b7} low\n";
+        let menu = find(&format!("{page}{foot}    [Next]\n{keys}")).expect("the buttons under the preview");
+        assert_eq!((menu.kind, menu.cursor, menu.options.as_slice()), (Kind::Row, None, &["Next".to_string()][..]));
+        assert!(answer(&menu, 0).is_empty(), "the choices of a first run are the person's: no key is made");
+        // No button over the line of keys, or the line of keys far up the screen under a conversation, is no page of a first run.
+        assert_eq!(find("\n Done\n  \u{2191}/\u{2193} Navigate \u{b7} enter Confirm\n"), None);
+        assert_eq!(find(&format!("{page}{foot}    [Next]\n{keys}  \n one more line of the conversation\n and another\n")), None);
     }
 }
 
