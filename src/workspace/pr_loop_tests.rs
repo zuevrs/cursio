@@ -924,10 +924,10 @@ fn a_branch_name_that_is_hostile_is_made_plain_on_the_line() {
 #[test]
 fn an_agent_that_left_its_pane_or_whose_power_cannot_be_read_is_never_sent_to_and_the_words_are_what_is_true() {
     // The Thread keeps its own sentence for an agent that is gone, and none of the three is another's.
-    assert_eq!(Reason::AgentGone.words(), "Stopped: the agent of this Thread is gone");
+    assert_eq!(Reason::AgentGone.words(), "Stopped: the agent is gone");
     for (agent, reason, words) in [
-        (Agent::Left, Reason::AgentLeft, "Stopped: the agent is not in its Pane any more"),
-        (Agent::PowerUnread, Reason::PowerUnread, "Stopped: Cursio cannot tell what this agent may do"),
+        (Agent::Left, Reason::AgentLeft, "Stopped: the agent left its Pane"),
+        (Agent::PowerUnread, Reason::PowerUnread, "Stopped: this agent's power is unknown"),
     ] {
         let mut case = Case::of(vec![red("build", 1)]);
         case.agent = agent;
@@ -978,10 +978,10 @@ fn only_the_stop_of_an_agent_that_left_is_worded_again_for_a_pane_that_has_anoth
             assert_eq!(reason.words_where(stands), reason.words(), "{reason:?} {stands}");
         }
     }
-    assert_eq!(Reason::AgentLeft.words_where(false), "Stopped: the agent is not in its Pane any more", "nothing stands in the pane: the agent left");
+    assert_eq!(Reason::AgentLeft.words_where(false), "Stopped: the agent left its Pane", "nothing stands in the pane: the agent left");
     assert_eq!(
         Reason::AgentLeft.words_where(true),
-        "Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)",
+        "Stopped: another agent is in its Pane; turn the switch off and on",
         "another agent stands there: the old sentence is not true, and the way to give it the loop is said"
     );
 }

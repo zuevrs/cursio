@@ -2868,7 +2868,7 @@ fn link_words(machine: &str, link: &crate::session::Condition) -> Option<(String
             tr_f!("Lost the connection to {machine}. Reconnecting (try {tries}).", machine = machine, tries = tries),
             // What is not lost, said only as far as it is true (`session::resume`): the window's connection dropping stops nothing there, and when
             // the server that the window knew is found again each pane asks for its screen anew; a server that is not the one it knew has no panes.
-            tr!("Typing is paused: nothing you type now is sent. What runs there is not stopped by this, and if the server there is still up, each pane catches up with its program.")
+            tr!("Typing is paused. What runs there carries on if the server there is still up.")
                 .to_string(),
             tr!("Reconnect now"),
         )),
@@ -2889,7 +2889,7 @@ mod tests {
         assert_eq!(link_words("devbox", &Condition::Up), None);
         let (headline, rest, button) = link_words("devbox", &Condition::Mending { tries: 3 }).unwrap();
         assert_eq!(headline, "Lost the connection to devbox. Reconnecting (try 3).");
-        assert!(rest.contains("nothing you type now is sent"), "{rest}");
+        assert!(rest.starts_with("Typing is paused"), "{rest}");
         assert_eq!(button, "Reconnect now");
     }
 

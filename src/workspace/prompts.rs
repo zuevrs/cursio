@@ -59,7 +59,7 @@ impl Workspace {
             return;
         };
         let hint = tr_f!(
-            "What goes in {{{{{variable}}}}} of \u{201c}{}\u{201d}? Type it and press Enter; Esc leaves the prompt.",
+            "What goes in {{{{{variable}}}}} of \u{201c}{}\u{201d}?",
             flow.name, variable = variable
         );
         self.ask_line("prompt-variable", &flow, hint, String::new(), window, cx);
@@ -122,7 +122,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         let suggestion = library::sanitize_name(&library::first_line(&text));
-        let hint = tr!("Name the prompt: lowercase letters, digits and -. Enter keeps it in the library, Esc leaves it.").to_string();
+        let hint = tr!("Name the prompt: lowercase letters, digits and -").to_string();
         self.ask_line("prompt-name", &Flow { text, ..Flow::default() }, hint, suggestion, window, cx);
     }
 
@@ -133,7 +133,7 @@ impl Workspace {
             Ok(()) => self.say_here(tr_f!("Kept as the prompt {name}: Insert Prompt finds it.", name = name), false, cx),
             // Asked again, with what is wrong said where the question was.
             Err(why) => {
-                let hint = tr_f!("{why}. Name the prompt again, or press Esc to leave it.", why = why);
+                let hint = tr_f!("{why}. Name the prompt again", why = why);
                 self.ask_line("prompt-name", &flow, hint, name, window, cx);
             }
         }

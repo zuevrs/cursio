@@ -396,13 +396,11 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
     let foot = if pr.state != PrState::Open {
         None
     } else if conflicts {
-        let words = match clash {
-            Some((count, many)) => conflicts_said(count, many),
-            None => conflicts_with_base(&pr.base),
-        };
-        Some(Foot { words, tone: Tone::Waiting, button: Some(Button::ResolveConflicts) })
+        // The row above says how many (`3 conflicts`): the foot is the button alone.
+        Some(Foot { words: String::new(), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) })
     } else if holds.is_empty() {
-        Some(Foot { words: tr!("Ready to merge").to_string(), tone: Tone::Done, button: merge_door.then_some(Button::Merge) })
+        // The row above says `ready`: the foot is the button alone, and there is none where nothing here can merge.
+        merge_door.then(|| Foot { words: String::new(), tone: Tone::Done, button: Some(Button::Merge) })
     } else {
         None
     };
@@ -454,7 +452,7 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
     };
     // The words are short: they share the line with the button, in a panel that is not wide.
     let foot = match clash {
-        Some((count, many)) => Some(Foot { words: conflicts_said(count, many), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }),
+        Some(_) => Some(Foot { words: String::new(), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }),
         None if has_own_commits(graph) => {
             let words = tr_n!(ahead, "{commits} commit", "{commits} commits", commits = crate::diff::thousands(ahead));
             Some(Foot { words, tone: Tone::Quiet, button: Some(Button::CreatePullRequest) })
@@ -552,14 +550,14 @@ pub(in crate::workspace) fn loop_section(view: &LoopView, open: bool) -> LoopSec
         fix: LoopSwitch {
             which: Which::Fix,
             label: tr!("Fix failing checks and comments"),
-            hint: tr_n!(pr_loop::MOST_TRIES, "Asks the agent to fix red checks and new comments, {n} try at most", "Asks the agent to fix red checks and new comments, {n} tries at most"),
+            hint: tr_n!(pr_loop::MOST_TRIES, "Up to {n} try", "Up to {n} tries"),
             on: view.switches.fix,
             enabled: open,
         },
         merge: LoopSwitch {
             which: Which::Merge,
             label: tr!("Merge when green"),
-            hint: tr!("Squash-merges once every check has passed and nothing is open").to_string(),
+            hint: tr!("Squash merge").to_string(),
             on: view.switches.merge,
             enabled: open,
         },

@@ -21,7 +21,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// What the card's line and the button say while the agent has not stopped yet.
 pub(super) const STOPPING: &str = tr_const!("Stopping\u{2026}");
 /// What the card's line says when the wait is over and the agent still works.
-pub(super) const NOT_STOPPED: &str = tr_const!("It did not stop. Open it to stop it yourself.");
+pub(super) const NOT_STOPPED: &str = tr_const!("It did not stop. Open it.");
 
 /// How a Stop that was pressed on a card stands. The time is the motion clock's (`widgets::now`), which a test moves by hand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

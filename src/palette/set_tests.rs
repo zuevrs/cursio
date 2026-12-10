@@ -144,7 +144,7 @@ fn a_switch_that_hangs_under_a_switch_that_is_off_says_so_under_its_title() {
     assert_eq!(told.entry.detail.as_deref(), Some("Banners are off, so a press changes nothing"));
     let visual = rows.iter().find(|row| matches!(&row.entry.choice, Choice::Setting { id, .. } if id == "visual-bell")).expect("it is listed");
     // Mended to the NEW fact (his A1163d): the visual bell is a switch of the Notifications page, beside the bell's banner.
-    assert_eq!(visual.entry.detail.as_deref(), Some("Notifications settings"), "a switch that hangs under nothing says only the page it is on");
+    assert_eq!(visual.entry.detail.as_deref(), Some("Notifications"), "a switch that hangs under nothing says only the page it is on");
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn words_that_no_switch_has_list_nothing_and_say_what_was_looked_in() {
     assert!(rows.is_empty());
     let one = nothing_picked();
     let (said, hint) = nothing_in_one(&one, Narrow::Settings, "zzzqqq");
-    assert_eq!(said, "Nothing in settings matches");
+    assert_eq!(said, "Nothing matches");
     assert_eq!(hint, None);
 }
 

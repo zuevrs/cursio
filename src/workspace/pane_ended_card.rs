@@ -11,7 +11,7 @@ use crate::design::{Form, Shaped};
 pub(super) struct Words {
     /// What became of the pane, in the words a Terminal pane's state has (`Terminal failed`).
     pub headline: String,
-    /// What stays, and for a lost pane that nothing typed in it is sent. Why it is so is in the head's line.
+    /// For a lost pane that nothing typed in it is sent (why it is so is in the head's line), and nothing for a program that ended: its last lines are in plain sight.
     pub rest: String,
     /// Whether it is a failure (a program that ended with a code, a server that is gone) and is told in the colour of one; a program that ended well is only told.
     pub failed: bool,
@@ -22,13 +22,13 @@ pub(super) fn words(exited: Option<i32>, lost: bool) -> Option<Words> {
     if lost {
         return Some(Words {
             headline: tr!("Terminal lost").to_string(),
-            rest: tr!("Nothing you type here is sent. What it printed stays on the screen.").to_string(),
+            rest: tr!("Nothing you type here is sent.").to_string(),
             failed: true,
         });
     }
     exited.map(|code| Words {
         headline: if code == 0 { tr!("Terminal ended").to_string() } else { tr!("Terminal failed").to_string() },
-        rest: tr!("What it printed stays on the screen.").to_string(),
+        rest: String::new(),
         failed: code != 0,
     })
 }
@@ -67,7 +67,7 @@ impl Workspace {
                     .flex_col()
                     .gap(px(2.0))
                     .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(words.headline)))
-                    .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(words.rest))),
+                    .children((!words.rest.is_empty()).then(|| div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(words.rest)))),
             )
             .child(probe::named(close, move || format!("pane-ended-close-{id}")));
         Some(probe::named(div().flex_none().w_full().px(px(12.0)).pb(px(10.0)).child(card), move || format!("pane-ended-{id}")).into_any_element())

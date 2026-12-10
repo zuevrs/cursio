@@ -108,7 +108,7 @@ fn a_shell_that_took_the_pane_between_the_look_and_the_send_gets_not_one_byte_an
     assert!(typed(cx, &scene).is_empty(), "not one byte goes into a shell: {:?}", typed(cx, &scene));
     let record = record_of(cx, &scene, &root);
     assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::AgentLeft), 0), "the send was not made and is not counted");
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent left its Pane");
     assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);
 }

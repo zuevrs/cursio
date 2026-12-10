@@ -144,9 +144,9 @@ impl Phase {
             Phase::File => tr!("Downloading.").to_string(),
             Phase::Open => tr!("Opening the download.").to_string(),
             Phase::Check => tr!("Checking the new build.").to_string(),
-            Phase::Ready(Language::Same) => tr_f!("Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. {keeps}", keeps = tr!(THREAD_KEEPS_ENGINE)),
+            Phase::Ready(Language::Same) => tr_f!("Downloaded and checked. Your panes and agents keep running. {keeps}", keeps = tr!(THREAD_KEEPS_ENGINE)),
             Phase::Ready(Language::Another { .. }) => {
-                tr!("Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is.")
+                tr!("Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.")
                     .to_string()
             }
             Phase::Leaving => tr!("Starting the new build.").to_string(),

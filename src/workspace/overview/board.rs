@@ -1662,7 +1662,7 @@ mod tests {
         assert_eq!((glance.said.as_str(), glance.noted), ("Stopping\u{2026}", false));
         let did_not = Inputs { stop: Some(stop::Line { words: stop::NOT_STOPPED, amber: true }), ..waiting };
         let glance = Glance::of(Column::Working, &did_not);
-        assert_eq!((glance.said.as_str(), glance.noted), ("It did not stop. Open it to stop it yourself.", true));
+        assert_eq!((glance.said.as_str(), glance.noted), ("It did not stop. Open it.", true));
         assert_eq!(glance.describe(Column::Working), "Working | - | - | no PR | Open, Stop", "the buttons are live again");
     }
 

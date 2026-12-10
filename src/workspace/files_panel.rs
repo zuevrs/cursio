@@ -421,7 +421,7 @@ impl Workspace {
         if self.dock_drawn(window) {
             return;
         }
-        self.say_here(tr!("No room for the files in a window this narrow: make it wider").to_string(), true, cx);
+        self.say_here(tr!("Too narrow for the files").to_string(), true, cx);
     }
 
     /// Something that the panels looked after is left when neither is open.

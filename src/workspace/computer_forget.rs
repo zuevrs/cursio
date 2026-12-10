@@ -11,7 +11,7 @@ pub(super) const FORGET_COMPUTER: &str = "remove-computer";
 impl Workspace {
     /// The row `Remove NAME` was picked: the question, with the name of the computer kept in its state so that the answer knows what it was about.
     pub(super) fn ask_forget_computer(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = tr_f!("Remove {name} from the list? What runs there carries on. Enter removes it, Esc leaves it.", name = name);
+        let hint = tr_f!("Remove {name} from the list? What runs there carries on.", name = name);
         let ask = Ask { what: FORGET_COMPUTER, state: name.to_string(), hint, preset: String::new() };
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));

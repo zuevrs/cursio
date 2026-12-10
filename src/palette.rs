@@ -714,7 +714,7 @@ pub enum Command {
     /// own (the new pane's folder, what a zoomed or a floating pane does): the new pane is made where `Split right` makes it and is then taken to the other side of the pane.
     SplitLeft,
     /// Splits the pane that has the keyboard as `Split down` does, and puts the new pane ABOVE it (Rex's `pane.split.up`). Rex gives it Command-Shift-Up, which is the key of a Terminal
-    /// pane's `Select the output of the last command` here, so it has no key of its own unless a person gives it one (`split-up` of `keymap/table.rs`).
+    /// pane's `Select the last output` here, so it has no key of its own unless a person gives it one (`split-up` of `keymap/table.rs`).
     SplitUp,
     /// Draws the head of the pane that has the keyboard whole, or puts it back as the setting `pane_head` has it (Rex's `Reveal Pane Header`). It is listed while the heads are not all drawn
     /// whole already. It has no key of its own.
@@ -1442,9 +1442,9 @@ impl Command {
             Command::NextPrompt => tr_const!("Go to the next prompt"),
             Command::ThreadPreviousPrompt => tr_const!("Go to your previous message"),
             Command::ThreadNextPrompt => tr_const!("Go to your next message"),
-            Command::SelectLastOutput => tr_const!("Select the output of the last command"),
-            Command::CopyLastOutput => tr_const!("Copy the output of the last command"),
-            Command::SelectBlockOutput => tr_const!("Select the output of the command under the pointer"),
+            Command::SelectLastOutput => tr_const!("Select the last output"),
+            Command::CopyLastOutput => tr_const!("Copy the last output"),
+            Command::SelectBlockOutput => tr_const!("Select output under the pointer"),
             Command::FoldLongOutput => tr_const!("Fold or unfold long output"),
             Command::TreeLens => tr_const!("Show output as tree"),
             Command::ListingLens => tr_const!("Show output as table"),
@@ -1556,7 +1556,7 @@ impl Command {
             Command::GroupActivityBySession => tr_const!("Group activity by session"),
             Command::GroupActivityByNeed => tr_const!("Group activity by what needs you first"),
             Command::ChangeInterfaceStyle => tr_const!("Change interface style\u{2026}"),
-            Command::HideTabListUntilNeeded => tr_const!("Hide the tab list until it is needed"),
+            Command::HideTabListUntilNeeded => tr_const!("Auto-hide the tab list"),
             Command::AlwaysShowTabList => tr_const!("Always show the tab list"),
             Command::CustomizeView => tr_const!("Customize view"),
             Command::Notices => tr_const!("Notices"),
@@ -1576,7 +1576,7 @@ impl Command {
             Command::CheckForUpdates => tr_const!("Check for updates"),
             Command::ToggleListModel => tr_const!("Show model under Threads"),
             Command::ToggleFileIcons => tr_const!("Use color file icons"),
-            Command::ToggleActivity => tr_const!("Show only what the agents do in the tab list"),
+            Command::ToggleActivity => tr_const!("Tab list: agents only"),
             Command::MinimizeFloatingPane => tr_const!("Minimize floating pane"),
             Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
             Command::NewFloatingPane => tr_const!("New floating pane"),
@@ -1722,7 +1722,7 @@ impl Command {
             Command::ToggleFileIcons => tr!("Use calm file icons"),
             Command::ToggleOnlyOnline => tr!("Show every computer"),
             Command::ToggleTabStatus => tr!("Hide activity in tabs"),
-            Command::ToggleActivity => tr!("Show every tab in the tab list"),
+            Command::ToggleActivity => tr!("Tab list: every tab"),
             Command::TabsSide => tr!("Put the tab list on the left"),
             Command::TabsStripAt => tr!("Put the tabs at the top"),
             Command::TogglePromptBar => tr!("Disable prompt bar"),
@@ -1739,7 +1739,7 @@ impl Command {
             // The capsule of Back and Forward is drawn: the one command offers to take it away (`nav_buttons`, b4145).
             Command::NavButtons => tr!("Hide back and forward buttons"),
             // The panel stays up while the keyboard is elsewhere: the one command says the way back, which lets it hide again.
-            Command::KeepQuickTerminalOnTop => tr!("Let quick terminal hide when focus is lost"),
+            Command::KeepQuickTerminalOnTop => tr!("Hide quick terminal on focus loss"),
             // In the window of an agent that was taken out of another, the one command is the way back (`agent_window.rs`).
             Command::MoveToWindow => tr!("Move back to window"),
             _ => return None,
@@ -1749,24 +1749,24 @@ impl Command {
     /// A second line under the title, for what the title does not say. Only what has a price says it.
     pub fn detail(self) -> Option<&'static str> {
         match self {
-            Command::RailOverFullScreen => Some(tr!("Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back")),
+            Command::RailOverFullScreen => Some(tr!("Hides the Dock icon; again to bring it back")),
             Command::ArchiveTask => Some(tr!("Removes the task's Worktree")),
             Command::ClearBuildOutput => Some(tr!("Takes target and .next out of the task's Worktree")),
-            Command::RunTask => Some(tr!("Starts the dev command in the task's Worktree on a port of its own, and opens the Browser on it")),
-            Command::CleanUpBranches => Some(tr!("Lists merged branches and those whose upstream is gone, to delete the ticked ones")),
+            Command::RunTask => Some(tr!("Runs the dev command and opens the Browser on it")),
+            Command::CleanUpBranches => Some(tr!("Merged branches and those whose upstream is gone")),
             // What the one line of the title leaves out: when it goes (`workspace/update_window.rs`, `Busy`), which is the same quiet moment that the switch for the update that goes by itself waits for.
-            Command::InstallUpdateWhenIdle => Some(tr!("Installs the waiting update once nothing is running or waiting for you and you have been away a few minutes")),
+            Command::InstallUpdateWhenIdle => Some(tr!("Installs the update once nothing runs or waits for you")),
             // The ten lines of copy mode: one sentence each, which says what the line does and which key of the mode does the same (b4267).
-            Command::CopyModeEnter => Some(tr!("Puts the Terminal pane in front into copy mode: a cursor that the keys move over its screen and history")),
-            Command::CopyModeExit => Some(tr!("Leaves copy mode and puts the pane back where it was scrolled to, as q does")),
-            Command::CopyModeMove => Some(tr!("Moves the cursor with the next key: the arrows or h j k l, w b e, 0 and $, gg and G")),
-            Command::CopyModeSearch => Some(tr!("Opens the line that a search of the whole history is typed in, as / does")),
-            Command::CopyModeFind => Some(tr!("Waits for a letter and moves the cursor to it in the line, as f does")),
-            Command::CopyModeRepeatFind => Some(tr!("Goes on to the next one of the letter last looked for in the line, as ; does")),
-            Command::CopyModeSelect => Some(tr!("Starts a selection by character at the cursor, or lets it go, as v does")),
-            Command::CopyModeSwapEnds => Some(tr!("Moves the cursor to the other end of the selection, as o does")),
-            Command::CopyModeCount => Some(tr!("Takes the next digits as a number that the next move is done that many times for")),
-            Command::CopyModeCopy => Some(tr!("Copies the selection and ends copy mode, as y does")),
+            Command::CopyModeEnter => Some(tr!("A cursor that the keys move over the screen and history")),
+            Command::CopyModeExit => Some(tr!("Same as q")),
+            Command::CopyModeMove => Some(tr!("Same as the arrows, h j k l, w b e, 0 $, gg G")),
+            Command::CopyModeSearch => Some(tr!("Same as /")),
+            Command::CopyModeFind => Some(tr!("Same as f")),
+            Command::CopyModeRepeatFind => Some(tr!("Same as ;")),
+            Command::CopyModeSelect => Some(tr!("Same as v")),
+            Command::CopyModeSwapEnds => Some(tr!("Same as o")),
+            Command::CopyModeCount => Some(tr!("Digits repeat the next move")),
+            Command::CopyModeCopy => Some(tr!("Same as y")),
             _ => None,
         }
     }
@@ -2723,11 +2723,12 @@ impl Setup {
         tr!(self.title())
     }
 
-    pub fn detail(self) -> &'static str {
+    /// The second line of the row, for the two rows whose title does not say what they do to the agents' own settings; `Check setup` says it all.
+    pub fn detail(self) -> Option<&'static str> {
         match self {
-            Setup::InstallHooks => tr!("so the rail knows what Claude Code and Codex are doing"),
-            Setup::RemoveHooks => tr!("takes Cursio's lines out of their settings again"),
-            Setup::Doctor => tr!("what is set up for Cursio, and what is not"),
+            Setup::InstallHooks => Some(tr!("so the rail knows what Claude Code and Codex are doing")),
+            Setup::RemoveHooks => Some(tr!("takes Cursio's lines out of their settings again")),
+            Setup::Doctor => None,
         }
     }
 
@@ -3365,7 +3366,7 @@ impl Entry {
         Entry {
             choice: Choice::Setup(setup),
             title: setup.label().to_string(),
-            detail: Some(setup.detail().to_string()),
+            detail: setup.detail().map(str::to_string),
             keywords: found_by(setup.keywords()),
             urgent: false,
             tint: None,
@@ -3384,7 +3385,7 @@ impl Entry {
             title: title.to_string(),
             detail: Some(match blocked {
                 Some(why) => tr_f!("{why}, so a press changes nothing", why = why),
-                None => tr_f!("{page} settings", page = page),
+                None => page.to_string(),
             }),
             keywords: words.to_string(),
             urgent: false,
@@ -3401,7 +3402,7 @@ impl Entry {
         Entry {
             choice: Choice::SettingRow { page, title, group },
             title: tr!(crate::os_words::system_words(title)).to_string(),
-            detail: Some(tr_f!("{page} settings", page = page_title)),
+            detail: Some(page_title.to_string()),
             keywords: String::new(),
             urgent: false,
             tint: None,
@@ -3713,8 +3714,8 @@ impl Entry {
     pub fn text_more(files: usize) -> Entry {
         Entry {
             choice: Choice::More { narrow: Narrow::Text, count: files },
-            title: tr_n!(files, "{n} file so far, and there may be more", "{n} files so far, and there may be more"),
-            detail: Some(tr!("Type more of the words to narrow it").to_string()),
+            title: tr_n!(files, "{n} file so far", "{n} files so far"),
+            detail: Some(tr!("Type more to narrow it").to_string()),
             keywords: String::new(),
             urgent: false,
             tint: None,
@@ -3730,7 +3731,7 @@ impl Entry {
         Entry {
             choice: Choice::More { narrow, count },
             title: goto::more_title(kind, count),
-            detail: narrow.prefix().map(|prefix| tr_f!("{prefix} for {} only", narrow.name().to_lowercase(), prefix = prefix)),
+            detail: narrow.prefix().map(|prefix| prefix.to_string()),
             keywords: String::new(),
             urgent: false,
             tint: None,
@@ -4253,7 +4254,7 @@ impl Palette {
     pub fn new(go: Go, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Go { entries, sources, recent, query, mono } = go;
         let mut palette =
-            Self::build(entries, tr!("Go to a tab, session, file or command"), None, None, theme, window, cx);
+            Self::build(entries, tr!("Search"), None, None, theme, window, cx);
         palette.one = Some(One { sources, recent });
         palette.list.update(cx, |rows, _| rows.mono = Some(mono));
         if !query.is_empty() {
@@ -6196,12 +6197,11 @@ impl Forms {
     }
 }
 
-/// The second line of an agent's row as it is drawn: the forms it can be started in, and the command that starts it (what an
-/// agent that is run by `cursio acp` is, is shown as its own command line). `Entry::detail` is not this: it says the form that `↵`
-/// starts, which is what the search and the text of a script's `describe` read, so it stays as it was.
+/// The second line of an agent's row as it is drawn: the forms it can be started in. The command that starts it is not said: the name of the row is
+/// that already. `Entry::detail` is not this: it says the form that `↵` starts, which is what the search and the text of a script's `describe` read,
+/// so it stays as it was.
 fn agent_detail(agent: &Agent) -> String {
-    let command = crate::agents::acp_command_of(&agent.command).unwrap_or(&agent.command);
-    format!("{}  \u{b7}  {command}", Forms::of(agent).words())
+    Forms::of(agent).words().to_string()
 }
 
 /// The second line of a row as it is drawn, and which pieces of it are what was typed. An agent's row that says what
@@ -6327,21 +6327,20 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         Narrow::Words if !typed => (
             // English says `1 Threads` for one and the line is kept as it was written; the one-form is the key of a row of a language that has its own.
             tr_n!(one.sources.words.as_ref().map_or(0, |index| index.threads()), "{n} Threads are looked through", "{n} Threads are looked through"),
-            Some(tr!("Type words that you or an agent said in one").to_string()),
+            Some(tr!("Type a few words").to_string()),
         ),
         Narrow::Words if crate::session_index::Words::parse(rest).is_none() => {
-            (tr!("Words of three letters or more are looked for").to_string(), None)
+            (tr!("Words of three letters or more").to_string(), None)
         }
         Narrow::Words => (tr!("No Thread says these words").to_string(), None),
         Narrow::Files if !typed => (
             tr_n!(one.sources.files.len(), "{n} files in this project", "{n} files in this project"),
-            Some(tr!("Type part of a name or of its folder").to_string()),
+            Some(tr!("Type part of a name").to_string()),
         ),
         // Nothing typed, so nothing was looked for: it is not that nothing matches, there is nothing to list yet.
         Narrow::Agents if !typed => (tr!("No agents or sessions to show yet").to_string(), None),
-        // The prefixes are the chips under the field (`render`), not a sentence under these words.
-        Narrow::All => (tr!("Nothing matches").to_string(), None),
-        narrow => (tr_f!("Nothing in {} matches", narrow.name().to_lowercase()), None),
+        // The prefixes are the chips under the field (`render`), and a page that is narrowed has its name in the field: not a sentence under these words.
+        _ => (tr!("Nothing matches").to_string(), None),
     }
 }
 
@@ -7067,7 +7066,7 @@ mod tests {
         // share a pane, `keymap::edit::overlap`).
         // Mended again to the new fact where Archive session (b3700) met Copy mode (b3462): both have Shift-Command-E, Copy mode in the Terminal's context and Archive session in the
         // Thread's, so the key is one key for each kind of pane, as the two above are.
-        // Mended again to the new fact in b3588: Copy link to this Thread is the key of the Terminal's Copy the output of the last command, Shift-Command-C, in the Thread's own context, and its
+        // Mended again to the new fact in b3588: Copy link to this Thread is the key of the Terminal's Copy the last output, Shift-Command-C, in the Thread's own context, and its
         // row is listed over a Thread only (`workspace/palette.rs`), so the key is again one key for each kind of pane.
         // Mended again to the new fact: Go to recent folder has Command-G, which Find next has: the pane's own key context `Prompt` (a shell that waits for a command and no find bar open) gives it
         // the key where it is there, and Find next keeps it everywhere else, so each of the two rows says the key it has where it is listed.
@@ -7404,16 +7403,16 @@ mod tests {
         let agents = offered(&["claude", "npx", "omp", "opencode", "gemini", "dsh", "aider"]);
         let drawn = |name: &str| agent_detail(named(&agents, name));
         // Both forms: Claude Code starts as a screen and omp as a chat, and the two rows say the same thing of them.
-        assert_eq!(drawn("Claude Code"), "Thread & Terminal  \u{b7}  claude");
-        assert_eq!(drawn("omp"), "Thread & Terminal  \u{b7}  omp --mode rpc");
-        assert_eq!(drawn("OpenCode"), "Thread & Terminal  \u{b7}  opencode");
-        assert_eq!(drawn("Gemini CLI"), "Thread & Terminal  \u{b7}  gemini");
+        assert_eq!(drawn("Claude Code"), "Thread & Terminal");
+        assert_eq!(drawn("omp"), "Thread & Terminal");
+        assert_eq!(drawn("OpenCode"), "Thread & Terminal");
+        assert_eq!(drawn("Gemini CLI"), "Thread & Terminal");
         // dsh starts as a Thread and has a screen of its own as the other form since `fix16_agent_dsh_gemini`.
-        assert_eq!(drawn("dsh"), "Thread & Terminal  \u{b7}  dsh --profile acp");
+        assert_eq!(drawn("dsh"), "Thread & Terminal");
         // One form: Aider has no chat.
-        assert_eq!(drawn("Aider"), "Terminal only  \u{b7}  aider");
+        assert_eq!(drawn("Aider"), "Terminal only");
         // An agent whose other form cannot be started here says the one it has.
-        assert_eq!(agent_detail(named(&offered(&["claude"]), "Claude Code")), "Terminal only  \u{b7}  claude");
+        assert_eq!(agent_detail(named(&offered(&["claude"]), "Claude Code")), "Terminal only");
         // Where only `npx` is the Thread of Claude Code is not offered at all (it was, "Thread only": the adapter was taken for the agent): its own program is what makes it be here.
         assert!(offered(&["npx"]).iter().all(|agent| agent.name != "Claude Code"));
     }
@@ -7430,7 +7429,7 @@ mod tests {
         assert_eq!(entry("Aider").detail.as_deref(), Some("Terminal  \u{b7}  aider"));
         // The drawing says more, with nothing marked as typed (whatever was matched in the old words does not fall in the new).
         let (drawn, ranges) = drawn_detail(&entry("Claude Code"), &[0, 1, 2, 3, 4, 5, 6, 7]);
-        assert_eq!(drawn.as_deref(), Some("Thread & Terminal  \u{b7}  claude"));
+        assert_eq!(drawn.as_deref(), Some("Thread & Terminal"));
         assert!(ranges.is_empty());
         // What is not an agent is drawn with the words it has and the marks in them.
         let machine = Entry::machine("box", "box", Some("me@box.example.org"), true);
@@ -7666,7 +7665,7 @@ mod tests {
         assert_eq!(Entry::file(Path::new("/work/api/README.md"), "").detail, None);
         let more = Entry::more(Kind::File, 124);
         assert_eq!(more.title, "124 more files");
-        assert_eq!(more.detail.as_deref(), Some("/ for files only"));
+        assert_eq!(more.detail.as_deref(), Some("/"));
         assert!(matches!(more.choice, Choice::More { narrow: Narrow::Files, count: 124 }));
         assert_eq!(Entry::prefix(Narrow::History).title, "History");
         // A tab is found by what is in it too.
@@ -7956,9 +7955,9 @@ mod tests {
             assert_eq!(
                 drawn,
                 [
-                    ("Claude Code".to_string(), "Thread & Terminal  \u{b7}  claude".to_string()),
-                    ("dsh".to_string(), "Thread & Terminal  \u{b7}  dsh --profile acp".to_string()),
-                    ("Aider".to_string(), "Terminal only  \u{b7}  aider".to_string()),
+                    ("Claude Code".to_string(), "Thread & Terminal".to_string()),
+                    ("dsh".to_string(), "Thread & Terminal".to_string()),
+                    ("Aider".to_string(), "Terminal only".to_string()),
                 ]
             );
             // The foot says what the keys do with the row that is chosen: the other form of an agent that has two is one of them, and

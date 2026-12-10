@@ -27,7 +27,7 @@ impl Workspace {
         }
         let home = crate::procinfo::home();
         let entries: Vec<Entry> = view.read(cx).screen_links(cx).iter().map(|found| Entry::screen_link(found, home.as_deref())).collect();
-        let nothing = tr!("No links on this screen. A web address, a link a program marked and the path of a file that is there are listed here.").to_string();
+        let nothing = tr!("No links on this screen").to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::screen_links(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);

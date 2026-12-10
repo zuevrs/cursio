@@ -12,8 +12,8 @@ fn the_banner_of_a_mended_connection_says_what_stays_and_only_where_it_is_true()
     assert_eq!(headline, "Lost the connection to devbox. Reconnecting (try 1).");
     assert_eq!(button, "Reconnect now");
     // The old words stay, and the new ones are conditional on the server being the one the window knew.
-    assert!(rest.starts_with("Typing is paused: nothing you type now is sent. What runs there is not stopped by this"), "{rest}");
-    assert!(rest.contains("if the server there is still up, each pane catches up with its program"), "{rest}");
+    assert!(rest.starts_with("Typing is paused"), "{rest}");
+    assert!(rest.contains("carries on if the server there is still up"), "{rest}");
     assert!(!rest.contains('!') && !rest.contains("lost nothing") && !rest.contains("nothing is lost"), "{rest}");
 }
 
@@ -28,5 +28,5 @@ fn what_is_said_of_the_panes_is_not_said_when_it_is_not_being_mended() {
     let strange = format!("{} {}", "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "x".repeat(5_000));
     let (headline, rest, _) = link_words(&strange, &Condition::Mending { tries: 2 }).expect("a banner");
     assert!(headline.starts_with("Lost the connection to ") && headline.ends_with(". Reconnecting (try 2)."), "the headline is built around the name");
-    assert!(rest.contains("catches up with its program"), "the rest does not depend on the name");
+    assert!(rest.contains("still up"), "the rest does not depend on the name");
 }

@@ -20,7 +20,7 @@ fn where_dsh_has_no_screen_its_row_says_thread_only_and_has_no_alt_enter() {
     let _home = TestHome::new("palette-none");
     let dsh = dsh_row();
     assert_eq!(Forms::of(&dsh), Forms::Only(Form::Chat));
-    assert_eq!(agent_detail(&dsh), "Thread only  \u{b7}  dsh --profile acp");
+    assert_eq!(agent_detail(&dsh), "Thread only");
     let keys = Forms::of(&dsh).keys();
     assert!(keys.iter().all(|(key, _)| *key != "\u{2325}\u{21b5}"), "no `\u{2325}\u{21b5}`: {keys:?}");
     // What `⌥↵` would have started is not there either: the row has no other form.
@@ -33,7 +33,7 @@ fn where_the_profile_is_made_alt_enter_starts_the_screen_command_and_not_the_bar
     home.make_the_screen();
     let dsh = dsh_row();
     assert_eq!(Forms::of(&dsh), Forms::Both { first: Form::Chat });
-    assert_eq!(agent_detail(&dsh), "Thread & Terminal  \u{b7}  dsh --profile acp");
+    assert_eq!(agent_detail(&dsh), "Thread & Terminal");
     assert!(Forms::of(&dsh).keys().contains(&("\u{2325}\u{21b5}", "in terminal")));
     // What the window starts for `⌥↵` is the other form of the row (`run_choice`): it is `dsh --profile tui`.
     let other = dsh.other_form().expect("the other form");

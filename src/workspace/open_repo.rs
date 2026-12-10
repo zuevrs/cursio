@@ -19,8 +19,8 @@ use futures::StreamExt as _;
 pub(super) const ADDRESS: &str = "open-repository-address";
 pub(super) const FOLDER: &str = "open-repository-folder";
 
-const ADDRESS_HINT: &str = tr_const!("Which git repository? Paste its address (https://github.com/owner/repo) or owner/repo, then Enter. Esc leaves.");
-const FOLDER_HINT: &str = tr_const!("Where should it go? A folder that is not there yet is made for it. Enter clones it, Esc leaves.");
+const ADDRESS_HINT: &str = tr_const!("Which git repository? Its address (https://github.com/owner/repo) or owner/repo");
+const FOLDER_HINT: &str = tr_const!("Where should it go? A folder that is not there yet is made for it");
 
 /// What the window keeps of a clone that is going on: one at a time.
 #[derive(Default)]
@@ -195,7 +195,7 @@ impl Workspace {
             Ok(found) => found,
             // Asked again, with what was typed and what is wrong with it said where the question was.
             Err(why) => {
-                self.ask_address(text.trim().to_string(), tr_f!("{why}. Type it again, or press Esc to leave.", why = why), window, cx);
+                self.ask_address(text.trim().to_string(), tr_f!("{why}. Type it again", why = why), window, cx);
                 return;
             }
         };
@@ -212,7 +212,7 @@ impl Workspace {
         let dest = match folder_for(&typed, &found.name, &self.repository_parent(), home.as_deref()) {
             Ok(dest) => dest,
             Err(why) => {
-                self.ask_folder(&carried, typed, tr_f!("{why}. Type it again, or press Esc to leave.", why = why), window, cx);
+                self.ask_folder(&carried, typed, tr_f!("{why}. Type it again", why = why), window, cx);
                 return;
             }
         };

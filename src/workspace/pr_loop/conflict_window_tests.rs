@@ -207,7 +207,7 @@ fn a_shell_that_took_the_pane_at_the_door_is_not_told_of_a_conflict_and_the_loop
     cx.run_until_parked();
 
     assert!(typed(cx, &scene).is_empty(), "not one byte goes into a shell: {:?}", typed(cx, &scene));
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent left its Pane");
     assert_eq!((record_of(cx, &scene, &root).tries.sent, pairs_told(cx, &scene, &root).len()), (0, 0), "the send was not made and is not counted");
     let _ = fs::remove_dir_all(&repo);
 }

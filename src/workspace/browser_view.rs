@@ -132,12 +132,9 @@ const LINE_FADES: Duration = Duration::from_secs(30);
 /// What a line of a mouse wheel is worth in the page's pixels.
 const WHEEL_LINE: f32 = 40.0;
 
-/// What "No browser to show" says under its sentence, in view: what to install, or that a browser that is there can be chosen. The pane looks again
+/// What "No browser to show" says under its sentence, in view: which browsers work. The two buttons under it say what to do, and the pane looks again
 /// by itself (`looks_again`), so there is no button to try again.
-const NO_BROWSER_LINE: &str = tr_const!("Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed");
-
-/// The other way out of "No browser to show", for a person who has a browser that is not looked for: a second quiet line under the first.
-const NO_BROWSER_NAMED: &str = tr_const!("Or name one with CURSIO_BROWSER=/path/to/it");
+const NO_BROWSER_LINE: &str = tr_const!("Works with Chrome, Chromium, Brave and Edge");
 
 /// The same for one that `CURSIO_BROWSER` names: the variable is the person's, so the line says where to change it.
 const NO_BROWSER_VARIABLE: &str = tr_const!("CURSIO_BROWSER names it: change that, or choose another browser here");
@@ -3303,7 +3300,6 @@ impl Workspace {
                 &theme,
             )
             .also("browser-choose", tr!("Choose a browser\u{2026}"), choose)
-            .hint(tr!(NO_BROWSER_NAMED))
             .named("state-browser-nobrowser"),
         }
     }

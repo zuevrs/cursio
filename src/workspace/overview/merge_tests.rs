@@ -75,23 +75,23 @@ fn merge_is_never_offered_while_something_holds_the_pull_request_back() {
             "checks that run",
             with_checks(&[("build", CheckState::Passed), ("test", CheckState::Pending), ("clippy", CheckState::Pending)]),
             vec!["Open"],
-            Some("Waiting for checks: 2 of 3 still running"),
+            Some("Checks: 2 of 3 running"),
         ),
-        ("one check that runs", with_checks(&[("build", CheckState::Pending)]), vec!["Open"], Some("Waiting for its check: it is still running")),
+        ("one check that runs", with_checks(&[("build", CheckState::Pending)]), vec!["Open"], Some("Waiting for its check")),
         // A red check keeps its own button, Fix CI, and its own words.
         ("a check that fails", with_checks(&[("build", CheckState::Passed), ("clippy", CheckState::Failed)]), vec!["Open", "Fix CI"], Some("Failing: clippy")),
         ("a cancelled check", with_checks(&[("build", CheckState::Cancelled)]), vec!["Open", "Fix CI"], None),
-        ("a conflict", Pr { mergeable: Mergeable::Conflicting, ..ready() }, vec!["Open"], Some("Conflicts with main: it cannot be merged yet")),
-        ("a draft", Pr { draft: true, ..ready() }, vec!["Open"], Some("A draft: it cannot be merged yet")),
-        ("a review that is awaited", Pr { review: Some(Review::Required), ..ready() }, vec!["Open"], Some("Waiting for a review: it cannot be merged without one")),
+        ("a conflict", Pr { mergeable: Mergeable::Conflicting, ..ready() }, vec!["Open"], Some("Conflicts with main")),
+        ("a draft", Pr { draft: true, ..ready() }, vec!["Open"], Some("A draft")),
+        ("a review that is awaited", Pr { review: Some(Review::Required), ..ready() }, vec!["Open"], Some("Waiting for a review")),
         (
             "a review that asked for changes",
             Pr { review: Some(Review::ChangesRequested), ..ready() },
             vec!["Open", "Fix review"],
             Some("Changes requested on #12"),
         ),
-        ("GitHub has not worked it out", Pr { mergeable: Mergeable::Unknown, ..ready() }, vec!["Open"], Some("Waiting for GitHub to say whether it merges cleanly")),
-        ("a check GitHub did not word", with_checks(&[("build", CheckState::Unknown)]), vec!["Open"], Some("Waiting for checks: GitHub did not say how one stands")),
+        ("GitHub has not worked it out", Pr { mergeable: Mergeable::Unknown, ..ready() }, vec!["Open"], Some("Checking for conflicts")),
+        ("a check GitHub did not word", with_checks(&[("build", CheckState::Unknown)]), vec!["Open"], Some("Waiting for checks")),
         // A pull request that was closed has nothing to merge, and the task is Archive's as it was.
         ("closed", Pr { state: PrState::Closed, ..ready() }, vec!["Open", "Archive"], None),
     ];
@@ -146,7 +146,7 @@ fn only_a_task_is_offered_merge_and_only_a_task_says_what_it_waits_for() {
     assert_eq!(buttons(&in_column(Column::ReviewReady, &ready(), 2)), ["Review", "Ship"], "files are committed before the merge");
     // Nothing left: it says what its pull request waits for, as a task in Done does, and offers Merge once it is ready.
     let waits = in_column(Column::ReviewReady, &pending, 0);
-    assert_eq!(waits.told.as_deref(), Some("Waiting for its check: it is still running"));
+    assert_eq!(waits.told.as_deref(), Some("Waiting for its check"));
     assert_eq!(buttons(&waits), ["Review", "Ship"]);
     assert_eq!(buttons(&in_column(Column::ReviewReady, &ready(), 0)), ["Review", "Merge"]);
     // A pull request that is red keeps the fix, which Merge never takes the place of.

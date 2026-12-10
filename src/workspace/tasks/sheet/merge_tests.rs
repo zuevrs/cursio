@@ -51,8 +51,8 @@ fn a_pull_request_that_is_ready_says_what_will_happen_and_its_button_works() {
         said(&sheet),
         [
             "Fix the parser",
-            "All 5 checks passed, and it merges cleanly into main.",
-            "3 commits of cursio/fix-parser go into main on GitHub as one commit (squash). It is never forced.",
+            "All 5 checks passed; no conflicts.",
+            "3 commits of cursio/fix-parser go into main as one commit (squash).",
             "The branch and the worktree stay. main in your folder is behind until you pull.",
         ]
     );
@@ -61,11 +61,11 @@ fn a_pull_request_that_is_ready_says_what_will_happen_and_its_button_works() {
     assert!(sheet.lines.iter().all(|(_, how)| matches!(how, Line::Plain | Line::Good)));
     // One commit, one check, none.
     let one = view(Pr { checks: Checks::of(vec![check("build", CheckState::Passed)]), ..open_pr() }, state(0, 0, 1));
-    assert_eq!(said(&one)[1], "Its one check passed, and it merges cleanly into main.");
-    assert_eq!(said(&one)[2], "1 commit of cursio/fix-parser goes into main on GitHub as one commit (squash). It is never forced.");
+    assert_eq!(said(&one)[1], "Its check passed; no conflicts.");
+    assert_eq!(said(&one)[2], "1 commit of cursio/fix-parser goes into main as one commit (squash).");
     let none = view(Pr { checks: Checks::of(Vec::new()), ..open_pr() }, state(0, 0, 0));
-    assert_eq!(said(&none)[1], "It has no checks to wait for, and it merges cleanly into main.");
-    assert_eq!(said(&none)[2], "The commits of cursio/fix-parser go into main on GitHub as one commit (squash). It is never forced.");
+    assert_eq!(said(&none)[1], "No checks to wait for; no conflicts.");
+    assert_eq!(said(&none)[2], "The commits of cursio/fix-parser go into main as one commit (squash).");
     // The base is the pull request's own.
     let into_dev = view(Pr { base: "develop".to_string(), ..open_pr() }, state(0, 0, 3));
     assert_eq!((into_dev.title.as_str(), into_dev.button.as_str()), ("Merge #12 into develop?", "Merge into develop"));

@@ -317,7 +317,7 @@ fn the_press_on_a_card_only_opens_the_sheet_for_the_task_the_tab_is_in_and_the_s
     let shown = report(cx, &window);
     assert!(shown.contains("task merge: task, ready"), "{shown}");
     assert!(shown.contains("title: Merge #12 into main?") && shown.contains("Keep going after a parse error"), "{shown}");
-    assert!(shown.contains("3 commits of cursio/fix-parser go into main on GitHub as one commit (squash). It is never forced."), "{shown}");
+    assert!(shown.contains("3 commits of cursio/fix-parser go into main as one commit (squash)."), "{shown}");
     assert!(!shown.contains("after the last push") && !shown.contains("not committed"), "what git says of a pushed, clean task: {shown}");
     assert!(gh.merges().is_empty(), "the card's press alone merges nothing: {:?}", gh.calls());
     assert!(gh.calls().iter().all(|call| call.starts_with("pr view")), "it only looked: {:?}", gh.calls());
@@ -654,7 +654,7 @@ fn commits_after_the_last_push_and_files_not_committed_are_said_in_a_line_each_a
     assert!(shown.contains("2 commits after the last push are not in it."), "{shown}");
     assert!(shown.contains("3 files in the worktree are not committed."), "{shown}");
     assert!(
-        shown.contains("3 commits of cursio/fix-parser go into main on GitHub as one commit (squash). It is never forced."),
+        shown.contains("3 commits of cursio/fix-parser go into main as one commit (squash)."),
         "only the three that GitHub has are counted: {shown}"
     );
     assert!(gh.merges().is_empty(), "{:?}", gh.calls());

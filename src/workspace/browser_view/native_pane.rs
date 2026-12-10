@@ -1586,7 +1586,7 @@ impl Workspace {
                 .flex_col()
                 .gap(px(design::SM))
                 .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(tr!(
-                    "The pages you open here keep their logins between runs, in a store that only this app reads. The browser an agent drives never sees it."
+                    "Logins are kept between runs, in a store that only this app reads. An agent’s browser never sees it."
                 ))))
                 .child(probe::named(
                     div().flex_none().flex().child(

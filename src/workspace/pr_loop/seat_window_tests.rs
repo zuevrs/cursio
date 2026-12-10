@@ -106,7 +106,7 @@ fn the_words_under_the_switches_follow_the_thread_at_work_over_and_with_words_in
     assert_eq!(asking, "Looking after it: waiting for the agent to finish");
     // Over: it is a Thread that is gone.
     let over = line_after(cx, "seat_line_over", 14, |cx, scene| hear(cx, scene, &[Event::Over]));
-    assert_eq!(over, "Stopped: the agent of this Thread is gone");
+    assert_eq!(over, "Stopped: the agent is gone");
     // Words in the field: the loop waits for the person and says so.
     let typing = line_after(cx, "seat_line_type", 15, |cx, scene| {
         let chat = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].chat.clone()).expect("the pane shows a Thread");
@@ -138,7 +138,7 @@ fn a_branch_whose_folder_has_no_pane_has_no_agent_and_a_thread_of_another_folder
     turn(cx, &scene, &other, Which::Fix, true);
 
     assert_eq!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders[&other].looking.pane), None, "a Thread that is not the branch's own is not the one asked");
-    assert_eq!(said(&view_of_loop(cx, &scene, &other)), "Stopped: the agent of this Thread is gone");
+    assert_eq!(said(&view_of_loop(cx, &scene, &other)), "Stopped: the agent is gone");
     let typed = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes());
     assert!(typed.is_empty(), "nothing was said to the Thread of the other folder: {typed:?}");
     assert!(gh.merges().is_empty(), "fixing is not merging");
@@ -232,7 +232,7 @@ fn another_agent_in_the_same_folder_is_not_the_agent_of_the_task_when_the_tasks_
     look_again(cx, &scene, &root);
 
     assert_eq!(asked(cx, &scene, &root), (None, Some(Seated::Terminal)), "no pane is asked: the other agent is not the Task's, and the loop says the agent left");
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent left its Pane");
     for id in [PANE, 72] {
         assert!(typed_into(cx, &scene, id).is_empty(), "nothing is typed into pane {id}");
     }
@@ -270,7 +270,7 @@ fn a_shell_in_the_branchs_folder_is_never_the_agent_whatever_it_said_before_and_
     let (root, line) = fix_turned_on(cx, &scene, number_of(23));
 
     assert_eq!(asked(cx, &scene, &root), (None, None), "no pane is asked: a shell is never an agent and the other pane is on another branch");
-    assert_eq!(line, "Stopped: the agent of this Thread is gone");
+    assert_eq!(line, "Stopped: the agent is gone");
     for id in [PANE, 72] {
         assert!(typed_into(cx, &scene, id).is_empty(), "nothing is typed into pane {id}");
     }

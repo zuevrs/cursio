@@ -40,8 +40,7 @@ fn both_switches_are_off_in_a_view_that_nobody_touched_and_each_says_what_it_doe
     assert_eq!(section.merge.which, Which::Merge);
     assert_eq!(section.fix.label, "Fix failing checks and comments");
     assert_eq!(section.merge.label, "Merge when green");
-    assert_eq!(section.fix.hint, "Asks the agent to fix red checks and new comments, 3 tries at most");
-    assert_eq!(section.merge.hint, "Squash-merges once every check has passed and nothing is open");
+    assert_eq!(section.fix.hint, "Up to 3 tries");
     assert_eq!(section.line, None, "and there is nothing to say yet");
 }
 

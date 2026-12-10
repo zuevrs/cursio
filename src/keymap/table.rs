@@ -162,9 +162,9 @@ pub static ROWS: &[Row] = &[
     row("thread-next-model", tr_const!("Switch to the next model"), Group::App, || Box::new(ThreadNextModel), &[at(CHAT, &["alt-p"])]),
     row("thread-next-thinking", tr_const!("Switch to the next level of thinking"), Group::App, || Box::new(ThreadNextThinking), &[at(CHAT, &["alt-t"])]),
     row("thread-switch-fast", tr_const!("Switch fast mode on or off"), Group::App, || Box::new(ThreadSwitchFast), &[at(CHAT, &["alt-o"])]),
-    row("select-last-output", tr_const!("Select the output of the last command"), Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
-    row("copy-last-output", tr_const!("Copy the output of the last command"), Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
-    row("select-block-output", tr_const!("Select the output of the command under the pointer"), Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
+    row("select-last-output", tr_const!("Select the last output"), Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
+    row("copy-last-output", tr_const!("Copy the last output"), Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
+    row("select-block-output", tr_const!("Select output under the pointer"), Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
     // Copy mode: the pane's keys become a cursor over what it keeps, with the selecting, the searching and the yanking of Vim (`copy_mode`). The same key leaves it. The keys
     // inside the mode are the mode's own and are not rows of this table.
     row("copy-mode", tr_const!("Copy mode"), Group::Terminal, || Box::new(EnterCopyMode), &[at(TERMINAL, &["cmd-shift-e"])]),
@@ -196,7 +196,7 @@ pub static ROWS: &[Row] = &[
     row("split-down", tr_const!("Split down"), Group::Panes, || Box::new(SplitDown), &[at(WORKSPACE, &["cmd-shift-d"])]),
     // Command-Return splits along the longer side of a terminal pane. It is bound for a terminal only: a Thread's field sends with it, and in the palette it splits the row that is lit.
     row("split-best-fit", tr_const!("Split pane best fit"), Group::Panes, || Box::new(SplitBestFit), &[at(TERMINAL, &["cmd-enter"])]),
-    // Rex's `pane.split.left` has Command-Shift-Left. Its pair, `pane.split.up`, has Command-Shift-Up, which a Terminal pane takes for `Select the output of the last command`: two places
+    // Rex's `pane.split.left` has Command-Shift-Left. Its pair, `pane.split.up`, has Command-Shift-Up, which a Terminal pane takes for `Select the last output`: two places
     // that can both be pressed may not share a chord (`edit::overlap`), so Split up is a place for a key and has none until a person gives it one.
     row("split-left", tr_const!("Split pane left"), Group::Panes, || Box::new(SplitLeft), &[at(WORKSPACE, &["cmd-shift-left"])]),
     row("split-up", tr_const!("Split pane up"), Group::Panes, || Box::new(SplitUp), &[at(WORKSPACE, &[])]),
@@ -225,7 +225,7 @@ pub static ROWS: &[Row] = &[
     row("show-all-tabs", tr_const!("Show the board"), Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
     // The funnel of the tab list (Rex Beta's `Show Activity` has Control-I, b2515). Command-I is the Thread's Italic, so the Mac has Option-Command-I; a PC's Control-I is the program's in a pane, so it has
     // Control-Shift-I (`windows.rs`). The key does something where the list stands at the side, and nothing else.
-    row("toggle-activity", tr_const!("Show only what the agents do in the tab list"), Group::Tabs, || Box::new(ToggleActivityFilter), &[at(WORKSPACE, &["alt-cmd-i"])]),
+    row("toggle-activity", tr_const!("Tab list: agents only"), Group::Tabs, || Box::new(ToggleActivityFilter), &[at(WORKSPACE, &["alt-cmd-i"])]),
     row("next-pane", tr_const!("Next pane"), Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),
     row("previous-pane", tr_const!("Previous pane"), Group::Panes, || Box::new(FocusPreviousPane), &[at(WORKSPACE, &["cmd-["])]),
     row("focus-pane-left", tr_const!("Focus the pane on the left"), Group::Panes, || Box::new(FocusPaneLeft), &[at(WORKSPACE, &["alt-cmd-left"])]),
@@ -304,7 +304,7 @@ pub static ROWS: &[Row] = &[
         rebindable: false,
         ..row("add-to-prompt", tr_const!("Add to prompt"), Group::App, || Box::new(AddToPrompt), &[at(PEEK_CONTEXT, &["cmd-l"])])
     },
-    // Cursor's key for the link of an agent (b3588): Shift-Command-C in a Thread, where nothing has it. In the agent's own screen the terminal's Copy the output of the last command keeps it, and the palette's
+    // Cursor's key for the link of an agent (b3588): Shift-Command-C in a Thread, where nothing has it. In the agent's own screen the terminal's Copy the last output keeps it, and the palette's
     // row stands over a Thread only, so the key that it shows is always the one that does it.
     row("copy-thread-link", tr_const!("Copy link to this Thread"), Group::App, || Box::new(CopyThreadLink), &[at(CHAT, &["cmd-shift-c"])]),
     // The same key in the Settings' own context: pressed again while they have the keyboard, it puts them away.

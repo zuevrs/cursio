@@ -267,13 +267,13 @@ impl Workspace {
 
     /// `Change Terminal font size...`: the size now is in the line.
     pub(super) fn ask_font_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = tr_f!("Type a font size in points, from {least} to {most}. Enter sets it, Esc leaves.", least = TEXT_SIZES.0, most = TEXT_SIZES.1);
+        let hint = tr_f!("Font size in points, from {least} to {most}", least = TEXT_SIZES.0, most = TEXT_SIZES.1);
         self.ask_terminal_look(FONT_SIZE, size_words(self.font_size), hint, window, cx);
     }
 
     /// `Change character spacing...`: the spacing now is in the line.
     pub(super) fn ask_character_spacing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = tr!("Type how far apart the characters are: a percentage such as 10%, or points such as 1pt; 0 is the width the font gives. Enter sets it, Esc leaves.").to_string();
+        let hint = tr!("Character spacing: a percentage like 10%, or points like 1pt; 0 is the font's own").to_string();
         self.ask_terminal_look(CHARACTER_SPACING, spacing_words(self.config.font.cell_width), hint, window, cx);
     }
 
@@ -284,7 +284,7 @@ impl Workspace {
             PaddingSide::Horizontal => (
                 self.config.terminal.room_x(),
                 tr_f!(
-                    "Type the room at the two sides of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.",
+                    "Horizontal padding in points, {least} to {most}; {usual} is usual",
                     least = least,
                     most = most,
                     usual = crate::config::PADDING_USUAL
@@ -293,7 +293,7 @@ impl Workspace {
             PaddingSide::Vertical => (
                 self.config.terminal.room_y(),
                 tr_f!(
-                    "Type the room under the last row of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.",
+                    "Vertical padding in points, {least} to {most}; {usual} is usual",
                     least = least,
                     most = most,
                     usual = crate::config::PADDING_Y_USUAL
@@ -307,7 +307,7 @@ impl Workspace {
     pub(super) fn ask_blink_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (least, most) = crate::config::BLINK_INTERVALS;
         let hint = tr_f!(
-            "Type how long the cursor is lit, and then dark, in milliseconds, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.",
+            "Blink interval in milliseconds, {least} to {most}; {usual} is usual",
             least = least,
             most = most,
             usual = crate::config::BLINK_USUAL_MS
@@ -321,7 +321,7 @@ impl Workspace {
             SelectionPart::Background => (SELECTION_BACKGROUND, self.config.terminal.selection_bg),
             SelectionPart::Foreground => (SELECTION_FOREGROUND, self.config.terminal.selection_fg),
         };
-        let hint = tr!("Type a color such as #264f78, or nothing for the look\u{2019}s own. Enter sets it, Esc leaves.").to_string();
+        let hint = tr!("A color such as #264f78, or nothing for the look\u{2019}s own").to_string();
         self.ask_terminal_look(what, now.map(ColourSetting::hex).unwrap_or_default(), hint, window, cx);
     }
 
@@ -411,7 +411,7 @@ impl Workspace {
 
     /// The question again, with what was typed in the line and what is wrong with it said where the question was.
     fn ask_again(&mut self, what: &'static str, typed: &str, why: String, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = tr_f!("{why}. Type it again, or press Esc to leave.", why = why);
+        let hint = tr_f!("{why}. Type it again", why = why);
         self.ask_terminal_look(what, typed.trim().to_string(), hint, window, cx);
     }
 

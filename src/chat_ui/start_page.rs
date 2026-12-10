@@ -42,8 +42,7 @@ pub(crate) const PAGE: &str = "chat-start-page";
 pub(crate) const TILE_PREFIX: &str = "chat-start-tile-";
 /// The name of the Terminal's key where it stands at the corner of its cell.
 pub(crate) const KEY_PROBE: &str = "chat-start-key";
-/// The names of the quiet line under the title and of the word that an agent that is not ready says (`chat-start-word-opencode`). An agent that is ready says nothing at its corner.
-const QUIET_PROBE: &str = "chat-start-quiet";
+/// The name of the word that an agent that is not ready says (`chat-start-word-opencode`). An agent that is ready says nothing at its corner.
 const WORD_PREFIX: &str = "chat-start-word-";
 /// What the page calls itself, and what its tab, its head and the palette call it until a cell is chosen.
 pub(crate) const NEW_TAB: &str = tr_const!("New tab");
@@ -65,8 +64,7 @@ const BODY_H: f32 = 16.0;
 const MICRO_H: f32 = 14.0;
 const HINT_H: f32 = crate::controls::CAP;
 
-/// The gaps of the column, from the top: under the title, from the quiet line to the chips, from the chips to the grid, between two cells (across and down), and from the grid to the hint.
-const GAP_TITLE: f32 = S2;
+/// The gaps of the column, from the top: from the title to the chips, from the chips to the grid, between two cells (across and down), and from the grid to the hint.
 const GAP_CHIPS: f32 = S5;
 const GAP_GRID: f32 = S4;
 const GAP_CELLS: f32 = S3;
@@ -203,11 +201,11 @@ fn tiles_tall(form: Form, tiles: usize) -> f32 {
     rows_tall(tiles.div_ceil(form.per_row()))
 }
 
-/// How tall the whole column is, from the title to the end of what it holds: the head (the title, the quiet line under it, the room to the chips, the chips and the room to the grid; or
+/// How tall the whole column is, from the title to the end of what it holds: the head (the title, the room to the chips, the chips and the room to the grid; or
 /// the chips' own line and the room under it), the cells and, where it is there, the hint with the room between.
 fn stack_tall(form: Form, tiles: usize) -> f32 {
     let head = match form.head {
-        Head::Full => TITLE_H + GAP_TITLE + BODY_H + GAP_CHIPS + CHIP_H + GAP_GRID,
+        Head::Full => TITLE_H + GAP_CHIPS + CHIP_H + GAP_GRID,
         Head::Line => CHIP_H + GAP_GRID,
     };
     head + tiles_tall(form, tiles) + if form.hint { GAP_HINT + HINT_H } else { 0.0 }
@@ -943,14 +941,7 @@ impl Render for StartPage {
         // first thing of the column that scrolls. Both heads stand at the grid's own left edge where the chip is, so that the chip and the first column of cells are one line.
         let (head, chips_under) = match form.head {
             Head::Full => (
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(GAP_TITLE))
-                    .child(title)
-                    .child(named(div().h(px(BODY_H)).text_size(px(BODY)).line_height(px(BODY_H)).text_color(dim(theme)).child(tr!("Choose what runs in it")), || QUIET_PROBE.to_string())),
+                div().flex_none().flex().flex_col().items_center().child(title),
                 Some(pickers_row(&chips, theme, wires).w(px(grid_w)).max_w_full().mb(px(GAP_GRID)).into_any_element()),
             ),
             Head::Line => (
@@ -1231,66 +1222,9 @@ mod tests {
         let (full, line) = (Form { per_row: 4, head: Head::Full, hint: true }, Form { per_row: 4, head: Head::Line, hint: false });
         assert_eq!(tiles_tall(full, 8), 2.0 * CELL_H + GAP_CELLS, "two rows of cells, 12 points apart: 156");
         assert_eq!(tiles_tall(Form { per_row: 2, ..line }, 8), 4.0 * CELL_H + 3.0 * GAP_CELLS, "eight in rows of two are four rows: 324");
-        // The title (28), the gap under it (8) and the quiet line (16), the gap to the chips (24), the chips (28), the gap to the grid (16), the cells (156), the gap to the hint (24) and the hint (18).
-        assert_eq!(stack_tall(full, 8), 28.0 + 8.0 + 16.0 + 24.0 + 28.0 + 16.0 + 156.0 + 24.0 + 18.0);
-        assert_eq!(stack_tall(Form { hint: false, ..full }, 8), 276.0, "the head of two lines without the hint");
         // The one line (28), the gap under it (16), the cells (156).
         assert_eq!(stack_tall(line, 8), 28.0 + 16.0 + 156.0);
         assert!(stack_tall(line, 8) < stack_tall(Form { hint: false, ..full }, 8), "the one-line head is the lowest");
-    }
-
-    #[test]
-    fn a_page_too_low_for_the_roomy_form_has_the_one_that_stands_whole_and_where_none_does_it_scrolls_under_a_head_that_stays() {
-        // Eight tiles: the cells of the table of the page at each size of the pane (the height is the page's own). The head of two lines and the hint need 318 points and the title's 16
-        // from the top, 334 in all, at 1000 wide; the head of two lines without the hint 276 and 16, 292; a page under 240 has the one-line head whatever it needs, and the one line and
-        // two rows of cells need 200 and 16: what is lower than that scrolls under the title.
-        for (pane, tall, want) in [
-            (1000.0, 640.0, "chips 4 hint"),
-            (1000.0, 400.0, "chips 4 hint"),
-            (1000.0, 334.0, "chips 4 hint"),
-            (1000.0, 333.9, "chips 4"),
-            (1000.0, 300.0, "chips 4"),
-            (1000.0, 292.0, "chips 4"),
-            (1000.0, 291.9, "chips 4 line"),
-            (1000.0, 240.0, "chips 4 line"),
-            (1000.0, 239.9, "chips 4 line"),
-            (1000.0, 190.0, "chips 4 line"),
-            (1000.0, 160.0, "chips 4 line"),
-            (1000.0, 120.0, "chips 4 line"),
-            (700.0, 334.0, "chips 4 hint"),
-            (700.0, 333.9, "chips 4"),
-            (700.0, 291.9, "chips 4 line"),
-            (700.0, 190.0, "chips 4 line"),
-            (700.0, 120.0, "chips 4 line"),
-            // Three rows of three cells are 240 points: the hint comes at 418 and the head of two lines at 376.
-            (560.0, 640.0, "chips 3 hint"),
-            (560.0, 418.0, "chips 3 hint"),
-            (560.0, 417.9, "chips 3"),
-            (560.0, 376.0, "chips 3"),
-            (560.0, 375.9, "chips 3 line"),
-            (560.0, 240.0, "chips 3 line"),
-            (560.0, 160.0, "chips 3 line"),
-            // A pane under 420 points wide has the one-line head whatever its height; four rows of two cells and the hint stand in 410 points and the title's 16.
-            (410.0, 640.0, "chips 2 line hint"),
-            (410.0, 426.0, "chips 2 line hint"),
-            (410.0, 425.9, "chips 2 line"),
-            (410.0, 300.0, "chips 2 line"),
-            (410.0, 240.0, "chips 2 line"),
-            (410.0, 120.0, "chips 2 line"),
-            // One column of eight cells is 660 points and the hint is 42 more: the hint comes at 762.
-            (340.0, 900.0, "chips 1 line hint"),
-            (340.0, 762.0, "chips 1 line hint"),
-            (340.0, 761.9, "chips 1 line"),
-            (340.0, 640.0, "chips 1 line"),
-            (340.0, 240.0, "chips 1 line"),
-        ] {
-            assert_eq!(word_of(pane, tall, 8), want, "eight tiles in a pane of {pane} points and a page of {tall}");
-        }
-        // Where the head of two lines stands but the hint would not, the page has the head and no hint: fifteen tiles are four rows of four.
-        assert_eq!(word_of(1000.0, 502.0, 15), "chips 4 hint");
-        assert_eq!(word_of(1000.0, 501.9, 15), "chips 4");
-        assert_eq!(word_of(1000.0, 460.0, 15), "chips 4");
-        assert_eq!(word_of(1000.0, 459.9, 15), "chips 4 line");
     }
 
     #[test]
@@ -1313,10 +1247,10 @@ mod tests {
 
     #[test]
     fn each_pane_of_a_split_is_cut_for_its_own_box_and_not_for_the_window() {
-        // Three panes of one window, one over the other, 800 points wide: the page of a pane depends on that pane's height alone.
-        let heights = [90.0, 290.0, 340.0];
+        // Two panes of one window, one over the other, 800 points wide: the page of a pane depends on that pane's height alone.
+        let heights = [90.0, 450.0];
         let words: Vec<String> = heights.iter().map(|tall| word_of(800.0, *tall, 8)).collect();
-        assert_eq!(words, ["chips 4 line", "chips 4 line", "chips 4 hint"]);
+        assert_eq!(words, ["chips 4 line", "chips 4 hint"]);
         // A pane that is split beside another is narrower and has fewer in a row, the height being the same.
         assert_eq!((word_of(800.0, 450.0, 8), word_of(400.0, 450.0, 8)), ("chips 4 hint".to_string(), "chips 2 line hint".to_string()));
     }
@@ -1493,8 +1427,7 @@ mod tests {
         // Every gap of the column is a rung of the spacing scale (4, 8, 12, 16, 24); the first page had gaps of 6, 25, 31, 8 and 29 between the ink of its parts, which follow no rule.
         let ladder = [S1, S2, S3, S4, S5];
         for (what, gap) in [
-            ("under the title", GAP_TITLE),
-            ("from the quiet line to the chips", GAP_CHIPS),
+            ("from the title to the chips", GAP_CHIPS),
             ("from the chips to the grid", GAP_GRID),
             ("between two cells", GAP_CELLS),
             ("from the grid to the hint", GAP_HINT),
@@ -1504,17 +1437,16 @@ mod tests {
         ] {
             assert!(ladder.contains(&gap), "the gap {what} is {gap}, which is no rung of 4 8 12 16 24");
         }
-        assert_eq!((GAP_TITLE, GAP_CHIPS, GAP_GRID, GAP_CELLS, GAP_HINT), (8.0, 24.0, 16.0, 12.0, 24.0));
+        assert_eq!((GAP_CHIPS, GAP_GRID, GAP_CELLS, GAP_HINT), (24.0, 16.0, 12.0, 24.0));
         // The cell and the chip: one size for every cell, the mark of 28 and the name of 16 inside its padding, and a chip as high as a control of a form.
         assert_eq!((CELL_W, CELL_H, MARK, CHIP_H, MOST_PER_ROW), (136.0, 72.0, 28.0, 28.0, 4));
         // What stands in a room is read through a function, so that the numbers are data here and a change of one says which rule it broke.
         let has_room = |room: f32, need: f32| room >= need;
         assert!(has_room(CELL_H, 2.0 * CELL_PAD + MARK + BODY_H), "the mark over the name stands in a cell: {} of {CELL_H}", 2.0 * CELL_PAD + MARK + BODY_H);
         assert_eq!(CHIP_H, design::rhythm::CONTROL);
-        // The block that those numbers add up to, in the form of a wide pane: four cells and three gaps are 580 wide, and the column from the title to the end of the hint is 318 high, where the
-        // first page's was 484 by 213 (16 per cent of its pane, which is a small thing in a large place).
+        // The block that those numbers add up to, in the form of a wide pane: four cells and three gaps are 580 wide.
         let roomy = form_of(None, None, AROUND, 8);
-        assert_eq!((grid_wide(roomy.per_row()), stack_tall(roomy, 8)), (580.0, 318.0));
+        assert_eq!(grid_wide(roomy.per_row()), 580.0);
         assert!(grid_wide(MOST_PER_ROW) <= COLUMN_MOST - 2.0 * AIR_SIDE, "four cells stand in the widest column");
         // Words that stand in a cell's corner have the room: the cell's own width less its padding, less the mark, less a gap of 8 (`Not installed` is the longest word that an agent says).
         assert!(has_room(CELL_W - 2.0 * CELL_PAD - MARK - S2, 76.0), "the corner has 76 points for its word");

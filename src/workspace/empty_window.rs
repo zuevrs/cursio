@@ -1,5 +1,5 @@
 //! The window with no tab (t4, `build65_tabs_park_splits_dnd`). Closing the last tab used to end the app. Now the window stays and says so:
-//! a ring with the mark of what a new tab opens in it, `No tabs open`, one line that says what a window is for, and two buttons (since
+//! a ring with the mark of what a new tab opens in it, `No tabs open`, and two buttons (since
 //! `build77_thread_first`): New Thread, which is what Cmd-T does, filled, and New Terminal beside it, quiet, with its own key (Option and
 //! Command and T; `new_tab = "terminal"` swaps the two). A third thing stands under them, quieter, a word with nothing round it: `Open
 //! repository...` (b873), for a person who begins with an address. The palette opens either as well. Where motion is wanted the card rises into place
@@ -10,11 +10,10 @@
 //! Since `design32_new_tab_start_page` the window shows the new tab's PAGE (`chat_ui::start_page`) in place of that card wherever an agent can be chosen: the same tiles,
 //! chips and keys as a new tab, with `empty-reopen` at its foot; the card above is what is left where no agent is installed to choose from.
 //!
-//! Since `build156_when_things_go_away` (D1 to D3) the window says `Every tab closed.` first, has a quiet button under the two that brings the closed tab back
+//! Since `build156_when_things_go_away` (D1 to D3) the window has a quiet button under the two that brings the closed tab back
 //! (`empty-reopen`, drawn only while a closed tab is kept), and keeps its bar (Sessions, the plus, the search: `empty_window_bar.rs`), with the menu of the
 //! plus and Customize View under it (`sidebar.menu` is drawn here too).
 
-use super::empty_window_bar::EVERY_TAB_CLOSED;
 use super::*;
 use crate::design::{Form, Shaped};
 
@@ -167,13 +166,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What the window says first: that every tab was closed, or, where the tab that it had is out in a window of its own (`move_pane_to_window`), that it is there and what brings it
-    /// back. Left empty by that move, the window said `Every tab closed.`, which is what a person reads as the agent being gone.
-    pub(super) fn empty_first_sentence(&self) -> &'static str {
+    /// What the window says under its title, where the tab that it had is out in a window of its own (`move_pane_to_window`): that it is there and what brings it back. Left empty by
+    /// that move, a window that said nothing was read as the agent being gone. A window whose tabs were all closed says nothing: its title says it, and its buttons say what to do.
+    pub(super) fn empty_first_sentence(&self) -> Option<&'static str> {
         match self.moved.len() {
-            0 => tr!(EVERY_TAB_CLOSED),
-            1 => tr!("The tab is in a window of its own: closing that window brings it back."),
-            _ => tr!("The tabs are in windows of their own: closing a window brings its tab back."),
+            0 => None,
+            1 => Some(tr!("The tab is in a window of its own: closing that window brings it back.")),
+            _ => Some(tr!("The tabs are in windows of their own: closing a window brings its tab back.")),
         }
     }
 
@@ -345,14 +344,9 @@ impl Workspace {
                         .text_color(theme.text)
                         .child(tr!("No tabs open")),
                 )
-                // What happened first, then what to do (`empty_window_bar::EVERY_TAB_CLOSED`, Tern's words).
-                .child(
-                    div()
-                        .max_w(px(440.0))
-                        .text_center()
-                        .text_size(px(12.5))
-                        .text_color(theme.text_dim)
-                        .child(format!("{} {}", self.empty_first_sentence(), tr!("Start a Thread to work with an agent, or a Terminal for a shell"))),
+                // Where the tab went, when it is out in a window of its own: nothing else is said, the title and the buttons say the rest.
+                .children(
+                    self.empty_first_sentence().map(|sentence| div().max_w(px(440.0)).text_center().text_size(px(12.5)).text_color(theme.text_dim).child(sentence)),
                 )
                 .child(div().mt(px(8.0)).flex().items_center().gap(px(10.0)).child(first_button).child(second_button))
                 // The way back for the tab that was closed, quiet under the two buttons that make a new one (there is none to give back: no button).

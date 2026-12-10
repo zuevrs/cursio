@@ -594,7 +594,7 @@ impl Workspace {
         // that is done now and then), and the robot's menu at the very end, where it always was.
         let clean = probe::named(
             controls::icon_button("branch-cleanup", assets::GIT_BRANCH, theme)
-                .tooltip(widgets::tip(tr!("Clean up branches"), Some(tr!("Delete the ones that are merged or whose upstream is gone")), None, theme))
+                .tooltip(widgets::tip(tr!("Clean up branches"), Some(tr!("Merged branches and those without an upstream")), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_cleanup_branches(window, cx))),
             || "branch-cleanup".to_string(),
         );

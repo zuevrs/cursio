@@ -191,7 +191,7 @@ fn the_sheet_lists_what_git_offers_ticks_the_ones_whose_upstream_is_gone_and_nam
     let shown = open(cx, &scene);
     assert!(shown.contains("task cleanup: project, list, 2 ticked"), "{shown}");
     assert!(shown.contains("title: Clean up branches"), "{shown}");
-    assert!(shown.contains("Branches of project that are merged into main, or that lost their upstream on the remote."), "{shown}");
+    assert!(shown.contains("Branches of project. Nothing on the remote is touched."), "{shown}");
     assert!(shown.contains("Upstream gone\n") && shown.contains("[x] gone-feature") && shown.contains("[x] gone-merged"), "the gone ones are ticked: {shown}");
     assert!(shown.contains("Merged into main\n      [ ] merged-done\n"), "a branch that is only merged is not ticked: {shown}");
     assert!(shown.contains("left alone: ") && shown.contains("main (the default branch)") && shown.contains("task-branch (checked out in "), "{shown}");
@@ -211,7 +211,7 @@ fn a_branch_that_git_does_not_see_as_merged_is_asked_about_a_second_time_and_one
     press(cx, &scene, "confirm");
     let asked = until(cx, &scene, "second question");
     assert!(asked.contains("title: Delete branches that are not merged?"), "{asked}");
-    assert!(asked.contains("1 of the 2 branches you ticked is not in main as git sees it: gone-feature."), "{asked}");
+    assert!(asked.contains("1 of the 2 ticked branches is not in main: gone-feature."), "{asked}");
     assert!(asked.contains("button: Delete 2 branches anyway"), "{asked}");
     assert!(has(&project, "gone-feature") && has(&project, "gone-merged"), "the question is asked before anything is deleted");
 

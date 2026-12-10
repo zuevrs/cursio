@@ -192,13 +192,3 @@ fn the_keep_lines_say_their_words_by_their_probe_names_and_tick_what_is_on_and_t
     // With the past sessions out there is nothing to list the archived ones among, and the caller gives none.
     assert_eq!(ticks(false, false, false, None).len(), 3);
 }
-
-#[test]
-fn the_tip_of_the_eye_keeps_its_two_parts_and_tells_of_the_menu_under_the_one_that_has_a_second_line() {
-    for on in [false, true] {
-        let hint = super::sidebar::eye_tip_hint(on);
-        let (first, menu) = hint.split_once(". ").expect("a line about the eye, and a line about its menu");
-        assert_eq!(menu, "Right-click: what the list keeps and how it is ordered");
-        assert_eq!(first, if on { "Back to all the tabs, a line each" } else { "List only the tabs with an agent in them, and how each is" }, "the tip's own line is what it was");
-    }
-}

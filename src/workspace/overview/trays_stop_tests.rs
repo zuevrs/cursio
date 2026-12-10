@@ -224,7 +224,7 @@ fn an_agent_that_does_not_stop_is_waited_for_four_seconds_then_the_card_says_so_
     assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}", "3.75 s after the press it is still waited for");
     go_on(cx, 500);
     let (said, noted, buttons, reading) = card_of(cx, &opened, 0);
-    assert_eq!((said.as_str(), noted), ("It did not stop. Open it to stop it yourself.", true), "the wait is over: one amber line");
+    assert_eq!((said.as_str(), noted), ("It did not stop. Open it.", true), "the wait is over: one amber line");
     assert_eq!((reading, buttons), (None, vec!["Open", "Stop"]), "the buttons are live again, and Stop can be pressed once more");
     assert_eq!(lanes_now(cx, &opened)[1], [0], "the card stays in Working");
     go_on(cx, 7_000);

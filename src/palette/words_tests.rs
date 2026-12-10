@@ -163,7 +163,7 @@ fn eight_rows_and_a_line_for_the_rest_which_the_prefix_lists_whole() {
     let more = rows.last().unwrap();
     assert!(matches!(more.entry.choice, Choice::More { narrow: Narrow::Words, count: 4 }), "{:?}", more.entry.choice);
     assert_eq!((more.entry.title.as_str(), more.group), ("4 more Threads", "In Threads"));
-    assert_eq!(more.entry.detail.as_deref(), Some("\" for words in threads only"));
+    assert_eq!(more.entry.detail.as_deref(), Some("\""));
     // The newest Thread of those that say it as well as the others is first.
     assert!(matches!(&rows[0].entry.choice, Choice::Words(hit) if hit.id == "t0"));
     // The key of the line sets the prefix and keeps the words: all twelve, flat.
@@ -253,13 +253,13 @@ fn what_is_said_when_there_is_nothing_to_list_tells_where_it_looked_and_what_to_
     let one = one_with(vec![thread("t1", NOW, "T", &[(Who::Agent, "the lockfile is stale")]), thread("t2", NOW - 5, "U", &[(Who::You, "hello")])]);
     let (said, hint) = nothing_in_one(&one, Narrow::Words, "");
     assert_eq!(said, "2 Threads are looked through");
-    assert_eq!(hint.as_deref(), Some("Type words that you or an agent said in one"));
-    assert_eq!(nothing_in_one(&one, Narrow::Words, "it").0, "Words of three letters or more are looked for");
+    assert_eq!(hint.as_deref(), Some("Type a few words"));
+    assert_eq!(nothing_in_one(&one, Narrow::Words, "it").0, "Words of three letters or more");
     assert_eq!(nothing_in_one(&one, Narrow::Words, "zebrafish").0, "No Thread says these words");
     // The rest keep their own words.
     assert_eq!(nothing_in_one(&one, Narrow::All, "zebrafish").0, "Nothing matches");
-    assert_eq!(nothing_in_one(&one, Narrow::Tabs, "zebrafish").0, "Nothing in tabs matches");
+    assert_eq!(nothing_in_one(&one, Narrow::Tabs, "zebrafish").0, "Nothing matches");
     // With nothing typed nothing was looked for: an empty list of agents and sessions says that there is none yet, not that nothing matches.
     assert_eq!(nothing_in_one(&one, Narrow::Agents, "").0, "No agents or sessions to show yet");
-    assert_eq!(nothing_in_one(&one, Narrow::Agents, "zebrafish").0, "Nothing in agents and sessions matches");
+    assert_eq!(nothing_in_one(&one, Narrow::Agents, "zebrafish").0, "Nothing matches");
 }

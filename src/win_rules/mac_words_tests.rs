@@ -123,7 +123,7 @@ fn the_palette_of_windows_names_no_mac_but_where_a_reason_is_given() {
         }
     }
     for setup in Setup::ALL {
-        for line in [setup.title(), setup.detail()] {
+        for line in [Some(setup.title()), setup.detail()].into_iter().flatten() {
             said.push((format!("setup {}", setup.title()), line.to_string()));
         }
     }

@@ -251,7 +251,7 @@ impl Workspace {
         let Some(kind) = history::Kind::of(&name) else {
             return (
                 Vec::new(),
-                tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way.", name = name),
+                tr_f!("{name} is not read: only zsh, bash, fish and PowerShell are.", name = name),
             );
         };
         let env = history::Env::current();

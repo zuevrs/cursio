@@ -1,4 +1,4 @@
-//! The palette's commands of the blocks of a shell (`Go to the previous prompt`, `Select the output of the last command`, ...) in a window of GPUI's test platform:
+//! The palette's commands of the blocks of a shell (`Go to the previous prompt`, `Select the last output`, ...) in a window of GPUI's test platform:
 //! with nothing to take each says why in the corner of the pane, and what to do next (they closed the palette and did nothing, so that a person could not tell a
 //! broken row from a pane that has no blocks); with something to take each takes it and says nothing. The keys of the same names are not asked here: they go on
 //! to the program when the pane has nothing to take.

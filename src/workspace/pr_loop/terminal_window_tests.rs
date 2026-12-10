@@ -350,7 +350,7 @@ fn an_agent_whose_power_moved_between_the_switch_and_a_look_stops_the_loop_and_n
     hooks_say(cx, &scene, Some(AgentState::Done));
     looks_again(cx, &scene, &root);
 
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent can do more or less than when you turned this on");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent's power changed");
     let record = record_of(cx, &scene, &root);
     assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::Power), 0));
     assert!(typed(cx, &scene).is_empty(), "nothing is typed to an agent that may do something else");
@@ -373,7 +373,7 @@ fn an_agent_that_left_the_pane_after_the_switch_is_told_as_what_it_was_and_not_a
     hooks_say(cx, &scene, None);
     looks_again(cx, &scene, &root);
 
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent left its Pane");
     assert_eq!(record_of(cx, &scene, &root).fix_stop, Some(Reason::AgentLeft));
     assert!(typed(cx, &scene).is_empty(), "what is typed into a shell would run: nothing is");
     assert!(gh.merges().is_empty(), "fixing is not merging");
@@ -397,7 +397,7 @@ fn a_stop_for_an_agent_that_left_says_that_another_stands_in_its_pane_once_one_d
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.process = Some("zsh".to_string()))));
     hooks_say(cx, &scene, None);
     looks_again(cx, &scene, &root);
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent left its Pane");
     assert_eq!(record_of(cx, &scene, &root).fix_stop, Some(Reason::AgentLeft));
 
     // Codex is started in the same pane, and is at work: an agent stands where the other was. The sentence that it is not in its Pane is no longer true.
@@ -406,7 +406,7 @@ fn a_stop_for_an_agent_that_left_says_that_another_stands_in_its_pane_once_one_d
     show(cx, &scene, CODEX_PLACEHOLDER);
     hooks_say(cx, &scene, Some(AgentState::Working));
     looks_again(cx, &scene, &root);
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: another agent is in its Pane; turn the switch off and on");
     assert_eq!(record_of(cx, &scene, &root).fix_stop, Some(Reason::AgentLeft), "the stop stays: the loop was turned on for the other agent");
     assert!(typed(cx, &scene).is_empty(), "nothing is typed to an agent that the switch was not turned on for");
 
@@ -414,7 +414,7 @@ fn a_stop_for_an_agent_that_left_says_that_another_stands_in_its_pane_once_one_d
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.process = Some("zsh".to_string()))));
     hooks_say(cx, &scene, None);
     looks_again(cx, &scene, &root);
-    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent is not in its Pane any more");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Stopped: the agent left its Pane");
 
     // And what the line says to do does it: with Codex back and at work, the switch turned off and on gives it the loop, with no stop.
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.process = Some("codex".to_string()))));

@@ -3,16 +3,6 @@
 use super::*;
 
 #[test]
-fn the_command_that_takes_the_dock_icon_away_says_it_does_so_at_once() {
-    // `Shell::set_over_fullscreen` changes the kind of the app in the same call (`set_activation_policy`), and the pill says the Dock icon is
-    // gone as it says it; the file's `over_fullscreen` is the one that waits for the next start (`shell::for_next_time`).
-    assert_eq!(
-        Command::RailOverFullScreen.detail(),
-        Some("Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back")
-    );
-}
-
-#[test]
 fn the_commands_that_name_both_verbs_in_one_title_are_these_three_and_each_has_its_reason() {
     // Row 37 of Rex's 40 small things: a command that flips a setting says the verb of the state it goes TO, so that a person needs no mark to read
     // what a press does. `state_titles_tests` pins the eight that do (`Enable x`, then `Disable x`). A title that says both verbs at once is for a

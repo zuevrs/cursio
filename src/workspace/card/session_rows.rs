@@ -586,7 +586,7 @@ impl Workspace {
 }
 
 /// What the tip of the row `No title (N)` says: they are all there, only not named.
-const NO_TITLE_IS_NOT_LOST: &str = tr_const!("The agent never gave these a title: each is called by the agent, and a press lists them by time");
+const NO_TITLE_IS_NOT_LOST: &str = tr_const!("The agent gave these no title; a press lists them by time");
 
 /// The picture of the Archive button of a row: the box, or on a session that is put away already the box with an arrow coming out of it,
 /// as the pin of a pinned session is a filled one (the third audit's S3-18: the two buttons of one row said "on" in two ways, and the

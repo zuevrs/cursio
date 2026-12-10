@@ -372,7 +372,7 @@ fn a_task_in_review_is_a_merge_card_once_its_folder_has_nothing_left_to_commit()
     // Files left: they are committed first, so Ship, and the card says what it said.
     assert_eq!(task_at("done", 3, "passing"), (Column::ReviewReady, "Fixed the parser. | Review, Ship".to_string()));
     // Checks that run: the card says what it waits for, as a task in Done did, and has no Merge yet.
-    assert_eq!(task_at("done", 0, "pending"), (Column::ReviewReady, "Waiting for checks: 2 of 3 still running | Review, Ship".to_string()));
+    assert_eq!(task_at("done", 0, "pending"), (Column::ReviewReady, "Checks: 2 of 3 running | Review, Ship".to_string()));
     // Merged: Done, and Archive is the button again.
     assert_eq!(task_at("done", 0, "merged"), (Column::IdleDone, "Merged into main as #12 | Open, Archive".to_string()));
     // Red: the person is called, and Fix CI is the button in front of Merge, which a red pull request never has.

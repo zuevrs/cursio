@@ -9,7 +9,7 @@ use crate::recent_paths::{self, Sources as Looked};
 
 /// What the list says when it has nothing in it.
 fn nothing() -> String {
-    tr!("No other folder yet. The folders of your other panes, and of the commands you ran, are listed here.").to_string()
+    tr!("No other folder yet").to_string()
 }
 
 /// What a window of another computer says: the folders that are remembered are this Mac's.

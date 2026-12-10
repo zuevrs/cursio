@@ -162,12 +162,12 @@ fn a_pull_request_with_nothing_against_it_has_the_one_button_merge_where_the_boa
     let (ready, graph) = (ok_pr(pr(12, five(CheckState::Passed, 0))), Ok(graph()));
     let plan = plan(&facts(&ready, &graph, None, true), None).unwrap();
     assert_eq!(plan.verdict, Verdict { words: "ready".into(), tone: Tone::Done, conflicts: None });
-    assert_eq!(plan.foot, Some(Foot { words: "Ready to merge".into(), tone: Tone::Done, button: Some(Button::Merge) }));
+    assert_eq!(plan.foot, Some(Foot { words: String::new(), tone: Tone::Done, button: Some(Button::Merge) }));
     assert_eq!(plan.tone, Tone::Done);
     assert_eq!(plan.checks, None, "all green: no line about the checks");
-    // A folder that is not a Task's has no sheet that merges: the words, and no button.
+    // A folder that is not a Task's has no sheet that merges: no button, and no foot.
     let plan = super::plan(&facts(&ready, &graph, None, false), None).unwrap();
-    assert_eq!(plan.foot, Some(Foot { words: "Ready to merge".into(), tone: Tone::Done, button: None }));
+    assert_eq!(plan.foot, None);
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn conflicts_have_one_button_that_fills_the_line_of_the_agent_and_the_count_and_
     assert_eq!(plan.head, Head { title: "Rename parse to read".into(), number: Some("#15".into()), state: "Open" });
     assert_eq!(plan.base, "main", "the verdict row says `Into main` at its left");
     assert_eq!(plan.verdict, Verdict { words: "3 conflicts".into(), tone: Tone::Waiting, conflicts: Some(3) });
-    assert_eq!(plan.foot, Some(Foot { words: "3 conflicts".into(), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }));
+    assert_eq!(plan.foot, Some(Foot { words: String::new(), tone: Tone::Waiting, button: Some(Button::ResolveConflicts) }));
     assert_eq!(plan.checks, Some("5 of 5 checks passed".to_string()), "something is not green, so the checks are told");
     // Two commits of his on his lane; the base's commits that made the clash are tinted with the number of places.
     let lanes: Vec<(Lane, Option<usize>)> = plan.rows.iter().map(|line| (line.lane, line.clashes)).collect();

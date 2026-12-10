@@ -48,16 +48,16 @@ fn held_line(hold: &Hold, number: u64, base: &str) -> (String, Line) {
 fn ready_lines(pr: &gitops::Pr, state: &worktree::State, branch: &str, base: &str, clean_days: u32) -> Vec<(String, Line)> {
     let passed = pr.checks.items.iter().filter(|check| check.state == CheckState::Passed).count();
     let checks = match passed {
-        0 => tr_f!("It has no checks to wait for, and it merges cleanly into {base}.", base = base),
-        passed => tr_n!(passed, "Its one check passed, and it merges cleanly into {base}.", "All {n} checks passed, and it merges cleanly into {base}.", base = base),
+        0 => tr!("No checks to wait for; no conflicts.").to_string(),
+        passed => tr_n!(passed, "Its check passed; no conflicts.", "All {n} checks passed; no conflicts."),
     };
     // What is in the pull request is what was pushed: the commits after the last push are the worktree's own, and are said so below.
     let goes = match state.ahead.saturating_sub(state.alone) {
-        0 => tr_f!("The commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced.", branch = branch, base = base),
+        0 => tr_f!("The commits of {branch} go into {base} as one commit (squash).", branch = branch, base = base),
         count => tr_n!(
             count,
-            "{n} commit of {branch} goes into {base} on GitHub as one commit (squash). It is never forced.",
-            "{n} commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced.",
+            "{n} commit of {branch} goes into {base} as one commit (squash).",
+            "{n} commits of {branch} go into {base} as one commit (squash).",
             branch = branch,
             base = base
         ),

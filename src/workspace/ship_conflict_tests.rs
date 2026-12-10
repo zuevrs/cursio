@@ -1,6 +1,6 @@
 //! A pull request that conflicts with its base is not shown as one that is fine (`fix45_pr_conflict_light`). The study `research10_branch_card`
 //! drew the fault: the chip in the head of the Changes panel had a green dot and the tooltip `#15 open, all checks passed` for a pull request
-//! that GitHub says is `CONFLICTING`, while the Board's card said `Conflicts with main: it cannot be merged yet`. The dot, the line of the tooltip
+//! that GitHub says is `CONFLICTING`, while the Board's card said `Conflicts with main`. The dot, the line of the tooltip
 //! and the words over the list of the checks now go by `Pr::holds`, the one list of what keeps a pull request from being merged, which the
 //! Board's Merge reads too. What the chip and its popover draw of it is in `card/ship_conflict_tests.rs`.
 
@@ -114,16 +114,16 @@ fn a_draft_that_conflicts_says_both() {
 fn the_conflict_names_the_branch_the_pull_request_goes_into_and_says_main_when_it_was_not_told() {
     let into_develop = gitops::Pr { base: "develop".into(), ..pull(PrState::Open, Mergeable::Conflicting, &[PASSED]) };
     assert_eq!(pr_said(&into_develop), "#12 open, conflicts with develop, all checks passed");
-    assert_eq!(conflict_said(&into_develop), "Conflicts with develop: it cannot be merged yet");
+    assert_eq!(conflict_said(&into_develop), "Conflicts with develop");
     let unsaid = gitops::Pr { base: String::new(), ..pull(PrState::Open, Mergeable::Conflicting, &[PASSED]) };
     assert_eq!(pr_said(&unsaid), "#12 open, conflicts with main, all checks passed");
-    assert_eq!(conflict_said(&unsaid), "Conflicts with main: it cannot be merged yet");
+    assert_eq!(conflict_said(&unsaid), "Conflicts with main");
 }
 
 #[test]
 fn the_sentence_of_a_conflict_is_the_words_of_the_boards_card() {
     // `overview/merge_tests.rs` pins the same line for the card of a task that is done, which says it through `conflict_said` now.
-    assert_eq!(conflict_said(&pull(PrState::Open, Mergeable::Conflicting, &[PASSED])), "Conflicts with main: it cannot be merged yet");
+    assert_eq!(conflict_said(&pull(PrState::Open, Mergeable::Conflicting, &[PASSED])), "Conflicts with main");
 }
 
 #[test]

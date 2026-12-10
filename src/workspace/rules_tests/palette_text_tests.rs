@@ -96,7 +96,7 @@ fn words_that_no_file_says_are_told_and_a_short_one_is_not_looked_for(cx: &mut T
         // The prefix alone names the search and asks for words.
         let (_guard, _handle, view) = open(cx, &root, "%");
         let said = told(cx, &view);
-        assert!(said.contains("narrowed: Text in files\n") && said.contains("nothing: Type words to look for in the files of this project\n"), "{said}");
+        assert!(said.contains("narrowed: Text in files\n") && said.contains("nothing: Type words to look for\n"), "{said}");
         assert!(said.contains("hint: Two letters or more"), "{said}");
     }
 }

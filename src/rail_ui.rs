@@ -1466,7 +1466,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
                 tr!("Set it up, and it says when it works, asks or is done").to_string()
             } else {
                 // Nothing it can run says that it asks: that stays a guess from its screen.
-                tr!("Set it up, and it says when it works or is done; a question is read off its screen").to_string()
+                tr!("Set it up, and it says when it works or is done").to_string()
             },
         ),
         Silence::Restart(_) => (

@@ -915,11 +915,11 @@ pub(super) fn keep_lines(idle: bool, each: bool, past: bool, archived: Option<bo
     let mut lines = vec![
         KeepLine { key: "eye-menu-idle", label: tr!("Programs that ended"), keep: Keep::Idle, ticked: idle, about: None },
         KeepLine { key: "eye-menu-each", label: tr!("Each busy pane"), keep: Keep::Each, ticked: each, about: None },
-        KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past, about: Some(tr!("Ended sessions, under their project")) },
+        KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past, about: Some(tr!("Under their project")) },
     ];
     // `archived` is `Some(on)` where the line is wanted: with the past rows on, and some sessions put away or the switch already on.
     if let Some(on) = archived {
-        lines.push(KeepLine { key: "eye-menu-archived", label: tr!("Show archived"), keep: Keep::Archived, ticked: on, about: Some(tr!("Archived ones, dimmed in the list")) });
+        lines.push(KeepLine { key: "eye-menu-archived", label: tr!("Show archived"), keep: Keep::Archived, ticked: on, about: Some(tr!("Dimmed in the list")) });
     }
     lines
 }
@@ -956,13 +956,9 @@ pub(super) fn eye_words(on: bool) -> &'static str {
     if on { tr!("Every tab") } else { tr!("Only what the agents do") }
 }
 
-/// What the tip of the eye says under its name: how the eye is used (its two parts, which state it is in), and the menu that a right press opens.
-pub(super) fn eye_tip_hint(on: bool) -> &'static str {
-    if on {
-        tr!("Back to all the tabs, a line each. Right-click: what the list keeps and how it is ordered")
-    } else {
-        tr!("List only the tabs with an agent in them, and how each is. Right-click: what the list keeps and how it is ordered")
-    }
+/// What the tip of the eye says under its name: the menu that a right press opens. Its name already says what a press does.
+pub(super) fn eye_tip_hint() -> &'static str {
+    tr!("Right-click: what the list keeps")
 }
 
 /// What the list of the closed tabs says when there is none to bring back.
@@ -3148,7 +3144,7 @@ impl Workspace {
                 .selected(activity)
                 // No tip over the menu of the eye while it is open.
                 .when(self.sidebar.menu.is_none(), |btn| {
-                    btn.tooltip(widgets::tip(eye_words(activity), Some(eye_tip_hint(activity)), None, theme))
+                    btn.tooltip(widgets::tip(eye_words(activity), Some(eye_tip_hint()), None, theme))
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx)))
                 // The order of the list: `Group by` (`eye_group`). A left press is what it always was.

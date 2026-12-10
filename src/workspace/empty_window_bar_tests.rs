@@ -1,10 +1,9 @@
 //! What the window with no tab says and keeps (`build156_when_things_go_away`, D1 to D3, the owner's A574 «и когда табов нет - есть страница с предложением создать»,
-//! after Tern's `Every tab closed.` and its bar that stays): the sentence, one quiet button that brings the closed tab back, and the bar with the buttons that have
+//! after Tern's bar that stays): one quiet button that brings the closed tab back, and the bar with the buttons that have
 //! a door in a window with no tab (Sessions, the plus, the search). A button whose door is not drawn here (the Board, a new task, the files, the one menu) is not in
 //! it, so none of them is a click that does nothing. The windows are GPUI's test platform.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::empty_window_bar::{EVERY_TAB_CLOSED, REOPEN};
 use super::popover_kit::{click, drawn, spots, window};
 use super::*;
 use crate::config::TabsLayout;
@@ -74,12 +73,6 @@ fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 /// The buttons of the bar that have no door in a window with no tab: the Board and a new task open sheets that are made from a tab's folder, the files are the panel of a
 /// pane's folder, the one menu's lines are the browser, the automations and the like, which this window does not draw, and the strip and the list are of tabs.
 const NO_DOOR: [&str; 9] = ["bar-new-task", "bar-board", "files", "bar-more", "tab-strip", "tabs-layout", "side-show", "projects-chip", "strip-scope-chip"];
-
-#[test]
-fn the_words_of_the_window_with_no_tab_are_the_sentence_and_the_button_of_tern() {
-    assert_eq!(EVERY_TAB_CLOSED, "Every tab closed.");
-    assert_eq!(REOPEN, "Reopen closed tab");
-}
 
 #[gpui_kit::test]
 fn the_window_with_no_tab_has_a_quiet_button_that_brings_the_closed_tab_back(cx: &mut TestAppContext) {

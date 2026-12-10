@@ -361,7 +361,7 @@ impl Workspace {
             .filter(|process| is_shell(process));
         let name = in_front.unwrap_or_else(crate::pty::shell_name);
         let Some(kind) = history::Kind::of(&name) else {
-            return (none, tr_f!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way.", name = name));
+            return (none, tr_f!("{name} is not read: only zsh, bash, fish and PowerShell are.", name = name));
         };
         let commands = self.history.commands(kind);
         if !commands.is_empty() {
@@ -378,7 +378,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, _| this.goto.again = None);
             }));
         }
-        (none, tr_f!("No command of {} has been kept yet.", kind.name()))
+        (none, tr_f!("No {} commands yet.", kind.name()))
     }
 
     /// Begins to read the sessions of the project in front and of the latest others, when they were never read or are old. Those of

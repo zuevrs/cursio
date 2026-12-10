@@ -80,9 +80,9 @@ impl Workspace {
         let palette = match &spec.pick {
             None => {
                 let hint = if spec.confirm.is_empty() {
-                    tr_f!("{plugin} asks \u{201c}{title}\u{201d}. Type it and press Enter; Esc leaves it.", plugin = who, title = spec.title)
+                    tr_f!("{plugin} asks \u{201c}{title}\u{201d}", plugin = who, title = spec.title)
                 } else {
-                    tr_f!("{plugin} asks \u{201c}{title}\u{201d}. Press Enter to {confirm}; Esc leaves it.", plugin = who, title = spec.title, confirm = spec.confirm)
+                    tr_f!("{plugin} asks \u{201c}{title}\u{201d}. Press Enter to {confirm}", plugin = who, title = spec.title, confirm = spec.confirm)
                 };
                 let ask = Ask { what: WHAT, state: prompt.to_string(), hint, preset: spec.value.clone() };
                 let said = if spec.placeholder.is_empty() { tr_f!("{plugin}: {title}", plugin = who, title = spec.title) } else { spec.placeholder.clone() };

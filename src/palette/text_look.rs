@@ -80,7 +80,7 @@ impl Look {
             Outcome::Failed(why) => (tr_f!("The files could not be looked through: {why}", why = why), None),
             Outcome::Found(found) if found.files.is_empty() && found.cut => (
                 tr!("The look took too long, and no file said these words yet").to_string(),
-                Some(tr!("Type more of the words to narrow it").to_string()),
+                Some(tr!("Type more to narrow it").to_string()),
             ),
             Outcome::Found(_) => (tr!("No file says these words").to_string(), None),
         }
@@ -139,8 +139,8 @@ impl Palette {
         }
         if rest.trim().is_empty() {
             return (
-                tr!("Type words to look for in the files of this project").to_string(),
-                Some(tr!("Two letters or more, found as they are written in a line").to_string()),
+                tr!("Type words to look for").to_string(),
+                Some(tr!("Two letters or more, in one line").to_string()),
             );
         }
         if text_find::Needle::new(rest).is_none() {

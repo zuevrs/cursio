@@ -33,7 +33,7 @@ impl Workspace {
             self.say_here(tr!("This tab is not in a project: there is nothing to rename").to_string(), false, cx);
             return;
         };
-        let hint = tr!("Type a name for this project, or nothing to use the folder's name. Enter sets it, Esc leaves.").to_string();
+        let hint = tr!("A name for this project, or nothing for the folder's name").to_string();
         let preset = self.config.project_name(&root);
         self.ask_about_project(&root, preset, hint, window, cx);
     }
@@ -46,7 +46,7 @@ impl Workspace {
         let root = PathBuf::from(state);
         let name = text.trim();
         if let Some(why) = name_fault(name) {
-            let hint = tr_f!("{why}. Type it again, or press Esc to leave.", why = why);
+            let hint = tr_f!("{why}. Type it again", why = why);
             self.ask_about_project(&root, name.to_string(), hint, window, cx);
             return true;
         }

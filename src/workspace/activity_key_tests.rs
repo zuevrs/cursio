@@ -1,4 +1,4 @@
-//! The key of the funnel of the tab list (b2515): Option-Command-I on a Mac and Control-Shift-I on a PC turn the filter over, `Show only what the agents do in the tab list`, as the palette's row and the
+//! The key of the funnel of the tab list (b2515): Option-Command-I on a Mac and Control-Shift-I on a PC turn the filter over, `Tab list: agents only`, as the palette's row and the
 //! funnel do, where the tabs stand in the list at the side; with the tabs along the top there is no funnel, and the key does nothing. The rows of the table (`keymap/table.rs`, `keymap/windows.rs`) are
 //! read here for what the key is on each system and that the palette says it; the window is GPUI's test platform with the app's own keys.
 

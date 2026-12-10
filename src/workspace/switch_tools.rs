@@ -23,7 +23,7 @@ pub(super) fn left_behind(product: Product, thread_line: Option<&str>, not_on_it
     if !thread_line.is_some_and(crate::agents::chat_line_has_tools) || !not_on_its_list() {
         return None;
     }
-    Some(tr_f!("{agent}'s own screen has none of Cursio's tools: only the Thread has them. Give, in Settings, Tools, puts them on its own list.", agent = product.name()))
+    Some(tr_f!("{agent}'s own screen has none of Cursio's tools: Give, in Settings, Tools, adds them.", agent = product.name()))
 }
 
 /// The words to say once the Thread is up again, for a Thread that comes back from the agent's own screen, or none. The model of a screen that tells it that Cursio's tools went says so to the

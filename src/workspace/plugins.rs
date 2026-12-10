@@ -146,9 +146,9 @@ pub(crate) fn shown_name(plugin: &PluginSummary) -> &str {
 pub(crate) fn removal_says(plugin: &PluginSummary) -> String {
     // A whole sentence for each case: the first is not a piece that another language may put in front of the second as it stands.
     if matches!(plugin.status, PluginStatus::Running | PluginStatus::Building) {
-        tr!("It is stopped first. Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.").to_string()
+        tr!("It is stopped first. Its folder, settings and data are deleted. This cannot be undone.").to_string()
     } else {
-        tr!("Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.").to_string()
+        tr!("Its folder, settings and data are deleted. This cannot be undone.").to_string()
     }
 }
 

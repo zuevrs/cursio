@@ -160,8 +160,8 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
     let default = found.default.as_deref();
     if found.candidates.is_empty() {
         let words = match default {
-            Some(default) => tr_f!("Nothing to clean up: no branch of {project} is merged into {default} or has lost its upstream.", project = project, default = default),
-            None => tr_f!("Nothing to clean up: no branch of {project} has lost its upstream, and there is no main or master to be merged into.", project = project),
+            Some(_) => tr!("Nothing to clean up").to_string(),
+            None => tr!("Nothing to clean up: no branch lost its upstream, and there is no main or master").to_string(),
         };
         return held(vec![words], left_alone);
     }
@@ -174,18 +174,18 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
         // One branch is said as one and all of several as none of them, never "1 of the 1" or "3 of the 3". Each is a whole sentence: the noun
         // is counted in the first two, and the verb follows the number of the unmerged ones in the third.
         let first = match (names.len(), names.len() == count) {
-            (1, true) => tr_f!("The branch you ticked is not in {into} as git sees it: {names}.", into = into, names = names[0]),
+            (1, true) => tr_f!("The ticked branch is not in {into}: {names}.", into = into, names = names[0]),
             (_, true) => tr_n!(
                 count,
-                "None of the {n} branch you ticked is in {into} as git sees it: {names}.",
-                "None of the {n} branches you ticked is in {into} as git sees it: {names}.",
+                "None of the {n} ticked branch is in {into}: {names}.",
+                "None of the {n} ticked branches is in {into}: {names}.",
                 into = into,
                 names = some_names(&names)
             ),
             (many, false) => tr_n!(
                 many,
-                "{n} of the {count} branches you ticked is not in {into} as git sees it: {names}.",
-                "{n} of the {count} branches you ticked are not in {into} as git sees it: {names}.",
+                "{n} of the {count} ticked branches is not in {into}: {names}.",
+                "{n} of the {count} ticked branches are not in {into}: {names}.",
                 count = count,
                 into = into,
                 names = some_names(&names)
@@ -194,13 +194,13 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
         let lines = vec![
             tr_n!(
                 names.len(),
-                "Its upstream is gone. A pull request that was squash-merged on GitHub looks like this, and so does work that was never merged.",
-                "Their upstream is gone. A pull request that was squash-merged on GitHub looks like this, and so does work that was never merged."
+                "Its upstream is gone: squash-merged on GitHub, or never merged.",
+                "Their upstream is gone: squash-merged on GitHub, or never merged."
             ),
             if count == 1 {
-                tr!("The tip is kept for 7 days: Undo brings the branch back.").to_string()
+                tr!("Undo brings the branch back for 7 days.").to_string()
             } else {
-                tr!("Each tip is kept for 7 days: Undo brings the branches back.").to_string()
+                tr!("Undo brings the branches back for 7 days.").to_string()
             },
         ];
         let lines = [vec![first], lines].concat();
@@ -217,8 +217,8 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
         };
     }
     let lead = match default {
-        Some(default) => tr_f!("Branches of {project} that are merged into {default}, or that lost their upstream on the remote. Nothing on the remote is touched.", project = project, default = default),
-        None => tr_f!("Branches of {project} that lost their upstream on the remote. There is no main or master, so none is checked against one.", project = project),
+        Some(_) => tr_f!("Branches of {project}. Nothing on the remote is touched.", project = project),
+        None => tr_f!("Branches of {project} without an upstream. There is no main or master to check against.", project = project),
     };
     let mut sections = Vec::new();
     let of_kind = |gone: bool| -> Vec<Row> {
@@ -226,12 +226,12 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
     };
     let (gone, merged) = (of_kind(true), of_kind(false));
     if !gone.is_empty() {
-        sections.push(Section { title: tr!("Upstream gone").to_string(), why: tr!("deleted on the remote, as a merged pull request leaves it").to_string(), rows: gone });
+        sections.push(Section { title: tr!("Upstream gone").to_string(), why: tr!("deleted on the remote").to_string(), rows: gone });
     }
     if !merged.is_empty() {
         let (title, why) = match default {
-            Some(default) => (tr_f!("Merged into {default}", default = default), tr_f!("every commit of them is in {default}", default = default)),
-            None => (tr!("Merged").to_string(), tr!("every commit of them is in the default branch").to_string()),
+            Some(default) => (tr_f!("Merged into {default}", default = default), String::new()),
+            None => (tr!("Merged").to_string(), String::new()),
         };
         sections.push(Section { title, why, rows: merged });
     }

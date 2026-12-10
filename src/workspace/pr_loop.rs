@@ -394,14 +394,14 @@ impl Reason {
             Reason::Cap => tr_f!("Stopped: {most} of {most} tries used", most = MOST_TRIES),
             Reason::Same(name) => tr_f!("Stopped: the same check failed twice ({})", short(name)),
             Reason::NoPush => tr!("Stopped: the agent did not push a fix").to_string(),
-            Reason::AgentGone => tr!("Stopped: the agent of this Thread is gone").to_string(),
-            Reason::Power => tr!("Stopped: the agent can do more or less than when you turned this on").to_string(),
+            Reason::AgentGone => tr!("Stopped: the agent is gone").to_string(),
+            Reason::Power => tr!("Stopped: the agent's power changed").to_string(),
             Reason::SendRefused(why) => tr_f!("Stopped: the agent did not take it ({})", short(why)),
             Reason::MergeRefused(why) => tr_f!("Stopped: GitHub did not merge it ({})", short(why)),
-            Reason::AgentInTerminal => tr!("Stopped: this Task's agent is in a Terminal pane, not a Thread").to_string(),
-            Reason::AgentLeft => tr!("Stopped: the agent is not in its Pane any more").to_string(),
+            Reason::AgentInTerminal => tr!("Stopped: the agent is in a Terminal pane").to_string(),
+            Reason::AgentLeft => tr!("Stopped: the agent left its Pane").to_string(),
             // Said in a sentence of its own: the longer one that said how the power moved ran past the three rows of the panel's line, and its end was cut off.
-            Reason::PowerUnread => tr!("Stopped: Cursio cannot tell what this agent may do").to_string(),
+            Reason::PowerUnread => tr!("Stopped: this agent's power is unknown").to_string(),
         }
     }
 
@@ -411,7 +411,7 @@ impl Reason {
     /// that gives the new agent the loop: the stop is kept because what the loop fixed at the switch was the first agent's power, not this one's (b969).
     pub(super) fn words_where(&self, an_agent_stands: bool) -> String {
         match self {
-            Reason::AgentLeft if an_agent_stands => tr!("Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)").to_string(),
+            Reason::AgentLeft if an_agent_stands => tr!("Stopped: another agent is in its Pane; turn the switch off and on").to_string(),
             _ => self.words(),
         }
     }

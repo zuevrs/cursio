@@ -712,13 +712,12 @@ fn a_folder_that_is_no_task_has_no_merge_button_even_where_nothing_holds_the_pul
     tell(cx, &scene, Some(pr(12, "feature", green())), graph("feature"), Some(Probe::Clean { base: "main".into() }));
     frame(cx, &scene);
     press_chip(cx, &scene);
-    show(cx, &scene, "branch-", "branch-foot");
+    show(cx, &scene, "branch-", "branch-verdict");
 
     assert_eq!(buttons(cx, &scene), Vec::<String>::new(), "the Board's sheet is for the tasks Cursio made: there is no button here");
     let root = folder_of(cx, &scene);
     let plan = cx.update(|cx| scene.workspace.read(cx).branch_plan_of(&root, cx)).expect("a plan");
-    let foot = plan.foot.expect("a foot line");
-    assert_eq!((foot.words.as_str(), foot.button), ("Ready to merge", None));
+    assert_eq!(plan.foot, None, "and no foot line: the row above says `ready`");
     let _ = fs::remove_dir_all(&repo);
 }
 

@@ -58,7 +58,7 @@ fn the_card_says_stopping_in_plain_words_and_the_miss_in_the_colour_of_a_warning
     assert_eq!(StopState::Idle.line(t), None);
     assert_eq!(StopState::Stopping { since: t }.line(after(t, 2_000)), Some(Line { words: "Stopping\u{2026}", amber: false }));
     let miss = StopState::DidNotStop { until: after(t, 12_000) }.line(after(t, 5_000)).expect("the line is up");
-    assert_eq!((miss.words, miss.amber), ("It did not stop. Open it to stop it yourself.", true));
+    assert_eq!((miss.words, miss.amber), ("It did not stop. Open it.", true));
     // The waiting is the button's word as well: one word for one state.
     assert_eq!(Act::Stop.reading(), STOPPING);
 }

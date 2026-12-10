@@ -1,7 +1,7 @@
 //! The window with no tab keeps more than its card (`build156_when_things_go_away`, D1 to D3; the owner's A574 «и когда табов нет - есть страница с предложением
-//! создать», after Tern, which says `Every tab closed.` and keeps its whole top bar, and Rex, which keeps its list's head over `No Sessions`).
+//! создать», after Tern, which keeps its whole top bar, and Rex, which keeps its list's head over `No Sessions`).
 //!
-//! D1: the first thing the window says is what happened, in Tern's words, and a quiet button gives the tab that was closed back (the key and the palette's line of the
+//! D1: a quiet button gives the tab that was closed back (the key and the palette's line of the
 //! same name were the only way; a person who has just closed the last tab looks for a button). D2: the bar stays. Its buttons that have a door in a window with no
 //! tab are the Sessions button (the one search, narrowed to the sessions: the panel of them is not drawn here, and a button that toggled it would show nothing), the
 //! plus (a new tab, and the list of the tabs that were closed under a right press) and the search; what the person hid stays hidden. The buttons that open what this
@@ -12,9 +12,6 @@
 
 use super::*;
 use crate::keymap::live::{keys_or, tip_keys};
-
-/// The sentence that the window says first, in Tern's words: what happened, before what to do.
-pub(super) const EVERY_TAB_CLOSED: &str = tr_const!("Every tab closed.");
 
 /// The quiet button that gives the tab that was closed back, in the words of the palette's line and the menu's (`Command::ReopenClosedTab`).
 pub(super) const REOPEN: &str = tr_const!("Reopen closed tab");

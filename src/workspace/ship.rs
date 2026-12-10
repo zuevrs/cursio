@@ -831,7 +831,7 @@ fn base_of(pr: &gitops::Pr) -> &str {
 /// The sentence for a pull request that conflicts with its base: the Board's card says it of a task that is done (`overview::merge::line_of`),
 /// and the popover of the chip says it over the list of the checks.
 pub(super) fn conflict_said(pr: &gitops::Pr) -> String {
-    tr_f!("Conflicts with {}: it cannot be merged yet", base_of(pr))
+    tr_f!("Conflicts with {}", base_of(pr))
 }
 
 impl Light {
@@ -2226,7 +2226,7 @@ impl Workspace {
             _ => None,
         };
         let title = cx.new(|cx| Field::new(tr!("Title"), theme, 13.0, window, cx));
-        let body = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 8).placeholder(tr!("What it is, and why (optional)")));
+        let body = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 8).placeholder(tr!("Optional")));
         let mut typing = vec![cx.subscribe_in(&title, window, |this, _, _: &FieldEvent, _, cx| {
             if let Some(sheet) = this.files.card.ship.sheet.as_mut()
                 && matches!(sheet.state, SheetState::Failed(_))

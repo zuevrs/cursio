@@ -349,7 +349,7 @@ impl Newer {
         // What the button does is the second sentence, one whole text for each way, so that a language words the button and its doing together.
         match &self.action {
             Action::OpenPage(_) => tr_f!("You have {installed}. Update opens the download page.", installed = installed),
-            Action::InWindow => tr_f!("You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.", installed = installed),
+            Action::InWindow => tr_f!("You have {installed}. Nothing restarts until you say so.", installed = installed),
             Action::RunLine { line, .. } => tr_f!("You have {installed}. Update runs `{line}`.", installed = installed, line = line),
             Action::TypeLine { line, words, .. } => tr_f!("You have {installed}. `{line}` will {words}.", installed = installed, line = line, words = words),
             Action::Told { .. } => tr_f!("You have {installed}. Update it in its own screen.", installed = installed),
@@ -362,7 +362,7 @@ impl Newer {
     /// the true one again. Every other row says what `detail` says, whatever the switch is.
     pub(super) fn detail_when(&self, by_itself: bool) -> String {
         match (&self.action, by_itself) {
-            (Action::InWindow, true) => tr_f!("You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when you are away and nothing is running or waiting for you. Later holds that back until you open Cursio again.", installed = self.installed),
+            (Action::InWindow, true) => tr_f!("You have {installed}. The new build starts by itself when you are away and nothing is running or waiting for you.", installed = self.installed),
             _ => self.detail(),
         }
     }

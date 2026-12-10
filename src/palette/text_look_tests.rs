@@ -98,7 +98,7 @@ fn a_look_that_was_cut_ends_its_rows_with_a_row_that_says_there_may_be_more_and_
     assert!(cut[..5].iter().all(|row| matches!(row.entry.choice, Choice::Text { .. })), "the rows of the files are what they were");
     let more = &cut[5];
     assert!(matches!(more.entry.choice, Choice::More { narrow: Narrow::Text, .. }), "{:?}", more.entry.choice);
-    assert!(more.entry.title.contains('2') && more.entry.title.contains("more"), "it says how many files there are so far, and that there may be more: {}", more.entry.title);
+    assert!(more.entry.title.contains('2') && more.entry.title.contains("so far"), "it says how many files there are so far, which is that there may be more: {}", more.entry.title);
     assert!(more.entry.detail.as_deref().is_some_and(|detail| detail.contains("narrow")), "and what to do: {:?}", more.entry.detail);
     assert!(more.group.is_empty() && more.entry.copy.is_none(), "a plain row, with nothing to copy");
     let whole = rows(Some(&look("needle", files(), false)), Some(&place), "needle");

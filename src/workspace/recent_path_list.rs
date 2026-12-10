@@ -12,7 +12,7 @@ use super::*;
 use crate::recent_paths::{self, Sources as Looked};
 
 /// What the list says when it has nothing in it.
-pub(super) const NOTHING: &str = tr_const!("No recent paths yet. The folders your panes are in, and the paths of the commands you ran in them, are listed here.");
+pub(super) const NOTHING: &str = tr_const!("No recent paths yet");
 
 /// What a window of another computer says: the commands and the folders that are remembered are this Mac's.
 pub(super) fn paths_not_here() -> String {
@@ -21,7 +21,7 @@ pub(super) fn paths_not_here() -> String {
 
 /// What the list of folders says when it has nothing in it.
 pub(super) const NO_FOLDERS: &str =
-    tr_const!("No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.");
+    tr_const!("No recent folders yet");
 
 /// What the list of folders of `Go to folder in new tab...` says when it has nothing in it: a path is what it is for, so the sentence says how one begins.
 pub(super) const NO_FOLDERS_BY_PATH: &str = tr_const!("No recent folders yet. Type a path that begins with / or ~ to go to a folder.");

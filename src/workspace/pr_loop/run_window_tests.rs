@@ -630,7 +630,7 @@ fn a_task_whose_agent_in_a_terminal_pane_has_a_power_that_cannot_be_read_stops_a
     terminal_agent::set_test_words(PANE, None);
     let (root, line) = fix_turned_on(cx, &scene, number_of(12));
 
-    assert_eq!(line, "Stopped: Cursio cannot tell what this agent may do");
+    assert_eq!(line, "Stopped: this agent's power is unknown");
     let record = record_of(cx, &scene, &root);
     assert_eq!((record.fix_stop.clone(), record.tries.sent), (Some(Reason::PowerUnread), 0));
     let typed = cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes());
@@ -647,7 +647,7 @@ fn a_task_with_no_agent_at_all_is_still_told_that_the_agent_is_gone(cx: &mut Tes
     let scene = seated(cx, &repo, Seat::Terminal(Some("zsh")));
     let (root, line) = fix_turned_on(cx, &scene, number_of(10));
 
-    assert_eq!(line, "Stopped: the agent of this Thread is gone");
+    assert_eq!(line, "Stopped: the agent is gone");
     assert_eq!(record_of(cx, &scene, &root).fix_stop, Some(Reason::AgentGone));
     assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);

@@ -57,7 +57,7 @@ impl Workspace {
     pub(super) fn ask_line_height(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (least, most) = adjustment_bounds();
         let hint = tr_f!(
-            "Type a line height adjustment in percent, from {least} to {most} (0 is the spacing the font gives). Enter sets it, Esc leaves.",
+            "Line height change in percent, from {least} to {most}; 0 is the font's own",
             least = least,
             most = most
         );
@@ -83,7 +83,7 @@ impl Workspace {
             }
             // Asked again, with what was typed and what is wrong with it said where the question was.
             Err(why) => {
-                let hint = tr_f!("{why}. Type it again, or press Esc to leave.", why = why);
+                let hint = tr_f!("{why}. Type it again", why = why);
                 self.ask_adjustment(text.trim().to_string(), hint, window, cx);
             }
         }

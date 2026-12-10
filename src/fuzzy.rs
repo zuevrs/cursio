@@ -241,14 +241,14 @@ impl Narrow {
     /// What the help says it is for.
     pub fn about(self) -> &'static str {
         match self {
-            Narrow::Commands => tr!("everything that can be done: commands, setup, other computers"),
-            Narrow::Agents => tr!("agents to start, and sessions to go back to"),
-            Narrow::Tabs => tr!("the tabs, and the projects they are in"),
-            Narrow::Files => tr!("the files of the project of this pane"),
-            Narrow::History => tr!("the commands you ran in the shell"),
-            Narrow::Words => tr!("the words that you and your agents said in Threads"),
-            Narrow::Text => tr!("the lines of the files that say the words, in this project"),
-            Narrow::Settings => tr!("the switches of the settings, to turn on or off"),
+            Narrow::Commands => tr!("commands, setup, computers"),
+            Narrow::Agents => tr!("start agents, resume sessions"),
+            Narrow::Tabs => tr!("tabs and their projects"),
+            Narrow::Files => tr!("files of this project"),
+            Narrow::History => tr!("commands you ran"),
+            Narrow::Words => tr!("words said in Threads"),
+            Narrow::Text => tr!("lines in this project's files"),
+            Narrow::Settings => tr!("settings to turn on or off"),
             Narrow::All | Narrow::Help => "",
         }
     }

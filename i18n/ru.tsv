@@ -324,16 +324,16 @@ Copy mode: select	Режим копирования: выделить
 Copy mode: swap selection ends	Режим копирования: поменять концы выделения
 Copy mode: type count	Режим копирования: ввести число
 Copy mode: copy	Режим копирования: копировать
-Puts the Terminal pane in front into copy mode: a cursor that the keys move over its screen and history	Включает режим копирования в панели терминала: курсор, который клавиши двигают по её экрану и истории
-Leaves copy mode and puts the pane back where it was scrolled to, as q does	Выходит из режима копирования и возвращает панель на прежнее место прокрутки, как клавиша q
-Moves the cursor with the next key: the arrows or h j k l, w b e, 0 and $, gg and G	Двигает курсор следующей клавишей: стрелки или h j k l, w b e, 0 и $, gg и G
-Opens the line that a search of the whole history is typed in, as / does	Открывает строку для поиска по всей истории, как клавиша /
-Waits for a letter and moves the cursor to it in the line, as f does	Ждёт букву и переводит курсор на неё в строке, как клавиша f
-Goes on to the next one of the letter last looked for in the line, as ; does	Переходит к следующей такой же букве в строке, как клавиша ;
-Starts a selection by character at the cursor, or lets it go, as v does	Начинает выделение по символам от курсора или снимает его, как клавиша v
-Moves the cursor to the other end of the selection, as o does	Переносит курсор на другой конец выделения, как клавиша o
-Takes the next digits as a number that the next move is done that many times for	Принимает следующие цифры как число повторов следующего движения
-Copies the selection and ends copy mode, as y does	Копирует выделенное и выходит из режима копирования, как клавиша y
+A cursor that the keys move over the screen and history	Курсор, который клавиши двигают по экрану и истории
+Same as q	Как клавиша q
+Same as the arrows, h j k l, w b e, 0 $, gg G	Как стрелки, h j k l, w b e, 0 $, gg G
+Same as /	Как клавиша /
+Same as f	Как клавиша f
+Same as ;	Как клавиша ;
+Same as v	Как клавиша v
+Same as o	Как клавиша o
+Digits repeat the next move	Цифры повторяют следующее движение
+Same as y	Как клавиша y
 # The number beside each colour of the scheme sheet, and the pair it is of, told when the pointer rests on it (src/theme_editor_ui.rs, b2773)
 Text on the background	Текст на фоне
 The window's own text on its surfaces	Текст самого окна на его поверхностях
@@ -438,7 +438,7 @@ Off the list; what runs there carries on	Убран из списка; то, ч�
 Opacity	Непрозрачность
 Pop Out Pane	Вынести панель в окно
 Remove {name}	Убрать {name}
-Remove {name} from the list? What runs there carries on. Enter removes it, Esc leaves it.	Убрать {name} из списка? То, что там запущено, продолжит работать. Enter убирает, Esc отменяет.
+Remove {name} from the list? What runs there carries on.	Убрать {name} из списка? То, что там запущено, продолжит работать.
 Select active pane highlight opacity…	Выберите непрозрачность выделения активной панели…
 Select active pane highlight strength…	Выберите силу выделения активной панели…
 Select cursor style…	Выберите вид курсора…
@@ -448,11 +448,11 @@ Selection background is the look’s own	Фон выделения — собс�
 Selection foreground is now {colour}	Текст выделения теперь {colour}
 Selection foreground is the cells’ own	Текст выделения — собственный у ячеек
 Strength	Сила
-Type a color such as #264f78, or nothing for the look’s own. Enter sets it, Esc leaves.	Введите цвет, например #264f78, или ничего — для цвета оформления. Enter применяет, Esc отменяет.
-Type a font size in points, from {least} to {most}. Enter sets it, Esc leaves.	Введите размер шрифта в пунктах, от {least} до {most}. Enter применяет, Esc отменяет.
+A color such as #264f78, or nothing for the look’s own	Цвет, например #264f78, или ничего — цвет оформления
+Font size in points, from {least} to {most}	Размер шрифта в пунктах, от {least} до {most}
 Type a size in points	Введите размер в пунктах
 Type a spacing: a percentage such as 10%, or points such as 1pt	Введите расстояние: проценты, например 10%, или пункты, например 1pt
-Type how far apart the characters are: a percentage such as 10%, or points such as 1pt; 0 is the width the font gives. Enter sets it, Esc leaves.	Введите, как далеко друг от друга стоят символы: проценты, например 10%, или пункты, например 1pt; 0 — ширина, которую задаёт шрифт. Enter применяет, Esc отменяет.
+Character spacing: a percentage like 10%, or points like 1pt; 0 is the font's own	Расстояние между символами: проценты, например 10%, или пункты, например 1pt; 0 — как у шрифта
 active pane highlight line border outline edge focus opacity percent transparency transparent faint fainter alpha terminal	выделение активная панель линия рамка граница контур край фокус непрозрачность процент прозрачность прозрачная бледная бледнее альфа терминал
 active pane highlight line border outline edge focus strength thin normal strong thick thickness width ring frame percent terminal	выделение активная панель линия рамка граница контур край фокус сила тонкая обычная сильная толстая толщина ширина кольцо процент терминал
 auto automatic program asks default usual	авто автоматически программа спрашивает обычный по умолчанию
@@ -477,10 +477,10 @@ sound volume loud louder quiet quieter softer silent tone tones bell beep ding n
 keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show	клавиатура сочетания клавиш горячие привязки шпаргалка справка список все показать
 A line height moves from {least} to {most} percent	Высота строки меняется от {least} до {most} процентов
 Line height is now {percent}	Высота строки теперь {percent}
-Type a line height adjustment in percent, from {least} to {most} (0 is the spacing the font gives). Enter sets it, Esc leaves.	Введите поправку к высоте строки в процентах, от {least} до {most} (0 — интервал, который задаёт шрифт). Enter применяет, Esc отменяет.
+Line height change in percent, from {least} to {most}; 0 is the font's own	Изменение высоты строки в процентах, от {least} до {most}; 0 — как у шрифта
 Type a number of percent	Введите число процентов
 {typed} is not a number of percent	{typed} — не число процентов
-{why}. Type it again, or press Esc to leave.	{why}. Введите ещё раз или нажмите Esc, чтобы выйти.
+{why}. Type it again	{why}. Введите ещё раз
 Regular	Обычная
 Medium	Средняя
 Quiet	Тихо
@@ -504,12 +504,12 @@ Change vertical padding…	Изменить вертикальные отсту�
 Change padding fill…	Изменить заливку отступов…
 Import from another terminal…	Импортировать из другого терминала…
 Select padding fill…	Выберите заливку отступов…
-Type the room at the two sides of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.	Введите отступ по бокам текста в пунктах, от {least} до {most}; обычный — {usual}. Enter применяет, Esc отменяет.
-Type the room under the last row of the text in points, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.	Введите отступ под последней строкой текста в пунктах, от {least} до {most}; обычный — {usual}. Enter применяет, Esc отменяет.
+Horizontal padding in points, {least} to {most}; {usual} is usual	Горизонтальный отступ в пунктах, {least}–{most}; обычный — {usual}
+Vertical padding in points, {least} to {most}; {usual} is usual	Вертикальный отступ в пунктах, {least}–{most}; обычный — {usual}
 Type a number of points	Введите число пунктов
 {typed} is not a number of points	{typed} — не число пунктов
 A padding goes from {least} to {most} points	Отступ меняется от {least} до {most} пунктов
-Type how long the cursor is lit, and then dark, in milliseconds, from {least} to {most}; {usual} is the usual. Enter sets it, Esc leaves.	Введите, сколько курсор горит, а затем не горит, в миллисекундах, от {least} до {most}; обычное значение — {usual}. Enter применяет, Esc отменяет.
+Blink interval in milliseconds, {least} to {most}; {usual} is usual	Интервал мигания в миллисекундах, {least}–{most}; обычный — {usual}
 Type a number of milliseconds	Введите число миллисекунд
 {typed} is not a number of milliseconds	{typed} — не число миллисекунд
 A blink interval goes from {least} to {most} milliseconds	Интервал мигания меняется от {least} до {most} миллисекунд
@@ -613,8 +613,8 @@ Ink	Цвет текста
 Show activity in tabs	Показывать активность во вкладках
 The dot and the turning dots on a tab that say how its agent is	Точка и вращающиеся точки на вкладке показывают, как дела у её агента
 # The two titles of the palette's command for the funnel of the tab list (b2515), which its key in the table of keys asks for too
-Show only what the agents do in the tab list	Показывать в списке вкладок только то, что делают агенты
-Show every tab in the tab list	Показывать в списке вкладок все вкладки
+Tab list: agents only	Список вкладок: только агенты
+Tab list: every tab	Список вкладок: все вкладки
 Tab icon tint	Оттенок значков вкладок
 Which color the pictures on the tab icons are drawn in	Каким цветом рисуются картинки на значках вкладок
 Accent	Акцент
@@ -1894,11 +1894,10 @@ Open a page	Откройте страницу
 Type an address above, or let an agent open one	Введите адрес выше или позвольте агенту открыть страницу
 Ask agent	Спросить агента
 Nothing yet	Пока ничего
-The pages you open here keep their logins between runs, in a store that only this app reads. The browser an agent drives never sees it.	Открытые здесь страницы сохраняют входы между запусками в хранилище, которое читает только это приложение. Браузер, которым управляет агент, его не видит.
+Logins are kept between runs, in a store that only this app reads. An agent’s browser never sees it.	Входы сохраняются между запусками в хранилище, которое читает только это приложение. Браузер агента его не видит.
 Clear browsing data	Очистить данные просмотра
 # src/workspace/browser_view.rs
-Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed	Установите Google Chrome, Chromium, Brave или Edge либо выберите один из установленных
-Or name one with CURSIO_BROWSER=/path/to/it	Или укажите браузер через CURSIO_BROWSER=/path/to/it
+Works with Chrome, Chromium, Brave and Edge	Работает с Chrome, Chromium, Brave и Edge
 CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь
 The browser process ended or closed its connection	Процесс браузера завершился или закрыл соединение
 Then Inspect picks an element for the agent	Затем «Исследовать» выберет элемент для агента
@@ -2140,7 +2139,7 @@ Something is being done: wait for it	Идёт другая операция: д�
 # src/workspace/git_bar/turn_card.rs
 The pull request could not be read: {error}	Не удалось прочитать пулл-реквест: {error}
 # src/workspace/go_to_directory.rs
-No other folder yet. The folders of your other panes, and of the commands you ran, are listed here.	Других папок пока нет. Здесь перечислены папки ваших других панелей и выполненных вами команд.
+No other folder yet	Других папок пока нет
 Go to folder types a cd, so it needs a shell at its prompt: this pane has a program in it	«Перейти в папку» вводит cd, поэтому нужна оболочка с приглашением: в этой панели запущена программа
 # src/workspace/handoff.rs
 {agent} was started without the hand-off brief: this shell cannot take a message of several lines as its first one	{agent} запущен без сводки передачи: эта оболочка не принимает многострочное сообщение первым
@@ -2252,13 +2251,13 @@ This pane is not a Thread, so it has no pictures to show	Эта панель —
 # src/workspace/plugin_places.rs
 Plugin · {name}	Плагин · {name}
 # src/workspace/plugin_prompt.rs
-{plugin} asks “{title}”. Type it and press Enter; Esc leaves it.	{plugin} спрашивает «{title}». Введите ответ и нажмите Enter; Esc — выйти.
-{plugin} asks “{title}”. Press Enter to {confirm}; Esc leaves it.	{plugin} спрашивает «{title}». Нажмите Enter: {confirm}; Esc — выйти.
+{plugin} asks “{title}”	{plugin} спрашивает «{title}»
+{plugin} asks “{title}”. Press Enter to {confirm}	{plugin} спрашивает «{title}». Нажмите Enter: {confirm}
 {plugin}: {title}	{plugin}: {title}
 Nothing to choose from. Type your own answer and press Enter.	Выбирать не из чего. Введите свой ответ и нажмите Enter.
 # src/workspace/proc_card.rs
 Left running by the agent. Stop asks one to end.	Оставлено запущенным агентом. «Остановить» просит процесс завершиться.
-Started in this pane. Stop asks one to end.	Запущено в этой панели. «Остановить» просит процесс завершиться.
+Stop asks one to end.	«Остановить» просит процесс завершиться.
 # src/workspace/quick_look.rs
 Quick Look looks at the screen of a Terminal	Quick Look смотрит на экран терминала
 Quick Look did not open	Quick Look не открылся
@@ -2275,11 +2274,11 @@ Quick Look “{name}”	Quick Look «{name}»
 # src/workspace/recent_agents.rs
 No recent agents	Нет недавних агентов
 # src/workspace/recent_path_list.rs
-No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.	Недавних папок пока нет. Здесь перечислены папки, в которых находятся ваши панели, и те, где запускались ваши команды или которые в них назывались.
+No recent folders yet	Недавних папок пока нет
 A program is in front here: nothing was typed	Здесь на переднем плане программа: ничего не введено
 # src/workspace/screen_link_list.rs
 Links are read from the screen of a Terminal	Ссылки считываются с экрана терминала
-No links on this screen. A web address, a link a program marked and the path of a file that is there are listed here.	На этом экране нет ссылок. Здесь перечислены веб-адреса, ссылки, отмеченные программой, и пути существующих файлов.
+No links on this screen	На этом экране нет ссылок
 # src/workspace/setting_asks.rs
 # src/workspace/setting_lists.rs
 top left corner	верх лево левый верхний угол
@@ -2941,9 +2940,9 @@ enter open the newest · esc	enter — открыть последний · esc
 Reply	Ответить
 Your own answer	Свой ответ
 Reply to {}	Ответить {}
-Cursio can’t see how {which} is	Cursio не видит, как дела у {which}
+Cursio can’t see how {which} is	Не видно, как дела у {which}
 Set it up, and it says when it works, asks or is done	Настройте его, и он сообщит, когда работает, спрашивает или закончил
-Set it up, and it says when it works or is done; a question is read off its screen	Настройте его, и он сообщит, когда работает или закончил; вопрос считывается с его экрана
+Set it up, and it says when it works or is done	Настройте его, и он сообщит, когда работает или закончил
 {which} is set up, but this one began before	{which} настроен, но этот запущен раньше
 Start it again, and it says how it is, and shows its subagents	Запустите его снова, и он сообщит, как дела, и покажет своих субагентов
 {percent}% left	осталось {percent}%
@@ -3789,7 +3788,7 @@ Run task	Запустить задачу
 Test task	Запустить тесты задачи
 Build task	Собрать задачу
 Stop task run	Остановить запуск задачи
-Starts the dev command in the task's Worktree on a port of its own, and opens the Browser on it	Запускает команду разработки в рабочем дереве задачи на собственном порту и открывает на нём Браузер
+Runs the dev command and opens the Browser on it	Запускает команду разработки и открывает на ней Браузер
 run task dev server start serve preview port localhost browser worktree npm pnpm yarn cargo open	запустить задача сервер разработки dev старт порт localhost браузер рабочее дерево npm pnpm yarn cargo открыть
 test task tests check worktree run jest pytest cargo npm	тест тесты проверка задача рабочее дерево запуск jest pytest cargo npm
 build task compile bundle release worktree run cargo npm make	сборка собрать задача компиляция рабочее дерево запуск cargo npm make
@@ -5078,30 +5077,28 @@ Starts it for a moment to list the sessions of this project.	Ненадолго 
 Asking…	Спрашиваем…
 # src/workspace/card/branch_block.rs
 Into {base}	В {base}
-Delete the ones that are merged or whose upstream is gone	Удалить те, что слиты или у которых пропал upstream
+Merged branches and those without an upstream	Слитые ветки и ветки без upstream
 # src/workspace/card/branch_cleanup.rs
 {shown} and 1 more	{shown} и ещё 1
 {shown} and {more} more	{shown} и ещё {more}
 Looking at the branches…	Смотрим ветки…
 The branches could not be read: {problem}	Не удалось прочитать ветки: {problem}
-Nothing to clean up: no branch of {project} is merged into {default} or has lost its upstream.	Убирать нечего: ни одна ветка проекта {project} не слита в {default} и не потеряла upstream.
-Nothing to clean up: no branch of {project} has lost its upstream, and there is no main or master to be merged into.	Убирать нечего: ни одна ветка проекта {project} не потеряла upstream, а main или master, в которые можно было бы слить, нет.
+Nothing to clean up	Убирать нечего
+Nothing to clean up: no branch lost its upstream, and there is no main or master	Убирать нечего: ни одна ветка не потеряла upstream, и нет main и master
 any branch	любой ветке
-The branch you ticked is not in {into} as git sees it: {names}.	Отмеченной ветки нет в {into}, как её видит git: {names}.
-None of the {n} branch you ticked is in {into} as git sees it: {names}.	Отмеченной ветки нет в {into}, как её видит git: {names}.	Ни одной из отмеченных веток ({n}) нет в {into}, как их видит git: {names}.	Ни одной из отмеченных веток ({n}) нет в {into}, как их видит git: {names}.
-{n} of the {count} branches you ticked is not in {into} as git sees it: {names}.	{n} из {count} отмеченных веток нет в {into}, как её видит git: {names}.	{n} из {count} отмеченных веток нет в {into}, как их видит git: {names}.	{n} из {count} отмеченных веток нет в {into}, как их видит git: {names}.
-Its upstream is gone. A pull request that was squash-merged on GitHub looks like this, and so does work that was never merged.	Её upstream удалён. Так выглядит пулл-реквест, слитый на GitHub через squash, и так же выглядит работа, которую так и не слили.	Их upstream удалён. Так выглядит пулл-реквест, слитый на GitHub через squash, и так же выглядит работа, которую так и не слили.	Их upstream удалён. Так выглядит пулл-реквест, слитый на GitHub через squash, и так же выглядит работа, которую так и не слили.
-The tip is kept for 7 days: Undo brings the branch back.	Последний коммит ветки хранится 7 дней: отмена вернёт ветку.
-Each tip is kept for 7 days: Undo brings the branches back.	Последний коммит каждой ветки хранится 7 дней: отмена вернёт ветки.
+The ticked branch is not in {into}: {names}.	Отмеченной ветки нет в {into}: {names}.
+None of the {n} ticked branch is in {into}: {names}.	Отмеченной ветки нет в {into}: {names}.	Ни одной из отмеченных веток ({n}) нет в {into}: {names}.	Ни одной из отмеченных веток ({n}) нет в {into}: {names}.
+{n} of the {count} ticked branches is not in {into}: {names}.	{n} из {count} отмеченных веток нет в {into}: {names}.	{n} из {count} отмеченных веток нет в {into}: {names}.	{n} из {count} отмеченных веток нет в {into}: {names}.
+Its upstream is gone: squash-merged on GitHub, or never merged.	Её upstream удалён: слита на GitHub через squash или так и не слита.	Их upstream удалён: слиты на GitHub через squash или так и не слиты.	Их upstream удалён: слиты на GitHub через squash или так и не слиты.
+Undo brings the branch back for 7 days.	Отмена вернёт ветку в течение 7 дней.
+Undo brings the branches back for 7 days.	Отмена вернёт ветки в течение 7 дней.
 Delete branches that are not merged?	Удалить неслитые ветки?
 Delete {n} branch anyway	Всё равно удалить {n} ветку	Всё равно удалить {n} ветки	Всё равно удалить {n} веток
-Branches of {project} that are merged into {default}, or that lost their upstream on the remote. Nothing on the remote is touched.	Ветки проекта {project}, слитые в {default} или потерявшие upstream в удалённом репозитории. Удалённый репозиторий не затрагивается.
-Branches of {project} that lost their upstream on the remote. There is no main or master, so none is checked against one.	Ветки проекта {project}, потерявшие upstream в удалённом репозитории. Веток main и master нет, поэтому слитость ни с чем не проверяется.
+Branches of {project}. Nothing on the remote is touched.	Ветки проекта {project}. Удалённый репозиторий не затрагивается.
+Branches of {project} without an upstream. There is no main or master to check against.	Ветки проекта {project} без upstream. Нет main и master, не с чем сверять.
 Upstream gone	Upstream удалён
-deleted on the remote, as a merged pull request leaves it	пропал из удалённого репозитория, как после слитого пулл-реквеста
+deleted on the remote	пропал из удалённого репозитория
 Merged into {default}	Слита в {default}
-every commit of them is in {default}	все их коммиты есть в {default}
-every commit of them is in the default branch	все их коммиты есть в ветке по умолчанию
 Deleting…	Удаляем…
 Delete {n} branch	Удалить {n} ветку	Удалить {n} ветки	Удалить {n} веток
 git does not see it as merged	git не считает её слитой
@@ -5128,14 +5125,13 @@ many conflicts	много конфликтов
 {total} of {total} checks passed	Пройдено проверок: {total} из {total}
 closed without merging	закрыт без слияния
 waiting for checks	ждёт проверок
-Ready to merge	Готов к слиянию
 merges cleanly	сливается без конфликтов
 not checked	не проверен
 {commits} commit	{commits} коммит	{commits} коммита	{commits} коммитов
 Fix failing checks and comments	Исправить упавшие проверки и замечания
-Asks the agent to fix red checks and new comments, {n} try at most	Просит агента исправить красные проверки и новые комментарии: не более {n} попытки	Просит агента исправить красные проверки и новые комментарии: не более {n} попыток	Просит агента исправить красные проверки и новые комментарии: не более {n} попыток
+Up to {n} try	До {n} попытки	До {n} попыток	До {n} попыток
 Merge when green	Слить, когда проверки зелёные
-Squash-merges once every check has passed and nothing is open	Сливает через squash, когда все проверки пройдены и ничего не осталось открытым
+Squash merge	Слияние через squash
 {count} file changed since {base}	Изменён {count} файл с {base}	Изменено {count} файла с {base}	Изменено {count} файлов с {base}
 nothing	ничего
 {path} ({n} place)	{path} ({n} место)	{path} ({n} места)	{path} ({n} мест)
@@ -5253,7 +5249,7 @@ All folders	Все папки
 Hide no title ({count})	Скрыть без названия ({count})
 No title ({count})	Без названия ({count})
 Only in Archived ({count})	Только в архиве ({count})
-The agent never gave these a title: each is called by the agent, and a press lists them by time	Агент не дал им названий: каждая называется так, как её назвал агент, а нажатие покажет их по времени
+The agent gave these no title; a press lists them by time	У этих сессий нет названия от агента; нажатие покажет их по времени
 Pin to the top	Закрепить вверху
 Open as Thread	Открыть как Тред
 Copy resume command	Копировать команду возобновления
@@ -5458,9 +5454,7 @@ A program has the whole screen: the file holds what it shows, not the scrollback
 quiet for {span}	молчит {span}
 # src/workspace/empty_window.rs
 Open repository…	Открыть репозиторий…
-Start a Thread to work with an agent, or a Terminal for a shell	Начните Тред, чтобы работать с агентом, или Терминал для оболочки
 # src/workspace/empty_window_bar.rs
-Every tab closed.	Все вкладки закрыты.
 The tab is in a window of its own: closing that window brings it back.	Вкладка в отдельном окне: если закрыть это окно, она вернётся.
 The tabs are in windows of their own: closing a window brings its tab back.	Вкладки в отдельных окнах: если закрыть окно, его вкладка вернётся.
 # src/workspace/files_choice.rs
@@ -5482,7 +5476,7 @@ That folder leads out of the project	Эта папка выходит за пр�
 Put their names on the line of the agent	Положить их имена в строку агента
 Hold {key} to pick more, Shift for a run	Удерживайте {key}, чтобы выбрать ещё, Shift — для диапазона
 # src/workspace/files_panel.rs
-No room for the files in a window this narrow: make it wider	В таком узком окне нет места для файлов: расширьте его
+Too narrow for the files	Слишком узко для файлов
 This computer is not in the config any more.	Этого компьютера больше нет в конфигурации.
 # src/workspace/files_view.rs
 No sessions in this folder	В этой папке нет сессий
@@ -5515,7 +5509,7 @@ Show one	Показать одну
 {folder} is not there any more, so this pane started somewhere else	{folder} больше нет, поэтому эта панель запустилась в другом месте
 {agent} is at work. {press} again to break it off and go on from where it is.	{agent} работает. Нажмите «{press}» ещё раз, чтобы прервать его и продолжить с того места, где он сейчас.
 {agent} is on {machine}: what you picked on its screen (model, effort, mode) is not read here, so the Thread keeps the choices it had.	{agent} работает на {machine}: то, что вы выбрали на его экране (модель, усилие, режим), здесь не читается, поэтому Тред сохраняет прежние настройки.
-{agent}'s own screen has none of Cursio's tools: only the Thread has them. Give, in Settings, Tools, puts them on its own list.	На собственном экране {agent} нет инструментов Cursio: они есть только в Треде. «Выдать» в разделе «Настройки, Инструменты» кладёт их в собственный список агента.
+{agent}'s own screen has none of Cursio's tools: Give, in Settings, Tools, adds them.	На собственном экране {agent} нет инструментов Cursio: «Выдать» в «Настройки, Инструменты» добавит их.
 Cursio's tools are back in this Thread. {agent}'s own screen had none of them.	Инструменты Cursio снова в этом Треде. На собственном экране {agent} их не было.
 Tab {n}	Вкладка {n}
 {name} has no Terminal here: its {profile} profile is not made.	У {name} здесь нет Терминала: профиль {profile} не создан.
@@ -5533,7 +5527,7 @@ Fix the comments	Исправить комментарии
 Resolve the conflicts with {base}	Разрешить конфликты с {base}
 Resolve the conflicts with its base	Разрешить конфликты с её базой
 Ask the agent to update PR #{number}	Попросить агента обновить PR #{number}
-Which issue or pull request? Type its number (123) or its address on GitHub, then Enter. Esc leaves.	Какой issue или пулл-реквест? Введите его номер (123) или адрес на GitHub и нажмите Enter. Esc — отмена.
+Which issue or pull request? Its number (123) or its address on GitHub	Какой issue или пулл-реквест? Номер (123) или адрес на GitHub
 GitHub answered with words that this window cannot read	GitHub ответил словами, которые это окно не может прочитать
 That ask does not fit the project as it is now.	Этот запрос не подходит проекту в его нынешнем состоянии.
 There is no folder to ask GitHub about: open one first.	Нет папки, о которой можно спросить GitHub: сначала откройте её.
@@ -5556,8 +5550,8 @@ This pane is not in a project folder, so there are no files to look through.	Э�
 Reading the files of this project…	Читаем файлы этого проекта…
 The commands of {name} are listed with {keys}.	Команды {name} показываются по {keys}.
 The commands of {name} are listed in the command history.	Команды {name} показываются в истории команд.
-The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way.	Команды читаются из zsh, bash, fish и PowerShell. {name} хранит их по-своему.
-No command of {} has been kept yet.	Ни одна команда {} пока не сохранена.
+{name} is not read: only zsh, bash, fish and PowerShell are.	{name} не читается: только zsh, bash, fish и PowerShell.
+No {} commands yet.	Команд {} пока нет.
 # src/workspace/handoff.rs
 Fork this session	Ответвить эту сессию
 Fork	Ответвить
@@ -5677,8 +5671,8 @@ Already going on	Уже идёт
 this window shows another Computer: a path of {} is not opened in it	это окно показывает другой Компьютер: путь ({}) в нём не открывается
 {shown}: it cannot be shown in the viewer	{shown}: это нельзя показать в просмотрщике
 # src/workspace/open_repo.rs
-Which git repository? Paste its address (https://github.com/owner/repo) or owner/repo, then Enter. Esc leaves.	Какой репозиторий git? Вставьте его адрес (https://github.com/owner/repo) или owner/repo и нажмите Enter. Esc — отмена.
-Where should it go? A folder that is not there yet is made for it. Enter clones it, Esc leaves.	Куда его положить? Если такой папки ещё нет, она будет создана. Enter — клонировать, Esc — отмена.
+Which git repository? Its address (https://github.com/owner/repo) or owner/repo	Какой репозиторий git? Адрес (https://github.com/owner/repo) или owner/repo
+Where should it go? A folder that is not there yet is made for it	Куда его положить? Если папки ещё нет, она будет создана
 Cloning {shown}… {said}	Клонируем {shown}… {said}
 Cloning {shown}…	Клонируем {shown}…
 {shown} did not open: {}	{shown} не открылся: {}
@@ -5696,12 +5690,12 @@ Stopped cloning {shown}. Nothing of it was kept.	Клонирование {shown
 Nothing waits for you	Вас ничто не ждёт
 # src/workspace/overview/merge.rs
 Merged into {base} as #{}	Слито в {base} как #{}
-Waiting for its check: it is still running	Ждём проверку: она ещё идёт
-Waiting for checks: {running} of {total} still running	Ждём проверки: {running} из {total} ещё идут
-Waiting for checks: GitHub did not say how one stands	Ждём проверки: GitHub не сообщил, в каком состоянии одна из них
-Waiting for a review: it cannot be merged without one	Ждём ревью: без него слить нельзя
-A draft: it cannot be merged yet	Черновик: пока слить нельзя
-Waiting for GitHub to say whether it merges cleanly	Ждём, что скажет GitHub: сливается ли без конфликтов
+Waiting for its check	Ждём проверку
+Checks: {running} of {total} running	Проверки: идут {running} из {total}
+Waiting for checks	Ждём проверки
+Waiting for a review	Ждём ревью
+A draft	Черновик
+Checking for conflicts	Проверяем конфликты
 # src/workspace/overview/steps.rs
 stopped {}	остановлено: {}
 waiting for {}	ждёт: {}
@@ -5711,7 +5705,7 @@ Quiet {minutes} min	Молчит {minutes} мин
 Same file as {head}{cut}	Тот же файл, что у {head}{cut}
 Both changed {cut}{tail}	Оба изменили {cut}{tail}
 # src/workspace/overview/stop.rs
-It did not stop. Open it to stop it yourself.	Не остановился. Откройте его и остановите сами.
+It did not stop. Open it.	Не остановился. Откройте его.
 # src/workspace/overview/trays.rs
 waiting	ждёт
 running	работает
@@ -5762,10 +5756,9 @@ exited with code {code}	завершился с кодом {code}
 Its agent was let go to save memory.	Его агент был отпущен, чтобы освободить память.
 # src/workspace/pane_ended_card.rs
 Terminal lost	Терминал потерян
-Nothing you type here is sent. What it printed stays on the screen.	Всё, что вы набираете здесь, не отправляется. Выведенное остаётся на экране.
+Nothing you type here is sent.	Всё, что вы набираете здесь, не отправляется.
 Terminal ended	Терминал завершён
 Terminal failed	Терминал завершился с ошибкой
-What it printed stays on the screen.	Выведенное остаётся на экране.
 # src/workspace/pane_view.rs
 Your next message wakes it.	Ваше следующее сообщение разбудит его.
 Services…	Службы…
@@ -5814,7 +5807,7 @@ Agent…	Агент…
 Track	Отслеживать
 Update Cursio on {machine}	Обновить Cursio на {machine}
 Lost the connection to {machine}. Reconnecting (try {tries}).	Связь с {machine} потеряна. Переподключаемся (попытка {tries}).
-Typing is paused: nothing you type now is sent. What runs there is not stopped by this, and if the server there is still up, each pane catches up with its program.	Ввод приостановлен: ничего из набранного сейчас не отправляется. То, что там запущено, от этого не останавливается, а если сервер там ещё работает, каждая панель догонит свою программу.
+Typing is paused. What runs there carries on if the server there is still up.	Ввод приостановлен. Всё, что там запущено, идёт своим ходом, если сервер там ещё работает.
 Cannot reconnect to {machine}: {short}.	Не удаётся переподключиться к {machine}: {short}.
 # src/workspace/panel_menu.rs
 New folder	Новая папка
@@ -5919,8 +5912,8 @@ Building…	Собираем…
 Needs approval	Нужно одобрение
 Invalid	Недействителен
 Off (safe mode)	Выключен (безопасный режим)
-It is stopped first. Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.	Сначала он останавливается. Его папка, одобрение, настройки, а также данные и журнал, которые он вёл, удаляются. Это нельзя отменить; чтобы вернуть его, установите заново.
-Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.	Его папка, одобрение, настройки, а также данные и журнал, которые он вёл, удаляются. Это нельзя отменить; чтобы вернуть его, установите заново.
+It is stopped first. Its folder, settings and data are deleted. This cannot be undone.	Сначала он останавливается. Его папка, настройки и данные удаляются. Это нельзя отменить.
+Its folder, settings and data are deleted. This cannot be undone.	Его папка, настройки и данные удаляются. Это нельзя отменить.
 The command	Команда
 Cursio did not allow what {plugin} asked for.	Cursio не разрешил то, о чём просил {plugin}.
 You are typing in that pane. Try again when you stop.	Вы печатаете в этой панели. Повторите, когда закончите.
@@ -5953,14 +5946,14 @@ Closed without merging	Закрыт без слияния
 Stopped: {most} of {most} tries used	Остановлено: использованы все попытки ({most} из {most})
 Stopped: the same check failed twice ({})	Остановлено: одна и та же проверка упала дважды ({})
 Stopped: the agent did not push a fix	Остановлено: агент не отправил исправление
-Stopped: the agent of this Thread is gone	Остановлено: агента этого Треда больше нет
-Stopped: the agent can do more or less than when you turned this on	Остановлено: агент может больше или меньше, чем когда вы это включили
+Stopped: the agent is gone	Остановлено: агента больше нет
+Stopped: the agent's power changed	Остановлено: возможности агента изменились
 Stopped: the agent did not take it ({})	Остановлено: агент не принял это ({})
 Stopped: GitHub did not merge it ({})	Остановлено: GitHub не слил это ({})
-Stopped: this Task's agent is in a Terminal pane, not a Thread	Остановлено: агент этой Задачи в панели Терминала, а не в Треде
-Stopped: the agent is not in its Pane any more	Остановлено: агента больше нет в его панели
-Stopped: Cursio cannot tell what this agent may do	Остановлено: Cursio не может определить, что этому агенту разрешено
-Stopped: another agent stands in its Pane now (turn the switch off and on to give it the loop)	Остановлено: в его панели теперь другой агент (выключите и включите переключатель, чтобы отдать ему цикл)
+Stopped: the agent is in a Terminal pane	Остановлено: агент в панели Терминала
+Stopped: the agent left its Pane	Остановлено: агент покинул панель
+Stopped: this agent's power is unknown	Остановлено: возможности агента неизвестны
+Stopped: another agent is in its Pane; turn the switch off and on	Остановлено: в панели другой агент; выключите и включите переключатель
 asking the agent	просим агента
 waiting for the checks	ждём проверки
 no check has passed yet, it will not merge on none	ни одна проверка ещё не пройдена, без них слияния не будет
@@ -6026,11 +6019,11 @@ Run a command	Выполнить команду
 # src/workspace/prompts.rs
 The prompts of the library could not be read: {problem}	Не удалось прочитать промпты из библиотеки: {problem}
 No prompts yet. Select text and run Save Selection as Prompt, or add one in Settings.	Промптов пока нет. Выделите текст и выберите «Сохранить выделенное как промпт» либо добавьте промпт в настройках.
-What goes in {{{{{variable}}}}} of “{}”? Type it and press Enter; Esc leaves the prompt.	Что подставить в {{{{{variable}}}}} промпта «{}»? Введите и нажмите Enter; Esc — выйти из промпта.
+What goes in {{{{{variable}}}}} of “{}”?	Что подставить в {{{{{variable}}}}} промпта «{}»?
 This prompt has more than one line, and the program in this pane would run each line as it came. Put the keyboard in a Thread, or in a program that takes a paste as one piece.	В этом промпте больше одной строки, а программа в этой панели выполнит каждую строку по мере поступления. Переключите ввод на Тред или на программу, которая принимает вставку целиком.
-Name the prompt: lowercase letters, digits and -. Enter keeps it in the library, Esc leaves it.	Назовите промпт: строчные буквы, цифры и -. Enter сохранит его в библиотеке, Esc — отмена.
+Name the prompt: lowercase letters, digits and -	Назовите промпт: строчные буквы, цифры и -
 Kept as the prompt {name}: Insert Prompt finds it.	Сохранено как промпт {name}: «Вставить промпт» найдёт его.
-{why}. Name the prompt again, or press Esc to leave it.	{why}. Назовите промпт ещё раз или нажмите Esc, чтобы выйти.
+{why}. Name the prompt again	{why}. Назовите промпт ещё раз
 # src/workspace/rail_agents.rs
 Parked · {place}	Отложено · {place}
 Parked	Отложено
@@ -6054,7 +6047,7 @@ its logo	её логотип
 its initials	её инициалы
 the prompt	приглашение оболочки
 # src/workspace/recent_path_list.rs
-No recent paths yet. The folders your panes are in, and the paths of the commands you ran in them, are listed here.	Недавних путей пока нет. Здесь перечислены папки, в которых находятся ваши панели, и пути команд, которые вы в них выполняли.
+No recent paths yet	Недавних путей пока нет
 # src/workspace/restart.rs
 This Cursio server was started by an older app. Quit Cursio with “Quit and End All Panes” and open it again to restart a shell.	Этот сервер Cursio запущен более старым приложением. Завершите Cursio командой «Завершить, остановив все панели» и откройте снова, чтобы перезапустить оболочку.
 This Computer is not connected now. Try again when it is back.	Этот Компьютер сейчас не подключён. Повторите, когда он вернётся.
@@ -6142,7 +6135,7 @@ gh is not signed in.	gh не выполнил вход.
 gh, the GitHub command line, is not installed.	gh, командная строка GitHub, не установлен.
 This branch and the one it follows have each moved: merge or rebase in a terminal.	Эта ветка и та, за которой она следует, разошлись: слейте или перебазируйте в терминале.
 The remote has commits that this branch does not: pull first.	В удалённом репозитории есть коммиты, которых нет в этой ветке: сначала получите их.
-Conflicts with {}: it cannot be merged yet	Конфликты с {}: пока слить нельзя
+Conflicts with {}	Конфликты с {}
 all checks passed	все проверки пройдены
 no checks	проверок нет
 what the checks say is not known	что говорят проверки, неизвестно
@@ -6159,7 +6152,7 @@ Message ({} commits)	Сообщение (коммитов: {})
 Already up to date	Уже актуально
 Pulled, as a fast-forward	Получено перемоткой (fast-forward)
 Git has not said where the branch stands yet: try again in a moment	Git ещё не сообщил, в каком состоянии ветка: повторите через мгновение
-What it is, and why (optional)	Что это и зачем (необязательно)
+Optional	Необязательно
 Find a branch, or name a new one	Найдите ветку или назовите новую
 No agent is open: the failure of the check was copied to the clipboard	Ни один агент не открыт: сбой проверки скопирован в буфер обмена
 {branch} into	{branch} — в
@@ -6188,8 +6181,7 @@ Programs that ended	Завершённые программы
 Each busy pane	Каждая занятая панель
 Every tab	Каждая вкладка
 Only what the agents do	Только то, что делают агенты
-Back to all the tabs, a line each. Right-click: what the list keeps and how it is ordered	Обратно ко всем вкладкам, по строке на каждую. Правый щелчок: что хранит список и как он упорядочен
-List only the tabs with an agent in them, and how each is. Right-click: what the list keeps and how it is ordered	Показывать только вкладки с агентом и состояние каждого. Правый щелчок: что хранит список и как он упорядочен
+Right-click: what the list keeps	Правый клик: что хранит список
 Started by {who}	Запущено: {who}
 New tab in {}	Новая вкладка в {}
 All tabs	Все вкладки
@@ -6310,10 +6302,10 @@ Not yet: {}	Пока нельзя: {}
 {number} was closed without being merged, so there is nothing to merge.	{number} закрыт без слияния, поэтому сливать нечего.
 {} Fix it, and push.	{} Исправьте это и отправьте.
 {} Open the tab, resolve the conflicts and push.	{} Откройте вкладку, разрешите конфликты и отправьте.
-It has no checks to wait for, and it merges cleanly into {base}.	Ждать проверок не нужно, и в {base} он сливается без конфликтов.
-Its one check passed, and it merges cleanly into {base}.	Все проверки пройдены, и в {base} он сливается без конфликтов.	Все проверки пройдены, и в {base} он сливается без конфликтов.	Все проверки пройдены, и в {base} он сливается без конфликтов.
-The commits of {branch} go into {base} on GitHub as one commit (squash). It is never forced.	Коммиты ветки {branch} попадают в {base} на GitHub одним коммитом (squash). Принудительно — никогда.
-{n} commit of {branch} goes into {base} on GitHub as one commit (squash). It is never forced.	{n} коммит ветки {branch} попадает в {base} на GitHub одним коммитом (squash). Принудительно — никогда.	{n} коммита ветки {branch} попадают в {base} на GitHub одним коммитом (squash). Принудительно — никогда.	{n} коммитов ветки {branch} попадают в {base} на GitHub одним коммитом (squash). Принудительно — никогда.
+No checks to wait for; no conflicts.	Ждать проверок не нужно, конфликтов нет.
+Its check passed; no conflicts.	Все проверки пройдены, конфликтов нет.	Все проверки пройдены, конфликтов нет.	Все проверки пройдены, конфликтов нет.
+The commits of {branch} go into {base} as one commit (squash).	Коммиты {branch} войдут в {base} одним коммитом (squash).
+{n} commit of {branch} goes into {base} as one commit (squash).	{n} коммит {branch} войдёт в {base} одним коммитом (squash).	{n} коммита {branch} войдут в {base} одним коммитом (squash).	{n} коммитов {branch} войдут в {base} одним коммитом (squash).
 {n} commit after the last push is not in it.	{n} коммит после последней отправки в него не попал.	{n} коммита после последней отправки в него не попали.	{n} коммитов после последней отправки в него не попали.
 {n} file in the worktree is not committed.	{n} файл в рабочем дереве не закоммичен.	{n} файла в рабочем дереве не закоммичены.	{n} файлов в рабочем дереве не закоммичены.
 {} {base} in your folder is behind until you pull.	{} {base} в вашей папке отстаёт, пока вы не получите изменения.
@@ -6339,8 +6331,8 @@ Thread copied as markdown	Тред скопирован как markdown
 {n} update	{n} обновление	{n} обновления	{n} обновлений
 {} {} is out	{} {}: вышла новая версия
 You have {installed}. Update opens the download page.	У вас {installed}. «Обновить» откроет страницу загрузки.
-You have {installed}. Update brings the new build in beside this one; nothing restarts until you say so.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; ничего не перезапускается, пока вы не скажете.
-You have {installed}. Update brings the new build in beside this one; Cursio starts it by itself when you are away and nothing is running or waiting for you. Later holds that back until you open Cursio again.	У вас {installed}. «Обновить» устанавливает новую сборку рядом с этой; Cursio запускает её сам, когда вас нет на месте и ничего не работает и не ждёт вас. «Позже» откладывает это, пока вы снова не откроете Cursio.
+You have {installed}. Nothing restarts until you say so.	У вас {installed}. Ничего не перезапустится, пока вы не скажете.
+You have {installed}. The new build starts by itself when you are away and nothing is running or waiting for you.	У вас {installed}. Новая сборка запустится сама, когда вас нет и ничего не идёт и не ждёт вас.
 You have {installed}. Update runs `{line}`.	У вас {installed}. «Обновить» запускает `{line}`.
 You have {installed}. `{line}` will {words}.	У вас {installed}. `{line}` по словам самого агента: «{words}».
 {versions} · `{line}` will {words}.	{versions} · `{line}` по словам самого агента: «{words}».
@@ -6381,8 +6373,8 @@ Press Update to try again	Нажмите «Обновить», чтобы пов
 Downloading.	Скачиваем.
 Opening the download.	Открываем загрузку.
 Checking the new build.	Проверяем новую сборку.
-Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. {keeps}	Скачано и проверено. «Перезапустить для обновления» откроет новую сборку и закроет это окно; ваши панели и агенты продолжат работать. {keeps}
-Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is.	Скачано и проверено. Эта сборка говорит на другом языке, чем сервер, который держит ваши панели, поэтому они не смогут в ней продолжить. «Обновить и завершить панели» закроет их и откроет новую сборку; «Не сейчас» оставит всё как есть.
+Downloaded and checked. Your panes and agents keep running. {keeps}	Скачано и проверено. Панели и агенты продолжат работать. {keeps}
+Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.	Скачано и проверено. Панели не смогут продолжить в этой сборке; «Обновить и завершить панели» закроет их.
 The download matches the checksums that this release signed.	Скачанный файл совпадает с контрольными суммами, которые подписал этот релиз.
 This release is not signed, so only its own checksum was checked.	Этот релиз не подписан, поэтому проверена только его собственная контрольная сумма.
 Starting the new build.	Запускаем новую сборку.
@@ -7568,7 +7560,6 @@ The last check of it failed	Последняя проверка не удала�
 It is not installed any more	Он больше не установлен
 choose	выбрать
 starts	запускает
-Choose what runs in it	Выберите, что в нём запускается
 # src/chat_ui/stops.rs
 Copy diagram as image	Копировать диаграмму как изображение
 Edit message	Править сообщение
@@ -8121,9 +8112,9 @@ Go to your next message	Перейти к вашему следующему со
 Scroll the Thread up a page	Прокрутить Тред на страницу вверх
 Scroll the Thread down a page	Прокрутить Тред на страницу вниз
 Go to the start of the Thread	Перейти к началу Треда
-Select the output of the last command	Выделить вывод последней команды
-Copy the output of the last command	Скопировать вывод последней команды
-Select the output of the command under the pointer	Выделить вывод команды под указателем
+Select the last output	Выделить последний вывод
+Copy the last output	Скопировать последний вывод
+Select output under the pointer	Выделить вывод под указателем
 Emoji and symbols	Эмодзи и символы
 New Thread on computer	Новый Тред на компьютере
 Pin tab	Закрепить вкладку
@@ -8445,7 +8436,7 @@ Enable extended palette	Включить расширенную палитру
 Enable idle processes in activity	Включить показ простаивающих процессов в активности
 Enable each process in tabs	Включить показ каждого процесса во вкладках
 Change interface style…	Изменить стиль интерфейса…
-Hide the tab list until it is needed	Скрывать список вкладок, пока он не нужен
+Auto-hide the tab list	Автоскрытие списка вкладок
 Always show the tab list	Всегда показывать список вкладок
 Customize view	Настроить вид
 Hide the tab list	Скрыть список вкладок
@@ -8494,11 +8485,11 @@ Exit full screen	Выйти из полноэкранного режима
 Put the files panel back beside the panes	Вернуть панель файлов рядом с панелями
 Show all floating panes	Показать все плавающие панели
 Hide git blame	Скрыть git blame
-Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back	Сразу убирает значок Cursio из Dock: приложение живёт в строке меню. Повторите, чтобы вернуть
+Hides the Dock icon; again to bring it back	Скрывает значок в Dock; повторно возвращает его
 Removes the task's Worktree	Удаляет Рабочее дерево задачи
-Installs the waiting update once nothing is running or waiting for you and you have been away a few minutes	Устанавливает ожидающее обновление, когда ничего не работает и не ждёт вас, а вы отошли на несколько минут
+Installs the update once nothing runs or waits for you	Установит обновление, когда ничего не работает и не ждёт вас
 Takes target and .next out of the task's Worktree	Убирает target и .next из Рабочего дерева задачи
-Lists merged branches and those whose upstream is gone, to delete the ticked ones	Показывает слитые ветки и те, у которых исчез upstream, чтобы удалить отмеченные
+Merged branches and those whose upstream is gone	Слитые ветки и ветки, чей upstream удалён
 Select notification position…	Выберите расположение уведомлений…
 Select Terminal font style…	Выберите начертание шрифта терминала…
 Style	Стиль
@@ -8765,7 +8756,6 @@ Remove agent status	Убрать статус агентов
 Check setup	Проверить настройку
 so the rail knows what Claude Code and Codex are doing	чтобы боковая полоса знала, что делают Claude Code и Codex
 takes Cursio's lines out of their settings again	снова убирает строки Cursio из их настроек
-what is set up for Cursio, and what is not	что настроено для Cursio, а что нет
 setup hooks claude codex status rail install enable onboarding	настройка хуки статус боковая полоса установить включить знакомство
 setup hooks claude codex status rail uninstall disable remove	настройка хуки статус боковая полоса удалить выключить убрать
 setup doctor check onboarding help what is missing status machines	настройка проверка знакомство помощь чего не хватает статус машины
@@ -8800,7 +8790,6 @@ Thread settings	Настройки Треда
 omp's settings, in this Thread	настройки omp в этом Треде
 thread settings omp config preferences options configure /settings	настройки треда omp конфигурация параметры опции настроить /settings
 {why}, so a press changes nothing	{why}, поэтому нажатие ничего не меняет
-{page} settings	Настройки: {page}
 theme colour color scheme	тема цвет цветовая схема
 The desktop shows faintly through the window	Рабочий стол слабо просвечивает сквозь окно
 Solid panels and controls, as Cursio always looked	Сплошные панели и элементы управления, как было в Cursio всегда
@@ -8810,8 +8799,7 @@ open in a tab	открыть во вкладке
 project folder repo repository git switch go to open recent	проект папка репозиторий переключить перейти открыть недавние
 project folder switch go to open recent directory plain	проект папка переключить перейти открыть недавние каталог простая
 session resume thread chat conversation	сессия возобновить тред чат разговор
-{n} file so far, and there may be more	пока {n} файл, и могут быть ещё	пока {n} файла, и могут быть ещё	пока {n} файлов, и могут быть ещё
-{prefix} for {} only	{prefix}: только {}
+{n} file so far	пока {n} файл	пока {n} файла	пока {n} файлов
 reopen closed tab restore undo	открыть закрытую вкладку снова восстановить отменить
 key mode keys vim tmux overlay temporary turn on	режим клавиш клавиши vim tmux наложение временный включить
 join attach second screen running session	присоединиться подключиться второй экран запущенная сессия
@@ -8822,7 +8810,6 @@ recent folder directory cd change go lately	недавняя папка ката
 link links address url web path file screen	ссылка ссылки адрес url веб путь файл экран
 revision commit version history older previous earlier view file show git	ревизия коммит версия история старше предыдущая ранее посмотреть файл показать
 go to switch tab	перейти переключить вкладка
-Go to a tab, session, file or command	Перейти к вкладке, сессии, файлу или команде
 Insert a prompt	Вставить промпт
 Change the key of…	Изменить клавишу команды…
 Type it, then Enter	Введите, затем Enter
@@ -8864,12 +8851,11 @@ insert	вставить
 go	перейти
 copy	копировать
 {n} Threads are looked through	Просматривается Тредов: {n}	Просматривается Тредов: {n}	Просматривается Тредов: {n}
-Type words that you or an agent said in one	Введите слова, которые вы или агент сказали в одном из них
-Words of three letters or more are looked for	Ищутся слова из трёх букв и больше
+Type a few words	Введите несколько слов
+Words of three letters or more	Слова от трёх букв
 No Thread says these words	Ни один Тред не содержит этих слов
 {n} files in this project	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}
-Type part of a name or of its folder	Введите часть имени или его папки
-Nothing in {} matches	В разделе «{}» ничего не найдено
+Type part of a name	Введите часть имени
 Light theme	Светлая тема
 Dark theme	Тёмная тема
 keep	оставить
@@ -8892,14 +8878,14 @@ Agents and sessions	Агенты и сессии
 Words in Threads	Слова в Тредах
 Text in files	Текст в файлах
 Prefixes	Префиксы
-everything that can be done: commands, setup, other computers	всё, что можно сделать: команды, настройка, другие компьютеры
-agents to start, and sessions to go back to	агенты для запуска и сессии, к которым можно вернуться
-the tabs, and the projects they are in	вкладки и проекты, в которых они находятся
-the files of the project of this pane	файлы проекта этой панели
-the commands you ran in the shell	команды, которые вы выполняли в оболочке
-the words that you and your agents said in Threads	слова, которые вы и ваши агенты говорили в Тредах
-the lines of the files that say the words, in this project	строки файлов этого проекта, в которых есть эти слова
-the switches of the settings, to turn on or off	переключатели настроек: включить или выключить
+commands, setup, computers	команды, настройка, компьютеры
+start agents, resume sessions	запуск агентов, возврат к сессиям
+tabs and their projects	вкладки и их проекты
+files of this project	файлы этого проекта
+commands you ran	команды, которые вы выполняли
+words said in Threads	слова из Тредов
+lines in this project's files	строки файлов этого проекта
+settings to turn on or off	настройки: включить или выключить
 # src/palette/plugin_pick.rs
 Use “{text}”	Использовать «{text}»
 with {n} picked	с выбранными: {n}	с выбранными: {n}	с выбранными: {n}
@@ -8912,10 +8898,10 @@ use it	использовать
 Looking through the files…	Просматриваем файлы…
 The files could not be looked through: {why}	Не удалось просмотреть файлы: {why}
 The look took too long, and no file said these words yet	Поиск занял слишком много времени, и пока ни один файл не содержит этих слов
-Type more of the words to narrow it	Введите больше слов, чтобы сузить поиск
+Type more to narrow it	Введите больше, чтобы сузить
 No file says these words	Ни один файл не содержит этих слов
-Type words to look for in the files of this project	Введите слова для поиска в файлах этого проекта
-Two letters or more, found as they are written in a line	Две буквы и больше, ищутся так, как написаны в строке
+Type words to look for	Введите слова для поиска
+Two letters or more, in one line	Две буквы и больше, в одной строке
 Words of two letters or more are looked for in the files	В файлах ищутся слова из двух букв и больше
 
 # Scene card: src/chat_ui/scene_card.rs, src/palette.rs
@@ -8964,7 +8950,7 @@ Menu bar	Строка меню
 Change quick terminal display	Сменить экран быстрого терминала
 Pin quick terminal to…	Прикрепить быстрый терминал к…
 Keep quick terminal on top	Держать быстрый терминал поверх
-Let quick terminal hide when focus is lost	Скрывать быстрый терминал при потере фокуса
+Hide quick terminal on focus loss	Скрывать быстрый терминал при потере фокуса
 Select quick terminal edge…	Выбрать край для быстрого терминала…
 Edge	Край
 Quick terminal edge	Край быстрого терминала
@@ -9424,8 +9410,8 @@ Compacting…	Сжатие…
 Reading {names} sessions…	Читаем сессии: {names}…
 Archive (kept, not deleted)	Архивировать (сохраняется, не удаляется)
 Archive these {n}	Архивировать эти {n}
-Ended sessions, under their project	Завершённые сессии, под своим проектом
-Archived ones, dimmed in the list	Архивные, приглушены в списке
+Under their project	Под своим проектом
+Dimmed in the list	Приглушены в списке
 Cursio cannot hear it yet	Cursio пока его не слышит
 Cursio hears only part of it	Cursio слышит его только частично
 # the steps and the outcome of putting Cursio on a Computer (`remote_update::Step`, `Outcome`): each a sentence of its own, put one after the other
@@ -9600,7 +9586,7 @@ focus back history walk step undo previous earlier older pane this project folde
 Rename project…	Переименовать проект…
 rename project name call called title label folder group session logo change give	переименовать проект имя название назвать называется заголовок метка папка группа сессия логотип изменить дать
 This tab is not in a project: there is nothing to rename	Эта вкладка не в проекте: переименовывать нечего
-Type a name for this project, or nothing to use the folder's name. Enter sets it, Esc leaves.	Введите название проекта или ничего, чтобы использовать название папки. Enter применяет, Esc отменяет.
+A name for this project, or nothing for the folder's name	Название проекта или ничего — название папки
 Project is called by its folder's name	Проект называется по названию папки
 Project is now called {name}	Проект теперь называется {name}
 Server: {state}	Сервер: {state}

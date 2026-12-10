@@ -1,4 +1,4 @@
-//! What the window says when a palette command of the blocks of a shell (`Go to the previous prompt`, `Select the output of the last command`, ...) found nothing to
+//! What the window says when a palette command of the blocks of a shell (`Go to the previous prompt`, `Select the last output`, ...) found nothing to
 //! take: the command used to close the palette and do nothing, so that a person could not tell a broken row from a pane that has no blocks. Each sentence says
 //! what is missing and what to do next. The keys of the same names are not here: they go on to the program when the pane has nothing to take.
 

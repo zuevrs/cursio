@@ -168,12 +168,12 @@ fn the_layout_keeps_its_doors_in_a_calm_window_and_the_funnel_is_drawn(cx: &mut 
     // The palette: the layout is offered as the other one, and the eye has its command, which says where it goes and does what the button does.
     let titles = offered(cx, &workspace);
     assert!(titles.iter().any(|title| title == "Switch to horizontal tabs"), "the layout's door: {titles:?}");
-    assert!(titles.iter().any(|title| title == "Show only what the agents do in the tab list"), "the eye's door: {titles:?}");
+    assert!(titles.iter().any(|title| title == "Tab list: agents only"), "the eye's door: {titles:?}");
     assert!(!cx.update(|cx| workspace.read(cx).sidebar.activity));
     run(cx, handle, &workspace, Command::ToggleActivity);
     assert!(cx.update(|cx| workspace.read(cx).sidebar.activity), "the command lights the eye");
     let titles = offered(cx, &workspace);
-    assert!(titles.iter().any(|title| title == "Show every tab in the tab list") && !titles.iter().any(|title| title == "Show only what the agents do in the tab list"), "{titles:?}");
+    assert!(titles.iter().any(|title| title == "Tab list: every tab") && !titles.iter().any(|title| title == "Tab list: agents only"), "{titles:?}");
     run(cx, handle, &workspace, Command::ToggleActivity);
     assert!(!cx.update(|cx| workspace.read(cx).sidebar.activity), "and the second one puts it out");
     // Customize View: the layout is no button of the list of the bar's buttons; the funnel is no choice and has no line there either.
@@ -194,12 +194,12 @@ fn a_list_that_is_put_away_has_a_line_for_the_funnel_and_none_for_the_layout_but
     let lines = away(cx, &workspace);
     assert!(!lines.contains(&"tabs-layout"), "no list is drawn, so its layout button is not missing from it: {lines:?}");
     assert!(lines.contains(&"side-eye"), "and its foot is not drawn, so the filter has its line: {lines:?}");
-    assert!(offered(cx, &workspace).iter().any(|title| title == "Show only what the agents do in the tab list"), "the eye's command is the window's memory and stays offered");
+    assert!(offered(cx, &workspace).iter().any(|title| title == "Tab list: agents only"), "the eye's command is the window's memory and stays offered");
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.config.tabs = TabsLayout::Horizontal;
             cx.notify();
         })
     });
-    assert!(!offered(cx, &workspace).iter().any(|title| title == "Show only what the agents do in the tab list"), "tabs along the top have no eye: the command is not offered");
+    assert!(!offered(cx, &workspace).iter().any(|title| title == "Tab list: agents only"), "tabs along the top have no eye: the command is not offered");
 }

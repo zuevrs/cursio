@@ -94,7 +94,7 @@ fn inside(part: [f32; 4], card: [f32; 4]) -> bool {
 fn the_card_that_leaves_the_panes_running_says_that_an_open_thread_keeps_its_old_engine() {
     assert_eq!(
         Phase::Ready(Language::Same).sentence(),
-        "Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. A Thread that is open keeps its old engine until you start a new one."
+        "Downloaded and checked. Your panes and agents keep running. A Thread that is open keeps its old engine until you start a new one."
     );
     assert!(!another().sentence().contains("engine"), "the panes end with the update, and their engines with them: {}", another().sentence());
 }

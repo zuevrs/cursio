@@ -151,7 +151,7 @@ fn the_command_asks_which_repository_and_an_address_that_is_wrong_is_asked_again
     scene.with(cx, |ws, window, cx| ws.run_command(Command::OpenRepository, window, cx));
     let asked = scene.palette(cx);
     assert!(asked.starts_with("palette: question, query \"\""), "{asked}");
-    assert!(asked.contains("Which git repository? Paste its address"), "{asked}");
+    assert!(asked.contains("Which git repository?"), "{asked}");
     for (typed, why) in [
         ("--upload-pack=touch /tmp/x", "does not begin with a dash"),
         ("https://github.com/owner", "no repository in it"),
@@ -161,7 +161,7 @@ fn the_command_asks_which_repository_and_an_address_that_is_wrong_is_asked_again
         scene.address(cx, typed);
         let again = scene.palette(cx);
         assert!(again.starts_with(&format!("palette: question, query {:?}", typed.trim())), "{typed:?}: {again}");
-        assert!(again.contains(why) && again.contains("Type it again, or press Esc to leave"), "{typed:?}: {again}");
+        assert!(again.contains(why) && again.contains("Type it again"), "{typed:?}: {again}");
     }
     assert!(!scene.running(cx) && scene.calls().is_empty() && scene.tabs(cx) == 1, "nothing was run and nothing was opened");
     assert_eq!(fs::read_dir(scene.base.join("projects")).unwrap().count(), 0);

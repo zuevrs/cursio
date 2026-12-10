@@ -30,7 +30,7 @@ fn doors() -> Vec<(String, String, String)> {
         said.push(("a command of the palette".to_string(), command.title().to_string(), command.keywords().to_string()));
     }
     for setup in Setup::ALL {
-        said.push(("a setup row of the palette".to_string(), format!("{} {}", setup.title(), setup.detail()), String::new()));
+        said.push(("a setup row of the palette".to_string(), format!("{} {}", setup.title(), setup.detail().unwrap_or_default()), String::new()));
     }
     // The groups of the search.
     for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session, Kind::File, Kind::History] {

@@ -57,12 +57,12 @@ pub(super) fn line_of(pr: &gitops::Pr) -> Option<String> {
         // The one sentence of a conflict is `ship::conflict_said`: the popover of the chip in the Changes panel says it in the same words.
         Merge::Blocked => Some(ship::conflict_said(pr)),
         Merge::Waiting => pr.holds().first().map(|hold| match hold {
-            Hold::Pending { total: 1, .. } => tr!("Waiting for its check: it is still running").to_string(),
-            Hold::Pending { running, total } => tr_f!("Waiting for checks: {running} of {total} still running", running = running, total = total),
-            Hold::Unclear => tr!("Waiting for checks: GitHub did not say how one stands").to_string(),
-            Hold::ReviewRequired => tr!("Waiting for a review: it cannot be merged without one").to_string(),
-            Hold::Draft => tr!("A draft: it cannot be merged yet").to_string(),
-            _ => tr!("Waiting for GitHub to say whether it merges cleanly").to_string(),
+            Hold::Pending { total: 1, .. } => tr!("Waiting for its check").to_string(),
+            Hold::Pending { running, total } => tr_f!("Checks: {running} of {total} running", running = running, total = total),
+            Hold::Unclear => tr!("Waiting for checks").to_string(),
+            Hold::ReviewRequired => tr!("Waiting for a review").to_string(),
+            Hold::Draft => tr!("A draft").to_string(),
+            _ => tr!("Checking for conflicts").to_string(),
         }),
         Merge::Ready | Merge::Unknown => None,
     }

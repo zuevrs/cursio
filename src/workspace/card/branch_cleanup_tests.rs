@@ -56,7 +56,7 @@ fn the_rows_are_in_two_sections_the_gone_ones_first_with_their_ticks_and_ages() 
     assert_eq!(merged.rows[0].age.as_deref(), Some("3mo"), "90 days");
     assert_eq!(merged.rows[1].age, None, "git did not say when");
     assert_eq!(gone.rows[0].subject, "work on squashed-a");
-    assert!(shown.lines[0].starts_with("Branches of cursio that are merged into main, or that lost their upstream"), "{:?}", shown.lines);
+    assert!(shown.lines[0].starts_with("Branches of cursio. Nothing on the remote"), "{:?}", shown.lines);
     assert_eq!(shown.left_alone.as_deref(), Some("left alone: main (the default branch)"));
 }
 
@@ -96,29 +96,29 @@ fn the_second_question_names_the_branches_in_plain_words_and_its_button_says_any
     let shown = view(Some(&Ok(found.clone())), &all, Stage::Sure, "p", NOW);
     assert_eq!(shown.title, "Delete branches that are not merged?");
     assert!(shown.sections.is_empty(), "the list is not shown behind the question");
-    assert_eq!(shown.lines[0], "5 of the 6 branches you ticked are not in main as git sees it: squashed-a, u2, u3 and 2 more.");
+    assert_eq!(shown.lines[0], "5 of the 6 ticked branches are not in main: squashed-a, u2, u3 and 2 more.");
     assert!(shown.lines[1].contains("squash-merged") && shown.lines[1].contains("never merged"));
     assert!(shown.lines[2].contains("7 days") && shown.lines[2].contains("Undo"));
     assert_eq!((shown.button.as_str(), shown.anyway, shown.back, shown.ready), ("Delete 6 branches anyway", true, "Back", true));
     // One of one: the singular, and not "1 of the 1".
     let one = view(Some(&Ok(found.clone())), &ticks(&["squashed-a"]), Stage::Sure, "p", NOW);
-    assert_eq!(one.lines[0], "The branch you ticked is not in main as git sees it: squashed-a.");
-    assert!(one.lines[1].starts_with("Its upstream is gone."), "{:?}", one.lines);
-    assert_eq!(one.lines[2], "The tip is kept for 7 days: Undo brings the branch back.");
+    assert_eq!(one.lines[0], "The ticked branch is not in main: squashed-a.");
+    assert!(one.lines[1].starts_with("Its upstream is gone"), "{:?}", one.lines);
+    assert_eq!(one.lines[2], "Undo brings the branch back for 7 days.");
     assert_eq!(one.button, "Delete 1 branch anyway");
     // All of several: none of them is in main, and not "2 of the 2".
     let both = view(Some(&Ok(found.clone())), &ticks(&["squashed-a", "u2"]), Stage::Sure, "p", NOW);
-    assert_eq!(both.lines[0], "None of the 2 branches you ticked is in main as git sees it: squashed-a, u2.");
-    assert!(both.lines[1].starts_with("Their upstream is gone."), "{:?}", both.lines);
-    assert_eq!(both.lines[2], "Each tip is kept for 7 days: Undo brings the branches back.");
+    assert_eq!(both.lines[0], "None of the 2 ticked branches is in main: squashed-a, u2.");
+    assert!(both.lines[1].starts_with("Their upstream is gone"), "{:?}", both.lines);
+    assert_eq!(both.lines[2], "Undo brings the branches back for 7 days.");
     // One that is not merged among others that are: the count of the ones that are not.
     let some = view(Some(&Ok(found.clone())), &ticks(&["squashed-a", "squashed-b"]), Stage::Sure, "p", NOW);
-    assert_eq!(some.lines[0], "1 of the 2 branches you ticked is not in main as git sees it: squashed-a.");
-    assert!(some.lines[1].starts_with("Its upstream is gone."), "{:?}", some.lines);
+    assert_eq!(some.lines[0], "1 of the 2 ticked branches is not in main: squashed-a.");
+    assert!(some.lines[1].starts_with("Its upstream is gone"), "{:?}", some.lines);
     // A project that has no default branch says "any branch".
     found.default = None;
     let none = view(Some(&Ok(found)), &ticks(&["squashed-a"]), Stage::Sure, "p", NOW);
-    assert!(none.lines[0].contains("not in any branch as git sees it"), "{:?}", none.lines);
+    assert!(none.lines[0].contains("not in any branch"), "{:?}", none.lines);
 }
 
 #[test]
@@ -130,11 +130,11 @@ fn the_sheet_says_that_it_looks_and_that_it_could_not_and_that_there_is_nothing(
     assert!(!failed.ready);
     let empty = Cleanup { default: Some("main".to_string()), candidates: Vec::new(), left_alone: found().left_alone };
     let nothing = view(Some(&Ok(empty.clone())), &BTreeSet::new(), Stage::Pick, "cursio", NOW);
-    assert_eq!(nothing.lines, ["Nothing to clean up: no branch of cursio is merged into main or has lost its upstream."]);
+    assert_eq!(nothing.lines, ["Nothing to clean up"]);
     assert_eq!(nothing.left_alone.as_deref(), Some("left alone: main (the default branch)"), "and what is left alone is still said");
     assert!(nothing.sections.is_empty() && !nothing.ready);
     let no_default = view(Some(&Ok(Cleanup { default: None, ..empty })), &BTreeSet::new(), Stage::Pick, "cursio", NOW);
-    assert!(no_default.lines[0].contains("there is no main or master to be merged into"), "{:?}", no_default.lines);
+    assert!(no_default.lines[0].contains("there is no main or master"), "{:?}", no_default.lines);
 }
 
 #[test]

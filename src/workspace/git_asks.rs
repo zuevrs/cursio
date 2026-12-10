@@ -375,7 +375,7 @@ const HAND_OFF_TO_A_TASK: &str = "hand-off-task";
 const HAND_OFF_TO_THE_PANE: &str = "hand-off-pane";
 
 /// What is said where the list of the palette would be, while the number or the address is asked for.
-const HAND_OFF_HINT: &str = tr_const!("Which issue or pull request? Type its number (123) or its address on GitHub, then Enter. Esc leaves.");
+const HAND_OFF_HINT: &str = tr_const!("Which issue or pull request? Its number (123) or its address on GitHub");
 
 /// An issue or a pull request, asked of GitHub through `cursio git` (the one way the window asks for git and `gh`, here or on the
 /// computer of the tab): a bare number is an issue first, and a pull request when there is no issue of that number.

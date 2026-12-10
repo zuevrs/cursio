@@ -1,10 +1,10 @@
-//! The two commands that say how the list of the vertical tabs is shown (`tabs_hide`, build124 t2): `Hide the tab list until it is needed` and
+//! The two commands that say how the list of the vertical tabs is shown (`tabs_hide`, build124 t2): `Auto-hide the tab list` and
 //! `Always show the tab list`. Each says the state it goes to, none starts with `Toggle`, and the words a person types find them.
 use super::*;
 
 #[test]
 fn the_two_commands_say_the_state_they_go_to_and_are_in_the_list() {
-    assert_eq!(Command::HideTabListUntilNeeded.title(), "Hide the tab list until it is needed");
+    assert_eq!(Command::HideTabListUntilNeeded.title(), "Auto-hide the tab list");
     assert_eq!(Command::AlwaysShowTabList.title(), "Always show the tab list");
     for command in [Command::HideTabListUntilNeeded, Command::AlwaysShowTabList] {
         assert!(Command::ALL.contains(&command), "{command:?} is in the list of commands");
