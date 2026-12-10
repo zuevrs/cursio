@@ -22,7 +22,7 @@ pub(crate) struct Carried {
 impl ChatLog {
     /// How many messages of the person the Thread has told so far. What waits for its turn is not counted: it stands after everything.
     fn told_messages(&self) -> usize {
-        self.items.iter().filter(|item| matches!(item, Item::User { queued: false, .. })).count()
+        self.items.sent_users()
     }
 
     /// The notes that the window put in this log, for the replay that is about to take the rows out (`Event::Reset`). Not the note of a switch of

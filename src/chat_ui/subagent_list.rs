@@ -223,6 +223,9 @@ fn stands(entries: &[Entry], turn_goes_on: bool) -> bool {
     turn_goes_on || entries.iter().any(Entry::working)
 }
 
+/// The name under which the rows of a Thread keep the places of the calls that are cards (`Rows::memo`).
+const CARD_CALLS: &str = "card_calls";
+
 impl ChatView {
     /// The entries of the Thread as they stand now, in the order they began: the cards of its subagents, the helpers that only the roster tells of, and then the programs and the
     /// tasks that the agent left running (where the tray may stand).
@@ -233,9 +236,14 @@ impl ChatView {
         let parents: HashSet<&str> = log.subagents.iter().filter(|sub| !tray::is_task(sub)).filter_map(|sub| sub.parent_call.as_deref()).collect();
         // The helpers that a card stands for, so that the roster does not list them again.
         let mut carded: HashSet<&str> = HashSet::new();
-        for (ix, item) in log.items.iter().enumerate() {
-            let Item::Tool(tool) = item else { continue };
-            if !card::is_a_card_call(tool) || parents.contains(tool.id.as_str()) {
+        // The calls that are cards are found once for as long as the rows are as they were: the list is made at every frame, and a walk over every row of a long Thread to find the few
+        // of them was a part of each.
+        let cards: std::sync::Arc<Vec<usize>> = log.items.memo(CARD_CALLS, |items| {
+            std::sync::Arc::new(items.iter().enumerate().filter_map(|(ix, item)| matches!(item, Item::Tool(tool) if card::is_a_card_call(tool)).then_some(ix)).collect())
+        });
+        for &ix in cards.iter() {
+            let Some(Item::Tool(tool)) = log.items.get(ix) else { continue };
+            if parents.contains(tool.id.as_str()) {
                 continue;
             }
             carded.insert(card::sub_of(tool));

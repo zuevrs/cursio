@@ -3291,6 +3291,10 @@ struct BenchState {
     /// it is what makes a window look hung.
     last_end: std::time::Instant,
     max_gap_ms: f64,
+    /// When the longest gap ended, counted from the start of the bench, and how many frames had been drawn by then: where in a run to look for what
+    /// stopped the window (a send, a turn that ends, the first picture).
+    max_gap_at_ms: f64,
+    max_gap_after_frames: usize,
 }
 
 #[cfg(feature = "offscreen")]
@@ -3322,7 +3326,12 @@ fn record_bench_frame(elapsed: Duration, cpu_ms: f64) {
         state.frames_ms.push(elapsed.as_secs_f64() * 1000.0);
         state.cpu_frames_ms.push(cpu_ms);
         let now = std::time::Instant::now();
-        state.max_gap_ms = state.max_gap_ms.max(now.duration_since(state.last_end).as_secs_f64() * 1000.0);
+        let gap_ms = now.duration_since(state.last_end).as_secs_f64() * 1000.0;
+        if gap_ms > state.max_gap_ms {
+            state.max_gap_ms = gap_ms;
+            state.max_gap_at_ms = now.duration_since(state.began).as_secs_f64() * 1000.0;
+            state.max_gap_after_frames = state.frames_ms.len();
+        }
         state.last_end = now;
     }
 }
@@ -3362,6 +3371,8 @@ async fn run_bench(
                     cpu_frames_ms: Vec::with_capacity(256),
                     last_end: std::time::Instant::now(),
                     max_gap_ms: 0.0,
+                    max_gap_at_ms: 0.0,
+                    max_gap_after_frames: 0,
                 });
             }
         }
@@ -3686,10 +3697,15 @@ async fn run_bench(
                 let rss_mb = rss_after as f64 / (1024.0 * 1024.0);
                 let rss_delta_mb = (rss_after as f64 - state.rss_before as f64) / (1024.0 * 1024.0);
                 // The wait between the last frame and this report is a gap too (a step that works and draws nothing after it).
-                let max_gap_ms = state.max_gap_ms.max(state.last_end.elapsed().as_secs_f64() * 1000.0);
+                let tail_gap_ms = state.last_end.elapsed().as_secs_f64() * 1000.0;
+                let (max_gap_ms, max_gap_at_ms, max_gap_after_frames) = if tail_gap_ms > state.max_gap_ms {
+                    (tail_gap_ms, wall_ms, frames)
+                } else {
+                    (state.max_gap_ms, state.max_gap_at_ms, state.max_gap_after_frames)
+                };
                 let late = late_words(&state.frames_ms, "\t");
                 let line = format!(
-                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\tmax_gap_ms={max_gap_ms:.2}\t{late}\n"
+                    "{label}\titems={items}\tframes={frames}\twall_ms={wall_ms:.2}\tp50_ms={p50:.2}\tp95_ms={p95:.2}\tp99_ms={p99:.2}\tmax_ms={max:.2}\tcpu_p50_ms={cpu_p50:.2}\tcpu_p95_ms={cpu_p95:.2}\tcpu_max_ms={cpu_max:.2}\tbusy_ms={busy_ms:.2}\trss_mb={rss_mb:.2}\trss_delta_mb={rss_delta_mb:.2}\tmax_gap_ms={max_gap_ms:.2}\tmax_gap_at_ms={max_gap_at_ms:.0}\tmax_gap_after_frames={max_gap_after_frames}\t{late}\n"
                 );
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
                     use std::io::Write;

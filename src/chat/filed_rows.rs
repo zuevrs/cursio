@@ -101,6 +101,34 @@ fn facts_of(rows: &[Item]) -> Facts {
     facts
 }
 
+/// What the questions that the window asks at every frame (does a question wait? how many messages of the person had their turn, how many wait for it?) need of the rows,
+/// found in one walk over them. Each of them was a walk over every row at every ask, and the bars and cards of the window ask in every frame, which rows at rest need not be.
+#[derive(Clone, Copy, Default)]
+struct Scan {
+    /// The place of the last question that has no answer.
+    asked_at: Option<usize>,
+    /// How many messages of the person have had their turn.
+    sent: usize,
+    /// How many messages of the person wait for it.
+    queued: usize,
+}
+
+fn scan_of(rows: &[Item]) -> Scan {
+    let mut scan = Scan::default();
+    for (at, item) in rows.iter().enumerate() {
+        match item {
+            Item::Ask(ask) if ask.answer.is_none() => scan.asked_at = Some(at),
+            Item::User { queued: true, .. } => scan.queued += 1,
+            Item::User { queued: false, .. } => scan.sent += 1,
+            _ => {}
+        }
+    }
+    scan
+}
+
+/// The name under which the rows keep their `Scan` (`Rows::scan`).
+const SCAN: &str = "scan";
+
 /// What the agent last said in words that are not blank.
 fn last_said_of(rows: &[Item]) -> Option<String> {
     rows.iter().rev().find_map(|item| match item {
@@ -239,6 +267,27 @@ impl Rows {
         self.memos.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// The `Scan` of `rows`, which are the rows that are in memory: kept like an answer of `memo` and let go of at the first change of the rows, and no read of them (the rows are
+    /// handed in, so a Thread that lies in its file is not asked about here).
+    fn scan(&self, rows: &[Item]) -> Scan {
+        let kept = self.said().iter().find(|(name, _)| *name == SCAN).and_then(|(_, kept)| kept.downcast_ref::<Scan>().copied());
+        kept.unwrap_or_else(|| {
+            let scan = scan_of(rows);
+            self.said().push((SCAN, Box::new(scan)));
+            scan
+        })
+    }
+
+    /// How many messages of the person wait for their turn. A Thread that lies in its file is read back for it, as a walk over the rows is.
+    pub fn queued_users(&self) -> usize {
+        self.scan(self.deref().as_slice()).queued
+    }
+
+    /// How many messages of the person have had their turn. A Thread that lies in its file is read back for it, as a walk over the rows is.
+    pub fn sent_users(&self) -> usize {
+        self.scan(self.deref().as_slice()).sent
+    }
+
     /// What `ask` says of the rows about `about` (the turn that a footer ends, for one), kept under `key` and handed on again, with nothing read and nothing copied, for as long as nothing changes
     /// the rows: a question that is asked in every frame for each row in sight (what a long turn changed is a walk over all of the turn) is walked once. `memo` is for a question with one answer;
     /// this is for one that has an answer for each thing it is asked about, and keeps the last `KEPT_PER_QUESTION` of them.
@@ -279,14 +328,15 @@ impl Rows {
 
     /// The question that waits for an answer, if there is one: the last card of that kind that has none. Filed rows answer from the cards that stay in memory, and are not read back for it.
     pub fn asked(&self) -> Option<&Ask> {
-        let rows: &[Item] = match self.live.get() {
-            Some(rows) => rows,
-            None => &self.kept,
+        // The rows in memory say where it is once for as long as nothing changes them: it is asked in every frame by every bar and every card, and each ask was a walk over a long Thread.
+        let (rows, at): (&[Item], Option<usize>) = match self.live.get() {
+            Some(rows) => (rows, self.scan(rows).asked_at),
+            None => (&self.kept, self.kept.iter().rposition(|item| matches!(item, Item::Ask(ask) if ask.answer.is_none()))),
         };
-        rows.iter().rev().find_map(|item| match item {
-            Item::Ask(ask) if ask.answer.is_none() => Some(&**ask),
+        match rows.get(at?) {
+            Some(Item::Ask(ask)) => Some(&**ask),
             _ => None,
-        })
+        }
     }
 
     /// The look that the window makes at the rows of a Thread that is out of sight (once a second): counts it as quiet when nothing has touched the rows since the last, and files the

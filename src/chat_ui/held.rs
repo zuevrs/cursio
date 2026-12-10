@@ -43,7 +43,7 @@ pub(super) const WAITS_FOR_THE_AGENT: &str = tr_const!("Waits for the agent, the
 
 /// How many messages wait in the engine's own queue: the places that the messages held here come after.
 pub(super) fn engine_waiting(log: &chat::ChatLog) -> usize {
-    log.items.iter().filter(|item| matches!(item, Item::User { queued: true, .. })).count()
+    log.items.queued_users()
 }
 
 impl ChatView {

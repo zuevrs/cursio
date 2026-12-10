@@ -328,3 +328,5 @@ mod sent_indent;
 mod turn_by_footer;
 // The shapes an answer is written in (bold, a link, a table with a bar in a cell, a heading with a hash, code under a list item, emoji, right to left), each asked of Copy and of Find.
 mod answer_shapes;
+// The copies of the items that the rows in sight are made from are kept while the rows of the log are as they were.
+mod row_items;

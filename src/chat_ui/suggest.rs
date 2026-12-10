@@ -25,7 +25,7 @@ impl ChatView {
         }
         let log = self.terminal.read(cx).chat()?;
         let (seq, text) = log.suggestion.clone()?;
-        let at_rest = log.ready && !log.over && log.working.is_none() && log.asked().is_none() && !log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }));
+        let at_rest = log.ready && !log.over && log.working.is_none() && log.asked().is_none() && log.items.queued_users() == 0;
         (seq > self.suggestion_away && at_rest && !log.in_plan_mode() && !log.failed_last() && !shown_words(&text).is_empty()).then_some((seq, text))
     }
 

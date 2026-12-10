@@ -3351,7 +3351,7 @@ impl ChatLog {
         if !self.ready || self.over || self.working.is_some() || self.asked().is_some() {
             return None;
         }
-        if self.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })) {
+        if self.items.queued_users() > 0 {
             return None;
         }
         let turn = self.turn_start();
@@ -4566,6 +4566,9 @@ mod filed_rows_tests;
 // What the window's saves ask of the rows is asked before they are filed.
 #[cfg(test)]
 mod filed_rows_asked_tests;
+// The question that waits and the counts of messages are kept for as long as the rows are as they were.
+#[cfg(test)]
+mod filed_rows_scan_tests;
 /// What the rows say of their agent's sign-in, asked of the rows alone so that a filed Thread answers without being read back.
 pub(crate) mod sign_in_signs;
 #[cfg(test)]

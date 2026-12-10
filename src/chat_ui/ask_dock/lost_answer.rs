@@ -54,7 +54,7 @@ impl ChatView {
 
     /// How many messages the person has sent in this Thread (the ones that went, not the ones that wait).
     fn sent_messages(&self, cx: &App) -> usize {
-        self.terminal.read(cx).chat().map_or(0, |log| log.items.iter().filter(|item| matches!(item, Item::User { queued: false, .. })).count())
+        self.terminal.read(cx).chat().map_or(0, |log| log.items.sent_users())
     }
 
     /// The line over the field, for this frame: a mark, the sentence, and the two words that do something. Nothing while a card of a question stands over the field (the

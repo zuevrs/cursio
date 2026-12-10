@@ -586,6 +586,7 @@ impl ChatView {
             // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let seen = self.spans.clone();
+            let row_items = self.row_items.clone();
             // The way to the end is a quiet round arrow (the owner's A959, design66 `P5_A`; Cursor's): no fill, the arrow in the dim ink, a wash of the ink at 8 per cent (the picture's number; the
             // recipe's own is 6, `design::wash`) under the pointer and the recipe's when pressed.
             let jump = ButtonCustomVariant::new(cx)
@@ -635,7 +636,7 @@ impl ChatView {
                     let glided = super::flash_frames::row_mark(glided, entry.ix, entry.part, "answer");
                     return (glided, ends);
                 }
-                let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
+                let item = terminal.read(cx).chat().and_then(|log| row_items.borrow_mut().item_of(log, entry.ix));
                 match item {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
@@ -724,7 +725,7 @@ impl ChatView {
                 .terminal
                 .read(cx)
                 .chat()
-                .is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })));
+                .is_some_and(|log| log.items.queued_users() > 0);
         let written = !self.empty || !self.files.is_empty() || has_waiting_queue;
         // A message that was sent and has not come into the Thread yet (`Latest::in_flight`) is still being sent: the field is empty and no turn is at work in those frames, and the button was the
         // microphone for them, a blink of the round button at every message (the arrow, the microphone, the Stop). It stays the arrow until the turn takes it over.

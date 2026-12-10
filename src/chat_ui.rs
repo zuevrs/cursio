@@ -180,6 +180,7 @@ mod unread;
 mod user_box;
 pub(crate) mod visual;
 mod rows;
+mod row_items;
 use rows::*;
 mod cards;
 mod start_card;
@@ -1597,6 +1598,8 @@ pub struct ChatView {
     pills: cursor::Pills,
     /// Where the rows of the list were drawn the last time: what tells which message of the user sticks to the top (see `cursor::Spans`).
     spans: cursor::Seen,
+    /// The copies of the items that the rows in sight are made from, kept for as long as the rows of the log are as they were (see `row_items`).
+    row_items: std::rc::Rc<std::cell::RefCell<row_items::RowItems>>,
     /// What is selected in the conversation, in an answer of the agent or in his words, with the bar that floats over it (see `cursor::Picked`).
     picked: Option<cursor::Picked>,
     /// What is selected in his words, which the kit's selection does not hold (see `selection::HisWords`).
@@ -2319,6 +2322,7 @@ impl ChatView {
             plain_tools,
             pills: cursor::Pills::default(),
             spans,
+            row_items: Default::default(),
             picked: None,
             his_pick: None,
             pane_press: None,

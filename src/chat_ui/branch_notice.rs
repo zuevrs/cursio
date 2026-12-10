@@ -200,7 +200,7 @@ impl ChatView {
         let (open, working, sent) = {
             let terminal = self.terminal.read(cx);
             match terminal.chat() {
-                Some(log) => (!log.over, log.working.is_some(), log.items.iter().filter(|item| matches!(item, Item::User { queued: false, .. })).count()),
+                Some(log) => (!log.over, log.working.is_some(), log.items.sent_users()),
                 None => (false, false, 0),
             }
         };
