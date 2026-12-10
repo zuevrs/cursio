@@ -877,11 +877,14 @@ impl Engine {
     }
 
     /// The message of a steer that the agent did not take goes back to the front of the queue, and its row returns to the queued strip: the turn
-    /// that is at work is followed by it.
+    /// that is at work is followed by it. A turn that the person stopped is followed by nothing that they had said into it: a Stop is to stop, and
+    /// not to go on to the next message at once, so the message goes back to the field, as what waited in the queue did when the Stop was pressed.
+    /// (A stop that a Send now made is not the person's: the message that pressed it is what goes next.)
     fn give_back_steer(&mut self, steer: PendingSteer, out: &mut Vec<Out>) {
         if let Some(pos) = self.steered.iter().position(|t| *t == steer.saying.text) {
             self.steered.remove(pos);
         }
+        let stopped = self.stopped_by_person();
         self.queue.push_front(steer.saying.clone());
         self.save_queue();
         self.window(
@@ -892,6 +895,18 @@ impl Engine {
                 files: steer.saying.files,
             },
         );
+        if stopped && let Some(back) = self.queue.pop_front() {
+            self.save_queue();
+            self.window(out, chat::Event::Unqueued { at: 0 });
+            let files = if back.files.is_empty() { Vec::new() } else { vec![back.files] };
+            self.window(out, chat::Event::QueueDropped { texts: vec![back.text], files });
+            self.dropped_note(1, out);
+        }
+    }
+
+    /// Whether the turn is ending because of a Stop that the person pressed, and not the one that a Send now made to put its message first.
+    fn stopped_by_person(&self) -> bool {
+        self.cancelling.is_some() && !self.hurry.cutting()
     }
 
     /// The agent's answer to a steer that it did not refuse. Codex's `turn/steer` names the turn. Claude Code's `_session/steering` says what
@@ -935,7 +950,12 @@ impl Engine {
     /// When a steer request is refused by the agent or goes unanswered, the message is not lost: it goes back to
     /// the front of the queue and its row returns to the queued strip with a note saying why.
     pub(super) fn fail_pending_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
+        let stopped = self.stopped_by_person();
         self.give_back_steer(steer, out);
+        // After a Stop the message is in the field with what waited, and the Stop said so: it is not back in the queue, and nothing is owed to the person about why.
+        if stopped {
+            return;
+        }
         let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
         // What became of the message first, and in the words of a person (`steer` is the protocol's, not a thing that a person does); what the agent said of why is
         // the second line, which the Thread keeps behind `Details` (build240's sweep: it was a raw reason in brackets in the middle of the first line).

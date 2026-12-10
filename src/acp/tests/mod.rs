@@ -45,6 +45,10 @@ mod mcp_library;
 // A Library server goes to the agent by the whole path of its program.
 mod mcp_library_paths;
 mod turns;
+// A Thread's turn under thousands of seeded random sequences of what a person and an agent do, in orders that nobody planned, with a stand-in agent of each way of taking a message into a turn.
+mod turn_sequences;
+// A Stop that is pressed while a message is on its way into the turn: it is not sent after the Stop.
+mod steer_after_stop;
 mod perf_thread;
 mod model_start;
 mod profile_start;
