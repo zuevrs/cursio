@@ -698,4 +698,7 @@ mod tests {
 mod failed_wake_tests;
 
 #[cfg(test)]
+mod screen_reads_tests;
+
+#[cfg(test)]
 mod screen_tests;

@@ -126,6 +126,12 @@ fn ask_what_the_saves_ask(rows: &chat::Rows) {
 
 impl EventEmitter<TerminalEvent> for Terminal {}
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a test's own thread read the whole screen of a pane as text (`screen_text`): what the pane's answers that the window asks every second are counted by.
+    pub(crate) static SCREEN_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[cfg(all(test, feature = "offscreen"))]
 thread_local! {
     /// Whether a window test counts the link to the session server as up for what a Thread says (`send_chat`). No server is there, so a word that a
@@ -1984,8 +1990,12 @@ impl Terminal {
     /// drawn yet). It is what says that an agent's own screen is up when the agent neither takes the alternate screen nor puts the cursor
     /// away, and no length of time says it: an agent that takes four seconds to boot is a bare shell for four seconds.
     pub fn drew_since_program_began(&self) -> bool {
+        // With no program in front there is nothing to compare the screen with, and the window asks every pane about once a second: the screen of a shell is not read for it.
+        if self.running_since.is_none() {
+            return false;
+        }
         let ink = self.screen_ink();
-        self.running_since.is_some() && ink != 0 && self.screen_at_program != Some(ink)
+        ink != 0 && self.screen_at_program != Some(ink)
     }
 
     /// The ink of the screen as it is now (`ink_of`).
@@ -3148,6 +3158,8 @@ impl Terminal {
     /// The visible screen as plain text, for tests and for "copy screen". A folded block is what the pane shows of it: its first and
     /// last rows and the row that says how many are left out.
     pub fn screen_text(&self) -> String {
+        #[cfg(test)]
+        SCREEN_READS.with(|reads| reads.set(reads.get() + 1));
         let term = self.term.lock();
         let grid = term.grid();
         let offset = grid.display_offset() as i32;

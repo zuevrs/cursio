@@ -72,6 +72,22 @@ fn the_shell_back_in_front_is_no_program_that_drew(cx: &mut TestAppContext) {
     assert!(!drew(cx, &terminal), "the program is gone, and what the screen holds is the shell's again");
 }
 
+#[gpui_kit::test]
+fn a_pane_with_no_program_in_front_is_not_read_for_whether_a_program_drew(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7603, cx);
+    prints(cx, &terminal, b"cursio> ls\r\nfile_a  file_b\r\n");
+    let before = SCREEN_READS.with(|reads| reads.get());
+    for _ in 0..50 {
+        assert!(!drew(cx, &terminal), "a shell is in front: no program has drawn");
+    }
+    assert_eq!(SCREEN_READS.with(|reads| reads.get()), before, "the window asks every pane about once a second; a bare shell's screen is not read to answer");
+    // A program in front is read, for that is how it is told that it drew.
+    process_is(cx, &terminal, "omp");
+    prints(cx, &terminal, b"Loading the session...");
+    assert!(drew(cx, &terminal));
+    assert!(SCREEN_READS.with(|reads| reads.get()) > before, "a program's screen is read");
+}
+
 #[test]
 fn ink_is_the_visible_characters_in_order_and_nothing_for_a_screen_of_blanks() {
     assert_eq!(ink_of(""), 0);

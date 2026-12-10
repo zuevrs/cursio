@@ -222,6 +222,11 @@ impl Stage {
     pub(super) fn holds_the_keys(self) -> bool {
         matches!(self, Stage::Asleep { .. } | Stage::Waking { .. })
     }
+
+    /// Whether the agent was told to come back and its screen is waited for: the one stage that asks whether the program has drawn (`while_waking`).
+    pub(super) fn is_waking(self) -> bool {
+        matches!(self, Stage::Waking { .. })
+    }
 }
 
 /// What the window keeps of one pane while it looks at the agent on its screen.

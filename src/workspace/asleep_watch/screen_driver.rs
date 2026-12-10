@@ -31,7 +31,10 @@ impl Workspace {
 
     /// One pane at one look: what the pane is now, and the step that its stage takes.
     fn look_at_screen(&mut self, id: PaneId, after: Option<Duration>, in_front: bool, now: Duration, cx: &mut Context<Self>) {
-        let Some(seen) = self.screen_seen(id, cx) else {
+        // Whether the program has drawn is asked only of a pane whose agent is being brought back: it is what ends that wait (`while_waking`), and reading a screen as text is the dearest part of
+        // a look that is made at every pane about once a second.
+        let waking = self.idle.screens.get(&id).is_some_and(|screen| screen.stage.is_waking());
+        let Some(seen) = self.screen_seen(id, waking, cx) else {
             return;
         };
         let mut screen = self.idle.screens.remove(&id).unwrap_or_else(|| Screen::new(now, seen.told));
@@ -40,8 +43,8 @@ impl Workspace {
         }
     }
 
-    /// What the window reads of the pane `id`, in one look at its terminal.
-    fn screen_seen(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Seen> {
+    /// What the window reads of the pane `id`, in one look at its terminal. `waking`: its agent was told to come back, which is the one time that the screen is read for what it holds.
+    pub(super) fn screen_seen(&self, id: PaneId, waking: bool, cx: &gpui_kit::App) -> Option<Seen> {
         let pane = self.panes.get(&id)?;
         let terminal = pane.terminal.read(cx);
         let status = terminal.status.as_ref();
@@ -63,7 +66,7 @@ impl Workspace {
             typed: screen::typed_since_done(terminal.typed_since(Instant::now()), terminal.status_age()),
             shell_back: shell_in_front && status.is_none(),
             program_up: program.is_some() && !shell_in_front,
-            drew: terminal.drew_since_program_began(),
+            drew: waking && terminal.drew_since_program_began(),
             keys_waiting: terminal.typing_waits_for_wake(),
             holding: terminal.is_holding_for_wake(),
         })
@@ -284,7 +287,7 @@ impl Workspace {
             return;
         };
         if matches!(screen.stage, Stage::Asleep { .. })
-            && let Some(seen) = self.screen_seen(id, cx)
+            && let Some(seen) = self.screen_seen(id, false, cx)
         {
             self.wake_screen(id, &mut screen, &seen, widgets::clock_elapsed(), cx);
         }
