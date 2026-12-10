@@ -1090,6 +1090,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `Update all` of the Updates page of the settings: the same run as the list's, asked for from another window.
+    pub fn update_all_agents(&mut self, cx: &mut Context<Self>) {
+        self.update_all(cx);
+    }
+
     /// What stands at the right end of the row of an agent, as its update stands (`Tail`): the app's row, and the row of an update that nothing runs for, have their button.
     fn update_tail(&self, row: &Newer) -> Tail {
         let Some(key) = row.action.agent() else { return Tail::Button };

@@ -1,4 +1,4 @@
-//! The line `Last checked` of the About page and of the Updates card (`about_page.rs`): the time that it tells is read from the file of the check (`update.json`), which a person or another program
+//! The line `Last checked` of the Updates page (`about_page.rs` reads the time): the time that it tells is read from the file of the check (`update.json`), which a person or another program
 //! may have written, so a number of seconds that no clock reaches is no time at all and the line is not said, where a time that is plain is.
 
 use super::*;

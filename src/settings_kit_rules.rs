@@ -47,7 +47,6 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
 /// begins `at rest:`, and only one line may. THE TABLE ONLY SHRINKS.
 pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui.rs", 1, "when macOS has not been asked: Allow for the microphone and speech (the Dictation page)"),
-    ("src/settings_ui/about_page.rs", 2, "while a newer version is out: Update of the card that opens General (the page of its row moved from About) until the file is whole, and then the file's Show in Finder (never both)"),
     ("src/settings_ui/catalogue_page/account_row.rs", 1, "while the form is open: Add of the account form of an agent"),
     ("src/settings_ui/keyboard_page.rs", 1, "while a preset is picked: Apply of a preset of keys"),
     // MENDED to the new fact (b4685): the sheet of `Take Cursio out of all my agents` has one button that does the work, and it is a Primary because what it takes out is only what Cursio wrote and
@@ -57,6 +56,8 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui/plugins_get.rs", 1, "while the Plugins page is open: Install of a plugin from a line, dim until something is typed"),
     ("src/settings_ui/plugins_page.rs", 2, "while it is asked: Turn on and Remove, the two confirm steps of a plugin (Remove is the card that says what taking a plugin away means; the row's own button stays Quiet)"),
     ("src/settings_ui/schedule_form/view.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations; build171 moved it here with the form's drawing)"),
+    // MENDED to the new fact (the Updates page): the row of Cursio is on its own page now, and the lines are written one to a place so that this table counts both.
+    ("src/settings_ui/updates_page.rs", 2, "while a newer version is out: Update of the row of Cursio on the Updates page until the file is whole, and then the file's Show in Finder (never both)"),
 ];
 
 /// The kinds of control at rest on Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Rail and About, as the settings start
@@ -146,6 +147,12 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // (the pointer to the key for the screen, `Try it now`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what is left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row
     // `Show limits in the tab list` (key `limits_in_list`) stands under it now: the card is two rows, which the rule allows, so the line that listed it is taken out.
+    // The new fact (the Updates page): General opens with one line, `Updates`, that says in a word how Cursio stands and opens the page where everything that can be updated is; it is a pointer, so it counts as a row, and it
+    // stands alone above the head `Startup`. The Software Update card of four rows that stood there is the page `Updates` now.
+    ("General", "first", 1, "the one line that points to the Updates page stands alone above the head Startup: it is a way to a page and no setting, and a card of its own would hold nothing else"),
+    // The new fact (the calm Permissions page): the group `Window capture` is its switch alone while the capture is off; its key and the switch of the words are drawn only while it is on, and a row that a switch
+    // turns on is never dimmed (it is not drawn), so the card at the default settings is one row.
+    ("Permissions", "Window capture", 1, "the switch of the capture of the window in front stands alone while it is off: the key and the words that belong to it are drawn only while it is on, and are two rows more"),
 ];
 
 // ---- the cards of a page ------------------------------------------------------------------------------------------------------------

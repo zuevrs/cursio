@@ -1645,6 +1645,8 @@ impl Shell {
                 self.open_theme_editor_from(true, Some(*crate::theme::schemes::default_for(*mode)), window, cx);
             }
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
+            // The agents that have an `Update` go one after the other, as the window's own list sends them; the page of the updates says how each goes, so nothing comes forward.
+            SettingsEvent::UpdateAll => self.local().update(cx, |workspace, cx| workspace.update_all_agents(cx)),
             // The switch of the days of the Used block: the window in front keeps it with its layout.
             SettingsEvent::UsageMonth(month) => {
                 let month = *month;

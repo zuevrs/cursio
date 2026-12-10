@@ -37,6 +37,13 @@ fn rows(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<(&'static s
     cx.update(|cx| view.read(cx).searchable_of(Page::Diagnostics).into_iter().map(|(title, detail, ..)| (title, detail)).collect())
 }
 
+/// The fold `More` of the page opened, as a script presses `settings-advanced-diagnostics-more`: the page is taken down to its line first, as a script would scroll.
+pub(super) fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    super::cursor_rows::into_view(cx, handle, view, "settings-advanced-diagnostics-more");
+    click(cx, handle, "settings-advanced-diagnostics-more");
+    drawn(cx, handle)
+}
+
 #[gpui_kit::test]
 fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looking_until_the_look_is_in(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
@@ -57,10 +64,9 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
     let live = LiveView::ALL.map(LiveView::title);
     assert_eq!(
         looking.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
-        // Mended to the NEW fact (b3638): the row `Log level` stands after `Logs`, before the plugins.
-        // Mended again to the NEW fact (b1708): the four live cards stand after the plugin check and before `Look again`.
-        // Mended to the NEW fact (his A1163d): the row `Window log` is gone; `Logs` has its button.
-        ["On this computer", "Session server", "Logs", "Log level", "Plugin check", live[0], live[1], live[2], live[3], "Look again", "Report for an issue"]
+        // Mended to the NEW fact (the calm Diagnostics page): the card is the session server, the logs, the config file, the report and the look again; the rest stands behind `More`
+        // (what is on this computer, the plugin check, the level of the log, the server log and the four live cards).
+        ["Session server", "Logs", "Config file", "Report for an issue", "Look again", "On this computer", "Plugin check", "Log level", "Server log", live[0], live[1], live[2], live[3]]
     );
     assert!(looking[0].1.starts_with("Looking at this computer"), "{looking:?}");
 }
@@ -69,28 +75,30 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
 fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_its_hooks_and_the_server_and_the_logs_are_told(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
     found(cx, handle, &view, sample_look_at(&home()));
-    let boxes = drawn(cx, handle);
+    let boxes = open_more(cx, handle, &view);
     for name in ["diagnostics-hooks-claude", "diagnostics-hooks-codex", "diagnostics-server", "diagnostics-show-logs", "diagnostics-check-again", "diagnostics-copy-report"] {
         assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
     }
     assert!(!boxes.has("diagnostics-hooks-omp"), "an agent that is not on this computer has no row");
     let table = rows(cx, &view);
     let titles: Vec<&str> = table.iter().map(|(title, _)| *title).collect();
-    // The card of the computer first (what it found, the server, the logs, the plugin check), then the agents that are here, then the report.
-    // Mended to the NEW fact (b3638): the row `Log level` stands after `Logs`, before the plugins.
-    // Mended again to the NEW fact (b1708): the four live cards stand after the agents and before `Look again`.
-    // Mended to the NEW fact (his A1163d): the row `Window log` is gone; `Logs` has its button.
+    // Mended to the NEW fact (the calm Diagnostics page): the card is the server, the logs, the config file, the report and the look again; behind `More` stand what is on this computer, the folder of the server,
+    // the plugin check, the agents that are here, the level of the log, the server log and the four live cards.
     let live = LiveView::ALL.map(LiveView::title);
-    assert_eq!(titles, ["On this computer", "Session server", "Logs", "Log level", "Plugin check", "Claude Code", "Codex", live[0], live[1], live[2], live[3], "Look again", "Report for an issue"]);
+    assert_eq!(
+        titles,
+        ["Session server", "Logs", "Config file", "Report for an issue", "Look again", "On this computer", "Server folder", "Plugin check", "Claude Code", "Codex", "Log level", "Server log", live[0], live[1], live[2], live[3]]
+    );
     let said_of = |title: &str| table.iter().find(|(row, _)| *row == title).map(|(_, said)| said.clone()).unwrap_or_default();
-    // MENDED to the new fact (the cards of Droid, Hermes Agent, Antigravity and Devin): Cursio knows thirteen agents, so the card says 2 of the 13 and the dump 2 here and 11 away.
-    assert!(said_of("On this computer").starts_with("2 of the 13 agents Cursio knows are on this computer\nNot here: "), "{}", said_of("On this computer"));
-    assert!(said_of("On this computer").contains("Grok") && !said_of("On this computer").contains("Claude Code"), "the names of the agents that are away: {}", said_of("On this computer"));
-    assert_eq!(said_of("Claude Code"), "2.1.9 is out, you have 2.1.2\nHooks are partly installed: 6 of 9");
+    // MENDED to the new fact (the cards of Droid, Hermes Agent, Antigravity and Devin): Cursio knows thirteen agents, so the card says 2 of the 13 and the dump 2 here and 11 away. MENDED to the calm page: the line
+    // under the row is the count alone (the agents that are away are in the dump and on the Agents page), and a line that had two is one line, its parts joined by a dot.
+    assert_eq!(said_of("On this computer"), "2 of the 13 agents Cursio knows are on this computer");
+    assert_eq!(said_of("Claude Code"), "2.1.9 is out, you have 2.1.2 \u{b7} Hooks are partly installed: 6 of 9");
     // MENDED to the new fact (b4529, rule 8): the word at the right of the row says that the hooks are not trusted yet, so the line under it no longer begins with the same state.
-    assert!(said_of("Codex").starts_with("0.5.1 is the newest\n") && !said_of("Codex").contains("installed and not trusted yet"), "{}", said_of("Codex"));
-    let server = said_of("Session server");
-    assert!(server.starts_with("running, with 3 panes\nFolder: "), "{server}");
+    assert!(said_of("Codex").starts_with("0.5.1 is the newest \u{b7} ") && !said_of("Codex").contains("installed and not trusted yet"), "{}", said_of("Codex"));
+    // The server says how it stands in one line, and its folder is the row `Server folder` behind `More` (said once, not in both).
+    assert_eq!(said_of("Session server"), "running, with 3 panes");
+    assert!(said_of("Server folder").ends_with("Application Support/Cursio"), "{}", said_of("Server folder"));
     // MENDED to the new words: the row names the log file and its size, no longer the list of what is written to it.
     assert!(said_of("Logs").contains("window.log"), "{}", said_of("Logs"));
     // The dump says the same, for a script that reads it.
@@ -167,7 +175,7 @@ fn the_plugins_are_told_as_the_plugin_doctor_tells_them_and_a_server_that_does_n
     assert_eq!(rows(cx, &view).iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("No plugins are installed"));
     // Two plugins, one that runs and one that waits for an approval.
     plugins_are(cx, handle, &view, vec![plugin("tidy", "Tidy", PluginStatus::Running), plugin("waiting", "", PluginStatus::NeedsApproval)], true);
-    let boxes = drawn(cx, handle);
+    let boxes = open_more(cx, handle, &view);
     assert!(boxes.has("diagnostics-plugin-tidy") && boxes.has("diagnostics-plugin-waiting"), "{:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
     let table = rows(cx, &view);
     assert_eq!(table.iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("1 of 2 need a look"));

@@ -59,7 +59,8 @@ fn hear_allow_voice(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc
 
 #[gpui_kit::test]
 fn the_page_has_a_row_for_each_of_the_four_in_order_with_how_macos_stands_and_a_button_on_one_line(cx: &mut TestAppContext) {
-    let fake = Fake::saying(SCREEN_ONLY, speech::Access::Ready, Some(2));
+    // MENDED to the new fact (the calm page): a thing that is allowed has no button, there is nothing to open, so the rows that have one are the rows of what is not allowed.
+    let fake = Fake::saying(NONE, speech::Access::Refused("The microphone is off for Cursio".to_string()), Some(1));
     let (_guard, handle, view) = page(cx, &fake);
     let boxes = drawn(cx, handle);
     let mut over = f32::MIN;
@@ -74,10 +75,31 @@ fn the_page_has_a_row_for_each_of_the_four_in_order_with_how_macos_stands_and_a_
     assert!(boxes.has("page-permissions"), "the page has its place in the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let told = said(cx, &view);
     assert!(
-        told.contains("  permissions: screen-recording allowed; accessibility not-allowed; microphone allowed; notifications allowed\n"),
+        told.contains("  permissions: screen-recording not-allowed; accessibility not-allowed; microphone not-allowed; notifications not-allowed\n"),
         "the page says how macOS stands to a script: {told}"
     );
     assert!(fake.borrow().asked.is_empty() && fake.borrow().opened.is_empty(), "opening the page asks macOS nothing and opens nothing");
+}
+
+#[gpui_kit::test]
+fn what_is_allowed_says_so_in_a_word_and_has_no_button_and_what_is_not_has_one(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the calm page): the button of a thing that is allowed, `System Settings` that only opened its pane, is gone; the word stays, and nothing is asked or opened.
+    let fake = Fake::saying(SCREEN_ONLY, speech::Access::Ready, Some(2));
+    let (_guard, handle, view) = page(cx, &fake);
+    let boxes = drawn(cx, handle);
+    for word in WORDS {
+        assert!(boxes.has(&format!("permission-{word}-standing")), "{word} says how macOS stands: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    for word in ["screen-recording", "microphone", "notifications"] {
+        assert!(!boxes.has(&format!("permission-{word}-open")), "{word} is allowed: there is nothing to open");
+    }
+    assert!(boxes.has("permission-accessibility-open"), "what is not allowed has its button");
+    let told = said(cx, &view);
+    assert!(
+        told.contains("  permissions: screen-recording allowed; accessibility not-allowed; microphone allowed; notifications allowed\n"),
+        "the page says how macOS stands to a script: {told}"
+    );
+    assert!(fake.borrow().asked.is_empty() && fake.borrow().opened.is_empty(), "macOS is asked for nothing that it has already allowed, and nothing is opened");
 }
 
 #[gpui_kit::test]
@@ -89,22 +111,6 @@ fn a_press_asks_macos_for_that_one_thing_and_opens_its_pane(cx: &mut TestAppCont
         assert_eq!(fake.borrow().asked, [need], "{word}: one press asks for the one thing and not the other");
         assert_eq!(fake.borrow().opened, [need.pane_address()], "{word}: and opens its pane");
     }
-}
-
-#[gpui_kit::test]
-fn what_is_allowed_is_not_asked_again_and_its_button_only_opens_the_pane(cx: &mut TestAppContext) {
-    let fake = Fake::saying(Access::ALL, speech::Access::Ready, Some(2));
-    let (_guard, handle, _view) = page(cx, &fake);
-    for word in WORDS {
-        click(cx, handle, &format!("permission-{word}-open"));
-    }
-    assert!(fake.borrow().asked.is_empty(), "macOS is asked for nothing that it has already allowed: {:?}", fake.borrow().asked);
-    let opened = fake.borrow().opened.clone();
-    assert_eq!(opened.len(), 4, "each button opened its pane, to look: {opened:?}");
-    assert_eq!(opened[0], Need::Recording.pane_address());
-    assert_eq!(opened[1], Need::Accessibility.pane_address());
-    assert!(opened[2].ends_with("Privacy_Microphone"), "{opened:?}");
-    assert!(opened[3].contains("Notifications"), "{opened:?}");
 }
 
 #[gpui_kit::test]
@@ -133,13 +139,19 @@ fn the_microphone_never_asked_has_the_window_ask_macos_and_one_that_was_refused_
 
 #[gpui_kit::test]
 fn notifications_only_open_their_pane_for_the_first_banner_is_what_asks(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the calm page): banners that were never asked have no button (the first banner asks, and there is nothing in the pane yet) and banners that are allowed have none either;
+    // a refusal, and what the system has not said yet, have the one that opens the pane.
     for banners in [Some(0), Some(1), Some(2), None] {
         let fake = Fake::saying(Access::ALL, speech::Access::Ready, banners);
         let (_guard, handle, view) = page(cx, &fake);
-        click(cx, handle, "permission-notifications-open");
+        let has_button = matches!(banners, Some(1) | None);
+        assert_eq!(drawn(cx, handle).has("permission-notifications-open"), has_button, "{banners:?}");
+        if has_button {
+            click(cx, handle, "permission-notifications-open");
+            let opened = fake.borrow().opened.clone();
+            assert!(opened.len() == 1 && opened[0].contains("Notifications"), "{banners:?}: {opened:?}");
+        }
         assert!(fake.borrow().asked.is_empty(), "{banners:?}: the page never asks for banners: {:?}", fake.borrow().asked);
-        let opened = fake.borrow().opened.clone();
-        assert!(opened.len() == 1 && opened[0].contains("Notifications"), "{banners:?}: {opened:?}");
         let word = match banners {
             Some(0) => "not-asked",
             Some(1) => "not-allowed",

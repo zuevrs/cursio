@@ -33,8 +33,8 @@ pub(super) const AGENTS_ABOUT: &str = tr_const!("Takes the status, the skill and
 pub(super) const AGENTS_WORDS: &str = "take out remove uninstall all every agents hooks skill link tools mcp status line claude undo set up cursio";
 
 /// The same for the row at the foot of the first card of About.
-pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio from this Mac\u{2026}");
-pub(super) const MAC_ABOUT: &str = tr_const!("Takes Cursio out of your agents and off this Mac, ends all panes and moves the app to the Trash. It asks first.");
+pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio");
+pub(super) const MAC_ABOUT: &str = tr_const!("Out of your agents, off this Mac, panes ended, app to the Trash; it asks first");
 pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit cursio mac agents hooks login item server panes completions command link";
 
 /// What a window that keeps its data apart is told by either sheet.
@@ -394,14 +394,14 @@ impl SettingsView {
         self.row(tr!(AGENTS_TITLE), tr!(AGENTS_ABOUT), AGENTS_WORDS, open)
     }
 
-    /// The row at the foot of the first card of About.
+    /// The row behind `More` on About: the way out of the app, which is what is done with all the rest.
     pub(super) fn leave_mac_row(&self, cx: &mut Context<Self>) -> Item {
         let open = named(
             controls::destructive_button("leave-mac-open", tr!("Remove\u{2026}"), false, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_open(Which::Mac, window, cx))),
             || "leave-mac-open".to_string(),
         );
-        self.row(tr!(MAC_TITLE), tr!(MAC_ABOUT), MAC_WORDS, open)
+        self.calm_told(MAC_TITLE, Some((tr!(MAC_ABOUT).to_string(), self.theme.text_dim)), MAC_WORDS, open)
     }
 
     /// A test's machine for the sheets: what the steps run through, and what the last button does with the app.

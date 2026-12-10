@@ -52,10 +52,10 @@ impl Permission {
     /// What works because of it, in a sentence a person has the words for.
     pub(super) fn works(self) -> &'static str {
         match self {
-            Permission::ScreenRecording => tr!("Lets Cursio see other apps: the screen tools, Point at the screen and the window in front"),
-            Permission::Accessibility => tr!("Lets Cursio use other apps: the screen tools of your agents, and the text of a captured window"),
-            Permission::Microphone => tr!("Lets Dictation hear you. It needs Speech Recognition as well"),
-            Permission::Notifications => tr!("Banners when an agent needs you or has finished, while Cursio is behind other windows"),
+            Permission::ScreenRecording => tr!("The screen tools and Point at the screen can see other apps"),
+            Permission::Accessibility => tr!("The screen tools can click and type in other apps"),
+            Permission::Microphone => tr!("Dictation hears you; it needs Speech Recognition as well"),
+            Permission::Notifications => tr!("Banners when an agent needs you or has finished"),
         }
     }
 
@@ -124,17 +124,17 @@ impl Standing {
     }
 }
 
-/// What the button of a row says: where it goes, which is System Settings, in the words of the app that opens (a button that said what it does in a sentence, `Open
-/// System Settings`, was a control of 273 points with the word of how macOS stands, and a control at the right of a title is no wider than 260). Where macOS has the
-/// thing not allowed, the press asks it and opens the pane, and the button is the one that asks to be pressed; where it is allowed it only opens the pane, to look, and the
-/// button is quiet. The microphone that was never asked has the system's own question, `Allow...`. The banners are never asked by this page (the first banner asks), so
-/// their button only opens the pane.
-pub(super) fn button_of(which: Permission, standing: Standing) -> (&'static str, Kind) {
-    let pane = tr!("System Settings");
+/// The button of a row, where a button helps, and none where it does not: a thing that is allowed has nothing to open, and the banners that were never asked are asked by the first banner,
+/// so there is nothing in the pane yet. Where macOS has the thing not allowed (or the screen and the mouse not asked yet), the press asks it and opens the pane of System Settings, and the
+/// button is the one that asks to be pressed; where the system would not say, the button only opens the pane, to look, and is quiet. The microphone that was never asked has the system's own
+/// question, `Allow...`.
+pub(super) fn button_of(which: Permission, standing: Standing) -> Option<(&'static str, Kind)> {
+    let pane = tr!("Open System Settings");
     match (which, standing) {
-        (Permission::Microphone, Standing::NotAsked) => (tr!("Allow\u{2026}"), Kind::Secondary),
-        (_, Standing::Allowed) | (Permission::Notifications, _) => (pane, Kind::Quiet),
-        _ => (pane, Kind::Secondary),
+        (_, Standing::Allowed) | (Permission::Notifications, Standing::NotAsked) => None,
+        (Permission::Microphone, Standing::NotAsked) => Some((tr!("Allow\u{2026}"), Kind::Secondary)),
+        (_, Standing::Unknown) => Some((pane, Kind::Quiet)),
+        _ => Some((pane, Kind::Secondary)),
     }
 }
 
@@ -277,22 +277,23 @@ impl Standings {
 }
 
 impl SettingsView {
-    /// The four rows, one for each thing that Cursio asks macOS for, and under them the setup of the capture of the window in front (`permissions_capture`).
+    /// The four rows, one for each thing that Cursio asks macOS for, in one card, and under them the setup of the capture of the window in front (`permissions_capture`).
     pub(super) fn permissions_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items: Vec<Item> = Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect();
+        let rows = Permission::ALL.iter().map(|which| self.permission_row(*which, cx)).collect();
+        let mut items = self.calm_group(calm::Group::untitled(), rows);
         items.extend(self.capture_items(cx));
         items
     }
 
-    /// One row: the name macOS gives it, what works because of it, and at the right how macOS stands and the button of the row.
+    /// One row: the name macOS gives it, what works because of it in one line, and at the right how macOS stands and, where it helps, the button of the row.
     fn permission_row(&self, which: Permission, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let control = self.standing_and_button(which, which.button_id(), cx);
-        // The icon of Cursio to drag into the list of System Settings stands left of the word that says how macOS stands, for the two whose lists take an app (`permissions_drag`), and the sentence says what it is for.
+        // The icon of Cursio to drag into the list of System Settings stands left of the word that says how macOS stands, for the two whose lists take an app (`permissions_drag`), and the line says what it is for.
         let drag = self.drag_icon(which, cx);
         let works = match &drag {
-            Some(_) => SharedString::from(format!("{}. {}", which.works(), super::permissions_drag::drag_hint())),
-            None => SharedString::from(which.works()),
+            Some(_) => format!("{} \u{b7} {}", which.works(), super::permissions_drag::drag_hint()),
+            None => which.works().to_string(),
         };
         let control = match drag {
             Some(icon) => div().flex_none().flex().items_center().gap(px(controls::MD)).child(icon).child(control),
@@ -300,13 +301,13 @@ impl SettingsView {
         };
         // A microphone that macOS refused says why, as the Dictation page does.
         let detail = match (&self.permissions.microphone, which) {
-            (speech::Access::Refused(why), Permission::Microphone) => Some((SharedString::from(why.clone()), theme.danger)),
+            (speech::Access::Refused(why), Permission::Microphone) => Some((why.clone(), theme.danger)),
             _ => Some((works, theme.text_dim)),
         };
-        self.row_told(which.title(), detail, which.search_words(), control)
+        self.calm_told(which.title(), detail, which.search_words(), control)
     }
 
-    /// How macOS stands for one thing, in a word, and the button that goes with it. `id` names the two for a script (`ID-standing`, `ID-open`) and is the button's own:
+    /// How macOS stands for one thing, in a word, and the button that goes with it where one helps. `id` names the two for a script (`ID-standing`, `ID-open`) and is the button's own:
     /// the row of the permission and the step of the capture that needs it are two places for the one answer, and a press on either does the same.
     pub(super) fn standing_and_button(&self, which: Permission, id: &'static str, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
@@ -317,12 +318,13 @@ impl SettingsView {
             Standing::NotAsked | Standing::Unknown => theme.text_dim,
         };
         let status = named(div().flex_none().text_size(px(12.0)).text_color(tone).child(standing.shown()), move || format!("{id}-standing"));
-        let (label, kind) = button_of(which, standing);
-        let button = named(
-            widgets::button(id, label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.permission_pressed(which, cx))),
-            move || format!("{id}-open"),
-        );
-        div().flex_none().flex().items_center().gap(px(controls::MD)).child(status).child(button)
+        let button = button_of(which, standing).map(|(label, kind)| {
+            named(
+                widgets::button(id, label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.permission_pressed(which, cx))),
+                move || format!("{id}-open"),
+            )
+        });
+        div().flex_none().flex().items_center().gap(px(controls::MD)).child(status).children(button)
     }
 
     /// What a press on the button of a row does: asks macOS for what the button is for (the first time macOS shows its own question) and opens the pane of System
@@ -379,7 +381,7 @@ impl SettingsView {
             return Vec::new();
         }
         let mut rows: Vec<_> = Permission::ALL.iter().map(|which| (which.title(), which.works().to_string(), which.search_words(), None)).collect();
-        rows.extend(capture_searchable());
+        rows.extend(capture_searchable(self.config.capture.enabled));
         rows
     }
 

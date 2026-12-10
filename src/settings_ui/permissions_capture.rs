@@ -13,18 +13,13 @@ const WORDS: &str = "capture window front picture screenshot app shortcut key at
 /// The same for the rows of the words of the window.
 const WORDS_OF_THE_WINDOW: &str = "capture window text words content accessibility read apps attach draft thread permission macos";
 
-/// What the heading of the section says of it.
-fn about() -> &'static str {
-    tr!("Nothing is sent until you send it.")
-}
-
-/// The title of the switch, which is also what another shortcut's message calls this one (`shortcut_name`).
+/// The title of the switch; the key's own name on the Keyboard page (`shortcut_name`) says it in full.
 fn switch_title() -> &'static str {
-    tr!("Capture the window in front")
+    tr!("Capture window")
 }
 
 fn switch_detail() -> &'static str {
-    tr!("The picture waits in your Thread's field until you send it.")
+    tr!("The picture waits in your Thread's field until you send it")
 }
 
 fn key_title() -> &'static str {
@@ -36,35 +31,46 @@ fn key_detail() -> &'static str {
 }
 
 fn text_title() -> &'static str {
-    tr!("Take the words of the window too")
+    tr!("Include text")
 }
 
 fn text_detail() -> &'static str {
-    tr!("Sends what the window shows as text too. Password fields are left out.")
+    tr!("Sends what the window shows as text; password fields are left out")
 }
 
 /// What a search is given of the section: the rows, as they are drawn (`searchable_of` is the rows that `items` draws, and a test holds the two to it).
-pub(super) fn capture_searchable() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-    vec![
-        (switch_title(), switch_detail().to_string(), WORDS, None),
-        (key_title(), key_detail().to_string(), WORDS, None),
-        (text_title(), text_detail().to_string(), WORDS_OF_THE_WINDOW, None),
-    ]
+pub(super) fn capture_searchable(enabled: bool) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+    let mut rows = vec![(switch_title(), switch_detail().to_string(), WORDS, None)];
+    if enabled {
+        rows.push((key_title(), key_detail().to_string(), WORDS, None));
+        rows.push((text_title(), text_detail().to_string(), WORDS_OF_THE_WINDOW, None));
+    }
+    rows
 }
 
 impl SettingsView {
-    /// The heading, its sentence and the three rows: the switch, the key, then the switch of the words. The key may be chosen before a switch is pressed (the first press of the key,
-    /// with the switch on and no leave, says where to go: the leaves are the card above's).
+    /// The group `Window capture`: the switch and, while it is on, the key and the switch of the words. The key and the words are of the capture and mean nothing while it is off, so they are not
+    /// drawn then (a row that the switch turns on is never dimmed). The key is the key well, as the shortcuts of the Keyboard page have it, with what it says under it while the key is being recorded.
     pub(super) fn capture_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        // The key is the key well, as the shortcuts of the Keyboard page have it, with what it says under it while the key is being recorded.
-        let key = self.row_told(key_title(), self.shortcut_detail(Shortcut::Capture, key_detail()), WORDS, self.shortcut(Shortcut::Capture, cx));
-        vec![
-            Item::Heading(tr!("Window capture")),
-            Item::About(about()),
-            self.row(switch_title(), switch_detail(), WORDS, self.switch("capture-window", self.config.capture.enabled, Pick::CaptureWindow, cx)),
-            key,
-            self.row(text_title(), text_detail(), WORDS_OF_THE_WINDOW, self.switch("capture-text", self.config.capture.text, Pick::CaptureText, cx)),
-        ]
+        let theme = self.theme;
+        let enabled = self.config.capture.enabled;
+        let mut rows = vec![self.calm_told(
+            switch_title(),
+            Some((switch_detail().to_string(), theme.text_dim)),
+            WORDS,
+            self.switch("capture-window", enabled, Pick::CaptureWindow, cx),
+        )];
+        if enabled {
+            let key = self.shortcut_detail(Shortcut::Capture, key_detail()).map(|(words, ink)| (words.to_string(), ink));
+            rows.push(self.calm_told(key_title(), key, WORDS, self.shortcut(Shortcut::Capture, cx)));
+            rows.push(self.calm_told(
+                text_title(),
+                Some((text_detail().to_string(), theme.text_dim)),
+                WORDS_OF_THE_WINDOW,
+                self.switch("capture-text", self.config.capture.text, Pick::CaptureText, cx),
+            ));
+        }
+        self.calm_group(calm::Group { title: tr_const!("Window capture") }, rows)
     }
 
     /// The line of the dump that scripts read: whether the capture is on, the key it has and whether the words of the window go along.

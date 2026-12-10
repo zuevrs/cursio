@@ -74,6 +74,8 @@ pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
 mod about_page;
+// The page of everything that can be updated: Cursio, each agent and the session server, in one shape, with the settings of the look behind `More` (`updates_page.rs`).
+mod updates_page;
 // The two sheets that take Cursio out: of every agent (Agents, the foot of More) and off this Mac (About), each on the steps of `cursio uninstall` (`leave.rs`).
 mod leave;
 // The card `Help and feedback` that ends About: the guide, the list of settings, a way to tell what is wrong, and the licenses.
@@ -316,6 +318,8 @@ pub enum SettingsEvent {
     /// `Forget` on a line of `Allowed` on the page of an agent was pressed: the Thread in front is asked about that kind of call again (the key is the one that `Always allow` kept it by);
     /// nothing is sent to the agent, whose own rules are its own.
     ForgetAllowed(String),
+    /// `Update all` of the Updates page: the agents that have an `Update` go one after the other, as the same button of the window's list sends them. Cursio's own row is not part of it.
+    UpdateAll,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -566,11 +570,15 @@ pub enum Page {
     /// (`pc_setup_page.rs`, b2449). It is the last of the enum, after the page of the accounts, so that no page moved its place in it; the list has it right after the page of the Computers, and
     /// only on a Windows PC, which is the computer that it is about.
     PcSetup,
+    /// Everything that can be brought up to date, in one shape: Cursio, each agent that was found, and the session server where it runs another build, each with the version that runs, one word
+    /// for how it stands and the one button that goes with it (`updates_page.rs`). It is the last of the enum, after the page of the PC's setup, so that no page moved its place in it; the list has
+    /// it right before About.
+    Updates,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 21] = [
+    const ALL: [Page; 22] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -590,6 +598,7 @@ impl Page {
         Page::Schedules,
         Page::Plugins,
         Page::Places,
+        Page::Updates,
         Page::Diagnostics,
         Page::About,
     ];
@@ -644,6 +653,8 @@ impl Page {
             Page::Accounts => assets::SWAP,
             // The numbered list: the page is four steps in a row (no other page wears it).
             Page::PcSetup => assets::LIST_ORDERED,
+            // The arrow down that marks an update everywhere else (the chip of the window, the line of the bar's menu): no other page wears it.
+            Page::Updates => assets::ARROW_DOWN,
         }
     }
 
@@ -672,6 +683,7 @@ impl Page {
             Page::Places => tr!("Places"),
             Page::Accounts => tr!("Accounts"),
             Page::PcSetup => tr!("Set up this PC"),
+            Page::Updates => tr!("Updates"),
         }
     }
 
@@ -706,6 +718,7 @@ impl Page {
             Page::Places => "places".to_string(),
             Page::Accounts => "accounts".to_string(),
             Page::PcSetup => "set-up-this-pc".to_string(),
+            Page::Updates => "updates".to_string(),
         }
     }
 }
@@ -1782,9 +1795,9 @@ impl SettingsView {
         if page == Page::Terminal {
             self.command_line.show_again();
         }
-        if matches!(page, Page::General | Page::About | Page::Agents) {
-            // The check may have found a newer version since the window opened (of Cursio, which the card that opens General tells, and of the agents, which
-            // the Agents page tells under their rows).
+        if matches!(page, Page::General | Page::About | Page::Agents | Page::Updates) {
+            // The check may have found a newer version since the window opened (of Cursio, which the line on General and the Updates page tell, and of the agents, which
+            // the Updates page and the Agents page tell).
             self.about = self.about.read_again(&self.config);
         }
         if page == Page::Projects {
@@ -1801,6 +1814,8 @@ impl SettingsView {
             self.subs_read(cx);
         }
         if page == Page::Diagnostics {
+            // The row `Config file` says `Copy path` again each time the page is opened.
+            self.about.path_copied = false;
             self.diagnostics_look(cx);
             self.live_resume(cx);
         }
@@ -4372,6 +4387,7 @@ impl SettingsView {
             Page::Places => self.places_items(cx),
             Page::Accounts => self.accounts_items(cx),
             Page::PcSetup => self.pc_setup_items(cx),
+            Page::Updates => self.updates_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }
@@ -4784,8 +4800,8 @@ impl SettingsView {
         match page {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => {
-                // The Software Update card that opens the page (`about_page.rs`, `update_items`), then the rows that follow it.
-                let mut rows = self.update_searchable();
+                // The line that points to the Updates page opens the page and is no setting, so a search does not list it; the rows that follow it are the page's own.
+                let mut rows = Vec::new();
                 rows.extend([
                     (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                     {
@@ -5443,6 +5459,7 @@ impl SettingsView {
             Page::Places => self.places_searchable(),
             Page::Accounts => self.accounts_searchable(),
             Page::PcSetup => self.pc_setup_searchable(),
+            Page::Updates => self.updates_searchable(),
         }
     }
 

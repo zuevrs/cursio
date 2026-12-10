@@ -423,7 +423,7 @@ mod switch_carries_row;
 mod rex_words_page;
 // What stands under the address box of the Computers page, in one line at the width of a small window (`build134_rex_small_words`).
 mod computers_words;
-mod about_updates;
+mod updates_rows;
 mod small_job_model;
 mod model_rows_row;
 // The chips of the form of an Automation in the window, and the line under the field of the agent (build140, t2).
@@ -738,10 +738,8 @@ mod focus_line_rows;
 mod animation_style_row;
 // The row `App icon artwork` of General, right after `Show app icon`: Automatic, Light and Dark pick `app_icon_art`, the dump says it, the search finds it, and a Windows page has none.
 mod app_icon_art_row;
-// His A1119, the General page: the card that opens it (`Updates`), the line of the channel that is chosen, the tiles of the icon's artwork.
+// The tiles of the icon's artwork on General (his A1119). The updates are the Updates page's now: `updates_rows.rs`.
 mod general_updates;
-// The Software Update card that opens General (b4155): the rows that came from About, their order, found once and by their old words, and the one line on About that points here.
-mod general_card;
 // The list `Your schemes` and the field over it (b3509): the looks of a person's own, narrowed by what is typed.
 mod own_themes_window_tests;
 // The row `Diff view` of More, after `Wrap long lines`: unified or split, what a press picks and writes, and the fold that opens for `split`.

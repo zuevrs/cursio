@@ -790,9 +790,9 @@ impl Standing {
     pub fn sentence(&self) -> Option<String> {
         match self {
             Standing::Nothing => None,
-            Standing::Waiting => Some("Waiting: an agent is at work".to_string()),
-            Standing::Going => Some("Downloading".to_string()),
-            Standing::Whole(_) => Some("Downloaded and checked".to_string()),
+            Standing::Waiting => Some(tr!("Waiting: an agent is at work").to_string()),
+            Standing::Going => Some(tr!("Downloading").to_string()),
+            Standing::Whole(_) => Some(tr!("Downloaded and checked").to_string()),
             Standing::Failed(words) => Some(words.clone()),
         }
     }
@@ -800,8 +800,8 @@ impl Standing {
     /// `sentence`, with what the signature said of a file that is whole (`Record::download_trust`): the checks that held are all said, and a release with no signature says so in so many words.
     pub fn sentence_with(&self, trust: Trust) -> Option<String> {
         match (self, trust) {
-            (Standing::Whole(_), Trust::Signed) => Some("Downloaded, checked and signed".to_string()),
-            (Standing::Whole(_), Trust::Unsigned) => Some("Downloaded and checked, not signed".to_string()),
+            (Standing::Whole(_), Trust::Signed) => Some(tr!("Downloaded, checked and signed").to_string()),
+            (Standing::Whole(_), Trust::Unsigned) => Some(tr!("Downloaded and checked, not signed").to_string()),
             _ => self.sentence(),
         }
     }

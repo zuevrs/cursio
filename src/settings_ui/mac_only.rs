@@ -131,7 +131,7 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Shortcuts, tr_const!("Hides when focus is lost")),
     (Page::Shortcuts, tr_const!("Left out of screen sharing")),
     // The sheet ends with the app moved to the Trash, which is the Mac's own act (`macos::trash_item`); a PC takes the folder of the program away by hand, as `cursio uninstall` says.
-    (Page::About, tr_const!("Remove Cursio from this Mac\u{2026}")),
+    (Page::About, tr_const!("Remove Cursio")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is

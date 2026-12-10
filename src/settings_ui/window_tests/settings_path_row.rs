@@ -1,4 +1,4 @@
-//! The About page's row `Config file` (`build132_rex_small_parity` t2, b649): a button that puts the path of the config file on the clipboard
+//! The row `Config file` (`build132_rex_small_parity` t2, b649; it was About's and is the Diagnostics page's now): a button that puts the path of the config file on the clipboard
 //! (the line that the palette's `Copy config file path` copies) and then says `Copied` until the page is opened again; nothing is copied while the
 //! page is only drawn; and the row is found by the one search.
 
@@ -11,13 +11,11 @@ fn clipboard(cx: &mut TestAppContext) -> Option<String> {
 
 #[gpui_kit::test]
 fn the_button_puts_the_path_of_the_settings_file_on_the_clipboard_and_the_page_says_copied(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("what I copied".to_string())));
     let boxes = drawn(cx, handle);
+    // MENDED to the new fact: the row is the Diagnostics page's, in its card; the pins of where it stands under About's rows are DELETED (pins of look, rule 8).
     assert!(boxes.has("about-copy-settings-path"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    // MENDED to the new fact: the switch of the look moved to General, and the line that points there stands where the rows of the updates began.
-    assert!(boxes.at("link-updates-on-general").bottom() <= boxes.at("about-copy-settings-path").y, "the row is under the line that points to General: nothing above it moves");
-    assert!(boxes.at("about-copy-settings-path").bottom() <= boxes.at("settings-body").bottom(), "and it is on the first screen of the page");
     assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "a page that is only drawn copies nothing");
     assert!(!cx.update(|cx| view.read(cx).about.path_copied));
     click(cx, handle, "about-copy-settings-path");
@@ -34,11 +32,11 @@ fn the_button_puts_the_path_of_the_settings_file_on_the_clipboard_and_the_page_s
 
 #[gpui_kit::test]
 fn the_page_says_copy_path_again_when_it_is_opened_again(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
     click(cx, handle, "about-copy-settings-path");
     assert!(cx.update(|cx| view.read(cx).about.path_copied));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Tools, window, cx))).expect("the window is open");
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::About, window, cx))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Diagnostics, window, cx))).expect("the window is open");
     drawn(cx, handle);
     assert!(!cx.update(|cx| view.read(cx).about.path_copied), "a page that is opened again offers the copy again");
 }
@@ -57,6 +55,6 @@ fn the_row_is_found_by_the_search_by_the_words_a_person_would_type(cx: &mut Test
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::About && *title == tr!("Config file")), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Diagnostics && *title == tr!("Config file")), "{query:?}: {found:?}");
     }
 }

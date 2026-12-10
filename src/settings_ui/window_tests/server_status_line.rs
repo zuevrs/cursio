@@ -1,5 +1,5 @@
 //! Settings, the list of pages: one line over the list says how the server stands, a dot, `Server` and a word (his A1119: Rex Beta's list begins with the state of its server). It is read from the
-//! same place as the row `Server` of About, so the two never disagree; it is drawn only for what the window was told (it never guesses) and the strip of a narrow window, which has no room for
+//! same place as the row of the server on the Updates page, so the two never disagree; it is drawn only for what the window was told (it never guesses) and the strip of a narrow window, which has no room for
 //! a line of its own, has none. The windows are GPUI's test platform: nothing is started or ended.
 
 use super::welcome_settings::narrow;
@@ -19,7 +19,7 @@ fn the_word_is_what_the_window_knows_of_the_server_and_none_where_it_was_told_no
     assert_eq!(server_status(None), None, "a line says what is known: nothing was told");
     assert_eq!(server_status(Some(&Holder::ThisWindow)), Some(("This window", true)));
     assert_eq!(server_status(Some(&Holder::Server(Build::Same))), Some(("Running", true)));
-    // A server that is not of this build is a state that wants a look, and the word says which kind it is, as the row of About does: older where it named no build, another where it named one.
+    // A server that is not of this build is a state that wants a look, and the word says which kind it is, as the row of the Updates page does: older where it named no build, another where it named one.
     // MENDED to the new fact: the two words (`Older build`, `Other build`) became `Older version` and `Another version`, the words of what a person sees after an update, and a word is a look,
     // so they are no longer pinned here; what stays is the logic: neither is at rest, the two kinds are told apart, neither reads as the state at rest, and no id of a build is shown.
     let older = server_status(Some(&Holder::Server(Build::Older))).expect("a server that named no build is told");
@@ -55,11 +55,11 @@ fn page_after_pressing_the_line(cx: &mut TestAppContext, holder: Holder) -> Page
 }
 
 #[gpui_kit::test]
-fn a_line_that_wants_a_look_opens_about_when_it_is_pressed_and_a_line_at_rest_is_no_press(cx: &mut TestAppContext) {
+fn a_line_that_wants_a_look_opens_the_updates_page_when_it_is_pressed_and_a_line_at_rest_is_no_press(cx: &mut TestAppContext) {
     // At rest the line is a word: the panes are where they should be and there is nowhere to go from it.
     assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Same)), Page::General, "a line at rest is no press");
     assert_eq!(page_after_pressing_the_line(cx, Holder::ThisWindow), Page::General, "nor is the line of a window that holds its panes itself");
-    // A server of another build, and one that named no build: a press goes to About, where the row `Server` says it in full and has the button.
-    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Other("0123abcd".to_string()))), Page::About, "another version opens About");
-    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Older)), Page::About, "an older version opens About");
+    // A server of another build, and one that named no build: a press goes to the Updates page, where the row `Session server` says it in full and has the button.
+    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Other("0123abcd".to_string()))), Page::Updates, "another version opens the Updates page");
+    assert_eq!(page_after_pressing_the_line(cx, Holder::Server(Build::Older)), Page::Updates, "an older version opens the Updates page");
 }

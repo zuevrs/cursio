@@ -38,8 +38,8 @@ fn each_page_with_something_to_look_at_counts_it_and_the_others_count_none(cx: &
     let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
     assert!(looks(cx, &view).is_empty(), "nothing was found: no page counts anything");
     told(cx, &view, true, 2, 3);
-    // MENDED to the new fact: the row of a newer Cursio is in the card that opens General (it was About's), so the page that counts it is General and About counts none.
-    assert_eq!(looks(cx, &view), want(&[("general", 1), ("agents", 2), ("shortcuts", 3)]), "a newer Cursio, two agents with a newer version and three lines about the keys");
+    // MENDED to the new fact: the line that opens the Updates page is on General, which counts a newer Cursio, and the Updates page counts it with the two agents; About counts none.
+    assert_eq!(looks(cx, &view), want(&[("general", 1), ("updates", 3), ("agents", 2), ("shortcuts", 3)]), "a newer Cursio, two agents with a newer version and three lines about the keys");
     // The daily look is a switch: with it off the page of the agents and the row of the version say nothing, and the keys are the system's own word and still count.
     cx.update(|cx| {
         view.update(cx, |view, cx| {

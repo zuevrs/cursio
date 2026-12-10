@@ -8,7 +8,7 @@ use crate::settings_ui::{rows, switches};
 use std::collections::BTreeSet;
 
 /// The pages whose rows are settings that a person asks for by name (`rows.rs` says which pages are left out, and why).
-const PAGES: [Page; 12] = [
+const PAGES: [Page; 13] = [
     Page::General,
     Page::Appearance,
     Page::Notifications,
@@ -20,6 +20,7 @@ const PAGES: [Page; 12] = [
     Page::Rail,
     Page::Tools,
     Page::Computers,
+    Page::Updates,
     Page::About,
 ];
 

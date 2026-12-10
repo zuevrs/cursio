@@ -230,6 +230,7 @@ pub(super) const LIST: [Page; Page::ALL.len()] = [
     Page::Permissions,
     Page::PcSetup,
     Page::Diagnostics,
+    Page::Updates,
     Page::About,
     Page::Customize,
 ];
@@ -319,6 +320,16 @@ impl SettingsView {
     pub(super) fn calm_row(&self, row: Row, control: impl IntoElement + 'static) -> Item {
         let hint = (!row.hint.is_empty()).then(|| (SharedString::from(cut_hint(tr!(row.hint))), self.theme.text_dim));
         match self.row_told(tr!(row.name), hint, row.words, control) {
+            Item::Row(made) => Item::Row(super::Row { calm: true, ..made }),
+            other => other,
+        }
+    }
+
+    /// A calm row whose line under the name is made when the page is drawn (a version, a time, how a thing stands): the row of `calm_row`, with its line given as text and in an ink,
+    /// and cut at the limit like every other. Nothing under the name when the line is empty.
+    pub(super) fn calm_told(&self, name: &'static str, hint: Option<(String, Hsla)>, words: &'static str, control: impl IntoElement + 'static) -> Item {
+        let told = hint.filter(|(text, _)| !text.is_empty()).map(|(text, ink)| (SharedString::from(cut_hint(&text)), ink));
+        match self.row_told(tr!(name), told, words, control) {
             Item::Row(made) => Item::Row(super::Row { calm: true, ..made }),
             other => other,
         }

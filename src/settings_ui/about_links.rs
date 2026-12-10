@@ -1,13 +1,10 @@
-//! The card `Help and feedback` that ends the About page: the guide, the list of the settings, the page where a fault, a request or a question is told,
-//! and the licenses of the software that Cursio is made of. A row has one button, `Open`, and it opens one thing: the app's own file where the app
-//! carries it (the docs of a bundle's `Resources`, or beside the program: `guide`), and else the page of the repository on GitHub that says the same.
+//! The doors of the About page: the guide, the page where a fault, a request or a question is told, and the licenses of the software that Cursio is made of stand in its card, and the list of the
+//! settings behind `More`. A row has one button, `Open`, and it opens one thing: the app's own file where the app carries it (the docs of a bundle's `Resources`, or beside the program: `guide`),
+//! and else the page of the repository on GitHub that says the same.
 
 use super::*;
 use crate::guide::{self, Target};
 use std::path::Path;
-
-/// The word over the card.
-pub(super) const HELP_HEAD: &str = tr_const!("Help and feedback");
 
 /// The list of the settings, as the docs of the app carry it and as the repository has it (the guide is `guide::open`'s, the palette's).
 const REFERENCE_FILE: &str = "docs/REFERENCE.md";
@@ -27,8 +24,11 @@ pub(super) enum Door {
 }
 
 impl Door {
-    /// The rows of the card, in the order they stand in.
-    pub(super) const ALL: [Door; 4] = [Door::Guide, Door::Reference, Door::Feedback, Door::Licenses];
+    /// The doors that the search knows, in the order they stand in on the page.
+    pub(super) const ALL: [Door; 4] = [Door::Guide, Door::Feedback, Door::Licenses, Door::Reference];
+
+    /// The doors that are rows of the card itself; the list of the settings is behind `More`.
+    pub(super) const PAGE: [Door; 3] = [Door::Guide, Door::Feedback, Door::Licenses];
 
     /// The name of its button, which the tests and the scripts press it by.
     pub(super) fn probe(self) -> &'static str {
@@ -55,6 +55,14 @@ impl Door {
             Door::Reference => tr_const!("Every setting, what it does and its key in the file"),
             Door::Feedback => tr_const!("A fault, a request or a question: the project\u{2019}s page opens in your browser"),
             Door::Licenses => tr_const!("The licenses of the software that Cursio is made of"),
+        }
+    }
+
+    /// What the row says under its name: only the list of the settings has a line, because its name does not say what the list is; the other names carry what they open.
+    pub(super) fn hint(self) -> &'static str {
+        match self {
+            Door::Reference => self.detail(),
+            _ => "",
         }
     }
 
@@ -97,24 +105,28 @@ pub(super) fn licenses_target(program: Option<&Path>, repo: Option<&str>) -> Tar
 }
 
 impl SettingsView {
-    /// The card: the word over it and a row for each door, each with its one button.
-    pub(super) fn about_links_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    /// The rows of `doors`, each with its one `Open` button.
+    pub(super) fn about_door_rows(&self, doors: &[Door], cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
-        let mut items = vec![Item::Heading(tr!(HELP_HEAD))];
-        for door in Door::ALL {
-            let open = named(
-                widgets::button(door.probe(), tr!("Open"), Kind::Secondary, theme)
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| door.open(cx))),
-                move || door.probe().to_string(),
-            );
-            items.push(self.row(tr!(door.title()), tr!(door.detail()), door.words(), open));
-        }
-        items
+        doors
+            .iter()
+            .map(|&door| {
+                let open = named(
+                    widgets::button(door.probe(), tr!("Open"), Kind::Secondary, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| door.open(cx))),
+                    move || door.probe().to_string(),
+                );
+                let hint = Some((tr!(door.hint()).to_string(), theme.text_dim));
+                self.calm_told(door.title(), hint, door.words(), open)
+            })
+            .collect()
     }
 
-    /// What a search looks through on the card: the same rows, without building a control.
+    /// What a search looks through on the page: the same rows, without building a control. The list of the settings is behind `More`, and the entry says so.
     pub(super) fn about_links_searchable() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        Door::ALL.iter().map(|door| (tr!(door.title()), tr!(door.detail()).to_string(), door.words(), None)).collect()
+        Door::ALL
+            .iter()
+            .map(|door| (tr!(door.title()), tr!(door.detail()).to_string(), door.words(), (*door == Door::Reference).then_some(super::about_page::MORE_ID)))
+            .collect()
     }
 }
 

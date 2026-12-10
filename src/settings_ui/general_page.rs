@@ -49,8 +49,8 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
 }
 
 impl SettingsView {
-    /// The rows of General, in the order they are read: the Software Update card (the version, `Check now`, the daily look, the download, the channel), then what a new tab is, the icon of the app and
-    /// its artwork, the login item, whether the window is shown when Cursio starts, the sleep of the Mac, the trackpad and the language of the words.
+    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page, then what a new tab is, the icon of the app and its artwork, the login
+    /// item, whether the window is shown when Cursio starts, the sleep of the Mac, the trackpad and the language of the words.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -72,9 +72,9 @@ impl SettingsView {
         );
         let gestures = self.switch("trackpad-gestures", config.trackpad_gestures, Pick::TrackpadGestures, cx);
         let launch = self.switch("show-window-on-launch", config.show_window_on_launch, Pick::ShowWindowOnLaunch, cx);
-        // Rex Beta's page opens with its app card; ours is the Software Update card (`about_page.rs`, `update_items`): the version in one word and `Check now`, the daily look, the download and the
-        // channel. The rows that follow its heading are the page's own.
-        let mut items = self.update_items(cx);
+        // Rex Beta's page opens with its app card; ours is one line that says how Cursio stands and opens the Updates page, where every update is (`updates_page.rs`). The rows that follow its heading
+        // are the page's own.
+        let mut items = vec![self.updates_pointer(cx)];
         items.extend([
             Item::Heading(tr!("Startup")),
             self.new_tab_item(cx),

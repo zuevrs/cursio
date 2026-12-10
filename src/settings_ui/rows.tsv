@@ -2,10 +2,6 @@
 # `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.
 # One line for a row: the page, the group of advanced settings that it sits behind (a dash for none), its title and, written by hand, the words besides its title that a person may
 # look for it by (at most six, separated by commas), with a tab between them.
-general	-	Look for updates	check for update, new version, upgrade, version
-general	-	Download updates
-general	-	Update channel	beta, stable, nightly, release channel
-general	-	Updates	update, upgrade, install update, new version, auto update
 general	-	New tab opens	default tab, startup tab, new thread, new terminal, blank tab
 general	-	Show app icon	dock icon, menu bar icon, tray icon, hide dock
 general	-	App icon artwork
@@ -305,13 +301,16 @@ computers	-	Add a computer	new host, connect, ssh host, remote machine, add serv
 computers	-	Name this Mac
 computers	-	Only online	hide offline, filter, reachable, available, connected
 computers	-	SSH agent
+updates	-	Last checked
+updates	-	Cursio	update, upgrade, install update, new version, auto update
+updates	updates-more	Look for updates	check for update, new version, upgrade, version
+updates	updates-more	Download updates
+updates	updates-more	Update channel	beta, stable, nightly, release channel
 about	-	Version	build, release, number, which version, current
-about	-	Server
+about	-	Build
 about	-	Official build
-about	-	Config file	settings file, toml, edit config, dotfile, json, open file
-about	-	Remove Cursio from this Mac…
-about	-	Server log
 about	-	Guide	docs, help, manual, documentation, how to
-about	-	List of settings
-about	-	Open source licenses
 about	-	Send feedback	bug, report, contact, issue, support, idea
+about	-	Open source licenses
+about	about-more	List of settings
+about	about-more	Remove Cursio

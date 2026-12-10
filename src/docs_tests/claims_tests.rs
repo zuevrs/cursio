@@ -39,7 +39,7 @@ const WORDS: &[(&str, &str)] = &[
     ("Set up my agents so Cursio can tell me when one needs me", "src/welcome/plan.rs"),
     ("Welcome to Cursio", "src/welcome_ui.rs"),
     ("Pick a folder to start in", "src/welcome_ui/folders_page.rs"),
-    ("Look for updates", "src/settings_ui/about_page.rs"),
+    ("Look for updates", "src/settings_ui/updates_page.rs"),
     ("Show how to install", "src/chat_states.rs"),
     // MENDED to the new fact: the menu of a pane has no `Make this agent a Manager` line now, so that row is gone. The pages send a person to the palette
     // for the mark, in the palette's own case, and to `New Manager`, so these two words are what the pages quote and the code has to keep.

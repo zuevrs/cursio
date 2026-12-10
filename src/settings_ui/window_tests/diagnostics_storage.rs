@@ -57,8 +57,9 @@ fn once_counted_the_whole_and_each_kind_have_a_row_and_a_size_and_the_rest_is_wh
     let rows = rows(cx, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     let at = |title: &str| titles.iter().position(|own| *own == title).unwrap_or_else(|| panic!("no row {title:?} in {titles:?}"));
-    assert!(at("Kept by Cursio") + 1 == at("Checkpoints") && at("Checkpoints") + 1 == at("Pictures") && at("Pictures") + 1 == at("Web pages") && at("Web pages") + 1 == at("Everything else"), "{titles:?}");
-    assert!(at("Everything else") < at("Look again"), "the group stands before the report: {titles:?}");
+    // MENDED to the new fact (the calm Diagnostics page): the whole is a row of the card and the kinds follow one another behind `More`.
+    assert!(at("Checkpoints") + 1 == at("Pictures") && at("Pictures") + 1 == at("Web pages") && at("Web pages") + 1 == at("Everything else"), "{titles:?}");
+    assert!(at("Kept by Cursio") < at("Look again") && at("Look again") < at("Checkpoints"), "the whole is in the card and the kinds are behind `More`: {titles:?}");
     assert!(detail_of(&rows, "Kept by Cursio").starts_with("3.5 GB in "), "{rows:?}");
     assert!(detail_of(&rows, "Kept by Cursio").contains(&crate::os_paths::shown(&crate::config::data_dir())), "the folder is named: {rows:?}");
     let seen = said(cx, &view);
@@ -66,7 +67,7 @@ fn once_counted_the_whole_and_each_kind_have_a_row_and_a_size_and_the_rest_is_wh
         seen.contains("  diagnostics storage: total 3.5 GB; checkpoints 2.0 GB; pictures 600.0 MB; web 300.0 MB; everything else 636.0 MB; at least: false\n"),
         "the rest is the whole less the three kinds: {seen}"
     );
-    let boxes = drawn(cx, handle);
+    let boxes = super::diagnostics::open_more(cx, handle, &view);
     for name in ["diagnostics-storage-checkpoints", "diagnostics-storage-pictures", "diagnostics-storage-web", "diagnostics-storage-other"] {
         assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-storage")).collect::<Vec<_>>());
     }

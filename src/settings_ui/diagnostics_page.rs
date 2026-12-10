@@ -1,11 +1,13 @@
-//! The Diagnostics page of the settings (b2609): what `cursio doctor` and `cursio plugin doctor` say, in the window. Each agent that is on this computer with its version against the
-//! newest one Cursio knows and how Cursio's hooks stand in it (installed, silent, stale), the session server and its folder, the log folder with a button that shows it, the plugins as
-//! the plugin doctor tells them, and one button, `Copy report`, that puts all of it on the clipboard for an issue.
+//! The Diagnostics page of the settings (b2609): what `cursio doctor` and `cursio plugin doctor` say, in the window. Its card is six rows, each with one line: the session server, the logs (with the
+//! buttons that open the log and show its folder), the config file the settings are kept in, what Cursio keeps on the disk, the report for an issue (`Copy diagnostics`) and `Look again`. Behind `More`
+//! stand the rest of what the doctor knows: the agents that are on this computer with their version and how their hooks stand, the plugins as the plugin doctor tells them, the kinds of data that
+//! Cursio keeps, the level of the window's log and the live cards.
 //!
 //! The facts are the doctor's (`doctor::standing`, which reads what `cursio doctor --agents` reads, the doctor's own lines for the server and the log, and the diagnosis of
 //! `cursio plugin doctor`): this file only puts sentences around them. A look at the computer asks the session server, which may take a few seconds, so it is made in the
-//! background when the page is opened and when `Check again` is pressed, never while the page is drawn; until the first look is in, the page says it is looking. The rows are
-//! planned first (`diagnostics_plan`) and built from the plan, and the search is given the same plan, so what is found is what is drawn.
+//! background when the page is opened and when `Look again` is pressed, never while the page is drawn; until the first look is in, the page says it is looking. The rows are
+//! planned first (`diagnostics_plan`) and built from the plan, and the search is given the same plan, so what is found is what is drawn. Every line under a name is ONE line (the calm shape of
+//! `calm.rs`); what the doctor says in more is in the report that the button copies.
 
 use super::*;
 use crate::doctor::standing::{self, Hooks, Look, PluginLine};
@@ -14,7 +16,7 @@ use super::diagnostics_live::LiveView;
 use gpui_kit::ClipboardItem;
 
 const LOOKING: &str = tr_const!("Looking at this computer\u{2026}");
-const LEVEL_ABOUT: &str = tr_const!("What the libraries under the window say is kept in the window log from this level on.");
+const LEVEL_ABOUT: &str = tr_const!("The libraries under the window write to the log from this level on");
 const REPORT_ABOUT: &str = tr_const!("Home folder as ~; no keys, tokens or environment.");
 
 const ON_TITLE: &str = tr_const!("On this computer");
@@ -23,7 +25,12 @@ const LOGS_TITLE: &str = tr_const!("Logs");
 const LEVEL_TITLE: &str = tr_const!("Log level");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
 const AGAIN_TITLE: &str = tr_const!("Look again");
-const REPORT_TITLE: &str = tr_const!("Report for an issue");
+const REPORT_TITLE: &str = tr_const!("Issue report");
+const FILE_TITLE: &str = tr_const!("Config file");
+const FILE_ABOUT: &str = tr_const!("Where these settings are kept; paste the path into an editor");
+const FOLDER_TITLE: &str = tr_const!("Server folder");
+/// The fold at the foot of the page.
+pub(super) const MORE_ID: &str = "diagnostics-more";
 const KEPT_TITLE: &str = tr_const!("Kept by Cursio");
 const CHECKPOINTS_TITLE: &str = tr_const!("Checkpoints");
 const PICTURES_TITLE: &str = tr_const!("Pictures");
@@ -45,6 +52,8 @@ const LEVEL_WORDS: &str = "log logs level verbosity verbose debug warn warning w
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
 const AGAIN_WORDS: &str = "look again check refresh reload rescan scan diagnostics doctor";
 const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
+const FILE_WORDS: &str = "settings file config file path copy config toml location where folder cursio editor open find paste clipboard diagnostics";
+const FOLDER_WORDS: &str = "session server folder address path socket where diagnostics";
 const STORAGE_WORDS: &str = "storage disk space size how much big full data folder kept state clear cleanup free gigabytes megabytes finder show reveal diagnostics";
 const CHECKPOINTS_WORDS: &str = "storage disk space checkpoints undo all shadow copies folders git size big diagnostics";
 const PICTURES_WORDS: &str = "storage disk space pictures images pasted captures screenshots size big diagnostics";
@@ -96,9 +105,11 @@ enum Control {
     Level,
     /// `Show folder` on the folder that Cursio keeps.
     ShowData,
-    /// `Check again`: the computer is looked at again.
+    /// `Copy path` on the file that the settings are kept in.
+    SettingsFile,
+    /// `Look again`: the computer is looked at again.
     Again,
-    /// `Copy report`, once there is a look to copy.
+    /// `Copy diagnostics`, once there is a look to copy.
     Copy { ready: bool },
 }
 
@@ -110,6 +121,12 @@ struct Planned {
     control: Control,
 }
 
+/// The page as planned: the rows of its card, and what stands behind `More`.
+struct Plan {
+    card: Vec<Part>,
+    more: Vec<Part>,
+}
+
 /// A part of the page, in its order.
 enum Part {
     Heading(&'static str),
@@ -118,35 +135,39 @@ enum Part {
     Row(Planned),
     /// One of the live cards (`diagnostics_live`).
     Live(LiveView),
+    /// The card `Server log` (`about_server_log.rs`): the end of what the session server wrote.
+    ServerLog,
 }
 
-/// The group `Storage`: how much disk Cursio's own folder takes and where it is, then the kinds in it. Nothing here deletes anything: it tells, and `Show folder` is how a person
-/// goes to what they want to clear.
-fn storage_parts(kept: Kept) -> Vec<Part> {
+/// What Cursio keeps on this computer: the row that says how much disk its own folder takes and where it is (it goes in the card), then the kinds in it (behind `More`). Nothing here deletes
+/// anything: it tells, and `Show folder` is how a person goes to what they want to clear.
+fn storage_parts(kept: Kept) -> (Part, Vec<Part>) {
     let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
-    let mut parts = vec![Part::Heading(tr!("Storage"))];
     match kept {
-        Kept::Counting => parts.push(row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData)),
+        Kept::Counting => (row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData), Vec::new()),
         Kept::Counted(usage) => {
             let folder = crate::os_paths::shown(&crate::config::data_dir());
             let whole = crate::storage::words(usage.total);
             let said = if usage.more_than { tr_f!("At least {size} in {folder}", size = whole, folder = folder) } else { tr_f!("{size} in {folder}", size = whole, folder = folder) };
-            parts.push(row(tr!(KEPT_TITLE), Some((said, Ink::Quiet)), STORAGE_WORDS, Control::ShowData));
+            let total = row(tr!(KEPT_TITLE), Some((said, Ink::Quiet)), STORAGE_WORDS, Control::ShowData);
             let size = |bytes: u64| {
                 let size = crate::storage::words(bytes);
                 if usage.more_than { tr_f!("At least {size}", size = size) } else { size }
             };
-            for (title, about, words, bytes, probe) in [
+            let kinds = [
                 (CHECKPOINTS_TITLE, CHECKPOINTS_ABOUT, CHECKPOINTS_WORDS, usage.checkpoints, "diagnostics-storage-checkpoints"),
                 (PICTURES_TITLE, PICTURES_ABOUT, PICTURES_WORDS, usage.pictures, "diagnostics-storage-pictures"),
                 (WEB_TITLE, WEB_ABOUT, WEB_WORDS, usage.web, "diagnostics-storage-web"),
                 (OTHER_TITLE, OTHER_ABOUT, OTHER_WORDS, usage.other(), "diagnostics-storage-other"),
-            ] {
-                parts.push(row(tr!(title), Some((tr!(about).to_string(), Ink::Quiet)), words, Control::Word { text: size(bytes), ink: Ink::Quiet, probe: probe.to_string() }));
-            }
+            ]
+            .into_iter()
+            .map(|(title, about, words, bytes, probe)| {
+                row(tr!(title), Some((tr!(about).to_string(), Ink::Quiet)), words, Control::Word { text: size(bytes), ink: Ink::Quiet, probe: probe.to_string() })
+            })
+            .collect();
+            (total, kinds)
         }
     }
-    parts
 }
 
 /// A text that depends on what was found, as the `&'static str` that the title of a row is: kept once for each text that was asked for (the plugins of a person are few, and a name
@@ -185,6 +206,11 @@ pub(super) fn hooks_ink(hooks: Hooks) -> Ink {
     } else {
         Ink::Quiet
     }
+}
+
+/// The lines of a text as ONE line: what the doctor says in several is joined with a middle dot, and the row cuts what is still longer than a line (`calm::cut_hint`).
+fn one_line(text: &str) -> String {
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// The ink of a line of the doctor: its mark says it.
@@ -274,61 +300,76 @@ impl SettingsView {
         crate::files::open(&crate::config::data_dir(), crate::files::Open::Show);
     }
 
-    /// The parts of the page, in their order, from what the last look found (or the line that says it is looking).
-    fn diagnostics_plan(&self) -> Vec<Part> {
+    /// The page as planned from what the last look found (or the line that says it is looking): the rows of its card, and what stands behind `More`.
+    fn diagnostics_plan(&self) -> Plan {
         let seen = self.diagnostics.seen.as_ref();
         let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
         let looking = || Some((tr!(LOOKING).to_string(), Ink::Quiet));
-        // The card of the computer is two rows or more whatever the look has found (a card is two to eight rows): how many of the agents are here and the names of the others,
-        // the session server, the logs and the plugin check. The agents that ARE here have a card of their own under it, once the look is in.
-        let mut plan = vec![Part::Heading(tr!("This computer"))];
-        let on = match seen {
-            None => looking(),
-            Some(look) => {
-                let here = look.agents.iter().filter(|agent| agent.here()).count();
-                let mut said = tr_n!(
-                    here,
-                    "{n} of the {total} agents Cursio knows is on this computer",
-                    "{n} of the {total} agents Cursio knows are on this computer",
-                    total = look.agents.len()
-                );
-                let away = standing::away(look);
-                if !away.is_empty() {
-                    said.push('\n');
-                    said.push_str(&tr_f!("Not here: {names}", names = away.join(", ")));
-                }
-                Some((said, Ink::Quiet))
-            }
-        };
-        plan.push(row(tr!(ON_TITLE), on, AGENT_WORDS, Control::Nothing));
+        let (mut card, mut more) = (Vec::new(), Vec::new());
+        // The session server: how it stands in a word, and under the name what the doctor says of it in one line; where the doctor has a command that puts it right, that is said in its own line under the
+        // row. While panes run in a server that outlives the window, a server that is as it should be says what the two Quits do with them instead (b2275).
+        let mut fix = None;
         let server = match seen {
             None => (looking(), Control::Nothing),
             Some(look) => {
                 let line = doctor::server_line(&look.server);
-                let mut said = line.says.clone();
-                if let Some(fix) = &line.fix {
-                    said.push('\n');
-                    said.push_str(&tr_f!("To put it right, run `{fix}` in a terminal", fix = fix));
+                let quits = match self.about.server {
+                    Some(crate::session::Holder::Server(_)) => about_page::quit_line(self.about.panes, crate::keymap::live::shown("quit"), crate::keymap::live::shown("quit-and-end-sessions")),
+                    _ => None,
+                };
+                let said = match quits {
+                    Some(quits) if matches!(line.mark, Mark::Ok) => quits,
+                    _ => line.says.clone(),
+                };
+                if let Some(command) = &line.fix {
+                    fix = Some(tr_f!("To put it right, run `{fix}` in a terminal", fix = command));
                 }
-                said.push('\n');
-                said.push_str(&tr_f!("Folder: {folder}", folder = look.server_folder));
                 let word = match line.mark {
                     Mark::Ok => tr!("Running"),
                     Mark::Off => tr!("Not running"),
                     Mark::Fix => tr!("Needs a look"),
                 };
-                // The word at the right carries the colour of how the server stands; the lines under it (how many panes, and a path) are quiet while it is as it should be, and take the colour only for a fault.
+                // The word at the right carries the colour of how the server stands; the line under the name is quiet while it is as it should be, and takes the colour only for a fault.
                 let under = if matches!(line.mark, Mark::Ok) { Ink::Quiet } else { mark_ink(line.mark) };
                 (Some((said, under)), Control::Word { text: word.to_string(), ink: mark_ink(line.mark), probe: "diagnostics-server".to_string() })
             }
         };
-        plan.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
+        card.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
+        card.extend(fix.map(Part::Trouble));
         let logs = match seen {
             None => (looking(), Control::Logs { folder: false }),
             Some(look) => (Some((doctor::window_log_line(&look.log).says, Ink::Quiet)), Control::Logs { folder: true }),
         };
-        plan.push(row(tr!(LOGS_TITLE), logs.0, LOGS_WORDS, logs.1));
-        plan.push(row(tr!(LEVEL_TITLE), Some((tr!(LEVEL_ABOUT).to_string(), Ink::Quiet)), LEVEL_WORDS, Control::Level));
+        card.push(row(tr!(LOGS_TITLE), logs.0, LOGS_WORDS, logs.1));
+        card.push(row(tr!(FILE_TITLE), Some((tr!(FILE_ABOUT).to_string(), Ink::Quiet)), FILE_WORDS, Control::SettingsFile));
+        // What Cursio keeps on the disk, once the count was asked for (the page asks when it is opened): the whole is in the card and each kind that a person may want to clear is behind `More`.
+        let mut kinds = Vec::new();
+        if let Some(kept) = self.diagnostics.storage {
+            let (total, parts) = storage_parts(kept);
+            card.push(total);
+            kinds = parts;
+        }
+        // The report: the text for an issue (which waits for the first look: there is nothing to copy before it), and the look again.
+        card.push(row(tr!(REPORT_TITLE), Some((tr!(REPORT_ABOUT).to_string(), Ink::Quiet)), REPORT_WORDS, Control::Copy { ready: seen.is_some() }));
+        card.push(row(tr!(AGAIN_TITLE), None, AGAIN_WORDS, Control::Again));
+        // Behind `More`: how many of the agents are here, the folder of the server, the plugins, each agent that is here, the level of the log, the kinds of stored data and the live cards.
+        let on = match seen {
+            None => looking(),
+            Some(look) => {
+                let here = look.agents.iter().filter(|agent| agent.here()).count();
+                let said = tr_n!(
+                    here,
+                    "{n} of the {total} agents Cursio knows is on this computer",
+                    "{n} of the {total} agents Cursio knows are on this computer",
+                    total = look.agents.len()
+                );
+                Some((said, Ink::Quiet))
+            }
+        };
+        more.push(row(tr!(ON_TITLE), on, AGENT_WORDS, Control::Nothing));
+        if let Some(look) = seen {
+            more.push(row(tr!(FOLDER_TITLE), Some((look.server_folder.to_string(), Ink::Quiet)), FOLDER_WORDS, Control::Nothing));
+        }
         // The plugins, as the window's list has them: the check says how they stand, and each one has a row under it.
         let lines = &self.diagnostics.plugins;
         let bad = lines.iter().filter(|line| !line.ok).count();
@@ -341,9 +382,9 @@ impl SettingsView {
         } else {
             (tr_f!("{bad} of {total} need a look", bad = bad, total = lines.len()), Ink::Care)
         };
-        plan.push(row(tr!(PLUGINS_TITLE), Some((said, ink)), PLUGIN_WORDS, Control::Nothing));
+        more.push(row(tr!(PLUGINS_TITLE), Some((said, ink)), PLUGIN_WORDS, Control::Nothing));
         if !self.plugins.known {
-            plan.push(Part::Trouble(tr!(crate::workspace::plugins::OLDER_SERVER).to_string()));
+            more.push(Part::Trouble(tr!(crate::workspace::plugins::OLDER_SERVER).to_string()));
         } else {
             for line in lines {
                 let ink = if !line.ok {
@@ -354,14 +395,14 @@ impl SettingsView {
                     Ink::Quiet
                 };
                 let probe = format!("diagnostics-plugin-{}", probe::slug(&line.id, || "plugin".to_string()));
-                plan.push(row(kept(line.title()), Some((line.diagnosis.clone(), if line.ok { Ink::Quiet } else { Ink::Care })), PLUGIN_WORDS, Control::Word { text: line.status.clone(), ink, probe }));
+                more.push(row(kept(line.title()), Some((line.diagnosis.clone(), if line.ok { Ink::Quiet } else { Ink::Care })), PLUGIN_WORDS, Control::Word { text: line.status.clone(), ink, probe }));
             }
         }
         // The agents that are here, once the look is in: the version and the hooks of each.
         if let Some(look) = seen {
             let here: Vec<_> = look.agents.iter().filter(|agent| agent.here()).collect();
             if !here.is_empty() {
-                plan.push(Part::Heading(tr!("Agents")));
+                more.push(Part::Heading(tr!("Agents")));
             }
             for agent in here {
                 let ink = if agent.needs_a_look() { Ink::Care } else { Ink::Quiet };
@@ -369,24 +410,18 @@ impl SettingsView {
                     (Some(hooks), Some(text)) => Control::Word { text, ink: hooks_ink(hooks), probe: format!("diagnostics-hooks-{}", agent.spec().key) },
                     _ => Control::Nothing,
                 };
-                plan.push(row(agent.name(), Some((agent.lines_under_word().join("\n"), ink)), agent_words(agent.spec().key), control));
+                more.push(row(agent.name(), Some((agent.lines_under_word().join(" \u{b7} "), ink)), agent_words(agent.spec().key), control));
             }
         }
-        // What Cursio keeps on this computer, once the count was asked for (the page asks when it is opened): the whole and each kind that a person may want to clear.
-        if let Some(kept) = self.diagnostics.storage {
-            plan.extend(storage_parts(kept));
-        }
+        more.push(row(tr!(LEVEL_TITLE), Some((tr!(LEVEL_ABOUT).to_string(), Ink::Quiet)), LEVEL_WORDS, Control::Level));
+        more.extend(kinds);
+        more.push(Part::ServerLog);
         // What is happening to the window now: four cards, each closed until a person opens it.
         let (live_heading, live_about) = Self::live_heading();
-        plan.push(Part::Heading(live_heading));
-        plan.push(Part::About(live_about));
-        plan.extend(LiveView::ALL.map(Part::Live));
-        // The report: the look again, and the text for an issue (which waits for the first look: there is nothing to copy before it).
-        plan.push(Part::Heading(tr!("Report")));
-        plan.push(Part::About(tr!(REPORT_ABOUT)));
-        plan.push(row(tr!(AGAIN_TITLE), None, AGAIN_WORDS, Control::Again));
-        plan.push(row(tr!(REPORT_TITLE), None, REPORT_WORDS, Control::Copy { ready: seen.is_some() }));
-        plan
+        more.push(Part::Heading(live_heading));
+        more.push(Part::About(live_about));
+        more.extend(LiveView::ALL.map(Part::Live));
+        Plan { card, more }
     }
 
     /// The control of a row, from its plan.
@@ -434,6 +469,12 @@ impl SettingsView {
                 || "diagnostics-storage-show".to_string(),
             )
             .into_any_element(),
+            Control::SettingsFile => named(
+                widgets::button("about-copy-settings-path", if self.about.path_copied { tr!("Copied") } else { tr!("Copy path") }, Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_settings_path(cx))),
+                || "about-copy-settings-path".to_string(),
+            )
+            .into_any_element(),
             Control::Again => named(
                 widgets::button("diagnostics-check-again", if self.diagnostics.reading.is_some() { tr!("Looking\u{2026}") } else { tr!("Check again") }, Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_look(cx))),
@@ -442,7 +483,7 @@ impl SettingsView {
             .into_any_element(),
             Control::Copy { ready: false } => div().into_any_element(),
             Control::Copy { ready: true } => named(
-                widgets::button("diagnostics-copy-report", if self.diagnostics.copied { tr!("Copied") } else { tr!("Copy report") }, Kind::Secondary, theme)
+                widgets::button("diagnostics-copy-report", if self.diagnostics.copied { tr!("Copied") } else { tr!("Copy diagnostics") }, Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_copy(cx))),
                 || "diagnostics-copy-report".to_string(),
             )
@@ -458,37 +499,49 @@ impl SettingsView {
         }
     }
 
-    /// The items of the page.
-    pub(super) fn diagnostics_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        self.diagnostics_plan()
-            .into_iter()
-            .map(|part| match part {
-                Part::Heading(title) => Item::Heading(title),
-                Part::About(about) => Item::About(about),
-                Part::Trouble(words) => Item::Trouble(SharedString::from(words)),
-                Part::Row(planned) => {
-                    let detail = planned.detail.map(|(words, ink)| (SharedString::from(words), self.diagnostics_ink(ink)));
-                    let control = self.diagnostics_control(planned.control, cx);
-                    let row = self.row_told(planned.title, detail, planned.words, control);
-                    // The facts of the page stay under their titles; what a choice does, and what a kind of stored data holds, is said when its title is rested on.
-                    let defined = [tr!(LEVEL_TITLE), tr!(CHECKPOINTS_TITLE), tr!(PICTURES_TITLE), tr!(WEB_TITLE), tr!(OTHER_TITLE)];
-                    if defined.contains(&planned.title) { row } else { drawn(row) }
-                }
-                Part::Live(view) => Item::Card { label: view.title(), words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
-            })
-            .collect()
+    /// One part of the plan, built: a row is a calm row whose line under the name is ONE line (the lines the doctor gives are joined, and what is longer than a line is cut).
+    fn diagnostics_item(&self, part: Part, window: &Window, cx: &mut Context<Self>) -> Item {
+        match part {
+            Part::Heading(title) => Item::Heading(title),
+            Part::About(about) => Item::About(about),
+            Part::Trouble(words) => Item::Trouble(SharedString::from(words)),
+            Part::Row(planned) => {
+                let detail = planned.detail.map(|(words, ink)| (one_line(&words), self.diagnostics_ink(ink)));
+                let control = self.diagnostics_control(planned.control, cx);
+                self.calm_told(planned.title, detail, planned.words, control)
+            }
+            Part::Live(view) => Item::Card { label: view.title(), words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
+            Part::ServerLog => self.server_log_item(cx),
+        }
     }
 
-    /// What a search looks through on the page: the rows of the plan, without building a control.
+    /// The items of the page: the card, and `More` with the rest.
+    pub(super) fn diagnostics_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let Plan { card, more } = self.diagnostics_plan();
+        let rows = card.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
+        let mut items = self.calm_group(calm::Group::untitled(), rows);
+        let behind = more.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
+        items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, behind, cx));
+        items
+    }
+
+    /// What a search looks through on the page: the rows of the plan, without building a control; what stands behind `More` names the fold, so that a search opens it.
     pub(super) fn diagnostics_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        self.diagnostics_plan()
-            .into_iter()
-            .filter_map(|part| match part {
-                Part::Row(planned) => Some((planned.title, planned.detail.map(|(words, _)| words).unwrap_or_default(), planned.words, None)),
-                Part::Live(view) => Some((view.title(), String::new(), view.words(), None)),
-                _ => None,
-            })
-            .collect()
+        let Plan { card, more } = self.diagnostics_plan();
+        let found = |parts: Vec<Part>, fold: Option<&'static str>| -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+            parts
+                .into_iter()
+                .filter_map(|part| match part {
+                    Part::Row(planned) => Some((planned.title, planned.detail.map(|(words, _)| one_line(&words)).unwrap_or_default(), planned.words, fold)),
+                    Part::Live(view) => Some((view.title(), String::new(), view.words(), fold)),
+                    Part::ServerLog => Some((tr!(about_server_log::SERVER_LOG_TITLE), String::new(), about_server_log::SERVER_LOG_WORDS, fold)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut entries = found(card, None);
+        entries.extend(found(more, Some(MORE_ID)));
+        entries
     }
 
     /// What the page says, for tests and scripts.

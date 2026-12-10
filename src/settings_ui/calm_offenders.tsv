@@ -1,7 +1,6 @@
 # The rows of the settings that break the calm shape and have not been made calm yet (`window_tests/calm_words.rs`). The list only shrinks: a pack that makes a page calm takes its lines out.
 # One line for an offender: what is broken (`name`: more than three words; `hint`: a line under it of more than ninety letters; `group`: a title over a card of more than two words; `rows`: more
 # rows than seven before `More`), the page, the row (a dash for the page) and how far it goes, with a tab between them.
-group	about	Help and feedback	3
 group	appearance	Size and text	3
 group	appearance	Theme and tabs	3
 group	appearance	Toolbar and pane heads	4
@@ -21,7 +20,6 @@ group	terminal	History on disk	3
 group	terminal	New Terminal pane	3
 group	terminal	Pane in front	3
 group	terminal	Spacing and weight	3
-hint	about	Remove Cursio from this Mac…	111
 hint	agents	Check spelling while typing	135
 hint	agents	Checkpoint limits	122
 hint	agents	Draw visuals in replies	100
@@ -47,13 +45,7 @@ hint	agents	Wrap long lines	116
 hint	appearance	Idle processes in activity	135
 hint	appearance	Import theme	115
 hint	appearance	Tab icon bounce	101
-hint	diagnostics	Log level	104
-hint	general	Download updates	141
-hint	general	Look for updates	135
 hint	general	Show app icon	103
-hint	permissions	Accessibility	94
-hint	permissions	Capture the window in front	157
-hint	permissions	Take the words of the window too	126
 hint	places	Data of thread.background	130
 hint	places	Rule of composer.line	147
 hint	places	Rule of pane.chip	129
@@ -83,7 +75,6 @@ hint	terminal	Re-wrap while resizing	107
 hint	terminal	Show recently used paths	99
 hint	terminal	Tone of the lines	96
 hint	tools	Tell a Thread’s agent where it runs	195
-name	about	Remove Cursio from this Mac…	5
 name	agents	Agents may start agents	4
 name	agents	Agents name their tabs	4
 name	agents	Agents on this computer	4
@@ -129,7 +120,6 @@ name	appearance	Resize the window with the tab list	7
 name	appearance	Show activity in tabs	4
 name	appearance	Show back and forward buttons	5
 name	appearance	Switch tabs with the wheel	5
-name	diagnostics	Report for an issue	4
 name	dictation	Press Return after the words	5
 name	dictation	Recognize on this Mac	4
 name	dictation	The key works as	4
@@ -149,8 +139,6 @@ name	notifications	Stay quiet in a Focus	5
 name	notifications	Tell me when a limit resets	6
 name	notifications	Warn when a limit is near	6
 name	notifications	When a command ends	4
-name	permissions	Capture the window in front	5
-name	permissions	Take the words of the window too	7
 name	places	Changes of the chip	4
 name	places	Changes of the item	4
 name	places	Changes of the line	4
@@ -305,12 +293,10 @@ name	terminal	When a command ends	4
 name	tools	Point at the screen	4
 name	tools	Show Claude Code's limits	4
 name	tools	Tell a Thread’s agent where it runs	7
-rows	about	-	11
 rows	agents	-	21
 rows	appearance	-	47
-rows	diagnostics	-	11
 rows	dictation	-	8
-rows	general	-	16
+rows	general	-	13
 rows	notifications	-	21
 rows	places	-	40
 rows	projects	-	12

@@ -34,9 +34,10 @@ fn the_sheet_that_has_no_row_wears_a_picture_that_no_listed_page_wears() {
 fn the_list_begins_with_general_which_is_the_first_page_of_the_first_cluster() {
     assert_eq!(Page::ALL[0], Page::General, "the settings open on the first page of the list");
     // Mended to the new fact (b2449): the page `Set up this PC` is the twenty-first slot of the enum, standing after the Computers (About stays the last of the list), so it was twenty and is twenty-one.
-    assert_eq!(Page::ALL.len(), 21, "mended to the new fact (b2756): the Accounts page is the nineteenth slot of the enum, standing after the page of the plans (About stays the last of the list)");
-    // Customize is a sheet and has no row, the page of macOS permissions has none in a Windows list, and the page that sets a PC up has none in a Mac's: a list is nineteen long on either.
-    assert_eq!(Page::listed_pages().len(), 18 + usize::from(Page::Permissions.listed()) + usize::from(Page::PcSetup.listed()), "Customize is a sheet and has no row");
+    // Mended again to the new fact (the Updates page): it stands right before Diagnostics, so the enum has twenty-two slots (About stays the last of the list).
+    assert_eq!(Page::ALL.len(), 22, "mended to the new fact (b2756): the Accounts page is the nineteenth slot of the enum, standing after the page of the plans (About stays the last of the list)");
+    // Customize is a sheet and has no row, the page of macOS permissions has none in a Windows list, and the page that sets a PC up has none in a Mac's: a list is twenty long on either.
+    assert_eq!(Page::listed_pages().len(), 19 + usize::from(Page::Permissions.listed()) + usize::from(Page::PcSetup.listed()), "Customize is a sheet and has no row");
     assert_eq!(Page::listed_pages()[0], Page::General);
     assert_eq!((Page::General.title(), Page::General.name()), ("General", "general".to_string()));
     // MENDED to the NEW fact (the calm list has no groups with a name over them): the five words Personal, Work, Agents, Integrations, Automation and About that each page had are gone; a page is

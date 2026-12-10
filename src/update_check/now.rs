@@ -69,10 +69,18 @@ pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {
         Answer::Newest(_) => format!("Cursio is up to date ({installed})"),
         Answer::NoRelease => NO_RELEASE.to_string(),
         Answer::Nothing => match why.map(str::trim).filter(|why| !why.is_empty()) {
-            Some(why) => format!("Could not reach GitHub: {why}"),
-            None => "Could not reach GitHub".to_string(),
+            Some(why) => format!("{NOT_REACHED}: {why}"),
+            None => NOT_REACHED.to_string(),
         },
     }
+}
+
+/// How the sentence of a look that got no answer begins; the Updates page reads it to say that the computer is offline and not that Cursio is up to date.
+pub const NOT_REACHED: &str = "Could not reach GitHub";
+
+/// Whether a sentence of `said` is the one of a look that could not reach GitHub.
+pub fn is_offline(sentence: &str) -> bool {
+    sentence.starts_with(NOT_REACHED)
 }
 
 /// What curl's own exit code says, in words that go after a colon (the way `io_words::why` words a failure of the system): lower case, no

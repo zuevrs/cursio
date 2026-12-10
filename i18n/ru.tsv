@@ -1462,7 +1462,6 @@ Show limits in the tab list	Показывать лимиты в списке в
 One quiet line at the foot of the list for each agent that has told its plan	Одна тихая строка внизу списка для каждого агента, который сообщил свой тариф
 Antigravity	Antigravity
 Cursor Agent	Cursor Agent
-Help and feedback	Справка и отзывы
 Guide	Руководство
 List of settings	Список настроек
 Send feedback	Отправить отзыв
@@ -1473,12 +1472,9 @@ A fault, a request or a question: the project’s page opens in your browser	О�
 The licenses of the software that Cursio is made of	Лицензии программ, из которых сделан Cursio
 Open	Открыть
 Install updates automatically	Устанавливать обновления автоматически
-Starts a downloaded, checked version when you are away and nothing is running. A version that would end the panes asks first.	Запускает скачанную и проверенную версию, когда вас нет и ничего не работает. Версия, которая завершила бы панели, сначала спросит.
-This window is Cursio {version}; your panes run in a server of another build. They keep running.	Это окно — Cursio {version}; ваши панели работают на сервере другой сборки. Они продолжают работать.
 Quit leaves {n} pane running; Quit and End All Panes ends it	Выход оставит {n} панель работающей, а выход с завершением всех панелей завершит её	Выход оставит {n} панели работающими, а выход с завершением всех панелей завершит их	Выход оставит {n} панелей работающими, а выход с завершением всех панелей завершит их
 Quit ({quit}) leaves {n} pane running; Quit and End All Panes ({end}) ends it	Выход ({quit}) оставит {n} панель работающей, а выход с завершением всех панелей ({end}) завершит её	Выход ({quit}) оставит {n} панели работающими, а выход с завершением всех панелей ({end}) завершит их	Выход ({quit}) оставит {n} панелей работающими, а выход с завершением всех панелей ({end}) завершит их
 Looking at this computer…	Смотрим на этот компьютер…
-What the libraries under the window say is kept in the window log from this level on.	То, что говорят библиотеки под окном, сохраняется в журнале окна, начиная с этого уровня.
 Home folder as ~; no keys, tokens or environment.	Домашняя папка как ~; ни ключей, ни токенов, ни окружения.
 On this computer	На этом компьютере
 Session server	Сервер сессий
@@ -1486,7 +1482,6 @@ Logs	Журналы
 Log level	Уровень журнала
 Plugin check	Проверка плагинов
 Look again	Посмотреть снова
-Report for an issue	Отчёт для сообщения о проблеме
 Kept by Cursio	Хранит Cursio
 Checkpoints	Контрольные точки
 Pictures	Картинки
@@ -1497,15 +1492,11 @@ The copies of folders that Undo All goes back to	Копии папок, к ко�
 Pictures that were pasted into a Thread, that an agent gave, or that a capture took	Картинки, вставленные в Тред, присланные агентом или снятые при захвате
 What the browser pane keeps: its cookies, its sites and its cache	Что хранит панель браузера: её cookie, сайты и кэш
 The state of the window, the logs and the library	Состояние окна, журналы и библиотека
-Storage	Хранилище
 At least {size} in {folder}	Не меньше {size} в {folder}
 {size} in {folder}	{size} в {folder}
 At least {size}	Не меньше {size}
-This computer	Этот компьютер
 {n} of the {total} agents Cursio knows is on this computer	{n} из {total} известных Cursio агентов есть на этом компьютере	{n} из {total} известных Cursio агентов есть на этом компьютере	{n} из {total} известных Cursio агентов есть на этом компьютере
-Not here: {names}	Здесь нет: {names}
 To put it right, run `{fix}` in a terminal	Чтобы исправить, выполните `{fix}` в терминале
-Folder: {folder}	Папка: {folder}
 Running	Работает
 Not running	Не работает
 Needs a look	Требует внимания
@@ -1513,7 +1504,6 @@ Not hosted by this session server	Не размещены на этом серв
 No plugins are installed	Плагины не установлены
 {n} plugin, as it should be	{n} плагин в порядке	{n} плагина в порядке	{n} плагинов в порядке
 {bad} of {total} need a look	{bad} из {total} требуют внимания
-Report	Отчёт
 Show folder	Показать папку
 Errors	Ошибки
 Warnings	Предупреждения
@@ -1521,7 +1511,6 @@ Info	Сведения
 Open log	Открыть журнал
 Looking…	Смотрим…
 Check again	Проверить снова
-Copy report	Копировать отчёт
 # Settings, Diagnostics: the live views, the connections and the console of the session server (src/settings_ui/diagnostics_live.rs, src/diag_live/)
 Kept in memory only.	Только в памяти.
 Events	События
@@ -1580,24 +1569,15 @@ Choose + New over a strip above, or import another terminal’s colors below	Н�
 No scheme matches	Нет подходящих схем
 Clear the filter to see all of yours	Очистите фильтр, чтобы увидеть все свои
 Couldn’t import a theme: {why}	Не удалось импортировать тему: {why}
-Nothing is sent until you send it.	Ничего не отправляется, пока вы сами не отправите.
-The picture waits in your Thread's field until you send it.	Снимок ждёт в поле вашего Треда, пока вы его не отправите.
 Choose the key	Выберите клавишу
 Press it in any app to take the window that is in front	Нажмите её в любом приложении, чтобы снять окно впереди
-Take the words of the window too	Брать и слова окна
-Sends what the window shows as text too. Password fields are left out.	Вместе со снимком уходит текст окна. Поля паролей не берутся.
 Window capture	Снимок окна
 Screen Recording	Запись экрана
 Accessibility	Универсальный доступ
 Microphone	Микрофон
-Lets Cursio see other apps: the screen tools, Point at the screen and the window in front	Позволяет Cursio видеть другие приложения: экранные инструменты, «Указать на экран» и окно впереди
-Lets Cursio use other apps: the screen tools of your agents, and the text of a captured window	Позволяет Cursio управлять другими приложениями: экранные инструменты ваших агентов и текст снятого окна
-Lets Dictation hear you. It needs Speech Recognition as well	Позволяет диктовке вас слышать. Нужно ещё «Распознавание речи»
-Banners when an agent needs you or has finished, while Cursio is behind other windows	Баннеры, когда вы нужны агенту или он закончил, пока Cursio за другими окнами
 Allowed	Разрешено
 Not allowed	Не разрешено
 Not asked yet	Ещё не спрашивали
-System Settings	Системные настройки
 A path, like ~/.ssh/agent.sock	Путь, например ~/.ssh/agent.sock
 On this Mac	На этом Mac
 No file at that path	По этому пути нет файла
@@ -3876,7 +3856,6 @@ Built-in	Встроенные
 A Ghostty or iTerm theme file, from any folder; its background says whether it stands under Light Mode or Dark Mode	Файл темы Ghostty или iTerm из любой папки; по цвету фона видно, в светлом он режиме или в тёмном
 Check for updates	Проверить обновления
 Updates	Обновления
-Last checked {ago}	Последняя проверка: {ago}
 The newest release, without pre-releases	Самый новый релиз, без предварительных
 Pre-releases too; none exists today	И предварительные; сейчас их нет
 No other computers yet	Других компьютеров пока нет
@@ -4108,15 +4087,10 @@ Off while Look for updates is off	Выключено, пока выключен�
 Only the newest release is checked	Проверяется только самый новый релиз
 Checked once Cursio has looked for updates	Проверяется, когда Cursio посмотрит обновления
 The release's list could not be fetched; Cursio asks again tomorrow	Список релиза не удалось получить; Cursio спросит снова завтра
-Downloads a newer Cursio from GitHub, checks it and keeps it in Cursio's folder. Cursio never installs or replaces itself.	Скачивает новый Cursio с GitHub, проверяет его и хранит в папке Cursio. Cursio сам себя не ставит и не заменяет.
-Downloads a newer Cursio from GitHub, checks it and keeps it in Cursio's folder. Update on its card opens it beside this version.	Скачивает новый Cursio с GitHub, проверяет его и хранит в папке Cursio. «Обновить» на его карточке открывает его рядом с этой версией.
-Downloads a newer Cursio from GitHub, checks it and keeps it in Cursio's folder. Update on its card puts it in place of this one.	Скачивает новый Cursio с GitHub, проверяет его и хранит в папке Cursio. «Обновить» на его карточке ставит его на место этой версии.
 Press Return for me when I update an agent	Нажимать Return за меня при обновлении агента
 Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Открыть в Терминале» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
 Check now	Проверить сейчас
-The file these settings are kept in; copy where it is to open it in an editor	Файл, в котором хранятся эти настройки; скопируйте путь к нему, чтобы открыть в редакторе
 Another build holds your panes	Другая сборка держит ваши панели
-An update keeps them running. Press to open About: end all panes there and open Cursio again to start a server of this version	Обновление не завершает их. Нажмите, чтобы открыть раздел «О программе»: завершите там все панели и снова откройте Cursio, чтобы запустить сервер этой версии
 This server is older than the window; panes keep running.	Сервер старее окна; панели продолжают работать.
 End all panes and restart server	Завершить все панели и перезапустить сервер
 End all panes and quit? Open Cursio again for a new server.	Завершить все панели и выйти? Откройте Cursio снова, чтобы запустить новый сервер.
@@ -4127,7 +4101,6 @@ This window	Это окно
 {ours} · this window {ours}	{ours} · это окно {ours}
 {id} · this window {ours}	{id} · это окно {ours}
 No build named · this window {ours}	Сборка не названа · это окно {ours}
-A newer version is out	Вышла новая версия
 
 # Settings: src/settings_ui/agents_page.rs
 status	состояние
@@ -4422,7 +4395,6 @@ Turn on Dock badge above to use the Badge column	Включите «Значок
 Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами «Баннер» и «Значок»
 
 # Settings: src/settings_ui/page_leads.rs
-Updates, startup, new tabs and sleep.	Обновления, запуск, новые вкладки и сон.
 Theme, tabs, size, icons and style.	Тема, вкладки, размер, значки и стиль.
 When an agent finishes or needs you.	Когда агент закончил или ждёт вас.
 Global keys and the key of each command.	Глобальные клавиши и клавиша каждой команды.
@@ -4980,8 +4952,6 @@ Cobalt	Кобальт
 Ember	Жар
 Moss	Мох
 Slate	Сланец
-Update settings are on the General page	Настройки обновлений — на странице «Основные»
-Open General	Открыть «Основные»
 Disconnect	Отключить
 Disconnected	Отключено
 Disconnect {name}	Отключить {name}
@@ -9000,8 +8970,6 @@ Follow the project	Как в проекте
 Take Cursio out of all my agents	Убрать Cursio из всех моих агентов
 Takes the status, the skill and the tools of Cursio out of every agent that has them, and gives Claude Code its own status line back. It asks first.	Убирает состояние, навык и инструменты Cursio из каждого агента, у которого они есть, и возвращает Claude Code его собственную строку состояния. Сначала спрашивает.
 Take out…	Убрать…
-Remove Cursio from this Mac…	Удалить Cursio с этого Mac…
-Takes Cursio out of your agents and off this Mac, ends all panes and moves the app to the Trash. It asks first.	Убирает Cursio из ваших агентов и с этого Mac, завершает все панели и перемещает приложение в Корзину. Сначала спрашивает.
 Remove…	Удалить…
 Remove Cursio from this Mac	Удалить Cursio с этого Mac
 This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот Mac. Здесь ничего не убирается.
@@ -9751,5 +9719,46 @@ Trackpad taps	Отклик трекпада
 A soft tap when the rail stays out, and when a dragged divider reaches the middle	Мягкий отклик, когда полоса остаётся выдвинутой и когда перетаскиваемый разделитель доходит до середины
 A small plate slides out for a moment when an agent finishes or asks	Небольшая плашка ненадолго выезжает, когда агент закончил или спрашивает
 Each agent’s plan: what is used and when it resets.	Тариф каждого агента: сколько израсходовано и когда сброс.
-The version you run, and where things are kept.	Какая у вас версия и где что хранится.
 What Cursio finds on this computer.	Что Cursio находит на этом компьютере.
+
+# The Updates page, the calm About, Diagnostics and Permissions pages.
+Fetches and checks a newer Cursio; Cursio never installs or replaces itself	Скачивает и проверяет новую версию; сам Cursio себя не ставит и не заменяет
+Fetches and checks a newer Cursio; Update opens it beside this version	Скачивает и проверяет новую версию; «Обновить» откроет её рядом с этой
+Fetches and checks a newer Cursio; Update puts it in place of this one	Скачивает и проверяет новую версию; «Обновить» поставит её вместо этой
+When you are away and nothing runs; a version that ends the panes asks first	Когда вас нет и ничего не идёт; версия, что завершит панели, спросит
+An update keeps them running. Press to open Updates: end all panes there and open Cursio again to start a server of this version	Обновление их не останавливает. Нажмите, чтобы открыть «Обновления»: завершите там все панели и откройте Cursio снова, чтобы запустить сервер этой версии
+Your panes run in a server of another build; they keep running	Ваши панели работают в сервере другой сборки; они продолжают работать
+Copy version	Скопировать версию
+The libraries under the window write to the log from this level on	Библиотеки под окном пишут в журнал начиная с этого уровня
+Issue report	Отчёт о проблеме
+Where these settings are kept; paste the path into an editor	Где хранятся эти настройки; путь можно вставить в редактор
+Server folder	Папка сервера
+Copy diagnostics	Скопировать диагностику
+Out of your agents, off this Mac, panes ended, app to the Trash; it asks first	Из агентов, с этого Mac, панели завершены, приложение в Корзину; сначала спросит
+Startup, new tabs and sleep.	Запуск, новые вкладки и сон.
+Which Cursio runs, and where to find help.	Какой Cursio запущен и где искать помощь.
+Cursio and your agents: what runs and what is newest.	Cursio и ваши агенты: что запущено и что новее всего.
+Capture window	Снимать окно
+The picture waits in your Thread's field until you send it	Снимок ждёт в поле вашего Треда, пока вы его не отправите
+Include text	Добавлять текст
+Sends what the window shows as text; password fields are left out	Отправляет и текст окна; поля паролей не берутся
+The screen tools and Point at the screen can see other apps	Экранные инструменты и «Указать на экран» видят другие приложения
+The screen tools can click and type in other apps	Экранные инструменты могут нажимать и печатать в других приложениях
+Dictation hears you; it needs Speech Recognition as well	Диктовка слышит вас; нужно ещё «Распознавание речи»
+Banners when an agent needs you or has finished	Баннеры, когда вы нужны агенту или он закончил
+Open System Settings	Открыть системные настройки
+Waiting: an agent is at work	Ждёт: агент работает
+Downloading	Скачиваем
+Downloaded and checked	Скачано и проверено
+Downloaded, checked and signed	Скачано, проверено и подписано
+Downloaded and checked, not signed	Скачано и проверено, без подписи
+Last checked	Последняя проверка
+Not yet	Ещё нет
+Off: nothing is asked, so nothing is listed here	Выключено: ничего не запрашивается, поэтому список пуст
+Waits until no agent is at work	Ждёт, пока ни один агент не работает
+Not looked at yet: press Check now	Ещё не проверяли: нажмите «Проверить сейчас»
+Up to date	Актуальная версия
+Downloaded	Скачано
+Ready to restart	Готово к перезапуску
+Downloading {version}	Скачиваем {version}
+The newest, {newest}, is known not to work yet	Новейшая, {newest}, пока заведомо не работает

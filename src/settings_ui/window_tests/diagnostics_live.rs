@@ -62,6 +62,8 @@ fn lines_of(seen: &str, start: &str) -> Vec<String> {
 #[gpui_kit::test]
 fn the_four_cards_stand_closed_before_the_report_and_a_closed_card_has_only_its_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     events::clear();
     let boxes = drawn(cx, handle);
     for name in CARDS {
@@ -73,7 +75,7 @@ fn the_four_cards_stand_closed_before_the_report_and_a_closed_card_has_only_its_
     for pair in CARDS.windows(2) {
         assert!(boxes.at(pair[0]).bottom() <= boxes.at(pair[1]).y + 0.5, "{} is over {}", pair[0], pair[1]);
     }
-    assert!(boxes.at("diagnostics-live-console").bottom() <= boxes.at("diagnostics-check-again").y + 0.5, "the cards stand before the report");
+    // The pin that the cards stand before the report is DELETED with the calm page (a pin of look, rule 8): the report is in the card and the cards are behind `More`.
     let seen = said(cx, &view);
     assert!(seen.contains("  diagnostics live: events closed, gpu closed, connections closed, console closed\n"), "{seen}");
     // A closed card says how it stands without reading anything, and what it says follows what happened.
@@ -89,6 +91,8 @@ fn the_four_cards_stand_closed_before_the_report_and_a_closed_card_has_only_its_
 #[gpui_kit::test]
 fn the_events_card_lists_the_newest_first_and_copy_has_every_event_without_a_token_and_clear_empties_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     events::clear();
     for number in 0..15 {
         events::record_at(1_700_000_000 + number, events::Kind::Link, &format!("event number {number}"));
@@ -139,6 +143,8 @@ fn the_gpu_card_keeps_nothing_while_it_is_closed_and_tells_the_shares_when_two_r
         return;
     }
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     let start = Instant::now();
     let first = reading(start, Some(40), &[(1, "WindowServer", 1_000_000_000), (2, "Cursio", 0)]);
     let second = reading(start + Duration::from_secs(1), Some(40), &[(1, "WindowServer", 1_250_000_000), (2, "Cursio", 100_000_000)]);
@@ -173,6 +179,8 @@ fn the_gpu_card_keeps_nothing_while_it_is_closed_and_tells_the_shares_when_two_r
 #[gpui_kit::test]
 fn the_connections_card_lists_each_session_that_is_open_and_how_it_stands(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     let session = crate::session::stand_in_session("card-computer");
     tap(cx, handle, &view, "diagnostics-live-links");
     let seen = said(cx, &view);
@@ -189,6 +197,8 @@ fn the_connections_card_lists_each_session_that_is_open_and_how_it_stands(cx: &m
 #[gpui_kit::test]
 fn the_console_sends_only_questions_and_says_why_it_did_not_send_the_rest(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     let boxes = tap(cx, handle, &view, "diagnostics-live-console");
     for name in ["diagnostics-console-field", "diagnostics-console-send", "diagnostics-console-template-list", "diagnostics-console-template-runs"] {
         assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-console")).collect::<Vec<_>>());
@@ -229,6 +239,8 @@ fn every_refusal_has_words_of_its_own_and_the_ones_that_name_a_thing_say_it(cx: 
 #[gpui_kit::test]
 fn a_template_puts_its_request_in_the_line_and_a_call_waits_for_its_answer_and_keeps_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     tap(cx, handle, &view, "diagnostics-live-console");
     tap(cx, handle, &view, "diagnostics-console-template-runs");
     assert_eq!(cx.update(|cx| view.read(cx).console_text(cx)).as_deref(), Some("{\"Runs\":{\"news\":false}}"));
@@ -274,6 +286,8 @@ fn a_template_puts_its_request_in_the_line_and_a_call_waits_for_its_answer_and_k
 #[gpui_kit::test]
 fn the_server_answers_with_an_error_and_the_call_is_failed_with_the_servers_words_and_the_stream_says_what_became_of_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     events::clear();
     tap(cx, handle, &view, "diagnostics-live-console");
     apply(cx, handle, &view, |view, window, cx| view.console_put("\"List\"", window, cx));
@@ -291,6 +305,8 @@ fn the_server_answers_with_an_error_and_the_call_is_failed_with_the_servers_word
 #[gpui_kit::test]
 fn the_one_search_finds_each_card_by_the_words_a_person_would_type(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     for (query, card) in [
         ("gpu", LiveView::Gpu),
         ("graphics share", LiveView::Gpu),
@@ -308,6 +324,8 @@ fn the_one_search_finds_each_card_by_the_words_a_person_would_type(cx: &mut Test
 #[gpui_kit::test]
 fn a_tick_of_a_test_reads_no_gpu_and_starts_no_timer_so_nothing_runs_behind_a_test(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     tap(cx, handle, &view, "diagnostics-live-gpu");
     apply(cx, handle, &view, |view, _, cx| view.live_tick(cx));
     assert!(!cx.update(|cx| view.read(cx).live_is_running()), "no timer and no reading is out in a test");
@@ -328,6 +346,8 @@ fn a_long_reply_shows_its_first_lines_and_counts_the_rest() {
 #[gpui_kit::test]
 fn copy_reply_has_every_line_of_an_answer_that_the_card_cut(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     tap(cx, handle, &view, "diagnostics-live-console");
     apply(cx, handle, &view, |view, window, cx| view.console_put("\"List\"", window, cx));
     tap(cx, handle, &view, "diagnostics-console-send");
@@ -346,6 +366,8 @@ fn copy_reply_has_every_line_of_an_answer_that_the_card_cut(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn the_line_of_the_console_is_told_when_the_scheme_changes(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    // The cards stand behind `More` of the calm page: a script opens it first.
+    super::diagnostics::open_more(cx, handle, &view);
     tap(cx, handle, &view, "diagnostics-live-console");
     let field = cx.update(|cx| view.read(cx).console_field().cloned()).expect("the card made its line when it was opened");
     let (dark, light) = (Theme::new(Appearance::Dark), Theme::new(Appearance::Light));

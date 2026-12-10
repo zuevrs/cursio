@@ -47,6 +47,12 @@ fn open_sheet(cx: &mut TestAppContext, room: &Room, page: Page, door: &str) {
     if page == Page::Agents {
         open_more(cx, room.handle, &room.view);
     }
+    // The row of this Mac is behind `More` of About: a hand opens it first.
+    if page == Page::About {
+        super::agent_list::scrolled_to(cx, room.handle, &room.view, "settings-advanced-about-more");
+        click(cx, room.handle, "settings-advanced-about-more");
+        drawn(cx, room.handle);
+    }
     press_into(cx, room.handle, &room.view, door);
     cx.run_until_parked();
     drawn(cx, room.handle);
@@ -112,8 +118,11 @@ const THREE_IDS: [VendorId; 3] = [VendorId::Claude, VendorId::Codex, VendorId::C
 fn the_row_of_the_agents_stands_in_the_fold_more_and_the_row_of_this_mac_in_about_and_a_search_finds_both(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     let about = cx.update(|cx| view.read(cx).searchable_of(Page::About));
-    assert!(about.iter().any(|row| row.0 == leave::MAC_TITLE), "the page lists the row of this Mac for a search");
-    assert!(drawn(cx, handle).has("leave-mac-open"), "the button of the row is on the page");
+    assert!(about.iter().any(|row| row.0 == leave::MAC_TITLE && row.3 == Some(about_page::MORE_ID)), "the page lists the row of this Mac for a search, behind `More`");
+    assert!(!drawn(cx, handle).has("leave-mac-open"), "the button of the row is behind `More`, shut at rest");
+    super::agent_list::scrolled_to(cx, handle, &view, "settings-advanced-about-more");
+    click(cx, handle, "settings-advanced-about-more");
+    assert!(drawn(cx, handle).has("leave-mac-open"), "and on the page once `More` is open");
     let agents = cx.update(|cx| view.read(cx).searchable_of(Page::Agents));
     let row = agents.iter().find(|row| row.0 == leave::AGENTS_TITLE).expect("the page lists the row of the agents for a search");
     assert_eq!(row.3, Some(ADVANCED_AGENTS), "it is behind the fold More, which a search opens on the hit");

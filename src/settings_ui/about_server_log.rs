@@ -1,4 +1,4 @@
-//! The card `Server log` of the About page: the end of what the session server wrote, in the window, under the row that says what holds the panes (`about_page.rs`, the row `Server`).
+//! The card `Server log` of the Diagnostics page, behind its `More`: the end of what the session server wrote, in the window (`diagnostics_page.rs`).
 //! `cursio server logs` prints the same file in a terminal (`server_cmd.rs`); this is that, without a terminal. The card is closed when the page opens and reads nothing until `Show` is
 //! pressed, and then once more for each press of `Read again`: a log that moved under the eyes of a person who reads it would be harder to read, and a card that is closed costs nothing.
 

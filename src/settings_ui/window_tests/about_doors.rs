@@ -1,5 +1,5 @@
-//! About, the card `Help and feedback` (`about_links.rs`): a row for each of the guide, the list of the settings, the way to tell what is wrong and the licenses, each with
-//! one button that opens one thing, after the rows of the updates, and found by the words a person looks for them by. Nothing is opened: GPUI's test platform keeps the
+//! About, the doors (`about_links.rs`): a row for each of the guide, the way to tell what is wrong and the licenses, and the list of the settings behind `More`, each with
+//! one button that opens one thing, after the version, the build and the official build, and found by the words a person looks for them by. Nothing is opened: GPUI's test platform keeps the
 //! address that a press asked for.
 
 use super::keyboard_page::touch;
@@ -13,24 +13,34 @@ const OPENS: [(about_links::Door, &str); 4] = [
     (about_links::Door::Licenses, "NOTICES.md"),
 ];
 
+/// The fold `More` of the page opened, as a script presses `settings-advanced-about-more`: the page is taken down to its line first, as a script would scroll.
+fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+    super::agent_list::scrolled_to(cx, handle, view, "settings-advanced-about-more");
+    click(cx, handle, "settings-advanced-about-more");
+    drawn(cx, handle);
+}
+
 #[gpui_kit::test]
-fn each_door_has_its_row_and_its_button_after_the_rows_of_the_updates(cx: &mut TestAppContext) {
+fn each_door_has_its_row_and_its_button_and_the_list_of_the_settings_is_behind_more(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     let boxes = drawn(cx, handle);
-    for (door, _) in OPENS {
+    for door in about_links::Door::PAGE {
         assert!(boxes.has(door.probe()), "{door:?} has its button: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
+    assert!(!boxes.has(about_links::Door::Reference.probe()), "the list of the settings is behind `More`, shut at rest");
+    open_more(cx, handle, &view);
+    assert!(drawn(cx, handle).has(about_links::Door::Reference.probe()), "and drawn once `More` is open");
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     let at = |title: &str| rows.iter().position(|row| row.0 == title).unwrap_or_else(|| panic!("the page has {title}: {rows:?}"));
-    let file = at(rows.iter().map(|row| row.0).find(|title| title.contains("file")).expect("the row of the settings file"));
-    let doors: Vec<usize> = OPENS.iter().map(|(door, _)| at(door.title())).collect();
-    assert!(doors.windows(2).all(|pair| pair[0] < pair[1]) && doors[0] > file, "the doors stand in their order, after the updates and the file: {doors:?} after {file}");
+    let doors: Vec<usize> = about_links::Door::ALL.iter().map(|door| at(door.title())).collect();
+    assert!(doors.windows(2).all(|pair| pair[0] < pair[1]) && doors[0] > at("Official build"), "the doors stand in their order, after the version, the build and the official build: {doors:?}");
 }
 
 #[gpui_kit::test]
 fn a_press_opens_what_the_door_is_for_and_picks_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    open_more(cx, handle, &view);
     for (door, tail) in OPENS {
         touch(cx, handle, &view, door.probe());
         let opened = cx.opened_url().unwrap_or_default();

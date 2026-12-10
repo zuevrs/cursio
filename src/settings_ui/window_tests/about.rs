@@ -1,25 +1,10 @@
-//! The About page of the settings (`about_page.rs`): the last page of the list, the version that runs and the line that points to the updates. The row of a newer version that has
-//! its button only when the check found one, and the switch of the daily look (`check_updates`), are the Software Update card that opens General now (MENDED to that new fact:
-//! their tests are the General ones in this file, with the page changed). The windows are GPUI's test platform:
+//! The About page of the settings (`about_page.rs`): the last page of the list but one, the version that runs, the build and the way to copy them. The row of a newer version that has its button only when the
+//! check found one, and the switch of the daily look (`check_updates`), are the Updates page's (`updates_rows.rs`). The windows are GPUI's test platform:
 //! nothing is read from the data folder (a build that is told no repository asks nothing and reads nothing) and no page is opened.
 
 use super::*;
-use crate::config_edit::Pick;
 
 const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
-
-/// The rows that the search lists for what was typed.
-fn search_titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, typed: &str) -> Vec<(Page, &'static str)> {
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.search.update(cx, |field, cx| field.clear(window, cx));
-            view.type_search(typed, window, cx);
-        })
-    })
-    .expect("the window is open");
-    drawn(cx, handle);
-    cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, title, _)| (*page, *title)).collect())
-}
 
 /// The page told of a newer version, as the check's file would tell it when the page was opened.
 fn told_of_a_newer(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
@@ -48,7 +33,8 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
     // About the nineteenth, and Plugins is still the fifteenth from zero.
     // Mended again to the new fact (b2756): the Accounts page stands right after the page of the plans, so the list has twenty slots and About is the twentieth, and Plugins is the sixteenth from zero.
     // Mended again to the new fact (b2449): the page `Set up this PC` stands right after the Computers, so the list has twenty-one slots and Plugins is the seventeenth from zero.
-    assert_eq!(Page::ALL.len(), 21);
+    // Mended again to the new fact (the Updates page): it stands right before Diagnostics, so the list has twenty-two slots and no page before it moves (Plugins is still the seventeenth from zero).
+    assert_eq!(Page::ALL.len(), 22);
     // The pages that were there before it keep their places among themselves (a place is kept by its number).
     assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(17));
     assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
@@ -57,15 +43,21 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
 }
 
 #[gpui_kit::test]
-fn the_page_has_the_version_that_runs_and_a_line_that_points_to_the_updates_on_general_and_no_switch_or_button(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::About, &Config::default());
+fn the_page_has_the_version_that_runs_and_the_build_with_a_button_that_copies_them_and_no_switch_or_button_of_the_updates(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     let boxes = drawn(cx, handle);
-    // MENDED to the new fact: the switch of the daily look, the button and the row of a newer version are the card that opens General; About keeps the version and one line that points there.
-    assert!(boxes.has("page-about") && boxes.has("about-version") && boxes.has("link-updates-on-general"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(!boxes.has("update-check") && !boxes.has("about-update") && !boxes.has("about-check-now"), "the rows of the updates are on General: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // MENDED to the new fact: the switch of the daily look, the button and the row of a newer version are the Updates page's, and About has no line that points there: the pins that the line stands under
+    // the version and on the first screen are DELETED (pins of look, rule 8).
+    assert!(boxes.has("page-about") && boxes.has("about-version") && boxes.has("about-build") && boxes.has("about-copy-version"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    for gone in ["update-check", "about-update", "about-check-now", "general-check-now", "link-updates-on-general", "link-updates"] {
+        assert!(!boxes.has(gone), "{gone} is not a control of About: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
     assert!(boxes.at("page-about").y > boxes.at("page-plugins").y, "the page is under the last of the others");
-    assert!(boxes.at("about-version").y < boxes.at("link-updates-on-general").y, "the version first, the line that points to General under it");
-    assert!(boxes.at("link-updates-on-general").bottom() <= boxes.at("settings-body").bottom(), "the line is on the first screen of the page");
+    // A press on `Copy version` puts the line that a person tells someone on the clipboard, and the button says so until the page is read again.
+    click(cx, handle, "about-copy-version");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied, Some(crate::version_info::copy_line()), "the version, the build and the system, in one line, as the Help menu copies them");
+    assert!(cx.update(|cx| view.read(cx).about.version_copied), "the button says `Copied`");
 }
 
 /// The one quiet line under the version that says how to update by hand (`fix293_update_by_hand`, his A679). It is there when nothing newer is known (and
@@ -108,66 +100,6 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
     // MENDED to the new fact: the row of a newer version is on General (`about_updates.rs`), so a newer version changes nothing on this page: the line stays the Version row's.
     assert!(!boxes.has("about-update"), "a newer version is listed and this page has no row of it: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "still ONE line, with a newer version listed");
-}
-
-#[gpui_kit::test]
-fn the_switch_is_on_from_the_start_and_the_first_press_says_false_for_the_key_of_the_config(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    click(cx, handle, "update-check");
-    assert_eq!(*picked.borrow(), [Pick::CheckUpdates(false)], "the key is true when it is not said, so the first press turns it off");
-}
-
-#[gpui_kit::test]
-fn a_config_that_says_false_has_the_switch_off_and_the_press_turns_it_on(cx: &mut TestAppContext) {
-    let off = Config { check_updates: Some(false), ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::General, &off);
-    let (picked, _listening) = listen(cx, &view);
-    click(cx, handle, "update-check");
-    assert_eq!(*picked.borrow(), [Pick::CheckUpdates(true)]);
-}
-
-#[gpui_kit::test]
-fn a_newer_version_has_its_row_with_an_update_button_that_opens_the_page_and_the_switch_off_takes_it_away(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
-    told_of_a_newer(cx, &view);
-    let boxes = drawn(cx, handle);
-    assert!(boxes.has("about-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(boxes.at("settings-row-updates").y < boxes.at("about-update").y && boxes.at("about-update").y < boxes.at("update-check").y, "the first row of the card, newer, switch");
-    click(cx, handle, "about-update");
-    assert_eq!(cx.opened_url().as_deref(), Some(LATEST));
-    // The check is turned off: what it found is not on the page.
-    cx.update(|cx| {
-        view.update(cx, |view, cx| {
-            view.config.check_updates = Some(false);
-            cx.notify();
-        })
-    });
-    let boxes = drawn(cx, handle);
-    assert!(!boxes.has("about-update") && boxes.has("update-check"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-}
-
-#[gpui_kit::test]
-fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_the_card(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for typed in ["update", "updates", "newer version", "github"] {
-        let found = search_titles(cx, handle, &view, typed);
-        // MENDED to the new fact: the rows of the updates are on General, so the search names that page.
-        assert!(found.iter().any(|(page, title)| *page == Page::General && *title == "Look for updates"), "{typed}: {found:?}");
-    }
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
-    let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
-    // The rows of the updates were About's and are the card that opens General now (`general_card.rs` has the order of the page): `Updates` is the first row, then the look, the download and the
-    // channel (`build135_updates_download`), and the first row of the next card follows.
-    assert_eq!(titles[..5], ["Updates", "Look for updates", "Download updates", "Update channel", "New tab opens"], "no row of a newer version while none is known");
-    told_of_a_newer(cx, &view);
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
-    let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
-    assert_eq!(
-        titles[..6],
-        ["Updates", "A newer version is out", "Look for updates", "Download updates", "Update channel", "New tab opens"],
-        "the row of a newer version comes right after the first row"
-    );
 }
 
 #[test]

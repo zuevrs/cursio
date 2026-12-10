@@ -1,0 +1,464 @@
+//! The Updates page of the settings: everything that can be brought up to date, in ONE shape. A row is the name of a thing, under it the version that runs and the newest, where that is another,
+//! at its end one word that says how the thing stands (`Says`) and the one button that goes with the word. The things are Cursio, the session server where it runs another build than the window, and
+//! each agent that the look found on this computer. At the top of the page stands when the look was last made and `Check now` (and `Update all` where two agents are to be updated); behind
+//! `More` stand the four settings of the look (the look, the download, the install and the channel). They were the card that opened General, three rows of About and the words under the agents of
+//! the Agents page: what each says, what each is called to a script and what each writes are what they were, and every other page now shows at most one word of it and opens this one
+//! (`updates_pointer`).
+//!
+//! The page reads what the check kept (`update_check.rs`, in `About`, read whenever the page opens) and what the window tells it while it is open (the sentence of a press of `Check now`, how the
+//! download of Cursio stands, how the update of an agent that the window follows stands, what holds the panes). An agent is updated by its own update line, which the window runs or types
+//! (`SettingsEvent::UpdateAgent`); Cursio never asks a vendor's service anything with a person's login.
+//!
+//! While the look is off the page is one row, the switch that turns it on: nothing is asked, so nothing is listed, and the rows that depend on it (the download, the install, the channel) are not
+//! drawn (never dimmed).
+
+use super::about_page::{
+    AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, INSTALL_DETAIL, INSTALL_TITLE, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_NO,
+    SERVER_WORDS, SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, installs_itself, server_line, server_row, version_word,
+};
+use super::*;
+use crate::update_check::download::Standing;
+use crate::update_check::follow::Said;
+use gpui_kit::ClipboardItem;
+use std::path::Path;
+
+/// The fold of the page: the settings of the look, which are set once and not looked at again. Its name to the scripts is `settings-advanced-updates-more`.
+pub(super) const MORE_ID: &str = "updates-more";
+
+/// What the first row of the page says: when the look was last made, with `Check now` at its end.
+const CHECKED_NAME: &str = tr_const!("Last checked");
+const CHECKED_NOT_YET: &str = tr_const!("Not yet");
+/// Cursio's own row, and the words that find it.
+const CURSIO_NAME: &str = tr_const!("Cursio");
+const CURSIO_WORDS: &str = "cursio app version newer newest release download install restart github alpha update updates";
+/// The row of the session server where it runs another build than this window.
+const SERVER_NAME: &str = tr_const!("Session server");
+/// What the look's own row says (the page is this row alone while the look is off).
+const LOOK_NAME: &str = tr_const!("Look for updates");
+const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed here");
+const DOWNLOAD_NAME: &str = tr_const!("Download updates");
+const CHANNEL_NAME: &str = tr_const!("Update channel");
+
+/// What a row says under its name while its thing is at a stage that has no version to show.
+const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
+const NOT_CHECKED_HINT: &str = tr_const!("Not looked at yet: press Check now");
+
+/// How one thing stands, in the one word at the end of its row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Says {
+    /// The look is off.
+    Off,
+    /// The look has not had an answer yet.
+    NotChecked,
+    /// The last look could not reach GitHub.
+    Offline,
+    /// What runs is the newest there is.
+    UpToDate,
+    /// A newer one is out.
+    Available,
+    /// It waits: for an agent to rest, or for a newest version that works.
+    Waiting,
+    /// It goes on: the file is coming, or the update line runs.
+    Updating,
+    /// The file of a newer Cursio is whole and checked.
+    Downloaded,
+    /// A newer build is in place and waits for the server or the window to start again.
+    Ready,
+    /// The update stopped where only the person can go on.
+    NeedsYou,
+    /// It ended badly: the line under the name says why.
+    Failed,
+}
+
+impl Says {
+    /// The word, in the window's language.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Says::Off => tr!("Off"),
+            Says::NotChecked => tr!("Not checked"),
+            Says::Offline => tr!("Offline"),
+            Says::UpToDate => tr!("Up to date"),
+            Says::Available => tr!("Update available"),
+            Says::Waiting => tr!("Waiting"),
+            Says::Updating => tr!("Updating\u{2026}"),
+            Says::Downloaded => tr!("Downloaded"),
+            Says::Ready => tr!("Ready to restart"),
+            Says::NeedsYou => tr!("Needs you"),
+            Says::Failed => tr!("Failed"),
+        }
+    }
+
+    /// The ink of the word: what waits for the person is the colour of a state that reads as text, what went wrong is the fault's, and what is at rest is quiet.
+    fn ink(self, theme: &Theme) -> Hsla {
+        match self {
+            Says::Available | Says::Downloaded | Says::Ready | Says::NeedsYou | Says::Offline => theme.warn,
+            Says::Failed => theme.danger,
+            Says::Off | Says::NotChecked | Says::UpToDate | Says::Waiting | Says::Updating => theme.text_dim,
+        }
+    }
+}
+
+/// What the window says of an update of an agent that it follows, as the one word of the page: a line that runs is `Updating`, one that took has nothing left to say (the words say which
+/// version it is on), one that stopped where the person must go on is `Needs you`, and one that ended and left its button is `Failed`.
+pub(super) fn said_says(said: &Said) -> Says {
+    if !said.button {
+        if said.words == tr!(crate::update_check::follow::UPDATING) { Says::Updating } else { Says::UpToDate }
+    } else if said.terminal {
+        Says::NeedsYou
+    } else {
+        Says::Failed
+    }
+}
+
+/// One thing that can be updated, before it is drawn.
+struct Thing {
+    /// What the names of its controls end in: `cursio`, `server`, or the key of the agent's card.
+    key: &'static str,
+    name: &'static str,
+    /// The one line under the name.
+    hint: String,
+    says: Says,
+    /// Its buttons, in the order they stand at the end of the row.
+    buttons: Vec<AnyElement>,
+}
+
+impl SettingsView {
+    /// How many agents have a newer version out, while the look is on: the number that the page and the Agents page count in the list.
+    pub(super) fn updates_wanted_agents(&self) -> usize {
+        if self.config.check_updates() { self.about.agents.len() } else { 0 }
+    }
+
+    /// One button of the page, named for the scripts that press it: `press` is what it does.
+    fn updates_button(
+        &self,
+        id: impl Into<String>,
+        label: &'static str,
+        kind: Kind,
+        cx: &mut Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let id: String = id.into();
+        let probe = id.clone();
+        named(widgets::button(id, label, kind, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx))), move || probe).into_any_element()
+    }
+
+    /// `Copy details` on a row that failed: the words under its name go on the clipboard, for a person who tells the fault to someone.
+    fn updates_copy_button(&self, key: &str, words: String, cx: &mut Context<Self>) -> AnyElement {
+        self.updates_button(format!("updates-copy-{key}"), tr!("Copy details"), Kind::Quiet, cx, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(words.clone())))
+    }
+
+    /// How Cursio stands: the word of its row and the one line under its name (the versions, or where the download of the newer one stands). A look that found nothing newer says the version that
+    /// runs, and one that could not reach GitHub says so.
+    pub(super) fn cursio_state(&self) -> (Says, String) {
+        let installed = version_word(&self.about.installed).to_string();
+        match self.about_newer() {
+            Some((newest, _)) => {
+                let newest = version_word(newest).to_string();
+                let standing = self.about.download().clone();
+                match &standing {
+                    Standing::Nothing => (Says::Available, format!("{installed} \u{2192} {newest}")),
+                    Standing::Waiting => (Says::Waiting, tr!(WAITING_HINT).to_string()),
+                    Standing::Going => (Says::Updating, tr_f!("Downloading {version}", version = newest)),
+                    Standing::Whole(_) => (Says::Downloaded, standing.sentence_with(self.about.trust).unwrap_or_default()),
+                    Standing::Failed(words) => (Says::Failed, words.clone()),
+                }
+            }
+            None => match self.about.checked.as_deref() {
+                Some(sentence) if crate::update_check::now::is_offline(sentence) => (Says::Offline, sentence.to_string()),
+                _ if self.about.answered == 0 => (Says::NotChecked, tr!(NOT_CHECKED_HINT).to_string()),
+                _ => (Says::UpToDate, installed),
+            },
+        }
+    }
+
+    /// Cursio's own row: what runs, the newest where it is another, how the download of it stands and the one act that goes with that: `Update` (which opens the page of the release, as it
+    /// always did) until the file is whole, and then the file's `Show in Finder`; a download that failed has `Retry` (the look is made again, which downloads again) and `Copy details`.
+    fn updates_cursio(&self, cx: &mut Context<Self>) -> Thing {
+        let (says, hint) = self.cursio_state();
+        let mut buttons = Vec::new();
+        if let Some((_, url)) = self.about_newer().cloned() {
+            let standing = self.about.download().clone();
+            let whole = standing.file().map(Path::to_path_buf);
+            // The page has ONE filled button, its own act: `Update` until the file is whole, and then the file's `Show in Finder` (the lines are
+            // written one to a place so that `settings_kit_rules::PRIMARY_SITES` counts both). A download that failed has `Retry` first and `Update` quiet beside it.
+            let failed = matches!(standing, Standing::Failed(_));
+            let update_kind = match (whole.is_some(), failed) {
+                (false, false) => Kind::Primary,
+                _ => Kind::Quiet,
+            };
+            if failed {
+                buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |this, _, cx| this.check_now(cx)));
+            }
+            if !matches!(standing, Standing::Going) {
+                buttons.push(self.updates_button("about-update", tr!("Update"), update_kind, cx, move |_, _, cx| crate::links::open(&url, cx)));
+            }
+            if let Standing::Failed(words) = &standing {
+                buttons.push(self.updates_copy_button("cursio", words.clone(), cx));
+            }
+            if let Some(path) = whole {
+                buttons.push(self.updates_button(
+                    "about-update-show",
+                    tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
+                    Kind::Primary,
+                    cx,
+                    move |_, _, _| crate::files::open(&path, crate::files::Open::Show),
+                ));
+            }
+        }
+        Thing { key: "cursio", name: tr!(CURSIO_NAME), hint, says, buttons }
+    }
+
+    /// The line under the name of the row of the session server, which is there only where the window knows that the server is not of its own build: why, the question while the row asks, or
+    /// why the last ending did not take (that is said first, in the words of the window; the question comes after the next press). None where no row is drawn.
+    pub(super) fn server_hint(&self) -> Option<String> {
+        let says = server_row(self.about.server.as_ref(), crate::BUILD);
+        if says.apart == Apart::Not {
+            return None;
+        }
+        let asking = self.about.ending;
+        Some(match (&self.about.end_failed, asking) {
+            (Some(words), false) => words.clone(),
+            _ => server_line(says.apart, asking).unwrap_or_default(),
+        })
+    }
+
+    /// The row of the session server, drawn only where the window knows that the server is not of its own build: the line says that the panes keep running, and the button ends them all
+    /// and restarts the server, after a question that the row asks where it stands and that nothing is ended before (`about.ending`).
+    fn updates_server(&self, cx: &mut Context<Self>) -> Option<Thing> {
+        let hint = self.server_hint()?;
+        let asking = self.about.ending;
+        let mut buttons = Vec::new();
+        let theme = self.theme;
+        if asking {
+            let yes = named(
+                controls::destructive_button("about-server-end-yes", tr!(SERVER_YES), true, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.end_the_panes(cx))),
+                || "about-server-end-yes".to_string(),
+            );
+            let no = named(
+                widgets::button("about-server-end-no", tr!(SERVER_NO), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_the_panes(cx))),
+                || "about-server-end-no".to_string(),
+            );
+            buttons.push(yes.into_any_element());
+            buttons.push(no.into_any_element());
+        } else {
+            let end = named(
+                controls::destructive_button("about-server-end", tr!(SERVER_END), false, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_to_end_the_panes(cx))),
+                || "about-server-end".to_string(),
+            );
+            buttons.push(end.into_any_element());
+        }
+        Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says: Says::Ready, buttons })
+    }
+
+    /// The row of one agent: what runs and, where it is another, the newest; or what the window says of the update it follows. `Update` types the agent's own update line (the window runs it in place),
+    /// `Open in Terminal` is the same press for an update that needs the person or a jump to a newer major line, and `Copy details` goes with a line that failed.
+    fn updates_agent(&self, vendor: crate::vendors::VendorId, newer: Option<&AgentNewer>, cx: &mut Context<Self>) -> Thing {
+        let spec = vendor.spec();
+        let key = spec.key;
+        let installed = newer
+            .map(|newer| newer.installed.clone())
+            .or_else(|| self.about.looks.iter().find(|look| look.key == key).map(|look| look.installed.clone()))
+            .unwrap_or_default();
+        let installed = version_word(&installed).to_string();
+        let said = self.about.said.iter().find(|said| said.key == key);
+        let mut buttons = Vec::new();
+        let (says, hint) = match (said, newer) {
+            (Some(said), _) => {
+                let says = said_says(said);
+                if said.button && (newer.is_some_and(|newer| newer.line.is_some()) || said.terminal) {
+                    let label = if said.terminal { tr!("Open in Terminal") } else { tr!("Update") };
+                    buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
+                }
+                if says == Says::Failed {
+                    buttons.push(self.updates_copy_button(key, said.words.clone(), cx));
+                }
+                (says, said.words.clone())
+            }
+            (None, Some(newer)) => {
+                let jump = newer.major().is_some();
+                if newer.line.is_some() {
+                    let label = if jump { tr!("Open in Terminal") } else { tr!("Update") };
+                    buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
+                }
+                // A jump to a newer major line says what the agent says that its line does, which a person reads before it is typed into a Terminal.
+                let hint = if jump { newer.sentence() } else { format!("{} \u{2192} {}", version_word(&newer.installed), version_word(&newer.newest)) };
+                (Says::Available, hint)
+            }
+            (None, None) => match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
+                Some((_, newest)) => (Says::Waiting, tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest))),
+                None => (Says::UpToDate, installed),
+            },
+        };
+        Thing { key, name: spec.display_name, hint, says, buttons }
+    }
+
+    /// The agents that the look found on this computer, the ones with something to say first (a newer version, an update that goes or ended), then the ones that are on the newest.
+    fn updates_agents(&self, cx: &mut Context<Self>) -> Vec<Thing> {
+        let mut seen: Vec<crate::vendors::VendorId> = Vec::new();
+        let mut things = Vec::new();
+        for newer in &self.about.agents {
+            seen.push(newer.vendor);
+            things.push(self.updates_agent(newer.vendor, Some(newer), cx));
+        }
+        let told = self.about.said.iter().map(|said| said.key);
+        let looked = self.about.looks.iter().filter(|look| !look.installed.is_empty()).map(|look| look.key.as_str());
+        for key in told.chain(looked) {
+            let Some(vendor) = crate::vendors::by_key(key) else { continue };
+            if !seen.contains(&vendor) {
+                seen.push(vendor);
+                things.push(self.updates_agent(vendor, None, cx));
+            }
+        }
+        things
+    }
+
+    /// Every row of a thing that can be updated, in the order of the page.
+    fn updates_things(&self, cx: &mut Context<Self>) -> Vec<Thing> {
+        let mut things = vec![self.updates_cursio(cx)];
+        things.extend(self.updates_server(cx));
+        things.extend(self.updates_agents(cx));
+        things
+    }
+
+    /// The row of a thing: its name, the line under it, and at its end the word and the buttons.
+    fn updates_thing_row(&self, thing: Thing) -> Item {
+        let theme = self.theme;
+        let key = thing.key;
+        let word = named(div().flex_none().text_size(px(13.0)).text_color(thing.says.ink(&theme)).child(thing.says.word()), move || format!("updates-state-{key}"));
+        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).children(thing.buttons);
+        let words = if thing.key == "cursio" { CURSIO_WORDS } else if thing.key == "server" { SERVER_WORDS } else { "" };
+        self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control)
+    }
+
+    /// The first row of the page: when the look was last made, `Check now`, and `Update all` where two agents are to be updated. The sentence that a press came to stands under the name.
+    fn updates_checked_row(&self, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let when = self.about.last_checked(std::time::SystemTime::now()).unwrap_or_else(|| tr!(CHECKED_NOT_YET).to_string());
+        let when = named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(when)), || "updates-checked".to_string());
+        // `Check now` asks the window and keeps its state in `About`. The button is one box under two names: its own, and `about-check-now`, which the scripts of the page that was its first home still press.
+        let check = named(
+            named(
+                widgets::button("general-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
+                || "general-check-now".to_string(),
+            ),
+            || "about-check-now".to_string(),
+        );
+        let all = (self.updates_runnable() >= 2)
+            .then(|| self.updates_button("update-all", tr!("Update all"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateAll)));
+        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(when).children(all).child(check);
+        let told = self.about.checked.clone().unwrap_or_default();
+        match self.calm_told(CHECKED_NAME, Some((told, theme.text_dim)), UPDATE_WORDS, control) {
+            Item::Row(row) => Item::Row(Row { detail_name: Some("general-update-line"), ..row }),
+            other => other,
+        }
+    }
+
+    /// How many agents have an `Update` that the window runs in place, while none goes: where it is two or more, the page offers them all at once (the list of the window does the same).
+    fn updates_runnable(&self) -> usize {
+        let going = self.about.said.iter().any(|said| !said.button && said.words == tr!(crate::update_check::follow::UPDATING));
+        if going {
+            return 0;
+        }
+        let runnable = |newer: &&AgentNewer| {
+            newer.line.is_some()
+                && newer.major().is_none()
+                && self.about.said.iter().find(|said| said.key == newer.vendor.spec().key).is_none_or(|said| said.button && !said.terminal)
+        };
+        self.about.agents.iter().filter(runnable).count()
+    }
+
+    /// The switch of the look: where it stands depends on whether it is on (see `updates_items`).
+    fn updates_look_row(&self, cx: &mut Context<Self>) -> Item {
+        let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
+        let hint = if self.config.check_updates() { tr!(LOOK_DETAIL) } else { tr!(LOOK_OFF) };
+        self.calm_told(LOOK_NAME, Some((hint.to_string(), self.theme.text_dim)), LOOK_WORDS, look)
+    }
+
+    /// The rows that go with the look and are drawn only while it is on: the download, the install (a build that can bring a new version in beside itself) and the channel.
+    fn updates_settings(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut rows = Vec::new();
+        // The switch is known by two names for one box (`b904`): `update-download-switch`, which the tests and scripts of the page press, and `about-download`, beside `about-check-now` and
+        // `about-channel` as the page's other controls are named.
+        let mut download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
+        download.el = named(download.el, || "about-download".to_string());
+        rows.push(self.calm_told(DOWNLOAD_NAME, Some((download_detail().to_string(), self.theme.text_dim)), DOWNLOAD_WORDS, download));
+        // The update that goes by itself is for a build that can bring a new version in beside itself and start it (`workspace/update_window.rs`): a PC that runs from the folders of its setup, a Mac
+        // that runs from an app it can replace. A page drawn as a Mac draws it in a test, or a Mac that runs from no app, has no row for it.
+        if installs_itself() {
+            let press = self.switch("settings-install-updates", self.config.install_updates, Pick::InstallUpdates, cx);
+            rows.push(self.calm_told(INSTALL_TITLE, Some((tr!(INSTALL_DETAIL).to_string(), self.theme.text_dim)), INSTALL_WORDS, press));
+        }
+        let channel = self.segments(
+            "about-channel",
+            &[(tr!("Stable"), crate::config::UpdateChannel::Stable), (tr!("Preview"), crate::config::UpdateChannel::Preview)],
+            self.config.update_channel(),
+            Pick::UpdateChannel,
+            cx,
+        );
+        rows.push(self.calm_told(CHANNEL_NAME, Some((channel_detail(self.config.update_channel()).to_string(), self.theme.text_dim)), CHANNEL_WORDS, channel));
+        rows
+    }
+
+    /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the switch of the look with the rows that depend on
+    /// it. While the look is off: the switch alone, which is the one thing there is to do.
+    pub(super) fn updates_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        if !self.config.check_updates() {
+            return self.calm_group(calm::Group::untitled(), vec![self.updates_look_row(cx)]);
+        }
+        let mut rows = vec![self.updates_checked_row(cx)];
+        for thing in self.updates_things(cx) {
+            rows.push(self.updates_thing_row(thing));
+        }
+        let mut items = self.calm_group(calm::Group::untitled(), rows);
+        let mut more = vec![self.updates_look_row(cx)];
+        more.extend(self.updates_settings(cx));
+        items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
+        items
+    }
+
+    /// What a search looks through on the page: the rows that are settings or the way to the look, as the page draws them. The agents are things that the page shows and not settings: a search for
+    /// one finds it where it is set up.
+    pub(super) fn updates_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        if !self.config.check_updates() {
+            return vec![(tr!(LOOK_NAME), tr!(LOOK_OFF).to_string(), LOOK_WORDS, None)];
+        }
+        let more = Some(MORE_ID);
+        let mut entries = vec![
+            (tr!(CHECKED_NAME), self.about.checked.clone().unwrap_or_default(), UPDATE_WORDS, None),
+            (tr!(CURSIO_NAME), self.cursio_state().1, CURSIO_WORDS, None),
+            (tr!(LOOK_NAME), tr!(LOOK_DETAIL).to_string(), LOOK_WORDS, more),
+            (tr!(DOWNLOAD_NAME), download_detail().to_string(), DOWNLOAD_WORDS, more),
+        ];
+        if installs_itself() {
+            entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, more));
+        }
+        entries.push((tr!(CHANNEL_NAME), channel_detail(self.config.update_channel()).to_string(), CHANNEL_WORDS, more));
+        entries
+    }
+
+    /// The one line of General that points here: `Updates`, how Cursio stands in a word (and the version it can go to) and a button that opens the page. Every other page that has something to say
+    /// of an update says it in a word or a dot and opens this page.
+    pub(super) fn updates_pointer(&self, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let (says, hint) = match self.about_newer() {
+            Some((newest, _)) => (Says::Available, version_word(newest).to_string()),
+            None if !self.config.check_updates() => (Says::Off, String::new()),
+            None => (Says::UpToDate, version_word(&self.about.installed).to_string()),
+        };
+        let word = named(div().flex_none().text_size(px(13.0)).text_color(says.ink(&theme)).child(says.word()), || "general-update-word".to_string());
+        let open = named(
+            widgets::button("link-updates", tr!("Open"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.go(Page::Updates, window, cx);
+                window.focus(&this.focus, cx);
+            })),
+            || "link-updates".to_string(),
+        );
+        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).child(open);
+        let told = (!hint.is_empty()).then(|| (SharedString::from(hint), theme.text_dim));
+        let Item::Row(row) = drawn(self.row_told(tr!("Updates"), told, "", control)) else { unreachable!("a row is a row") };
+        Item::Pointer(row)
+    }
+}
+
+

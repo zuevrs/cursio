@@ -1,4 +1,4 @@
-//! The setup of the capture of the window in front, on the page `macOS permissions` (b2604, a): a switch that is off and the key. macOS is never asked and no pane is opened: `Fake` says what it has
+//! The setup of the capture of the window in front, on the page `macOS permissions` (b2604, a): a switch that is off and, only while it is on, the key and the switch of the words (MENDED to the new fact of the calm page: a row that a switch turns on is not drawn while it is off). macOS is never asked and no pane is opened: `Fake` says what it has
 //! allowed and keeps what was asked of it and what was opened. MENDED to the new fact (`pack_settings_same_thing_twice_1129`, rule 8): the two steps that said the leaves again (`1. Let Cursio
 //! record the screen` and `Let Cursio read other apps`, the same standing and the same button as `Screen Recording` and `Accessibility` of the card above) are gone, so the leaves are the card
 //! above's alone; what asks macOS for the one thing, and opens its pane, is `window_tests/permissions.rs` for the row that is left.
@@ -17,6 +17,17 @@ fn reach(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
     assert!(at.y >= body.y && at.bottom() <= body.bottom(), "{name} {at:?} is not inside the body {body:?}");
 }
 
+/// The capture switched on, as a press on its switch leaves the window: the key and the switch of the words stand under it, which they do not while it is off.
+fn switched_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.config.capture.enabled = true;
+            cx.notify();
+        })
+    });
+    drawn(cx, handle);
+}
+
 /// A key as a person presses it, through the window's own dispatch.
 fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
@@ -27,19 +38,23 @@ fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 #[gpui_kit::test]
-fn the_capture_is_a_switch_that_is_off_and_the_key_under_it_and_says_no_leave_again(cx: &mut TestAppContext) {
+fn the_capture_is_one_switch_that_is_off_and_the_key_and_the_words_wait_for_it_and_say_no_leave_again(cx: &mut TestAppContext) {
     let fake = Fake::saying(SCREEN_ONLY, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
     let boxes = drawn(cx, handle);
-    let (switch, key) = (boxes.at("capture-window"), boxes.at("shortcut-6"));
-    assert!(switch.y < key.y, "the switch and the key follow one another: {switch:?} {key:?}");
-    assert!(boxes.at("permission-notifications-open").y < switch.y, "the four rows come first and the capture is under them");
+    let switch = boxes.at("capture-window");
+    assert!(boxes.at("permission-notifications-standing").y < switch.y, "the four rows come first and the capture is under them");
+    // MENDED to the new fact (the calm page): the key and the switch of the words mean nothing while the capture is off, so they are not drawn then.
+    assert!(!boxes.has("shortcut-6") && !boxes.has("capture-text"), "while the capture is off its key and its words are not drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for gone in ["capture-screen-standing", "capture-screen-open", "capture-text-access-standing", "capture-text-access-open"] {
         assert!(!boxes.has(gone), "{gone}: the leave to record the screen and to read other apps is the card above's row, and the capture does not say it again");
     }
     let told = said(cx, &view);
     assert!(told.contains("  capture: off, key \u{2303}\u{2325}W, text off\n"), "the page says how the capture stands to a script, and that it is off until a person switches it on: {told}");
     assert!(fake.borrow().asked.is_empty() && fake.borrow().opened.is_empty(), "drawing the setup asks macOS nothing");
+    switched_on(cx, handle, &view);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.at("capture-window").y < boxes.at("shortcut-6").y && boxes.at("shortcut-6").y < boxes.at("capture-text").y, "on, the key and the words follow the switch in that order");
 }
 
 #[gpui_kit::test]
@@ -56,6 +71,7 @@ fn the_switch_picks_the_capture_and_touches_no_key_and_no_leave(cx: &mut TestApp
 fn the_key_records_a_key_and_refuses_one_that_another_shortcut_has(cx: &mut TestAppContext) {
     let fake = Fake::saying(SCREEN_ONLY, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
+    switched_on(cx, handle, &view);
     let (picked, _listening) = listen(cx, &view);
     reach(cx, handle, &view, "shortcut-6");
     click(cx, handle, "shortcut-6");
@@ -95,38 +111,53 @@ fn the_key_of_the_capture_is_one_that_another_shortcut_may_not_take_while_it_is_
 }
 
 #[gpui_kit::test]
-fn the_search_finds_the_capture_by_what_a_person_would_type(cx: &mut TestAppContext) {
+fn the_search_finds_the_capture_by_what_a_person_would_type_and_its_key_and_words_once_it_is_on(cx: &mut TestAppContext) {
     let fake = Fake::saying(Access::ALL, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
-    for (query, title) in [
-        ("capture window", "Capture the window in front"),
-        ("screenshot", "Capture the window in front"),
-        ("shortcut", "Choose the key"),
-        ("window text", "Take the words of the window too"),
-        // The two rows that said the leaves again are gone: what a person typed for them finds the rows of the card above (their words and their sentences), which are the one place the leaves are.
-        ("record the screen", "Screen Recording"),
-        ("read other apps", "Accessibility"),
-        // And the rows of the capture are found by the leave they need, as the steps were.
-        ("screen recording", "Capture the window in front"),
-        ("accessibility", "Take the words of the window too"),
-    ] {
-        cx.update_window(handle, |_, window, cx| {
-            view.update(cx, |view, cx| {
-                view.search.update(cx, |field, cx| field.clear(window, cx));
-                view.type_search(query, window, cx);
+    let search = |cx: &mut TestAppContext, queries: &[(&str, &str)]| {
+        for (query, title) in queries {
+            cx.update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| {
+                    view.search.update(cx, |field, cx| field.clear(window, cx));
+                    view.type_search(query, window, cx);
+                })
             })
+            .expect("the window is open");
+            drawn(cx, handle);
+            let found = cx.update(|cx| view.read(cx).results_shown.clone());
+            assert!(found.iter().any(|(page, found, ..)| *page == Page::Permissions && found == title), "{query:?} finds {title:?} on the page: {found:?}");
+        }
+    };
+    // Off, the switch is the row of the capture that is there, and what a person types for the key finds it.
+    search(
+        cx,
+        &[
+            ("capture window", "Capture window"),
+            ("screenshot", "Capture window"),
+            ("shortcut", "Capture window"),
+            // The two rows that said the leaves again are gone: what a person typed for them finds the rows of the card above (their words and their sentences), which are the one place the leaves are.
+            ("record the screen", "Screen Recording"),
+            ("read other apps", "Accessibility"),
+            // And the row of the capture is found by the leave it needs, as the steps were.
+            ("screen recording", "Capture window"),
+        ],
+    );
+    // On, the key and the words of the window are rows of the page and are found as well.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.config.capture.enabled = true;
+            cx.notify();
         })
-        .expect("the window is open");
-        drawn(cx, handle);
-        let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, found, ..)| *page == Page::Permissions && *found == title), "{query:?} finds {title:?} on the page: {found:?}");
-    }
+    })
+    .expect("the window is open");
+    search(cx, &[("shortcut", "Choose the key"), ("window text", "Include text"), ("accessibility", "Include text")]);
 }
 
 #[gpui_kit::test]
 fn in_the_narrowest_window_the_capture_rows_are_whole_and_their_switches_a_hand_wide(cx: &mut TestAppContext) {
     let fake = Fake::saying(NONE, speech::Access::Undecided, None);
-    let (_guard, handle, _view) = page(cx, &fake);
+    let (_guard, handle, view) = page(cx, &fake);
+    switched_on(cx, handle, &view);
     let boxes = super::welcome_settings::narrow(cx, handle, 560.0, 900.0);
     let body = boxes.at("settings-body");
     for name in ["capture-window", "shortcut-6", "capture-text"] {
@@ -140,6 +171,7 @@ fn in_the_narrowest_window_the_capture_rows_are_whole_and_their_switches_a_hand_
 fn the_words_of_the_window_are_a_switch_of_their_own_and_it_asks_macos_for_nothing(cx: &mut TestAppContext) {
     let fake = Fake::saying(NONE, speech::Access::Ready, Some(2));
     let (_guard, handle, view) = page(cx, &fake);
+    switched_on(cx, handle, &view);
     let boxes = drawn(cx, handle);
     let (key, text) = (boxes.at("shortcut-6"), boxes.at("capture-text"));
     assert!(key.y < text.y, "the switch of the words comes after the key of the capture: {key:?} {text:?}");

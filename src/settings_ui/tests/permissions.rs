@@ -44,22 +44,23 @@ fn each_of_the_four_is_what_its_own_source_says() {
 }
 
 #[test]
-fn each_button_says_what_it_does_and_a_thing_that_is_allowed_has_the_quiet_one() {
+fn a_button_stands_only_where_it_helps_and_says_where_it_goes() {
     use crate::widgets::Kind;
-    // The button names where it goes, in the app's own words, and is as short as the word of how macOS stands beside it allows (`row_kit`: a control at the right of a title is
-    // no wider than 260 points; `Open System Settings` was 273 with `Not known`). The kind says whether the person has something to do there.
-    let open = ("System Settings", Kind::Quiet);
-    let allow = ("System Settings", Kind::Secondary);
-    for standing in [Standing::NotAllowed, Standing::NotAsked, Standing::Unknown] {
-        assert_eq!(button_of(Permission::ScreenRecording, standing), allow, "{standing:?}");
-        assert_eq!(button_of(Permission::Accessibility, standing), allow, "{standing:?}");
-        assert_eq!(button_of(Permission::Notifications, standing), open, "banners are asked by the first banner, so the page only opens the pane: {standing:?}");
-    }
+    // MENDED to the new fact (the calm page): a thing that is allowed has no button, there is nothing to open; the button that is there names where it goes (`Open System Settings`) and its kind
+    // says whether the person has something to do there.
+    let pane = |kind| Some(("Open System Settings", kind));
     for which in Permission::ALL {
-        assert_eq!(button_of(which, Standing::Allowed), open, "{which:?} is allowed: the button only opens the pane, to look");
+        assert_eq!(button_of(which, Standing::Allowed), None, "{which:?} is allowed: there is nothing to open");
+        assert_eq!(button_of(which, Standing::Unknown), pane(Kind::Quiet), "{which:?}: where the system would not say, the button only opens the pane, to look");
     }
-    assert_eq!(button_of(Permission::Microphone, Standing::NotAsked), ("Allow\u{2026}", Kind::Secondary), "the system's own question");
-    assert_eq!(button_of(Permission::Microphone, Standing::NotAllowed), allow, "a refusal is mended in the pane");
+    for standing in [Standing::NotAllowed, Standing::NotAsked] {
+        assert_eq!(button_of(Permission::ScreenRecording, standing), pane(Kind::Secondary), "{standing:?}");
+        assert_eq!(button_of(Permission::Accessibility, standing), pane(Kind::Secondary), "{standing:?}");
+    }
+    assert_eq!(button_of(Permission::Notifications, Standing::NotAsked), None, "banners are asked by the first banner, so there is nothing in the pane to open yet");
+    assert_eq!(button_of(Permission::Notifications, Standing::NotAllowed), pane(Kind::Secondary), "refused banners are switched on in the pane");
+    assert_eq!(button_of(Permission::Microphone, Standing::NotAsked), Some(("Allow\u{2026}", Kind::Secondary)), "the system's own question");
+    assert_eq!(button_of(Permission::Microphone, Standing::NotAllowed), pane(Kind::Secondary), "a refusal is mended in the pane");
 }
 
 #[test]

@@ -25,14 +25,11 @@ const GENERAL: [&str; 9] = [
     "Hide emails and custom model names",
 ];
 
-/// The rows of the Software Update card that opens the page (`general_card.rs`; a PC has one row more after the download), which stand before the rows of `GENERAL`.
-const UPDATES: [&str; 4] = ["Updates", "Look for updates", "Download updates", "Update channel"];
-
 /// What a script presses for each of them, and none is a name that Appearance still draws.
 const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"];
 
-/// The titles of the rows of a page, as `items` draws them, and the word that stands over the first of its groups. MENDED to the new fact (`general_card.rs`): General opens with the card of the
-/// updates, whose rows have no heading of their own, so the word is the first heading and not the first item, and the rows of `GENERAL` come after those of the card.
+/// The titles of the rows of a page, as `items` draws them, and the word that stands over the first of its groups. MENDED to the new fact (`updates_page.rs`): General opens with the one line `Updates`,
+/// which is a pointer and no row, and which has no heading of its own, so the word is the first heading and the rows of `GENERAL` are the first rows.
 fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> (Vec<&'static str>, Option<&'static str>) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -68,11 +65,12 @@ fn general_has_the_four_rows_in_one_group_under_startup_and_the_language_row_and
     assert_eq!(head, Some("Startup"), "the word over the rows is the one they had on Appearance");
     // Mended to the new fact (his A1062f): the row `Display language` stands after the four, in the same group.
     // MENDED to the new fact (`hide_private`, his screen share): the switch `Hide emails and custom model names` is the last row of that group, after the language.
-    // MENDED to the new fact (b4155): the rows of the Software Update card come first (they were About's), so the rows that were first stand after them.
-    assert_eq!(titles[..UPDATES.len()], UPDATES, "the card of the updates opens the page");
-    assert_eq!(titles[UPDATES.len()..][..GENERAL.len()], GENERAL, "the rows of General, in the order they were read on Appearance, the language and the switch for a screen share after them");
+    // MENDED to the new fact (the Updates page): the rows of the Software Update card went to the page `Updates`, and the one line that points to it is a pointer, no row, so the rows that were
+    // first are the first again.
+    assert_eq!(titles[..GENERAL.len()], GENERAL, "the rows of General, in the order they were read on Appearance, the language and the switch for a screen share after them");
     // Each control is drawn and named as it was, so that a script presses what it pressed.
     let boxes = drawn(cx, handle);
+    assert!(boxes.has("link-updates"), "and the line `Updates` that opens the page is on it: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for name in THEIR_CONTROLS {
         assert!(boxes.has(name), "{name} is drawn on General: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
@@ -98,9 +96,8 @@ fn appearance_has_none_of_the_four_and_its_search_is_not_given_them_and_general_
     // Mended to the new fact (his A1062f): the search is given the row `Display language` after the four, as the page has it.
     // MENDED to the new fact (`hide_private`): the switch for a screen share is planned after the language, as the page has it.
     // MENDED to the new fact (his A1119, `general_updates.rs`): the card `Updates` opens the page, so it is the first thing the search is given of General and the rows that were first follow it.
-    // MENDED again (b4155): the card is four rows now (the look, the download and the channel moved to it from About), so the rows that were first follow those four.
-    assert_eq!(planned_general[..UPDATES.len()], UPDATES, "the card of the updates is the first the search is given of General");
-    assert_eq!(planned_general[UPDATES.len()..][..GENERAL.len()], GENERAL, "the search is given the four under General, the language and the switch for a screen share after them, in the order the page has them");
+    // MENDED again (the Updates page): the rows of that card are the Updates page's, and the line on General that points to it is no setting, so the search is given the rows that were first.
+    assert_eq!(planned_general[..GENERAL.len()], GENERAL, "the search is given the four under General, the language and the switch for a screen share after them, in the order the page has them");
     // Appearance is shorter by what left it, and has no `Startup` word.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {

@@ -37,11 +37,13 @@ pub(super) fn badge(count: usize, theme: &Theme) -> Div {
 }
 
 impl SettingsView {
-    /// How many things on `page` want a look from the person, from what the window already knows: the newer version of Cursio (General, where its row is), the agents that have a newer version out (Agents; both only while the daily
-    /// look for one is on, as the rows of those pages are) and the lines that the system said of the keys that work from anywhere (Shortcuts). Every other page has none.
+    /// How many things on `page` want a look from the person, from what the window already knows: the newer version of Cursio (General, where the line that opens the Updates page is, and Updates itself), the agents that
+    /// have a newer version out (Agents, and Updates; all only while the daily look for one is on, as the rows of those pages are) and the lines that the system said of the keys that work from anywhere (Shortcuts).
+    /// Every other page has none.
     pub(super) fn looks_wanted(&self, page: Page) -> usize {
         match page {
             Page::General => usize::from(self.about_newer().is_some()),
+            Page::Updates => usize::from(self.about_newer().is_some()) + self.updates_wanted_agents(),
             Page::Agents if self.config.check_updates() => self.about.agents.len(),
             Page::Shortcuts => self.trouble.len(),
             _ => 0,

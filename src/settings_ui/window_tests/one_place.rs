@@ -168,13 +168,6 @@ fn the_controls_of_two_pages_never_write_the_same_key_but_the_ones_that_are_list
 /// The pointers: the page the row is on, its title, the name of its button, the page where the setting is, and why it is there.
 const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
     (
-        Page::About,
-        "Updates",
-        "link-updates-on-general",
-        Page::General,
-        "the card of the updates is General's own, the first thing on that page; About keeps the one line that says where it went",
-    ),
-    (
         Page::Terminal,
         "When a command ends",
         "link-command-ends",
@@ -206,8 +199,9 @@ const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
 
 /// The lines that are drawn as a pointer and are a DOOR to another place of the window and not a pointer to a setting: the page, the title, and why. Such a
 /// line has no setting at its far end, so the table above (which says where a setting is) does not list it. MENDED to the new fact (agent_page_retire): the row `Customize` that the
-/// Agents page drew as a pointer went with the old list, and the page's door to the sheet is the button `agents-customize` in the head of the page for every agent, which is no row; none is left.
-const DOORS: &[(Page, &str, &str)] = &[];
+/// Agents page drew as a pointer went with the old list, and the page's door to the sheet is the button `agents-customize` in the head of the page for every agent, which is no row. The one door
+/// that is drawn now is the line `Updates` of General, which opens the page of that name (`updates_page.rs`) and sets nothing itself.
+const DOORS: &[(Page, &str, &str)] = &[(Page::General, "Updates", "the door to the page of the updates, which were General's card: everything that can be brought up to date is on that page")];
 
 #[gpui_kit::test]
 fn the_pointers_of_the_settings_are_the_ones_in_the_table_and_each_names_a_row_of_the_page_it_opens(cx: &mut TestAppContext) {
