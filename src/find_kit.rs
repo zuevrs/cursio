@@ -138,7 +138,8 @@ pub fn fold(ch: char) -> char {
 /// with `stands_alone_in` where the switch is on: a pattern that begins or ends in a mark of the pattern (`\d+`, `do.`) has no edge to hold, and what it matches
 /// may be inside a longer word.
 pub fn pattern(query: &str, options: Options) -> Option<Regex> {
-    let build = |source: &str| RegexBuilder::new(source).case_insensitive(!options.case).build().ok();
+    // `^` and `$` are the start and the end of each line of a text, as an editor's find reads them: an answer is many lines, and a pattern for the lines that begin with a word is asked of all of them.
+    let build = |source: &str| RegexBuilder::new(source).case_insensitive(!options.case).multi_line(true).build().ok();
     let plain = build(query)?;
     if !options.word {
         return Some(plain);
@@ -465,3 +466,5 @@ mod matcher_tests;
 mod spans_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod lines_tests;
