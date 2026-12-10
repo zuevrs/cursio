@@ -105,7 +105,7 @@ fn ends_in_extension(path: &str) -> bool {
     path.rsplit(['/', '\\']).next().and_then(|name| name.rsplit_once('.')).is_some_and(|(_, ext)| is_extension(ext))
 }
 
-/// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a space, a bracket, a quote or an operator in it, for an address
+/// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a bracket, a quote or an operator in it, for a space where no extension ends the word, for an address
 /// (`https://`, `a::b`), for a flag (`-x`), for a `~` that is not the front of `~/`, and for a word that has neither a separator nor an extension in it. A bracket is let through only as the pair that opens a part between slashes
 /// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file. A `#` that no line follows is a letter of the name where an extension ends the word and
 /// none stands before the `#` (`notes#1.md`; `page.md#install` is a place in a page).
@@ -118,7 +118,8 @@ pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
     if code.starts_with('~') && crate::os_paths::tilde_below(code).is_none() {
         return None;
     }
-    if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| ch.is_whitespace() || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
+    // A blank is let through here (a folder of a Mac is called `Application Support`, `My Drive`); the name is asked again below, where the lines are cut off the end of it.
+    if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| (ch.is_whitespace() && ch != ' ') || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
         return None;
     }
     // The lines are after a hash (`a.rs#L12-L20`) or after the colon that ends the place (`a.rs:12:5`). A hash with no line after it is a letter of the name when the name ends in an extension
@@ -134,6 +135,10 @@ pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
     } else {
         (code, None)
     };
+    // A blank is a letter of a name only where an extension ends the name (`My Docs/notes.md`): the disk says whether such a file is there, and words that only end in `x.rs` are none of the folder's.
+    if said.contains(' ') && !ends_in_extension(said) {
+        return None;
+    }
     let name = said.rsplit(['/', '\\']).next().unwrap_or_default();
     if name.is_empty() || name.chars().all(|ch| ch == '.') {
         return None;
@@ -305,6 +310,22 @@ mod tests {
         assert_eq!(said("docs/notes"), Some(("docs/notes", None)), "a path with a separator may be a file with no extension; the disk says");
     }
 
+    /// Mended to the new fact: a word with a blank in it was never a file (`a b.rs` was in the list of the words that are none), so a file in a folder of a Mac that has a space in its name
+    /// (`My Drive/notes.md`) was no chip and no link. It is one now where an extension ends the word and the disk says the file is there (`Files::parse`).
+    #[test]
+    fn a_blank_is_a_letter_of_the_name_where_an_extension_ends_the_word() {
+        assert_eq!(said("My Docs/notes.md"), Some(("My Docs/notes.md", None)));
+        assert_eq!(said("a b.rs"), Some(("a b.rs", None)));
+        assert_eq!(said("Application Support/app.json:12"), Some(("Application Support/app.json", Some("12".into()))));
+        assert_eq!(said("My Docs/a b.md#L3-L9"), Some(("My Docs/a b.md", Some("3-9".into()))));
+        assert_eq!(file_of_link("My Docs/notes.md").as_deref(), Some("My Docs/notes.md"));
+        assert_eq!(file_of_link("My Docs/notes.md#L7").as_deref(), Some("My Docs/notes.md:7"));
+        // No extension at the end, another kind of white space, a place that is no line: still no file.
+        for code in ["My Docs/notes", "x + y", "cargo build", "run it.", "a\tb.rs", "a\u{a0}b.rs", "a b.rs extra", "two words.rs:x", "my docs/", "a b.rs\nc.rs"] {
+            assert_eq!(said(code), None, "{code:?}");
+        }
+    }
+
     #[test]
     fn a_hash_that_no_line_follows_is_a_letter_of_the_name_unless_the_extension_of_a_file_stands_before_it() {
         // Other apps mended `files with # in their path`; the anchor of a page after its extension stays no file.
@@ -333,7 +354,7 @@ mod tests {
     fn code_that_is_not_the_name_of_a_file_is_none() {
         for code in [
             "", "a", "ab", "foo", "self", "x + y", "foo(bar)", "Vec<String>", "a=b.c", "--flag", "-x.rs", "https://a.org/b.rs", "std::fs::read", "127.0.0.1:8080", "1.2.3", "v1.2", "...", "src/", "~", "~5.rs", "~user/a.rs", "~~/a.rs", "$HOME/a.rs",
-            "a.rs:x", "a.rs:", "a.rs#L", "a.rs:1-", "@scope/pkg", "a b.rs", "a,b.rs", "{a}.rs",
+            "a.rs:x", "a.rs:", "a.rs#L", "a.rs:1-", "@scope/pkg", "a,b.rs", "{a}.rs",
         ] {
             assert_eq!(said(code), None, "{code:?}");
         }
