@@ -1653,6 +1653,7 @@ mod window_tests {
                         vec![line(
                             notice,
                             false,
+                            None,
                             cx,
                             self.area.w,
                             kit::theme(),
