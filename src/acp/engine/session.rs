@@ -281,6 +281,7 @@ impl Engine {
         self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;
+        self.forget_unread_lines();
         self.first_printed.clear();
         self.omp_went_to = None;
         self.log.clear();
@@ -1026,6 +1027,10 @@ impl Engine {
         }
         // Whether the agent told what was said in the session: it did where it was asked to load it.
         let loaded = std::mem::replace(&mut self.replaying, false);
+        // What could not be read of the history is said once, after its rows (`waits.rs`).
+        if loaded {
+            self.tell_unread_lines(out);
+        }
         // A helper that a turn of the history launched is not at work now, and nothing in the history says that it ended (`held_helpers.rs`).
         if loaded {
             self.close_held_helpers(false, out);
@@ -1175,6 +1180,7 @@ impl Engine {
     }
 
     pub(super) fn session_failed(&mut self, mut failure: Failure, out: &mut Vec<Out>) {
+        self.forget_unread_lines();
         // The fork was made and only going back to it failed: the chat is up in it all the same, with nothing of what was said shown.
         if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
             self.replaying = false;

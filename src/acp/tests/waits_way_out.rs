@@ -3,6 +3,7 @@
 //! (`Engine::watches_waits`), so each Thread of these asks for it, and one test says what a Thread does that nobody asked. No test pins a time of the window, only what the engine tells and when.
 
 use super::asleep::{claude, comes_back};
+use super::hostile_third::Window;
 use super::*;
 
 /// A Thread with a turn at work, whose engine watches its waits.
@@ -310,4 +311,101 @@ fn a_stop_after_the_agent_is_up_is_the_turns_and_never_the_starts() {
     talk.heard();
     talk.says(chat::Input::Cancel);
     assert_eq!(talk.exit, None, "the turn is stopped, and the program is not given up");
+}
+
+/// A Thread that goes back to a session of an agent that loads it, with or without the guard of a pane that a window shows.
+fn loading(guard: bool) -> Talk {
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    if guard {
+        talk.engine.watches_waits();
+    }
+    up_with(&mut talk, json!({"loadSession": true}));
+    talk
+}
+
+/// The quiet rows that say lines of the history were left out.
+fn lines_left_out(told: &[chat::Event]) -> Vec<String> {
+    notes(told).into_iter().filter(|(text, bad)| !bad && text.contains("could not be read")).map(|(text, _)| text).collect()
+}
+
+#[test]
+fn lines_of_a_replayed_session_that_cannot_be_read_are_counted_and_said_once_after_the_rows_that_can() {
+    let mut talk = loading(true);
+    in_session(&mut talk, "sess-9", user_said("m1", "Fetch the pages"));
+    // A line that was cut short, a line that opens as JSON and is none, and half of an array: three lines of the history that nobody can read.
+    talk.ev(Ev::Noise(r#"{"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "sess-9", "upd"#.into()));
+    in_session(&mut talk, "sess-9", said("I read them."));
+    talk.ev(Ev::Noise("{not json at all".into()));
+    talk.ev(Ev::Noise("[1, 2,".into()));
+    // What an agent prints that is no line of the history: a banner, a line of its own log that is JSON and no message, and anything on its error output.
+    talk.ev(Ev::Noise("loading the session...".into()));
+    talk.ev(Ev::Noise(r#"{"level": "info", "msg": "loaded"}"#.into()));
+    talk.ev(Ev::Log("{broken log line".into()));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    let told = talk.heard();
+    let said_so = lines_left_out(&told);
+    assert_eq!(said_so.len(), 1, "one quiet row, however many lines: {said_so:?}");
+    assert!(said_so[0].contains('3'), "it says how many: {said_so:?}");
+    // After the last row that could be read, and before the Thread says that it is up.
+    let note_at = told.iter().position(|event| matches!(event, chat::Event::Note { text, .. } if text.contains("could not be read"))).expect("the row");
+    let last_row = told.iter().rposition(|event| matches!(event, chat::Event::Said { text, .. } if text == "I read them.")).expect("the answer");
+    let ready = told.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("it is up");
+    assert!(last_row < note_at && note_at < ready, "{told:?}");
+    let log = crate::testkit::small::log_of(told);
+    assert_eq!(log.items.iter().filter(|item| matches!(item, chat::Item::Said(_))).count(), 1, "the row that could be read is there once");
+}
+
+#[test]
+fn a_replay_with_nothing_broken_in_it_says_nothing_of_lines_left_out() {
+    let mut talk = loading(true);
+    in_session(&mut talk, "sess-9", said("I read them."));
+    talk.ev(Ev::Noise("loading the session...".into()));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert!(lines_left_out(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_thread_that_nobody_asked_to_watch_says_nothing_of_lines_it_could_not_read() {
+    let mut talk = loading(false);
+    in_session(&mut talk, "sess-9", said("I read them."));
+    talk.ev(Ev::Noise("{not json at all".into()));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    assert!(lines_left_out(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_broken_line_after_the_session_is_up_is_no_line_of_the_history() {
+    let mut talk = loading(true);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    talk.heard();
+    talk.ev(Ev::Noise("{not json at all".into()));
+    assert!(lines_left_out(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_window_that_comes_back_in_the_middle_of_a_turn_is_told_each_row_once_and_the_message_that_waits() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.engine.watches_waits();
+    talk.up();
+    talk.update(said("Looking at the folder."));
+    talk.update(call("c1", "cargo test", "execute", "in_progress"));
+    talk.says(chat::Input::Say { text: "and then the docs".into(), files: Vec::new() });
+    let mut before = Window::default();
+    before.take(&mut talk);
+    let waiting = |log: &chat::ChatLog| log.items.iter().filter(|item| matches!(item, chat::Item::User { queued: true, .. })).count();
+    assert_eq!(waiting(&before.log), 1, "the message waits behind the turn");
+    assert!(before.log.working.is_some(), "the turn is at work");
+    // The link of the window drops and is made again, and again: a window with nothing in it asks for the whole Thread, as the program does when a link comes back.
+    for _ in 0..2 {
+        talk.says(chat::Input::Resend);
+        let mut after = Window::default();
+        after.take(&mut talk);
+        assert_eq!(after.log.items.to_vec(), before.log.items.to_vec(), "every row once, as it was");
+        assert_eq!(waiting(&after.log), 1, "and the message that waits is still one");
+        assert_eq!(after.log.working.is_some(), before.log.working.is_some(), "and the agent's real state is at work");
+    }
+    // Nothing was lost on the way: when the turn ends, the message that waited goes to the agent.
+    let id = last_prompt(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(prompts_sent(&talk), ["go", "and then the docs"]);
 }

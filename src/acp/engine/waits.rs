@@ -16,6 +16,9 @@
 //! (`Hurry`), for the message is waiting behind it.
 //!
 //! THE START. A start that has gone on for `wait_ladder::WAYS_AT` has a Stop on the line over the rows, and until the agent has a session the engine takes it as the person giving the start up (`stop_the_start`).
+//!
+//! THE HISTORY. A line that an agent prints while it replays a session, that opens as JSON and is not JSON, is a line of the history that cannot be read. It is counted, and when the replay is over the
+//! Thread says once, quietly, how many were left out (`tell_unread_lines`); the first of them goes to the window's log, where a person looks for the details. The rows that could be read stand as they are.
 
 use super::*;
 use crate::wait_ladder::{Silence, SILENT_WITHIN};
@@ -31,6 +34,9 @@ pub(super) struct Guard {
     on: bool,
     /// The silence of the turn that is at work: counted from its beginning, and gone when it ends.
     silence: Option<Silence>,
+    /// How many lines the agent printed while it replayed a session that opened as JSON and were not (`unread_in_replay`), and the first of them, as the log is told it.
+    unread: usize,
+    first_unread: Option<String>,
 }
 
 impl Engine {
@@ -163,5 +169,44 @@ impl Engine {
         } else {
             self.leave(130, out);
         }
+    }
+}
+
+impl Engine {
+    /// A line that the agent printed while it replays the session: counted where it opens as JSON and is not JSON, and the first is kept for the log, redacted and cut as every line that an agent prints is
+    /// (`Ev::Noise`). A banner or a line of the agent's own log is no line of the history, and a line that is JSON and no message is not broken. Only for a pane that a window shows.
+    pub(super) fn unread_in_replay(&mut self, line: &str) {
+        if !self.guard.on || !self.chat.on || !self.replaying {
+            return;
+        }
+        let line = line.trim();
+        if !(line.starts_with('{') || line.starts_with('[')) || serde_json::from_str::<Value>(line).is_ok() {
+            return;
+        }
+        self.guard.unread += 1;
+        if self.guard.first_unread.is_none() {
+            let plain = inert(line);
+            let looked_at = crate::graphemes::head(&plain, MOST_LOG_LINE * 4);
+            self.guard.first_unread = Some(crate::graphemes::head(&crate::report::redact(looked_at), MOST_LOG_LINE).to_string());
+        }
+    }
+
+    /// The replay is over: what could not be read in it is said once, as a quiet row after the rows that could, and its first line goes to the window's log.
+    pub(super) fn tell_unread_lines(&mut self, out: &mut Vec<Out>) {
+        let (count, first) = (std::mem::take(&mut self.guard.unread), self.guard.first_unread.take());
+        if count == 0 {
+            return;
+        }
+        if let Some(first) = first {
+            crate::host::window_log(&format!("a line of the saved Thread could not be read and was left out: {first}"));
+        }
+        let words = tr_n!(count, "{n} line of the saved Thread could not be read and was left out", "{n} lines of the saved Thread could not be read and were left out");
+        self.window(out, chat::Event::Note { text: words, bad: false });
+    }
+
+    /// A replay that failed, or a start that begins again, says nothing of the lines that were counted in it.
+    pub(super) fn forget_unread_lines(&mut self) {
+        self.guard.unread = 0;
+        self.guard.first_unread = None;
     }
 }

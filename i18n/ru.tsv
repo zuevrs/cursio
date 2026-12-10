@@ -9751,3 +9751,4 @@ Reconnecting… {took}	Переподключение… {took}
 {who} did not answer the Stop, so Cursio let it go. The command may still run. A message brings it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Команда может ещё выполняться. Сообщение вернёт его.
 {who} did not answer the Stop, so Cursio ended it.	{who} не ответил на остановку, поэтому Cursio завершил его.
 {who} did not answer the Stop, so Cursio ended it. The command may still run.	{who} не ответил на остановку, поэтому Cursio завершил его. Команда может ещё выполняться.
+{n} line of the saved Thread could not be read and was left out	{n} строку сохранённого Треда не удалось прочитать, она пропущена	{n} строки сохранённого Треда не удалось прочитать, они пропущены	{n} строк сохранённого Треда не удалось прочитать, они пропущены

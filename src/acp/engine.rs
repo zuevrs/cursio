@@ -1428,6 +1428,10 @@ impl Engine {
         {
             self.frame_left_out(&mut out);
         }
+        // A line of the history that the agent printed broken while it replays the session is counted, and said once when the replay is over (`waits.rs`).
+        if let Ev::Noise(line) = &ev {
+            self.unread_in_replay(line);
+        }
         match ev {
             Ev::Start => self.start(&mut out),
             Ev::Agent(message) => {
