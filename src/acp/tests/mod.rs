@@ -1329,3 +1329,5 @@ mod picture_scan_hostile;
 // A permission whose call the agent ended while the card still stood: the card goes, the agent is answered as given up, and the question behind it is asked.
 mod permission_overtaken;
 mod duplicate_choices;
+// The tool rows of every agent, made from what the agent really sent (src/acp/tests/captures/): every call a row that says what the agent said of it.
+mod capture_rows;
