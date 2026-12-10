@@ -880,9 +880,11 @@ pub fn diff_of(root: &Path, path: &str) -> Result<String, String> {
 
 /// How many bytes of a file that is new are read to show it.
 pub const NEW_FILE: u64 = 400 * 1024;
-/// How many files that are new have their lines counted, and how much of each is read for it.
+/// How many files that are new have their lines counted, how long a file may be for that, and how much of all of them is read for one count. A file past these has no number: the lines of its first part
+/// are no count of it, and a row that said `+2,000` of a file of nine thousand lines said what is not so.
 const MOST_NEW_COUNTED: usize = 200;
-const NEW_COUNTED: u64 = 256 * 1024;
+const NEW_COUNTED: u64 = 8 * 1024 * 1024;
+const NEW_COUNTED_ALL: u64 = 32 * 1024 * 1024;
 
 /// What looking at a change shows, as it was read: what git says of a file it
 /// knows, a file that is new as it is, or why there is nothing to show. It is
@@ -917,10 +919,17 @@ pub fn seen(root: &Path, path: &str, mark: Mark) -> Seen {
 /// How many lines the changes put in and took out: what git counts for the
 /// files it knows, and the lines of the files it does not know yet.
 pub fn counts(root: &Path, changes: &[Change]) -> HashMap<String, crate::diff::Count> {
+    counts_within(root, changes, NEW_COUNTED_ALL)
+}
+
+/// `counts`, with at most `all` bytes read of the files that are new, all of them together: a file that is longer than what is left of that has no number, and costs none of it.
+fn counts_within(root: &Path, changes: &[Change], all: u64) -> HashMap<String, crate::diff::Count> {
     let mut counts = numstat(root).unwrap_or_default();
     let new = changes.iter().filter(|change| change.mark == Mark::Untracked && !change.path.ends_with('/'));
+    let mut left = all;
     for change in new.take(MOST_NEW_COUNTED) {
-        if let Some((_, lines)) = new_file(root, &change.path, NEW_COUNTED) {
+        if let Some((lines, read)) = new_file_lines(root, &change.path, NEW_COUNTED.min(left)) {
+            left = left.saturating_sub(read);
             counts.insert(change.path.clone(), crate::diff::Count { added: lines, removed: 0, binary: false });
         }
     }
@@ -955,6 +964,41 @@ pub fn new_file(root: &Path, path: &str, most: u64) -> Option<(String, usize)> {
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let lines = text.lines().count();
     Some((text, lines))
+}
+
+/// The lines of a file that git does not know yet, counted over the whole of it as it is read (no text is kept), and how many bytes were read for it: the same count that `new_file` gives for a file that it reads
+/// whole. None for a file that is not text (a zero byte among its first 8000), cannot be read, or is longer than `most` bytes, which is known from its size before it is read and from what was read after (a file that
+/// grows under the reading is left out as well): the lines of the first part of a longer file are no count of it.
+fn new_file_lines(root: &Path, path: &str, most: u64) -> Option<(usize, u64)> {
+    if !inside(path) {
+        return None;
+    }
+    let mut file = open_nowait(&root.join(path)).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > most {
+        return None;
+    }
+    let (mut lines, mut read, mut last) = (0usize, 0u64, b'\n');
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let count = match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        if read < 8000 && chunk[..count].iter().take((8000 - read) as usize).any(|byte| *byte == 0) {
+            return None;
+        }
+        read += count as u64;
+        if read > most {
+            return None;
+        }
+        lines += chunk[..count].iter().filter(|byte| **byte == b'\n').count();
+        last = chunk[count - 1];
+    }
+    // The last line has no end of line of its own when the file does not end with one; a file with no bytes has no line.
+    Some((lines + usize::from(last != b'\n'), read))
 }
 
 // ---- what a tab says of its folder (see `facts`) -----------------------------------------------------------------
@@ -1706,6 +1750,11 @@ mod disk_wide_root_tests;
 #[cfg(test)]
 #[path = "disk_cut_tests.rs"]
 mod disk_cut_tests;
+
+// The lines of a file that is new are counted over the whole of it, and a file that is too long for that has no number (`new_file_lines`).
+#[cfg(test)]
+#[path = "disk_new_counted_tests.rs"]
+mod disk_new_counted_tests;
 
 #[cfg(test)]
 #[path = "disk_program_doors_tests.rs"]
