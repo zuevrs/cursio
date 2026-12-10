@@ -35,7 +35,8 @@ pub fn within<T: Send + 'static>(place: &Path, patience: Duration, read: impl Fn
     }
     let (tell, hear) = mpsc::channel();
     let owner = place.to_path_buf();
-    let spawned = std::thread::Builder::new().name("disk ask".into()).spawn(move || {
+    // A name and not a sentence: the check of the window's words takes a name with a blank in it for a text that a person reads.
+    let spawned = std::thread::Builder::new().name("disk-ask".into()).spawn(move || {
         // The place is free to be asked again when the question has come back, or when it ended some other way.
         let _back = Back(owner);
         let _ = tell.send(read());
