@@ -327,7 +327,11 @@ impl Find {
         match item {
             Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => false,
             Item::User { text, files, .. } => {
-                matcher.says(text) || files.iter().any(|file| matcher.says(crate::os_paths::last_part(file)))
+                // A prompt that another agent sent has its mark in front of its words (`control::tagged`): the row says the words, and the head over them says who sent it. The mark is not shown.
+                let sender = crate::control::untagged(text);
+                matcher.says(sender.as_ref().map_or(text.as_str(), |sender| sender.words))
+                    || sender.as_ref().is_some_and(|sender| matcher.says(&super::rows::sender_name(sender)))
+                    || files.iter().any(|file| matcher.says(crate::os_paths::last_part(file)))
             }
             Item::Said(_) => unreachable!(),
             Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => matcher.says(text),
@@ -551,7 +555,12 @@ fn words(item: &Item) -> String {
         // A message that waits for its turn has no row to look at: the line over the field is where it is, and is not part of the search.
         Item::User { queued: true, .. } => {}
         Item::User { text, files, .. } => {
-            out.push_str(text);
+            // The head that names the sender of a prompt another agent sent comes first, then its words, as the row shows them (`item_matches`).
+            let sender = crate::control::untagged(text);
+            if let Some(sender) = &sender {
+                line(&mut out, &super::rows::sender_name(sender));
+            }
+            line(&mut out, sender.as_ref().map_or(text.as_str(), |sender| sender.words));
             for file in files {
                 line(&mut out, crate::os_paths::last_part(file));
             }
@@ -893,3 +902,5 @@ mod plan_walk_tests;
 mod stale_tests;
 #[cfg(test)]
 mod shapes_tests;
+#[cfg(test)]
+mod sender_tests;

@@ -57,6 +57,16 @@ fn an_address_in_angle_brackets_is_the_address_that_the_window_makes_a_link_of_a
 }
 
 #[test]
+fn a_prompt_that_another_agent_sent_is_copied_and_quoted_as_its_words_without_the_mark_that_the_window_does_not_show() {
+    let sent = |text: &str| Item::User { text: text.into(), queued: false, files: Vec::new() };
+    assert_eq!(copy_text(&sent("[cursio: from pane 3 (lead)] fix the build")).as_deref(), Some("fix the build"));
+    assert_eq!(copy_text(&sent("[cursio: from pane 7] run the tests\nand say how it went")).as_deref(), Some("run the tests\nand say how it went"));
+    // Words that only look like the mark are the person's own.
+    assert_eq!(copy_text(&sent("[cursio: from nowhere] hi")).as_deref(), Some("[cursio: from nowhere] hi"));
+    assert_eq!(copy_text(&sent("fix the build")).as_deref(), Some("fix the build"));
+}
+
+#[test]
 fn a_line_of_ticks_that_has_ticks_after_them_is_a_span_of_code_and_no_fence() {
     // The window sets this line as words with a span of code in them. Read as a fence it was dropped, with the words of the span, and the lines under it were taken for code.
     assert_eq!(plain_of("```const x = 1``` is the way\nthen more words"), "const x = 1 is the way\nthen more words");
