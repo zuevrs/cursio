@@ -1176,9 +1176,14 @@ pub(super) fn ask_details_of(content: &[Value]) -> (Vec<Detail>, Vec<crate::chat
 
 /// How many unchanged lines are kept on each side of a change.
 const CONTEXT: usize = 2;
-/// Texts that have more lines than this where they differ are not compared line by line: what is there is shown as gone
-/// and as new.
+/// Texts that have more lines than this where they differ are not compared line by line whole: they are cut into stretches at the lines that stand once on each side (`compare_long`), and
+/// a stretch that is still longer than this is shown as gone and as new.
 const MOST_COMPARED: usize = 400;
+/// Texts that have more lines than this where they differ are not looked at for lines that stand once on each side: that takes a table of their lines, and a rewrite of a file this long is a
+/// rewrite whatever lines it keeps.
+const MOST_ANCHORED: usize = 50_000;
+/// How many times a stretch is cut again at the lines that stand once in it: a line that is twice in a long text can be once in a part of it.
+const MOST_NESTED: usize = 16;
 
 /// Two lines are the same unless more than the ends of them differ.
 fn same(a: &str, b: &str) -> bool {
@@ -1225,6 +1230,75 @@ fn compare<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(Mark, &'a str)> {
     lines
 }
 
+/// The lines that stand once in `old` and once in `new` (as `same` reads two lines), as the places of each, in the order that they are in on both sides: the longest run of such lines that
+/// goes the same way in both. They are where a long text that was changed in a few places is known to be the same, so what lies between two of them can be compared alone.
+fn anchors_of(old: &[&str], new: &[&str]) -> Vec<(usize, usize)> {
+    // For each line: how many times it is in `old` and where it was last seen there, and the same for `new`.
+    let mut seen: std::collections::HashMap<&str, (usize, usize, usize, usize)> = std::collections::HashMap::new();
+    for (at, line) in old.iter().enumerate() {
+        let entry = seen.entry(line.trim_end()).or_insert((0, 0, 0, 0));
+        entry.0 += 1;
+        entry.1 = at;
+    }
+    for (at, line) in new.iter().enumerate() {
+        let entry = seen.entry(line.trim_end()).or_insert((0, 0, 0, 0));
+        entry.2 += 1;
+        entry.3 = at;
+    }
+    let mut pairs: Vec<(usize, usize)> = seen.values().filter(|entry| entry.0 == 1 && entry.2 == 1).map(|entry| (entry.1, entry.3)).collect();
+    pairs.sort_unstable();
+    // The longest run that goes up on both sides: for each length, the pair that ends the best run of that length so far (patience sorting), and for each pair the one before it.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = vec![None; pairs.len()];
+    for (at, (_, place)) in pairs.iter().enumerate() {
+        let length = ends.partition_point(|&end| pairs[end].1 < *place);
+        before[at] = length.checked_sub(1).map(|shorter| ends[shorter]);
+        if length == ends.len() {
+            ends.push(at);
+        } else {
+            ends[length] = at;
+        }
+    }
+    let mut run = Vec::new();
+    let mut at = ends.last().copied();
+    while let Some(pair) = at {
+        run.push(pairs[pair]);
+        at = before[pair];
+    }
+    run.reverse();
+    run
+}
+
+/// How the lines of two texts go with each other where they differ over more lines than `compare` takes: the lines both texts begin and end with are the same, and what is between is cut at the
+/// lines that stand once on each side, which are the same wherever the change is, and each stretch is compared alone (cut again where it is still long). Two edits at the two ends of a
+/// file that is sent whole are two edits, and not the whole of what lies between them taken out and put in. A stretch that has no such line, or is too long to look for them in, is gone and new.
+fn compare_long<'a>(old: &[&'a str], new: &[&'a str], nested: usize) -> Vec<(Mark, &'a str)> {
+    let start = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
+    let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(|(a, b)| same(a, b)).count();
+    let mut lines: Vec<(Mark, &'a str)> = old[..start].iter().map(|line| (Mark::Same, *line)).collect();
+    let (gone, fresh) = (&old[start..old.len() - end], &new[start..new.len() - end]);
+    let longest = gone.len().max(fresh.len());
+    if longest <= MOST_COMPARED {
+        lines.extend(compare(gone, fresh));
+    } else {
+        let anchors = if nested < MOST_NESTED && longest <= MOST_ANCHORED { anchors_of(gone, fresh) } else { Vec::new() };
+        if anchors.is_empty() {
+            lines.extend(gone.iter().map(|line| (Mark::Gone, *line)));
+            lines.extend(fresh.iter().map(|line| (Mark::New, *line)));
+        } else {
+            let (mut taken_old, mut taken_new) = (0, 0);
+            for (at_old, at_new) in anchors {
+                lines.extend(compare_long(&gone[taken_old..at_old], &fresh[taken_new..at_new], nested + 1));
+                lines.push((Mark::Same, gone[at_old]));
+                (taken_old, taken_new) = (at_old + 1, at_new + 1);
+            }
+            lines.extend(compare_long(&gone[taken_old..], &fresh[taken_new..], nested + 1));
+        }
+    }
+    lines.extend(old[old.len() - end..].iter().map(|line| (Mark::Same, *line)));
+    lines
+}
+
 /// What differs between two texts: the lines that are gone and the ones that are new, each in its place among the lines
 /// that are the same, of which a few next to a change are kept, and the others are counted.
 pub(super) fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
@@ -1240,8 +1314,7 @@ pub(super) fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
     if gone.len().max(fresh.len()) <= MOST_COMPARED {
         rows.extend(compare(gone, fresh).into_iter().map(|(mark, line)| Row::Line(mark, line)));
     } else {
-        rows.extend(gone.iter().map(|line| Row::Line(Mark::Gone, line)));
-        rows.extend(fresh.iter().map(|line| Row::Line(Mark::New, line)));
+        rows.extend(compare_long(gone, fresh, 0).into_iter().map(|(mark, line)| Row::Line(mark, line)));
     }
     rows.extend(old[old.len() - end..].iter().map(|line| Row::Line(Mark::Same, line)));
     lines_around_changes(&rows).0
@@ -2488,6 +2561,8 @@ fn strip_dropped_suffix(text: &str) -> &str {
 mod hostile_tests;
 #[cfg(test)]
 mod made_files_tests;
+#[cfg(test)]
+mod far_apart_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
