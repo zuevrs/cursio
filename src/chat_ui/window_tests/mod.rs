@@ -751,6 +751,8 @@ mod rows_filed;
 mod secret_to_card;
 // A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.
 mod visual_html_card;
+// A table of a CSV block that has more columns than the pane has room for goes sideways, and says so, so that the swipe of the tab list is not begun over it; a short table does not.
+mod visual_table_sideways;
 // A visual that is drawn live, with a stand-in for the web view: its view, its height, the line of what was refused, the page that stops answering, the most views a window keeps.
 #[cfg(target_os = "macos")]
 mod visual_html_live;

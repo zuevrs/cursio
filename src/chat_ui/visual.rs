@@ -881,16 +881,11 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
         .object_fit(ObjectFit::Contain)
         .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element());
     let paper = gpui_kit::hsla(0.0, 0.0, 0.97, 1.0);
-    div()
-        .id(("visual-picture", id))
-        .w_full()
-        .overflow_x_scroll()
-        .p(px(S3))
-        .child(named(
-            div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).shaped(Form::Chip)).child(picture),
-            move || format!("chat-visual-picture-{id}"),
-        ))
-        .into_any_element()
+    let scroller = div().id(("visual-picture", id)).w_full().overflow_x_scroll().p(px(S3)).child(named(
+        div().flex_none().w(px(width)).h(px(height)).when(kind == Visual::Svg, |this| this.bg(paper).shaped(Form::Chip)).child(picture),
+        move || format!("chat-visual-picture-{id}"),
+    ));
+    code_fade::Aside::new(("visual-picture-scroll", id), scroller).into_any_element()
 }
 
 /// What a plugin drew for a block, at the width of the card: the document is drawn with the node renderers of a plugin's panel, and
@@ -993,9 +988,14 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
         .w_full()
         .flex()
         .flex_col()
-        .child(named(
-            div().id(("visual-table", id)).w_full().overflow_x_scroll().text_size(px(THREAD_ROW)).text_color(theme.text).child(div().min_w_full().flex_none().flex().flex_col().child(head).children(rows)),
-            move || format!("chat-visual-table-{id}"),
+        .child(code_fade::Aside::new(
+            ("visual-table-scroll", id),
+            named(
+                // A flex row, as the lines of a block of code are: a box that is not one gives its child the width of the pane, so a table of more columns than the pane has room for was cut at
+                // the edge and nothing could move it (the child is as wide as its widest row here, and the pane's width at the least).
+                div().id(("visual-table", id)).w_full().flex().overflow_x_scroll().text_size(px(THREAD_ROW)).text_color(theme.text).child(div().min_w_full().flex_none().flex().flex_col().child(head).children(rows)),
+                move || format!("chat-visual-table-{id}"),
+            ),
         ))
         .when(foot, |this| {
             this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.outline_of(block_ground(theme))).text_size(px(THREAD_META)).children(more).children(fewer))

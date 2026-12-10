@@ -80,6 +80,29 @@ impl RenderOnce for SideScroll {
     }
 }
 
+/// A box that goes sideways under the wheel and the fingers where what is in it is wider than the room (a picture that an agent drew, a table of its own), and
+/// says so (`sideways`), so that the swipe of the tab list is not begun over it: the fingers are the box's then, as they are over a block of code. The scroll is kept
+/// under `key` for as long as the box is drawn; `scroller` is the box as its maker built it (its id, its width, what is in it).
+#[derive(IntoElement)]
+pub(super) struct Aside {
+    key: (&'static str, usize),
+    scroller: gpui_kit::Stateful<gpui_kit::Div>,
+}
+
+impl Aside {
+    pub(super) fn new(key: (&'static str, usize), scroller: gpui_kit::Stateful<gpui_kit::Div>) -> Self {
+        Self { key, scroller }
+    }
+}
+
+impl RenderOnce for Aside {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let scroll = window.use_keyed_state(ElementId::from(self.key), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+        crate::sideways::offer(window, &scroll);
+        self.scroller.track_scroll(&scroll)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

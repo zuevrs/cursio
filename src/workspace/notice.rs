@@ -20,7 +20,7 @@
 //! line's time (`Ebb`), so that a person who wants the Undo sees it. It stands where it is while the pointer is on the line, as the line does, goes
 //! on from there when the pointer leaves, and has run out when the line goes. A run that wants no motion has none.
 
-use super::notice_card::{BUTTON_MOST, CROSS, Face, Handler, Stand, card, come, is_long, shut_words, stack, width_of};
+use super::notice_card::{BUTTON_MOST, CROSS, Face, GO, Handler, Stand, card, come, go, in_place, is_long, look_at, over, shut_words, stack, width_of};
 #[cfg(test)]
 use super::notice_card::HEIGHT;
 use super::pill::{AFTER_POINTER, Timer};
@@ -206,7 +206,28 @@ pub(super) struct Notice {
     /// The one timer that ends the line: the one that was started with it, or the later one that `Notices::pointed` starts when the
     /// pointer leaves a line that was kept. A timer that is not this one is of a time that has passed, and takes nothing.
     timer: u64,
+    /// When it came: how clear and how big it is at any moment of its time (`notice_card::look_at`), which is how it stands when it is taken away (`Going`).
+    pub born: Instant,
 }
+
+/// A line that was taken away while it could still be seen (`Notices::let_go`): put away with a click or Esc, answered with its button, taken the place of by another line, or let go by the pointer that had held it. It stays in
+/// the list for the moment that its going takes (`notice_card::GO`), so that the window draws it going, from how clear and how big it was, and not gone from one frame to the next as it was. It is only a picture: nothing of it is pressed.
+#[derive(Clone, Debug)]
+pub(super) struct Going {
+    pub notice: Notice,
+    /// Whether it was the error that stands beside the line that is up (`Notices::kept`), whose place is the second.
+    pub kept: bool,
+    /// How clear and how big it was at the moment that it was taken away (`look_at`).
+    pub from: (f32, f32),
+    /// When it was taken away.
+    pub since: Instant,
+}
+
+/// The most lines that go at once: a burst of words that each take the place of the last has no use for more than the few that can be seen.
+const MOST_GOING: usize = 4;
+
+/// A card clearer than this when it is taken away is worth a going; one that had faded out by its own time has nothing left to show, and is not brought back to be put away.
+const SEEN: f32 = 0.05;
 
 impl Notice {
     /// Whether the line is held while the pointer is on it: it goes by itself. A person who is reading it, or reaching for its button, is not to have it
@@ -255,11 +276,44 @@ pub(super) struct Notices {
     notes: u64,
     /// Esc is heard for a line that waits (see `Workspace::notice_asking`): kept for as long as the window lives, once it was asked for.
     escape: Option<Subscription>,
+    /// The lines that were taken away a moment ago and are going (`Going`), oldest first. Nothing reads them but the drawing.
+    going: Vec<Going>,
 }
 
 impl Notices {
     pub fn shown(&self) -> Option<&Notice> {
         self.shown.as_ref()
+    }
+
+    /// The lines that are still going at `now` (`Going`), oldest first: what the window draws over the place of the line that is up, or in the place of the one that is not.
+    pub fn going(&self, now: Instant) -> impl Iterator<Item = &Going> {
+        self.going.iter().filter(move |going| now.saturating_duration_since(going.since) < GO)
+    }
+
+    /// Lets go of the lines whose going is over at `now`: the window asks before it draws, so that a card that has gone is not left in the frame as a clear box that takes the pointer.
+    pub fn forget_gone(&mut self, now: Instant) {
+        self.going.retain(|going| now.saturating_duration_since(going.since) < GO);
+    }
+
+    /// A line is taken away: where motion is wanted and the line could still be seen, it goes (`Going`) from how it stood: whole while the pointer held it or its message was open, else as `look_at` says of its time. A
+    /// line that had faded out by its own time has nothing to show, and where motion is not wanted (a scripted run, Reduce motion) a line is gone in the frame that took it away, as it always was.
+    fn let_go(&mut self, notice: Notice, kept: bool) {
+        if widgets::moves() {
+            self.let_go_at(widgets::now(), notice, kept);
+        }
+    }
+
+    /// `let_go` at `now`, for a run that shows motion: what it does with the line.
+    fn let_go_at(&mut self, now: Instant, notice: Notice, kept: bool) {
+        let from = if notice.hold.keeps() { (1.0, 1.0) } else { look_at(now.saturating_duration_since(notice.born), notice.lasts) };
+        if from.0 < SEEN {
+            return;
+        }
+        self.forget_gone(now);
+        if self.going.len() >= MOST_GOING {
+            self.going.remove(0);
+        }
+        self.going.push(Going { notice, kept, from, since: now });
     }
 
     /// The error that stays beside the line that is up, when another line came after it.
@@ -382,12 +436,19 @@ impl Notices {
             return None;
         }
         self.notes += 1;
-        let ebb = Ebb::begin(widgets::now(), lasts.unwrap_or_default());
-        // An error stays until it is put away: other words do not take its place, they come beside it, and the older of two errors goes to the list of notices only.
-        if let Some(old) = self.shown.take().filter(Notice::stays) {
-            self.kept = Some(old);
+        let now = widgets::now();
+        let ebb = Ebb::begin(now, lasts.unwrap_or_default());
+        // An error stays until it is put away: other words do not take its place, they come beside it, and the older of two errors goes to the list of notices only. What they take the place of goes (`let_go`).
+        match self.shown.take() {
+            Some(old) if old.stays() => {
+                if let Some(older) = self.kept.replace(old) {
+                    self.let_go(older, true);
+                }
+            }
+            Some(old) => self.let_go(old, false),
+            None => {}
         }
-        self.shown = Some(Notice { id: self.notes, text, raw, level, action, lasts, hold: Hold::default(), ebb, timer: self.notes });
+        self.shown = Some(Notice { id: self.notes, text, raw, level, action, lasts, hold: Hold::default(), ebb, timer: self.notes, born: now });
         Some(self.notes)
     }
 
@@ -402,7 +463,10 @@ impl Notices {
             notice.hold.due = true;
             return false;
         }
-        self.shown = None;
+        // A line that went by its own time has faded as it went; one that the pointer or its open message held was drawn whole, and goes now (`let_go` tells the two apart).
+        if let Some(gone) = self.shown.take() {
+            self.let_go(gone, false);
+        }
         true
     }
 
@@ -424,29 +488,46 @@ impl Notices {
     /// a line that has come since. True when it went.
     pub fn withdraw(&mut self, action: &Action) -> bool {
         if self.shown.as_ref().is_some_and(|notice| notice.action.as_ref() == Some(action)) {
-            self.shown = None;
+            if let Some(gone) = self.shown.take() {
+                self.let_go(gone, false);
+            }
             return true;
         }
         false
     }
 
-    /// Esc, or a click on the words: the line is put away, whatever it was. True when there was one.
+    /// Esc, or a click on the words: the line is put away, whatever it was, and goes (`let_go`). True when there was one.
     pub fn dismiss(&mut self) -> bool {
-        self.shown.take().is_some()
+        match self.shown.take() {
+            Some(gone) => {
+                self.let_go(gone, false);
+                true
+            }
+            None => false,
+        }
     }
 
-    /// The error that stays beside the line is put away. True when there was one.
+    /// The error that stays beside the line is put away, and goes. True when there was one.
     pub fn dismiss_kept(&mut self) -> bool {
-        self.kept.take().is_some()
+        match self.kept.take() {
+            Some(gone) => {
+                self.let_go(gone, true);
+                true
+            }
+            None => false,
+        }
     }
 
-    /// The button was pressed: the line is over, and what the button does is given back. A line that has no button gives nothing and stays
+    /// The button was pressed: the line is over, and goes, and what the button does is given back. A line that has no button gives nothing and stays
     /// (the line that was up when the press came is not always the one that was pressed).
     pub fn press(&mut self) -> Option<Action> {
         if self.shown.as_ref().is_none_or(|notice| notice.action.is_none()) {
             return None;
         }
-        self.shown.take()?.action
+        let gone = self.shown.take()?;
+        let action = gone.action.clone();
+        self.let_go(gone, false);
+        action
     }
 }
 
@@ -696,6 +777,13 @@ impl Workspace {
     /// program opened, in ONE column (`notice_card::stack`), nearest the edge first, one card over the next and none over another. `area` is where the panes are.
     pub(super) fn render_notice(&mut self, area: Rect, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let mut cards = Vec::new();
+        let place = self.config.notifications.position;
+        // The lines that were taken away a moment ago go where they stood (`Going`): over the card that took their place, or in its place where none has. A card whose going is over is let go before the frame is laid out,
+        // so that it is never left as a clear box that takes the pointer.
+        let now = widgets::now();
+        self.notices.forget_gone(now);
+        let going: Vec<Going> = self.notices.going(now).cloned().collect();
+        let (going_shown, going_kept) = (going_lines(&going, false, cx, area.w, self.theme), going_lines(&going, true, cx, area.w, self.theme));
         match self.notices.shown() {
             Some(notice) => {
                 // A button that the line has not got is not where it was last drawn: a script that clicks its name must not find a stale box.
@@ -705,9 +793,10 @@ impl Workspace {
                     probe::forget_exact("window-notice-ebb");
                 }
                 let (id, open) = (notice.id, notice.hold.read);
-                cards.push(line(
+                let live = line(
                     notice,
                     false,
+                    None,
                     cx,
                     area.w,
                     self.theme,
@@ -716,20 +805,23 @@ impl Workspace {
                     cx.listener(move |this, on: &bool, _, cx| this.notice_pointed(id, *on, cx)),
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.notice_opened(id, !open, cx)),
                     cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
-                ));
+                );
+                cards.push(over(live, going_shown, place));
             }
             None => {
                 probe::forget_exact("window-notice");
                 probe::forget_exact("window-notice-ebb");
                 Action::PROBES.iter().for_each(|name| probe::forget_exact(name));
+                cards.extend(in_place(going_shown, place));
             }
         }
         match self.notices.kept() {
             Some(notice) => {
                 let open = notice.hold.read;
-                cards.push(line(
+                let live = line(
                     notice,
                     true,
+                    None,
                     cx,
                     area.w,
                     self.theme,
@@ -738,12 +830,14 @@ impl Workspace {
                     |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.notice_kept_opened(!open, cx)),
                     cx.listener(|this, _: &ClickEvent, _, cx| this.notice_kept_away(cx)),
-                ));
+                );
+                cards.push(over(live, going_kept, place));
             }
             None => {
                 for name in ["window-notice-kept", "window-notice-kept-disclosure", "window-notice-kept-away", "window-notice-kept-full"] {
                     probe::forget_exact(name);
                 }
+                cards.extend(in_place(going_kept, place));
             }
         }
         let (notes, over_field) = self.pane_note_cards(width_of(area.w), cx);
@@ -756,7 +850,6 @@ impl Workspace {
         // The cards stand over the foot of the panes by what the line always stood: where the cards leave the gutter of 8 at the window's foot (a Mac, in either style, since design34) it is raised
         // by the 4 points they no longer leave of the rim of 12.
         // The strip of the tabs at the window's foot (`strip_at = "bottom"`) is a row under the panes: the cards stand over it, over the foot of the panes, not over the strip.
-        let place = self.config.notifications.position;
         let margin = self.surface.get().margins.bottom;
         let rise = INSET - margin + self.strip_foot();
         // A note about a Thread's field lifts the column over the field where the column stands at the foot: the card's own foot is where the note's was, `over_field` over the foot of the panes.
@@ -801,13 +894,39 @@ fn ebb_line(notice: &Notice, theme: &Theme) -> Option<gpui_kit::AnyElement> {
     Some(div().absolute().left(px(design::MD)).right(px(design::MD)).bottom(px(1.0)).h(px(1.0)).child(bar).into_any_element())
 }
 
+/// The lines of `going` that stood in the place of the line that is up (`kept` is false) or of the error that stays beside it, each drawn as a card that goes (`line` with where it was going from): pictures that
+/// take no press, whose handlers do nothing.
+fn going_lines(going: &[Going], kept: bool, cx: &gpui_kit::App, area_width: f32, theme: Theme) -> Vec<gpui_kit::AnyElement> {
+    going
+        .iter()
+        .filter(|going| going.kept == kept)
+        .map(|going| {
+            line(
+                &going.notice,
+                kept,
+                Some(going.from),
+                cx,
+                area_width,
+                theme,
+                |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
+                |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+            )
+        })
+        .collect()
+}
+
 /// The line as it is drawn: the card (`notice_card::card`) with the mark of how it stands, the words, and the button when there is one. A line that goes by itself is told when the pointer is on it
 /// (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand. Its message has the words that open it (`toggle`) where it is longer than its line, and an
-/// error that stays has a cross (`close`). `kept` is the error that stays beside the line that is up: it has its own names.
+/// error that stays has a cross (`close`). `kept` is the error that stays beside the line that is up: it has its own names. `going` is where a line that was taken away is going from (`Going::from`):
+/// it is then drawn as the picture of the card that it was, with names and keys of its own (the one that took its place has the live ones) and no probes, and it fades out where the live card fades in.
 #[allow(clippy::too_many_arguments)]
 fn line(
     notice: &Notice,
     kept: bool,
+    going: Option<(f32, f32)>,
     cx: &gpui_kit::App,
     area_width: f32,
     theme: Theme,
@@ -824,14 +943,21 @@ fn line(
     // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
     // is not read as the last words of the sentence.
     let button = notice.action.as_ref().map(|action| {
-        let name = action.probe();
+        let name = if going.is_some() { "window-notice-going-action" } else { action.probe() };
         let chip = controls::chip(name, action.label(), theme).on(Tone::Sunken).bright(true).on_click(move |event, window, cx| {
             cx.stop_propagation();
             press(event, window, cx);
         });
-        div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(probe::named(chip, || name.to_string())).into_any_element()
+        // The picture of a line that went is no control: a script that asks for the button's name finds the live line's, never this one.
+        let chip = if going.is_some() { chip.into_any_element() } else { probe::named(chip, || name.to_string()).into_any_element() };
+        div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(chip).into_any_element()
     });
-    let (name, arrival) = if kept { ("window-notice-kept", "window-notice-kept-in") } else { ("window-notice", "window-notice-in") };
+    let (name, arrival) = match (going.is_some(), kept) {
+        (true, true) => ("window-notice-kept-going", "window-notice-kept-going-in"),
+        (true, false) => ("window-notice-going", "window-notice-going-in"),
+        (false, true) => ("window-notice-kept", "window-notice-kept-in"),
+        (false, false) => ("window-notice", "window-notice-in"),
+    };
     let face = Face {
         level: notice.level,
         who: None,
@@ -846,9 +972,12 @@ fn line(
     let body = card(&theme, name, name, notice.id, width, face)
         .on_click(away)
         .when(notice.holds(), |body| body.on_hover(pointed))
-        .children(ebb_line(notice, &theme));
-    let body = probe::named(body, || name.to_string());
-    come(widgets::moves(), body, (arrival, notice.id), notice.lasts, notice.hold.keeps())
+        .children(if going.is_none() { ebb_line(notice, &theme) } else { None });
+    match going {
+        // It goes from how it stood when it was taken away, and is no control of the window: no probe, no hairline.
+        Some(from) => go(body, (arrival, notice.id), from),
+        None => come(widgets::moves(), probe::named(body, || name.to_string()), (arrival, notice.id), notice.lasts, notice.hold.keeps()),
+    }
 }
 
 #[cfg(test)]
@@ -1365,6 +1494,130 @@ mod tests {
         assert!(notices.shown().is_some_and(|notice| notice.holds() && !notice.ebbs()));
         notices.pointed(id, true);
         assert!(notices.shown().is_some_and(|notice| notice.hold.on && !notice.ebbs()));
+    }
+
+    // ---- the going of a line that is taken away (`Going`) ---------------------------------------------------------------
+
+    /// The line that is up, as if it had come `ms` ago: it has come in, and has most of its time left unless `ms` says otherwise.
+    fn aged(notices: &mut Notices, ms: u64) {
+        if let Some(notice) = notices.shown.as_mut() {
+            notice.born -= Duration::from_millis(ms);
+        }
+    }
+
+    #[test]
+    fn a_line_that_is_taken_away_whole_goes_from_whole_and_a_moment_later_it_is_nothing() {
+        let mut notices = Notices::default();
+        notices.say("Archived", false);
+        aged(&mut notices, 500);
+        let line = notices.shown().cloned().expect("a line");
+        let at = widgets::now();
+        notices.let_go_at(at, line, false);
+        let going: Vec<&Going> = notices.going(at).collect();
+        assert_eq!(going.len(), 1);
+        assert!(!going[0].kept && going[0].notice.text == "Archived");
+        assert!((going[0].from.0 - 1.0).abs() < 1e-3 && (going[0].from.1 - 1.0).abs() < 1e-3, "it had come in: {:?}", going[0].from);
+        assert_eq!(notices.going(at + GO / 2).count(), 1, "half way through its going it is still drawn");
+        assert_eq!(notices.going(at + GO).count(), 0, "when its going has taken `GO` it is nothing");
+        notices.forget_gone(at + GO);
+        assert!(notices.going.is_empty(), "and the window lets it go before it draws the next frame");
+    }
+
+    #[test]
+    fn a_line_that_has_not_come_in_or_has_gone_by_its_own_time_has_nothing_to_go_with() {
+        let mut notices = Notices::default();
+        notices.say("Archived", false);
+        let line = notices.shown().cloned().expect("a line");
+        let at = line.born;
+        notices.let_go_at(at, line, false);
+        assert_eq!(notices.going(at).count(), 0, "a line put away in its first moments was never seen: it is not brought in to go");
+        notices.say("Worktree removed", false);
+        aged(&mut notices, SETTLED.as_millis() as u64 + 20);
+        let line = notices.shown().cloned().expect("a line");
+        notices.let_go_at(widgets::now(), line, false);
+        assert_eq!(notices.going(widgets::now()).count(), 0, "a line that went by its own time faded as it went, and is not brought back to be put away");
+    }
+
+    #[test]
+    fn a_line_that_the_pointer_held_goes_from_whole_where_its_time_had_gone() {
+        let mut notices = Notices::default();
+        let timer = notices.say("Archived", false).expect("a timer");
+        let id = notices.shown().map(|notice| notice.id).expect("a line");
+        aged(&mut notices, SETTLED.as_millis() as u64 + 20);
+        notices.pointed(id, true);
+        assert!(!notices.expire(timer.serial), "the pointer keeps it");
+        let line = notices.shown().cloned().expect("a line");
+        assert!(line.hold.keeps(), "it was drawn whole while it was kept");
+        let at = widgets::now();
+        notices.let_go_at(at, line, false);
+        assert_eq!(notices.going(at).map(|going| going.from).collect::<Vec<_>>(), vec![(1.0, 1.0)], "it was clear and whole to the last, so it goes from clear and whole");
+    }
+
+    #[test]
+    fn the_lines_that_go_together_are_the_few_that_can_be_seen_and_each_knows_whether_it_was_the_kept_error() {
+        // Each line is made by a list of its own, so that none of them takes the place of another on the way.
+        let made = |text: &str| {
+            let mut one = Notices::default();
+            one.say(text, false);
+            aged(&mut one, 500);
+            one.shown().cloned().expect("a line")
+        };
+        let mut notices = Notices::default();
+        let at = widgets::now();
+        for n in 0..MOST_GOING + 3 {
+            notices.let_go_at(at, made(&format!("line {n}")), n % 2 == 1);
+        }
+        let all: Vec<&Going> = notices.going(at).collect();
+        assert_eq!(all.len(), MOST_GOING, "no more than the few");
+        assert_eq!(all.last().map(|going| going.notice.text.as_str()), Some(format!("line {}", MOST_GOING + 2).as_str()), "the newest are the ones that stay");
+        assert!(all.iter().all(|going| going.kept == (going.notice.text["line ".len()..].parse::<usize>().is_ok_and(|n| n % 2 == 1))), "each says which place it stood in");
+    }
+
+    #[test]
+    fn a_line_that_is_put_away_answered_withdrawn_or_taken_the_place_of_goes_and_one_that_is_kept_beside_another_does_not() {
+        // The ways a line is taken away, one by one, in a run that shows motion; a run that does not has none of it, and says so below.
+        if !widgets::moves() {
+            return;
+        }
+        let button = || Action::RemoveWorktree(PathBuf::from("/p/w"));
+        let seen = |notices: &mut Notices| notices.going(widgets::now()).map(|going| (going.notice.text.clone(), going.kept)).collect::<Vec<_>>();
+        let mut notices = Notices::default();
+        notices.say("one", false);
+        aged(&mut notices, 500);
+        notices.say("two", false);
+        assert_eq!(notices.going(widgets::now()).map(|going| going.notice.text.as_str()).collect::<Vec<_>>(), vec!["one"], "taken the place of by the line that came after it");
+        let mut notices = Notices::default();
+        notices.say("one", false);
+        aged(&mut notices, 500);
+        assert!(notices.dismiss());
+        assert_eq!(seen(&mut notices), vec![("one".to_string(), false)], "put away with a click or Esc");
+        let mut notices = Notices::default();
+        notices.ask("Task canceled", button());
+        aged(&mut notices, 500);
+        assert!(notices.press().is_some());
+        assert_eq!(seen(&mut notices), vec![("Task canceled".to_string(), false)], "answered with its button");
+        let mut notices = Notices::default();
+        notices.ask("Cloning", button());
+        aged(&mut notices, 500);
+        assert!(notices.withdraw(&button()));
+        assert_eq!(seen(&mut notices), vec![("Cloning".to_string(), false)], "taken away by what it waited for");
+        // An error that other words came after is kept beside them and does not go; put away from there it goes as the kept one.
+        let mut notices = Notices::default();
+        notices.say_at("The remote refused the key", Level::Error);
+        aged(&mut notices, 500);
+        notices.say("Copied", false);
+        assert_eq!(notices.going(widgets::now()).count(), 0, "the error stays beside the words that came after it: nothing goes");
+        assert!(notices.dismiss_kept());
+        assert_eq!(seen(&mut notices), vec![("The remote refused the key".to_string(), true)], "put away from its place beside them");
+    }
+
+    #[test]
+    fn where_motion_is_not_wanted_a_line_is_gone_in_the_frame_that_takes_it_away() {
+        let mut notices = Notices::default();
+        notices.say("Archived", false);
+        aged(&mut notices, 500);
+        crate::widgets::still(|| assert!(notices.dismiss()));
+        assert_eq!(notices.going(widgets::now()).count(), 0, "a run that is kept still, as a scripted one and Reduce motion are, has no going");
     }
 }
 

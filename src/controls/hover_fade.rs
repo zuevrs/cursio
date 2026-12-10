@@ -234,12 +234,28 @@ pub fn fade_hover_with<E>(el: E, lit: Hsla, plain: impl FnOnce(E) -> E) -> E
 where
     E: Styled + ParentElement,
 {
+    laid_with(el, lit, false, plain)
+}
+
+/// `fade_hover_with` for a thing that has a fill of its own for the moment it is pressed (`active`): while the button is down the wash is not laid, so that what is seen is the pressed fill and not the
+/// pressed fill with the pointer's wash over it, as `fade_hover` does for a tone.
+pub fn fade_hover_with_press<E>(el: E, lit: Hsla, plain: impl FnOnce(E) -> E) -> E
+where
+    E: Styled + ParentElement,
+{
+    laid_with(el, lit, true, plain)
+}
+
+fn laid_with<E>(el: E, lit: Hsla, press: bool, plain: impl FnOnce(E) -> E) -> E
+where
+    E: Styled + ParentElement,
+{
     if !widgets::moves() {
         return plain(el);
     }
     let mut el = el;
     let radii = el.style().corner_radii.clone();
-    el.child(under_the_content(lit, radii, false, None))
+    el.child(under_the_content(lit, radii, press, None))
 }
 
 fn faded<E>(el: E, theme: &Theme, tone: Tone, press: bool, handle: Option<LitNow>) -> E

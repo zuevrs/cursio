@@ -1410,8 +1410,20 @@ fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
 /// A word of the card that is a button, in the calm way's recipe for one (`widgets::Kind::Quiet`): nothing round it at rest, the wash of the
 /// design when it is pointed at and the deeper one when it is pressed. The picture before the word is part of the word.
 fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let (wash, press) = (design::wash(&theme), design::press(&theme));
-    div()
+    button(id, icon, text, theme, None, (design::wash(&theme), design::press(&theme)), theme.text)
+}
+
+/// The main action of a row of the card that has two: the one thing to do, a tone with its words on it and no line round it
+/// (`widgets::Kind::Secondary`), and the last of the row, as the main one is the last of every foot.
+fn main_action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let quiet = design::quiet(&theme);
+    button(id, icon, text, theme, Some(quiet.fill), (quiet.hover, quiet.pressed), quiet.ink)
+}
+
+/// The one button of the card's feet: `fill` is what it stands in at rest (none for a word), `lit` and `pressed` what it is when it is pointed at and when it is down, and `ink` its words. The wash
+/// comes and goes over the time that every other wash of the window does (`controls::fade_hover_with_press`), and where motion is not wanted it is there at once, as it always was.
+fn button(id: &'static str, icon: &'static str, text: &'static str, theme: Theme, fill: Option<Hsla>, (lit, pressed): (Hsla, Hsla), ink: Hsla) -> Stateful<gpui_kit::Div> {
+    let button = div()
         .id(id)
         .h(px(FOOTER as f32))
         .px(px(11.0))
@@ -1421,24 +1433,14 @@ fn action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .gap(px(6.0))
         .shaped(crate::design::Form::Control)
         .cursor_pointer()
-        .hover(move |style| style.bg(wash))
-        .active(move |style| style.bg(press))
+        .when_some(fill, |button, fill| button.bg(fill))
+        .active(move |style| style.bg(pressed))
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.text)
+        .text_color(ink);
+    crate::controls::fade_hover_with_press(button, lit, move |button| button.hover(move |style| style.bg(lit)))
         .child(glyph(icon, crate::controls::ICON, theme.text))
         .child(text)
-}
-
-/// The main action of a row of the card that has two: the one thing to do, a tone with its words on it and no line round it
-/// (`widgets::Kind::Secondary`), and the last of the row, as the main one is the last of every foot.
-fn main_action(id: &'static str, icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
-    let quiet = design::quiet(&theme);
-    action(id, icon, text, theme)
-        .bg(quiet.fill)
-        .hover(move |style| style.bg(quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
-        .text_color(quiet.ink)
 }
 
 /// The frame of the card: what fills its window but for the margins, with the padding and the gap of the anatomy of the cards (`INSET` and

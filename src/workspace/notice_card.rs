@@ -333,6 +333,53 @@ pub(super) fn come(on: bool, card: gpui_kit::Stateful<gpui_kit::Div>, key: impl 
     })
 }
 
+/// How clear a card that was taken away is and how big, `at` after it was taken, from how clear and how big it was when it was (`from`: whole, or part of the way in or out). It goes as Rex's goes: clear in
+/// `FADE_OUT`, and back to `HIDDEN` over `GO`, both easing out. It never grows clearer or bigger than it was, so a card that was nearly gone by its own time is not brought back to be put away.
+pub(super) fn leaving(at: Duration, from: (f32, f32)) -> (f32, f32) {
+    let at = at.as_secs_f32();
+    let clear = from.0 * (1.0 - widgets::Curve::EASE_OUT.at((at / FADE_OUT.as_secs_f32()).clamp(0.0, 1.0)));
+    let size = from.1 - (from.1 - HIDDEN).max(0.0) * widgets::Curve::EASE_OUT.at((at / GO.as_secs_f32()).clamp(0.0, 1.0));
+    (clear, size)
+}
+
+/// A card that was taken away (put away by the hand, answered with its button, taken the place of by another, or let go by the pointer that held it), going: drawn from how it stood when it went (`from`) as `leaving` says,
+/// for `GO`, where motion is wanted. It is a picture of the card and no more. Where motion is not wanted nothing is made of it (`Notices::let_go`), so the card is gone in the frame that took it away, as it always was.
+pub(super) fn go(card: gpui_kit::Stateful<gpui_kit::Div>, key: impl Into<ElementId>, from: (f32, f32)) -> gpui_kit::AnyElement {
+    widgets::eased(widgets::moves(), card, key, GO, move |card, done| {
+        let (clear, size) = leaving(GO.mul_f32(done), from);
+        card.opacity(clear).text_size(px(super::pill::WORDS * size))
+    })
+}
+
+/// A card with the cards that stood in its place going over it (`go`), each on the very box of the card and leaning on the edges that the column leans on, so that a line that another takes the place of is seen to give way
+/// to it where it stood and not to go off to one side. They take no room of their own: the card is what the column lays out.
+pub(super) fn over(card: gpui_kit::AnyElement, going: Vec<gpui_kit::AnyElement>, place: NoticePosition) -> gpui_kit::AnyElement {
+    if going.is_empty() {
+        return card;
+    }
+    // Each card that went has a layer of its own over the one that stands, aligned to the edge that the column leans on as the cards of the column are, so that a burst of them lies one over the next.
+    let layers = going.into_iter().map(|gone| {
+        let layer = div().absolute().top_0().left_0().size_full().flex();
+        let layer = if place.at_top() { layer.items_start() } else { layer.items_end() };
+        let layer = match (place.at_left(), place.at_right()) {
+            (true, _) => layer.justify_start(),
+            (_, true) => layer.justify_end(),
+            _ => layer.justify_center(),
+        };
+        layer.child(gone)
+    });
+    div().relative().flex().flex_col().child(card).children(layers).into_any_element()
+}
+
+/// The cards that went with no card standing in their place now: the first stands in the column where the line stood, as it went, and the others (a burst of lines gone together) lie over it. None when none went.
+pub(super) fn in_place(mut going: Vec<gpui_kit::AnyElement>, place: NoticePosition) -> Option<gpui_kit::AnyElement> {
+    if going.is_empty() {
+        return None;
+    }
+    let first = going.remove(0);
+    Some(over(first, going, place))
+}
+
 /// Where the cards stand: the panes they are over, how much higher than their own `FOOT` they are raised at the foot, and the place in the panes that the person asked for.
 #[derive(Clone, Copy)]
 pub(super) struct Stand {
@@ -461,6 +508,31 @@ mod tests {
             assert!(clear <= coming.0 && size <= coming.1, "{step} ms: {clear} and {size} are over what coming alone gives, {coming:?}");
             assert!((0.0..=1.0).contains(&clear) && (HIDDEN..=1.0).contains(&size), "{step} ms: {clear}, {size}");
         }
+    }
+
+    #[test]
+    fn a_card_that_is_taken_away_goes_on_from_how_it_stood_and_never_comes_back_a_step() {
+        let ms = Duration::from_millis;
+        for from in [(1.0, 1.0), (0.4, 0.97), (0.9, HIDDEN + 0.01), (0.7, HIDDEN - 0.05)] {
+            assert_eq!(leaving(ms(0), from), from, "it begins where it stood, and does not jump to whole");
+            let mut last = from;
+            for step in 0..=(GO.as_millis() as u64 + 40) {
+                let now = leaving(ms(step), from);
+                assert!(now.0 <= last.0 && now.1 <= last.1, "{step} ms: {now:?} came back from {last:?}");
+                last = now;
+            }
+            assert!(last.0 < 1e-4, "it is not seen when its going is done: {last:?}");
+            assert!((last.1 - from.1.min(HIDDEN)).abs() < 1e-4, "and it is at the size it hides at, or at the size it had when that was smaller: {last:?} from {from:?}");
+        }
+        assert!(leaving(FADE_OUT, (1.0, 1.0)).0 < 1e-4, "it is clear before its going is over, as a card that goes by its own time is");
+        assert!(leaving(FADE_OUT, (1.0, 1.0)).1 > HIDDEN, "while it is still shrinking");
+    }
+
+    #[test]
+    fn nothing_that_went_stands_in_the_column_and_a_burst_that_went_together_is_one_card_with_the_rest_laid_over_it() {
+        assert!(in_place(Vec::new(), NoticePosition::BottomCenter).is_none(), "nothing went: nothing is drawn");
+        assert!(in_place(vec![div().into_any_element()], NoticePosition::BottomCenter).is_some());
+        assert!(in_place(vec![div().into_any_element(), div().into_any_element()], NoticePosition::TopRight).is_some());
     }
 
     #[test]
