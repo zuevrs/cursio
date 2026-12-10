@@ -48,6 +48,8 @@ mod bracket_names_tests;
 #[cfg(test)]
 mod worded_place_tests;
 #[cfg(test)]
+mod typographic_marks_tests;
+#[cfg(test)]
 mod open_told_tests;
 pub mod screen;
 #[cfg(test)]
@@ -106,10 +108,12 @@ fn scheme_at(text: &[char], at: usize) -> Option<usize> {
     })
 }
 
+/// Whether a character may be inside an address. The em dash is not: a writer puts it right behind a word with no blank round it (`https://example.com/docs—and`), and no address has one
+/// (the en dash is a letter of names, `Paris–Roubaix`, and stays).
 fn in_address(ch: char) -> bool {
     !ch.is_whitespace()
         && !ch.is_control()
-        && !matches!(ch, '<' | '>' | '"' | '\'' | '`' | '\\' | '^' | '{' | '}' | '|')
+        && !matches!(ch, '<' | '>' | '"' | '\'' | '`' | '\\' | '^' | '{' | '}' | '|' | '\u{2014}')
         && !ends_a_clause(ch)
 }
 
@@ -133,9 +137,9 @@ fn is_a_dot_of_a_name(text: &[char], at: usize) -> bool {
 }
 
 /// The marks that are cut from the end of an address in a sentence, however many and in whatever order: the full stop, the comma and their kin of
-/// ASCII, the ellipsis, the Arabic comma, semicolon, question mark and full stop, and the marks of `ends_a_clause`.
+/// ASCII, the ellipsis, the Arabic comma, semicolon, question mark and full stop, the curly quotes that close a quoted address (`“https://example.com/docs”`), and the marks of `ends_a_clause`.
 fn is_a_mark_of_the_sentence(ch: char) -> bool {
-    matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | '\u{2026}' | '\u{60c}' | '\u{61b}' | '\u{61f}' | '\u{6d4}') || ends_a_clause(ch)
+    matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | '\u{2026}' | '\u{60c}' | '\u{61b}' | '\u{61f}' | '\u{6d4}' | '\u{2019}' | '\u{201d}') || ends_a_clause(ch)
 }
 
 /// The brackets that come in pairs: a closing one with no opening one before it in the address closes something outside it. The guillemets are
