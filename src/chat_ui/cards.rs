@@ -1686,7 +1686,8 @@ pub(super) struct FailureWays {
     pub(super) plain: chat_states::Plain,
     /// The buttons of the ways out, the first one first.
     pub(super) buttons: Vec<AnyElement>,
-    /// `Copy request ID` as a quiet word, where the service gave an id: the press copies the id with what goes with it (`chat_msgs::failure_copy`).
+    /// `Copy request ID` as a quiet word, where the service gave an id, and `Copy details` where it gave none and the view has a foot to hold it: the press copies the id (if any) with what
+    /// goes with it (`chat_msgs::failure_copy`), which has the secrets taken out.
     pub(super) copy_id: Option<AnyElement>,
 }
 
@@ -1720,6 +1721,15 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
         if !offered.contains(&action) {
             offered.push(action);
         }
+    }
+    // A press on `Sign in` has gone to sign in, in the agent's own screen or on its page in Settings: what is left is to say the turn again, so `Try again` is offered now, ahead of the sign-in, and `Continue`
+    // where the turn had written something. Before the press it is not offered, for it cannot pass until the sign-in is done (b5339).
+    let signing_in = this.sign_in_asked.as_ref().is_some_and(|(at, said)| *at == ix && said == words);
+    if signing_in
+        && !offered.contains(&chat_states::Action::TryAgain)
+        && offered.iter().any(|action| matches!(action, chat_states::Action::SignIn | chat_states::Action::AgentSettings(_)))
+    {
+        offered.insert(0, chat_states::Action::TryAgain);
     }
     // A turn that had written something is gone on from where the agent stopped (`Continue`), which is the one thing to do and the last of the buttons, where the foot puts the main one; `Try again` says the message
     // once more from the beginning and is the raised one beside it.
@@ -1762,11 +1772,17 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                 );
             }
             chat_states::Action::SignIn => {
-                let view = view.clone();
+                let (view, said) = (view.clone(), words.to_string());
                 action_els.push(
                     named(
                         error_button_as(Button::new(("chat-error-sign-in", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
-                            view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
+                            // The card offers `Try again` from now on: the person is gone to sign in, and what is left is to say the turn again.
+                            view.update(cx, |this, cx| {
+                                this.sign_in_asked = Some((ix, said.clone()));
+                                cx.emit(ChatEvent::OpenTerminal);
+                                cx.notify();
+                            })
+                            .ok();
                         }),
                         || "chat-error-sign-in".to_string(),
                     )
@@ -1803,11 +1819,17 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
             }
             // The sign-in of an agent whose own screen a Thread cannot open is done on its page in Settings, Agents, which opens over this Thread (`Shell::open_agent_settings`).
             chat_states::Action::AgentSettings(vendor) => {
-                let view = view.clone();
+                let (view, said) = (view.clone(), words.to_string());
                 action_els.push(
                     named(
                         error_button_as(Button::new(("chat-error-agent-settings", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-agent-settings")).on_click(move |_: &ClickEvent, _, cx| {
-                            view.update(cx, |_, cx| cx.emit(ChatEvent::AgentSettings(vendor))).ok();
+                            // As `Sign in` does: the card offers `Try again` once the person has gone to sign in on that page.
+                            view.update(cx, |this, cx| {
+                                this.sign_in_asked = Some((ix, said.clone()));
+                                cx.emit(ChatEvent::AgentSettings(vendor));
+                                cx.notify();
+                            })
+                            .ok();
                         }),
                         || "chat-error-agent-settings".to_string(),
                     )
@@ -1836,13 +1858,19 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
         None => {}
     }
     // The press copies the id with what goes with it (`chat_msgs::failure_copy`), read when it is pressed: the time that it says is the time of the copy.
-    let copy_id = request_id.map(|_| {
+    // Where the service gave no id the card's foot has the same quiet word as `Copy details`, so that every failure has its words to send on; the line of a turn in a side list (no foot) keeps what it had.
+    let (copy_name, copy_words) = if request_id.is_some() {
+        ("chat-error-copy-request-id", chat_states::words::COPY_REQUEST_ID)
+    } else {
+        ("chat-error-copy-details", chat_states::words::COPY_DETAILS)
+    };
+    let copy_id = (request_id.is_some() || this.draws_foot.get()).then(|| {
         let (raw, agent) = (words.to_string(), who.to_string());
         named(
-            thread_card::action(("chat-error-copy-id", ix), "chat-error-copy-request-id", tr!(chat_states::words::COPY_REQUEST_ID), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+            thread_card::action(("chat-error-copy-id", ix), copy_name, tr!(copy_words), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(crate::chat_msgs::failure_copy(&raw, &agent, crate::limits::now())));
             }),
-            || "chat-error-copy-request-id".to_string(),
+            || copy_name.to_string(),
         )
         .into_any_element()
     });

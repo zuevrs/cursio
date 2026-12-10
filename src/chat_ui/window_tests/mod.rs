@@ -948,3 +948,5 @@ mod helper_stop;
 mod draft_stash_chips;
 // What the list of the helpers remembers between frames: `Clear` and the helper that works again, `Stop all` and the confirmation that belongs to the helpers it was asked about.
 mod helper_list_memory;
+// The card of a failed turn on a bad day: Try again beside Sign in once it was pressed, and Copy details where the service gave no id.
+mod bad_day_cards;

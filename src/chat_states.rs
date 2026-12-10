@@ -2054,3 +2054,6 @@ mod screen_way_tests;
 // The Thread of Codex on a computer with no Node.js says that Node.js was not found, and the tab has its way out (row 5 of the same).
 #[cfg(all(test, feature = "offscreen"))]
 mod codex_node_window_tests;
+// The bad days of every card, worded alike: the agent named in a sign-in, the install first for a program that is not there, a version of the protocol said as older or newer.
+#[cfg(all(test, feature = "offscreen"))]
+mod bad_days_tests;

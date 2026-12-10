@@ -73,7 +73,7 @@ impl States {
             Some(folder) => folder_gone_line(&folder),
             // A start that the agent refused says what it said in plain words where a row knows it, and its own words are behind `Details`.
             None if ended.why == Why::Refused => refused_line(&who, &said),
-            None => ended_line(&who, ended.code, ended.why),
+            None => stopped_line(&who, &ended, &details),
         };
         // The person's own Stop of a fetch is no alarm: the dot is the quiet one.
         let alarming = ended.why != Why::NotReady(crate::adapters::Reason::Stopped) && (ended.code.is_some_and(|code| code != 0) || ended.why.is_a_start());

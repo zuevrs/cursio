@@ -3,3 +3,8 @@ signed_out	unexpected status 401 Unauthorized: Missing bearer or basic authentic
 plan_limit	You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing) or try again in 4 days 2 hours 3 minutes.
 rate_limit	exceeded retry limit, last status: 429 Too Many Requests, request id: req_5a1b2c3d4e5f
 lost	stream disconnected before completion: Transport error: network error: error decoding response body
+signed_out	Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.
+signed_out	Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.
+signed_out	Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again.
+signed_out	Your access token could not be refreshed. Please log out and sign in again.
+signed_out	Your authentication token has expired. Please try signing in again.

@@ -80,6 +80,33 @@ pub fn refused_line(agent: &str, said: &str) -> String {
     if line == tr!(errors_form::say::STOPPED) { ended_line(agent, None, Why::Refused) } else { line }
 }
 
+/// Whether the lines that a program printed as it ended say that the launcher of its script found no Node.js: `env: node: No such file or directory` (the `env` of a Mac),
+/// `/usr/bin/env: 'node': No such file or directory` (GNU), `sh: 1: node: not found`, `bash: node: command not found`, `zsh: command not found: node`. An agent that npm put on the
+/// computer (Gemini CLI, Grok, dsh, OpenCode) starts with a line that asks `env` for `node`, so where Node.js was taken away afterwards the program is there and ends with 127 and one of
+/// these lines, and the band said only `stopped (exit code 127)`. `node` has to stand alone between the colons: `ENOENT: no such file or directory, open '.../node_modules/x'` is a file
+/// that is missing, and not Node.js.
+pub fn says_no_node(lines: &[String]) -> bool {
+    lines.iter().any(|line| {
+        let lower: String = line.to_lowercase().chars().filter(|ch| !matches!(ch, '\'' | '"' | '`' | '\u{2018}' | '\u{2019}')).collect();
+        let parts: Vec<&str> = lower.split(':').map(str::trim).collect();
+        parts.contains(&"node") && parts.iter().any(|part| matches!(*part, "no such file or directory" | "command not found" | "not found"))
+    })
+}
+
+/// The first line of the band of a Thread whose program stopped: `ended_line`, except that a program that ended with 127 after it printed that it found no Node.js says what is missing
+/// (`plan::node_words`, the sentence of the card of an adapter whose `npx` is gone), where the line was `stopped (exit code 127)` and the cause stood behind `Details`.
+/// `details` is what `ended_details_in` read.
+pub fn stopped_line(agent: &str, ended: &Ended, details: &[String]) -> String {
+    if ended.why == Why::Stopped && ended.code == Some(127) && says_no_node(details) {
+        let agent = match agent.trim() {
+            "" => tr!("the agent"),
+            named => named,
+        };
+        return crate::welcome::plan::node_words(&[agent]);
+    }
+    ended_line(agent, ended.code, ended.why)
+}
+
 /// The first line of the band of a Thread whose folder is gone (`States::folder_gone`): the folder's name, in place of the agent's `stopped (exit code 2)`, which a person cannot
 /// act on. A folder without a name of its own (a drive's root) is told whole.
 pub fn folder_gone_line(folder: &std::path::Path) -> String {
@@ -469,13 +496,14 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
             }
         }
         DeadEnd::NotInstalled => {
+            // A program that is not there is to be put there, and `Try again` cannot pass before that: where its line can be typed into a tab, that is the first way and the bright button.
+            // The tab that types the line is a tab of THIS computer: for a Thread that runs on another one the line is only shown, and `Try again` stays first.
+            if has_install && local {
+                out.push(DeadEndButton::InstallInTerminal);
+            }
             out.push(DeadEndButton::TryAgain);
             if has_install {
                 out.push(DeadEndButton::ShowInstall);
-                // The tab that types the line is a tab of THIS computer: for a Thread that runs on another one the line is only shown.
-                if local {
-                    out.push(DeadEndButton::InstallInTerminal);
-                }
             }
             if has_screen && !program_missing {
                 out.push(DeadEndButton::OpenInTerminal);
@@ -577,6 +605,10 @@ pub fn no_screen_words(who: &str, local: bool) -> Option<String> {
 pub fn plain_here(plain: Plain, who: &str, local: bool) -> Plain {
     // A failure of the road to the servers of an agent that has servers of its own to name says which servers and whose side it is (`reach`).
     let mut plain = super::reach::named_plain(plain, who);
+    // A sign-in that is wanted says whose, in the words that the card of a start has for it (`{name} is not signed in`): the same event is worded the same for every agent.
+    if plain.action == Some(Action::SignIn) && plain.line == tr!(super::words::NOT_SIGNED_IN) && !who.trim().is_empty() {
+        plain.line = tr_f!("{name} is not signed in", name = who.trim());
+    }
     if plain.action == Some(Action::SignIn)
         && let Some(why) = no_screen_words(who, local)
     {

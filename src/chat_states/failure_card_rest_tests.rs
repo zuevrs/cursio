@@ -107,8 +107,9 @@ fn same(a: Hsla, b: Hsla) -> bool {
     [(a.r, b.r), (a.g, b.g), (a.b, b.b), (a.a, b.a)].iter().all(|(one, other)| (one - other).abs() <= 0.5 / 255.0)
 }
 
-/// The control of the card that stands first: of the buttons that a card has, the one at the top left (a row first, then the left).
-fn first_button(cx: &mut TestAppContext, room: &Room) -> &'static str {
+/// The control of the card that stands first: of the buttons that a card has, the one at the top left (a row first, then the left). `Install in a terminal` is one of them where the agent's card has a line
+/// to type, and it is named by the agent (`agent-install-terminal-ID`); a program that is not there is put there first, so for the card of one it is the first (mended to that fact: the list below did not name it).
+fn first_button(cx: &mut TestAppContext, room: &Room) -> String {
     const BUTTONS: [&str; 8] = [
         "chat-state-retry",
         "chat-state-fork",
@@ -120,20 +121,20 @@ fn first_button(cx: &mut TestAppContext, room: &Room) -> &'static str {
         "chat-state-carry",
     ];
     let seen = spots(cx, room.handle);
-    BUTTONS
-        .into_iter()
-        .filter(|name| seen.contains_key(*name))
+    seen.keys()
+        .filter(|name| BUTTONS.contains(&name.as_str()) || name.starts_with("agent-install-terminal-"))
         .min_by(|a, b| (seen[*a][1].round(), seen[*a][0]).partial_cmp(&(seen[*b][1].round(), seen[*b][0])).unwrap())
+        .cloned()
         .unwrap_or_else(|| panic!("the card has no button: {seen:?}"))
 }
 
 /// What is asked of the first button of `room` in every look: that what is painted at rest in its box is the primary fill (`design::primary`), the colour that was asked for.
-fn faults_of_the_first_button(cx: &mut TestAppContext, room: &Room) -> (&'static str, Vec<String>) {
+fn faults_of_the_first_button(cx: &mut TestAppContext, room: &Room) -> (String, Vec<String>) {
     let name = first_button(cx, room);
     let mut faults = Vec::new();
     for (look, theme) in looks() {
         at_rest_in(cx, room, theme);
-        let (wanted, painted) = (design::primary(&theme).fill, painted_in_box(cx, room, name));
+        let (wanted, painted) = (design::primary(&theme).fill, painted_in_box(cx, room, &name));
         if !painted.iter().any(|fill| same(*fill, wanted)) {
             let said: Vec<_> = painted.iter().map(|fill| fill.to_rgb()).collect();
             faults.push(format!("{look}: painted {said:?} at rest, and the primary fill is {:?}", wanted.to_rgb()));

@@ -1,6 +1,6 @@
 //! The doors to the id of a request (b3381), as the window has them. The card of a failed turn has `Copy request ID` where the service gave an id, and the press copies the id with
 //! what goes with it (`chat_msgs::failure_copy`); the menu of a message of that turn has a line for it too; where the service gave no id the menu says so in a line that cannot be
-//! pressed, and the card has no button. (What is copied, and which turns have which line, is `chat_msgs::request_line_tests`.)
+//! pressed, and the card has `Copy details` in the place of the button of the id. (What is copied, and which turns have which line, is `chat_msgs::request_line_tests`.)
 
 use super::*;
 use crate::chat::{Event, How};
@@ -64,11 +64,13 @@ fn where_the_service_gave_an_id_the_card_and_the_menu_copy_it_with_what_goes_wit
 }
 
 #[gpui_kit::test]
-fn where_the_service_gave_none_the_menu_says_so_and_has_nothing_to_press_and_the_card_has_no_button(cx: &mut TestAppContext) {
+fn where_the_service_gave_none_the_menu_says_so_and_has_nothing_to_press_and_the_card_has_copy_details_in_the_place_of_the_id(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, thread(NO_ID));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx);
-        assert!(!boxes.contains_key("chat-error-copy-request-id"), "no id, no button on the card: {:?}", boxes.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
+        // Mended to the new fact: a failure that gave no id has `Copy details` as the quiet word of its foot (`failure_ways`), so the card has a button to copy with, and the one of the id is still not there.
+        assert!(!boxes.contains_key("chat-error-copy-request-id"), "no id, no button of the id on the card: {:?}", boxes.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
+        assert!(boxes.contains_key("chat-error-copy-details"), "and `Copy details` is there: {:?}", boxes.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
         view.update(cx, |view, cx| view.open_msg_menu(1, gpui_kit::point(px(80.0), px(80.0)), window, cx));
         window.render_frame(cx);
         let boxes = frames_of(window, cx);

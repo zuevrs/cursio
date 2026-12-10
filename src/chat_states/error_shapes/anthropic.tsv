@@ -12,3 +12,4 @@ busy	API Error: 529 {"type":"error","error":{"type":"overloaded_error","message"
 timed_out	API Error: 504 {"type":"error","error":{"type":"timeout_error","message":"Request timed out"}}
 plan_limit	Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.
 signed_out	Invalid API key · Please run /login
+no_model	There's an issue with the selected model (claude-3-5-sonnet-20241022). It may not exist or you may not have access to it. Run /model to pick a different model.

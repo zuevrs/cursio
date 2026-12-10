@@ -88,11 +88,12 @@ fn an_agent_whose_card_has_no_line_has_no_button_and_no_line_to_show(cx: &mut Te
 }
 
 #[test]
-fn only_a_thread_that_was_never_installed_and_has_a_line_is_offered_the_button_and_it_comes_after_the_one_that_shows_the_line() {
+fn only_a_thread_that_was_never_installed_and_has_a_line_is_offered_the_button_and_it_is_the_first_way() {
     let offered = |kind, has_install| state_buttons_of(kind, "Claude Code", has_install, true, false, true);
+    // Mended to the new fact: a program that is not there is put there first and `Try again` cannot pass before that, so the button that types the line is the first, bright way; it was after `Show how to install`.
     assert_eq!(
         offered(DeadEnd::NotInstalled, true),
-        [DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal],
+        [DeadEndButton::InstallInTerminal, DeadEndButton::TryAgain, DeadEndButton::ShowInstall],
         "the program is missing, so there is no Open in Terminal"
     );
     assert_eq!(offered(DeadEnd::NotInstalled, false), [DeadEndButton::TryAgain], "no line: nothing to show and nothing to type");

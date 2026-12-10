@@ -1677,6 +1677,9 @@ pub struct ChatView {
     /// The failed turn whose card over the field the person put away with its cross (the row of its footer and the words it ended with): the card stays away
     /// for that failure and is there again for the next one (`error_card`).
     error_dismissed: Option<(usize, String)>,
+    /// The failed turn (the row of its footer and the words it ended with) whose `Sign in` was pressed: the person has gone to sign in, so the card offers `Try again` as well,
+    /// which it did not before the press because it cannot pass until the sign-in is done (`failure_ways`).
+    sign_in_asked: Option<(usize, String)>,
     /// Whether this view draws the foot over its field, where the way out of a failed turn stands as a card (`foot`): the Thread does at every frame, and the card
     /// of a side lists rows only, so the way out of its failed turn stays on the line of the turn.
     draws_foot: std::cell::Cell<bool>,
@@ -2354,6 +2357,7 @@ impl ChatView {
             stops_pressed: 0,
             retry_said: None,
             error_dismissed: None,
+            sign_in_asked: None,
             draws_foot: std::cell::Cell::new(false),
             undrawn: None,
             drawn: false,

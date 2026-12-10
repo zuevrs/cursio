@@ -11,13 +11,14 @@ fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppCont
     // Table check over `state_buttons` for every reason a Thread can end or fail to open.
     // Mended to the new fact (fix164, t8): a card that has an install line has `Install in a terminal` too, right after `Show how to install`
     // (it types that line into a new Terminal tab and never runs it); the two cases of a not-installed agent say so.
+    // Mended again to the new fact (a program that is not there is put there first, `Try again` cannot pass before): `Install in a terminal` is the FIRST way, the bright button, before `Try again`.
     let cases = [
         (
             DeadEnd::NotInstalled,
             "Claude Code",
             true,
             true,
-            vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal],
+            vec![DeadEndButton::InstallInTerminal, DeadEndButton::TryAgain, DeadEndButton::ShowInstall],
         ),
         (
             DeadEnd::NotInstalled,
@@ -25,9 +26,9 @@ fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppCont
             true,
             false,
             vec![
+                DeadEndButton::InstallInTerminal,
                 DeadEndButton::TryAgain,
                 DeadEndButton::ShowInstall,
-                DeadEndButton::InstallInTerminal,
                 DeadEndButton::OpenInTerminal,
             ],
         ),

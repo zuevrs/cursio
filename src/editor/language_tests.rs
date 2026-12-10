@@ -183,6 +183,7 @@ const READ_BACK: &[(&str, &str, &str, &str)] = &[
     ("src/acp/engine/session.rs", "the first it printed was: ", "src/thread_states.rs", "the first it printed was: "),
     ("src/acp/engine/session.rs", "the agent did not say which version of the Agent Client Protocol it speaks", "src/thread_states.rs", "which version of the agent client protocol it speaks"),
     ("src/acp/engine/session.rs", "the agent speaks version", "src/models_probe.rs", "the agent speaks version"),
+    ("src/acp/engine/session.rs", "the agent speaks version", "src/thread_states.rs", "speaks version "),
     ("src/acp/engine/session.rs", "the agent did not say which version", "src/models_probe.rs", "the agent did not say which version"),
     ("src/acp/engine/session.rs", "cannot be asked on the side", "src/chat_ui/side/words.rs", "cannot be asked on the side"),
     ("src/acp/engine/session.rs", "no session: ", "src/chat_ui/side/words.rs", "no session"),

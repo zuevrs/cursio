@@ -65,6 +65,8 @@ pub(crate) mod words {
     pub const SWITCH_ACCOUNT: &str = tr_const!("Switch account");
     pub const SIGN_IN: &str = tr_const!("Sign in");
     pub const COPY_REQUEST_ID: &str = tr_const!("Copy request ID");
+    /// The quiet word that stands in the place of `Copy request ID` where the service gave no id: the same copy (`chat_msgs::failure_copy`), which has the secrets taken out.
+    pub const COPY_DETAILS: &str = tr_const!("Copy details");
     pub const MORE: &str = tr_const!("more");
     pub const LESS: &str = tr_const!("less");
 
@@ -453,6 +455,10 @@ pub(crate) fn reason_line(who: &str, words: &str) -> String {
     if let Some(reason) = crate::adapters::reason_in_note(words) {
         return adapter_words::line(who, reason);
     }
+    // The program answered with another version of the protocol than Cursio's, or with none: the fact in the words of a person (`program_version_line`).
+    if let Some(line) = program_version_line(who, words) {
+        return line;
+    }
     // Cursor Agent, whose program is now Grok Build, and wants the sign-in of Grok: the one sentence that names the program and says what to press.
     if let Some(line) = grok_build_sign_in_line(who, words) {
         return line;
@@ -792,6 +798,30 @@ pub(crate) fn says_session_gone(words: &str) -> bool {
 pub(crate) fn says_too_old_program(words: &str) -> bool {
     let lower = words.to_ascii_lowercase();
     lower.contains("of the agent client protocol; cursio speaks") || lower.contains("which version of the agent client protocol it speaks")
+}
+
+/// What the card of a Thread that did not open says when the program answered `initialize` with another version of the Agent Client Protocol than Cursio's, or with none (`says_too_old_program`): in the
+/// words of a person, the program is older than Cursio can talk to, or newer than this Cursio knows, and the name of the protocol stays behind `Details`. The engine's sentence carries the number of
+/// the program's version (`speaks version 2 of ...`), which is what tells the two apart; a program that said none is told as the older, for the page of Agents says what the program must be either way.
+/// None for any other words.
+pub(crate) fn program_version_line(who: &str, words: &str) -> Option<String> {
+    if !says_too_old_program(words) {
+        return None;
+    }
+    let agent = match who.trim() {
+        "" => tr!("The agent"),
+        named => named,
+    };
+    let lower = words.to_ascii_lowercase();
+    let theirs = lower
+        .split_once("speaks version ")
+        .and_then(|(_, after)| after.split(|ch: char| !ch.is_ascii_digit()).next())
+        .and_then(|number| number.parse::<u64>().ok());
+    Some(if theirs.is_some_and(|theirs| theirs > crate::acp::PROTOCOL) {
+        tr_f!("{agent} is newer than this Cursio knows", agent = agent)
+    } else {
+        tr_f!("{agent} is too old for Cursio", agent = agent)
+    })
 }
 
 /// Whether the agent no longer has the session that was asked for, or could not read it.

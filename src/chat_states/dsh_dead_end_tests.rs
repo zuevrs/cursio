@@ -27,9 +27,10 @@ fn a_dsh_thread_with_no_screen_has_no_open_in_terminal_on_any_dead_end() {
     // Mended to the new fact (fix164, t8): `has_install` is given here as true, and then `Install in a terminal` follows `Show how to install`. Dsh's own
     // card had no install line then (`vendors::install_tests` pinned it), so a real dsh Thread never had `has_install` and drew neither; mended again to the new fact (the real look of 2026-11-21,
     // item 4): its card has the npm line of its package now, so a real dsh Thread that is not installed has `has_install` and draws both.
+    // Mended again to the new fact: a program that is not there is put there first, so `Install in a terminal` is the first way, before `Try again`.
     assert_eq!(
         state_buttons(DeadEnd::NotInstalled, "dsh", true, false, true),
-        vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal]
+        vec![DeadEndButton::InstallInTerminal, DeadEndButton::TryAgain, DeadEndButton::ShowInstall]
     );
 }
 
@@ -40,9 +41,10 @@ fn a_dsh_thread_with_the_tui_profile_offers_open_in_terminal_as_the_other_agents
     assert_eq!(state_buttons(DeadEnd::DidNotOpen, "dsh", false, false, true), vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal]);
     assert_eq!(state_buttons(DeadEnd::Stopped, "dsh", false, false, true), vec![DeadEndButton::ResumeThread, DeadEndButton::OpenInTerminal]);
     // Mended to the new fact (fix164, t8): see the first test of this file: with `has_install` given, `Install in a terminal` stands before `Open in Terminal`.
+    // Mended again to the new fact: `Install in a terminal` is the first way.
     assert_eq!(
         state_buttons(DeadEnd::NotInstalled, "dsh", true, false, true),
-        vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal, DeadEndButton::OpenInTerminal]
+        vec![DeadEndButton::InstallInTerminal, DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::OpenInTerminal]
     );
     // A program that is not there is no screen to open, with or without the profile.
     assert!(!state_buttons(DeadEnd::NotInstalled, "dsh", true, true, true).contains(&DeadEndButton::OpenInTerminal));

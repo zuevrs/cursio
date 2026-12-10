@@ -585,6 +585,8 @@ pub(crate) const ROWS: &[Row] = &[
             // The engine's own sentence of a model that a start asked for and the agent does not list (`model `x` is not offered by A (offered: ...)`): the same words of a mode or of an
             // effort have no `model` in them.
             "model+is_not_offered_by",
+            // Claude Code's own sentence for a model that was chosen and is not to be had (`There's an issue with the selected model (x). It may not exist or you may not have access to it.`).
+            "selected_model+may_not_exist",
         ],
         unless: &["overloaded"],
         ..NONE
@@ -671,6 +673,16 @@ pub(crate) const ROWS: &[Row] = &[
             "token_has_expired",
             "token_expired",
             "invalid_token",
+            // A login that ran out in the middle of the work, said in words with no code: Codex's refresh token that was used up, revoked or has gone (`Your access token could not be refreshed because
+            // your refresh token was already used. Please log out and sign in again.`) ends in the first of these, and the others say the same thing their own way.
+            "sign_in_again",
+            "signing_in_again",
+            "log_in_again",
+            "login_again",
+            "login_required",
+            "log_in_required",
+            "sign_in_required",
+            "logged_out",
         ],
         ..NONE
     },
