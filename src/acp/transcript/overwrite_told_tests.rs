@@ -194,3 +194,125 @@ fn a_link_is_not_followed_to_read_what_the_file_it_names_held() {
     let details = end_of(&mut transcript, ends(&path, "one\n2\n"));
     assert_eq!(lines_of(&details), (vec!["one", "2"], Vec::new()), "{details:?}");
 }
+
+/// How Grok says a write: a call named by its title that already holds the file and the whole text, then an update that tells the diff before the file is written (its old text is empty, as it is for a file that
+/// Grok makes), then the end with the same diff.
+fn grok_frames(path: &str, new: &str) -> [Value; 3] {
+    let diff = json!([{"type": "diff", "path": path, "oldText": "", "newText": new}]);
+    [
+        json!({
+            "sessionUpdate": "tool_call", "toolCallId": "g1", "title": "write", "rawInput": {"content": new, "file_path": path},
+            "_meta": {"x.ai/tool": {"version": 1, "name": "write", "kind": "write", "namespace": "grok_build", "label": "Write", "read_only": false}},
+        }),
+        json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "g1", "kind": "edit", "title": format!("Write `{path}`"), "content": diff,
+            "locations": [{"path": path}], "rawInput": {"variant": "Write", "file_path": path, "content": new},
+        }),
+        json!({"sessionUpdate": "tool_call_update", "toolCallId": "g1", "status": "completed", "content": diff}),
+    ]
+}
+
+#[test]
+fn a_file_that_grok_writes_over_the_one_that_was_there_is_told_as_the_lines_that_differ() {
+    let dir = crate::testkit::scratch::fresh("overwrite-grok");
+    let file = dir.join("lib.rs");
+    std::fs::write(&file, "one\ntwo\nthree\nfour\nfive\n").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let [call, diff, done] = grok_frames(&path, "one\n2\nthree\nfour\nfive\nsix\n");
+    let mut transcript = live(&dir);
+    assert!(made_of(&transcript.update(&call)).is_empty(), "the file is there");
+    transcript.update(&diff);
+    std::fs::write(&file, "one\n2\nthree\nfour\nfive\nsix\n").unwrap();
+    let details = end_of(&mut transcript, done);
+    assert_eq!(lines_of(&details), (vec!["2", "six"], vec!["two"]), "{details:?}");
+}
+
+#[test]
+fn a_file_that_grok_makes_is_told_as_made_once_and_all_of_its_lines_as_put_in() {
+    let dir = crate::testkit::scratch::fresh("overwrite-grok-made");
+    let file = dir.join("hello.py");
+    let path = file.to_string_lossy().into_owned();
+    let [call, diff, done] = grok_frames(&path, "print(\"hello\")\n");
+    let mut transcript = live(&dir);
+    assert_eq!(made_of(&transcript.update(&call)), [("g1".to_string(), path.clone())], "the file is not there when the call begins");
+    assert!(made_of(&transcript.update(&diff)).is_empty(), "told once");
+    std::fs::write(&file, "print(\"hello\")\n").unwrap();
+    let details = end_of(&mut transcript, done);
+    assert_eq!(lines_of(&details), (vec!["print(\"hello\")"], Vec::new()), "{details:?}");
+}
+
+/// How Gemini CLI says a file that it makes: the diff comes with the first frame, before the file is written, and its old text is empty.
+fn gemini_create(path: &str) -> Value {
+    json!({
+        "sessionUpdate": "tool_call", "toolCallId": "m1", "status": "pending", "title": "Writing to hello.txt", "kind": "edit",
+        "content": [{"type": "diff", "path": path, "oldText": "", "newText": "hi\n", "_meta": {"kind": "add"}}],
+        "locations": [{"path": path}],
+    })
+}
+
+#[test]
+fn a_diff_with_an_empty_old_text_of_a_file_that_is_not_there_makes_it_and_one_of_a_file_that_is_there_does_not() {
+    let dir = crate::testkit::scratch::fresh("overwrite-gemini");
+    let missing = dir.join("hello.txt").to_string_lossy().into_owned();
+    assert_eq!(made_of(&live(&dir).update(&gemini_create(&missing))), [("m1".to_string(), missing.clone())]);
+    std::fs::write(dir.join("there.txt"), "old\n").unwrap();
+    let there = dir.join("there.txt").to_string_lossy().into_owned();
+    assert!(made_of(&live(&dir).update(&gemini_create(&there))).is_empty(), "a file that is there is not made");
+}
+
+/// How Antigravity asks to write a file: the call carries its diff with no old text at all, and names the file in its places and in an input whose keys begin with capitals.
+fn antigravity_frames(path: &str, new: &str) -> [Value; 2] {
+    let frame = |update: &str, status: &str| {
+        json!({
+            "sessionUpdate": update, "toolCallId": "a1", "name": "write_file", "title": "File lib.rs",
+            "kind": "edit", "status": status, "locations": [{"path": path}], "rawInput": {"Content": new, "Path": path},
+            "content": [{"type": "diff", "path": path, "newText": new}],
+        })
+    };
+    [frame("tool_call", "pending"), frame("tool_call_update", "completed")]
+}
+
+#[test]
+fn a_file_that_antigravity_writes_over_the_one_that_was_there_is_told_as_the_lines_that_differ() {
+    let dir = crate::testkit::scratch::fresh("overwrite-antigravity");
+    let file = dir.join("lib.rs");
+    std::fs::write(&file, "one\ntwo\nthree\nfour\nfive\n").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let [asked, done] = antigravity_frames(&path, "one\n2\nthree\nfour\nfive\nsix\n");
+    let mut transcript = live(&dir);
+    assert!(made_of(&transcript.update(&asked)).is_empty(), "the file is there");
+    std::fs::write(&file, "one\n2\nthree\nfour\nfive\nsix\n").unwrap();
+    let details = end_of(&mut transcript, done);
+    assert_eq!(lines_of(&details), (vec!["2", "six"], vec!["two"]), "{details:?}");
+}
+
+#[test]
+fn a_file_that_antigravity_makes_is_told_as_made_once_and_all_of_its_lines_as_put_in() {
+    let dir = crate::testkit::scratch::fresh("overwrite-antigravity-made");
+    let file = dir.join("hello.txt");
+    let path = file.to_string_lossy().into_owned();
+    let [asked, done] = antigravity_frames(&path, "hi\n");
+    let mut transcript = live(&dir);
+    assert_eq!(made_of(&transcript.update(&asked)), [("a1".to_string(), path.clone())], "the file is not there when the call asks");
+    std::fs::write(&file, "hi\n").unwrap();
+    let draws = transcript.update(&done);
+    assert!(made_of(&draws).is_empty(), "told once");
+    let ended: Vec<&Draw> = draws.iter().filter(|draw| matches!(draw, Draw::Ended { .. })).collect();
+    let [Draw::Ended { details, .. }] = &ended[..] else { panic!("one end: {draws:?}") };
+    assert_eq!(lines_of(details), (vec!["hi"], Vec::new()), "{details:?}");
+}
+
+#[test]
+fn a_call_is_a_whole_write_by_what_it_was_handed_unless_that_is_a_piece_to_find_or_a_patch() {
+    let writes = |kind: &str, input: Value| Tool { kind: kind.to_string(), input: Some(input), ..Tool::default() }.writes_whole();
+    assert!(writes("edit", json!({"file_path": "a.rs", "content": "x\n"})));
+    assert!(writes("edit", json!({"Path": "a.rs", "Content": "x\n"})), "keys that begin with capitals");
+    assert!(writes("edit", json!({"path": "a.rs", "file_text": "x\n"})));
+    assert!(!writes("edit", json!({"file_path": "a.rs", "old_string": "x", "new_string": "y"})), "a piece to find");
+    assert!(!writes("edit", json!({"path": "a.rs", "content": "x\n", "old_str": "y"})), "a piece to find beside a text");
+    assert!(!writes("edit", json!({"path": "a.rs", "patch": "*** Begin Patch"})), "a patch");
+    assert!(!writes("edit", json!({"path": "a.rs", "content": "x\n", "edits": []})), "a list of edits");
+    assert!(!writes("edit", json!({"path": "a.rs"})), "a call that names no text");
+    assert!(!writes("execute", json!({"content": "x\n"})), "a call that is no edit");
+    assert!(!Tool { kind: "edit".to_string(), input: Some(json!("content")), ..Tool::default() }.writes_whole(), "an input that is no object");
+}

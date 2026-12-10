@@ -201,6 +201,12 @@ fn is_not_there(path: &str, folder: &std::path::Path) -> bool {
         && std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Whether a diff says no old text of its own: it has none, or says `null`, or says an empty text (Gemini and Grok tell a file that they make so, and a diff of a file that was there is not one of them: its old text
+/// is the file). What a whole write took the place of is then told by the disk (`Tool::look_before`), and a file that is not there is one that the call makes (`Tool::made_in`).
+fn tells_no_old_text(entry: &Value) -> bool {
+    entry.get("oldText").is_none_or(|old| old.is_null() || old.as_str() == Some(""))
+}
+
 /// Whether the name of a file is one that keeps secrets (a dotenv file, a key, a token, a credential): its text is never read to be told as what a write took away.
 fn keeps_secrets(path: &std::path::Path) -> bool {
     let name = path.file_name().map(|name| name.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -274,17 +280,30 @@ impl Tool {
             if self.sighted.len() < MOST_SIGHTED {
                 self.sighted.push(path.to_string());
             }
-            if entry.get("oldText").is_none_or(Value::is_null) && is_not_there(path, folder) {
+            if tells_no_old_text(entry) && is_not_there(path, folder) {
                 made.push(path.to_string());
             }
         }
         made
     }
 
-    /// Whether the call writes a file whole, by what the agent calls the tool (`Write` of Claude Code, `write_file`, `create_file`): the new text of its diff is then the file, and not a piece of it.
+    /// Whether the call writes a file whole: by what the agent calls the tool (`Write` of Claude Code, `write_file`, `create_file`), or, where the name is none that is known here (Grok says it only in its title and
+    /// in a table of its own in `_meta`), by what the call was handed (`hands_whole_file`). The new text of its diff is then the file, and not a piece of it.
     fn writes_whole(&self) -> bool {
         self.kind == "edit"
-            && self.name.as_deref().is_some_and(|name| matches!(name.trim().to_ascii_lowercase().as_str(), "write" | "write_file" | "create_file"))
+            && (self.name.as_deref().is_some_and(|name| matches!(name.trim().to_ascii_lowercase().as_str(), "write" | "write_file" | "create_file"))
+                || self.hands_whole_file())
+    }
+
+    /// Whether the input of the call is the text of a whole file and nothing that says which part of an older file it replaces: a `content` (or `file_text`) with no old text, no patch and no list of edits beside it.
+    /// A tool that was handed a piece to find (`old_string`) or a patch is an edit, whatever else is in its input, and is told by its own diff.
+    fn hands_whole_file(&self) -> bool {
+        let Some(Value::Object(input)) = &self.input else { return false };
+        let has = |names: &[&str]| input.keys().any(|key| names.iter().any(|name| key.eq_ignore_ascii_case(name)));
+        has(&["content", "contents", "file_text", "file_content"])
+            && !has(&[
+                "old_string", "old_str", "oldstring", "oldtext", "old_text", "targetcontent", "search", "before", "original", "patch", "diff", "edits", "changes",
+            ])
     }
 
     /// Reads the file that the call writes whole, once, at the first telling that names it and before the call has ended. The agent has not written it yet when its input is first said (it asks first, or the input comes
@@ -317,7 +336,7 @@ impl Tool {
         let place = folder.join(&file);
         for entry in content {
             let of_the_file = text(entry, "type") == Some("diff")
-                && entry.get("oldText").is_none_or(Value::is_null)
+                && tells_no_old_text(entry)
                 && text(entry, "path").is_some_and(|path| folder.join(path) == place)
                 && text(entry, "newText") != Some(old.as_str());
             if of_the_file && let Some(fields) = entry.as_object_mut() {
