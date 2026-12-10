@@ -145,7 +145,7 @@ fn run(program: &OsStr, address: &str, into: &Path, stop: &AtomicBool) -> Fetche
         return Fetched::Failed;
     }
     let named = into.join(saved_name(address, kind));
-    match std::fs::rename(&raw, &named) {
+    match crate::os_fs::rename_over(&raw, &named) {
         Ok(()) => Fetched::File(named),
         Err(_) => Fetched::Failed,
     }

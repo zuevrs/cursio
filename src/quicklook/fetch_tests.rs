@@ -95,11 +95,12 @@ fn an_address_that_is_not_http_or_https_is_never_given_to_the_program() {
 #[cfg(unix)]
 #[test]
 fn a_fetch_that_is_asked_to_stop_ends_the_program_and_leaves_no_folder_behind() {
-    let (program, into, _) = stand_in("quick-look-stop", "exec sleep 5");
+    let (program, into, _) = stand_in("quick-look-stop", "exec sleep 30");
     let started = std::time::Instant::now();
     let got = fetch_with(program.as_os_str(), "https://example.com/x", &into, &AtomicBool::new(true));
     assert_eq!(got, Fetched::Stopped);
-    assert!(started.elapsed() < std::time::Duration::from_secs(4), "the program was ended and not waited for");
+    // However much a busy machine stretches the bound, it stays under the thirty seconds that the stand-in sleeps, so a fetch that waited them out cannot pass.
+    assert!(started.elapsed() < crate::testkit::slack_below(std::time::Duration::from_secs(4), std::time::Duration::from_secs(30)), "the program was ended and not waited for");
     assert!(!into.exists(), "and the folder of the fetch is gone");
 }
 

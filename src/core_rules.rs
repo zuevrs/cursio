@@ -62,7 +62,7 @@ const CORE: &[&str] = &[
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "small_jobs", "snapshot",
     "ssh_agent", "ssh_ask", "start_folder", "start_prompt", "stdio", "stop_watch", "suggest", "switch_timeline",
     "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles", "thread_usage", "transfer", "tsp",
-    "tsp_cards", "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "waiting", "wake",
+    "tsp_cards", "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
     "workflow_run", "worktree", "zone",
 ];
@@ -92,7 +92,7 @@ const WINDOW: &[&str] = &[
     "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui", "replay",
     "replay_ui", "resize_settle", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
-    "sidebar_text", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
+    "sidebar_text", "sideways", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
     "strip_nest", "summon", "swap_keys", "system_look", "table_file", "tabs", "tailscale", "task_budget", "termfont",
     "terminal", "terminal_command", "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
     "tsp_cards_view", "tsp_view", "uninstall", "version_info", "view", "voice", "welcome_ui", "wheel", "widgets",
@@ -149,6 +149,8 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/chat.rs",                    Kind::Gate,       1, WINDOW_ASKS), // lowered to the new fact: the second gate left with the window's read of the tree of the calls, which moved out of this file
     ("src/chat/filed_rows.rs",         Kind::Gate,       3, WINDOW_ASKS),
     ("src/gitops.rs",                  Kind::Gate,       1, WINDOW_ASKS),
+    // A NEW row, the fact of a deliberate change: the press of a switch for a server in an agent's own list is Settings', so the re-export of `switch_server` carries one `allow` that only the build with no window needs.
+    ("src/library_mcp.rs",             Kind::Gate,       1, WINDOW_ASKS),
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory.rs",                  Kind::Gate,       2, MEMORY),

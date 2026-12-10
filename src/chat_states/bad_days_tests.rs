@@ -17,7 +17,7 @@ fn a_sign_in_that_is_wanted_names_the_agent_on_the_card_of_every_card() {
     // dsh's screen is looked for in its home, which is a folder made for the test and never the home of the person who runs it.
     let _home = crate::testkit::vendors::dsh::TestHome::new("bad-days-sign-in");
     let mut shapes = std::collections::BTreeSet::new();
-    for &id in crate::vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let who = id.spec().display_name;
         for said in SIGNED_OUT {
             let plain = plain_here(plain_error(said), who, true);
@@ -34,7 +34,7 @@ fn a_sign_in_that_is_wanted_names_the_agent_on_the_card_of_every_card() {
 #[test]
 fn a_program_that_is_not_there_leads_with_putting_it_there_wherever_its_card_has_a_line_to_type() {
     let _home = crate::testkit::vendors::dsh::TestHome::new("bad-days-not-installed");
-    for &id in crate::vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let who = id.spec().display_name;
         let has_install = install_line_of(who, None).is_some();
         let here = state_buttons_of(DeadEnd::NotInstalled, who, has_install, true, false, true);
@@ -53,7 +53,7 @@ fn a_program_of_another_protocol_version_is_told_as_newer_or_older_with_the_agen
     use crate::acp::PROTOCOL;
     let said = |theirs: u64| format!("the agent speaks version {theirs} of the Agent Client Protocol; Cursio speaks {PROTOCOL}");
     const NONE: &str = "the agent did not say which version of the Agent Client Protocol it speaks";
-    for &id in crate::vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let who = id.spec().display_name;
         let (newer, older) = (reason_line(who, &said(PROTOCOL + 1)), reason_line(who, &said(PROTOCOL - 1)));
         assert!(newer.contains(who) && older.contains(who), "{who}: both name the agent: {newer} / {older}");
@@ -92,7 +92,7 @@ fn a_program_that_found_no_node_says_so_in_the_band_and_a_missing_file_does_not(
     }
     let ended = Ended { code: Some(127), why: Why::Stopped };
     let env = said("env: node: No such file or directory");
-    for &id in crate::vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let who = id.spec().display_name;
         assert_eq!(stopped_line(who, &ended, &env), crate::welcome::plan::node_words(&[who]), "{who}");
         // The same end with nothing printed, or with another code, or that is another kind of end, keeps its line.
@@ -138,7 +138,7 @@ fn a_parser_that_does_not_know_a_word_of_the_cards_own_line_says_the_program_is_
     use crate::adapters::Reason;
     use crate::thread_states::ended::ended_from_log;
     let mut tried = 0;
-    for &id in crate::vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let spec = id.spec();
         let Some((command, word)) = start_of(spec) else { continue };
         tried += 1;
@@ -183,7 +183,7 @@ fn a_program_too_old_for_its_thread_that_has_no_line_to_update_it_is_sent_to_the
     use crate::adapters::Reason;
     use crate::thread_states::ended::{old_program_way, update_line_for};
     let old = Why::NotReady(Reason::OldProgram);
-    for &id in crate::vendors::all() {
+    for &id in crate::testkit::vendors::all() {
         let spec = id.spec();
         let Some(default) = spec.default_acp_command else { continue };
         let who = spec.display_name;
