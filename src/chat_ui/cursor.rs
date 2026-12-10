@@ -795,7 +795,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             view.update(cx, |this, cx| {
-                this.let_go_of_his_pick_not_drawn();
+                this.let_go_of_his_pick_not_there(cx);
                 let row = this.spans.borrow().row_at(f32::from(at.y));
                 let actions = row
                     .and_then(|ix| this.terminal.read(cx).chat().and_then(|log| log.items.get(ix).filter(|item| selection::bar_for(item)).map(selection::bar_actions)))
@@ -918,7 +918,7 @@ impl ChatView {
     /// given up before the bar is cut. It goes when nothing is selected any more, when the list moves under it (the words are not where it
     /// was put), when a button was used and on Escape (`close_selection_bar`).
     pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.let_go_of_his_pick_not_drawn();
+        self.let_go_of_his_pick_not_there(cx);
         let in_window = gpui_kit::base::TextSelection::has_selection(window, cx);
         let held = in_window || self.his_selects();
         // What is selected now, asked only while there is a bar to give words to.

@@ -158,6 +158,8 @@ fn closed(text: &str) -> String {
             continue;
         }
         match open {
+            // A line of backticks that has another backtick after them is a span of code that stands at the start of a line, and opens nothing that is left to be shut.
+            None if mark == '`' && trimmed[width..].contains('`') => {}
             None => open = Some((mark, width)),
             Some((open_mark, open_width)) if open_mark == mark && width >= open_width && trimmed[width..].trim().is_empty() => open = None,
             Some(_) => {}
@@ -168,3 +170,6 @@ fn closed(text: &str) -> String {
         None => text.to_string(),
     }
 }
+
+#[cfg(test)]
+mod shapes_tests;

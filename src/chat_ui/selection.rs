@@ -199,6 +199,12 @@ impl HisPick {
     pub(super) fn words(&self) -> &str {
         &self.text[self.range()]
     }
+
+    /// Whether `item`, which stands at the place of the message that this was made in, is a message of his that still ends in its words (the words of a helper's opening are the message without
+    /// its mark, and the room at the end of his box is no part of them). A Thread that is swapped, or one whose rows moved, has another message at that place.
+    pub(super) fn is_in(&self, item: Option<&Item>) -> bool {
+        matches!(item, Some(Item::User { text, .. }) if text.trim_end().ends_with(self.text.trim_end()))
+    }
 }
 
 /// The word that the byte place `at` is in, or the run of blanks or of marks that it is in: what a double press selects. A letter and the marks that stand on it are one thing, kept
@@ -414,9 +420,13 @@ impl ChatView {
     }
 
     /// What was picked in his words is let go of with the row that holds it: a row that the list no longer draws has no press that lets go of its words, so the pick would stay and come up as a bar over
-    /// the next click in an answer, with words that nothing shows as selected.
-    pub(super) fn let_go_of_his_pick_not_drawn(&mut self) {
-        if self.his_pick.as_ref().is_some_and(|pick| !self.spans.borrow().shows(pick.ix)) {
+    /// the next click in an answer, with words that nothing shows as selected. The same where the place of the pick holds another message now (the Thread was swapped for another's), whose row is drawn.
+    pub(super) fn let_go_of_his_pick_not_there(&mut self, cx: &App) {
+        let gone = self.his_pick.as_ref().is_some_and(|pick| {
+            let item = self.terminal.read(cx).chat().and_then(|log| log.items.get(pick.ix));
+            !pick.is_in(item) || !self.spans.borrow().shows(pick.ix)
+        });
+        if gone {
             self.his_pick = None;
         }
     }

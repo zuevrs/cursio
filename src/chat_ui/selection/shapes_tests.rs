@@ -58,3 +58,16 @@ fn a_drag_in_his_words_takes_a_whole_letter_a_whole_flag_and_never_half_of_eithe
     assert_eq!(pick("cafe\u{301}", 4, 4).range(), 4..4);
     assert_eq!(pick("a\u{1f1f7}\u{1f1fa}b", 5, 5).words(), "");
 }
+
+#[test]
+fn a_pick_is_in_a_message_of_his_that_still_ends_in_its_words_and_in_no_other_thing() {
+    let said_by_him = |text: &str| Item::User { text: text.into(), queued: false, files: Vec::new() };
+    let held = pick("fix the build", 0, 3);
+    assert!(held.is_in(Some(&said_by_him("fix the build"))));
+    assert!(held.is_in(Some(&said_by_him("fix the build\n\n"))), "the room at the end of his box is no part of his words");
+    assert!(held.is_in(Some(&said_by_him("Brief: fix the build"))), "a helper's opening is the message less its mark, which is the end of it");
+    // The place of the pick holds something else after the Thread was swapped for another's.
+    assert!(!held.is_in(Some(&said_by_him("run the tests"))), "another message of his at that place");
+    assert!(!held.is_in(Some(&Item::Said("fix the build".into()))), "what the agent said is not a message of his");
+    assert!(!held.is_in(None), "nothing at that place");
+}

@@ -55,3 +55,12 @@ fn an_address_in_angle_brackets_is_the_address_that_the_window_makes_a_link_of_a
     assert_eq!(plain_of("see <https://example.com/a?b=1&c=2> and <mailto:a@b.c>."), "see https://example.com/a?b=1&c=2 and mailto:a@b.c.");
     assert_eq!(plain_of("use <your-key> and <a:b c> and <x:y and <http://a b>"), "use <your-key> and <a:b c> and <x:y and <http://a b>");
 }
+
+#[test]
+fn a_line_of_ticks_that_has_ticks_after_them_is_a_span_of_code_and_no_fence() {
+    // The window sets this line as words with a span of code in them. Read as a fence it was dropped, with the words of the span, and the lines under it were taken for code.
+    assert_eq!(plain_of("```const x = 1``` is the way\nthen more words"), "const x = 1 is the way\nthen more words");
+    // A fence that names its language is still one, and so is one of tildes, which may have a tick in what it names.
+    assert_eq!(plain_of("```rust\nfn f() {}\n```\nafter"), "fn f() {}\nafter");
+    assert_eq!(plain_of("~~~a`b\ncode\n~~~\nafter"), "code\nafter");
+}

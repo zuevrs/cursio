@@ -178,14 +178,8 @@ pub fn plain_of(markdown: &str) -> String {
             }
             continue;
         }
-        let run = |mark: char| body.chars().take_while(|c| *c == mark).count();
-        if run('`') >= 3 {
-            fence = Some(('`', run('`')));
-            table_run = 0;
-            continue;
-        }
-        if run('~') >= 3 {
-            fence = Some(('~', run('~')));
+        if let Some(opened) = fence_opened(body) {
+            fence = Some(opened);
             table_run = 0;
             continue;
         }
@@ -242,6 +236,14 @@ pub fn plain_of(markdown: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// The mark and the length of the fence that a line opens, as the window reads it (`code_blocks::fence_open`): three or more backticks or tildes. A line of backticks that has another backtick after
+/// them is a span of code that happens to stand at the start of a line, not a fence, so its words are not dropped and the lines under it are not taken for code.
+fn fence_opened(body: &str) -> Option<(char, usize)> {
+    let mark = body.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let size = body.chars().take_while(|c| *c == mark).count();
+    (size >= 3 && !(mark == '`' && body[size..].contains('`'))).then_some((mark, size))
 }
 
 /// `---`, `***` or `___` alone on a line, spaces allowed between.
