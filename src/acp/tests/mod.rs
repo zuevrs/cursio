@@ -1085,6 +1085,8 @@ mod first_prompt_goes;
 mod async_tasks;
 // A helper of Claude Code that goes on in the background after the turn's answer: the prompt is answered at the result, the helper's rows are rows, and the model's follow-up is a turn of its own.
 mod claude_background_helpers;
+// The turn that the adapter begins by itself says that it is open with a task of the kind `turn`: a model that thinks for long is not done, and the cycle that was ended is over a quiet after.
+mod claude_own_turn_row;
 mod claude_helper_hand_over;
 // The Stop of a background task in the tray: the agent's own request, only where the frame of the task said it takes one, and what the agent says when it does not (b4762).
 mod async_task_stop;

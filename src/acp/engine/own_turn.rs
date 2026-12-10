@@ -10,7 +10,8 @@
 //! beginning of one. The turn is the Thread's own in every other way: Working with its Stop, the footer, the rail, and a message said meanwhile waits in the queue (or is taken
 //! into the turn by the agent's own steering, which is what Send now does). Only its end has to be guessed, for nothing says it: the agent has said nothing for `QUIET`
 //! with no call of it open and nothing asked of the person, or for `AFTER_USAGE` after the `usage_update` that it says when it has finished, or `AFTER_STOP` after a
-//! Stop at the most. A message that the agent refuses in the moment before its first word is sent again until the turn is over (`retry::ACTIVE_PROMPT_TRIES`).
+//! Stop at the most. A message that the agent refuses in the moment before its first word is sent again until the turn is over (`retry::ACTIVE_PROMPT_TRIES`). Claude Code's adapter does say that its
+//! turn is open, with a task of the kind `turn` that it ends with the cycle's result: while that task runs, a quiet of the model's thinking is no end (`says_its_turn_is_open`).
 //!
 //! omp over rpc does it when a helper of its has ended: omp hands the helper's words back as a run of its own, some seconds or a minute after the turn that started the helper was told Done
 //! (`acp/tests/omp_own_turns.rs`). The bridge tells the words as an ordinary session's, so the Thread took them for text with no turn at all: no Working, no Stop, and no second Done.
@@ -218,6 +219,13 @@ impl Engine {
         }
     }
 
+    /// Whether the agent itself says that the turn is still going: Claude Code's adapter opens a task of the kind `turn` ("Claude is working", `asyncTasks`) when its model begins a cycle with no
+    /// prompt open, and ends it with the cycle's result (seen with 0.112.0: the task and its end, in every cycle), so a model that thinks for longer than `QUIET` between two of its steps has not
+    /// finished, and the Thread does not say Done in the middle of its thought. The newest such row says it: one that nobody ended holds the turn for `LONGEST_SILENCE` at the most.
+    fn says_its_turn_is_open(&self) -> bool {
+        self.chat.roster.agents().iter().rev().find(|row| row.task_type.as_deref() == Some("turn")).is_some_and(|row| !row.status.is_over())
+    }
+
     /// Time passes: a turn of the agent's own is over when it has been quiet, or a little after a Stop.
     pub(super) fn own_turn_tick(&mut self, out: &mut Vec<Out>) {
         let Some((last, usage)) = self.own.as_ref().map(|own| (own.last, own.usage)) else {
@@ -228,7 +236,7 @@ impl Engine {
             return;
         }
         let silent = self.now.saturating_sub(last);
-        let waits = !self.asks.is_empty() || self.transcript.calls_open();
+        let waits = !self.asks.is_empty() || self.transcript.calls_open() || self.says_its_turn_is_open();
         let over = if let Some(stopped) = self.cancelling {
             silent >= AFTER_STOP_QUIET || self.now.saturating_sub(stopped) >= AFTER_STOP
         } else if let Some(usage) = usage {
