@@ -45,14 +45,25 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn of(root: &Path, said: u64) -> Stamp {
+    /// What the folder is stamped with, asked of it on a thread of its own (`stuck_disk`): none when it does not answer, and the window goes on without it.
+    fn of(root: &Path, said: u64) -> Option<Stamp> {
         let git = root.join(".git");
-        let written = |name: &str| {
-            let when = || std::fs::metadata(git.join(name)).and_then(|meta| meta.modified()).ok();
-            if git.is_dir() { when() } else { None }
-        };
-        Stamp { head: written("HEAD"), index: written("index"), said }
+        let (head, index) = crate::stuck_disk::within(root, crate::stuck_disk::PATIENCE, move || {
+            let written = |name: &str| {
+                let when = || std::fs::metadata(git.join(name)).and_then(|meta| meta.modified()).ok();
+                if git.is_dir() { when() } else { None }
+            };
+            (written("HEAD"), written("index"))
+        })?;
+        Some(Stamp { head, index, said })
     }
+}
+
+/// Whether a folder may be in another state than the last look found: what git wrote (`HEAD`, the index) in any folder, and what the agents in its panes said only in a folder that a tab in front
+/// is in. A tab behind is looked at again when git wrote, and else by the clock (`facts::STATUS_QUIET`): two hundred agents that are brought back each say how they are, and a `git status` for
+/// every one of those words was most of the git calls of the first minute.
+fn stamp_changed(seen: &Stamp, now: &Stamp, front: bool) -> bool {
+    seen.head != now.head || seen.index != now.index || (front && seen.said != now.said)
 }
 
 /// What a look at the git folder of a project found.
@@ -73,6 +84,8 @@ pub(super) struct FactsState {
     asked_at: Option<Instant>,
     /// The look at git that is going on: never two at once.
     reading: Option<Task<()>>,
+    /// The folders that did not answer and were said so: said once, and again only after one has answered in between.
+    silent: std::collections::HashSet<PathBuf>,
     /// The last thing each pane's agent said.
     said: HashMap<PaneId, Said>,
     /// The last few things each pane's agent said, with when this window saw each: what a grown card of the Board lists as steps.
@@ -235,14 +248,23 @@ impl Workspace {
             }
         }
         self.facts.seen.retain(|root, _| roots.iter().any(|(known, ..)| known == root));
+        // A folder that does not answer is said so once, quietly, and is left alone until it does.
+        for (root, ..) in &roots {
+            if !crate::stuck_disk::not_answering(root) {
+                self.facts.silent.remove(root);
+            } else if self.facts.silent.insert(root.clone()) {
+                let shown = projects::shown(root, crate::procinfo::home().as_deref());
+                cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not answering.", shown = shown)));
+            }
+        }
         let mut due: Vec<(PathBuf, bool, Stamp)> = roots
             .into_iter()
             .filter_map(|(root, front, branch, said)| {
                 let seen = self.facts.seen.get(&root);
-                let stamp = Stamp::of(&root, said);
+                let stamp = Stamp::of(&root, said)?;
                 // Another branch than the one that was looked at, what git keeps written, or an agent that said something.
                 let changed = seen.is_some_and(|(_, seen)| {
-                    head_name(&seen.head).is_some_and(|head| Some(head) != branch.as_deref()) || seen.stamp != stamp
+                    head_name(&seen.head).is_some_and(|head| Some(head) != branch.as_deref()) || stamp_changed(&seen.stamp, &stamp, front)
                 });
                 facts::status_due(seen.map(|(at, _)| *at), false, changed, front, now).then_some((root, front, stamp))
             })

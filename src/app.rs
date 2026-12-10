@@ -88,6 +88,8 @@ pub(crate) fn window_options(config: &Config, window_bounds: WindowBounds, displ
 }
 
 pub fn run() {
+    crate::start_log::begin();
+    crate::start_log::once("run");
     crate::logging::init();
     // The window's own log (`window.log`, build137 t5): what happened to this window, for a person who finds it black or gone. A scripted run is a
     // test and leaves nothing behind.
@@ -120,7 +122,9 @@ pub fn run() {
     }
     // A server that could not be reached is told on the command line, and in the window as well (`Workspace::tell_no_server`): the person who opens Cursio from the Dock never sees
     // the line, and finds out that nothing is kept only when it is gone.
+    crate::start_log::once("config_read");
     let (session, no_server) = connect_or_inside(persistent, Session::connect);
+    crate::start_log::once("server_connected");
     if let Some(error) = &no_server {
         eprintln!(
             "cursio: the session server is not available ({error}); \
@@ -132,6 +136,7 @@ pub fn run() {
     } else {
         State::default()
     };
+    crate::start_log::once_with("state_loaded", state.tabs.len());
     // A server of the window's own ends with the process, and the kernel hangs up the terminal of every pane at that very moment, while
     // the programs on them may be asking it something in their own handlers of the hang-up (macOS 26.5.1 went down on that four times).
     // So the programs are hung up on first, here, and given the time to go.
@@ -333,8 +338,10 @@ pub fn run() {
             }
             #[cfg(windows)]
             backdrop::wear(window, behind, scheme.family == Appearance::Dark, look.tint);
+            crate::start_log::once("window_made");
             let shell =
                 cx.new(|cx| Shell::new(scheme, config, session, state, scripted, window, cx));
+            crate::start_log::once("shell_made");
             // Whatever ends the window, what it keeps is written down first.
             window.on_window_should_close(cx, {
                 let shell = shell.downgrade();
@@ -346,6 +353,7 @@ pub fn run() {
             });
             shell
         });
+        crate::start_log::once("window_opened");
         let (window, shell) = match opened {
             Ok(opened) => opened,
             Err(error) => {

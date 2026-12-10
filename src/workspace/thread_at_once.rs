@@ -144,6 +144,7 @@ impl Workspace {
                 // What the agent's own record says is what was said. Where it says nothing (no database, a shape that was not seen, no `sqlite3`, a session that
                 // it does not hold) the Thread shows the words that it left, as one of an agent that has no record does.
                 let from_record = !rows.is_empty();
+                let counted = rows.len();
                 let shown = this.panes.get(&id).is_some_and(|pane| {
                     pane.terminal.update(cx, |terminal, cx| {
                         if from_record {
@@ -156,6 +157,7 @@ impl Workspace {
                 });
                 if from_record && shown {
                     Workspace::mark_start(id, Stage::TailShown);
+                    crate::start_log::note("thread_rows", counted);
                 }
             });
         })

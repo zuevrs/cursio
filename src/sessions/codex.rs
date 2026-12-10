@@ -220,7 +220,7 @@ fn collect_rollouts(dir: &Path, into: &mut Vec<PathBuf>, depth: usize, ends: &[&
 
 /// What the first lines of a rollout say: the session's id, the folder it was in (when the file says), what was asked first, and, for a file
 /// that a rewound thread went on in, the thread's first file that it goes on from (`history_base`: the thread, and how many bytes of that file are the thread's).
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Head {
     id: Option<String>,
     cwd: Option<PathBuf>,
@@ -251,7 +251,12 @@ fn header_of(line: &Line) -> Option<Head> {
     })
 }
 
+/// What a rollout's head says, kept while the file is as it was (`head_index`, which is told to begin again when this says more or says it otherwise).
 fn head_of(path: &Path) -> Option<Head> {
+    super::head_index::cached("codex", path, || read_head_of(path))
+}
+
+fn read_head_of(path: &Path) -> Option<Head> {
     let mut head = Head::default();
     let mut header = false;
     read_lines(path, |index, line| {

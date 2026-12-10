@@ -1510,6 +1510,7 @@ pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach
 
 /// What the first lines of a Claude Code session say: where it was, what
 /// was asked first, and the name it has.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct ClaudeHead {
     pub(crate) cwd: Option<PathBuf>,
     /// What was asked first, in a line.
@@ -1583,8 +1584,16 @@ pub(crate) fn claude_head(path: &Path) -> Option<ClaudeHead> {
     claude_head_to(path, HEAD)
 }
 
-/// The same, reading no more than `limit` bytes of the file from its start, and for a file that goes on past that, the end of it for names.
+/// The same, reading no more than `limit` bytes of the file from its start, and for a file that goes on past that, the end of it for names. What a list's head says of a file
+/// is kept while the file is as it was (`head_index`, which is told to begin again when this says more or says it otherwise); the longer read of one session is not.
 pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
+    if limit == HEAD {
+        return crate::sessions::head_index::cached("claude", path, || read_claude_head(path, limit));
+    }
+    read_claude_head(path, limit)
+}
+
+fn read_claude_head(path: &Path, limit: u64) -> Option<ClaudeHead> {
     let mut head = ClaudeHead { cwd: None, title: None, name: None };
     let mut names = Names::default();
     for line in head_lines(path, limit)? {

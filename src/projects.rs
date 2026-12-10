@@ -186,14 +186,47 @@ pub fn files_root_of(dir: &Path, remembered: &[PathBuf], home: Option<&Path>) ->
 /// Of the remembered folders, the one that holds `dir` and is the deepest, which is the nearest to it (the one that was
 /// remembered first among two as deep, and so the later in the list).
 pub fn nearest_folder<'a>(dir: &Path, remembered: &'a [PathBuf]) -> Option<&'a Path> {
-    let mut nearest: Option<(&PathBuf, usize)> = None;
-    for root in remembered.iter().filter(|root| contains(root, dir)) {
-        let depth = root.components().count();
-        if nearest.is_none_or(|(_, deepest)| depth > deepest) {
-            nearest = Some((root, depth));
-        }
+    Known::new(remembered).nearest(dir)
+}
+
+/// The remembered folders with their links followed, asked of the disk once for a whole round of lookups: two hundred panes in a few dozen folders asked each remembered folder for its real path once
+/// for every pane, every second and a half.
+pub struct Known<'a> {
+    roots: &'a [PathBuf],
+    real: Vec<std::cell::OnceCell<Option<PathBuf>>>,
+}
+
+impl<'a> Known<'a> {
+    pub fn new(roots: &'a [PathBuf]) -> Known<'a> {
+        Known { roots, real: roots.iter().map(|_| std::cell::OnceCell::new()).collect() }
     }
-    nearest.map(|(root, _)| root.as_path())
+
+    /// `nearest_folder` of the folders that this holds. A folder that is plainly below a remembered one (by its path) asks the disk for nothing; one that is not is compared by the real paths of both,
+    /// the remembered one's asked once and the folder's once.
+    pub fn nearest(&self, dir: &Path) -> Option<&'a Path> {
+        let real_dir = std::cell::OnceCell::new();
+        let mut nearest: Option<(&PathBuf, usize)> = None;
+        for (root, real) in self.roots.iter().zip(&self.real) {
+            let within = crate::os_fs::is_within(dir, root)
+                || match (real.get_or_init(|| crate::os_fs::canonical(root).ok()), real_dir.get_or_init(|| crate::os_fs::canonical(dir).ok())) {
+                    (Some(root), Some(dir)) => crate::os_fs::is_within(dir, root),
+                    _ => false,
+                };
+            if !within {
+                continue;
+            }
+            let depth = root.components().count();
+            if nearest.is_none_or(|(_, deepest)| depth > deepest) {
+                nearest = Some((root, depth));
+            }
+        }
+        nearest.map(|(root, _)| root.as_path())
+    }
+
+    /// `find_among` of the folders that this holds.
+    pub fn find(&self, dir: &Path, home: Option<&Path>) -> Option<Found> {
+        find_in(dir, self.nearest(dir), home)
+    }
 }
 
 /// What a root is by what is in it: a `.git` makes it a repository, and a folder without one is a plain folder.
@@ -839,6 +872,26 @@ mod tests {
         for outside in [home.join("Notes2"), home.join("Downloads"), home.clone()] {
             assert_eq!(find_among(&outside, &remembered, Some(&home)), None, "{outside:?}");
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remembered_folders_asked_together_know_a_folder_that_is_reached_through_a_link() {
+        let (dir, home) = a_home("known");
+        let notes = home.join("Notes");
+        let link = home.join("Shortcut");
+        std::os::unix::fs::symlink(&notes, &link).unwrap();
+        fs::create_dir_all(notes.join("daily")).unwrap();
+        let remembered = [link.clone(), home.join("Elsewhere")];
+        let known = Known::new(&remembered);
+        // The folder is below the remembered one by its real path only; the one beside it and a folder that is not there are not.
+        assert_eq!(known.nearest(&notes.join("daily")), Some(link.as_path()));
+        assert_eq!(known.nearest(&link.join("daily")), Some(link.as_path()), "below it by its own path");
+        assert_eq!(known.nearest(&home.join("Downloads")), None);
+        assert_eq!(known.nearest(&home.join("Gone/deeper")), None);
+        // Asked again, with the answers kept, it says the same.
+        assert_eq!(known.nearest(&notes.join("daily")), Some(link.as_path()));
         let _ = fs::remove_dir_all(&dir);
     }
 

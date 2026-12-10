@@ -118,6 +118,9 @@ mod roster_logic_tests;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;
+mod lazy_shells;
+#[cfg(test)]
+mod stuck_folder_tests;
 mod editor_door;
 mod omp_door;
 mod git_asks;
@@ -3602,6 +3605,7 @@ impl Render for Workspace {
             self.note_one_row(false, false, &[], 0.0, window);
             return self.render_empty(window, cx);
         }
+        crate::start_log::once_with("tabs_drawn", self.tabs.len());
         // In Zen mode the tab in front shows the one pane that has the keyboard, decided before anything is laid out (`zen.rs`).
         self.zen_hold();
         // The tab in front is always in the strip: a tab that came to the front from another project (a notification, the palette, the Board, a hook) takes the strip's scope

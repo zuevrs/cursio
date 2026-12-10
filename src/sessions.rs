@@ -70,6 +70,15 @@ mod omp_home_names_tests;
 // omp 19 writes a conversation on in a new file when the first is held by another program: the list has one row for the two.
 #[cfg(test)]
 mod omp_chain_tests;
+// A project's list says whether it was cut from the one read of the files, and a list of every folder too (the card read the files a second time to find out).
+#[cfg(test)]
+mod counted_tests;
+// The heads of the files that a list read are kept between lists, and a file that changed is read again.
+#[cfg(test)]
+mod head_index_lists_tests;
+// The first rows of a project's list from the newest files only.
+#[cfg(test)]
+mod first_rows_tests;
 // The cut of a project's list to the newest rows leaves every agent its newest ones, so a busy agent does not push a quiet one out of the list.
 #[cfg(test)]
 mod fair_cut_tests;
@@ -113,7 +122,9 @@ pub use live::homes_here;
 pub(crate) use live::homes_for_test;
 // The sessions of every folder: the window's list of "All folders", and what `cursio sessions --find` looks through, so a build with no window has it too.
 mod everywhere;
-pub use everywhere::earlier_everywhere;
+pub use everywhere::{earlier_everywhere, earlier_everywhere_counted};
+// What the heads of the files said, kept from one list to the next, so that a list of a thousand files is a thousand stats.
+pub(crate) mod head_index;
 // The sessions that run right now on this computer, whoever started them, for the group `Running` of the Sessions panel (design41):
 // what each source says as plain data, and the one `merge` that makes a list of them.
 mod running;
@@ -190,6 +201,11 @@ pub struct Reach<'a> {
 impl Reach<'_> {
     /// Every file that the earlier sessions of a project may be in.
     pub(crate) const ALL: Reach<'static> = Reach { files: MOST_FILES, since: None, only: None };
+
+    /// Only the newest `files` of an agent's files of a project.
+    pub(crate) fn newest(files: usize) -> Reach<'static> {
+        Reach { files, since: None, only: None }
+    }
 
     /// The one session `id`, however old and however many files its folder has.
     pub(crate) fn one(id: &str) -> Reach<'_> {
@@ -911,6 +927,12 @@ pub(crate) fn project_roots(root: &Path) -> Vec<PathBuf> {
 /// does not list (dsh's logs, the one-offs of `Write for me`) would otherwise have them take the places of sessions that are listed, and show
 /// fewer than `most` rows, with no `More sessions`, while real sessions stood behind them (build164 s5).
 fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool) -> Vec<Past> {
+    earlier_where_counted(root, homes, most, now, keep, Reach::ALL).0
+}
+
+/// `earlier_where`, and with the rows how many there were before the cut to `most`: more than `most` is a list that was cut, which a second read for `most + 1` rows used to be
+/// asked to tell (the cut keeps `most` rows whenever there are more of them, so the two say the same, and the files are read once).
+fn earlier_where_counted(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool, reach: Reach<'_>) -> (Vec<Past>, usize) {
     let roots = project_roots(root);
     let mut all = Vec::new();
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
@@ -920,9 +942,11 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
             continue;
         }
         if let Some(store) = product.spec().sessions {
-            all.extend(store.sessions(&roots, store.home_in(homes), now, false, Reach::ALL));
+            all.extend(store.sessions(&roots, store.home_in(homes), now, false, reach));
         }
     }
+    // What the heads said of the files is written down for the next list (`head_index`).
+    head_index::flush();
     // A session that a Thread of this folder recorded and that omp or pi filed in another folder (omp, begun in the home folder, works in `/tmp`): the
     // Thread knows the folder it was begun in, the agent's file says only where the agent was (`filed::recorded_in`, fix174).
     let recorded = filed::recorded_in(&roots, homes, now, &all);
@@ -936,7 +960,8 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
     // file's: the older would be gone back to as a second session, and what it used would be counted twice. A row with no id is told from none.
     let mut seen = std::collections::HashSet::new();
     all.retain(|past| past.id.is_empty() || seen.insert((past.product, past.id.clone())));
-    fair_cut(all, most)
+    let total = all.len();
+    (fair_cut(all, most), total)
 }
 
 /// How many of its newest rows each agent keeps in the cut of a list whatever the times of the other agents' rows are (`fair_cut`).
@@ -976,7 +1001,28 @@ fn fair_cut(rows: Vec<Past>, most: usize) -> Vec<Past> {
 /// `Write for me` are left out as well (`one_off`): `earlier` keeps them for `Spend`, which reads what a session used. They are left out
 /// BEFORE the cut to the newest `most`, so that a project of 150 one-offs and 100 sessions lists its 100 (build164 s5).
 pub fn earlier_listed(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
-    earlier_where(root, homes, most, now, |past| past.product.spec().asked_sessions.is_none() && !one_off::hidden(past))
+    earlier_listed_counted(root, homes, most, now).0
+}
+
+/// `earlier_listed` and whether the project has more sessions than the `most` that it returns: the Sessions card asks for both of the one read of the files.
+pub fn earlier_listed_counted(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> (Vec<Past>, bool) {
+    let (rows, total) = earlier_where_counted(root, homes, most, now, listed_by_files, Reach::ALL);
+    (rows, total > most)
+}
+
+/// What the card lists of files: not the agents whose list is what they say they have, and not the one-offs.
+fn listed_by_files(past: &Past) -> bool {
+    past.product.spec().asked_sessions.is_none() && !one_off::hidden(past)
+}
+
+/// How many of the newest files of each agent the first read of a project's list looks into (`earlier_listed_first`).
+const FIRST_FILES: usize = 48;
+
+/// The newest rows of what `earlier_listed` lists, from the newest files of each agent only, so that the first rows of a project with thousands of sessions are known as soon as a
+/// few dozen files are read, and not when the heads of all of them are (the Sessions card shows them at once and reads the rest behind them). The rows are the newest of those files:
+/// an agent whose files are mostly of other projects (Codex keeps one folder for all) may have fewer here than it has.
+pub fn earlier_listed_first(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
+    earlier_where_counted(root, homes, most, now, listed_by_files, Reach::newest(FIRST_FILES)).0
 }
 
 fn dsh_session_dirs(homes: &Homes) -> Vec<PathBuf> {

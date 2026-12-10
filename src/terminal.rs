@@ -446,6 +446,9 @@ pub struct Terminal {
     initial_command: Option<String>,
     /// Held back from starting on the server until its stagger turn comes (`workspace/carry_on`).
     hold_launch: bool,
+    /// The shell of a pane that no one is looking at, made again after the server was replaced: it is started when the pane is drawn, when its tab comes to the front, or when its turn comes in the slow line
+    /// that starts the rest (`workspace/lazy_shells`), and not with the window, where two hundred of them at once were the first seconds of the app.
+    lazy_launch: bool,
     /// The hold is the wait for an agent to say which conversation the screen it came from was in (`finds_the_conversation`): the Thread says that it looks while it lasts.
     finding: bool,
     /// The agent was asked which conversation the screen was in and did not say (it ended, or the time ran out): see `lookup_unanswered`.
@@ -628,6 +631,7 @@ impl Terminal {
             cell_h: 0,
         });
         this.link = Link::Live;
+        crate::start_log::note("pane_attach", info.id);
         // The server's picture of a pane of another Computer can be long in coming (a history over a slow line is one frame), and the pane is blank
         // until it is whole: after `LOADING_AFTER` it says where it is waiting for. A pane of this Mac has nothing to say (`machine_name`).
         if session.machine_name().is_some() {
@@ -779,6 +783,7 @@ impl Terminal {
             chat_command: None,
             initial_command: None,
             hold_launch: false,
+            lazy_launch: false,
             finding: false,
             unanswered: false,
             resuming_until: None,
@@ -1533,6 +1538,30 @@ impl Terminal {
         cx.notify();
     }
 
+    /// Holds the start of a plain shell that waits to be asked for, until it is wanted (`lazy_launch`). True where it is held now: a pane that is an agent's (a line to run, a Thread, a hold of its own),
+    /// or that is started already, is never held here.
+    pub fn hold_until_wanted(&mut self) -> bool {
+        if self.hold_launch || self.chat.is_some() || self.initial_command.is_some() || self.chat_command.is_some() || self.program.is_some() || !matches!(self.link, Link::Waiting { .. }) {
+            return false;
+        }
+        self.lazy_launch = true;
+        true
+    }
+
+    /// Whether the start of the shell is held until it is wanted.
+    pub fn is_held_until_wanted(&self) -> bool {
+        self.lazy_launch
+    }
+
+    /// Asks for the shell of a pane that was held until it is wanted. Nothing is done for any other pane.
+    pub fn start_when_wanted(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.lazy_launch) {
+            return;
+        }
+        self.launch();
+        cx.notify();
+    }
+
     /// Releases a staggered pane to start on the session server (`workspace/carry_on`).
     pub fn release_stagger(&mut self, cx: &mut Context<Self>) {
         if !self.hold_launch {
@@ -2263,6 +2292,8 @@ impl Terminal {
             }
         }
         if matches!(self.link, Link::Waiting { .. }) {
+            // A pane that is drawn is looked at: its shell is asked for now.
+            self.lazy_launch = false;
             self.launch();
         } else if self.size_held && self.sent.is_some() {
             // The window holds the size back for a move of the pane's edge (`hold_size`): the text above has it, and the program is told when the hold is let go. A program that was told no size is not held:
@@ -2337,7 +2368,7 @@ impl Terminal {
 
     /// Asks the server to start the shell, at the size the pane has now.
     fn launch(&mut self) {
-        if self.hold_launch {
+        if self.hold_launch || self.lazy_launch {
             return;
         }
         let Link::Waiting { cwd, input } = &mut self.link else {
@@ -2363,6 +2394,7 @@ impl Terminal {
         self.link = Link::Live;
         self.sent = Some(wanted);
         self._grace = None;
+        crate::start_log::note("pane_spawn", self.id);
         // What was typed while the shell waited to be asked for goes out once, behind the request that starts it (the server takes the two in
         // the order they were sent): nothing of it is kept, so a pane that is started again is never sent it a second time (`b510`).
         let held = std::mem::take(&mut *self.held_input.borrow_mut());
@@ -3366,6 +3398,11 @@ mod smooth_resize_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_held_tests.rs"]
 mod held_tests;
+
+/// The shell of a pane that no one is looking at waits until it is wanted (`hold_until_wanted`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_lazy_tests.rs"]
+mod lazy_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_hostile_title_tests.rs"]

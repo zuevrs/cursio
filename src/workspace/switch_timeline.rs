@@ -18,6 +18,10 @@ use std::collections::HashMap;
 
 /// How often the window looks at a pane whose start is on the clock: as often as the card that stands over a pane that is switched.
 const LOOK: Duration = Duration::from_millis(33);
+
+/// How often a start is looked at in a pane that is not in a tab in front: the start of a pane that nobody pressed and nobody looks at does not need the times of a person's switch, and two hundred
+/// panes that are brought back after a restart were two hundred looks every 33 ms for a minute and a half.
+const LOOK_BEHIND: Duration = Duration::from_millis(250);
 /// A start that the window began to put on the clock this long ago is the same start when the switch that made it says so a moment later
 /// (`start_clock` for a pane that `spawn_pane` already put there).
 const SAME_START: Duration = Duration::from_secs(5);
@@ -145,7 +149,8 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
             if seen.screen_up && way == Way::ToTerminal {
                 this.clock.mark(Stage::TuiFirstScreen, ms);
             }
-            ended |= this.clock.has(Stage::last_for(way));
+            // The program behind the pane is over: nothing more comes of this start, and it is not looked at for the minute and a half that is left.
+            ended |= seen.over || this.clock.has(Stage::last_for(way));
         }
         ended
     };
@@ -176,6 +181,11 @@ fn stopped_by(seen: Option<Seen>, silent: bool) -> Stopped {
         Some(_) if silent => Stopped::Silent,
         Some(_) => Stopped::GaveUp,
     }
+}
+
+/// Whether the start of `way` is done when the agent's own screen is up, which is what the look at the pane's screen is for.
+fn looks_at_screen(way: Way) -> bool {
+    way == Way::ToTerminal
 }
 
 /// Whether a pane closed at once says anything: it got as far as being asked for something.
@@ -231,10 +241,17 @@ impl Workspace {
         GOING.with(|all| all.borrow().get(&id).and_then(|going| going.clock.carry()))
     }
 
+    /// How long to wait between two looks at the start of the pane `id`: a blink for a pane that is in front, longer for the rest.
+    fn look_every(&self, id: PaneId) -> Duration {
+        let in_front = self.tabs.get(self.active).is_some_and(|tab| self.float.panes(tab).contains(&id));
+        if in_front { LOOK } else { LOOK_BEHIND }
+    }
+
     fn watch_start(&mut self, id: PaneId, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(LOOK).await;
+                let wait = this.update(cx, |this, _| this.look_every(id)).unwrap_or(LOOK);
+                cx.background_executor().timer(wait).await;
                 if !this.update(cx, |this, cx| this.look_at_start(id, cx)).unwrap_or(false) {
                     break;
                 }
@@ -267,8 +284,9 @@ impl Workspace {
             let (rows, ready, field, preview, swapped, login) = terminal.chat().map_or((false, false, false, false, false, false), |log| {
                 (!log.items.is_empty(), log.ready, log.ready || crate::chat_states::takes_words_while_starting(log), log.previewing(), log.swaps > 0, log.login)
             });
-            // The same look as the card's (`switch_seen`): a program that is over is no screen that came up.
-            let screen_up = switch_cover::terminal_screen_is_up(terminal);
+            // The same look as the card's (`switch_seen`): a program that is over is no screen that came up. Only the start of a Terminal is a screen that comes up: the text of the screen of a Thread's pane
+            // is not read for nothing.
+            let screen_up = GOING.with(|all| all.borrow().get(&id).is_some_and(|going| looks_at_screen(going.clock.way()))) && switch_cover::terminal_screen_is_up(terminal);
             let over = terminal.exited.is_some() || terminal.ended().is_some();
             Seen { rows, ready, field, preview, swapped, screen_up, over, login }
         });

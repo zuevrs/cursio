@@ -360,6 +360,7 @@ impl Workspace {
     /// restarted), the arrangement comes back with fresh shells in the same
     /// folders.
     pub(super) fn restore(&mut self, state: &State, window: &mut Window, cx: &mut Context<Self>) {
+        crate::start_log::once_with("restore_begin", state.tabs.len());
         let live: HashMap<u32, PaneInfo> = self
             .session
             .panes()
@@ -657,6 +658,8 @@ impl Workspace {
             }
             self.apply_carry_on_after_restore(cx);
             self.carry_on_there(window, cx);
+            // The shells of the tabs that are not in front are started behind the window, not with it (`lazy_shells`).
+            self.hold_back_hidden_shells(cx);
         }
 
         // Panes the server runs that no tab shows: a child that a pane here began joins its parent's tab when there is room
@@ -723,6 +726,7 @@ impl Workspace {
                 self.show_page(id, window, cx);
             }
         }
+        crate::start_log::once_with("restore_end", self.panes.len());
         self.touch(cx);
     }
 
@@ -1295,6 +1299,8 @@ impl Workspace {
         if let Some(tab) = self.tabs.get(self.active) {
             self.goto.visit(tab.id);
         }
+        // The shells of the tab that is in front now are asked for, if they were held back until they are wanted (`lazy_shells`).
+        self.start_shells_in_front(cx);
         // Back and Forward: this is every way to a tab and to a pane, so a place is noted here and nowhere else (`nav_history.rs`).
         self.note_place(false);
         // The pane that has the keyboard goes to the front of the ones that had it (`pane_trail.rs`).

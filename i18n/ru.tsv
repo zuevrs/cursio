@@ -3027,6 +3027,7 @@ Start a new Thread to try again.	Начните новый Тред, чтобы 
 Your message was not sent: it is back in the field.	Ваше сообщение не отправлено: оно вернулось в поле.	Ваши сообщения не отправлены: они вернулись в поле.	Ваши сообщения не отправлены: они вернулись в поле.
 The folder of this Thread is gone. Start a new Thread in the project to go on.	Папки этого Треда больше нет. Начните новый Тред в проекте, чтобы продолжить.
 {shown} is not there any more.	{shown} больше нет.
+{shown} is not answering.	{shown} не отвечает.
 the folder of this Thread is gone ({shown}): start a new Thread in the project to go on	папки этого Треда больше нет ({shown}): начните новый Тред в проекте, чтобы продолжить
 # src/acp/engine/keep.rs
 This turn cannot be undone	Этот ход нельзя отменить
@@ -5963,6 +5964,7 @@ No project yet	Проекта пока нет
 is not there any more	больше нет
 cannot be read	не удаётся прочитать
 is not a folder	не папка
+is not answering	не отвечает
 # src/workspace/project_lock.rs
 Lock tabs	Заблокировать вкладки
 Unlock tabs	Разблокировать вкладки

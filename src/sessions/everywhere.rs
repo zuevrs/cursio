@@ -19,6 +19,19 @@ struct Candidate {
 /// The sessions that are over, in any folder, the newest first, at most `most` of them. A session that is going on right
 /// now is left out, as it is for a project.
 pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
+    fair_cut(everywhere_found(homes, most, most, now), most)
+}
+
+/// `earlier_everywhere`, and whether there are more sessions than the `most` that it returns: the files are read until one more than `most` rows is found, once, where a second read
+/// for `most + 1` rows used to be asked to tell it.
+pub fn earlier_everywhere_counted(homes: &Homes, most: usize, now: SystemTime) -> (Vec<Past>, bool) {
+    let found = everywhere_found(homes, most, most + 1, now);
+    let more = found.len() > most;
+    (fair_cut(found, most), more)
+}
+
+/// The rows of the files, newest first until `stop_at` rows are found and then as far as each agent needs for its newest `PER_AGENT`, and what Codex lists: not yet cut to `most`.
+fn everywhere_found(homes: &Homes, most: usize, stop_at: usize, now: SystemTime) -> Vec<Past> {
     let mut candidates = Vec::new();
     claude_files(&homes.claude, &mut candidates);
     omp_files(Product::Omp, &homes.omp, &mut candidates);
@@ -27,7 +40,7 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     }
     candidates.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.path.cmp(&b.path)));
     let live = claude_live(&homes.claude);
-    let limit = most.saturating_mul(SLACK).max(most + 8);
+    let limit = stop_at.saturating_mul(SLACK).max(stop_at + 8);
     // A one-off session of `Write for me` is not counted: the list is of what a person did.
     let read = |candidate: &Candidate| read_head(candidate, &live, now).filter(|past| !one_off::hidden(past));
     let mut found = Vec::new();
@@ -35,7 +48,7 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     for candidate in candidates.iter().take(limit) {
         *looked_at.entry(candidate.product).or_default() += 1;
         found.extend(read(candidate));
-        if found.len() >= most {
+        if found.len() >= stop_at {
             break;
         }
     }
@@ -60,8 +73,9 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     found.extend(codex::all(&homes.codex, most, None, now, false));
     found.retain(|past| !one_off::hidden(past));
     found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
-    // The newest `most`, but for the newest of each agent, as the list of a project is cut (`fair_cut`).
-    fair_cut(found, most)
+    // What the heads said of the files is written down for the next list (`head_index`).
+    super::head_index::flush();
+    found
 }
 
 /// The session a file tells of, when it tells of one that is over.

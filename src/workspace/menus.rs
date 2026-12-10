@@ -19,6 +19,9 @@ pub(super) enum PaneMenuKind {
 /// How far above the bottom of its box the words of the caption of a list stand.
 const CAPTION_BELOW: f32 = 2.0;
 
+/// How long after the program began git is not asked what has changed in the project that is shown: the first frame does not need it, and a start with a big project should not begin with it.
+const CHANGES_CALM_AT_START: Duration = Duration::from_millis(1500);
+
 /// Why `Open scrollback in editor` is greyed: the words of the palette's door when no editor is found (`editor::nobody`, pinned equal).
 const NO_EDITOR: &str = tr_const!("No editor was found: Cursor, Zed or VS Code. Install one of them, then try again");
 
@@ -1205,7 +1208,8 @@ impl Workspace {
             (None, _) => None,
         };
         let floor = if seen { Duration::ZERO } else { CHANGES_EVERY };
-        let held = changes_held(floor, self.files.changes_took, self.files.changes_at.map(|at| at.elapsed()));
+        // What git says of the changes is not in the first frame: it is asked once the window has had a moment to draw.
+        let held = changes_held(floor, self.files.changes_took, self.files.changes_at.map(|at| at.elapsed())).max(crate::start_log::calm_left(CHANGES_CALM_AT_START));
         if !held.is_zero() {
             if seen {
                 self.files.changes_again = true;

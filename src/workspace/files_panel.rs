@@ -239,6 +239,9 @@ pub(super) fn docks_saved(state: &State) -> (Group, Dock) {
     (sessions, files)
 }
 
+/// How long after the program began that what agents say does not wake the panels of the files.
+const NUDGE_CALM_AT_START: Duration = Duration::from_secs(30);
+
 impl Workspace {
     // ---- the panels --------------------------------------------------------
 
@@ -911,6 +914,11 @@ impl Workspace {
     /// tell. The first word wakes the panels at once, and a burst of them is a wake a second.
     pub(super) fn nudge_card(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if !self.files.open {
+            return;
+        }
+        // Two hundred agents that are brought back one after another each say how they are, and none of them has written anything yet: the panels are not woken for that (a file that is
+        // written is heard by the listening to the folder, and the timer looks as it always did).
+        if !crate::start_log::calm_left(NUDGE_CALM_AT_START).is_zero() {
             return;
         }
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root()) else { return };

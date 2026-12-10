@@ -764,6 +764,7 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
 
 /// What the first lines of a session of omp or pi say: its id and where it was, and
 /// a title: the name it was given, else the one omp wrote for it, else what was asked first.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct OmpHead {
     pub(crate) id: Option<String>,
     pub(crate) cwd: Option<PathBuf>,
@@ -785,8 +786,17 @@ pub(crate) fn omp_head(path: &Path, product: Product) -> Option<OmpHead> {
     omp_head_to(path, product, HEAD)
 }
 
-/// The same, reading no more than `limit` bytes of the file.
+/// The same, reading no more than `limit` bytes of the file. What a list's head says of a file is kept while the file is as it was (`head_index`, which is told to begin again
+/// when this says more or says it otherwise); the longer read of one session is not.
 pub(crate) fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<OmpHead> {
+    if limit == HEAD {
+        let kind = if product == Product::Pi { "pi" } else { "omp" };
+        return crate::sessions::head_index::cached(kind, path, || read_omp_head(path, product, limit));
+    }
+    read_omp_head(path, product, limit)
+}
+
+fn read_omp_head(path: &Path, product: Product, limit: u64) -> Option<OmpHead> {
     let mut head = OmpHead { id: None, cwd: None, title: None, continues: None };
     let mut asked_first = None;
     let mut named = None;

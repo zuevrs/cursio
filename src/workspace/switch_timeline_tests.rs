@@ -197,6 +197,28 @@ fn a_start_whose_programs_noted_something_and_did_not_end_is_a_start_that_did_no
 }
 
 #[test]
+fn a_start_whose_program_is_over_ends_at_the_look_that_finds_it() {
+    // Not after the minute and a half that is left: nothing more comes of a program that is over, and a pane that is looked at for nothing is looked at two hundred times when two hundred are brought back.
+    for way in [Way::NewThread, Way::ToThread, Way::ToTerminal] {
+        let record = stopped_at(way, false, 7, Some(Seen { over: true, ..Seen::default() }), 800);
+        assert_eq!(record.stopped, Some(Stopped::AgentEnded), "{way:?}");
+        assert!(!record.done, "{way:?}");
+    }
+    // A pane that is not over is looked at again.
+    let pressed = Instant::now();
+    let mut all = HashMap::new();
+    all.insert(7, going(Way::NewThread, pressed, false));
+    assert!(advance(&mut all, 7, Some(Seen { rows: true, ..Seen::default() }), after(pressed, 800)).is_none());
+}
+
+#[test]
+fn only_the_start_of_a_terminal_reads_the_text_of_the_screen() {
+    assert!(looks_at_screen(Way::ToTerminal));
+    assert!(!looks_at_screen(Way::NewThread));
+    assert!(!looks_at_screen(Way::ToThread));
+}
+
+#[test]
 fn a_start_that_came_to_its_last_stage_has_no_cause() {
     for (way, seen) in [(Way::NewThread, Seen { ready: true, ..Seen::default() }), (Way::ToTerminal, Seen { screen_up: true, ..Seen::default() })] {
         // The look that finds the end finds the pane over or asking too, and the end is what it says.

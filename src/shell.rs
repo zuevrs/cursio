@@ -4962,6 +4962,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The root view: one count for each frame that draws the window (`frame_log.rs`).
         crate::frame_log::count(crate::frame_log::FRAMES);
+        crate::start_log::once("first_frame");
         self.note_window(window, cx);
         let body = match &self.list[self.active].slot {
             Slot::Ready { workspace, .. } => workspace.clone().into_any_element(),

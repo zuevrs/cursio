@@ -312,6 +312,7 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
         Ok(watcher)
     };
     let listening = kept(listen()?);
+    crate::start_log::note("project_watch", rules.root.display());
     let slot = Arc::clone(&listening);
     let revive = Revive {
         start: Box::new(move || match listen() {

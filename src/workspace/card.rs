@@ -99,6 +99,8 @@ pub(in crate::workspace) mod diff_columns;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
+/// How many rows the first read of a project's sessions asks for: about what the first screen of the list shows.
+const FIRST_ROWS: usize = 25;
 /// How long what was read of the answers of the agents (what is kept of them) is believed.
 const HEARD_FOR: Duration = Duration::from_secs(20);
 /// How long what another computer said of the agents it can be asked about is believed, and how long after it could
@@ -761,18 +763,13 @@ fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<(Vec<ses
     match far {
         None => Ok(match sessions::Homes::here() {
             Some(homes) => {
-                let read = |most: usize| -> Vec<sessions::Past> {
-                    if all {
-                        sessions::earlier_everywhere(&homes, most, sessions::wall_now())
-                    } else {
-                        sessions::earlier_listed(root, &homes, most, sessions::wall_now())
-                    }
-                };
                 let cap = session_rows::read_cap(all);
-                let kept = read(cap);
-                // A read that kept as many as the cap ended there or was stopped there: one more is asked for, and only then, to tell the two apart.
-                let cut = kept.len() >= cap && read(cap + 1).len() > cap;
-                (kept, cut)
+                // One read of the files tells both the rows and whether there were more of them than the cap (it asked a second read for one row more).
+                if all {
+                    sessions::earlier_everywhere_counted(&homes, cap, sessions::wall_now())
+                } else {
+                    sessions::earlier_listed_counted(root, &homes, cap, sessions::wall_now())
+                }
             }
             None => (Vec::new(), false),
         }),
@@ -1526,45 +1523,86 @@ impl Workspace {
         }
         let root = root.to_path_buf();
         let far = self.far.clone();
+        // A project that has no list yet is shown the newest rows from the newest files at once, and the whole list is read behind them: with thousands of sessions the first rows
+        // were waiting for every head to be read (`earlier_listed_first`). Not in a test, which reads from the files it made and counts on one answer.
+        let first = !cfg!(test)
+            && far.is_none()
+            && !all
+            && !self.files.card.earlier.as_ref().is_some_and(|earlier| earlier.root == root && earlier.all == all);
         self.files.card.reading = Some(cx.spawn(async move |this, cx| {
+            if first {
+                let asked = root.clone();
+                let rows = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let began = Instant::now();
+                        let rows = sessions::Homes::here().map(|homes| sessions::earlier_listed_first(&asked, &homes, FIRST_ROWS, sessions::wall_now()));
+                        crate::start_log::note("sessions_first_ms", began.elapsed().as_millis());
+                        rows
+                    })
+                    .await;
+                if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
+                    let _ = this.update(cx, |this, cx| {
+                        // Only if the project is still the one in front's and nothing was read for it in the meantime.
+                        if !this.files.card.earlier.as_ref().is_some_and(|earlier| earlier.root == root && earlier.all == all) {
+                            crate::start_log::note("sessions_read", rows.len());
+                            this.earlier_arrived(root.clone(), all, Ok((rows, false)), cx);
+                        }
+                    });
+                }
+            }
             let asked = root.clone();
-            let read = cx.background_executor().spawn(async move { earlier_in(far.as_ref(), &asked, all) }).await;
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let began = Instant::now();
+                    let read = earlier_in(far.as_ref(), &asked, all);
+                    crate::start_log::note("sessions_scan_ms", began.elapsed().as_millis());
+                    read
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.reading = None;
-                let (list, cut, trouble) = match read {
-                    Ok((list, cut)) => (list, cut, None),
-                    Err(why) => (Vec::new(), false, Some(why)),
-                };
-                // Another computer's clock is not ours: what was told is how long ago, so a
-                // session is the same one when it is the same to the minute.
-                let key = |list: &[sessions::Past]| -> Vec<(String, String, PathBuf, u64)> {
-                    list.iter()
-                        .map(|past| {
-                            let at = past.at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() / 60;
-                            (past.id.clone(), past.title.clone(), past.cwd.clone(), at)
-                        })
-                        .collect()
-                };
-                let same = this.files.card.earlier.as_ref().is_some_and(|earlier| {
-                    earlier.root == root && earlier.all == all && earlier.trouble == trouble && earlier.cut == cut && key(&earlier.list) == key(&list)
-                });
-                // What was read of their files stays while the list is read again.
-                let digests = this
-                    .files
-                    .card
-                    .earlier
-                    .as_ref()
-                    .filter(|earlier| earlier.root == root)
-                    .map(|earlier| earlier.digests.clone())
-                    .unwrap_or_default();
-                let id = NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                this.files.card.earlier = Some(Earlier { id, root, all, list, cut, trouble, at: Instant::now(), digests });
-                if !same {
-                    cx.notify();
-                }
-                this.card_read_digests(cx);
+                crate::start_log::note("sessions_read", read.as_ref().map_or(0, |(list, _)| list.len()));
+                this.earlier_arrived(root, all, read, cx);
             });
         }));
+    }
+
+    /// What was read of the earlier sessions of `root` is the list that the card shows from now on: it is drawn again when it says something other than the one it replaces.
+    fn earlier_arrived(&mut self, root: PathBuf, all: bool, read: Result<(Vec<sessions::Past>, bool), String>, cx: &mut Context<Self>) {
+        let (list, cut, trouble) = match read {
+            Ok((list, cut)) => (list, cut, None),
+            Err(why) => (Vec::new(), false, Some(why)),
+        };
+        // Another computer's clock is not ours: what was told is how long ago, so a
+        // session is the same one when it is the same to the minute.
+        let key = |list: &[sessions::Past]| -> Vec<(String, String, PathBuf, u64)> {
+            list.iter()
+                .map(|past| {
+                    let at = past.at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() / 60;
+                    (past.id.clone(), past.title.clone(), past.cwd.clone(), at)
+                })
+                .collect()
+        };
+        let same = self.files.card.earlier.as_ref().is_some_and(|earlier| {
+            earlier.root == root && earlier.all == all && earlier.trouble == trouble && earlier.cut == cut && key(&earlier.list) == key(&list)
+        });
+        // What was read of their files stays while the list is read again.
+        let digests = self
+            .files
+            .card
+            .earlier
+            .as_ref()
+            .filter(|earlier| earlier.root == root)
+            .map(|earlier| earlier.digests.clone())
+            .unwrap_or_default();
+        let id = NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.files.card.earlier = Some(Earlier { id, root, all, list, cut, trouble, at: Instant::now(), digests });
+        if !same {
+            cx.notify();
+        }
+        self.card_read_digests(cx);
     }
 
     /// The agents that are asked which sessions they have in the project: those of the chat list that are on this computer,

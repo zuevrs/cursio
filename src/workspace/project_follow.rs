@@ -69,9 +69,15 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let Some(far) = far else {
+                        // Two hundred panes are in a few dozen folders: each folder is looked at once, not once for each pane.
+                        let mut looked: HashMap<PathBuf, Option<Found>> = HashMap::new();
+                        let known = projects::Known::new(&known_roots);
                         let found = asked
                             .into_iter()
-                            .map(|(id, cwd)| (id, projects::find_among(&cwd, &known_roots, home.as_deref())))
+                            .map(|(id, cwd)| {
+                                let project = looked.entry(cwd).or_insert_with_key(|cwd| known.find(cwd, home.as_deref())).clone();
+                                (id, project)
+                            })
                             .collect::<Vec<_>>();
                         return (found, None);
                     };
@@ -385,13 +391,25 @@ impl Workspace {
             return;
         }
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
-        if self.machine.is_none() && !root.is_dir() {
-            if self.projects.recents.forget(&root) {
-                self.touch(cx);
-            }
+        if self.machine.is_none() {
+            let asked = root.clone();
+            let there = crate::stuck_disk::within(&root, crate::stuck_disk::PATIENCE_ASKED, move || asked.is_dir());
             let shown = projects::shown(&root, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
-            return;
+            match there {
+                // A folder that does not answer is not forgotten: it may be a share that comes back.
+                None => {
+                    cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not answering.", shown = shown)));
+                    return;
+                }
+                Some(false) => {
+                    if self.projects.recents.forget(&root) {
+                        self.touch(cx);
+                    }
+                    cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
+                    return;
+                }
+                Some(true) => {}
+            }
         }
         if self.projects.recents.touch(&root) {
             self.touch(cx);
@@ -522,6 +540,17 @@ impl Workspace {
 
 /// What is wrong with a folder that was asked to be opened, in words that go after its name; none when it can be opened.
 pub(super) fn folder_trouble(path: &Path) -> Option<&'static str> {
+    folder_trouble_by(path, trouble_of)
+}
+
+/// `folder_trouble`, with how the folder is asked: it is asked on a thread of its own and waited for a moment, so that a folder on a mount that never answers is one that is not answering, and not a
+/// window that stands still (`stuck_disk`).
+pub(super) fn folder_trouble_by(path: &Path, ask: impl FnOnce(&Path) -> Option<&'static str> + std::marker::Send + 'static) -> Option<&'static str> {
+    let asked = path.to_path_buf();
+    crate::stuck_disk::within(path, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or(Some(tr!("is not answering")))
+}
+
+fn trouble_of(path: &Path) -> Option<&'static str> {
     match std::fs::metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(tr!("is not there any more")),
         Err(_) => Some(tr!("cannot be read")),
