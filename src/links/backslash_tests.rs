@@ -13,7 +13,8 @@ fn a_windows_path_written_with_backslashes_is_one_path_and_the_numbers_after_it_
         (r"thread 'main' panicked at .\src\lib.rs:7:1:", "lib", r".\src\lib.rs", Some(7), Some(1)),
         ("At C:/Users/Роман/проект/файл.ps1:12 char:3", "файл", "C:/Users/Роман/проект/файл.ps1", Some(12), None),
         (r"at Object.<anonymous> (C:\Users\Роман\проект\app.js:3:9)", "app", r"C:\Users\Роман\проект\app.js", Some(3), Some(9)),
-        (r#"File "C:\Users\Роман\проект\app.py", line 12, in <module>"#, "app", r"C:\Users\Роман\проект\app.py", None, None),
+        // Python words the line after the path, and the line is read (it was none before `worded_place`).
+        (r#"File "C:\Users\Роман\проект\app.py", line 12, in <module>"#, "app", r"C:\Users\Роман\проект\app.py", Some(12), None),
         (r"modified: C:\Users\Роман\проект\README", "README", r"C:\Users\Роман\проект\README", None, None),
         (r"see \\server\share\папка\a.rs:4", "a.rs", r"\\server\share\папка\a.rs", Some(4), None),
     ] {

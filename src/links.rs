@@ -46,6 +46,8 @@ mod all_written_tests;
 #[cfg(test)]
 mod bracket_names_tests;
 #[cfg(test)]
+mod worded_place_tests;
+#[cfg(test)]
 mod open_told_tests;
 pub mod screen;
 #[cfg(test)]

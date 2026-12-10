@@ -106,7 +106,17 @@ fn run_around(text: &[char], at: usize, is_path: impl Fn(usize) -> bool) -> Opti
     }
     let token: String = text[start..end].iter().collect();
     let (path, line, column) = split_place(&token);
-    looks_like_a_path(path, line.is_some()).then(|| Written { range: start..end, path: path.to_string(), line, column })
+    if !looks_like_a_path(path, line.is_some()) {
+        return None;
+    }
+    // A program that words the place after its path (`, line 12`) is read when the path has no `:line` of its own, and only for a name that is a path by itself: the words
+    // after `main` in `the main line 3` are no place in a file.
+    let (line, column) = match line {
+        Some(_) => (line, column),
+        None if looks_like_a_path(path, false) => worded_place(&text[end..]).map_or((None, None), |(line, column)| (Some(line), column)),
+        None => (None, None),
+    };
+    Some(Written { range: start..end, path: path.to_string(), line, column })
 }
 
 /// The quotes that a path with spaces in it may stand in.
@@ -204,6 +214,61 @@ fn split_place(token: &str) -> (&str, Option<u32>, Option<u32>) {
         return (rest, Some(last), None);
     }
     (token, None, None)
+}
+
+/// The place that the text right after a path gives where it is worded and not written as `:line`: `File "p.py", line 12, in <module>` (Python, OCaml), `./x.sh: line 5: ...` (bash),
+/// `in /p.php on line 7` (PHP), `at p.pl line 9.` (Perl), `Build file 'b.gradle' line: 12` (Gradle), `src/app.ts(12,5): error` (TypeScript, C#) and `Foo.java:[12,5] error` (Maven). `rest`
+/// is what follows the path; the words are read only where they stand straight after it (a closing quote, a comma or a colon and spaces first), never further along the line.
+/// The line, and the column where one is written.
+fn worded_place(rest: &[char]) -> Option<(u32, Option<u32>)> {
+    // The number that begins at `from`, and where it ends: of one to `DIGITS` digits, and not the front of a word.
+    let number = |from: usize| -> Option<(u32, usize)> {
+        let digits = rest.get(from..)?.iter().take_while(|ch| ch.is_ascii_digit()).count();
+        let end = from + digits;
+        if digits == 0 || digits > DIGITS || rest.get(end).is_some_and(|ch| ch.is_alphanumeric()) {
+            return None;
+        }
+        Some((rest[from..end].iter().collect::<String>().parse::<u32>().ok()?, end))
+    };
+    // `(12,5)` and `(12)` straight after the path, and `:[12,5]` as Maven writes it.
+    let bracket = match rest {
+        ['(', ..] => Some((1, ')')),
+        [':', '[', ..] => Some((2, ']')),
+        _ => None,
+    };
+    if let Some((from, close)) = bracket {
+        let (line, mut at) = number(from)?;
+        let mut column = None;
+        if rest.get(at) == Some(&',') {
+            let (value, next) = number(at + 1)?;
+            column = Some(value);
+            at = next;
+        }
+        return (rest.get(at) == Some(&close)).then_some((line, column));
+    }
+    // The word `word` at `at`, and the place after the spaces that follow it (and a colon, for `line:`).
+    let after = |at: usize, word: &str, colon: bool| -> Option<usize> {
+        let end = at + word.len();
+        if !rest.get(at..end)?.iter().zip(word.chars()).all(|(ch, want)| ch.eq_ignore_ascii_case(&want)) {
+            return None;
+        }
+        let next = if colon && rest.get(end) == Some(&':') { end + 1 } else { end };
+        let spaces = rest.get(next..)?.iter().take_while(|ch| **ch == ' ').count();
+        (spaces > 0).then_some(next + spaces)
+    };
+    let spaces = |from: usize| from + rest.get(from..).map_or(0, |tail| tail.iter().take_while(|ch| **ch == ' ').count());
+    let mut at = 0;
+    if rest.first().is_some_and(|ch| QUOTES.contains(ch)) {
+        at += 1;
+    }
+    if matches!(rest.get(at), Some(',' | ':')) {
+        at += 1;
+    }
+    at = spaces(at);
+    if let Some(next) = after(at, "on", false) {
+        at = next;
+    }
+    number(after(at, "line", true)?).map(|(line, _)| (line, None))
 }
 
 /// What follows the drive of a Windows path (`C:` with a separator after it), or all of it where it has none: the colon of a drive is no colon of a line.
