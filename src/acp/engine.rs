@@ -1049,6 +1049,8 @@ pub struct Engine {
     forked_answer: Option<Value>,
     /// A note about a fork fallback or load failure to emit once `Hello { ready: true }` has been sent.
     fork_fallback_note: Option<String>,
+    /// What this agent can do in a Thread: the table's row for it (`vendors::thread_caps`), over it what the agent said when it began, and over both what it refused since.
+    caps: crate::vendors::thread_caps::Run,
     /// Quiet notes about MCP servers that could not start and were left out, emitted once `Hello { ready: true }` has been sent.
     skipped_mcp_notes: Vec<String>,
     /// The files that the agent reads when a session begins, as they were then, for the note that says one changed (`instructions.rs`).
@@ -1316,6 +1318,7 @@ impl Engine {
             forked: None,
             forked_answer: None,
             fork_fallback_note: None,
+            caps: crate::vendors::thread_caps::Run::default(),
             skipped_mcp_notes: tools::take_skipped_mcp_notes(),
             instructions: instructions::Watch::default(),
             steered: Vec::new(),

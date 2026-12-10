@@ -397,12 +397,12 @@ fn a_session_is_resumed_where_it_cannot_be_loaded_and_not_at_all_where_it_can_be
     talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "sess-9");
 
+    // Mended to the new fact: a Thread whose agent can neither load nor resume begins a new session and says so (the notes are in `thread_caps.rs`), where it used to end with
+    // `cannot go back to a session`. Where there is no window to say it to, it ends as it did.
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, json!({}));
-    assert_eq!(talk.sent.len(), 1, "{:?}", talk.sent);
-    // The window says why (the program stays for it); where nobody is there, it ends.
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
     assert_eq!(talk.exit, None);
-    assert!(talk.plain().contains("cannot go back to a session"), "{}", talk.plain());
     let mut alone = Talk::new(Options { resume: Some("sess-9".into()), ..options(true) });
     up_with(&mut alone, json!({}));
     assert_eq!(alone.exit, Some(1));

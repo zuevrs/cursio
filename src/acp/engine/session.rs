@@ -415,6 +415,9 @@ impl Engine {
         }
         // What the agent says of its AIR extensions (the goal and the actions it takes of it, the capabilities it has) is kept for the session.
         self.air = air::Said::of(&result);
+        // What the table says of this agent, and over it what the agent says now (`vendors::thread_caps`): the controls that follow are drawn by that.
+        self.caps = crate::vendors::thread_caps::Run::of_card(self.vendor().map(|card| card.id));
+        self.caps.at_initialize(&result);
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
@@ -892,6 +895,15 @@ impl Engine {
             "session/load"
         } else if self.can_resume {
             "session/resume"
+        } else if self.chat.on && !self.waking && self.opts.resume.is_some() {
+            // An agent that can neither load a session nor go on from one cannot be gone back to after the app was closed. A Thread that a window shows begins a new session and says so,
+            // quietly, in the place of the rows it could not be told of: the rows that the window already holds stay (`Event::PreviewKept`, as for an agent that could not tell the
+            // session). It never begins a new one without saying; a program with no window to say it to ends, as it did.
+            self.opts.resume = None;
+            self.replay_failed = Some(tr_f!("Started a new session: {} cannot go back to an earlier one", self.who));
+            self.enter(Phase::Session(id));
+            out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+            return;
         } else {
             self.fatal("this agent cannot go back to a session of an earlier time".to_string(), out);
             return;
@@ -1402,6 +1414,7 @@ impl Engine {
         if !older.is_empty() || said.get("configOptions").is_some() {
             self.older = older;
         }
+        self.caps.at_settings(&settings);
         self.settings = settings;
         self.air_recommended(said, out);
         self.air_efforts(said, out);
@@ -1410,7 +1423,8 @@ impl Engine {
 
     fn told_settings(&mut self, out: &mut Vec<Out>) {
         self.plan_file_mode_seen();
-        let items = self.settings.clone();
+        // A window draws a control for what it is told, so what the agent cannot do is not told (`thread_caps::Run::drawn`).
+        let items = self.caps.drawn(&self.settings);
         self.window(out, chat::Event::Settings { items });
     }
 }
@@ -1743,6 +1757,10 @@ impl Engine {
         if setting.current == value {
             return;
         }
+        // What the agent said it has no method for is not asked of it again in this run: no control is drawn for it, and a request that comes by another way is let go (`vendors::thread_caps`).
+        if crate::vendors::thread_caps::Which::of_change(setting, value).is_some_and(|which| self.caps.get(which).is_no()) {
+            return;
+        }
         // The agent is let go of or not up yet (`asleep.rs`), or is begun again for another account (`account.rs`): the chip shows what was chosen, and the agent is asked when it has
         // loaded the session.
         if self.phase == Phase::Asleep || self.waking || self.switching.is_some() {
@@ -1871,10 +1889,16 @@ impl Engine {
             }
             Err(failure) => {
                 self.set_current(id, before, out);
-                let words = format!("{id} did not change to {value}: {}", failure.said());
+                // An agent that has no such method is said to have none, once, and is not asked for it again in this run (`vendors::thread_caps`); the control goes with it.
+                let gone = failure.code == crate::acp::wire::NO_SUCH_METHOD
+                    && self.settings.iter().find(|setting| setting.id == id).and_then(|setting| crate::vendors::thread_caps::Which::of_change(setting, value)).is_some_and(|which| self.caps.learn_no(which));
+                let words = if gone { tr_f!("{} does not support this", self.who) } else { format!("{id} did not change to {value}: {}", failure.said()) };
                 let shown = format!("{} {}", self.look.red("\u{2717}"), words);
                 self.line(out, Block::Tool, &shown);
                 self.window(out, chat::Event::Note { text: words, bad: true });
+                if gone {
+                    self.told_settings(out);
+                }
             }
         }
     }

@@ -63,6 +63,8 @@ pub mod auto_nudge;
 // The briefing as a flag on the start line that Cursio makes, for the agents whose card names one (`delivery.flag`).
 pub mod briefing_flag;
 pub mod windows;
+// What each agent can do in a Thread (plan, go back, model, effort, the ways to answer a permission, …) in one table keyed by the agent, with what shows each cell.
+pub mod thread_caps;
 #[cfg(test)]
 mod delivery_tests;
 #[cfg(test)]

@@ -1331,3 +1331,5 @@ mod permission_overtaken;
 mod duplicate_choices;
 // The tool rows of every agent, made from what the agent really sent (src/acp/tests/captures/): every call a row that says what the agent said of it.
 mod capture_rows;
+// What a Thread draws for what its agent can do and says where the agent cannot (the table in `vendors::thread_caps`): a method the agent has not got, a start that lists more than its row says, and a session that cannot be gone back to.
+mod thread_caps;
