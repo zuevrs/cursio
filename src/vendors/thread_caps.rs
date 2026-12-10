@@ -739,8 +739,9 @@ mod tests {
         assert!(run.learn_no(Which::Model), "the first refusal is the one that is said");
         assert!(!run.learn_no(Which::Model), "it is said once");
         assert!(!run.draws(Which::Model));
-        // What the agent lists later does not take it back in this run.
-        run.at_settings(&fixtures::learned(&fixtures::opencode()));
+        // What the agent lists later does not take it back in this run. The list is Gemini's own start, which holds a model and no level of effort: a list that named an effort would be
+        // the agent speaking and would win over the card's no (`what_the_agent_says_at_its_start_wins_over_its_card`), which is not what the last two lines are about.
+        run.at_settings(&fixtures::learned(&fixtures::gemini()));
         assert!(!run.draws(Which::Model));
         // A cell that was a no from the start was never drawn, so there is nothing to learn of it.
         assert!(run.get(Which::Effort).is_no());
