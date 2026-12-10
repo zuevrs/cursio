@@ -115,6 +115,11 @@ impl States {
         {
             buttons.insert(0, self.button_of(Tone::Sunken, "chat-ended-update", tr!("Update in Terminal"), Way::TypeInstall(line.to_string()), cx));
         }
+        // A program whose launcher found no Node.js (`stopped_line` says so) has the line that puts it there, where Homebrew is, typed into a new tab and not run: it is the first way, for neither
+        // `Resume Thread` nor the agent's own screen can pass before Node.js is there.
+        if let Some(line) = node_way(&ended, &details, self.local) {
+            buttons.insert(0, self.button_of(Tone::Sunken, "chat-ended-install-node", tr!("Install Node.js in a terminal"), Way::TypeInstall(line.to_string()), cx));
+        }
         let toggle = (!details.is_empty()).then(|| {
             named(
                 div()

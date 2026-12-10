@@ -57,3 +57,24 @@ fn a_failure_that_gave_no_id_has_copy_details_and_the_press_copies_what_the_card
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_band_of_a_program_that_found_no_node_has_the_button_that_types_the_line_where_the_computer_has_one(cx: &mut TestAppContext) {
+    let mut events = vec![claude_settings("default")];
+    events.extend(one_turn());
+    events.extend([
+        Event::Note { text: "the agent ended (exit code 127)".into(), bad: true },
+        Event::Note { text: "env: node: No such file or directory".into(), bad: false },
+        Event::Over,
+    ]);
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, events);
+    // The line is Homebrew's, so what the band draws is read off the computer the test runs on: the button is there where there is a line to type, and nowhere else.
+    let line = crate::welcome::plan::node_install_line();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx);
+        let names: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-ended")).collect();
+        assert!(boxes.contains_key("chat-ended-line"), "the band stands: {names:?}");
+        assert_eq!(boxes.contains_key("chat-ended-install-node"), line.is_some(), "{names:?}");
+    })
+    .unwrap();
+}

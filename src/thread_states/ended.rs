@@ -93,11 +93,30 @@ pub fn says_no_node(lines: &[String]) -> bool {
     })
 }
 
+/// Whether a program that was up ended because its launcher found no Node.js: it ended with 127 after it printed the line that says so (`says_no_node`). `details` is what `ended_details_in` read.
+fn lost_node(ended: &Ended, details: &[String]) -> bool {
+    ended.why == Why::Stopped && ended.code == Some(127) && says_no_node(details)
+}
+
+/// The line that puts Node.js on this computer, for the band of a Thread whose program ended because its launcher found none (`lost_node`): typed into a new tab and never run, as the card of
+/// an adapter whose `npx` is gone has it (`plan::node_install_line`). None for any other end, for a Thread of another computer, and where Homebrew is not: the words then name the address only.
+pub fn node_way(ended: &Ended, details: &[String], local: bool) -> Option<&'static str> {
+    node_way_in(ended, details, local, &crate::agents::search_dirs())
+}
+
+/// `node_way` looking for Homebrew in the folders it is given, so that a test is one computer's and not the one it runs on.
+pub(crate) fn node_way_in(ended: &Ended, details: &[String], local: bool, dirs: &[std::path::PathBuf]) -> Option<&'static str> {
+    if !local || !lost_node(ended, details) {
+        return None;
+    }
+    crate::welcome::plan::node_install_line_in(dirs)
+}
+
 /// The first line of the band of a Thread whose program stopped: `ended_line`, except that a program that ended with 127 after it printed that it found no Node.js says what is missing
 /// (`plan::node_words`, the sentence of the card of an adapter whose `npx` is gone), where the line was `stopped (exit code 127)` and the cause stood behind `Details`.
 /// `details` is what `ended_details_in` read.
 pub fn stopped_line(agent: &str, ended: &Ended, details: &[String]) -> String {
-    if ended.why == Why::Stopped && ended.code == Some(127) && says_no_node(details) {
+    if lost_node(ended, details) {
         let agent = match agent.trim() {
             "" => tr!("the agent"),
             named => named,

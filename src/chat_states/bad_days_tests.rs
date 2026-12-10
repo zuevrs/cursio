@@ -2,7 +2,7 @@
 //! same shape for every card, with the agent named and the one thing to do first. The stand-in is a table of shapes, never an agent; what a person sees of it is `window_tests::bad_day_cards`.
 
 use super::*;
-use crate::thread_states::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_line, install_line_of, plain_here, says_no_node, state_buttons_of, stopped_line};
+use crate::thread_states::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_line, install_line_of, node_way_in, plain_here, says_no_node, state_buttons_of, stopped_line};
 
 /// What an agent that has lost its login says in the middle of a turn, in the three forms that the table of causes reads as a sign-in: a status, a kind, and a sentence with no code (Codex's
 /// refresh token that was used up).
@@ -234,6 +234,56 @@ fn a_thread_whose_node_is_missing_is_offered_the_line_that_puts_it_there_only_wh
     // A computer that has Node's own programs and no Homebrew has no line either: the line is Homebrew's.
     let (_node, with_node) = computer("bad_days_node_only", &["node", "npx"]);
     assert_eq!(node_install_line_in(&with_node), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_band_of_a_program_that_found_no_node_has_the_line_that_puts_it_there_only_where_homebrew_is_and_for_that_end_alone() {
+    let (_with, with_brew) = computer("bad_days_band_brew", &["brew"]);
+    let (_none, nothing) = computer("bad_days_band_nothing", &[]);
+    let env = vec!["env: node: No such file or directory".to_string()];
+    let ended = Ended { code: Some(127), why: Why::Stopped };
+    assert_eq!(node_way_in(&ended, &env, true, &with_brew), Some("brew install node"));
+    // Where Homebrew is not the words name the address and nothing is typed; a Thread of another computer is not given a tab of this one.
+    assert_eq!(node_way_in(&ended, &env, true, &nothing), None);
+    assert_eq!(node_way_in(&ended, &env, false, &with_brew), None);
+    // Another code, another kind of end, a program that printed nothing of the kind and one that printed a missing file are none of it.
+    assert_eq!(node_way_in(&Ended { code: Some(1), why: Why::Stopped }, &env, true, &with_brew), None);
+    assert_eq!(node_way_in(&Ended { code: Some(127), why: Why::NotInstalled }, &env, true, &with_brew), None);
+    assert_eq!(node_way_in(&ended, &[], true, &with_brew), None);
+    let missing_file = vec!["Error: ENOENT: no such file or directory, open '/home/me/node_modules/x/index.js'".to_string()];
+    assert_eq!(node_way_in(&ended, &missing_file, true, &with_brew), None);
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_thread_whose_node_is_missing_has_the_button_that_types_the_line_where_the_computer_has_one(cx: &mut gpui_kit::TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+    // The line is Homebrew's, so what the card draws is read off the computer the test runs on: the button is there where there is a line to type, and nowhere else.
+    let line = crate::welcome::plan::node_install_line();
+    for command in [
+        "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-1 -- npx -y @agentclientprotocol/claude-agent-acp",
+        "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-2 -- npx -y @agentclientprotocol/codex-acp",
+    ] {
+        let room = super::window_tests::room_of(cx, true, Vec::new());
+        cx.update(|cx| {
+            room.terminal.update(cx, |terminal, cx| {
+                terminal.started_as(command);
+                terminal.command_over(Some(127), cx);
+            });
+        });
+        let seen = super::window_tests::spots(cx, room.handle);
+        assert_eq!(seen.contains_key("chat-state-install-node"), line.is_some(), "{command}: {seen:?}");
+        if let Some(line) = line {
+            let asked: Rc<RefCell<Vec<Way>>> = Rc::default();
+            cx.update(|cx| {
+                let asked = asked.clone();
+                cx.subscribe(&room.states, move |_, way: &Way, _| asked.borrow_mut().push(way.clone())).detach();
+            });
+            super::window_tests::click(cx, room.handle, "chat-state-install-node");
+            assert_eq!(*asked.borrow(), vec![Way::TypeInstall(line.to_string())], "{command}: the line, whole, and nothing else is asked");
+        }
+        drop(room);
+    }
 }
 
 /// What is drawn in the room of a Thread of `who` that was asked for a session on this computer, started with `command`, and whose program ended telling `told`. The window is let go of at the end.
