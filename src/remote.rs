@@ -272,6 +272,10 @@ fn ssh_args_with(machine: &MachineConfig, remote: String, windows: bool, asking:
         // are the window's own (`forward.rs`, which does not say this, or it would clear its own `-L`). It follows the person's own
         // options, as the others do, so a `-o ClearAllForwardings=no` there still wins.
         "ClearAllForwardings=yes",
+        // A `RemoteCommand` in the person's ssh config for this host (a tmux that it attaches on every login, with `RequestTTY yes` beside it) makes ssh refuse
+        // a command that is given on its line as well (`Cannot execute command-line and remote command.`), and each connection that Cursio makes for its work
+        // carries one. `none` is ssh's own way to say that the config has none. It follows the person's own options, as the others do.
+        "RemoteCommand=none",
     ] {
         args.push("-o".to_string());
         args.push(option.to_string());
@@ -1814,6 +1818,7 @@ mod tests {
     #[cfg(windows)]
     mod stand_in_windows;
     mod forwardings;
+    mod remote_command;
     #[cfg(feature = "gui")]
     mod ask_through_the_window;
 
