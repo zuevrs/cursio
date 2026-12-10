@@ -2011,6 +2011,11 @@ impl Transcript {
             self.ended_calls += 1;
             tool.ended_at = self.ended_calls;
             let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+            // A call that failed made no change. The diff that the call was first told with is the change that was asked for, and an agent that says only `failed` in its last telling, with no
+            // content, leaves it where it was: a card at the end of the turn that counted it would list a file that is as it was, and `Undo all` would be asked to put back what never came.
+            if !parent_ok {
+                shown.content.retain(|entry| text(entry, "type") != Some("diff"));
+            }
             // The end of a helper's card that Claude Code's adapter worded for the model is the helper's report, or nothing (`child::without_model_words`).
             if is_root_subagent {
                 child::without_model_words(&mut shown.content, self.handbacks.remove(id));

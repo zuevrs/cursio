@@ -1347,3 +1347,5 @@ mod real_effort_levels;
 mod sign_in_late_window;
 // A line of a change that is held cut (an ellipsis for its end) is told so, and a change that has one is not put back from its lines.
 mod cut_lines_told;
+// A call that failed made no change: what it was first told with is not told as lines of its finished row, whether the agent says words of its own with the failure or none.
+mod failed_edit_not_counted;
