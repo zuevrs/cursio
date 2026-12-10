@@ -1341,3 +1341,5 @@ mod plan_asks;
 mod permission_ways;
 // The levels of effort that a real Codex and a real Claude Code name for their models in the answer to `session/new`, read from their recordings.
 mod real_effort_levels;
+// A window that comes while an agent that is not signed in goes through its sign-in: the question that asks the way is told again, and so is the sign-in that the agent runs itself.
+mod sign_in_late_window;

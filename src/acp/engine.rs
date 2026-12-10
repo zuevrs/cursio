@@ -1956,6 +1956,10 @@ impl Engine {
         for event in self.chat.kept.iter().cloned() {
             out.push(Out::Chat(event));
         }
+        // A sign-in that the agent runs itself and that goes on: the `Reset` above took it from every window, the one that asked and those that were there.
+        if let Some(signing) = self.sign_in_by_agent_told() {
+            out.push(Out::Chat(signing));
+        }
         // The work of a compaction that no turn holds is told too (`compaction.rs`): a window that comes while the adapter compacts says Working, and takes it
         // away at the end as the window that was there does.
         let at_work = matches!(self.phase, Phase::Turn(_)) || self.compaction_shown != compaction::Shown::Nothing;

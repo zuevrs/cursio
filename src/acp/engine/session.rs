@@ -560,6 +560,13 @@ impl Engine {
         }
     }
 
+    /// What a window that is told the whole conversation again (`window_resend`) is told of the agent's own sign-in, when it goes on: that it does, and whether the terminal is offered, as it
+    /// was said when it began. That word is of the moment and is kept for no window (`Engine::window`), but the telling again begins with `Reset`, which takes it away from the windows that
+    /// heard it begin, so a window that came later would otherwise leave the one that was there with a Thread that no longer says it is waiting for the sign-in.
+    pub(super) fn sign_in_by_agent_told(&self) -> Option<chat::Event> {
+        matches!(self.phase, Phase::Auth(id) if id != 0).then(|| chat::Event::SignInByAgent { on: true, escape: self.escape_line().is_some() })
+    }
+
     /// The agent's own sign-in (`authenticate`) failed, or was given up on (`sign_in_lapsed`). Where a way was chosen from a list,
     /// another may be: they are asked again, with what went wrong; where it was not, that is the end, and it is said how to sign in
     /// by hand.

@@ -15,6 +15,9 @@ impl Workspace {
             let theme = self.theme;
             let mono = SharedString::from(self.config.font.code_mono().to_string());
             let terminal = self.panes[&id].terminal.clone();
+            // The agent may be signing in at the terminal of this pane already: a pane that another window gave up or took in is made a Thread here over a program that is in the middle of
+            // it, and the screen that the person goes through it on stays the one that is shown, as it does for a Thread that was here when the sign-in began (the branch below).
+            let signing_in = terminal.read(cx).signing_in();
             let local = self.machine.is_none();
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
@@ -308,7 +311,7 @@ impl Workspace {
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
-                pane.chat_shown = true;
+                pane.chat_shown = !signing_in;
                 pane._subscriptions.push(focused);
             }
             // A pane that a layout was saved with as a page that nobody answered is the page again now that its Thread is up (`start_tab`).

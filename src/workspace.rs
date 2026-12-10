@@ -1848,6 +1848,9 @@ mod agent_window_door_tests;
 // That window is a window like the first: its strip, its list of tabs, its panel, its size, its way back.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_chrome_tests;
+// An agent that signs in at the terminal of its pane keeps that screen in the window that takes it in or is given it back: the Thread is not drawn over the choice it is at.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_sign_in_tests;
 // A card of a pane's head opens at the size it keeps: its first frame is as big as its last.
 #[cfg(all(test, feature = "offscreen"))]
 mod card_first_frame_tests;
