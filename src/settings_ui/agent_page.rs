@@ -120,7 +120,7 @@ pub(in crate::settings_ui) const FRAME_PROGRAM: (&str, &str) = (
     "program flags model id models list typed usage limits stats homepage command run runs show hide about computers another computer",
 );
 /// What the fold of the page of an agent says is in it, under its title.
-pub(in crate::settings_ui) const AGENT_MORE_ABOUT: &str = tr_const!("Rarely changed: the menu, tools, files and program");
+pub(in crate::settings_ui) const AGENT_MORE_ABOUT: &str = tr_const!("Menu, tools, files and program");
 
 /// The head over how to get an agent that is not here: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
 const GET_IT: &str = tr_const!("Get {name}");

@@ -11,12 +11,12 @@ const RESUMED: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-
 #[test]
 fn the_card_of_a_thread_whose_npx_is_not_there_says_that_node_js_was_not_found_in_the_words_of_the_first_screen() {
     let said = not_installed_reason("Claude Code", Some(127), Some(RESUMED));
-    assert_eq!(said, "Node.js was not found, and the Thread of Claude Code needs it: get it at https://nodejs.org, then start Cursio again.");
+    assert_eq!(said, "The Thread of Claude Code needs Node.js: get it at https://nodejs.org, then start Cursio again.");
     assert_eq!(said, plan::node_words(&["Claude Code"]), "one sentence, made in one place, for the first screen and for the Thread");
     // The launcher of Windows is a file with an ending, and a Thread with no name of its own says the agent.
     let windows = RESUMED.replace(" -- npx ", " -- npx.cmd ");
     assert_eq!(not_installed_reason("Claude Code", None, Some(&windows)), said, "`npx.cmd` is the same launcher");
-    assert!(not_installed_reason("", Some(127), Some(RESUMED)).starts_with("Node.js was not found, and the Thread of the agent needs it"), "a Thread that has no name yet");
+    assert!(not_installed_reason("", Some(127), Some(RESUMED)).starts_with("The Thread of the agent needs Node.js"), "a Thread that has no name yet");
 }
 
 #[test]

@@ -19,7 +19,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(self.block_title(
                 tr!("Words that send"),
-                tr!("Said last, one of these presses Return and is not typed. Spaces and punctuation are ignored"),
+                tr!("Said last, one of these presses Return and is not typed"),
             ))
             .child(
                 div()
@@ -45,7 +45,7 @@ impl SettingsView {
     pub(super) fn send_words_line(&self) -> String {
         let words = &self.config.voice.send_words;
         if words.is_empty() {
-            return tr!("None: only the switch above presses Return").to_string();
+            return tr!("None").to_string();
         }
         tr_f!("Sends when you end with {words}; the word is not typed", words = crate::dictation::words_line(words))
     }

@@ -343,7 +343,7 @@ impl SettingsView {
             )
         });
         let control = div().flex().items_center().gap(px(controls::MD)).children(buttons.collect::<Vec<_>>());
-        self.row_told(tr!(COMMAND_LINE_TITLE), Some((SharedString::from(view.detail), tone)), COMMAND_LINE_WORDS, control)
+        drawn(self.row_told(tr!(COMMAND_LINE_TITLE), Some((SharedString::from(view.detail), tone)), COMMAND_LINE_WORDS, control))
     }
 
     /// What a script reads of the row.

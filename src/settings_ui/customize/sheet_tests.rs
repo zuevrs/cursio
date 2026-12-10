@@ -299,6 +299,6 @@ fn the_plugins_pill_says_where_cursios_own_plugins_are_and_its_door_goes_there(c
 fn the_settings_page_of_plugins_is_named_as_cursios_own_and_keeps_the_name_that_scripts_know_it_by() {
     assert_eq!(Page::Plugins.title(), "Cursio plugins");
     assert_eq!(Page::Plugins.name(), "plugins", "`page-plugins` and `page: plugins` do not change");
-    assert!(super::super::plugins_page::LEAD.starts_with("Cursio's own plugins"), "the lead says whose plugins these are");
-    assert!(super::super::plugins_page::LEAD.contains("Customize"), "and where an agent's are");
+    // The pin that the lead begins with `Cursio's own plugins` is DELETED (a pin of a word of the window, rule 8): the title of the page says whose plugins these are, and the lead does not say it again.
+    assert!(super::super::plugins_page::LEAD.contains("Customize"), "the lead says where an agent's plugins are");
 }

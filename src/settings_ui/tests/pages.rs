@@ -202,7 +202,7 @@ fn the_more_of_the_tools_page_opens_for_the_limits_that_are_on_and_for_nothing_o
 #[test]
 fn a_search_looks_into_a_group_that_is_shut_and_says_which_it_is_in() {
     let row = |title: &'static str, words: &'static str| {
-        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), fit: crate::settings_ui::RowFit::Line, flip: None, differs: crate::settings_ui::project_scope::Differs::Never, pointed: None, detail_name: None, words_least: None, searched: true })
+        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), fit: crate::settings_ui::RowFit::Line, flip: None, differs: crate::settings_ui::project_scope::Differs::Never, pointed: None, detail_name: None, words_least: None, searched: true, tipped: false })
     };
     let items = vec![
         Item::Heading("A heading is not looked for"),

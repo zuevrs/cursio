@@ -7,13 +7,13 @@ use new_tab_row::other_key_as;
 
 #[test]
 fn a_recording_tells_a_mac_its_four_glyphs_as_it_always_did_and_a_pc_the_words_of_the_three_keys_it_can_hold() {
-    assert_eq!(recording_words_as(false, false), "Press the keys you want, or tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice. Esc leaves it as it is");
-    assert_eq!(
-        recording_words_as(false, true),
-        "Press the keys you want, or tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice. Esc leaves it as it is, Backspace takes this key away"
-    );
-    assert_eq!(recording_words_as(true, false), "Press the keys you want, or tap Alt, Ctrl or Shift twice. Esc leaves it as it is");
-    assert_eq!(recording_words_as(true, true), "Press the keys you want, or tap Alt, Ctrl or Shift twice. Esc leaves it as it is, Backspace takes this key away");
+    // The wording of the sentence is not pinned: only which keys it names for each system, and that Backspace is told where a key can be taken away.
+    let glyphs = "\u{2318}, \u{2325}, \u{2303} or \u{21e7}";
+    let (mac, mac_over, pc, pc_over) = (recording_words_as(false, false), recording_words_as(false, true), recording_words_as(true, false), recording_words_as(true, true));
+    assert!(mac.contains(glyphs) && !mac.contains("Backspace"), "{mac}");
+    assert!(mac_over.contains(glyphs) && mac_over.contains("Backspace"), "{mac_over}");
+    assert!(pc.contains("Alt, Ctrl or Shift") && !pc.contains("Backspace") && !pc.contains('\u{2318}'), "{pc}");
+    assert!(pc_over.contains("Alt, Ctrl or Shift") && pc_over.contains("Backspace") && !pc_over.contains('\u{2318}'), "{pc_over}");
 }
 
 #[test]

@@ -809,7 +809,7 @@ pub fn door_hint(editor: Editor, machine: Option<&str>) -> String {
 
 /// What the settings say about a project of another computer, in one sentence.
 pub const REMOTE_LINE: &str =
-    tr_const!("A project on another computer is opened over ssh: Zed connects to it by itself, Cursor and VS Code through their Remote - SSH extension.");
+    tr_const!("A project on another computer opens over ssh.");
 
 /// Starts a program, and does not wait for it. A test cannot start one: it catches (`catching`) what would have been started.
 pub fn start(program: &Path, args: &[OsString]) -> std::io::Result<()> {

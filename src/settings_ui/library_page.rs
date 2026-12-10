@@ -72,7 +72,7 @@ fn kind_noun(kind: &str, whole: bool) -> &str {
 }
 
 /// What a change that was asked for will do, in the window's words and not those of a command's report (P3-8 of the third audit):
-/// "Claude Code will be given the skill review (a link; nothing is copied). Nothing else changes." A change of one thing for one agent
+/// "Claude Code will be given the skill review as a link." A change of one thing for one agent
 /// (the chips) has such a sentence; the taking in of all that the agents have, and a dry run that refused a line, have none.
 fn preview_sentence(args: &[String], lines: &[(String, bool)], changes: bool) -> Option<String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -88,12 +88,12 @@ fn preview_sentence(args: &[String], lines: &[(String, bool)], changes: bool) ->
     Some(if verb == "install" {
         // A skill is made as a link to the folder that the library keeps: no copy of it is made.
         if kind == "skill" && lines.iter().any(|(text, _)| text.contains("would link")) {
-            tr_f!("{agent} will be given the {noun} {name} (a link; nothing is copied). Nothing else changes.", agent = agent, noun = noun, name = name)
+            tr_f!("{agent} will be given the {noun} {name} as a link.", agent = agent, noun = noun, name = name)
         } else {
             tr_f!("{agent} will be given the {noun} {name}. Nothing else changes.", agent = agent, noun = noun, name = name)
         }
     } else {
-        tr_f!("The {noun} {name} will be taken back from {agent}. Nothing else changes.", noun = noun, name = name, agent = agent)
+        tr_f!("The {noun} {name} will be taken back from {agent}.", noun = noun, name = name, agent = agent)
     })
 }
 

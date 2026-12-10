@@ -26,7 +26,7 @@ const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind
 /// The row that narrows the list of commands under it: a box to type in, first under `In the window`. Nothing is written: what is typed is the page's own and goes with the window,
 /// and an empty box is the whole list, as it always was.
 const FILTER_TITLE: &str = tr_const!("Filter");
-const FILTER_ABOUT: &str = tr_const!("Narrows the commands below to those with these words in their name or keys. Type a key, such as cmd+k, to list what is bound to it");
+const FILTER_ABOUT: &str = tr_const!("Type words or a key, such as cmd+k, to narrow the commands.");
 const FILTER_WORDS: &str = "keyboard shortcuts filter find narrow search list commands keys type";
 /// What the list says when the filter leaves no command.
 const FILTER_NONE: &str = tr_const!("No command has these words");
@@ -126,17 +126,17 @@ const PREFIX_OFF: &str = tr_const!("Off. Press a prefix and then a second key wi
 /// The row of the key sequence hints, right under the prefix: one switch for the card at the foot of the panes that lists what the next key does while a
 /// prefix or the first key of a sequence is waited for (`chain_hints`). It says what off is, as the other switches of Settings do.
 const HINTS_TITLE: &str = tr_const!("Key sequence hints");
-const HINTS_ABOUT: &str = tr_const!("A card at the foot of the panes lists what the next key does while a prefix or the first key of a sequence is waited for. Off: no card, and the keys still run their commands");
+const HINTS_ABOUT: &str = tr_const!("A card lists what the next key does while a prefix is waited for.");
 const HINTS_WORDS: &str = "keyboard shortcuts key sequence hints chain chains prefix card chip leader second key two keys which-key";
 
 /// The row of the palette that keeps its last text, under the key sequence hints: one switch (`palette_keeps_text`, off unless the file says `true`).
 const KEEPS_TITLE: &str = tr_const!("Keep the last text in the palette");
-const KEEPS_ABOUT: &str = tr_const!("The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them. Off: it opens empty");
+const KEEPS_ABOUT: &str = tr_const!("The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them");
 const KEEPS_WORDS: &str = "keyboard shortcuts command palette search one search keep remember last text typed words input preserve open empty";
 
 /// The row of the palette that lists panes, under the one that keeps its last text: one switch (`palette_panes`, off unless the file says `true`).
 const PANES_TITLE: &str = tr_const!("Show panes in the palette");
-const PANES_ABOUT: &str = tr_const!("Each pane of a tab that has several gets a row in the palette, to go straight to it. Off: the palette lists tabs only");
+const PANES_ABOUT: &str = tr_const!("Each pane of a tab that has several gets a row in the palette, to go straight to it");
 const PANES_WORDS: &str = "keyboard shortcuts command palette search one search go to anything panes pane split tab tabs list rows show";
 
 /// What a recording says under the row: the keys, or a modifier tapped twice, and with `over` that Backspace takes the key away. A modifier is named as the keys of the system say it
@@ -151,9 +151,9 @@ pub(super) fn recording_words_as(pc: bool, over: bool) -> String {
     let Some((last, first)) = named.split_last() else { return String::new() };
     let taps = tr_f!("{} or {last}", first.join(", "), last = last);
     if over {
-        tr_f!("Press the keys you want, or tap {taps} twice. Esc leaves it as it is, Backspace takes this key away", taps = taps)
+        tr_f!("Press the keys, or tap {taps} twice. Esc cancels, Backspace removes.", taps = taps)
     } else {
-        tr_f!("Press the keys you want, or tap {taps} twice. Esc leaves it as it is", taps = taps)
+        tr_f!("Press the keys, or tap {taps} twice. Esc cancels.", taps = taps)
     }
 }
 
@@ -273,7 +273,7 @@ impl SettingsView {
         if let Some(recording) = page.recording.filter(|recording| recording.id == row.id) {
             return Some(match page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
-                None if recording.chain => (SharedString::from(tr!("Now the key that comes after the prefix. Esc leaves it as it is")), theme.text),
+                None if recording.chain => (SharedString::from(tr!("Now the key after the prefix. Esc cancels.")), theme.text),
                 None if recording.at.is_some() => (SharedString::from(recording_words(true)), theme.text),
                 None => (SharedString::from(recording_words(false)), theme.text),
             });
@@ -912,10 +912,10 @@ impl SettingsView {
     fn key_preset_about(&self) -> &'static str {
         match presets::current(&self.config.keys) {
             Some(now) if now.id == "cursio" => {
-                tr!("Start from the keys of another terminal. What changes is shown before anything is written. The keys in an old terminal's own file come with Settings, Appearance, Import")
+                tr!("Start from another terminal's keys. Changes are shown first.")
             }
-            Some(_) => tr!("These are the keys of the preset that is lit. Another preset adds its keys to them"),
-            None => tr!("These are your own keys. A preset adds its keys to them, and takes none away"),
+            Some(_) => tr!("Another preset adds its keys to these."),
+            None => tr!("A preset adds its keys to yours and takes none away."),
         }
     }
 
@@ -1089,7 +1089,7 @@ impl SettingsView {
         if self.keys_page.recording.is_some_and(|recording| recording.id == PREFIX_ID) {
             return match self.keys_page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
-                None => (SharedString::from(tr!("Press the key that starts a chain. Esc leaves it as it is, Backspace turns the prefix off")), theme.text),
+                None => (SharedString::from(tr!("Press the key that starts a chain. Esc cancels, Backspace turns it off.")), theme.text),
             };
         }
         match chains::prefix_of(&self.config.keys) {
@@ -1148,13 +1148,13 @@ pub(super) const FIRST_CARD: &str = tr_const!("From any app");
 /// person changes them in the file; the page says what each is in words, so that a key that does something is never found by pressing it.
 const KEY_MODES_TITLE: &str = tr_const!("Key modes");
 const KEY_MODES_WORDS: &str = "keyboard key modes mode vim tmux overlay temporary keys leave escape";
-const KEY_MODES_ABOUT: &str = tr_const!("Sets of keys that are on for a while. They are written in the config file as [[key_mode]], and turned on by a key or by the palette's Key mode line");
+const KEY_MODES_ABOUT: &str = tr_const!("Sets of keys that are on for a while.");
 const KEY_RUNS_TITLE: &str = tr_const!("Keys that run a program");
 const KEY_RUNS_WORDS: &str = "keyboard key run script program command shell background folder";
-const KEY_RUNS_ABOUT: &str = tr_const!("Programs of your own that a key runs. They are written in the config file as [[key_run]], and the first run of each asks once");
+const KEY_RUNS_ABOUT: &str = tr_const!("Programs of your own that a key runs.");
 const KEY_COMMANDS_TITLE: &str = tr_const!("Keys that run several commands");
 const KEY_COMMANDS_WORDS: &str = "keyboard key commands several chain macro one after another sequence run";
-const KEY_COMMANDS_ABOUT: &str = tr_const!("Commands that one key runs one after another, in the order they are listed. They are written in the config file as [[key_commands]]");
+const KEY_COMMANDS_ABOUT: &str = tr_const!("Commands that one key runs in order.");
 
 /// What a search is given of the two lists, for the ones the file has.
 pub(super) fn extra_entries(keys: &crate::config::KeysConfig) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {

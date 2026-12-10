@@ -371,7 +371,7 @@ impl SettingsView {
                     .child(Switch::new("login-item-switch").checked(false).disabled(true)),
                 || "login-item".to_string(),
             );
-            return self.row_told(row.title, detail, login_item_words(), disabled_switch);
+            return drawn(self.row_told(row.title, detail, login_item_words(), disabled_switch));
         }
         let switch = self.switched(
             "login-item".into(),
@@ -387,9 +387,9 @@ impl SettingsView {
                 || "login-item-settings".to_string(),
             );
             let control = div().flex().items_center().gap(px(controls::MD)).child(open_button).child(switch);
-            self.row_told(row.title, detail, login_item_words(), control)
+            drawn(self.row_told(row.title, detail, login_item_words(), control))
         } else {
-            self.row_told(row.title, detail, login_item_words(), switch)
+            drawn(self.row_told(row.title, detail, login_item_words(), switch))
         }
     }
 

@@ -8,15 +8,11 @@ use super::*;
 fn the_projects_page_says_what_a_project_is_in_one_line_and_has_no_button_that_asks_for_a_folder(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
 
-    // the calm Projects page (build6_settings_pages2): the one line is the page's own sentence, which says what the folders under it
-    // are for and names ⌘O, and the dump no longer says `[button: Open folder…]`: the button left the page.
+    // the calm Projects page (build6_settings_pages2): the one line is the page's own sentence, and the dump no longer says
+    // `[button: Open folder…]`: the button left the page.
     let text = said(cx, &view);
     assert!(text.contains(&format!("  projects: {} [field: behind Type a path]", super::roots::what_it_is())), "{text}");
     assert!(!text.contains("[button: "), "the page has no button of its own that opens a folder: {text}");
-    assert_eq!(
-        super::roots::what_it_is(),
-        "A project is a folder with your code. Cursio finds yours in the folders below, so \u{2318}O opens any of them."
-    );
     // The two doors that stay are the palette's row and the first row of the list of ⌘O: they keep the words of the project's own line.
     assert_eq!(projects::WHAT_A_PROJECT_IS, "A folder you opened, or a folder with a git repository.");
     assert_eq!(projects::OPEN_FOLDER, "Open folder\u{2026}");

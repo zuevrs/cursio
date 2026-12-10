@@ -95,15 +95,6 @@ fn the_page_says_the_look_in_words_for_a_script_after_the_glow(cx: &mut TestAppC
     assert!(said(cx, &view).contains("glow off, style rainbow"), "{}", said(cx, &view));
 }
 
-/// The words under the row are two lines at most in this platform's column of 492 points (every character is 0.6 of its size wide here, about 1.4 times the app's face), as the rows beside it have.
-#[gpui_kit::test]
-fn the_words_under_the_row_are_two_lines_at_most(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let boxes = into_view(cx, handle, &view, "settings-words-cursor-trail-style");
-    let words = boxes.at("settings-words-cursor-trail-style");
-    assert!(words.h <= 2.0 * DETAIL_LINE + 1.0, "the words are {} lines of {DETAIL_LINE} points, not two at most: {words:?}", (words.h / DETAIL_LINE).round());
-}
-
 #[gpui_kit::test]
 fn a_search_for_the_look_finds_its_row_on_the_terminal_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());

@@ -801,6 +801,9 @@ struct Row {
     /// Whether a search lists the row. A row says no where a page has so many rows that a search which listed them all would bury what every word finds now: the commands of the Keyboard page
     /// that the table writes no row for (`keymap/commands.rs`) are on the page for a person who goes to one, and the palette's `Change keybinding...` takes them to it.
     searched: bool,
+    /// Whether the words of the row are said when its title is rested on and not drawn under it: what a setting does is read once, and a page that says it under every title is a wall of
+    /// text. The words are still what a search lists the row by. A row whose words are a state (`Update downloaded`, a warning in a warm ink) is not one of these.
+    tipped: bool,
 }
 
 /// The row, with the box of the words under its title named `name` (`Row::detail_name`): for the test that says how many lines those words are (his A1013d: a row is not a wall of text).
@@ -817,6 +820,14 @@ fn words_named(item: Item, name: &'static str) -> Item {
 fn words_room(item: Item, least: f32) -> Item {
     match item {
         Item::Row(row) => Item::Row(Row { words_least: Some(least), ..row }),
+        other => other,
+    }
+}
+
+/// The row, with its words drawn under its title though they are in the quiet ink (`Row::tipped`): where they are the only place that tells a value or a state. Any other item is as it was.
+fn drawn(item: Item) -> Item {
+    match item {
+        Item::Row(row) => Item::Row(Row { tipped: false, ..row }),
         other => other,
     }
 }
@@ -3455,15 +3466,15 @@ impl SettingsView {
         self.with_reset(id, stepper, reset, cx)
     }
 
-    /// A setting: its name, what it does in words that can be read, and the control that changes it. The words are there only
-    /// where the name is not enough: pass none (`""`) and the row is one line (a search still finds it by `words`).
+    /// A setting: its name, what it does in words that can be read, and the control that changes it. The words are in the quiet ink, so they are said when the name is rested on
+    /// (`Row::tipped`) and never drawn under it: the row is one line, and a search still lists it by them and by `words`. Pass none (`""`) where the name says it all.
     fn row(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement + 'static) -> Item {
         let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
         self.row_told(title, told, words, control)
     }
 
     /// A row whose words under the title may be of another colour, and not
-    /// known beforehand.
+    /// known beforehand. Words in the quiet ink say what the row does and are tipped (`Row::tipped`); words in any other ink (a fault, a state, the keys being typed) are drawn.
     fn row_told(
         &self,
         title: &'static str,
@@ -3473,6 +3484,7 @@ impl SettingsView {
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
         let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
+        let tipped = detail.as_ref().is_some_and(|(_, color)| *color == self.theme.text_dim);
         Item::Row(Row {
             title,
             detail,
@@ -3485,6 +3497,7 @@ impl SettingsView {
             detail_name: None,
             words_least: None,
             searched: true,
+            tipped,
         })
     }
 
@@ -3564,7 +3577,9 @@ impl SettingsView {
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
         // with none, or when the control is a tall one, it is the middle of the row; chips that wrap make the row as tall as they are.
-        let told = row.detail.is_some() && row.fit == RowFit::Line;
+        let told = row.detail.is_some() && !row.tipped && row.fit == RowFit::Line;
+        // A row whose words are tipped says them when its title is rested on, and draws nothing under it.
+        let tip_words = if row.tipped { row.detail.as_ref().map(|(detail, _)| detail.to_string()) } else { None };
         let chips = row.fit == RowFit::Chips;
         let tall = row.fit == RowFit::Tall;
         // The words keep their room in a narrow window and in the column beside the list of agents: the control goes under them there when it would leave them less.
@@ -3618,6 +3633,13 @@ impl SettingsView {
                             // title is another word, and a word with no Latin letters has no name (`i18n::source`).
                             || format!("settings-row-{}", probe::slug(crate::i18n::source(row.title), || "row".to_string())),
                         );
+                        let title_box = match tip_words {
+                            Some(words) => title_box
+                                .id(SharedString::from(format!("settings-tip-{title}")))
+                                .tooltip(widgets::tip_of(words, None, theme))
+                                .into_any_element(),
+                            None => title_box.into_any_element(),
+                        };
                         // A row with something to say beside its title has a line for both; any other keeps the title as the column's own.
                         if dim || mark.is_some() {
                             div()
@@ -3642,7 +3664,7 @@ impl SettingsView {
                             title_box.into_any_element()
                         }
                     })
-                    .when_some(row.detail, |column, (detail, color)| {
+                    .when_some(row.detail.filter(|_| !row.tipped), |column, (detail, color)| {
                         let words = div()
                             .text_size(px(12.0))
                             .line_height(px(DETAIL_LINE))
@@ -4164,10 +4186,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title(
-                tr!("Programs for the palette"),
-                tr!("Started from the palette in a new tab"),
-            ))
+            .child(self.block_title(tr!("Programs for the palette"), ""))
             .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
                 widgets::button("add-agent", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)

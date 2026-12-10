@@ -30,7 +30,7 @@ fn the_block_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_a
     let (field, used, reset) = (boxes.at("voice-send-words-field"), boxes.at("voice-send-words-use"), boxes.at("voice-send-words-clear"));
     assert!(field.x < used.x && used.x < reset.x && same(field.y, used.y) && same(used.y, reset.y), "the field, then Use, then Reset, on one line: {field:?} {used:?} {reset:?}");
     assert!(boxes.at("voice-send").y < field.y, "the block is under the switch that presses Return every time");
-    assert_eq!(line(cx, &view), "None: only the switch above presses Return");
+    assert_eq!(line(cx, &view), "None");
     assert!(said(cx, &view).contains("voice send words: []"), "{}", said(cx, &view));
 }
 
@@ -84,7 +84,7 @@ fn the_line_says_what_the_words_do_and_goes_back_to_none(cx: &mut TestAppContext
     is_set(cx, handle, &view, &["send", "submit"]);
     assert_eq!(line(cx, &view), "Sends when you end with send, submit; the word is not typed");
     is_set(cx, handle, &view, &[]);
-    assert_eq!(line(cx, &view), "None: only the switch above presses Return");
+    assert_eq!(line(cx, &view), "None");
 }
 
 #[gpui_kit::test]

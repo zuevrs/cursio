@@ -95,7 +95,7 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         "Allowed",
         "Files",
         "Program and models",
-        "Rarely changed: the menu, tools, files and program",
+        "Menu, tools, files and program",
         "Sessions in this project",
         "In its settings file",
         "Models",
@@ -151,11 +151,9 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
 }
 
 #[test]
-fn the_sentence_over_the_page_is_the_first_screens_without_its_promise_of_a_way_back() {
-    // The first screen says "Cursio watches your agents to tell you when one needs you, and teaches them to use it." and then that
-    // a way back is kept: the page keeps the first half, and the page of an agent has the way back (Take Cursio out of it).
-    assert_eq!(rows::SENTENCE, "Cursio watches your agents to tell you when one needs you, and teaches them to use it.");
-    assert!(rows::TAKE_OUT_SAYS.starts_with("Take-out removes only what Cursio added"), "{}", rows::TAKE_OUT_SAYS);
+fn the_page_of_an_agent_has_the_way_back_and_the_note_about_another_computer() {
+    // The page keeps no promise of a way back in its sentence; the page of an agent has it (Take Cursio out of it).
+    assert!(rows::TAKE_OUT_SAYS.starts_with("Removes only what Cursio added"), "{}", rows::TAKE_OUT_SAYS);
     assert_eq!(rows::TAKE_OUT, "Take Cursio out of it");
     // The old list's line about another computer is on the page for every agent, in the same words: the way to set up an agent over there is Computers.
     assert_eq!(rows::COMPUTERS_SAY, "Agents on another computer are set up from Computers.");

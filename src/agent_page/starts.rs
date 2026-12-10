@@ -418,7 +418,7 @@ pub fn note(card: VendorId, rows: &[Row]) -> Option<String> {
     let gives = rows.iter().flat_map(|row| &row.controls).any(|control| matches!(control.writes, Writes::Table(_)));
     match (writes_file, gives) {
         (true, true) => Some(tr_f!("A model you pick is given to {agent} when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.", agent = title)),
-        (false, true) => Some(tr_f!("A value you pick is given to {agent} when a Thread starts; its files are not touched.", agent = title)),
+        (false, true) => Some(tr_f!("{agent} gets it when a Thread starts; its files are not touched.", agent = title)),
         _ => None,
     }
 }

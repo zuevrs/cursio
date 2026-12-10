@@ -41,12 +41,12 @@ impl SettingsView {
         let label = self.config.project_label(root);
         match holder {
             Some(holder) => tr_f!(
-                "Take {label} out of the list? Nothing on the disk is deleted: the folder {folder} and the Worktrees in {holder} stay where they are.",
+                "Take {label} out of the list? Nothing is deleted: {folder} and the Worktrees in {holder} stay.",
                 label = label,
                 folder = folder,
                 holder = holder
             ),
-            None => tr_f!("Take {label} out of the list? Nothing on the disk is deleted: the folder {folder} stays where it is.", label = label, folder = folder),
+            None => tr_f!("Take {label} out of the list? Nothing is deleted: {folder} stays.", label = label, folder = folder),
         }
     }
 

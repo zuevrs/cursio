@@ -126,43 +126,15 @@ fn more_is_shut_at_rest_holds_everything_that_is_not_about_one_agent_and_shuts_a
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// His A1013d (`pack_cards_text_walls_1119`): the words under `When I switch agent, carry` were a wall that said again the three choices that stand beside them (Everything, Summary, Plan) and the title:
-/// FIVE lines in this platform's column of 280 points, which holds about 38 characters where the app's holds about 52 (every character is 0.6 of its size wide here, 7.2 points at 12, about 1.4 times the app's
-/// face), so three or four in the app. They are two lines of the app at most, which is three here, and keep the two facts the choices do not say.
+/// The choice of what an agent switch carries is whole in the page at every width of the window: a narrow window keeps its rows in a column.
 #[gpui_kit::test]
-fn the_words_under_the_carry_row_are_two_lines_at_most(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let boxes = open_more(cx, handle, &view);
-    let words = boxes.at("settings-words-switch-carries");
-    assert!(words.h <= 3.0 * DETAIL_LINE + 1.0, "the words are {} lines of {DETAIL_LINE} points, three at most here (two in the app): {words:?}", (words.h / DETAIL_LINE).round());
-}
-
-/// b3088 (1), `08_A1013d_carry_900.png` of the looks' screens: the mend of A1013d held in a wide window and not in the one of 900 points (nor in the 480), where the page keeps its rows in a column and a row gives its
-/// words the least of `ROW_WORDS_LEAST`, 120 points, so long as the three words of the choice fit beside them: the same words were FIVE lines of the app in the picture. This platform's type is about
-/// 1.4 times wider than the app's, so its choice is a few points wider and goes under the words of itself at the 900 where the app's just fits beside them; the same thing is seen here at the 520 and, a little less,
-/// at the 600. A row whose words are a sentence says how much room it needs (`SWITCH_CARRIES_ROOM`): at every width of the window the words have that room or the choice stands under them, they are three lines at most
-/// here (two in the app), and the choice is whole in the page.
-#[gpui_kit::test]
-fn the_words_under_the_carry_row_have_their_room_or_the_choice_goes_under_them_at_every_width(cx: &mut TestAppContext) {
+fn the_carry_choice_is_whole_in_the_page_at_every_width(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     open_more(cx, handle, &view);
     for width in [900.0, 700.0, 640.0, 600.0, 520.0] {
         super::welcome_settings::narrow(cx, handle, width, 900.0);
-        let boxes = scrolled_to(cx, handle, &view, "settings-words-switch-carries");
-        let (words, body) = (boxes.at("settings-words-switch-carries"), boxes.at("settings-body"));
-        let choice = boxes.at("settings-switch-carries-plan");
-        assert!(
-            words.h <= 3.0 * DETAIL_LINE + 1.0,
-            "at {width} the words are {} lines of {DETAIL_LINE} points, three at most here (two in the app): {words:?} in {body:?}",
-            (words.h / DETAIL_LINE).round()
-        );
-        let under = choice.y >= words.y + words.h - 0.5;
-        assert!(
-            words.w + 0.5 >= crate::settings_ui::catalogue_page::more::SWITCH_CARRIES_ROOM || under,
-            "at {width} the words have {} points beside the choice, and the row asks {}: words {words:?}, choice {choice:?}",
-            words.w,
-            crate::settings_ui::catalogue_page::more::SWITCH_CARRIES_ROOM
-        );
+        let boxes = scrolled_to(cx, handle, &view, "settings-switch-carries-plan");
+        let (choice, body) = (boxes.at("settings-switch-carries-plan"), boxes.at("settings-body"));
         assert!(choice.x >= body.x - 0.5 && choice.right() <= body.right() + 0.5, "at {width} the choice is whole in the page: {choice:?} in {body:?}");
     }
 }

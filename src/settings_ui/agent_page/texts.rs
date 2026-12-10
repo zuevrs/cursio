@@ -137,14 +137,19 @@ impl SettingsView {
     /// a worktree) are made of it.
     pub(in crate::settings_ui) fn agent_page_field_column(&self, title: &'static str, field: Stateful<Div>, buttons: Vec<AnyElement>, says: String) -> Div {
         let theme = self.theme;
-        div()
+        let column = div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(controls::SM))
             .child(div().text_size(px(13.0)).text_color(theme.text).child(title))
-            .child(div().flex().items_center().gap(px(controls::SM)).child(field.flex_1().min_w(px(120.0))).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(buttons)))
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)))
+            .child(div().flex().items_center().gap(px(controls::SM)).child(field.flex_1().min_w(px(120.0))).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(buttons)));
+        // No words, no line: an empty one would still hold a gap and a line's height open.
+        if says.is_empty() {
+            column
+        } else {
+            column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)))
+        }
     }
 
     /// A field with its buttons at the right of it, in one line: what a row that is typed into is made of under its title.

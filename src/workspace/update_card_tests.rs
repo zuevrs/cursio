@@ -96,7 +96,7 @@ fn row() -> Newer {
 fn the_words_of_the_card_the_tooltip_and_the_list_are_one_fact_written_from_the_row() {
     let row = row();
     assert_eq!(row.headline(), "Cursio 0.1.0-alpha.2 is out");
-    assert_eq!(row.detail(), "You have 0.1.0-alpha.1. Update opens the download page.");
+    assert_eq!(row.detail(), "Update opens the download page.");
     assert_eq!(row.action.label(), Some("Update"));
 }
 

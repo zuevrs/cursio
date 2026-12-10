@@ -9,15 +9,10 @@ use super::*;
 use gpui_kit::component::button::Button;
 use std::path::PathBuf;
 
-/// The page's one sentence: what a project is, and what the folders under it are for. The key that opens any of them is the one of `go-to-project`, as the system writes
-/// it (a Mac's `⌘O`, a PC's `Ctrl+O`), and a window where the person took that key away says it with no key. (`projects::WHAT_A_PROJECT_IS` is the same thing said in the
-/// row of the palette that opens a folder, in other words, and stays there.)
+/// The page's one sentence: what a project is. (`projects::WHAT_A_PROJECT_IS` is the same thing said in the row of the palette that opens a folder, in other
+/// words, and stays there.)
 pub(super) fn what_it_is() -> &'static str {
-    let line = match crate::keymap::live::keys_or("go-to-project", "\u{2318}O") {
-        Some(keys) => tr_f!("A project is a folder with your code. Cursio finds yours in the folders below, so {keys} opens any of them.", keys = keys),
-        None => tr!("A project is a folder with your code. Cursio finds yours in the folders below, so the list of projects opens any of them.").to_string(),
-    };
-    crate::keymap::live::kept(line)
+    tr!("A project is a folder with your code.")
 }
 
 /// What the quiet button under the folders says while the field of a typed path is behind it, and while it is shown.
@@ -28,11 +23,6 @@ pub(super) const HIDE_THE_FIELD: &str = tr_const!("Hide the field");
 /// found, and for the way to open a folder, which is the palette's and the list of ⌘O now (`open folder` still finds this card).
 pub(super) const ROOT_WORDS: &str =
     "projects folders roots where code repos repositories git look find known directory list palette workspace workspaces open folder choose browse";
-
-/// What the empty card says to do, by whether there is a usual place to pick: a press on a chip, or a path.
-pub(super) fn empty_hint(any_suggestion: bool) -> &'static str {
-    if any_suggestion { tr!("Pick one of the suggestions, or type a path.") } else { tr!("Type a path to add one.") }
-}
 
 /// The word before the folders that the page offers: they are suggestions, and a press adds one (P3-11 of the third audit: "Look in"
 /// over a filled chip read as a folder that is searched already, and might never be pressed).
@@ -83,7 +73,6 @@ impl SettingsView {
             self.list_card(vec![div().child(
                 controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No folder named yet"), &theme)
                     .icon(assets::FOLDER)
-                    .hint(empty_hint(any_chip))
                     .named("state-roots-empty"),
             )])
         } else {

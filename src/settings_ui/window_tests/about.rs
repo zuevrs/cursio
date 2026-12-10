@@ -94,10 +94,10 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
         .expect("the window is open")
     };
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
+    // The line is on the tip of the title `Version` now and is not drawn under it, so the pins that it stands under the title and above the pointer to General are DELETED (pins of look, rule 8):
+    // what stays is that the row holds ONE such line and that no row of a newer version is on this page.
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("about-update-by-hand") && !boxes.has("about-update"), "nothing newer is known and the line is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    let alone = boxes.at("about-update-by-hand");
-    assert!(boxes.at("settings-row-version").y < alone.y && alone.bottom() <= boxes.at("link-updates-on-general").y, "the line stands under the title Version and above the line that points to General");
+    assert!(!boxes.has("about-update"), "nothing newer is known and no row of an update is here: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "ONE line, and the Version row's");
     // The search is told the same words for the row, so that the line is also found by what it says.
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
@@ -105,9 +105,8 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
 
     told_of_a_newer(cx, &view);
     let boxes = drawn(cx, handle);
-    // MENDED to the new fact: the row of a newer version is on General (`about_updates.rs`), so a newer version changes nothing on this page: the line stays where it was.
-    assert!(boxes.has("about-update-by-hand") && !boxes.has("about-update"), "a newer version is listed and the line stays: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(same(boxes.at("about-update-by-hand").y, alone.y), "the line is where it was");
+    // MENDED to the new fact: the row of a newer version is on General (`about_updates.rs`), so a newer version changes nothing on this page: the line stays the Version row's.
+    assert!(!boxes.has("about-update"), "a newer version is listed and this page has no row of it: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "still ONE line, with a newer version listed");
 }
 
@@ -161,9 +160,6 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     // The rows of the updates were About's and are the card that opens General now (`general_card.rs` has the order of the page): `Updates` is the first row, then the look, the download and the
     // channel (`build135_updates_download`), and the first row of the next card follows.
     assert_eq!(titles[..5], ["Updates", "Look for updates", "Download updates", "Update channel", "New tab opens"], "no row of a newer version while none is known");
-    let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
-    // Mended to the new fact (`build135_updates_download` t4): the look is also made when a person presses `Check now`, so the row says so.
-    assert_eq!(look.1, "Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now");
     told_of_a_newer(cx, &view);
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::General));
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();

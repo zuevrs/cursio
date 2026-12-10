@@ -19,27 +19,27 @@ use crate::design::{Form, Shaped};
 const EVERY: Duration = Duration::from_secs(15);
 
 const INTRO: &str = tr_const!(
-    "Your Mac reaches this PC over ssh, so four things have to be right here, and each is checked while this page is open. What is missing comes as commands to copy into a PowerShell that you open yourself with Run as administrator. Cursio changes nothing on this PC."
+    "Your Mac reaches this PC over ssh. Each step is checked while this page is open; Cursio changes nothing on this PC."
 );
 const THIS_PC: &str = tr_const!("This PC");
 const LOOKING_AT_PC: &str = tr_const!("Looking at this PC\u{2026}");
-const ALL_READY: &str = tr_const!("All four steps are ready: add this PC on the Mac with the two things of step 4.");
+const ALL_READY: &str = tr_const!("All four steps are ready. Add this PC on the Mac with step 4.");
 const NOT_SURE: &str = tr_const!("Some of this PC could not be checked.");
 
 const CURSIO_TITLE: &str = tr_const!("Where Cursio is");
 const CURSIO_ABOUT: &str = tr_const!("The Mac starts Cursio on this PC with this command.");
 const SSH_TITLE: &str = tr_const!("OpenSSH Server and port 22");
-const SSH_ABOUT: &str = tr_const!("The Mac gets in over ssh: the service has to run, and the firewall has to let it in on the network of this PC.");
+const SSH_ABOUT: &str = tr_const!("The service must run and the firewall must let the Mac in.");
 const KEY_TITLE: &str = tr_const!("The Mac's key");
-const KEY_ABOUT: &str = tr_const!("The key lets the Mac in without a password, and only administrators may touch the file it is in.");
+const KEY_ABOUT: &str = tr_const!("Lets the Mac in without a password; only administrators may change the file.");
 const MAC_TITLE: &str = tr_const!("On the Mac");
-const MAC_ABOUT: &str = tr_const!("Type these two things on the Mac once steps 1 to 3 are ready.");
+const MAC_ABOUT: &str = tr_const!("Type these on the Mac once steps 1 to 3 are ready.");
 
 const PASTE: &str = tr_const!("Paste into a PowerShell opened with Run as administrator:");
 const HOST_CAPTION: &str = tr_const!("In the box of Add a computer, on the Computers page:");
 const ADDRESS_CAPTION: &str = tr_const!("Or, where the Mac cannot find the name of this PC, its address:");
-const COMMAND_CAPTION: &str = tr_const!("In the config file (Open config file, at the left), in the entry of that Computer:");
-const WAITING_FOR_LOOK: &str = tr_const!("The name of this PC and the place of Cursio could not be read, so there is nothing to type yet.");
+const COMMAND_CAPTION: &str = tr_const!("In the entry of that Computer in the config file:");
+const WAITING_FOR_LOOK: &str = tr_const!("The name of this PC and the place of Cursio could not be read.");
 
 const PC_WORDS: &str = "set up this pc windows computer ssh mac remote check again steps ready checklist";
 const CURSIO_WORDS: &str = "set up this pc windows where cursio is command launcher path program computer mac";

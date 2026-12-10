@@ -17,7 +17,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(page_words::name_this_computer(), tr!("What this computer is called in the list of tabs and on this page")))
+            .child(self.block_title(page_words::name_this_computer(), ""))
             .child(
                 div()
                     .flex()

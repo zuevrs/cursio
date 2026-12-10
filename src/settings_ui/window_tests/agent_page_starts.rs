@@ -57,7 +57,7 @@ fn the_three_rows_stand_in_the_frame_of_how_it_starts_one_under_another(cx: &mut
     assert!(boxes.has("agent-page-starts-note"), "{:?}", names(&boxes));
     let note = boxes.at("agent-page-starts-note");
     assert!(note.y >= above - 0.5, "the note stands under the rows: {note:?} under {above}, the frame {frame:?}");
-    assert!(seen.contains("    start note: A value you pick is given to Claude Code when a Thread starts; its files are not touched.\n"), "{seen}");
+    assert!(seen.contains("    start note: Claude Code gets it when a Thread starts; its files are not touched.\n"), "{seen}");
 }
 
 #[gpui_kit::test]
@@ -245,6 +245,37 @@ fn opened_from_a_thread_the_rows_say_what_the_thread_uses_and_the_page_is_of_its
     assert!(line_of(&said(cx, &view), "start approval:").starts_with("start approval: Never | saved in ~/.codex/config.toml"), "{}", said(cx, &view));
     assert!(boxes.has("agent-page-mode-thread") && boxes.has("agent-page-effort-thread"), "{:?}", names(&boxes));
     assert!(!boxes.has("agent-page-model-thread"), "the model has no chip against it in a Thread");
+}
+
+#[gpui_kit::test]
+fn the_agents_own_default_is_not_told_under_its_menu_and_two_menus_of_one_file_say_it_once(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, home) = the_page(cx, "agent-page-starts-told-once", &[]);
+    // Nothing is said by the agent's file: every menu says `Default`, and no line says it again.
+    let boxes = pick(cx, handle, "codex");
+    for line in ["agent-page-model-says", "agent-page-effort-says", "agent-page-approval-says", "agent-page-sandbox-says"] {
+        assert!(!boxes.has(line), "{line}: {:?}", names(&boxes));
+    }
+    // Both keys of Mode are in the one file: one line stands under the two menus, not one for each.
+    write_in(&home, ".codex/config.toml", "approval_policy = \"never\"\nsandbox_mode = \"workspace-write\"\n");
+    pick(cx, handle, "claude");
+    let boxes = pick(cx, handle, "codex");
+    assert!(boxes.has("agent-page-approval-says") && !boxes.has("agent-page-sandbox-says"), "{:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn what_an_open_thread_uses_is_said_only_where_it_is_other_than_what_the_menu_shows(cx: &mut TestAppContext) {
+    let (_guard, handle, view, home) = the_page(cx, "agent-page-starts-thread-same", &[]);
+    let options = vec![option("reasoning_effort", "thought_level", "high", &[("low", "Low"), ("high", "High")])];
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.agent_page_thread(Some((VendorId::Codex, options)), cx))).expect("the window is open");
+    // The file says High and the Thread uses High: the menu says it, and no line does.
+    write_in(&home, ".codex/config.toml", "model_reasoning_effort = \"high\"\n");
+    let boxes = pick(cx, handle, "codex");
+    assert!(!boxes.has("agent-page-effort-thread"), "{:?}", names(&boxes));
+    // The file says another word than the one the Thread keeps: the line is there.
+    write_in(&home, ".codex/config.toml", "model_reasoning_effort = \"low\"\n");
+    pick(cx, handle, "claude");
+    let boxes = pick(cx, handle, "codex");
+    assert!(boxes.has("agent-page-effort-thread"), "{:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

@@ -192,7 +192,8 @@ fn the_words_under_a_recording_say_that_a_modifier_can_be_tapped_twice(cx: &mut 
     plus(cx, handle, &view, "new-tab");
     let words = view.read_with(cx, |view, _| view.key_detail(crate::keymap::table::row_of("new-tab").unwrap()).map(|(text, _)| text.to_string()));
     let words = words.expect("a recording says what to press");
-    assert!(words.contains("tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice") && words.contains("Esc leaves it as it is"), "{words}");
+    // The pin of `Esc leaves it as it is` is DELETED (a word of the window, rule 8): what stays is that the words say which keys can be tapped twice.
+    assert!(words.contains("tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice"), "{words}");
 }
 
 #[gpui_kit::test]

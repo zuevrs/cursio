@@ -15,7 +15,7 @@ const WORDS_OF_THE_WINDOW: &str = "capture window text words content accessibili
 
 /// What the heading of the section says of it.
 fn about() -> &'static str {
-    tr!("A shortcut takes a picture of the window in front, of any app, and puts it on the line of the Thread you are in, with the name of the app and the title of the window, and the words it shows if you ask. Nothing is sent: you say what it is about.")
+    tr!("Nothing is sent until you send it.")
 }
 
 /// The title of the switch, which is also what another shortcut's message calls this one (`shortcut_name`).
@@ -24,7 +24,7 @@ fn switch_title() -> &'static str {
 }
 
 fn switch_detail() -> &'static str {
-    tr!("Off until you switch it on. The picture waits in the field of your Thread until you send it; a short tone says it is taken where Notifications has a sound on")
+    tr!("The picture waits in your Thread's field until you send it.")
 }
 
 fn key_title() -> &'static str {
@@ -40,7 +40,7 @@ fn text_title() -> &'static str {
 }
 
 fn text_detail() -> &'static str {
-    tr!("Off until you switch it on. What the window shows goes along as text, for the agent to read; fields for passwords are left out")
+    tr!("Sends what the window shows as text too. Password fields are left out.")
 }
 
 /// What a search is given of the section: the rows, as they are drawn (`searchable_of` is the rows that `items` draws, and a test holds the two to it).

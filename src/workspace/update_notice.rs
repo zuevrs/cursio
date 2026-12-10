@@ -345,24 +345,23 @@ impl Newer {
 
     /// The line under it: what runs, and what the button does (a row with no button says only what runs).
     pub(super) fn detail(&self) -> String {
-        let installed = &self.installed;
-        // What the button does is the second sentence, one whole text for each way, so that a language words the button and its doing together.
+        // What the button does, one whole text for each way, so that a language words the button and its doing together. The version that runs is not said here: the list and the page
+        // of the update say it, and the headline names the new one.
         match &self.action {
-            Action::OpenPage(_) => tr_f!("You have {installed}. Update opens the download page.", installed = installed),
-            Action::InWindow => tr_f!("You have {installed}. Nothing restarts until you say so.", installed = installed),
-            Action::RunLine { line, .. } => tr_f!("You have {installed}. Update runs `{line}`.", installed = installed, line = line),
-            Action::TypeLine { line, words, .. } => tr_f!("You have {installed}. `{line}` will {words}.", installed = installed, line = line, words = words),
-            Action::Told { .. } => tr_f!("You have {installed}. Update it in its own screen.", installed = installed),
+            Action::OpenPage(_) => tr!("Update opens the download page.").to_string(),
+            Action::InWindow => tr!("Nothing restarts until you say so.").to_string(),
+            Action::RunLine { line, .. } => tr_f!("Update runs `{line}`.", line = line),
+            Action::TypeLine { line, words, .. } => tr_f!("`{line}` will {words}.", line = line, words = words),
+            Action::Told { .. } => tr!("Update it in its own screen.").to_string(),
         }
     }
 
     /// `detail` for a window that starts a new build on its own (`by_itself`: `Config::install_updates`, on unless the file says `false`, and `Later` not pressed in this launch): the update from the window
-    /// then says when that happens (away, with nothing running or waiting: what `update_window::may_go` and `Busy` hold it to) and what `Later` does to it, in the place of the sentence for a person who
-    /// decides. A card that said that nothing restarts until the person says so, where the window does restart at a quiet moment, would say one thing and do another; after `Later` that sentence is
+    /// then says when that happens (away, with nothing running or waiting: what `update_window::may_go` and `Busy` hold it to), in the place of the sentence for a person who decides. A card that said that nothing restarts until the person says so, where the window does restart at a quiet moment, would say one thing and do another; after `Later` that sentence is
     /// the true one again. Every other row says what `detail` says, whatever the switch is.
     pub(super) fn detail_when(&self, by_itself: bool) -> String {
         match (&self.action, by_itself) {
-            (Action::InWindow, true) => tr_f!("You have {installed}. The new build starts by itself when you are away and nothing is running or waiting for you.", installed = self.installed),
+            (Action::InWindow, true) => tr!("Cursio starts it by itself when you are away and nothing is running or waiting for you.").to_string(),
             _ => self.detail(),
         }
     }

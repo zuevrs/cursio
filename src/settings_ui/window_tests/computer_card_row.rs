@@ -18,7 +18,8 @@ fn the_more_of_the_agents_page_has_the_row_of_the_windows_after_the_two_pin_rows
             let todos = titles.iter().position(|title| *title == "Pin the to-dos at the top").expect("the row of the to-dos is there");
             assert_eq!(titles.get(todos + 1), Some(&"Show the windows the agent looks at"), "the windows stand right after the to-dos: {titles:?}");
             let says = rows.iter().find(|row| row.title == "Show the windows the agent looks at").and_then(|row| row.detail.as_ref()).map(|(line, _)| line.to_string()).unwrap_or_default();
-            for word in ["card", "window", "Off", "Thread"] {
+            // MENDED to the new fact: the sentence no longer says what Off does, the switch shows it.
+            for word in ["card", "window", "Thread"] {
                 assert!(says.contains(word), "the words under the title say {word}: {says}");
             }
         })

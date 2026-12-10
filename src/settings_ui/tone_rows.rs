@@ -14,7 +14,7 @@ pub(super) fn heading() -> &'static str {
 
 /// The line under it.
 pub(super) fn about() -> &'static str {
-    tr!("Heard when the Sound switch of a state is on above. Play lets you hear one now")
+    tr!("Heard when a state's Sound is on.")
 }
 
 /// What a tone is called in the list.

@@ -248,7 +248,7 @@ pub(super) const SCROLLBAR: (&str, &str) = (
 
 /// What the card of the output lenses says ONCE, under its heading, for its three rows: the door of a lens is its command in the palette, a lens starts only when it is asked for,
 /// and off hides the door and does nothing more. The three rows said it one by one, the same sentence under each title (his A1163d, "the same thing twice"); they have their titles only now.
-pub(super) const LENSES_ABOUT: &str = tr_const!("Each lens has a command in the palette and starts only when asked; off only takes the command away");
+pub(super) const LENSES_ABOUT: &str = tr_const!("Each lens has a palette command; off removes it.");
 /// The words a search for each of the three rows of the output lenses goes by. The card's line is not searched, so the words of the sentence it replaced (palette, command, hide, show) stay with each row.
 pub(super) const LENS_JSON: &str = "output lens json format formatting pretty print raw object array api response command block more list line palette command hide show terminal";
 pub(super) const LENS_FRAMES: &str = "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line palette command hide show terminal";
@@ -850,7 +850,6 @@ impl SettingsView {
             // What counts as activity in the list and how a tab shows it (his A1163d): six rows that stood on the Rail page, which is for the rail's own answers, and are about tabs. They stand right after the card of
             // the icons, whose strip of sample tabs follows four of them (the words, the fill, the numbers and the hop), and before the rows of the list, which no script clicks without scrolling. The page draws the strip once.
             Item::Heading(tr!("Tab behavior")),
-            Item::About(tr!("The first two say what counts as activity in the funnel at the foot of the list; the rest say how a tab shows itself.")),
             self.row(tr!(super::rail_page::IDLE_ROW.0), tr!(super::rail_page::IDLE_ROW.1), super::rail_page::IDLE_ROW.2, activity_idle),
             self.row(tr!(super::rail_page::EACH_ROW.0), tr!(super::rail_page::EACH_ROW.1), super::rail_page::EACH_ROW.2, activity_each),
             // The dot on a tab that says how its agent stands is the first of the rows about how a tab shows itself (his A1163d: it stood in the card of the icons, a card about pictures).
@@ -967,7 +966,7 @@ impl SettingsView {
             Some(heard) => format!("{says}\n{heard}"),
             None => says,
         };
-        words_room(words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), tab_list_keywords(), control), "settings-words-tab-list"), TAB_LIST_WORDS_LEAST)
+        words_room(words_named(drawn(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), tab_list_keywords(), control)), "settings-words-tab-list"), TAB_LIST_WORDS_LEAST)
     }
 
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one

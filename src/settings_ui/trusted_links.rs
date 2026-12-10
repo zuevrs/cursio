@@ -22,7 +22,6 @@ pub(super) const TRUSTED_LINKS_WORDS: &str =
 
 /// What the empty card says, and what it says to do.
 pub(super) const NO_TRUSTED_LINKS: &str = tr_const!("No trusted links");
-pub(super) const HOW_TO_TRUST: &str = tr_const!("Choose Always open this kind on the card that a link asks with, and the kind is listed here.");
 
 /// What a row of the list says of a kind: how a link of it begins.
 pub(super) fn kind_words(scheme: &str) -> String {
@@ -38,7 +37,6 @@ impl SettingsView {
         let list = if schemes.is_empty() {
             self.list_card(vec![div().child(
                 controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!(NO_TRUSTED_LINKS), &theme)
-                    .hint(tr!(HOW_TO_TRUST))
                     .named("state-trusted-links-empty"),
             )])
         } else {

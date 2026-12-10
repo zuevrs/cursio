@@ -50,7 +50,7 @@ impl SettingsView {
             )
         });
         let control = div().flex().items_center().gap(px(controls::SM)).child(choose).children(reset);
-        self.row_told(tr!(FOLDER_TITLE), Some((SharedString::from(self.worktree_folder_about()), theme.text_dim)), FOLDER_WORDS, control)
+        drawn(self.row_told(tr!(FOLDER_TITLE), Some((SharedString::from(self.worktree_folder_about()), theme.text_dim)), FOLDER_WORDS, control))
     }
 
     /// `Choose folder…`: the system's picker for a folder (a script answers it with `answer_paths`).

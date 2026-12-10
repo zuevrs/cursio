@@ -104,12 +104,12 @@ fn the_card_and_the_marks_tooltip_say_one_thing_in_its_own_words_and_several_by_
     notice.learn(record("", vec![look("claude", "2.1.2", "2.1.9")]));
     assert_eq!(update_notice::headline(&notice.rows), "Claude Code 2.1.9 is out");
     let detail = update_notice::detail(&notice.rows);
-    assert!(detail.starts_with("You have 2.1.2.") && detail.contains("`claude update`"), "the card says what runs and the very line that Update runs: {detail}");
+    assert!(detail.contains("`claude update`"), "the card says what runs and the very line that Update runs: {detail}");
     // A newer agent whose card has only the npm way of getting it says that very line, which its Update runs.
     notice.learn(record("", vec![look("gemini", "0.63.1", "0.65.0")]));
     assert_eq!(update_notice::headline(&notice.rows), "Gemini CLI 0.65.0 is out");
     let detail = update_notice::detail(&notice.rows);
-    assert!(detail.starts_with("You have 0.63.1.") && detail.contains("`npm install -g @google/gemini-cli`"), "the card says what runs and the very line that Update runs: {detail}");
+    assert!(detail.contains("`npm install -g @google/gemini-cli`"), "the card says what runs and the very line that Update runs: {detail}");
     // Several, Cursio first and then the agents in the order of the Agents page.
     notice.learn(record(NEWEST, vec![look("claude", "2.1.2", "2.1.9")]));
     assert_eq!(update_notice::headline(&notice.rows), "2 updates are out");
@@ -129,7 +129,7 @@ fn the_card_and_the_marks_tooltip_say_one_thing_in_its_own_words_and_several_by_
         newest: NEWEST.to_string(),
         action: Action::OpenPage(update_check::latest_url(REPO)),
     };
-    assert_eq!((app.headline().as_str(), app.detail().as_str()), ("Cursio 0.1.0-alpha.2 is out", "You have 0.1.0-alpha.1. Update opens the download page."));
+    assert_eq!((app.headline().as_str(), app.detail().as_str()), ("Cursio 0.1.0-alpha.2 is out", "Update opens the download page."));
     // The mark's word.
     assert_eq!((update_notice::mark_word(1).as_str(), update_notice::mark_word(3).as_str()), ("Update", "3 updates"));
 }

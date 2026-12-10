@@ -140,7 +140,7 @@ impl SettingsView {
                         Some((text, probe)) => named(div().flex_none().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(text)), move || probe).into_any_element(),
                         None => div().into_any_element(),
                     };
-                    self.row_told(planned.title, detail, planned.words, control)
+                    drawn(self.row_told(planned.title, detail, planned.words, control))
                 }
             })
             .collect()

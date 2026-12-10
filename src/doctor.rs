@@ -467,10 +467,10 @@ pub fn window_log_line(log: &WindowLogFacts) -> Line {
         Some(bytes) => line(
             Mark::Ok,
             "window log",
-            format!("{}: when the window started, ended, panicked, slept or woke ({} KB)", log.path, bytes.div_ceil(1024)),
+            format!("{} ({} KB)", log.path, bytes.div_ceil(1024)),
             None,
         ),
-        None => line(Mark::Off, "window log", format!("{}: none yet, the window writes it from its next start", log.path), None),
+        None => line(Mark::Off, "window log", format!("{}: none yet", log.path), None),
     }
 }
 

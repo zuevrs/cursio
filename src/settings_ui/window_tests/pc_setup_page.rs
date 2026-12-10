@@ -59,7 +59,8 @@ fn the_page_is_in_the_list_of_a_windows_pc_right_after_the_computers_and_a_mac_h
 fn a_word_of_the_lead_finds_the_page_on_a_windows_pc(cx: &mut TestAppContext) {
     let (_guard, _handle, _view) = settings_window(cx, Page::General, &Config::default());
     let _windows = PretendWindows::on();
-    for word in ["missing", "step", "tabs"] {
+    // MENDED to the words of the shorter lead (`Check this PC step by step.`): a word of it finds the page.
+    for word in ["step", "check"] {
         let hits = crate::settings_ui::page_leads::found_by_lead(word, |_| false);
         assert!(hits.iter().any(|hit| hit.page == Page::PcSetup), "{word:?} should find the page: {:?}", hits.iter().map(|hit| hit.page.name()).collect::<Vec<_>>());
     }

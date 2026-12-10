@@ -20,7 +20,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!("Terminal command"), tr!("The program that a new Terminal pane runs in place of your login shell")))
+            .child(self.block_title(tr!("Terminal command"), tr!("Runs instead of your login shell")))
             .child(
                 div()
                     .flex()

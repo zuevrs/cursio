@@ -281,7 +281,7 @@ fn the_words_under_the_rows_say_what_a_pick_does() {
         Some("A model you pick is given to Codex when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.")
     );
     let claude = rows_in(&home, VendorId::Claude, None, &[]);
-    assert_eq!(note(VendorId::Claude, &claude).as_deref(), Some("A value you pick is given to Claude Code when a Thread starts; its files are not touched."));
+    assert_eq!(note(VendorId::Claude, &claude).as_deref(), Some("Claude Code gets it when a Thread starts; its files are not touched."));
 }
 
 #[test]

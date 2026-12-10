@@ -366,7 +366,7 @@ fn the_list_and_the_card_say_one_word_on_cursios_row_and_a_script_is_told_it(cx:
         (ws.update_versions_line(&card[0]), ws.update_card_detail(&card))
     });
     assert_eq!(sentence.0, "0.1.0-alpha.3 \u{2192} 0.1.0-alpha.4 \u{b7} downloaded");
-    assert_eq!(sentence.1, "You have 0.1.0-alpha.3. Update opens the download page. Downloaded.");
+    assert_eq!(sentence.1, "Update opens the download page. Downloaded.");
 }
 
 #[cfg(unix)]

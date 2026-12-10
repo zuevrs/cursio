@@ -118,7 +118,7 @@ fn shown_number(value: &Value) -> String {
 /// What the page says of itself, in its lead line: these are Cursio's own plugins, which are not the ones that an agent installs for itself (those
 /// are listed in Customize, under Plugins).
 pub(super) const LEAD: &str =
-    tr_const!("Cursio's own plugins: small programs that add commands, chips and tabs to Cursio. An agent can write one for you. The plugins that agents install for themselves are in Customize.");
+    tr_const!("Small programs that add commands, chips and tabs. Plugins of your agents are in Customize.");
 
 /// What a plugin declares, as the lines that stand under its name in the card that turns it on and in the card of a plugin that comes with Cursio, which asks nothing: the words that are only
 /// declared, and the places of the window that it may fill, each with quieter words that say whether Cursio keeps it. A line is there only where the plugin declares something for it; `ids` are
@@ -469,7 +469,7 @@ impl SettingsView {
     /// list (`controls::state_block`), and the button that makes one is the head's, a line above it, so the state has none of its own.
     fn plugins_empty(&self) -> controls::StateBlock {
         controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No plugins yet"), &self.theme)
-            .hint(tr!("Plugins live in ~/.config/cursio/plugins, a folder for each"))
+            .hint(tr!("Plugins live in ~/.config/cursio/plugins"))
             .named("state-plugins-empty")
     }
 

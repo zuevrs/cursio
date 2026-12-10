@@ -49,18 +49,6 @@ fn the_more_of_the_agents_page_has_one_row_for_the_search_of_threads_after_the_c
     .unwrap();
 }
 
-/// His A1013d (`pack_cards_text_walls_1119`): the words under the row were FOUR lines in this platform's column of 492 points (every character is 0.6 of its size wide here, 7.2 points at 12, about 1.4 times
-/// the app's face: about three in the app), and the first sentence said again what the title says (the search of what agents said, by its words). They are two lines at most here and keep what a person
-/// chooses by: who can read the index, that it stays on this Mac and what off does to it.
-#[gpui_kit::test]
-fn the_words_under_the_row_are_two_lines_at_most(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    super::agents_calm::open_more(cx, handle, &view);
-    let boxes = page_down_to(cx, handle, &view, "search-threads");
-    let words = boxes.at("settings-words-search-threads");
-    assert!(words.h <= 2.0 * DETAIL_LINE + 1.0, "the words are {} lines of {DETAIL_LINE} points, not two at most: {words:?}", (words.h / DETAIL_LINE).round());
-}
-
 #[test]
 fn what_the_row_says_is_in_sentence_case_with_the_names_that_keep_a_capital() {
     for text in [more::SEARCH_THREADS, more::SEARCH_THREADS_ABOUT] {

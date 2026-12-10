@@ -16,7 +16,7 @@ pub(in crate::settings_ui) const ASK_WORDS_WORDS: &str = "commit pull request as
 /// What the block says of itself, under its title: whose words they are, how many there may be, and what stands for the project's own. The number is the one that the text areas keep
 /// (`ASK_WORDS_MOST`); a test holds the two together.
 pub(in crate::settings_ui) const ASK_WORDS_ABOUT: &str = tr_const!(
-    "What Commit and the pull request ask put on the agent's line for you to read and send, up to 1,000 characters each. {branch} is the branch you work on and {base} the one it goes into. Empty: Cursio's own words."
+    "Put on the agent's line by Commit and the pull request ask, up to 1,000 characters each. {branch} and {base} are filled in. Empty: Cursio's own words."
 );
 
 const COMMIT_LABEL: &str = tr_const!("Commit");

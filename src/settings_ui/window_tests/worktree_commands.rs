@@ -1,5 +1,5 @@
 //! The card `Commands of a Worktree` on the Projects page (`worktree_command_rows`): two fields, the command that runs in a new Worktree once it is made and the one that runs in a Worktree just
-//! before it is taken away, each with `Use` and `Reset` and one quiet line under it. What a press picks is heard from the window; nothing is written and no command is run.
+//! before it is taken away, each with `Use` and `Reset` and, once a command is set, one quiet line under it. What a press picks is heard from the window; nothing is written and no command is run.
 
 use super::keyboard_page::touch;
 use super::*;

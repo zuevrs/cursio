@@ -14,13 +14,8 @@ use super::diagnostics_live::LiveView;
 use gpui_kit::ClipboardItem;
 
 const LOOKING: &str = tr_const!("Looking at this computer\u{2026}");
-const COMPUTER_ABOUT: &str = tr_const!(
-    "What Cursio finds here: how many of the agents it knows are installed, the session server that keeps your panes running when the window is closed, the log files and the plugins."
-);
-const AGENTS_ABOUT: &str =
-    tr_const!("Each agent on this computer: its version against the newest one known, and whether Cursio is told when it works or waits.");
-const LEVEL_ABOUT: &str = tr_const!("What the libraries under the window say is kept in the window log from this level on. Off keeps nothing.");
-const REPORT_ABOUT: &str = tr_const!("Everything on this page as one text for an issue. Your home folder is written as ~, and no key, token or environment is in it.");
+const LEVEL_ABOUT: &str = tr_const!("What the libraries under the window say is kept in the window log from this level on.");
+const REPORT_ABOUT: &str = tr_const!("Home folder as ~; no keys, tokens or environment.");
 
 const ON_TITLE: &str = tr_const!("On this computer");
 const SERVER_TITLE: &str = tr_const!("Session server");
@@ -35,9 +30,6 @@ const PICTURES_TITLE: &str = tr_const!("Pictures");
 const WEB_TITLE: &str = tr_const!("Web pages");
 const OTHER_TITLE: &str = tr_const!("Everything else");
 const COUNTING: &str = tr_const!("Calculating total size\u{2026}");
-const STORAGE_ABOUT: &str = tr_const!(
-    "What Cursio keeps on this computer between runs, counted by the disk it takes. The worktrees of your tasks stand next to their projects and are not counted here."
-);
 const CHECKPOINTS_ABOUT: &str = tr_const!("The copies of folders that Undo All goes back to");
 const PICTURES_ABOUT: &str = tr_const!("Pictures that were pasted into a Thread, that an agent gave, or that a capture took");
 const WEB_ABOUT: &str = tr_const!("What the browser pane keeps: its cookies, its sites and its cache");
@@ -132,7 +124,7 @@ enum Part {
 /// goes to what they want to clear.
 fn storage_parts(kept: Kept) -> Vec<Part> {
     let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
-    let mut parts = vec![Part::Heading(tr!("Storage")), Part::About(tr!(STORAGE_ABOUT))];
+    let mut parts = vec![Part::Heading(tr!("Storage"))];
     match kept {
         Kept::Counting => parts.push(row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData)),
         Kept::Counted(usage) => {
@@ -289,7 +281,7 @@ impl SettingsView {
         let looking = || Some((tr!(LOOKING).to_string(), Ink::Quiet));
         // The card of the computer is two rows or more whatever the look has found (a card is two to eight rows): how many of the agents are here and the names of the others,
         // the session server, the logs and the plugin check. The agents that ARE here have a card of their own under it, once the look is in.
-        let mut plan = vec![Part::Heading(tr!("This computer")), Part::About(tr!(COMPUTER_ABOUT))];
+        let mut plan = vec![Part::Heading(tr!("This computer"))];
         let on = match seen {
             None => looking(),
             Some(look) => {
@@ -370,7 +362,6 @@ impl SettingsView {
             let here: Vec<_> = look.agents.iter().filter(|agent| agent.here()).collect();
             if !here.is_empty() {
                 plan.push(Part::Heading(tr!("Agents")));
-                plan.push(Part::About(tr!(AGENTS_ABOUT)));
             }
             for agent in here {
                 let ink = if agent.needs_a_look() { Ink::Care } else { Ink::Quiet };
@@ -478,7 +469,10 @@ impl SettingsView {
                 Part::Row(planned) => {
                     let detail = planned.detail.map(|(words, ink)| (SharedString::from(words), self.diagnostics_ink(ink)));
                     let control = self.diagnostics_control(planned.control, cx);
-                    self.row_told(planned.title, detail, planned.words, control)
+                    let row = self.row_told(planned.title, detail, planned.words, control);
+                    // The facts of the page stay under their titles; what a choice does, and what a kind of stored data holds, is said when its title is rested on.
+                    let defined = [tr!(LEVEL_TITLE), tr!(CHECKPOINTS_TITLE), tr!(PICTURES_TITLE), tr!(WEB_TITLE), tr!(OTHER_TITLE)];
+                    if defined.contains(&planned.title) { row } else { drawn(row) }
                 }
                 Part::Live(view) => Item::Card { label: view.title(), words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
             })

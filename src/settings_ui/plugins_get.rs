@@ -365,7 +365,7 @@ impl SettingsView {
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(theme.text_dim)
-                                    .child(tr!("Installed plugins start OFF until you turn them on above.")),
+                                    .child(tr!("Installed plugins start OFF.")),
                             ),
                     )
                     .child(check_btn),

@@ -17,7 +17,7 @@ pub(super) const YOURS_ABOUT: &str = tr_const!("Give a project a name and a logo
 pub(super) const YOURS_WORDS: &str = "projects project rename name call called logo icon emoji mark label folder list";
 
 /// What the fold says while the window lists no project.
-const NO_PROJECT: &str = tr_const!("No project is listed yet. Open a folder and it is here.");
+const NO_PROJECT: &str = tr_const!("No project yet. Open a folder.");
 
 /// What the fold knows of the projects: the ones the window lists (the window says them when the settings open, and again when the file changes), and the one the form is about.
 #[derive(Default)]

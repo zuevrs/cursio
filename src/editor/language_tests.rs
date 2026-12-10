@@ -11,7 +11,7 @@ use super::*;
 use crate::i18n::{self, Lang};
 use crate::words_test::{Literal, literals, root, without_test_items};
 
-const REMOTE: &str = "A project on another computer is opened over ssh: Zed connects to it by itself, Cursor and VS Code through their Remote - SSH extension.";
+const REMOTE: &str = "A project on another computer opens over ssh.";
 
 #[test]
 fn with_english_the_lines_of_the_editor_are_what_the_code_wrote() {

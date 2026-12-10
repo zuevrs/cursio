@@ -31,9 +31,16 @@ impl SettingsView {
                 detail_name: None,
                 words_least: None,
                 searched: true,
+                tipped: false,
             },
         };
-        Row { differs: project_scope::Differs::May, ..row }
+        // The words under a row of this fold are mostly what the row holds (names, counts, a path, a state), so they are drawn; `more_row_tipped` is for the row whose words only explain.
+        Row { differs: project_scope::Differs::May, tipped: false, ..row }
+    }
+
+    /// A row of the fold whose words only say what it is for: they stand on the tip of its title and are not drawn under it.
+    pub(super) fn more_row_tipped(&self, title: &'static str, hint: Option<(SharedString, Hsla)>, control: impl IntoElement + 'static) -> Row {
+        Row { tipped: true, ..self.more_row(title, hint, control) }
     }
 
     /// The row as the line of its group, known to a script by `name`: the kit's row in a box that has the row's own size.
@@ -263,7 +270,7 @@ impl SettingsView {
         let open = self.expanded_advanced.contains(ADVANCED_AGENT_MODELS);
         let toggle: Flip = Rc::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(ADVANCED_AGENT_MODELS, window, cx)));
         let chevron = glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim);
-        let row = self.more_row(tr!(MODELS_TITLE), self.more_hint(tr!(MODELS_ABOUT)), chevron);
+        let row = self.more_row_tipped(tr!(MODELS_TITLE), self.more_hint(tr!(MODELS_ABOUT)), chevron);
         let mut lines = vec![self.more_line("settings-advanced-agent-models", Row { flip: Some(toggle), ..row })];
         if open {
             lines.extend(self.agent_page_model_rows(data, window, cx));

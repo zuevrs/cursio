@@ -11,12 +11,6 @@ use super::*;
 /// What the first mark of the row over the page and the head of its page are called.
 pub(in crate::settings_ui) const EVERYONE: &str = tr_const!("For every agent");
 
-/// How wide the words of this head are asked to be before the door to Customize goes under them: its sentence is longer than the line of an agent's head, so it asks for more than `WORDS_ASKED`.
-const EVERYONE_WORDS_ASKED: f32 = 260.0;
-
-/// What the head says under that name.
-const EVERYONE_SAYS: &str = tr_const!("What holds for all of them. What holds for one is on its page, in the row above.");
-
 /// The row of the agent that a new Thread starts with: its title and what a search finds it by.
 pub(in crate::settings_ui) const DEFAULT_AGENT: &str = tr_const!("Default agent");
 pub(in crate::settings_ui) const DEFAULT_AGENT_WORDS: &str = "default agent new thread start first ready project";
@@ -58,24 +52,20 @@ impl SettingsView {
         )
     }
 
-    /// The head of this page: its mark, what it is called and one sentence under it, in the place and the size of an agent's head. Pinned over the body, and the
-    /// first thing of a narrow body where `padded` is not asked for.
+    /// The head of this page: its mark and what it is called, in the place and the size of an agent's head; the name says what the page is, so no sentence stands under it. Pinned over
+    /// the body, and the first thing of a narrow body where `padded` is not asked for.
     pub(super) fn agent_page_head_everyone(&self, padded: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let words = div()
             .flex_grow(1.0)
             .flex_shrink(1.0)
-            .flex_basis(px(EVERYONE_WORDS_ASKED))
+            .flex_basis(px(WORDS_ASKED))
             .min_w_0()
             .flex()
             .flex_col()
             .child(named(
                 div().max_w_full().min_w_0().text_size(px(13.5)).line_height(px(17.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(EVERYONE)),
                 || "agent-page-name".to_string(),
-            ))
-            .child(named(
-                div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(EVERYONE_SAYS)),
-                || "agent-page-word".to_string(),
             ));
         // The words and the door to Customize are one flow that wraps, as the head of an agent's is: where the column has not the room for both side by side the door goes under the words.
         let flow = div()

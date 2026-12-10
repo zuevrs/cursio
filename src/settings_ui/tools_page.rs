@@ -14,7 +14,7 @@ use mcp_setup::Standing;
 use crate::design::{Form, Shaped};
 
 /// The page's one sentence: it says what to do with the two lists, since the page has no heading over either.
-pub(super) const WHAT_IT_IS: &str = tr_const!("Tools let an agent use Cursio itself. Pick how much it may do, then give the tools to the agents you want.");
+pub(super) const WHAT_IT_IS: &str = tr_const!("Tools let an agent use Cursio itself.");
 
 /// What a search lists the card of the three levels as (it has no heading over it), and the words that find it.
 pub(super) const LEVELS_LABEL: &str = tr_const!("What agents may do");
@@ -70,7 +70,6 @@ pub(super) struct Level {
     pub(super) set: config::ToolsSet,
     pub(super) title: &'static str,
     pub(super) what: &'static str,
-    pub(super) example: &'static str,
 }
 
 impl Level {
@@ -84,20 +83,17 @@ pub(super) const LEVELS: [Level; 3] = [
     Level {
         set: config::ToolsSet::Panes,
         title: tr_const!("Panes and browser"),
-        what: tr_const!("Agents can start other agents and run commands in Cursio\u{2019}s panes, use Cursio\u{2019}s browser, read your project\u{2019}s files and git state, and start and archive tasks."),
-        example: tr_const!("For example: ask an agent to run your tests in a second pane and check the page in the browser."),
+        what: tr_const!("Start agents, run commands in panes, use the browser, read project files, start and archive tasks."),
     },
     Level {
         set: config::ToolsSet::Look,
         title: tr_const!("Look only"),
-        what: tr_const!("Agents can only read: what a pane shows, what the browser shows, your project\u{2019}s files. Nothing is typed, clicked or made."),
-        example: tr_const!("For example: an agent that watches your dev server and tells you what it sees."),
+        what: tr_const!("Only read: what a pane or the browser shows, and your project’s files."),
     },
     Level {
         set: config::ToolsSet::Screen,
         title: tr_const!("Also the screen"),
-        what: tr_const!("Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first."),
-        example: tr_const!("For example: an agent that tests a desktop app by clicking through it."),
+        what: tr_const!("Panes and browser, any window on your Mac, and commit, push and pull requests. macOS asks first."),
     },
 ];
 
@@ -589,8 +585,7 @@ impl SettingsView {
                         .flex_col()
                         .gap(px(2.0))
                         .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(level.title)))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(crate::os_words::system_words(level.what))))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(tr!(crate::os_words::system_words(level.example)))),
+                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(crate::os_words::system_words(level.what)))),
                 ),
             move || level.probe(),
         )

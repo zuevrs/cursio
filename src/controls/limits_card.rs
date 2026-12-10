@@ -300,7 +300,7 @@ pub fn own_word(name: &str, commands: &str, mark: AnyElement, tail: Vec<AnyEleme
     let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
     // With the door in the head the line need not say how to get to the screen: the word of it is enough, as on the agent's own page.
     let words = if tail.is_empty() {
-        tr_f!("Not read here: look in {name}'s own screen (Show Terminal, then {commands}).", name = name, commands = commands)
+        tr_f!("Not read here: use {commands} in {name}'s Terminal.", name = name, commands = commands)
     } else {
         tr_f!("Not read here: its own screen says it ({commands})", commands = commands)
     };

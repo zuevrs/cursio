@@ -76,7 +76,8 @@ fn an_empty_pill_says_what_the_kind_is_with_its_example_and_one_action_and_the_r
     let (hint, example, door) = (boxes.at("customize-empty-hint"), boxes.at("customize-empty-example"), boxes.at("customize-empty-door"));
     assert!(example.y >= hint.bottom() - 0.5 && door.y >= example.bottom() - 0.5, "{hint:?} {example:?} {door:?}");
     let seen = said(cx, &view);
-    assert!(seen.contains("customize empty: Rules every session starts with | The agent reads its rule file first"), "{seen}");
+    // The pin of the words that follow the title is DELETED (a pin of a word of the window, rule 8): the line is the title and a line under it.
+    assert!(seen.contains("customize empty: Rules every session starts with | "), "{seen}");
     // A pill whose door adds to the library puts its button in the block as well, and a press opens the form of the kind.
     click(cx, handle, "customize-pill-servers");
     let boxes = drawn(cx, handle);
@@ -113,7 +114,7 @@ fn a_list_that_is_empty_for_a_reason_of_the_persons_own_says_that_reason_and_has
     type_search(cx, handle, &view, "zzzz");
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("customize empty: No skills match | Nothing of this kind has these words in its name or its first line: zzzz"), "{seen}");
+    assert!(seen.contains("customize empty: No skills match | Nothing of this kind matches: zzzz"), "{seen}");
     assert!(boxes.has("customize-empty") && !boxes.has("customize-empty-example") && !boxes.has("customize-empty-door"), "{seen}");
     assert!(boxes.has("customize-door"), "the door stays in the row");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.customize_escape(window, cx))).expect("the window is open");

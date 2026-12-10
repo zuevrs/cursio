@@ -109,11 +109,9 @@ fn a_search_for_a_link_that_opens_an_app_finds_both_rows_on_the_terminal_page(cx
 
 #[gpui_kit::test]
 fn the_sentence_of_the_row_is_one_short_line_in_the_words_of_the_page(cx: &mut TestAppContext) {
-    use super::super::trusted_links::{APP_LINKS, HOW_TO_TRUST, NO_TRUSTED_LINKS};
+    use super::super::trusted_links::{APP_LINKS, NO_TRUSTED_LINKS};
     let _ = cx;
-    for sentence in [APP_LINKS.0, HOW_TO_TRUST] {
-        assert!(!sentence.ends_with('.') || sentence == HOW_TO_TRUST, "the page's sentences under a title have no full stop: {sentence:?}");
-    }
+    assert!(!APP_LINKS.0.ends_with('.'), "the page's sentences under a title have no full stop: {:?}", APP_LINKS.0);
     assert!(APP_LINKS.0.chars().count() <= 72, "a sentence that does not wrap in the page: {:?}", APP_LINKS.0);
     assert_eq!(NO_TRUSTED_LINKS, "No trusted links", "the words of the empty card, as the task says them");
 }

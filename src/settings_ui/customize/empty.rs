@@ -19,37 +19,37 @@ pub(super) fn say(sort: Sort) -> Say {
     match sort {
         Sort::Skills => Say {
             title: tr!("Teach your agents a skill"),
-            about: tr!("A skill is a folder with a SKILL.md. An agent reads it when the work fits it, and does not when it does not"),
+            about: tr!("A skill is a folder with a SKILL.md"),
             example: super::super::library_page::example_of(store::Kind::Skill),
         },
         Sort::Servers => Say {
             title: tr!("Give your agents more tools"),
-            about: tr!("An MCP server is a program or an address that gives an agent tools: a database, a browser, a tracker. Add it once, give it to the agents that should have it"),
+            about: tr!("An MCP server gives an agent more tools"),
             example: super::super::library_page::example_of(store::Kind::Server),
         },
         Sort::Rules => Say {
             title: tr!("Rules every session starts with"),
-            about: tr!("The agent reads its rule file first: CLAUDE.md for Claude Code, AGENTS.md for most of the others, .cursor/rules for Cursor Agent. This page shows which agent reads which"),
+            about: tr!("Agents read AGENTS.md, CLAUDE.md or .cursor/rules first"),
             example: tr!("AGENTS.md in this folder"),
         },
         Sort::Commands => Say {
             title: tr!("Prompts you call with a slash"),
-            about: tr!("A command is a prompt you saved, with blanks to fill in. Call it by its name in any agent that reads commands"),
+            about: tr!("A command is a saved prompt with blanks"),
             example: super::super::library_page::example_of(store::Kind::Prompt),
         },
         Sort::Hooks => Say {
             title: tr!("What happens when an agent acts"),
-            about: tr!("Programs an agent runs when something happens in it: a turn ends, a tool is about to be used. Cursio sets up its own, which tell the rail what each agent is doing"),
+            about: tr!("Programs an agent runs when something happens in it"),
             example: "PreToolUse, afterFileEdit, notify",
         },
         Sort::Subagents => Say {
             title: tr!("Subagents an agent can call"),
-            about: tr!("A subagent has its own instructions and is called by the agent for one job. Each is a file in a folder that the agent reads"),
+            about: tr!("A subagent is a helper an agent calls for one job"),
             example: ".claude/agents/reviewer.md",
         },
         Sort::Plugins => Say {
             title: tr!("Add-ons an agent installs for itself"),
-            about: tr!("A plugin is a package of skills, commands, servers and more. Each agent installs and updates its own: Cursio only lists them here"),
+            about: tr!("Packages of skills, commands and servers"),
             example: "claude plugin install NAME",
         },
     }
@@ -158,10 +158,10 @@ impl SettingsView {
     pub(super) fn customize_empty_words(&self, list: &Customize, sort: Sort, query: &str) -> (String, String) {
         let words = say(sort);
         match &self.customize_reason(list, sort, query) {
-            Reason::NoPlace => (tr!("No place is ticked").to_string(), tr!("Tick a place in the list of places to see what it has").to_string()),
+            Reason::NoPlace => (tr!("No place is ticked").to_string(), tr!("Tick a place to see what it has").to_string()),
             Reason::NoMatch => (
                 tr_f!("No {} match", things(sort)),
-                tr_f!("Nothing of this kind has these words in its name or its first line: {}", query.trim()),
+                tr_f!("Nothing of this kind matches: {}", query.trim()),
             ),
             Reason::Agent(card) => {
                 let (title, about) = match card.customize.cell(sort) {

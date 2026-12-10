@@ -21,10 +21,11 @@ const LINK: [&str; 3] = [
 
 #[test]
 fn a_change_of_one_thing_for_one_agent_is_said_as_a_sentence_in_the_words_of_the_window() {
+    // MENDED to the new words: a link is said as a link, and a taking back says what is taken from whom, with no `Nothing else changes` after either.
     let give = args(&["install", "skill", "review", "--agent", "claude"]);
     assert_eq!(
         preview_sentence(&give, &fine(&LINK), true).as_deref(),
-        Some("Claude Code will be given the skill review (a link; nothing is copied). Nothing else changes.")
+        Some("Claude Code will be given the skill review as a link.")
     );
     // The kinds that are not made as a link say no more than is known: who gets what.
     assert_eq!(
@@ -37,7 +38,7 @@ fn a_change_of_one_thing_for_one_agent_is_said_as_a_sentence_in_the_words_of_the
     );
     assert_eq!(
         preview_sentence(&args(&["uninstall", "skill", "review", "--agent", "claude"]), &fine(&["Claude Code: would take away the link ~/.claude/skills/review"]), true).as_deref(),
-        Some("The skill review will be taken back from Claude Code. Nothing else changes.")
+        Some("The skill review will be taken back from Claude Code.")
     );
     assert_eq!(preview_sentence(&give, &fine(&["dry run: nothing is written", "nothing would be written"]), false).as_deref(), Some("Nothing would change."));
 }
@@ -74,7 +75,7 @@ fn the_card_says_the_sentence_and_the_paths_are_behind_details(cx: &mut TestAppC
     assert!(shut.has("library-preview-sentence") && shut.has("library-details") && shut.has("library-apply"), "the sentence, Details and Apply are drawn");
     let seen = said(cx, &view);
     assert!(
-        seen.contains("library preview says: Claude Code will be given the skill review (a link; nothing is copied). Nothing else changes. (details behind a press)"),
+        seen.contains("library preview says: Claude Code will be given the skill review as a link. (details behind a press)"),
         "{seen}"
     );
 

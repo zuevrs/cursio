@@ -55,8 +55,11 @@ impl SettingsView {
         self.catalogue.agent_page.rows_own.set(self.catalogue.agent_page.rows_own.get() + rows.len());
         let mut lines: Vec<AnyElement> = Vec::new();
         let mut has_model = false;
+        // A file that cannot be read is one fault: the first row that reads it tells it, and the rows below keep their menus, where the same words under each of them said it again.
+        let mut fault_told = false;
         for shown in &rows {
-            lines.push(self.agent_page_start_row(data, shown, cx));
+            lines.push(self.agent_page_start_row(data, shown, !fault_told, cx));
+            fault_told |= shown.controls.iter().any(|control| matches!(control.source, model::Source::Unreadable(..)));
             has_model |= matches!(shown.part, model::Part::Model);
         }
         let mut notes: Vec<(&'static str, String)> = model::note(data.vendor, &rows).map(|words| ("agent-page-starts-note", words)).into_iter().collect();
@@ -96,21 +99,36 @@ impl SettingsView {
     }
 
     /// One row: its title at the left and its menu (two where Codex's Mode is its approval and its sandbox) at the right, and under them, in the width of the row, where the value
-    /// comes from, what an open Thread uses, and what the last press did.
-    fn agent_page_start_row(&self, data: &Data, row: &model::Row, cx: &mut Context<Self>) -> AnyElement {
+    /// comes from, what an open Thread uses, and what the last press did. `tell_fault` is whether this row is the one that tells a file that cannot be read: no row above it has.
+    fn agent_page_start_row(&self, data: &Data, row: &model::Row, tell_fault: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let (vendor, title) = (data.vendor, data.vendor.spec().display_name);
         let two = row.controls.len() > 1;
         let menus: Vec<AnyElement> = row.controls.iter().map(|control| self.agent_page_menu(vendor, control, two, cx)).collect();
         let mut says: Vec<AnyElement> = Vec::new();
+        let mut fault_here = tell_fault;
+        // Where a value comes from is told for a value that is not the agent's own default (the menu says `Default` and the line would say the same again), and a fault of the file is told once on the page.
+        let mut told: Vec<(&model::Control, String, bool)> = Vec::new();
         for control in &row.controls {
-            let stem = format!("agent-page-{}", control.part.slug());
-            let source = control.source.words(title);
-            let source = if two { format!("{}: {source}", control.part.caption()) } else { source };
-            let ink = if matches!(control.source, model::Source::Unreadable(..)) { theme.warn } else { theme.text_dim };
-            says.push(self.agent_page_start_says(format!("{stem}-says"), source, ink));
+            let unreadable = matches!(control.source, model::Source::Unreadable(..));
+            let tell = if unreadable { std::mem::take(&mut fault_here) } else { !matches!(control.source, model::Source::OwnDefault) };
+            if tell {
+                told.push((control, control.source.words(title), unreadable));
+            }
+        }
+        // Two menus of one row that have the same to say (both keys are in the one file) say it once; with different words each line says which menu it is for.
+        let once = told.len() > 1 && told.iter().all(|(_, words, unreadable)| !*unreadable && *words == told[0].1);
+        for (at, (control, words, unreadable)) in told.iter().enumerate() {
+            if once && at > 0 {
+                break;
+            }
+            let words = if two && !once && !*unreadable { format!("{}: {words}", control.part.caption()) } else { words.clone() };
+            let ink = if *unreadable { theme.warn } else { theme.text_dim };
+            says.push(self.agent_page_start_says(format!("agent-page-{}-says", control.part.slug()), words, ink));
+        }
+        for control in &row.controls {
             if let Some(hint) = &control.hint {
-                says.push(self.agent_page_start_says(format!("{stem}-hint"), hint.clone(), theme.text_faint));
+                says.push(self.agent_page_start_says(format!("agent-page-{}-hint", control.part.slug()), hint.clone(), theme.text_faint));
             }
         }
         if let Some(uses) = self.agent_page_thread_says(data, row) {
@@ -222,7 +240,7 @@ impl SettingsView {
     }
 
     /// What an open Thread uses for the keys of this row, in the agent's own words, where the settings were opened from a Thread of this agent (`Facts::thread_uses`): said once,
-    /// whether the row has one menu or two.
+    /// whether the row has one menu or two, and only where it is other than what the menu shows.
     fn agent_page_thread_says(&self, data: &Data, row: &model::Row) -> Option<String> {
         let (vendor, options) = self.catalogue.agent_page.thread.as_ref()?;
         if *vendor != data.vendor {
@@ -230,15 +248,18 @@ impl SettingsView {
         }
         let uses = data.facts.as_ref()?.thread_uses(options);
         let mut names: Vec<String> = Vec::new();
+        // The line is for a Thread that keeps something other than the menu shows: where the menu already says the same word, the line is left out.
+        let mut other = false;
         for control in &row.controls {
             let model::Writes::File(id) = control.writes else { continue };
-            if let Some((_, name)) = uses.iter().find(|(held, _)| *held == id)
-                && !names.contains(name)
-            {
-                names.push(name.clone());
+            if let Some((_, name)) = uses.iter().find(|(held, _)| *held == id) {
+                other |= !name.eq_ignore_ascii_case(control.chip());
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
             }
         }
-        (!names.is_empty()).then(|| tr_f!("This Thread uses {name}", name = names.join(" \u{b7} ")))
+        (other && !names.is_empty()).then(|| tr_f!("This Thread uses {name}", name = names.join(" \u{b7} ")))
     }
 
     /// A press on an entry of a menu. Where the row writes decides what happens: a word for the start goes into the person's table (the window writes the file of Cursio's own

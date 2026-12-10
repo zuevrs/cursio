@@ -52,8 +52,8 @@ fn a_row_that_is_not_the_update_from_the_window_says_the_same_whatever_the_switc
 fn the_card_that_is_up_follows_the_switch_of_the_settings_and_a_file_that_never_said_has_it_on(cx: &mut TestAppContext) {
     let (default, on, off) = (said(cx, "default", ""), said(cx, "on", "install_updates = true\n"), said(cx, "off", "install_updates = false\n"));
     assert_eq!(default, on, "a file that never said has the switch on, and its card says what the switch on says");
-    assert!(on.starts_with("You have 0.1.0-alpha.1.") && on.contains("by itself"), "the card of a window that starts the new build by itself says so: {on}");
-    assert!(off.starts_with("You have 0.1.0-alpha.1.") && !off.contains("by itself") && off.contains("until you say so"), "the card of a person who turned it off says that they decide: {off}");
+    assert!(on.contains("by itself"), "the card of a window that starts the new build by itself says so: {on}");
+    assert!(!off.contains("by itself") && off.contains("until you say so"), "the card of a person who turned it off says that they decide: {off}");
 }
 
 /// A press of `Later` on the card of the update from the window holds the start that the switch makes by itself back for this launch: the new build that is ready and beside this one is not

@@ -132,7 +132,7 @@ impl SettingsView {
         lines.extend(self.allowed_rules_fold(data, cx));
         if !kinds.is_empty() {
             let count = self.more_value("agent-page-allowed-cursio-value", kinds.len().to_string());
-            let head = self.more_row(tr!("Always allowed in this Thread"), self.more_hint(tr!("Cursio answers these asks for you until the Thread ends")), count);
+            let head = self.more_row_tipped(tr!("Always allowed in this Thread"), self.more_hint(tr!("Cursio answers these asks for you until the Thread ends")), count);
             lines.push(self.more_line("agent-page-allowed-cursio", head));
             lines.extend(kinds.iter().map(|(key, words)| self.allowed_kind_line(key, words, cx)));
         }
@@ -168,7 +168,7 @@ impl SettingsView {
     /// project in a file that this page does not read, so a row that said `Not set` could say what is not true.
     fn allowed_sandbox_row(&self, shown: &str) -> AnyElement {
         let value = self.more_value("agent-page-allowed-sandbox-value", shown.to_string());
-        let row = self.more_row(tr!("Sandbox"), self.more_hint(tr!("In its settings file")), value);
+        let row = self.more_row_tipped(tr!("Sandbox"), self.more_hint(tr!("In its settings file")), value);
         self.more_line("agent-page-allowed-sandbox", row)
     }
 
@@ -185,7 +185,7 @@ impl SettingsView {
             let open = self.expanded_advanced.contains(ADVANCED_AGENT_RULES);
             let toggle: Flip = Rc::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(ADVANCED_AGENT_RULES, window, cx)));
             let chevron = glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim);
-            let row = self.more_row(tr!(RULES_TITLE), self.more_hint(tr!(RULES_ABOUT)), chevron);
+            let row = self.more_row_tipped(tr!(RULES_TITLE), self.more_hint(tr!(RULES_ABOUT)), chevron);
             lines.push(self.more_line("settings-advanced-agent-rules", Row { flip: Some(toggle), ..row }));
             if open {
                 if editable {

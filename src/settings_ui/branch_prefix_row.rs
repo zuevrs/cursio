@@ -34,7 +34,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!(BRANCH_TITLE), tr!("What the branch of a new Task begins with")))
+            // The title says what the field is and the line under the field shows the name it makes, so no sentence stands between them.
+            .child(self.block_title(tr!(BRANCH_TITLE), ""))
             .child(
                 div()
                     .flex()

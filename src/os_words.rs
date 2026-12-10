@@ -114,10 +114,9 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "Other programs on this Mac cannot read what you type in Cursio") => "Other programs on this PC cannot read what you type in Cursio",
         // The third level of what agents may do has the tools for the screen, which are a Mac's (`screen.rs`: "the screen tools are for macOS only"); the rest of the level is the same
         // on a PC, so the words keep what it still gives and say what it does not.
-        (true, "Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.") => {
-            "Everything in Panes and browser. They can also commit, push and open pull requests. Seeing and working other windows is not available on Windows."
+        (true, "Panes and browser, any window on your Mac, and commit, push and pull requests. macOS asks first.") => {
+            "Panes and browser, and commit, push and pull requests. Other windows are not available on Windows."
         }
-        (true, "For example: an agent that tests a desktop app by clicking through it.") => "For example: an agent that opens a pull request when the tests pass.",
         // The wheel of a mouse with the key that makes it five times faster: the keys are one and the PC's is Alt, as `modifiers.alt` is on every system.
         // MENDED to the new fact (his A980b): the arms for `Option` (the name of that key on the choice of the sidebar swipe, `build205`, k7) and for the two sentences that said the Dock (the row `Auto-hide the tab list`,
         // fix434) went with the two rows, which the one row `Tab list` replaced; its sentence names no Mac thing, so it is the same on a PC.

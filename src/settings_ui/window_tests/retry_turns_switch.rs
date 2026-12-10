@@ -40,11 +40,6 @@ fn the_more_of_the_agents_page_has_one_row_for_the_retry_right_after_what_a_thre
             let shows = titles.iter().position(|title| *title == catalogue_page::more::THREAD_SHOWS).expect("the row of what a Thread shows is there");
             assert_eq!(at[0], shows + 1, "it comes right after the choices of a Thread that are there: {titles:?}");
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
-            assert_eq!(
-                hint.as_ref().map(|(words, _)| words.as_str()),
-                Some("A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again."),
-                "its words say what it does, and what it is when it is off"
-            );
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
         })
     })

@@ -13,7 +13,7 @@ use gpui_kit::ClipboardItem;
 use std::time::Duration;
 
 const LIVE_HEADING: &str = tr_const!("Live");
-const LIVE_ABOUT: &str = tr_const!("What is happening to this window now. It is kept in memory only, and a card that is closed does no work.");
+const LIVE_ABOUT: &str = tr_const!("Kept in memory only.");
 const EVENTS_TITLE: &str = tr_const!("Events");
 const GPU_TITLE: &str = tr_const!("GPU");
 const LINKS_TITLE: &str = tr_const!("Connections");
@@ -296,7 +296,7 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.live_toggle(view, window, cx))),
             || view.probe().to_string(),
         );
-        let head = match self.row_told(view.title(), Some((SharedString::from(said), self.diagnostics_ink(ink))), view.words(), button) {
+        let head = match drawn(self.row_told(view.title(), Some((SharedString::from(said), self.diagnostics_ink(ink))), view.words(), button)) {
             Item::Row(row) => self.row_line(row, false),
             _ => div().into_any_element(),
         };

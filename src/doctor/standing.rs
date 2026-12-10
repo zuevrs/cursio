@@ -144,17 +144,20 @@ impl AgentStanding {
         };
         let mut lines = vec![match &update.grade {
             Grade::Ok | Grade::Attention(_) => update.note.clone(),
-            Grade::Missing(_) | Grade::Unknown => format!("{version}; the newest is not known yet"),
+            // What the check of updates has not said is not said: the version stands alone.
+            Grade::Missing(_) | Grade::Unknown => version,
         }];
         let adapter = self.health.fact(Kind::Adapter);
         if matches!(adapter.grade, Grade::Attention(_) | Grade::Missing(_)) {
             lines.push(adapter.line().to_string());
         }
         let hooks = self.health.fact(Kind::Hooks);
-        lines.push(match &hooks.grade {
-            Grade::Attention(why) | Grade::Missing(why) if !word_has_the_state => format!("{why}: {}", hooks.note),
-            Grade::Attention(_) | Grade::Missing(_) | Grade::Ok | Grade::Unknown => hooks.note.clone(),
-        });
+        match &hooks.grade {
+            // Hooks that are not there: the word beside the row says so and its Agents page says what follows, so a column of agents does not repeat it under each name.
+            Grade::Missing(_) if word_has_the_state => {}
+            Grade::Attention(why) | Grade::Missing(why) if !word_has_the_state => lines.push(format!("{why}: {}", hooks.note)),
+            Grade::Attention(_) | Grade::Missing(_) | Grade::Ok | Grade::Unknown => lines.push(hooks.note.clone()),
+        }
         lines
     }
 

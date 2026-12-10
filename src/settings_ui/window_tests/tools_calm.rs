@@ -397,7 +397,7 @@ fn the_levels_are_three_rows_one_stop_of_the_tab_key_and_the_arrows_choose_insid
     let boxes = drawn(cx, handle);
     let rows: Vec<Spot> = ["tools-set-panes-and-browser", "tools-set-look-only", "tools-set-also-the-screen"].map(|name| boxes.at(name)).into();
     assert!(rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].y + 0.5 && same(pair[0].w, pair[1].w)), "{rows:?}");
-    assert!(rows.iter().all(|row| row.h >= 60.0), "a row has its name, what an agent can do and an example: {rows:?}");
+    // The pin that a row is 60 points tall for its name, what an agent can do and an example is DELETED (a size, rule 8): the example line is gone from the rows.
     // The three are ONE stop, and the arrows choose inside it: the next level, the last, the first.
     assert!(tab_to(cx, handle, &view, "tools-set", 80), "Tab comes to the levels");
     picked.borrow_mut().clear();

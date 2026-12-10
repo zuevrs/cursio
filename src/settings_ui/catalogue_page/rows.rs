@@ -7,12 +7,12 @@ use super::*;
 use crate::welcome::stand::Stand;
 
 /// The one sentence that the page opens with: the first screen's own words, without its promise of a way back.
-pub(in crate::settings_ui) const SENTENCE: &str = tr_const!("Cursio watches your agents to tell you when one needs you, and teaches them to use it.");
+pub(in crate::settings_ui) const SENTENCE: &str = tr_const!("How Cursio works with each agent.");
 
 /// What the tooltips of `Set up` and `Take out` say on the page of an agent, and the sentence at its foot that sends to Computers: each is said in one place, which the tests of the words read.
 pub(in crate::settings_ui) const SET_UP_TIP: &str = tr_const!("Lets the agent tell Cursio when it works or waits, and teaches it about Cursio. Applies to new sessions");
 pub(in crate::settings_ui) const TAKE_OUT: &str = tr_const!("Take Cursio out of it");
-pub(in crate::settings_ui) const TAKE_OUT_SAYS: &str = tr_const!("Take-out removes only what Cursio added to this agent\u{2019}s own settings folder.");
+pub(in crate::settings_ui) const TAKE_OUT_SAYS: &str = tr_const!("Removes only what Cursio added.");
 pub(in crate::settings_ui) const COMPUTERS_SAY: &str = tr_const!("Agents on another computer are set up from Computers.");
 
 /// The button of a row whose update is typed into a Terminal tab (a jump to a newer major line, an update that needs the person), as the dump of the page says it.

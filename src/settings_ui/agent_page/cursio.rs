@@ -309,7 +309,7 @@ impl SettingsView {
             return None;
         }
         let switch = self.switch("agent-page-thinking-switch", self.config.thinking_summaries, Pick::ThinkingSummaries, cx).into_any_element();
-        let says = vec![(tr!("Claude sends a summary of each thought and a Thread shows it as a Thought. Takes effect in the next Thread.").to_string(), self.theme.text_dim)];
+        let says = vec![(tr!("Claude sends a summary of each thought for the Thread to show.").to_string(), self.theme.text_dim)];
         Some(self.cursio_line("agent-page-thinking-line", tr!("Thinking summaries"), says, Some(switch)))
     }
 

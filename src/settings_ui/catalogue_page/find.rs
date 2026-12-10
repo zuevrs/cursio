@@ -13,9 +13,9 @@ use crate::acp_registry::{self, How, Look, Row, Source, Why};
 
 /// What the section is called: its row's name, what a search finds it by, and what it says of itself.
 pub(in crate::settings_ui) const FIND_AGENT: &str = tr_const!("Find an agent");
-pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = tr_const!("Agents from the registry of the Agent Client Protocol project. Opening it reads one file from the internet.");
+pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = tr_const!("The agent registry. Opening it reads one file from the internet.");
 /// What the button that opens the list says of it where it is pressed, and not in a paragraph of the card.
-const FIND_AGENT_SAYS: &str = tr_const!("Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.");
+const FIND_AGENT_SAYS: &str = tr_const!("Nothing is downloaded or run; Add fills in the form.");
 pub(in crate::settings_ui) const FIND_AGENT_WORDS: &str =
     "find agent registry official search list add agents available npx uvx client acp internet network read file new more own custom homepage added";
 
@@ -351,7 +351,8 @@ mod tests {
             assert!(MACHINERY.iter().all(|word| !low.contains(word)), "{text}");
         }
         // What Cursio does and does not do with the list is said where the button is pressed.
-        assert!(FIND_AGENT_SAYS.contains("downloads and runs nothing"), "{FIND_AGENT_SAYS}");
+        // MENDED to the new words: the promise itself stays pinned, since a card that stopped saying that nothing is downloaded or run would tell a person less than it does.
+        assert!(FIND_AGENT_SAYS.contains("Nothing is downloaded or run"), "{FIND_AGENT_SAYS}");
         // The search still finds the card by the words a developer types (registry, npx, acp): they are not on the page.
         assert!(["registry", "npx", "acp"].iter().all(|word| FIND_AGENT_WORDS.contains(word)));
     }

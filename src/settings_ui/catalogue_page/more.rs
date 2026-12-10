@@ -11,7 +11,7 @@ use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
 /// What the line of the fold says is in it, under its title.
-pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("The lines of the note, caps, Undo, what a Thread shows, restarts, agents of your own");
+pub(in crate::settings_ui) const MORE_ABOUT: &str = tr_const!("Thread lines, caps, restarts and agents of your own");
 
 /// The rows of the page that are about a Thread and not about an agent: what it shows of the agent's work, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
@@ -71,7 +71,7 @@ pub(in crate::settings_ui) const THREAD_WIDTH_ABOUT: &str = tr_const!("How wide 
 pub(in crate::settings_ui) const THREAD_WIDTH_WORDS: &str = "width wide narrow normal column messages message thread chat pane text line length measure read margin";
 pub(in crate::settings_ui) const WRAP_CODE: &str = tr_const!("Wrap long lines");
 pub(in crate::settings_ui) const WRAP_CODE_ABOUT: &str =
-    tr_const!("Long lines of code and of a diff wrap to the next line. Off: they scroll along. What a command printed always wraps.");
+    tr_const!("Long lines of code and of a diff wrap to the next line.");
 pub(in crate::settings_ui) const WRAP_CODE_WORDS: &str = "wrap long lines code block diff diffs scroll sideways horizontal cut truncate printed output command text";
 /// How big the agent's words are in a Thread, apart from the size of the window (`thread_text`): the row stands after the rows about how the lines of a Thread are set.
 pub(in crate::settings_ui) const THREAD_TEXT: &str = tr_const!("Thread text size");
@@ -85,25 +85,25 @@ pub(in crate::settings_ui) const DIFF_VIEW_WORDS: &str = "diff view unified spli
 /// Whether the empty field of a Thread offers the grey prediction of the next message (`suggest_next`): a switch that stands after `Diff view`, with the rows about what a Thread shows and how.
 pub(in crate::settings_ui) const SUGGEST_NEXT: &str = tr_const!("Suggest next message");
 pub(in crate::settings_ui) const SUGGEST_NEXT_ABOUT: &str =
-    tr_const!("When a turn ends, the empty field shows in gray what the agent thinks you write next. Tab takes it. Off: the field stays empty.");
+    tr_const!("When a turn ends, the empty field shows in gray what the agent thinks you write next. Tab takes it.");
 pub(in crate::settings_ui) const SUGGEST_NEXT_WORDS: &str =
     "suggest suggestion suggestions next message prediction predict ghost grey gray text autocomplete complete tab field follow up thread chat";
 /// Which of the two cards at the top of a Thread are drawn while an answer is read (`sticky_prompt`, `sticky_todos`): two switches that stand after `Suggest next message`, one for each card.
 pub(in crate::settings_ui) const STICKY_PROMPT: &str = tr_const!("Pin the message at the top");
-pub(in crate::settings_ui) const STICKY_PROMPT_ABOUT: &str = tr_const!("While you read an answer, a card at the top of the Thread shows the message it answers. Off: no card.");
+pub(in crate::settings_ui) const STICKY_PROMPT_ABOUT: &str = tr_const!("While you read an answer, a card at the top of the Thread shows the message it answers.");
 pub(in crate::settings_ui) const STICKY_PROMPT_WORDS: &str = "pin pinned sticky message question card top header thread chat answer reading scroll stays";
 pub(in crate::settings_ui) const STICKY_TODOS: &str = tr_const!("Pin the to-dos at the top");
-pub(in crate::settings_ui) const STICKY_TODOS_ABOUT: &str = tr_const!("The agent's list of to-dos stays at the top of the Thread, under the message, while you read. Off: the list is left out.");
+pub(in crate::settings_ui) const STICKY_TODOS_ABOUT: &str = tr_const!("The agent's list of to-dos stays at the top of the Thread, under the message, while you read.");
 pub(in crate::settings_ui) const STICKY_TODOS_WORDS: &str = "pin pinned sticky todos to-dos tasks plan list drawer card top header thread chat progress checklist stays";
 /// The card of the windows that the agent looks at while it works with a computer (`computer_card`): one switch after the two cards that stick to the top. The row says where the card stands and that off
 /// leaves it out; that the pictures are the agent's own is told in the file's template and in the reference, where a line has room for it.
 pub(in crate::settings_ui) const COMPUTER_CARD: &str = tr_const!("Show the windows the agent looks at");
-pub(in crate::settings_ui) const COMPUTER_CARD_ABOUT: &str = tr_const!("While the agent uses the computer, a card at the top right of the Thread shows each window it looks at. Off: no card.");
+pub(in crate::settings_ui) const COMPUTER_CARD_ABOUT: &str = tr_const!("While the agent uses the computer, a card at the top right of the Thread shows each window it looks at.");
 pub(in crate::settings_ui) const COMPUTER_CARD_WORDS: &str = "computer use screen screenshot picture pictures window windows card agent looks sees preview thread chat top right";
 /// The spell check of the field of a Thread (`spell_check`): one switch after the status bar. The row says what is drawn and where the right word is; that the dictionary is the system's, that a word of code
 /// or a name is left alone and that nothing is sent is told in the file's template and in the reference, where a line has room for it.
 pub(in crate::settings_ui) const SPELL_CHECK: &str = tr_const!("Check spelling while typing");
-pub(in crate::settings_ui) const SPELL_CHECK_ABOUT: &str = tr_const!("A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word. Off: no lines.");
+pub(in crate::settings_ui) const SPELL_CHECK_ABOUT: &str = tr_const!("A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word.");
 pub(in crate::settings_ui) const SPELL_CHECK_WORDS: &str = "spell spelling check checker typo typos misspelled misspelling mistake mistakes dictionary underline wavy squiggle correct words field message thread chat";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. The row says who can read it, that it stays here and what off does (his A1013d: not what the search finds, which the title says, and not where the file lies).
@@ -125,7 +125,7 @@ pub(in crate::settings_ui) fn search_threads_about_as(windows: bool) -> &'static
 pub(in crate::settings_ui) const SEARCH_THREADS_WORDS: &str = "search find anything words said messages threads thread chat sessions history index palette privacy private local disk file data folder delete forget off";
 pub(in crate::settings_ui) const RETRY_TURNS: &str = tr_const!("Retry when the server fails");
 pub(in crate::settings_ui) const RETRY_TURNS_ABOUT: &str =
-    tr_const!("A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.");
+    tr_const!("A turn that the service failed before the agent did anything is sent again, up to 3 times.");
 pub(in crate::settings_ui) const RETRY_TURNS_WORDS: &str =
     "retry retries again resend try failed failure fails server service overloaded connection network dropped timed out wait turn thread chat automatic";
 pub(in crate::settings_ui) const LET_SLEEP: &str = tr_const!("Let idle tabs sleep");
@@ -160,15 +160,15 @@ pub(in crate::settings_ui) const DRAW_VISUALS_ABOUT: &str = tr_const!("A chart, 
 pub(in crate::settings_ui) const DRAW_VISUALS_WORDS: &str = "visual visuals draw drawn drawing chart charts graph diagram mockup demo html picture reply replies agent thread chat inline web view network sandbox";
 /// Whether the empty Thread has a quiet line of tips under its field (`show_tips`, b3395): the row says what it is and what off does.
 pub(in crate::settings_ui) const SHOW_TIPS: &str = tr_const!("Show tips in a new Thread");
-pub(in crate::settings_ui) const SHOW_TIPS_ABOUT: &str = tr_const!("One quiet line under the field of an empty Thread, changing by itself. Off: the field stands alone.");
+pub(in crate::settings_ui) const SHOW_TIPS_ABOUT: &str = tr_const!("One quiet line under the field of an empty Thread, changing by itself.");
 pub(in crate::settings_ui) const SHOW_TIPS_WORDS: &str = "tips tip hint hints line empty new thread chat field rotate rotating changing quiet suggestion suggestions help learn under screen cross dismiss";
 /// Whether a Thread that is started where no project is works in a folder made for it (`scratch_threads`, b3799): the row says what it is and what off does. It stands after the tips, the other row about a new Thread.
 pub(in crate::settings_ui) const SCRATCH_THREADS: &str = tr_const!("Folder for a Thread with no project");
-pub(in crate::settings_ui) const SCRATCH_THREADS_ABOUT: &str = tr_const!("A Thread started where no project is works in a folder made for it, not in your home folder. Off: it works where you started it.");
+pub(in crate::settings_ui) const SCRATCH_THREADS_ABOUT: &str = tr_const!("A Thread started where no project is works in a folder made for it, not in your home folder.");
 pub(in crate::settings_ui) const SCRATCH_THREADS_WORDS: &str = "scratch thread threads folder folders own project projects home no start started new made temporary turn into project files agent writes";
 /// Whether a Thread has its status bar in the foot line under the field (`show_status_bar`, b3559): where it works and where the work will run.
 pub(in crate::settings_ui) const SHOW_STATUS_BAR: &str = tr_const!("Show the status bar in a Thread");
-pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where the Thread works, the folder and the branch, and where it runs, under the field. Off: the line has the rest.");
+pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where the Thread works, the folder and the branch, and where it runs, under the field.");
 pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line foot footer branch folder worktree git where works runs run computer mac place chain thread chat field hide show under segment";
 
 /// The three blocks at the end of the fold, by what a search lists them as.

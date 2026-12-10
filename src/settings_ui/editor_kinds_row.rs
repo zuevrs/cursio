@@ -77,7 +77,7 @@ impl SettingsView {
         let name = select_name(kind);
         let select = controls::select(name, labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(name, cx));
         let line = self.editor_kind_line(kind, found).map(|line| (SharedString::from(line), self.theme.text_dim));
-        self.row_told(tr!(kind.name()), line, kind_words(kind), div().flex_none().child(select))
+        drawn(self.row_told(tr!(kind.name()), line, kind_words(kind), div().flex_none().child(select)))
     }
 
     /// The fold, after the rows of the page: none where no editor is installed (the Editor row says what to install, and a kind has nothing to choose between).

@@ -19,7 +19,7 @@ use gpui_kit::ClipboardItem;
 /// What the switch's row says under its title: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
 /// Welcome says the same in a line of its own.
 pub(super) const LOOK_DETAIL: &str =
-    tr_const!("Asks GitHub, npm and your agents' download pages which versions are newest: once a day when Cursio starts, and when you press Check now");
+    tr_const!("Asks GitHub, npm and your agents' download pages for the newest versions, once a day.");
 
 /// The one quiet line under the version, always there (`fix293_update_by_hand`, his A679: he did not know how to update by hand while no newer version is offered).
 /// What Cursio shows of a newer version comes from a page it may not be allowed to read (a repository that is not open answers 404, `update_check.rs`), and then
@@ -33,16 +33,16 @@ pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, unpack the
 
 /// The row `Official build`: whether the program that runs is the one that the release published, by its checksum against the release's signed list (`update_check/official.rs`). The words under the
 /// title say what was found and why, and the word at the end of the row (`Verified`, `Not verified`, `Not checked`) says it at a glance.
-const OFFICIAL_VERIFIED: &str = tr_const!("This build is the one the release published: its checksum is in the release's signed list");
-const OFFICIAL_DIFFERENT: &str = tr_const!("This is not the build the release published: its checksum is not the one in the release's signed list");
-const OFFICIAL_REFUSED: &str = tr_const!("The release's signature did not check, so this build was not verified");
-const OFFICIAL_UNSIGNED: &str = tr_const!("This release has no signature, so there is nothing to check this build against");
-const OFFICIAL_NOT_COVERED: &str = tr_const!("The release's signed list has no line for the program, so this build was not checked");
-const OFFICIAL_NO_KEY: &str = tr_const!("This build holds no release key, so it cannot be checked against a release");
-const OFFICIAL_OFF: &str = tr_const!("Off while Look for updates is off: nothing is asked of GitHub");
-const OFFICIAL_NOT_NEWEST: &str = tr_const!("Only the newest release is checked, so that GitHub is told nothing of the version you run");
-const OFFICIAL_WAITING: &str = tr_const!("Checked once after Cursio has looked for updates, when this is the newest version");
-const OFFICIAL_TROUBLE: &str = tr_const!("The release's list could not be fetched, so this build was not checked; Cursio asks again tomorrow");
+const OFFICIAL_VERIFIED: &str = tr_const!("Its checksum is in the release's signed list");
+const OFFICIAL_DIFFERENT: &str = tr_const!("Its checksum is not in the release's signed list");
+const OFFICIAL_REFUSED: &str = tr_const!("The release's signature did not check");
+const OFFICIAL_UNSIGNED: &str = tr_const!("This release has no signature to check against");
+const OFFICIAL_NOT_COVERED: &str = tr_const!("The signed list has no line for this program");
+const OFFICIAL_NO_KEY: &str = tr_const!("This build holds no release key to check with");
+const OFFICIAL_OFF: &str = tr_const!("Off while Look for updates is off");
+const OFFICIAL_NOT_NEWEST: &str = tr_const!("Only the newest release is checked");
+const OFFICIAL_WAITING: &str = tr_const!("Checked once Cursio has looked for updates");
+const OFFICIAL_TROUBLE: &str = tr_const!("The release's list could not be fetched; Cursio asks again tomorrow");
 const OFFICIAL_WORDS: &str = "official build verified signed checksum release published sha256 signature key";
 
 /// What the row `Official build` says for a standing: the words under its title, the word at its end, and whether that word is a good state, a bad one or neither.
@@ -78,16 +78,16 @@ const NEWER_UNDER: f32 = 260.0;
 /// `false`: the row says that, and that the switch stays on until the person turns it off, so it does not read as if the person had to turn it on.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL: &str =
-    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself");
+    tr_const!("Downloads a newer Cursio from GitHub, checks it and keeps it in Cursio's folder. Cursio never installs or replaces itself.");
 #[cfg(windows)]
 pub(super) const DOWNLOAD_DETAIL: &str =
-    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio restarts by itself only through Install updates automatically, which is on until you turn it off");
+    tr_const!("Downloads a newer Cursio from GitHub, checks it and keeps it in Cursio's folder. Update on its card opens it beside this version.");
 /// The same for a Mac that can put the new Cursio in place of itself (`mac_install`): an app that this person can write to, on the disk of Cursio's own folder.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL_MAC: &str =
-    tr_const!("When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card puts it in place of this one and restarts into it, and Cursio restarts by itself only through Install updates automatically, which is on until you turn it off");
+    tr_const!("Downloads a newer Cursio from GitHub, checks it and keeps it in Cursio's folder. Update on its card puts it in place of this one.");
 /// The same, while `Look for updates` is off: the switch is dimmed and says so.
-pub(super) const DOWNLOAD_OFF_DETAIL: &str = tr_const!("Off while Look for updates is off: nothing is asked and nothing is downloaded");
+pub(super) const DOWNLOAD_OFF_DETAIL: &str = tr_const!("Off while Look for updates is off");
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_WORDS: &str =
     "download updates newer version dmg background checksum sha256 file finder installer install automatic keep folder show in finder";
@@ -116,13 +116,13 @@ fn download_detail() -> &'static str {
 /// What the row says under its title: that it is on unless the person turns it off, and when a start waits (the window cannot be seen, nothing runs or asks, the person has been away a few minutes:
 /// `workspace/update_window.rs`, `Busy`).
 pub(super) const INSTALL_DETAIL: &str =
-    tr_const!("On unless you turn it off: a new version that is downloaded and checked starts once this window cannot be seen, nothing is running or waiting for you, and you have been away a few minutes. Your panes and agents keep running, and a version that would end the panes still asks first");
+    tr_const!("Starts a downloaded, checked version when you are away and nothing is running. A version that would end the panes asks first.");
 pub(super) const INSTALL_WORDS: &str =
     "install updates automatically automatic update restart relaunch new version download background hidden minimized visible window panes keep running card windows setup";
 
 /// What the row `Update channel` says under its title: the line of the channel that is chosen, and not of both (Rex Beta's row does the same). No preview exists today, and its line says so.
-pub(super) const CHANNEL_STABLE: &str = tr_const!("The newest release; versions marked as pre-release are left out");
-pub(super) const CHANNEL_PREVIEW: &str = tr_const!("The newest release, and versions marked as pre-release too; none exists today");
+pub(super) const CHANNEL_STABLE: &str = tr_const!("The newest release, without pre-releases");
+pub(super) const CHANNEL_PREVIEW: &str = tr_const!("Pre-releases too; none exists today");
 pub(crate) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static str {
     match channel {
         crate::config::UpdateChannel::Stable => tr!(CHANNEL_STABLE),
@@ -144,7 +144,7 @@ pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last
 pub(super) const NEWER_WORDS: &str = "update newer new version download release latest available upgrade";
 
 /// The line on About that says where the updates are, and the button that goes there: the rows moved to the card that opens General, and a person who looks for them on About is told.
-pub(super) const UPDATES_ON_GENERAL: &str = tr_const!("The daily look for a newer version and the update channel are on the General page");
+pub(super) const UPDATES_ON_GENERAL: &str = tr_const!("Update settings are on the General page");
 pub(super) const OPEN_GENERAL: &str = tr_const!("Open General");
 
 /// The version that runs, as ONE word: what comes before the first space, so that a version that is ever written with its build after it (`0.1.0 (4c2f9a1)`) is said without it. About keeps the
@@ -171,9 +171,9 @@ pub(super) const SETTINGS_FILE_WORDS: &str = "config file settings file path cop
 pub(super) const SERVER_APART_TIP: &str = tr_const!("Another build holds your panes");
 pub(super) const SERVER_APART_HINT: &str =
     tr_const!("An update keeps them running. Press to open About: end all panes there and open Cursio again to start a server of this version");
-pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window. Panes keep running; new abilities may wait for a new server.");
+pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window; panes keep running.");
 pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
-pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit Cursio? Open it again to start a new server.");
+pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit? Open Cursio again for a new server.");
 pub(super) const SERVER_YES: &str = tr_const!("Yes, end all panes");
 pub(super) const SERVER_NO: &str = tr_const!("No");
 pub(super) const SERVER_WORDS: &str = "server session panes end quit restart older build version update window running keep abilities";
@@ -298,7 +298,7 @@ pub(super) fn server_status(told: Option<&Holder>) -> Option<(&'static str, bool
 /// opening Cursio again. `version` is the version of this window. The ids of two builds have no order, so it says another build started the server and never which of the two is newer.
 pub(super) fn server_other(version: &str) -> String {
     tr_f!(
-        "This window is Cursio {version}, but your panes run in a server that another build started. They keep running; what is new in this version may wait for a new server, which starts when you end all panes and open Cursio again.",
+        "This window is Cursio {version}; your panes run in a server of another build. They keep running.",
         version = version
     )
 }
@@ -566,7 +566,7 @@ impl SettingsView {
         );
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(version).child(check);
         let told = self.update_line().map(|line| (SharedString::from(line), theme.text_dim));
-        let mut items = vec![match self.row_told(tr!(UPDATE_CARD), told, UPDATE_WORDS, control) {
+        let mut items = vec![match drawn(self.row_told(tr!(UPDATE_CARD), told, UPDATE_WORDS, control)) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("general-update-line"), ..row }),
             other => other,
         }];
@@ -601,7 +601,7 @@ impl SettingsView {
             // file would otherwise push them there only then, and the words beside them would change their lines and the row its height).
             let control = buttons.when(self.rows_wrap.get() && self.config.downloads(), |buttons| buttons.min_w(px(NEWER_UNDER))).into_any_element();
             let told = Some((SharedString::from(self.newer_detail(&newest, &standing)), theme.text_dim));
-            items.push(self.row_told(tr!("A newer version is out"), told, NEWER_WORDS, control));
+            items.push(drawn(self.row_told(tr!("A newer version is out"), told, NEWER_WORDS, control)));
         }
         // The daily look: the switch alone (`Check now` is on the first row of the card). The row is pressed anywhere to flip it, as a row of a switch is.
         let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
@@ -639,7 +639,9 @@ impl SettingsView {
             Pick::UpdateChannel,
             cx,
         );
-        items.push(self.row(tr!("Update channel"), channel_detail(self.config.update_channel()), CHANNEL_WORDS, channel));
+        // The line of Stable says what the channel is and is on the tip of the title; the line of Preview says that nothing is there to be had today, a state that a person who picked it must see.
+        let channel = self.row(tr!("Update channel"), channel_detail(self.config.update_channel()), CHANNEL_WORDS, channel);
+        items.push(if self.config.update_channel() == crate::config::UpdateChannel::Preview { drawn(channel) } else { channel });
         items
     }
 
@@ -701,7 +703,7 @@ impl SettingsView {
             (false, Apart::Older) => "about-server-older",
             (false, _) => "about-server-other",
         };
-        match self.row_told(tr!("Server"), told, SERVER_WORDS, control) {
+        match drawn(self.row_told(tr!("Server"), told, SERVER_WORDS, control)) {
             Item::Row(row) => Item::Row(Row { fit: RowFit::Tall, detail_name: Some(name), ..row }),
             other => other,
         }

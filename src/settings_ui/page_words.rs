@@ -22,7 +22,7 @@ pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cur
 
 /// The note under that card: when the tools and MCP servers apply, which is what a person who gave them and sees nothing is looking for.
 pub(super) const TOOLS_FOUND_AT_START: &str =
-    tr_const!("Tools and MCP servers apply to the next Thread, and to an agent when it starts: restart one that is running.");
+    tr_const!("Applies to the next Thread. Restart a running agent to give it the change.");
 
 /// What the one box of a new computer says while it is empty. It is read whole in the box at the width of a small window (640 points),
 /// where the one it had before ("me@mini.local, or a name from your ssh config", with a box for the name beside it) was cut in the middle
@@ -52,7 +52,7 @@ pub(super) const COMPUTERS_FOOTER: &str =
 /// The one quiet line at the end of the page of the computers when git is much slower here than the size of the projects needs (`git_pace`): what slows it down most often, and the two
 /// things that are the person's to do. It names no setting of the system and changes none.
 pub(super) const GIT_SLOW: &str =
-    tr_const!("Git is much slower here than the size of your projects needs. An antivirus that scans project folders is the usual cause: leave them out of its scans, or keep projects on a Dev Drive.");
+    tr_const!("Git is slow here, often because an antivirus scans project folders. Leave them out of its scans.");
 
 /// The words that find the page of the computers (its list and the form that adds one): its own, and what is behind a row.
 pub(super) const COMPUTERS_WORDS: &str =

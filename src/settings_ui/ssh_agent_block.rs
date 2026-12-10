@@ -149,7 +149,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(self.block_title(tr!("SSH agent"), tr!("Where ssh finds the keys that it offers to your computers")))
+            .child(self.block_title(tr!("SSH agent"), tr!("Where ssh finds your keys")))
             .child(named(self.list_card(rows), || "ssh-agent-card".to_string()))
     }
 

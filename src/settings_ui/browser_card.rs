@@ -72,7 +72,7 @@ fn reset_profile(dir: &Path) -> Result<String, String> {
     let profile = browser::DEFAULT_PROFILE;
     match first(browser::running(profile), browser::opened_at(profile), SystemTime::now()) {
         First::Refuse => {
-            return Err(tr!("An agent used the browser a moment ago, so it was left as it is. Try again when it is done").to_string());
+            return Err(tr!("An agent is using the browser. Try again when it is done").to_string());
         }
         First::Stop => {
             browser::command(&["stop".to_string()]);
@@ -88,7 +88,7 @@ fn reset_profile(dir: &Path) -> Result<String, String> {
         First::Nothing => {}
     }
     match clear_profile(dir)? {
-        true => Ok(tr!("The browser's profile was cleared: what was signed in to there is signed out, and the next page starts fresh").to_string()),
+        true => Ok(tr!("The browser's profile was cleared").to_string()),
         false => Ok(tr!("The browser has no profile yet, so there was nothing to clear").to_string()),
     }
 }
@@ -438,7 +438,7 @@ impl SettingsView {
             )
         });
         let control = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
-        self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)
+        drawn(self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control))
     }
 
     /// The card: how the browser stands (`browser_status_item`, the first row, where the buttons that state can use are), when the panel opens, what the address field searches with,
@@ -472,7 +472,7 @@ impl SettingsView {
 
         let mut items = vec![
             Item::Heading(tr!("Browser")),
-            Item::About(tr!("Agents use a profile of their own: your sign-ins are not shared")),
+            Item::About(tr!("Agents use a profile of their own.")),
             self.browser_status_item(cx),
             self.row(
                 tr!("Open browser panel"),

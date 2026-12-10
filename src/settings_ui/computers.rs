@@ -32,9 +32,8 @@ pub(super) fn only_online_about() -> &'static str {
 pub(super) const ONLY_ONLINE_WORDS: &str =
     "only online computers computer connected not connected offline unreachable hide hidden leave out list tabs sidebar ssh machines hosts reachable show every all";
 
-/// What the list says under its card while this Mac is the only computer: the sentence, what a computer is for, and an address to type as a real one looks (`no_computers_state`).
+/// What the list says under its card while this Mac is the only computer: the sentence and an address to type as a real one looks (`no_computers_state`).
 const NO_COMPUTERS: &str = tr_const!("No other computers yet");
-const NO_COMPUTERS_HINT: &str = tr_const!("Add one that ssh can reach, and its tabs and panes open in this window");
 const NO_COMPUTERS_EXAMPLE: &str = "me@studio.local";
 
 /// Where the words under the line of a computer start: under its name, past the dot and the gap after it.
@@ -2259,7 +2258,7 @@ impl SettingsView {
             // The line is TYPED into the new tab and not run, as an install's is (`SettingsEvent::TypeInNewTab`): it is seen there and the Return is the person's.
             Mend::SetUp(line) => named(
                 widgets::button(("setup-machine", ix), tr!("Set up in a Terminal tab"), Kind::Secondary, theme)
-                    .tooltip(tr!("Types the ssh line into a new Terminal tab, where ssh can ask for a password, a passphrase or a yes. Press Return there"))
+                    .tooltip(tr!("Types the ssh line into a new Terminal tab; press Return there."))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone())))),
                 move || format!("setup-machine-{ix}"),
             )
@@ -2538,7 +2537,6 @@ impl SettingsView {
         let mono = SharedString::from(self.config.font.family.clone());
         let block = controls::state_block(controls::Phase::Empty, controls::Room::Page, tr!(NO_COMPUTERS), &self.theme)
             .icon(assets::SERVER)
-            .hint(tr!(NO_COMPUTERS_HINT))
             .example(NO_COMPUTERS_EXAMPLE, mono)
             .named("computers-empty");
         div().w_full().py(px(controls::MD)).child(block)
@@ -2659,7 +2657,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
                     .child(SharedString::from(tr_f!(
-                        "Lets Cursio see when the agents on {name} work, wait or are done. Set up writes to their settings only when you press it; the old file is kept beside it.", name = name
+                        "Lets Cursio see when the agents on {name} work, wait or are done. Set up keeps the old file beside it.", name = name
                     ))),
             );
         match self.there.get(name) {

@@ -344,9 +344,9 @@ pub const NODE_GET_IT: &str = "https://nodejs.org";
 pub fn node_words(titles: &[&str]) -> String {
     let names = firstrun::and_list(titles);
     if titles.len() == 1 {
-        tr_f!("Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
+        tr_f!("The Thread of {names} needs Node.js: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
     } else {
-        tr_f!("Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
+        tr_f!("The Threads of {names} need Node.js: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
     }
 }
 

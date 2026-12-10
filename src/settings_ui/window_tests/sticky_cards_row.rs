@@ -19,7 +19,8 @@ fn the_more_of_the_agents_page_has_the_two_pin_rows_after_suggest_next_message_w
             let suggest = titles.iter().position(|title| *title == "Suggest next message").expect("the row of the next message is there");
             assert_eq!(titles.get(suggest + 1), Some(&"Pin the message at the top"), "the message stands right after the next message: {titles:?}");
             assert_eq!(titles.get(suggest + 2), Some(&"Pin the to-dos at the top"), "and the to-dos under it: {titles:?}");
-            for (title, wanted) in [("Pin the message at the top", ["card", "message", "Off", "Thread"]), ("Pin the to-dos at the top", ["list", "to-dos", "Off", "Thread"])] {
+            // The word `Off` is no longer pinned: the line says what the card is, and a switch that is off says what it does by being off.
+            for (title, wanted) in [("Pin the message at the top", ["card", "message", "Thread"]), ("Pin the to-dos at the top", ["list", "to-dos", "Thread"])] {
                 let says = rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref()).map(|(line, _)| line.to_string()).unwrap_or_default();
                 for word in wanted {
                     assert!(says.contains(word), "{title}: the words under the title say {word}: {says}");

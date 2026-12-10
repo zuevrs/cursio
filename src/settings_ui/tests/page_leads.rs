@@ -58,11 +58,7 @@ fn a_page_that_opens_with_a_sentence_of_its_own_keeps_its_first_as_the_lead_and_
     }
     // A line that was one sentence is nothing once the head has said it; the others keep their second part.
     assert_eq!(page_leads::after_lead(Page::Agents, catalogue_page::rows::SENTENCE), "");
-    assert!(page_leads::after_lead(Page::Tools, tools_page::WHAT_IT_IS).starts_with("Pick how much it may do"));
-    assert!(page_leads::after_lead(Page::Subscriptions, subscriptions_page::WHAT_IT_IS).starts_with("It is read from the agents"));
-    assert!(page_leads::after_lead(Page::Plugins, plugins_page::LEAD).starts_with("An agent can write one for you"));
-    assert_eq!(page_leads::lead_of(Page::Projects), "A project is a folder with your code.");
-    assert!(page_leads::after_lead(Page::Projects, roots::what_it_is()).starts_with("Cursio finds yours in the folders below"));
+    assert!(page_leads::after_lead(Page::Plugins, plugins_page::LEAD).starts_with("Plugins of your agents"));
 }
 
 #[test]

@@ -15,14 +15,8 @@ pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS: &str = tr_const!("Custom i
 pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_WORDS: &str =
     "custom instructions system prompt rules preferences tell agents every agent always style language answer reply tone claude codex note first message text";
 
-/// What the block says of itself, under its title: what the text is, whom it goes to, and the most it may be. The number is the one that the field keeps
-/// (`CUSTOM_INSTRUCTIONS_MOST`); a test holds the two together.
-pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_ABOUT: &str = tr_const!(
-    "Added to what every agent is told, up to 4,000 characters. Claude Code and Codex take it with their instructions; the others get it as a note with your first message. Empty: nothing is added."
-);
-
 /// What the text area says while it is empty: the limit is in the field too, and a test holds the number to `CUSTOM_INSTRUCTIONS_MOST`.
-pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_PLACEHOLDER: &str = tr_const!("For example: Answer in French. Keep replies short. (up to 4,000 characters)");
+pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_PLACEHOLDER: &str = tr_const!("For example: Answer in French. Keep replies short.");
 
 /// How tall the text area is: five lines to begin with, and it grows to twelve before it scrolls.
 const LINES: (usize, usize) = (5, 12);
@@ -72,7 +66,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!(CUSTOM_INSTRUCTIONS), tr!(CUSTOM_INSTRUCTIONS_ABOUT)))
+            // The title and the example in the empty field say what the text is for; no sentence stands between them.
+            .child(self.block_title(tr!(CUSTOM_INSTRUCTIONS), ""))
             .child(well)
             .child(
                 div()

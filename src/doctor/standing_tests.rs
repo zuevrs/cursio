@@ -86,11 +86,11 @@ fn an_agent_is_told_by_its_version_against_the_newest_and_by_how_its_hooks_stand
 
     // Nothing is told of the newest one before the check of updates has looked: the version is said with that.
     let quiet = agent(VendorId::Codex, here("0.5.1", Some(Is::Done), None));
-    assert_eq!(quiet.lines()[0], "Version 0.5.1; the newest is not known yet");
+    assert_eq!(quiet.lines()[0], "Version 0.5.1");
     assert_eq!(quiet.hooks, Some(Hooks::Installed));
     assert!(!quiet.needs_a_look(), "hooks in place and nothing newer known: nothing to look at");
     let unread = agent(VendorId::Codex, Found { here: true, ..Found::default() });
-    assert_eq!(unread.lines()[0], "Version not known; the newest is not known yet");
+    assert_eq!(unread.lines()[0], "Version not known");
     assert_eq!(unread.hooks, None, "a look that did not read the hooks says nothing of them");
     assert_eq!(unread.hooks_phrase(), None);
 }
@@ -112,9 +112,15 @@ fn under_its_word_a_row_says_what_follows_from_the_hooks_and_not_how_they_stand_
     for (standing, drops_the_state) in table {
         let row = agent(VendorId::Codex, here("0.5.1", Some(standing.clone()), Some(("0.5.1", "0.5.1"))));
         let (whole, under) = (row.lines(), row.lines_under_word());
-        assert_eq!(whole.len(), under.len(), "no line goes, a sentence only loses what the word has said: {standing:?}");
         assert_eq!(whole[0], under[0], "the version is said the same under the word: {standing:?}");
         let note = row.health.fact(Kind::Hooks).note.clone();
+        if matches!(standing, Is::Open) {
+            // Hooks that are not installed are the word's alone: what follows from it is on the agent's own page, and a column of agents does not say it under every name.
+            assert_eq!(under.len() + 1, whole.len(), "{standing:?}: {under:?} {whole:?}");
+            assert!(whole.last().is_some_and(|line| line.ends_with(&note)), "{standing:?}: the whole lines still say it: {whole:?}");
+            continue;
+        }
+        assert_eq!(whole.len(), under.len(), "no line goes, a sentence only loses what the word has said: {standing:?}");
         if drops_the_state {
             assert_eq!(under.last(), Some(&note), "{standing:?}: {under:?}");
             assert!(whole.last().is_some_and(|line| line.ends_with(&note) && line.len() > note.len()), "{standing:?}: the whole sentence is the state and then what follows: {whole:?}");
@@ -176,7 +182,7 @@ fn the_report_has_the_doctors_words_and_no_secret_and_writes_the_home_folder_as_
     assert!(text.contains("Codex: 0.5.1 is the newest; Hooks are installed and not trusted yet"), "{text}");
     assert!(text.contains("not on this computer: "), "{text}");
     assert!(text.contains("\nSession server\nrunning, with 3 panes\nfolder: ~/Library/Application Support/Cursio\n"), "{text}");
-    assert!(text.contains("~/Library/Application Support/Cursio/window.log: when the window started, ended, panicked, slept or woke (13 KB)"), "{text}");
+    assert!(text.contains("~/Library/Application Support/Cursio/window.log (13 KB)"), "{text}");
     assert!(text.contains("leaky: failed: stopped after repeated failures"), "{text}");
     assert!(text.contains("tidy: running: running\n"), "{text}");
     // No secret, and no person's name in a path: the key is taken out, and the home is a tilde.

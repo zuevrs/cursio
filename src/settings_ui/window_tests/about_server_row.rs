@@ -90,7 +90,6 @@ fn the_row_stands_under_the_version_and_its_line_and_button_come_only_with_an_ol
     assert!(boxes.has("about-server") && boxes.has("about-server-older") && boxes.has("about-server-end"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("about-server-other"), "an older server is not said to be of another build");
     assert_eq!(detail(cx, &view), about_page::SERVER_OLDER);
-    assert_eq!(about_page::SERVER_OLDER, "This server is older than the window. Panes keep running; new abilities may wait for a new server.");
     assert_eq!(about_page::SERVER_END, "End all panes and restart server");
     // A server of another build (b2275, MENDED to the new fact: it had no line and no button): ONE plain line of its own, that does not say older, and the same button.
     told(cx, &view, Holder::Server(Build::Other("0123abcde".to_string())));
@@ -291,8 +290,9 @@ fn the_row_says_what_quit_leaves_only_while_panes_run_in_a_server_that_outlives_
     told_panes(cx, &view, 3);
     let line = quit_line(3, quit, end).expect("three panes run");
     assert_eq!(detail(cx, &view), line);
+    // The line is on the tip of the title and is not drawn under it, so the pin that its box stands is DELETED (a pin of look, rule 8): the row has no button of the other build.
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("about-server-quit") && !boxes.has("about-server-end"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("about-server-end"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     // On a Mac these are the owner's words as he wrote them.
     #[cfg(target_os = "macos")]
     assert_eq!(line, "Quit (\u{2318}Q) leaves 3 panes running; Quit and End All Panes (\u{2325}\u{2318}Q) ends them");

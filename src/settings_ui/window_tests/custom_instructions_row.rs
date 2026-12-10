@@ -1,6 +1,6 @@
 //! Settings, Agents, the page for every agent, under its card and above the fold `More`: the block `Custom instructions` (b2751; the key `custom_instructions`): a text area, the count of how much of
 //! the 4,000 letters is used, `Use` and `Reset`. What is typed is written trimmed when the keyboard leaves the text area or `Use` is pressed; Return is a new line there and never `Use`; an
-//! empty text takes the key out; more than the most is cut; the limit is in the field and in the sentence beside it; and the one search finds the block. The block is in no fold, so a text that is
+//! empty text takes the key out; more than the most is cut; the count under the field says the limit; and the one search finds the block. The block is in no fold, so a text that is
 //! set opens none.
 
 use super::keyboard_page::touch;
@@ -39,18 +39,19 @@ fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_befor
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
     let boxes = drawn(cx, handle);
     assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "a text that is set opens no fold: the block is not in one");
-    for name in ["custom-instructions-field", "custom-instructions-count", "custom-instructions-use", "custom-instructions-clear", "settings-header-custom-instructions", "settings-about-custom-instructions"] {
+    for name in ["custom-instructions-field", "custom-instructions-count", "custom-instructions-use", "custom-instructions-clear", "settings-header-custom-instructions"] {
         assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    let (title, about, field, count, used, reset) = (
+    // MENDED to the new fact: no sentence stands under the title, the example in the empty field says what the text is for.
+    let (title, field, count, used, reset) = (
         boxes.at("settings-header-custom-instructions"),
-        boxes.at("settings-about-custom-instructions"),
         boxes.at("custom-instructions-field"),
         boxes.at("custom-instructions-count"),
         boxes.at("custom-instructions-use"),
         boxes.at("custom-instructions-clear"),
     );
-    assert!(title.y < about.y && about.bottom() <= field.y + 1.0, "the title, its sentence, then the text area: {title:?} {about:?} {field:?}");
+    assert!(title.bottom() <= field.y + 1.0, "the title, then the text area: {title:?} {field:?}");
+    assert!(!boxes.has("settings-about-custom-instructions"), "and no line between them");
     assert!(field.bottom() <= count.y + 1.0 && field.bottom() <= used.y + 1.0, "the count and the buttons are under the text area: {field:?} {count:?} {used:?}");
     assert!(count.x < used.x && used.x < reset.x && same(used.y, reset.y), "the count, Use, then Reset, on one line: {count:?} {used:?} {reset:?}");
     assert!(field.h >= 5.0 * 18.0, "five lines of room to begin with: {field:?}");
@@ -61,18 +62,15 @@ fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_befor
 }
 
 #[gpui_kit::test]
-fn the_limit_is_in_the_field_and_in_the_sentence_beside_it_and_they_say_the_number_that_the_field_keeps(cx: &mut TestAppContext) {
+fn the_count_under_the_field_says_the_number_that_the_field_keeps(cx: &mut TestAppContext) {
     assert_eq!(CUSTOM_INSTRUCTIONS_MOST, 4_000);
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
     drawn(cx, handle);
-    // The sentence beside the field.
-    assert!(instructions_row::CUSTOM_INSTRUCTIONS_ABOUT.contains("up to 4,000 characters"), "{}", instructions_row::CUSTOM_INSTRUCTIONS_ABOUT);
-    // The field itself: the count under it names the same number, while there is nothing and with a text, and the empty field says it too.
+    // The count under the field names the number, while there is a text and while there is nothing.
     let counted = cx.update(|cx| view.read(cx).custom_instructions_count_words(cx));
     assert_eq!(counted, format!("{} of 4,000", WORDS.chars().count()));
     type_in(cx, handle, &view, "");
     assert_eq!(cx.update(|cx| view.read(cx).custom_instructions_count_words(cx)), "0 of 4,000");
-    assert!(instructions_row::CUSTOM_INSTRUCTIONS_PLACEHOLDER.contains("4,000"), "the empty field says the limit too: {}", instructions_row::CUSTOM_INSTRUCTIONS_PLACEHOLDER);
 }
 
 #[gpui_kit::test]

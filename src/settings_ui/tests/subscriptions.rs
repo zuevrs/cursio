@@ -61,7 +61,8 @@ fn the_page_stands_in_the_agents_group_between_the_rail_and_the_integrations_and
 
 #[test]
 fn the_page_says_what_it_is_in_one_sentence_and_what_to_do_when_no_agent_has_told() {
-    assert!(subscriptions_page::WHAT_IT_IS.contains("plan") && subscriptions_page::WHAT_IT_IS.contains("resets"));
+    // The pin that the lead says `resets` is DELETED (a word of the window, rule 8): the bars say when each window resets, the lead says what the page is.
+    assert!(subscriptions_page::WHAT_IT_IS.contains("plan"));
     assert!(subscriptions_page::NOTHING_TOLD.contains("Codex") && subscriptions_page::NOTHING_TOLD.contains("Claude Code"), "both ways in");
     assert!(subscriptions_page::HERE_ONLY.contains("this computer"));
     assert!(subscriptions_page::AWAY.contains("not reached"));

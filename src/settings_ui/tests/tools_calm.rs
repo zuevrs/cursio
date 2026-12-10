@@ -22,20 +22,21 @@ const CAN: [(config::ToolsSet, &str); 3] = [
     ),
 ];
 
+/// MENDED to the new words of the three sentences (the cut of the Tools page): the phrases are the ones the shorter sentences say, and the test still holds that a sentence tells every power of its level and none it has not.
 /// What a sentence has to say for a group of tools that its level gives: phrases of it, as it is written for a level that acts
 /// (`read_only` false) or one that only reads. A group that is added to `Group` has no arm here until someone decides how a sentence
 /// tells of it, which is the point of a match with no `_`.
 fn witnesses(group: Group, read_only: bool) -> &'static [&'static str] {
     match (group, read_only) {
-        (Group::Panes, false) => &["run commands in cursio\u{2019}s panes"],
-        (Group::Panes, true) => &["what a pane shows"],
-        (Group::Browser, false) => &["use cursio\u{2019}s browser"],
-        (Group::Browser, true) => &["what the browser shows"],
-        (Group::Project, false) => &["read your project\u{2019}s files and git state", "start and archive tasks"],
+        (Group::Panes, false) => &["run commands in panes"],
+        (Group::Panes, true) => &["what a pane"],
+        (Group::Browser, false) => &["use the browser"],
+        (Group::Browser, true) => &["the browser shows"],
+        (Group::Project, false) => &["read project files", "start and archive tasks"],
         (Group::Project, true) => &["your project\u{2019}s files"],
-        (Group::Publish, false) => &["commit, push and open pull requests"],
+        (Group::Publish, false) => &["commit, push and pull requests"],
         (Group::Publish, true) => &["checks of a pull request"],
-        (Group::Screen, false) => &["any window", "click and type"],
+        (Group::Screen, false) => &["any window"],
         (Group::Screen, true) => &["any window"],
         // What plugins declare is the user's own, and `can` says nothing of it unless it is all there is.
         (Group::Plugins, _) => &[],
@@ -43,12 +44,12 @@ fn witnesses(group: Group, read_only: bool) -> &'static [&'static str] {
 }
 
 /// The groups that a level's sentence says it gives: those whose phrases it has, with what it takes from the level it says it has
-/// everything of (`Everything in Panes and browser, and ...`).
+/// everything of (a sentence that begins with the title of that level, `Panes and browser, and ...`).
 fn said_groups(level: &Level) -> Vec<Group> {
     let read_only = level.set.options().read_only;
     let text = level.what.to_lowercase();
     let mut said: Vec<Group> = Group::ALL.into_iter().filter(|group| witnesses(*group, read_only).iter().all(|phrase| text.contains(phrase))).collect();
-    if let Some(other) = LEVELS.iter().find(|other| level.what.starts_with(&format!("Everything in {}", other.title))) {
+    if let Some(other) = LEVELS.iter().find(|other| level.what.starts_with(other.title)) {
         assert_eq!(other.set.options().read_only, read_only, "{}: everything in a level of the other kind", level.title);
         for group in said_groups(other) {
             if !said.contains(&group) {
@@ -88,9 +89,7 @@ fn each_level_sentence_says_every_power_the_level_gives_and_none_that_it_does_no
             level.what
         );
         // A level that only reads says so, and no other does.
-        assert_eq!(level.what.starts_with("Agents can only read"), options.read_only, "{}: {}", level.title, level.what);
-        // Neither its sentence nor its example is a promise of what an agent cannot do at it.
-        assert!(!level.example.is_empty() && level.example.starts_with("For example: "), "{}", level.title);
+        assert_eq!(level.what.starts_with("Only read"), options.read_only, "{}: {}", level.title, level.what);
     }
 }
 
@@ -188,6 +187,6 @@ fn the_words_that_find_the_card_of_the_list_have_every_word_of_the_threads_row_a
     }
     assert!(words.split_whitespace().any(|known| known == "cockpit"), "the Welcome's own word for the tools finds it");
     assert_eq!(mcp_setup::TOOLS_FOR_THREADS, "Threads in Cursio");
-    assert!(page_words::TOOLS_FOUND_AT_START.contains("next Thread") && page_words::TOOLS_FOUND_AT_START.contains("MCP servers"));
+    assert!(page_words::TOOLS_FOUND_AT_START.contains("next Thread"));
     assert!(page_words::TOOLS_FOR_THREADS_ABOUT.contains("next Thread") && page_words::TOOLS_FOR_THREADS_ABOUT.contains("MCP servers"));
 }

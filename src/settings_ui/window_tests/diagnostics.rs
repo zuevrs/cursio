@@ -91,7 +91,8 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     assert!(said_of("Codex").starts_with("0.5.1 is the newest\n") && !said_of("Codex").contains("installed and not trusted yet"), "{}", said_of("Codex"));
     let server = said_of("Session server");
     assert!(server.starts_with("running, with 3 panes\nFolder: "), "{server}");
-    assert!(said_of("Logs").contains("window.log: when the window started"), "{}", said_of("Logs"));
+    // MENDED to the new words: the row names the log file and its size, no longer the list of what is written to it.
+    assert!(said_of("Logs").contains("window.log"), "{}", said_of("Logs"));
     // The dump says the same, for a script that reads it.
     let seen = said(cx, &view);
     assert!(seen.contains("  diagnostics: 2 agents here, 11 away; server running, with 3 panes; plugins unknown\n"), "{seen}");

@@ -5,14 +5,13 @@
 use crate::os_words::{system_words, system_words_as};
 use crate::testkit::os_lines::SETTINGS_LINES;
 
-/// The two sentences of the third level of what agents may do (`settings_ui::tools_page::LEVELS`), which the page keeps as constants and asks for here when it draws them: the page is
+/// The sentence of the third level of what agents may do (`settings_ui::tools_page::LEVELS`), which the page keeps as a constant and asks for here when it draws it: the page is
 /// read for the call, and not for the line in quotes, as the pages of `SETTINGS_LINES` are.
-const SCREEN_LEVEL_LINES: [(&str, &str); 2] = [
+const SCREEN_LEVEL_LINES: [(&str, &str); 1] = [
     (
-        "Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.",
-        "Everything in Panes and browser. They can also commit, push and open pull requests. Seeing and working other windows is not available on Windows.",
+        "Panes and browser, any window on your Mac, and commit, push and pull requests. macOS asks first.",
+        "Panes and browser, and commit, push and pull requests. Other windows are not available on Windows.",
     ),
-    ("For example: an agent that tests a desktop app by clicking through it.", "For example: an agent that opens a pull request when the tests pass."),
 ];
 
 #[test]
@@ -23,10 +22,10 @@ fn the_third_level_of_what_agents_may_do_says_on_windows_what_it_still_gives_and
         assert_eq!(system_words(mac), mac, "the window of a test is a Mac's on every system");
         assert!(!["Mac", "macOS"].iter().any(|word| windows.contains(word)), "{windows}: a word of the Mac's is left");
     }
-    assert!(SCREEN_LEVEL_LINES[0].1.contains("commit, push and open pull requests"), "the level still gives what is not the screen's");
-    // The page draws the two sentences of a level through this call, and keeps the Mac's words in the constants that its own tests read.
+    assert!(SCREEN_LEVEL_LINES[0].1.contains("commit, push and pull requests"), "the level still gives what is not the screen's");
+    // The page draws the sentence of a level through this call, and keeps the Mac's words in the constants that its own tests read. MENDED to the new fact: a level has one sentence now, no example.
     let page = include_str!("settings_ui/tools_page.rs");
-    assert!(page.contains("system_words(level.what)") && page.contains("system_words(level.example)"), "the Tools page draws the sentences of a level as they are");
+    assert!(page.contains("system_words(level.what)"), "the Tools page draws the sentence of a level as it is");
 }
 
 #[test]

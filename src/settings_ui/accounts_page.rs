@@ -31,11 +31,7 @@ const SIGN_OUT_WITHIN: Duration = Duration::from_secs(25);
 
 /// What the page says while the first read has not come, and when no agent has an account.
 const READING: &str = tr_const!("Reading the accounts.");
-const NONE_YET: &str = tr_const!("No accounts yet. Add one under an agent on the Agents page.");
-/// Under the line above, where no account stands: a person who looks here for the limits of the agent they are signed in to (Antigravity's, say) is sent to the page that has them, which asks for no account.
-/// The page is named by the title it has in the list (`Page::Subscriptions`, `Usage and limits`).
-const LIMITS_ELSEWHERE: &str =
-    tr_const!("Accounts are for switching between logins of one agent; the limits of the agent you are signed in to are on the Usage and limits page.");
+const NONE_YET: &str = tr_const!("No accounts yet. Add one on the Agents page.");
 /// The words that find the cards of the agents.
 const ACCOUNT_WORDS: &str = "accounts account profile profiles sign in again out login logout limits limit bar five hour week month used left rotation next order quota switch move";
 /// The place of an account in the order, said at the right end of its row.
@@ -250,7 +246,7 @@ impl SettingsView {
             return vec![Item::About(tr!(READING))];
         };
         if read.is_empty() {
-            return vec![Item::About(tr!(NONE_YET)), Item::About(tr!(LIMITS_ELSEWHERE))];
+            return vec![Item::About(tr!(NONE_YET))];
         }
         read.iter().map(|agent| Item::Card { label: agent.product.name(), words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() }).collect()
     }

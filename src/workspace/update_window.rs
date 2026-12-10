@@ -57,10 +57,6 @@ pub(super) fn trust_words(trust: Trust) -> Option<&'static str> {
     }
 }
 
-/// What the card says, where the panes keep running, of a Thread that is open: its engine is a program that the server started, so it stays the old build's until a new Thread is
-/// started. Where the panes are ended instead (another language) the engines end with them, and the card does not say it.
-pub(super) const THREAD_KEEPS_ENGINE: &str = tr_const!("A Thread that is open keeps its old engine until you start a new one.");
-
 /// Where the update that a press of `Update` began has got to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -144,7 +140,7 @@ impl Phase {
             Phase::File => tr!("Downloading.").to_string(),
             Phase::Open => tr!("Opening the download.").to_string(),
             Phase::Check => tr!("Checking the new build.").to_string(),
-            Phase::Ready(Language::Same) => tr_f!("Downloaded and checked. Your panes and agents keep running. {keeps}", keeps = tr!(THREAD_KEEPS_ENGINE)),
+            Phase::Ready(Language::Same) => tr!("Downloaded and checked. Restart to update opens the new build; your panes and agents keep running.").to_string(),
             Phase::Ready(Language::Another { .. }) => {
                 tr!("Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.")
                     .to_string()
@@ -206,7 +202,7 @@ impl Workspace {
                 Some(more) => format!("{} {more}", inside.phase.sentence()),
                 None => inside.phase.sentence(),
             },
-            _ => tr_f!("You have {}. {}", row.installed, inside.phase.sentence()),
+            _ => inside.phase.sentence(),
         })
     }
 
