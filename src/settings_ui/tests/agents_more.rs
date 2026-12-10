@@ -11,7 +11,7 @@ fn opens(file: &str) -> bool {
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is. Mended to the new fact: `Let agents bring a tab to the front` and `Agents may start agents` hold for every
 /// agent and stand in the card of the page above the fold, so a file that moves them opens nothing (the card is never behind a line).
-const MOVED: [(&str, &str); 27] = [
+const MOVED: [(&str, &str); 26] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Keep a checkpoint at each turn", "checkpoints = false"),
@@ -45,7 +45,7 @@ const MOVED: [(&str, &str); 27] = [
 ];
 
 /// What a file says when it says what is already so, in as many words: not a change.
-const SAID: [&str; 20] = [
+const SAID: [&str; 19] = [
     "",
     "diff_view = \"unified\"",
     "thread_text = \"normal\"",
