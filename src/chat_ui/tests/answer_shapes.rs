@@ -21,7 +21,8 @@ const SHAPES: &[(&str, &str, &str, &str, &str)] = &[
     ("diagram", "```mermaid\ngraph TD\n  A-->B\n```", "graph TD\n  A-->B", "A-->B", "```"),
     ("formula", "Area is $x^2 + y^2$ here", "Area is $x^2 + y^2$ here", "x^2", ""),
     ("family of emoji", "family \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} **ok**", "family \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} ok", "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "**"),
-    ("letter with its mark apart", "cafe\u{301} **bold**", "cafe\u{301} bold", "cafe", "**"),
+    // Copy keeps the letter and its mark as they were written; Find holds both forms of the letter for one (b4368), and `cafe` is not the first four letters of it.
+    ("letter with its mark apart", "cafe\u{301} **bold**", "cafe\u{301} bold", "caf\u{e9}", "**"),
     (
         "right to left",
         "\u{645}\u{631}\u{62d}\u{628}\u{627} **\u{628}\u{627}\u{644}\u{639}\u{627}\u{644}\u{645}**",
