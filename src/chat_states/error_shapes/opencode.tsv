@@ -1,0 +1,4 @@
+# What OpenCode 2.4.5 answered to the request for a new session with no provider set up and its own provider switched off (a real start of 2026-12-09, 6.4 s after it began), and the same sentence in the other forms the engine writes a protocol error in.
+no_allowed_model	Internal error: No models are available
+no_allowed_model	Internal error (No models are available)
+no_allowed_model	No models are available

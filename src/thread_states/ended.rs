@@ -779,11 +779,14 @@ mod tests {
     #[test]
     fn a_new_session_that_the_agent_refuses_is_a_start_that_never_came_up_with_its_cause_in_plain_words_and_its_own_words_behind_details() {
         use crate::chat::Event;
-        // What Devin answers to the request for a new session when what it signs in with lists no model (`No allowed model available`), and what an agent says that no row knows, as the engine
+        // What Devin answers to the request for a new session when what it signs in with lists no model (`No allowed model available`), what OpenCode 2.4.5 answered with no provider set up
+        // and its own switched off (a real start of 2026-12-09, after 6.4 s: `Internal error: No models are available`), and what an agent says that no row knows, as the engine
         // tells a start that ended at once: a table of shapes, no agent is run. Nothing of ours is wrong, and there is no session to resume.
         let shapes = [
             ("Devin", "No allowed model available", "Devin has no model it may use. Open its own screen to pick one or sign in"),
             ("Devin", "Internal error (No allowed model available)", "Devin has no model it may use. Open its own screen to pick one or sign in"),
+            ("OpenCode", "Internal error: No models are available", "OpenCode has no model it may use. Open its own screen to pick one or sign in"),
+            ("OpenCode", "Internal error (No models are available)", "OpenCode has no model it may use. Open its own screen to pick one or sign in"),
             ("Droid", "the burrow is full of badgers", "Droid did not start"),
         ];
         for (who, said, line) in shapes {

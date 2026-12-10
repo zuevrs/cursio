@@ -11,7 +11,7 @@ const NOW: i64 = 1_760_000_000;
 
 // ---- the fixtures: a file for each topic
 
-const TOPICS: [(&str, &str); 14] = [
+const TOPICS: [(&str, &str); 15] = [
     ("anthropic", include_str!("error_shapes/anthropic.tsv")),
     ("openai", include_str!("error_shapes/openai.tsv")),
     ("deepseek", include_str!("error_shapes/deepseek.tsv")),
@@ -26,6 +26,7 @@ const TOPICS: [(&str, &str); 14] = [
     ("socket", include_str!("error_shapes/socket.tsv")),
     ("ssh", include_str!("error_shapes/ssh.tsv")),
     ("engine", include_str!("error_shapes/engine.tsv")),
+    ("opencode", include_str!("error_shapes/opencode.tsv")),
 ];
 
 /// One row of a fixture: the topic, the cause that it must be told as, and what was said.

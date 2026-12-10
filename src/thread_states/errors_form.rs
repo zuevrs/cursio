@@ -80,8 +80,9 @@ pub(crate) enum Cause {
     Declined,
     /// The model is not to be had by this account (it is not there, or not on its plan).
     NoModel,
-    /// The agent has no model at all that this account may use (`No allowed model available`, Devin's own answer to a new session when what it signs in with lists none), and none was asked
-    /// for by name here: there is no other model of ours to switch to, and what mends it is the agent's own screen, where a model is picked or the sign-in is done.
+    /// The agent has no model at all that this account may use (`No allowed model available`, Devin's own answer to a new session when what it signs in with lists none, and `No models are
+    /// available`, OpenCode's when no provider is set up and its own free ones are switched off), and none was asked for by name here: there is no other model of ours to switch to, and what
+    /// mends it is the agent's own screen, where a model is picked or the sign-in is done.
     NoAllowedModel,
     /// A rate limit or a plan limit: `limit_kind` says which, and the accounts read when it lifts.
     Limit,
@@ -558,7 +559,7 @@ pub(crate) const ROWS: &[Row] = &[
     Row { #[cfg(test)] stands_for: "words that say nothing a person can use", cause: Cause::NoReason, check: Some(says_nothing), ..NONE },
     Row { #[cfg(test)] stands_for: "a sentence that the engine wrote of a turn that gave up", cause: Cause::Told, check: Some(is_own), ..NONE },
     Row { #[cfg(test)] stands_for: "the one word that an agent says when it will not answer", cause: Cause::Declined, check: Some(is_declined), ..NONE },
-    Row { #[cfg(test)] stands_for: "an agent that has no model that this account may use", cause: Cause::NoAllowedModel, words: &["no_allowed_model"], ..NONE },
+    Row { #[cfg(test)] stands_for: "an agent that has no model that this account may use", cause: Cause::NoAllowedModel, words: &["no_allowed_model", "no_models_are_available"], ..NONE },
     Row {
         #[cfg(test)]
         stands_for: "a model that this account is not to have",
