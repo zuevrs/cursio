@@ -48,6 +48,8 @@ mod wall_pin_tests;
 mod device_id_tests;
 #[cfg(test)]
 mod tokens_said_tests;
+// What a person typed in a message that Codex's desktop app or its editor extension wrapped in context (`title_of` titles by it).
+mod typed_request;
 mod live;
 // A session found by its id alone, wherever its agent filed it (what a Thread that knows an id asks, `live::has_content`).
 mod filed;
@@ -2216,9 +2218,11 @@ pub(crate) fn read_small(path: &Path) -> Option<String> {
 pub fn title_of(text: &str) -> Option<String> {
     // An escape sequence is taken out whole, with what it carries (a colour, a title of the window): its tail is no word of a title, and what a colour stood in front of is where the line begins.
     let text = crate::escapes::without_escapes(text);
+    // A message that the app or the editor extension of Codex put its context before is titled by what was typed after the context.
+    let text: &str = typed_request::typed_request(&text).unwrap_or(&*text);
     // The note and the words of one message that an agent tells as ONE text are titled by the words after the note's last line (`acp::after_the_note`); a note with no words after it has no title.
     // A text may hold the note many times over, so the notes are taken off one after the other here and not by a call for each, which would hold a frame of the stack for each.
-    let mut rest: &str = &text;
+    let mut rest: &str = text;
     let mut line = first_line(rest)?;
     while crate::acp::begins_with_the_note(line) {
         rest = crate::acp::after_the_note(rest)?;

@@ -52,6 +52,8 @@ mod typographic_marks_tests;
 #[cfg(test)]
 mod ruby_in_tests;
 #[cfg(test)]
+mod glued_prose_tests;
+#[cfg(test)]
 mod open_told_tests;
 pub mod screen;
 #[cfg(test)]
@@ -419,7 +421,10 @@ pub fn file_at<T: EventListener>(term: &Term<T>, point: Point, folder: &Path) ->
     let text = logical.chars();
     // The quotes tell where a path with spaces in it ends, so the words in quotes are asked first (b2463); where they are no file, the run of path characters under the cell is
     // read as it always was.
-    let candidates = [paths::written_in_quotes(&text, index), paths::written_around(&text, index)];
+    // The words of a language that is written with no spaces, which stand against a path with none either (`请看src/main.rs文件`), come last: a folder named in such a script is a file there first.
+    let around = paths::written_around(&text, index);
+    let without_prose = paths::written_around_without_prose(&text, index).filter(|trimmed| Some(trimmed) != around.as_ref());
+    let candidates = [paths::written_in_quotes(&text, index), around, without_prose];
     if candidates.iter().all(Option::is_none) {
         return None;
     }

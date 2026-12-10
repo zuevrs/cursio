@@ -35,6 +35,12 @@ fn in_path(ch: char) -> bool {
     ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '+' | '@' | '~' | ':') || (cfg!(windows) && ch == '\\')
 }
 
+/// Whether `ch` is a letter of a script that is written with no space between words (Chinese, Japanese, Korean). Its prose runs against a path that stands in it
+/// (`请看src/main.rs文件`: the terminal shows an inline code with no backticks), and every one of its letters is a letter of a path to `in_path`, so the run takes the words along.
+fn is_unspaced_prose(ch: char) -> bool {
+    matches!(ch, '\u{3005}'..='\u{3007}' | '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{2fa1f}')
+}
+
 /// Whether each character of `text` is a letter of a path: the ones `in_path` names, and the brackets of a folder or a file that is named with them, as the routes of a web
 /// framework are (`app/[id]/page.tsx`, `app/(auth)/login/page.tsx`, `routes/[[...slug]]/+page.svelte`, `app/(.)photo/page.tsx`): a `[` or a `(` right after a `/` (or after another
 /// bracket of the same name) that its own mate closes before anything that ends a path. Every other bracket still ends one, so `(src/a.js:10:5)` is `src/a.js:10:5`, `[a.rs]` is `a.rs`,
@@ -69,14 +75,25 @@ fn path_marks(text: &[char]) -> Vec<bool> {
 /// stop or the colon that ends a sentence, split into the path and the `:line` and `:line:column` after it. Nothing when the character is not on a
 /// run that looks like a path, or the run is longer than `LONGEST` on either side.
 pub fn written_around(text: &[char], at: usize) -> Option<Written> {
+    around(text, at, false)
+}
+
+/// `written_around` for a path that the words of a language written with no spaces stand against (`请看src/main.rs文件`, `ソースsrc/main.rs`): the same run, with the letters of such a script
+/// taken off both ends of it. A caller asks it AFTER `written_around` and only for what the disk does not have, for a folder that is itself named in such a script (`项目/src/main.rs`) is the
+/// first one's and is not cut; it is the same as `written_around` where the run has none at its ends, and nothing where the character asked about is itself one of the words.
+pub fn written_around_without_prose(text: &[char], at: usize) -> Option<Written> {
+    around(text, at, true)
+}
+
+fn around(text: &[char], at: usize, without_prose: bool) -> Option<Written> {
     // Only what can be on the run is read: `LONGEST` characters each way, and the one that stops it.
     let from = at.saturating_sub(LONGEST + 1);
     let marks = path_marks(&text[from.min(text.len())..text.len().min(at + LONGEST + 2)]);
-    run_around(text, at, |place| place.checked_sub(from).and_then(|inside| marks.get(inside)).copied().unwrap_or(false))
+    run_around(text, at, |place| place.checked_sub(from).and_then(|inside| marks.get(inside)).copied().unwrap_or(false), without_prose)
 }
 
-/// `written_around` for the characters that `is_path` says are the path's, as `path_marks` found them in the line.
-fn run_around(text: &[char], at: usize, is_path: impl Fn(usize) -> bool) -> Option<Written> {
+/// `written_around` for the characters that `is_path` says are the path's, as `path_marks` found them in the line; `without_prose` takes the letters of `is_unspaced_prose` off both ends of the run.
+fn run_around(text: &[char], at: usize, is_path: impl Fn(usize) -> bool, without_prose: bool) -> Option<Written> {
     if at >= text.len() || !is_path(at) {
         return None;
     }
@@ -92,6 +109,14 @@ fn run_around(text: &[char], at: usize, is_path: impl Fn(usize) -> bool) -> Opti
         end += 1;
         if end - at > LONGEST {
             return None;
+        }
+    }
+    if without_prose {
+        while start < end && is_unspaced_prose(text[start]) {
+            start += 1;
+        }
+        while end > start && is_unspaced_prose(text[end - 1]) {
+            end -= 1;
         }
     }
     // What ends a sentence is not part of the path, and a colon that begins the run (`::name`) is not either.
@@ -166,7 +191,15 @@ pub fn all_written(text: &[char]) -> Vec<Written> {
             }
             // A colon that begins the run (`::name`) is not the path's, and `written_around` asks for a character that is.
             if let Some(first) = (start..at).find(|&place| text[place] != ':')
-                && let Some(written) = run_around(text, first, is_path)
+                && let Some(written) = run_around(text, first, is_path, false)
+            {
+                found.push(written);
+            }
+            // And the same run with the words of a language written with no spaces taken off its ends (`written_around_without_prose`): a caller asks the disk about the first one, and
+            // about this only when that one is not a file there (`taken` in `links::screen`), so a folder named in such a script is not cut.
+            if let Some(first) = (start..at).find(|&place| text[place] != ':' && !is_unspaced_prose(text[place]))
+                && let Some(written) = run_around(text, first, is_path, true)
+                && found.last() != Some(&written)
             {
                 found.push(written);
             }

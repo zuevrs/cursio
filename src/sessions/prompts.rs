@@ -219,7 +219,9 @@ fn typed_words(content: &Value) -> Option<String> {
 
 /// `whole` as a prompt that is listed: with nothing in it that no key of the field could have typed, and none for what the agents put in the place of words, for a
 /// secret and for a paste that is too long.
-fn keep_words(whole: &str) -> Option<String> {
+pub(super) fn keep_words(whole: &str) -> Option<String> {
+    // A message that the app or the editor extension of Codex put its context before is brought back as what was typed after the context.
+    let whole = super::typed_request::typed_request(whole).unwrap_or(whole);
     // What no key of the field could have typed is not kept (an escape in a prompt would be put into the field again).
     let clean: String = whole.chars().filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t')).collect();
     let clean = clean.trim().to_string();

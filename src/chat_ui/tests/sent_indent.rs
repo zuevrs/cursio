@@ -1,6 +1,6 @@
 //! A message goes as it was written, less the blank lines and the spaces around it, with the spaces that begin its first line of words kept (`view_draft::with_indent`). `trim` took them
 //! off that line and left them on the rest, so a block that was pasted in from the middle of a file (a function of Python, a block of YAML, a diff) went to the agent with its first
-//! line out of line with the others. The same fault was mended in T3 Code for the message that is brought back with the arrow up (their change of 2026-12-10).
+//! line out of line with the others.
 
 use crate::chat_ui::view_draft::with_indent;
 
