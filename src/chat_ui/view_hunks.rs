@@ -753,10 +753,7 @@ impl ChatView {
             .chat()
             .map(|log| {
                 let end = footer_ix.min(log.items.len());
-                let start = log.items[..end]
-                    .iter()
-                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
-                    .map_or(0, |at| at + 1);
+                let start = super::cards::turn_start(&log.items, end);
                 let mut out = Vec::new();
                 for (at, item) in log.items[start..end].iter().enumerate() {
                     let row_ix = start + at;
@@ -851,10 +848,7 @@ impl ChatView {
             .map(|log| {
                 let cwd = log.folder().or_else(|| self.terminal.read(cx).cwd.clone()).unwrap_or_default();
                 let end = footer_ix.min(log.items.len());
-                let start = log.items[..end]
-                    .iter()
-                    .rposition(|item| matches!(item, Item::User { queued: false, .. }))
-                    .map_or(0, |at| at + 1);
+                let start = super::cards::turn_start(&log.items, end);
                 let mut hunks = Vec::new();
                 // Where in `ids` the hunk at the same place of `hunks` is.
                 let mut hunk_at = Vec::new();

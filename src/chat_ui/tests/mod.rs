@@ -324,3 +324,5 @@ mod marks_tamed_hostile;
 mod link_to_file;
 // A message goes with the indent of its first line of words, and without the blank space around it.
 mod sent_indent;
+// The turn that the card at its end is of: from the first message of the person after the footer before it, so that a message taken in and a turn of the agent's own are read as one turn each.
+mod turn_by_footer;

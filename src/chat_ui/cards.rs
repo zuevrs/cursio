@@ -1460,9 +1460,20 @@ thread_local! {
     pub(super) static FILES_LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Where the turn that ends before `end` begins: the row after the last message of the person that is not waiting for its turn.
-fn turn_start(items: &[Item], end: usize) -> usize {
-    items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1)
+/// Where the turn that ends before `end` begins. After a footer it is the row after the FIRST message of the person that came after that footer and is not waiting for its turn: a message that the
+/// person sends into a turn that is at work and that the agent takes in is a part of that turn (`chat::run_of`), and what the agent did before it is what the card at the end lists and what the
+/// checkpoint of the turn, which was taken when the first message began it, puts back. A turn that the agent goes on with by itself has no message after the footer before it: it begins there, and
+/// is not the turn that the footer ended. Where no footer comes before it (the first turn of a Thread, or one that follows what was told again from a session, which has none) the turn begins after
+/// the last message of the person that is not waiting for its turn. The end of the items stands for the end of a turn too, and the footer that is last of them is that turn's own.
+pub(super) fn turn_start(items: &[Item], end: usize) -> usize {
+    let before = if end >= items.len() && matches!(items.last(), Some(Item::Footer { .. })) { items.len() - 1 } else { end };
+    match items[..before].iter().rposition(|item| matches!(item, Item::Footer { .. })) {
+        Some(footer) => {
+            let from = footer + 1;
+            items[from..end].iter().position(|item| matches!(item, Item::User { queued: false, .. })).map_or(from, |at| from + at + 1)
+        }
+        None => items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1),
+    }
 }
 
 /// Whether the turn that the footer at `footer` ends changed a file the card at its end would list: `!turn_counts(..).is_empty()` and `!turn_edits(..).is_empty()` without the lists. The

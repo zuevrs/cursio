@@ -615,7 +615,7 @@ fn mentioned(text: &str, words: &HashSet<String>, path: &str, cwd: &str) -> bool
 /// nothing that a change can be said to be outside of.
 pub(super) fn plan_words(items: &[Item], footer: usize, phases: &[Phase]) -> Vec<String> {
     let end = footer.min(items.len());
-    let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let start = super::cards::turn_start(items, end);
     let mut words: Vec<String> = items[start..end]
         .iter()
         .filter_map(|item| match item {

@@ -1,7 +1,7 @@
 //! A line of a change that is longer than a card keeps of a line is held cut (`cut`, with an ellipsis for its end), and what reads the change back (`Detail::is_cut_short`) must say so for
 //! exactly those lines: a change that is put back from one would write its head and the ellipsis into the person's file. This holds the two ends together, from the lines `diff_lines` makes.
 
-use super::*;
+use crate::acp::transcript::{Detail, MOST_LINE, diff_lines};
 
 /// A line of source of more than 200 characters.
 fn long_line() -> String {
