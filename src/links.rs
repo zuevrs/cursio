@@ -135,8 +135,22 @@ fn is_a_mark_of_the_sentence(ch: char) -> bool {
 }
 
 /// The brackets that come in pairs: a closing one with no opening one before it in the address closes something outside it. The guillemets are
-/// counted as the round and the square brackets are, each pair on its own.
-const PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('\u{ab}', '\u{bb}'), ('\u{2039}', '\u{203a}')];
+/// counted as the round and the square brackets are, each pair on its own, and so are the full width and the corner brackets of Chinese and
+/// Japanese text, which close right behind an address with no blank (`（https://example.com/docs）`).
+const PAIRS: [(char, char); 12] = [
+    ('(', ')'),
+    ('[', ']'),
+    ('\u{ab}', '\u{bb}'),
+    ('\u{2039}', '\u{203a}'),
+    ('\u{ff08}', '\u{ff09}'),
+    ('\u{ff3b}', '\u{ff3d}'),
+    ('\u{300c}', '\u{300d}'),
+    ('\u{300e}', '\u{300f}'),
+    ('\u{3010}', '\u{3011}'),
+    ('\u{300a}', '\u{300b}'),
+    ('\u{3008}', '\u{3009}'),
+    ('\u{3014}', '\u{3015}'),
+];
 
 /// Drops what follows an address in a sentence: its marks (`is_a_mark_of_the_sentence`), and a closing bracket or guillemet that closes something
 /// outside it.
@@ -456,6 +470,16 @@ mod tests {
         assert_eq!(addresses("mail mailto:me@example.com now"), ["mailto:me@example.com"]);
         assert_eq!(addresses("HTTPS://UPPER.example/Path"), ["HTTPS://UPPER.example/Path"]);
         assert_eq!(addresses("https://пример.рф/страница"), ["https://пример.рф/страница"]);
+    }
+
+    #[test]
+    fn an_address_in_the_brackets_of_chinese_and_japanese_text_does_not_take_the_closing_one() {
+        for (opening, closing) in [('（', '）'), ('「', '」'), ('『', '』'), ('【', '】'), ('《', '》'), ('〈', '〉'), ('〔', '〕'), ('［', '］')] {
+            let said = format!("详见{opening}https://example.com/docs{closing}，谢谢");
+            assert_eq!(addresses(&said), ["https://example.com/docs"], "{said}");
+        }
+        // A pair that is the address's own stays whole.
+        assert_eq!(addresses("see https://example.com/a（b） now"), ["https://example.com/a（b）"]);
     }
 
     #[test]
