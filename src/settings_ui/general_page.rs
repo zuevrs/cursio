@@ -31,8 +31,10 @@ pub(super) fn menu_bar_click_applies(config: &Config) -> bool {
 /// opens (a row's line of 540) the three words left it 164 and it was five lines; under the words, where the choice goes when it would leave them less (`Row::words_least`), it is two (his A1013d).
 const APP_ICON_ROOM: f32 = 300.0;
 
-/// The line under `App icon artwork`: what the first word follows. A Mac's row alone, as the Dock is (`mac_only::ABSENT`).
-pub(super) const APP_ICON_ART_ABOUT: &str = tr_const!("Automatic follows the light and dark look of the Mac");
+/// The line under `App icon artwork`: where the choice is seen and what the first word follows. The choice is the Dock tile of the running app and nothing more: the icon of the app's file stays
+/// the one it was built with, because a custom icon on the bundle breaks its signature (`codesign --verify --strict`), so the line does not say that the choice stays. A Mac's row alone, as the Dock is
+/// (`mac_only::ABSENT`).
+pub(super) const APP_ICON_ART_ABOUT: &str = tr_const!("Shown in the Dock while Cursio is open. Automatic follows the Mac's look");
 /// What finds the row `App icon artwork`, beside its title.
 pub(super) const APP_ICON_ART_WORDS: &str =
     "app icon artwork art picture logo image dock light dark appearance look automatic follow mac theme colourway colorway colour color ember moss slate orange red green grey gray blue creature mascot";
