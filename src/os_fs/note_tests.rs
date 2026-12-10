@@ -2,6 +2,7 @@
 //! answers or a link to a device that has no end: the plain read of one waited for ever, or filled the memory, where the project was only being opened.
 
 use super::*;
+#[cfg(unix)]
 use std::time::Duration;
 
 #[test]
@@ -22,21 +23,32 @@ fn a_plain_file_of_the_size_of_a_note_is_read_and_nothing_else_is() {
 
 #[cfg(unix)]
 #[test]
-fn a_pipe_or_a_link_to_a_device_is_no_note_and_a_project_that_has_one_for_its_git_file_still_opens() {
+fn a_pipe_or_a_link_to_a_device_is_no_note() {
     let dir = crate::testkit::scratch::fresh("note-pipe");
-    let at = std::ffi::CString::new(dir.join(".git").to_str().unwrap()).unwrap();
-    // SAFETY: `at` is a string that ends in NUL and lives through the call, and the mode is a plain number.
-    assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "a pipe is made");
+    pipe_at(&dir.join(".git"));
     std::os::unix::fs::symlink("/dev/zero", dir.join("zero")).unwrap();
     std::os::unix::fs::symlink("/dev/null", dir.join("null")).unwrap();
     let (tell, told) = std::sync::mpsc::channel();
     let look = dir.clone();
     std::thread::spawn(move || {
-        let _ = tell.send((read_note(&look.join(".git")), read_note(&look.join("zero")), read_note(&look.join("null")), crate::watch::git_dir(&look)));
+        let _ = tell.send((read_note(&look.join(".git")), read_note(&look.join("zero")), read_note(&look.join("null"))));
     });
-    let (pipe, zero, null, git) = told.recv_timeout(Duration::from_secs(20)).expect("the read of a pipe comes back and does not wait for a writer");
+    let (pipe, zero, null) = told.recv_timeout(Duration::from_secs(20)).expect("the read of a pipe comes back and does not wait for a writer");
     assert!(pipe.is_none() && zero.is_none() && null.is_none(), "{pipe:?} {zero:?} {null:?}");
-    assert!(git.is_none(), "a project whose `.git` is a pipe has no git folder, and is looked at all the same");
+}
+
+#[cfg(all(unix, feature = "gui"))]
+#[test]
+fn a_project_whose_git_file_is_a_pipe_has_no_git_folder_and_is_looked_at_all_the_same() {
+    let dir = crate::testkit::scratch::fresh("note-pipe-project");
+    pipe_at(&dir.join(".git"));
+    let (tell, told) = std::sync::mpsc::channel();
+    let look = dir.clone();
+    std::thread::spawn(move || {
+        let _ = tell.send(crate::watch::git_dir(&look));
+    });
+    let git = told.recv_timeout(Duration::from_secs(20)).expect("a project whose `.git` is a pipe is opened and does not wait for a writer");
+    assert!(git.is_none(), "{git:?}");
 }
 
 #[cfg(unix)]
@@ -87,6 +99,7 @@ fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_o
     assert_eq!(roots, 1, "the worktree's own folder in git, and no clone to add where `commondir` cannot be read");
 }
 
+#[cfg(feature = "gui")]
 #[test]
 fn the_git_file_of_a_worktree_is_still_followed_to_the_folder_it_names() {
     let dir = crate::testkit::scratch::fresh("note-gitfile");
