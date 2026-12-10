@@ -100,9 +100,15 @@ fn after_route_pair(part: &str) -> &str {
     if opened <= 2 && name > 0 && closed == opened { &rest[closed..] } else { part }
 }
 
+/// Whether the last part of a path, past its last separator, ends in an extension (`a.rs`, not `a`, `a.` or `v1.2`).
+fn ends_in_extension(path: &str) -> bool {
+    path.rsplit(['/', '\\']).next().and_then(|name| name.rsplit_once('.')).is_some_and(|(_, ext)| is_extension(ext))
+}
+
 /// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a space, a bracket, a quote or an operator in it, for an address
 /// (`https://`, `a::b`), for a flag (`-x`), for a `~` that is not the front of `~/`, and for a word that has neither a separator nor an extension in it. A bracket is let through only as the pair that opens a part between slashes
-/// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file.
+/// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file. A `#` that no line follows is a letter of the name where an extension ends the word and
+/// none stands before the `#` (`notes#1.md`; `page.md#install` is a place in a page).
 pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
     let code = code.trim();
     if code.len() < 3 || code.len() > MOST_WORD || code.contains("://") || code.contains("::") || code.starts_with(['-', '$']) {
@@ -115,9 +121,14 @@ pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
     if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| ch.is_whitespace() || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
         return None;
     }
-    // The lines are after a hash (`a.rs#L12-L20`) or after the colon that ends the place (`a.rs:12:5`).
+    // The lines are after a hash (`a.rs#L12-L20`) or after the colon that ends the place (`a.rs:12:5`). A hash with no line after it is a letter of the name when the name ends in an extension
+    // that the hash is no part of (`notes#1.md`, `docs/C#/Program.cs`); after the extension of a file it is a place in a page (`page.md#install`), and the words name no file.
     let (said, lines) = if let Some((said, tail)) = code.rsplit_once('#') {
-        (said, Some(lines_of(tail)?))
+        match lines_of(tail) {
+            Some(lines) => (said, Some(lines)),
+            None if !ends_in_extension(said) && ends_in_extension(code) => (code, None),
+            None => return None,
+        }
     } else if let Some(at) = crate::os_paths::position_colon(code) {
         (&code[..at], Some(lines_of(&code[at + 1..])?))
     } else {
@@ -295,6 +306,19 @@ mod tests {
     }
 
     #[test]
+    fn a_hash_that_no_line_follows_is_a_letter_of_the_name_unless_the_extension_of_a_file_stands_before_it() {
+        // Other apps mended `files with # in their path`; the anchor of a page after its extension stays no file.
+        assert_eq!(said("notes#1.md"), Some(("notes#1.md", None)));
+        assert_eq!(said("docs/C#/Program.cs"), Some(("docs/C#/Program.cs", None)));
+        assert_eq!(said("src/a#b.rs#L12"), Some(("src/a#b.rs", Some("12".into()))), "a line after the last hash is still the line");
+        assert_eq!(said("page.md#install"), None, "an anchor after the extension is a place in a page");
+        assert_eq!(said("README#usage"), None);
+        assert_eq!(said("issue#42"), None, "a number after a word that is no file is no line of a file");
+        assert_eq!(file_of_link("docs/a#b.md").as_deref(), Some("docs/a#b.md"));
+        assert_eq!(file_of_link("page.md#install"), None);
+    }
+
+    #[test]
     fn a_column_after_the_line_of_a_hash_place_is_not_said_and_does_not_stop_the_chip() {
         // GitHub names a column too: `#L12C5`, and a range `#L12C5-L14C8`.
         assert_eq!(said("src/main.rs#L12C5"), Some(("src/main.rs", Some("12".into()))));
@@ -350,7 +374,7 @@ mod tests {
         assert_eq!(said("~/.zshrc"), Some(("~/.zshrc", None)));
         assert_eq!(said("~/.config/app/a.toml:12"), Some(("~/.config/app/a.toml", Some("12".into()))));
         assert_eq!(said("~/notes/a.md#L3-L9"), Some(("~/notes/a.md", Some("3-9".into()))));
-        assert_eq!(file_of_link("~/.zshrc"), Some("~/.zshrc"), "a link whose destination is such a path is a file link");
+        assert_eq!(file_of_link("~/.zshrc").as_deref(), Some("~/.zshrc"), "a link whose destination is such a path is a file link");
         assert_eq!(file_of_link("~user/a.rs"), None);
     }
 }
