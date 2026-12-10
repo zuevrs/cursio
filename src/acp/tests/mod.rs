@@ -1363,3 +1363,5 @@ mod window_set_model;
 mod ask_kept_past_budget;
 // The agent's own sign-in failed and the ways are asked again: a window that asks for the Thread after it is told the question and no sign-in that goes on.
 mod sign_in_failed_late_window;
+// The line that a person at a shell is told while the agent's program is spawned (b5839).
+mod starting_line;

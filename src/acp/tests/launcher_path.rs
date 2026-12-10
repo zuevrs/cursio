@@ -3,6 +3,8 @@
 //! that `npx` asks `env` for: the start ended with `env: node: No such file or directory` and 127. The folder of the program is added to the child's PATH, last. A stand-in `npx` and `node`
 //! in a folder that is no part of the PATH: nothing runs.
 
+#![cfg(unix)]
+
 use super::*;
 use crate::testkit::small::strings as words;
 use std::ffi::{OsStr, OsString};
@@ -19,7 +21,6 @@ fn path_set(cmd: &std::process::Command) -> Option<OsString> {
     cmd.get_envs().find(|(name, _)| *name == OsStr::new("PATH")).and_then(|(_, value)| value.map(OsStr::to_os_string))
 }
 
-#[cfg(unix)]
 #[test]
 fn the_start_by_npx_from_a_folder_that_the_path_lacks_has_that_folder_last_on_its_path() {
     let here = crate::testkit::programs_first::with(&["npx", "node"]);
@@ -34,7 +35,6 @@ fn the_start_by_npx_from_a_folder_that_the_path_lacks_has_that_folder_last_on_it
     assert_eq!(folders[..folders.len() - 1], had[..]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_that_is_not_nodes_is_given_no_path_of_its_own() {
     let here = crate::testkit::programs_first::with(&["launcher-path-stand-in-agent"]);

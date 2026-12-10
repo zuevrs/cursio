@@ -1,9 +1,11 @@
 //! The last things that were said in a session, read from the agent's own file the moment a Thread is asked to go back to it
 //! (build89, `s2`), so that the Thread can show them at once while the agent is still starting and has not yet told the rest.
 //!
-//! Five agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), and OpenCode, which
-//! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is). For the others (Cursor Agent says
-//! what it has when asked, Gemini CLI, Grok and dsh have no reader) there is nothing to read, and the Thread shows what it showed before.
+//! Six agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
+//! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is), and Gemini CLI has its chat file of
+//! the folder read by its card (`gemini_sessions::tail_in`). For the others (Cursor Agent says what it has when asked; Grok, dsh, Droid, Devin, Antigravity
+//! and Hermes keep a record whose shape Cursio does not read for this, or one that only the program opens) there is nothing to read, and the Thread
+//! shows what it showed before.
 //! What is read from a file is the END of it, whatever its length (`TAIL_BYTES`), and only the words of the person and of the agent: no tool call
 //! and no output of one, no picture, no thought. The last line of a file that an agent is still writing, or that it was killed in the middle of
 //! writing, may be half a line: a line that is not whole JSON is let go of.
@@ -38,7 +40,8 @@ const MOST_ROW: usize = 6_000;
 /// and tells nobody, so the preview is told as one event that is far under it. The oldest rows go first.
 const MOST_TEXT: usize = 24 * 1024;
 
-/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (OpenCode's database, on a computer that has it and a `sqlite3`).
+/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (OpenCode's database, on a computer that has it and a `sqlite3`, and
+/// Gemini CLI's chat files, on a computer that has the folder they are kept in).
 pub fn has_preview(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) || card_reads(product)
 }
@@ -49,8 +52,8 @@ pub(crate) fn card_reads(product: Product) -> bool {
 }
 
 /// What the card of `product` reads from its own record, where it reads one (`card_reads`): none at all, not an empty list, for an agent whose file is read the way the other four are.
-fn card_rows(product: Product, id: &str) -> Option<Vec<PreviewRow>> {
-    product.spec().asked_sessions.filter(|store| store.reads_tail()).map(|store| store.tail(id, EXCHANGES))
+fn card_rows(product: Product, cwd: &Path, id: &str) -> Option<Vec<PreviewRow>> {
+    product.spec().asked_sessions.filter(|store| store.reads_tail()).map(|store| store.tail_in(cwd, id, EXCHANGES))
 }
 
 /// The preview of the session `id` of `product` that was in `cwd`, as the files of this computer say it: none (an empty list, and no error) where
@@ -59,7 +62,7 @@ pub fn preview_here(product: Product, cwd: &Path, id: &str) -> Vec<PreviewRow> {
     if !has_preview(product) || !valid_session_id(id) {
         return Vec::new();
     }
-    if let Some(rows) = card_rows(product, id) {
+    if let Some(rows) = card_rows(product, cwd, id) {
         return rows;
     }
     let Some(homes) = Homes::here() else { return Vec::new() };
@@ -71,7 +74,7 @@ pub fn preview_in(homes: &Homes, product: Product, cwd: &Path, id: &str) -> Vec<
     if !has_preview(product) {
         return Vec::new();
     }
-    if let Some(rows) = card_rows(product, id) {
+    if let Some(rows) = card_rows(product, cwd, id) {
         return rows;
     }
     let Some(file) = live::past_of(product, homes, cwd, id).and_then(|past| past.file) else { return Vec::new() };
@@ -192,8 +195,8 @@ fn said_at(product: Product, line: &Value) -> Option<u64> {
             let message = line.get("message").and_then(|message| message.get("timestamp")).and_then(Value::as_u64).filter(|millis| *millis > 0);
             message.or(own)
         }
-        // Cursor Agent, Gemini CLI and dsh write no time that reads here (OpenCode's rows come from its card, `opencode_tail`, with the time of each part); `Product` is a view of the cards, so a card that is added later
-        // has none until someone writes down where its time is.
+        // Cursor Agent and dsh write no time that reads here (the rows of OpenCode and of Gemini CLI come from their cards, `opencode_tail` and `gemini_sessions`, with the time of each part); `Product` is a view of
+        // the cards, so a card that is added later has none until someone writes down where its time is.
         _ => None,
     }
 }

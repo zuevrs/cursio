@@ -36,6 +36,7 @@ Cursio cannot see whether they are signed in. If one is not, its first message w
 # Node.js, where a Thread needs it
 The Thread of {names} needs Node.js: get it at {url}, then start Cursio again.	Для Треда {names} нужен Node.js: скачайте его на {url} и снова запустите Cursio.
 The Threads of {names} need Node.js: get it at {url}, then start Cursio again.	Для Тредов {names} нужен Node.js: скачайте его на {url} и снова запустите Cursio.
+The Thread of {agent} needs Bun, which was not found: install it, then start Cursio again.	Для Треда {agent} нужен Bun, но его не нашли: установите его и снова запустите Cursio.
 
 # What is said when Continue is over
 Cursio is set up for {done}. You can undo it in Settings, Agents.	Cursio настроен для: {done}. Отменить можно в Настройках, на странице «Агенты».

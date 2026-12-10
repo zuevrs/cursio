@@ -344,10 +344,13 @@ fn opencode_has_a_preview_where_there_is_a_database_and_a_program_that_reads_it_
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
         assert!(crate::sessions::tail::has_preview(product), "{}", product.key());
     }
-    for product in [Product::Cursor, Product::Gemini, Product::Dsh] {
+    for product in [Product::Cursor, Product::Dsh] {
         assert!(!crate::sessions::tail::has_preview(product), "{} has no record that Cursio reads", product.key());
         assert!(crate::sessions::tail::preview_here(product, Path::new("/work"), "ses_x").is_empty());
     }
+    // Mended to the new fact (b5936, rule 8): Gemini CLI is read by its card where this computer has the folder of its chats (`gemini_sessions::tail_in`), so it is held to that and to nothing else here.
+    assert_eq!(crate::sessions::tail::has_preview(Product::Gemini), crate::vendors::gemini_sessions::can_read());
+    assert!(crate::sessions::tail::preview_here(Product::Gemini, Path::new("/work"), "ses_x").is_empty());
 }
 
 #[test]

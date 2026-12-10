@@ -1874,6 +1874,11 @@ fn run(mut options: Options) -> i32 {
     }
     let by_npx = prepared.by_npx;
     let (mut direct, mut said) = (prepared.in_use, prepared.say);
+    // A person who typed this at a shell is told what is being started: the spawn of the agent's program takes seconds on a slow computer, and the screen stood blank for all of them. A Thread has no
+    // use for it, the window draws its own card from the first frame.
+    if key.is_none() && super::list::quiet::stderr_is_a_screen() {
+        super::list::quiet::say_starting(&mut err, true, &options.command, options.name.as_deref());
+    }
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {

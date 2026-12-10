@@ -11,12 +11,16 @@
 //! person asked first, the newest first, and a click goes back with `gemini --resume ID` (`Product::resume`). A session whose file has no words of the person's (a program that was opened and left) is left
 //! out, a file whose last line was torn is read as far as it goes, and a folder that `projects.json` has no row for lists nothing and says nothing.
 //!
+//! `tail_in` reads the END of one chat file for a Thread that goes back to a session (`sessions::tail`): what the person typed and what the program answered, the last exchanges, so that the Thread shows them while
+//! the program is still starting and has not yet replayed the rest. It finds the file of the folder that the Thread is in, by the first eight letters of the session's id that end its name.
+//!
 //! WHAT IS OPENED, and nothing more (the vendors' accounts are the person's: a login of the program is never read): `projects.json`, `tmp/<name>/.project_root` and the files of `tmp/<name>/chats/` of the ONE
 //! folder asked about. Never the program's `oauth_creds.json`, `google_accounts.json`, `settings.json` (the card reads its model from that, and only that) or any other file of its home, and no chat of
 //! another folder. Every open goes through `touch`, which a test reads back.
 
 use super::VendorAcpQuirks;
 use crate::asked::Said;
+use crate::chat::PreviewRow;
 use crate::sessions::Product;
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
@@ -236,4 +240,62 @@ fn read_chat(file: &Path) -> Option<Chat> {
     }
     let at = updated.or(stamped).or_else(|| std::fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|since| since.as_secs()));
     Some(Chat { id: id?, title: title?, at })
+}
+
+/// Whether this computer has the folder in which Gemini CLI keeps its chats: a Thread that goes back to one of them may show its last words before the program is up (`GeminiAsked::reads_tail`). One look at
+/// the disk, for a window that asks it when it starts a Thread; whether the folder of the Thread has the session is for `tail_in`.
+pub(crate) fn can_read() -> bool {
+    home().is_some_and(|home| home.join("tmp").is_dir())
+}
+
+/// The last `exchanges` exchanges of the session `id` of the folder `root` (`tail_in`), in the program's folder on this computer: none where it has none.
+pub(crate) fn tail_rows(root: &Path, id: &str, exchanges: usize) -> Vec<PreviewRow> {
+    home().map(|home| tail_in(&home, root, id, exchanges)).unwrap_or_default()
+}
+
+/// The last `exchanges` exchanges of the session `id` of the folder `root`, the oldest first, read from the END of its chat file in `home` (`sessions::tail::tail_of`: a long file is not read from its top): what the
+/// person typed and what the program answered (`type` `gemini`, `content` a string), and not what it thought, what its tools did, nor its own context that opens a file (`words_of`). The file is the one in the
+/// folder's `chats` whose name ends with the first eight letters of the id; a history that was gone back to on the program's own screen is a second file with the same ending, and the later one is read.
+/// Nothing for an id that is no safe name, a folder that `projects.json` has no row for, a folder of chats that is another folder's, a file that is not there or cannot be read, and a file with no words of the person's in it. Only
+/// what `sessions_in` opens is opened.
+pub(crate) fn tail_in(home: &Path, root: &Path, id: &str, exchanges: usize) -> Vec<PreviewRow> {
+    if exchanges == 0 || !super::session_picks_read::is_safe_id(id) {
+        return Vec::new();
+    }
+    let Some(first) = id.get(..8) else { return Vec::new() };
+    let Some(name) = project_name(home, root) else { return Vec::new() };
+    let project = home.join("tmp").join(name);
+    if !is_the_folder_of(&project, root) {
+        return Vec::new();
+    }
+    let ending = format!("-{first}.jsonl");
+    let Some(file) = newest_chats(&project.join("chats")).into_iter().find(|file| file.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(&ending))) else {
+        return Vec::new();
+    };
+    touch(&file);
+    let Some((bytes, _whole)) = crate::sessions::tail::tail_of(&file) else { return Vec::new() };
+    rows_of(&bytes, exchanges)
+}
+
+/// The exchanges that the records of `bytes` say, the last `exchanges` of them (`sessions::tail::last_of`, which cuts a long row and drops the oldest exchanges while all of them weigh too much), with the time that
+/// each record says it was written. A record that is no message of the person's or of the program's, a message with only blanks and the program's own context are none.
+fn rows_of(bytes: &[u8], exchanges: usize) -> Vec<PreviewRow> {
+    let mut rows = Vec::new();
+    for record in records(bytes) {
+        let at = record.get("timestamp").and_then(Value::as_str).and_then(seconds_of).filter(|seconds| *seconds > 0).map(|seconds| seconds.saturating_mul(1000));
+        match record.get("type").and_then(Value::as_str) {
+            Some("user") => {
+                if let Some(text) = words_of(&record) {
+                    rows.push(PreviewRow { user: true, text: text.trim().to_string(), at });
+                }
+            }
+            Some("gemini") => {
+                if let Some(text) = record.get("content").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()) {
+                    rows.push(PreviewRow { user: false, text: text.to_string(), at });
+                }
+            }
+            _ => {}
+        }
+    }
+    crate::sessions::tail::last_of(rows, exchanges)
 }

@@ -178,8 +178,12 @@ fn a_file_with_nothing_said_in_it_is_no_preview_and_no_error() {
     for product in [Product::Cursor, Product::OpenCode, Product::Gemini, Product::Dsh] {
         let path = put(&scratch, "other.jsonl", &exchanges(Product::Claude, 2), "");
         assert!(last_exchanges(product, &path, EXCHANGES).is_empty(), "{} has no reader of its file", product.key());
-        assert!(!has_preview(product), "{}", product.key());
+        if product != Product::Gemini {
+            assert!(!has_preview(product), "{}", product.key());
+        }
     }
+    // Mended to the new fact (b5936, rule 8): Gemini CLI has a preview where this computer has the folder of its chats, which its card reads (`gemini_sessions::tail_in`), so it is held to that and to nothing else here.
+    assert_eq!(has_preview(Product::Gemini), crate::vendors::gemini_sessions::can_read());
 }
 
 #[cfg(unix)]

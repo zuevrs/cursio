@@ -86,16 +86,34 @@ pub fn refused_line(agent: &str, said: &str) -> String {
 /// these lines, and the band said only `stopped (exit code 127)`. `node` has to stand alone between the colons: `ENOENT: no such file or directory, open '.../node_modules/x'` is a file
 /// that is missing, and not Node.js.
 pub fn says_no_node(lines: &[String]) -> bool {
+    says_no_program("node", lines)
+}
+
+/// Whether the lines that a program printed as it ended say that the launcher of its script found no Bun, in the words of `says_no_node` with `bun` where they have `node`: omp is a script that Bun runs
+/// (`#!/usr/bin/env bun`), so where Bun is off the PATH of the pane the program is there and ends with 127 and one of these lines, and the band said only `omp stopped (exit code 127)`. The line of a
+/// Bun that is there and too old is another (`acp::omp_bun`).
+pub fn says_no_bun(lines: &[String]) -> bool {
+    says_no_program("bun", lines)
+}
+
+/// Whether one of `lines` says that a launcher asked for the program `name` and did not find it: `name` has to stand alone between the colons (a path that has it in a folder's name, a word that only begins with it
+/// and a module that is missing are none of it) with the shell's words for a program that is not there.
+fn says_no_program(name: &str, lines: &[String]) -> bool {
     lines.iter().any(|line| {
         let lower: String = line.to_lowercase().chars().filter(|ch| !matches!(ch, '\'' | '"' | '`' | '\u{2018}' | '\u{2019}')).collect();
         let parts: Vec<&str> = lower.split(':').map(str::trim).collect();
-        parts.contains(&"node") && parts.iter().any(|part| matches!(*part, "no such file or directory" | "command not found" | "not found"))
+        parts.contains(&name) && parts.iter().any(|part| matches!(*part, "no such file or directory" | "command not found" | "not found"))
     })
 }
 
 /// Whether a program that was up ended because its launcher found no Node.js: it ended with 127 after it printed the line that says so (`says_no_node`). `details` is what `ended_details_in` read.
 fn lost_node(ended: &Ended, details: &[String]) -> bool {
     ended.why == Why::Stopped && ended.code == Some(127) && says_no_node(details)
+}
+
+/// Whether a program that was up ended because its launcher found no Bun: it ended with 127 after it printed the line that says so (`says_no_bun`). `details` is what `ended_details_in` read.
+fn lost_bun(ended: &Ended, details: &[String]) -> bool {
+    ended.why == Why::Stopped && ended.code == Some(127) && says_no_bun(details)
 }
 
 /// The line that puts Node.js on this computer, for the band of a Thread whose program ended because its launcher found none (`lost_node`): typed into a new tab and never run, as the card of
@@ -113,7 +131,8 @@ pub(crate) fn node_way_in(ended: &Ended, details: &[String], local: bool, dirs: 
 }
 
 /// The first line of the band of a Thread whose program stopped: `ended_line`, except that a program that ended with 127 after it printed that it found no Node.js says what is missing
-/// (`plan::node_words`, the sentence of the card of an adapter whose `npx` is gone), where the line was `stopped (exit code 127)` and the cause stood behind `Details`.
+/// (`plan::node_words`, the sentence of the card of an adapter whose `npx` is gone), and one that printed that it found no Bun says so (`plan::bun_words`), where the line was `stopped (exit code 127)`
+/// and the cause stood behind `Details`.
 /// `details` is what `ended_details_in` read.
 pub fn stopped_line(agent: &str, ended: &Ended, details: &[String]) -> String {
     if lost_node(ended, details) {
@@ -122,6 +141,13 @@ pub fn stopped_line(agent: &str, ended: &Ended, details: &[String]) -> String {
             named => named,
         };
         return crate::welcome::plan::node_words(&[agent]);
+    }
+    if lost_bun(ended, details) {
+        let agent = match agent.trim() {
+            "" => tr!("the agent"),
+            named => named,
+        };
+        return crate::welcome::plan::bun_words(agent);
     }
     ended_line(agent, ended.code, ended.why)
 }
@@ -973,3 +999,5 @@ mod tests {
 mod failed_wake_tests;
 #[cfg(test)]
 mod not_run_tests;
+#[cfg(test)]
+mod bun_gone_tests;

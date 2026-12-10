@@ -3,13 +3,14 @@
 //! the program is added to the PATH of the child, LAST. These are the two functions that make it; the starts that use them are pinned beside the code of each (`acp::tests::launcher_path`,
 //! `codex_bridge::launcher_path_tests`). No program runs.
 
+#![cfg(unix)]
+
 use super::*;
 
 fn folders(path: &OsStr) -> Vec<PathBuf> {
     crate::os_exec::split_search_path(path)
 }
 
-#[cfg(unix)]
 #[test]
 fn the_folder_of_the_program_is_added_last_to_a_path_that_lacks_it() {
     let old = std::env::join_paths(["/usr/bin", "/bin"]).unwrap();
@@ -17,7 +18,6 @@ fn the_folder_of_the_program_is_added_last_to_a_path_that_lacks_it() {
     assert_eq!(folders(&joined), [PathBuf::from("/usr/bin"), PathBuf::from("/bin"), PathBuf::from("/opt/node/bin")], "after what the person has, never before it");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folder_that_the_path_has_is_left_alone_and_an_empty_path_is_the_folder_alone() {
     let old = std::env::join_paths(["/usr/bin", "/opt/node/bin"]).unwrap();
@@ -27,7 +27,6 @@ fn a_folder_that_the_path_has_is_left_alone_and_an_empty_path_is_the_folder_alon
     assert_eq!(folders(&joined), [PathBuf::from("/opt/node/bin")], "an empty PATH is no entry: the folder that the child is in is not put on it");
 }
 
-#[cfg(unix)]
 #[test]
 fn only_a_program_of_nodes_that_was_found_by_its_whole_way_brings_its_folder() {
     for program in ["/opt/node/bin/npx", "/opt/node/bin/node", "/opt/node/bin/npm"] {

@@ -2,6 +2,8 @@
 //! (the app opened from the Dock), asks `env` for the `node` beside it. The folder of the `npx` is added to the PATH of the child, last; the adapter that starts from its own folder has its
 //! folder first and nothing else added. A stand-in `npx` and `node` in a folder of their own: nothing runs.
 
+#![cfg(unix)]
+
 use super::*;
 use std::ffi::OsStr;
 
@@ -9,7 +11,6 @@ fn path_set(run: &Command) -> Option<OsString> {
     run.get_envs().find(|(name, _)| *name == OsStr::new("PATH")).and_then(|(_, value)| value.map(OsStr::to_os_string))
 }
 
-#[cfg(unix)]
 #[test]
 fn the_line_that_was_given_has_the_folder_its_npx_was_found_in_last_on_its_path() {
     let here = crate::testkit::programs_first::with(&["npx", "node"]);
@@ -21,7 +22,6 @@ fn the_line_that_was_given_has_the_folder_its_npx_was_found_in_last_on_its_path(
     assert_eq!(folders.last().map(PathBuf::as_path), Some(here.folder()), "last: what the person has first still wins");
 }
 
-#[cfg(unix)]
 #[test]
 fn the_adapter_that_starts_from_its_folder_has_that_folder_first_and_none_of_the_other() {
     let here = crate::testkit::programs_first::with(&["npx", "node"]);

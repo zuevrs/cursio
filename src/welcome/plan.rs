@@ -361,6 +361,12 @@ pub(crate) fn node_install_line_in(dirs: &[std::path::PathBuf]) -> Option<&'stat
     crate::agents::installed(&["brew"], dirs).contains("brew").then_some("brew install node")
 }
 
+/// The sentence for the agent `agent` whose program is a script that Bun runs (omp) and whose Bun is not there, which the Thread says (`thread_states::ended::stopped_line`): that Bun is what is missing, and not
+/// that the agent is not installed. No address is given: a host that Cursio shows is a line of the table of hosts (`outbound_tests::hosts`), and the page of Bun is not in it yet.
+pub fn bun_words(agent: &str) -> String {
+    tr_f!("The Thread of {agent} needs Bun, which was not found: install it, then start Cursio again.", agent = agent)
+}
+
 /// The agents as a sentence names them: up to three by their names (`Claude Code, Codex and pi`), more by their number (`5 agents`), so that a line about a dozen of them is no list.
 pub fn names(agents: &[Agent]) -> String {
     let titles: Vec<&str> = agents.iter().map(|agent| agent.title()).collect();

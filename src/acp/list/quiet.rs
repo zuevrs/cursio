@@ -13,6 +13,7 @@
 //! these lines; `no_agent_the_window_asks_goes_through_an_adapter` pins that.
 
 use std::io::{IsTerminal, Write};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::adapters::{self, Ready, Where};
@@ -97,6 +98,27 @@ fn plain(words: &str) -> String {
 /// Whether the error output is a screen that takes a line written over: a terminal, which is not a dumb one.
 pub(in crate::acp) fn stderr_is_a_screen() -> bool {
     std::io::stderr().is_terminal() && !std::env::var("TERM").is_ok_and(|term| term == "dumb")
+}
+
+/// What a person at a shell is told while the program of the agent is spawned, which takes seconds on a slow computer and left the screen blank: `Starting NAME…`, with the name that the agent
+/// has in the window where its card knows the command or the name of the pane, else the name that the pane is called, else the program's own file name, else `the agent`.
+pub(in crate::acp) fn starting_line(command: &[String], name: Option<&str>) -> String {
+    let named = name.map(str::trim).filter(|name| !name.is_empty());
+    let who = crate::accounts::product_for_command(command, named.unwrap_or_default())
+        .map(|product| product.name().to_string())
+        .or_else(|| named.map(str::to_string))
+        .or_else(|| command.first().and_then(|program| Path::new(program).file_name()).map(|file| file.to_string_lossy().into_owned()))
+        .map(|who| plain(&who))
+        .filter(|who| !who.is_empty())
+        .unwrap_or_else(|| "the agent".to_string());
+    format!("Starting {who}\u{2026}")
+}
+
+/// Says `starting_line` on `out`, as one line: with a carriage return on a screen, whose keys are read raw, and a plain line break in a file or a pipe.
+pub(in crate::acp) fn say_starting(out: &mut dyn Write, tty: bool, command: &[String], name: Option<&str>) {
+    let end = if tty { "\r\n" } else { "\n" };
+    let _ = write!(out, "{}{end}", starting_line(command, name));
+    let _ = out.flush();
 }
 
 /// Makes the adapter of `command` ready where `w` says, as a Thread's start does (`direct::prepare`), and tells a person who waits for it on

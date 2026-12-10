@@ -741,6 +741,16 @@ impl super::VendorAskedStore for GeminiAsked {
     fn lists_when_asked(&self) -> bool {
         false
     }
+
+    /// Gemini CLI keeps a chat file for each session (`gemini_sessions`), and a Thread that goes back to one shows its last words from the end of that file where this computer has the folder of chats.
+    fn reads_tail(&self) -> bool {
+        super::gemini_sessions::can_read()
+    }
+
+    /// The chat files are kept folder by folder, so the folder is what finds one (`tail_in`); the id alone finds none (the default `tail` says nothing).
+    fn tail_in(&self, cwd: &Path, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        super::gemini_sessions::tail_rows(cwd, id, exchanges)
+    }
 }
 
 impl VendorHooks for GeminiHooks {

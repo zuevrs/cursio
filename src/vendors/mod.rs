@@ -492,6 +492,9 @@ mod wake_traces_tests;
 // The box of OpenCode 2.4.5 and of pi 1.8.0 on their real screens, read at the cursor.
 #[cfg(test)]
 mod draft_frame_versions_tests;
+// The last exchanges of a Gemini CLI chat file, read from its end for a Thread that goes back to the session (`gemini_sessions::tail_in`).
+#[cfg(test)]
+mod gemini_tail_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -2050,6 +2053,12 @@ pub trait VendorAskedStore: Send + Sync {
     /// the replay says them, so that the replay takes their place without a change. Empty where the record is not there, is in a shape that was not seen, or has nothing said in it.
     fn tail(&self, _id: &str, _exchanges: usize) -> Vec<crate::chat::PreviewRow> {
         Vec::new()
+    }
+
+    /// The same for an agent that keeps its record folder by folder (Gemini CLI: `<home>/tmp/<name>/chats/`), which finds the record of a session only when it is given the folder that the Thread is in.
+    /// The default is `tail`, for the agents whose record is found by the id alone.
+    fn tail_in(&self, _cwd: &Path, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        self.tail(id, exchanges)
     }
 }
 

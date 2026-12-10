@@ -129,5 +129,11 @@ fn the_agent_is_known_by_its_command_or_by_the_name_the_pane_is_given() {
     assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], None), None);
     // The agents whose sessions only they can read have none, however they are named.
     assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Cursor Agent")), None);
-    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Gemini CLI")), None);
+    // Mended to the new fact (b5936, rule 8): Gemini CLI has one where this computer has the folder in which it keeps its chats (`gemini_sessions::can_read`), and none where it has not. The home is a made-up one, so
+    // that the answer is the same on a computer where the program has run.
+    let home = crate::testkit::scratch::Scratch::new("acp-preview-gemini-known");
+    let _home = crate::procinfo::pin_home_in_test(home.create().to_path_buf());
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Gemini CLI")), None, "no folder of chats here");
+    std::fs::create_dir_all(home.path().join(".gemini/tmp")).unwrap();
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Gemini CLI")), Some(Product::Gemini), "the folder of chats is here");
 }
