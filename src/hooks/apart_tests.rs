@@ -157,6 +157,19 @@ fn a_report_of_a_thread_or_of_another_platform_is_told_to_no_pane() {
 }
 
 #[test]
+fn a_report_that_holds_half_of_a_letter_is_told_like_any_other() {
+    let Some(place) = serve("apart_halves") else { return };
+    place.pane(1, "hermes", None, &banner(SESSION));
+    // A text that a program cut through an emoji is written by `JSON.stringify` with half of the letter (`"\ud83d"`), which `serde_json` refuses; the report was dropped whole and the pane was never told.
+    let cut = begins(Some("cli"), SESSION).replace("first word", "first word \\ud83d");
+    assert!(cut.contains("\\ud83d"), "the report holds the lone half: {cut}");
+    assert_eq!(place.hook(&cut), 0);
+    let told = place.status(1).expect("the pane that shows the banner is told");
+    assert_eq!(told.state, AgentState::Working);
+    assert!(told.task.as_deref().is_some_and(|task| task.starts_with("Read notes.txt and tell me its first word")), "{:?}", told.task);
+}
+
+#[test]
 fn a_report_that_no_screen_shows_says_nothing_and_never_makes_up_a_pane() {
     let Some(place) = serve("apart_none") else { return };
     place.pane(1, "hermes", None, &banner(OTHER));

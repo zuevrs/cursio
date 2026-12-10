@@ -1657,7 +1657,8 @@ fn parse_stdout_frame_within(line: &str, most: usize) -> Option<RpcStdoutFrame> 
     if line.len() > most {
         return None;
     }
-    let value: Value = serde_json::from_str(line.trim()).ok()?;
+    // A string that Bun cut between the halves of a letter is read with the replacement character in its place (`lone_halves`).
+    let value: Value = crate::lone_halves::value_of(line.trim())?;
     match value.get("type").and_then(Value::as_str)? {
         "response" => serde_json::from_value(value).ok().map(RpcStdoutFrame::Response),
         "rpc_chunk" => serde_json::from_value(value).ok().map(RpcStdoutFrame::Chunk),
@@ -2340,7 +2341,7 @@ impl Picking {
 /// answers it. `cancelled` is the person's no that omp knows (`wire/frames.ts`, `CancelUiResponse`), by the id of the request; omp ignores an answer to an id
 /// it does not hold, so a line that asked for no answer is harmless to answer. None for a line that is no request, or one with no id to answer by.
 pub fn cancel_for_unread_dialog(line: &str) -> Option<String> {
-    let frame: Value = serde_json::from_str(line).ok()?;
+    let frame: Value = crate::lone_halves::value_of(line)?;
     if frame.get("type").and_then(Value::as_str) != Some("extension_ui_request") {
         return None;
     }

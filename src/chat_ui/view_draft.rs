@@ -6,6 +6,22 @@ fn pane_draft_key(machine: &str, pane: u32) -> String {
     format!("chat-pane:{machine}:{pane}")
 }
 
+/// A message as it is written, less the blank lines and the spaces around it, with the indent of its first line of words kept. `trim` took the spaces off that line and left them
+/// on the others, so a block that was pasted in from the middle of a file (a function, a block of YAML, a diff) went to the agent with its first line out of line with the rest.
+/// A message that begins with a mark that an agent reads as a command of its own (`/`, `!`, `#`) goes without its indent: the agent reads such a mark only where the message begins.
+pub(super) fn with_indent(value: &str) -> String {
+    let words = value.trim();
+    let Some(first) = value.find(|ch: char| !ch.is_whitespace()) else {
+        return String::new();
+    };
+    let line = value[..first].rfind('\n').map_or(0, |at| at + 1);
+    let indent = &value[line..first];
+    if indent.is_empty() || !indent.chars().all(|ch| ch == ' ' || ch == '\t') || words.starts_with(['/', '!', '#']) {
+        return words.to_string();
+    }
+    format!("{indent}{words}")
+}
+
 impl ChatView {
     /// Puts the caret of the field at the end of `text` and leaves the keyboard where it was. The kit's `set_cursor_position` also focuses the
     /// field, and what calls this is the program speaking (the messages that waited come back after a Stop, a saved draft comes back once the
@@ -1194,6 +1210,8 @@ impl ChatView {
         if self.isolation_takes(&text, cx) {
             return;
         }
+        // What goes to the agent keeps the indent of its first line of words (`with_indent`); the gates above read the words alone.
+        let text = with_indent(self.composer.read(cx).value().as_ref());
         // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is; but for the first message of
         // a Thread that begins, which has its row at once (`show_first_words`, below). That row has no page either, as a message that waits has none: it
         // is the first row of a list that has nothing above it to put out of sight.

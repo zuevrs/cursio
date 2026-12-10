@@ -7,7 +7,6 @@
 
 use crate::config::{ChatTools, Config};
 use std::collections::HashSet;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -960,16 +959,8 @@ fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> S
     let Ok(mut child) = command.spawn() else {
         return String::new();
     };
-    let mut stdout = child.stdout.take();
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(stdout) = stdout.as_mut() {
-            let mut bytes = Vec::new();
-            let _ = stdout.read_to_end(&mut bytes);
-            text = String::from_utf8_lossy(&bytes).into_owned();
-        }
-        text
-    });
+    let group = child.id() as crate::os_process::Pid;
+    let drain = child.stdout.take().map(|stdout| crate::pipe_drain::Drain::start(stdout, MOST_SHELL_SAYS));
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
@@ -978,14 +969,27 @@ fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> S
                 std::thread::sleep(Duration::from_millis(25));
             }
             _ => {
+                // What the shell started in the time it had (a `curl`, a version manager) holds the pipe after the shell is gone: the whole group goes, or the reader waits for it.
+                let _ = crate::os_process::kill_hard_group(group);
                 let _ = child.kill();
                 let _ = child.wait();
                 break;
             }
         }
     }
-    reader.join().unwrap_or_default()
+    let Some(drain) = drain else {
+        return String::new();
+    };
+    // The shell has ended, and so has the pipe unless a program that its startup files left running holds it: such a program is no part of the answer, and the answer is what came.
+    let (said, ended) = drain.finish(crate::pipe_drain::GRACE);
+    if !ended {
+        let _ = crate::os_process::kill_hard_group(group);
+    }
+    String::from_utf8_lossy(&said).into_owned()
 }
+
+/// The most of what a shell says that is kept: a startup file that prints without end is read to the end of its time and let go.
+const MOST_SHELL_SAYS: usize = 8 << 20;
 
 // ---- Codex and its shared server ----------------------------------------------
 
@@ -1122,6 +1126,9 @@ mod this_program_tests;
 mod spaced_program_tests;
 #[cfg(test)]
 mod other_shell_tests;
+// The ask of the login shell is answered in the shell's time, not in the time of a program that its startup files left running on the same pipe.
+#[cfg(test)]
+mod login_shell_pipe_tests;
 #[cfg(test)]
 mod known_tests;
 #[cfg(test)]

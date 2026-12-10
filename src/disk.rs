@@ -523,6 +523,13 @@ pub fn project_of(dir: &Path, home: Option<&Path>) -> Option<(PathBuf, Option<St
 /// The most files of a project that are looked through by name.
 pub(crate) const INDEXED: usize = 100_000;
 
+/// Whether `root` holds more than a project does: the person's home, and every folder that holds the home (`/Users`, the root of the disk). A walk of it for the names of
+/// its files reads all that the person keeps (the Mail, the Photos, the caches of every program) up to the cap, and on a Mac the folders of Documents, Desktop and Downloads
+/// ask the person for leave in the name of a window that only wanted a list to offer.
+pub(crate) fn too_wide_to_index(root: &Path, home: &Path) -> bool {
+    home.starts_with(root)
+}
+
 /// Every file of a project, by its path from the root, as `git` would list
 /// them (what the ignore files leave out is not there), in the order of the
 /// names.
@@ -1690,6 +1697,11 @@ mod glance_tests {
 #[cfg(test)]
 #[path = "disk_index_tests.rs"]
 mod disk_index_tests;
+
+// The home, and the folders that hold it, are too wide for the walk that makes a list of files to offer (`too_wide_to_index`).
+#[cfg(test)]
+#[path = "disk_wide_root_tests.rs"]
+mod disk_wide_root_tests;
 
 #[cfg(test)]
 #[path = "disk_cut_tests.rs"]

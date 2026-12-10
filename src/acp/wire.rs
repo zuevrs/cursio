@@ -306,7 +306,8 @@ pub fn parse(line: &str) -> Option<Message> {
     if !parts_within(line, MOST_PARTS) {
         return None;
     }
-    let mut value: Value = serde_json::from_str(line.trim()).ok()?;
+    // A string that JavaScript cut between the two halves of a letter is read with the replacement character in the place of the half: the line is a message all the same (`lone_halves`).
+    let mut value: Value = crate::lone_halves::value_of(line.trim())?;
     let object = value.as_object_mut()?;
     // What a command printed is read by its returns first: a line that it drew over is the last thing written on it (`written_over_in`).
     if let Some(update) = tool_update(object) {

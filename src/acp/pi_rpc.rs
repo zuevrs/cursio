@@ -846,7 +846,8 @@ impl PiRpcBridge {
     /// A line that pi wrote: none where it is no record (a line of JSON with a `type`), which the caller shows as the diagnostic it is; else the lines for pi (what it must be answered)
     /// and the messages for the engine.
     pub fn from_pi(&mut self, line: &str) -> Option<(Vec<String>, Vec<Message>)> {
-        let record: Value = serde_json::from_str(line.trim()).ok()?;
+        // A string that pi cut between the halves of a letter is read with the replacement character in its place (`lone_halves`).
+        let record: Value = crate::lone_halves::value_of(line.trim())?;
         let kind = record.get("type").and_then(Value::as_str)?.to_string();
         let mut to = Outs::default();
         match kind.as_str() {

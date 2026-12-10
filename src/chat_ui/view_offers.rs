@@ -496,6 +496,14 @@ impl ChatView {
         if self.indexed_for.as_deref() == Some(root) || self.indexing_for.as_deref() == Some(root) {
             return;
         }
+        // The home, or a folder that holds it, is no project: a walk of it reads all that the person keeps and asks leave for their Documents, Desktop and Downloads, so no file
+        // of it is offered (the files of a folder inside it are, as ever).
+        if crate::disk::too_wide_to_index(root, &crate::os_paths::home_dir()) {
+            self.index = Some(Arc::new(Vec::new()));
+            self.mentions.folders = Some(Arc::new(Vec::new()));
+            self.indexed_for = Some(root.to_path_buf());
+            return;
+        }
         self.indexing_for = Some(root.to_path_buf());
         let root = root.to_path_buf();
         let looked_in = root.clone();

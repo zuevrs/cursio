@@ -128,6 +128,10 @@ mod outside;
 // The arithmetic of arranging panes from a command line (`cursio pane split|move|swap|resize`): the room for a split, the divider that a resize moves.
 mod pane_arrange;
 mod pane_tape;
+// A line of JSON that a program written in JavaScript wrote with half of a letter in a string (`"\ud83d"`), which `serde_json` refuses: read with the replacement character in its place.
+mod lone_halves;
+// What a program said, read without waiting for a pipe that something it started holds open after it (the ask of the login shell, `agents::login_shell_output`).
+mod pipe_drain;
 // The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is the `luau` feature, a default one beside `gui`, and not in the server.
 // `cursio plugin check` runs it (`plugin_check`), and so does the window (`luau_window`).
 #[cfg(feature = "luau")]

@@ -835,7 +835,8 @@ fn hook_apart(agent: &str, hooks: &dyn crate::vendors::VendorHooks, rest: &[Stri
 
 /// The same for a report that is given as text and the sockets of the servers to look at, in order (a test gives its own: the process's environment is not touched).
 fn hook_apart_at(agent: &str, hooks: &dyn crate::vendors::VendorHooks, report: &str, sockets: &[PathBuf]) -> i32 {
-    let Ok(report) = serde_json::from_str::<Value>(report) else { return 0 };
+    // A report that holds half of a letter in a string (an agent that cut a text through an emoji) is the same report (`lone_halves`).
+    let Some(report) = crate::lone_halves::value_of(report) else { return 0 };
     let Some(mark) = hooks.screen_mark(&report) else { return 0 };
     let verdict = with_session(hooks.parse_hook_stdin(&report), &report);
     let edge = turn_edge(&verdict);
@@ -1099,7 +1100,7 @@ pub fn hook_command(args: &[String]) -> i32 {
         Some(report) => report.clone(),
         None => read_report(std::io::stdin()),
     };
-    let report = serde_json::from_str::<Value>(&report).ok();
+    let report = crate::lone_halves::value_of(&report);
     if let (Some(target), Some(report)) = (&target, &report) {
         let verdict = with_session(read(report), report);
         let edge = turn_edge(&verdict);

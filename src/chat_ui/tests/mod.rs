@@ -322,3 +322,5 @@ mod page_text_hostile;
 mod marks_tamed_hostile;
 // A link whose destination is a path names the file, without its lines, and an address or an anchor names none.
 mod link_to_file;
+// A message goes with the indent of its first line of words, and without the blank space around it.
+mod sent_indent;

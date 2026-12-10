@@ -20,6 +20,8 @@ mod helper_words_cursor;
 mod cursor_unified_context;
 mod dead_ends;
 mod hostile;
+// A line of JavaScript's JSON that holds half of a letter in a string is read, with the replacement character in the place of the half.
+mod lone_halves;
 mod device_rows;
 mod dialects;
 mod windows_exit_codes;
