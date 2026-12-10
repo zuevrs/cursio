@@ -121,6 +121,12 @@ fn signing_in_is_offered_only_where_the_agent_has_a_screen_to_do_it_in_and_dsh_h
 #[test]
 fn a_failure_that_wants_a_sign_in_says_why_dsh_has_no_door_for_it_and_no_other_agent_or_place_says_it() {
     let unsigned = || plain_error("HTTP 401 Unauthorized");
+    // Mended to the new fact: a sign-in that is wanted names the agent in its line (`{name} is not signed in`, `bad_days_tests`), so the line of a named agent is no more the table's own. What this
+    // pin holds is the rest of the failure (its action, its details and its note); the line is compared with itself, here and there.
+    let apart_from_the_line = |mut plain: Plain| {
+        plain.line.clear();
+        plain
+    };
     assert_eq!(unsigned().action, Some(Action::SignIn), "the failure of these tests wants a sign-in");
     let none = TestHome::new("no-screen-words-none");
     assert_eq!(unsigned().note, None, "the table of failures has no note of its own");
@@ -131,12 +137,12 @@ fn a_failure_that_wants_a_sign_in_says_why_dsh_has_no_door_for_it_and_no_other_a
     let (here_note, far_note) = (here.note.clone().unwrap_or_default(), far.note.clone().unwrap_or_default());
     assert!(here_note.contains(crate::vendors::dsh::SCREEN_PROFILE), "{here_note}");
     assert!(!far_note.is_empty() && far_note != here_note, "{far_note}");
-    assert_eq!((here.line.as_str(), far.line.as_str()), (unsigned().line.as_str(), unsigned().line.as_str()));
+    assert_eq!(here.line, far.line, "the line is the same here and there");
     // Nothing else of the failure is changed, and no other agent says it, here or there, with a screen or without one.
     assert_eq!((here.action.clone(), here.details.clone()), (unsigned().action, unsigned().details));
     for who in ["Claude Code", "Codex", "omp", "pi", "OpenCode", "Cursor Agent", "Gemini CLI", "Helper"] {
         for local in [true, false] {
-            assert_eq!(plain_here(unsigned(), who, local), unsigned(), "{who} local {local}");
+            assert_eq!(apart_from_the_line(plain_here(unsigned(), who, local)), apart_from_the_line(unsigned()), "{who} local {local}");
         }
     }
     // A failure that does not want a sign-in is not given it.
@@ -146,7 +152,7 @@ fn a_failure_that_wants_a_sign_in_says_why_dsh_has_no_door_for_it_and_no_other_a
     // With the profile the line offers `Sign in` and has nothing to explain; another computer has no screen from here whatever this one has.
     let home = TestHome::new("no-screen-words-tui");
     home.make_the_screen();
-    assert_eq!(plain_here(unsigned(), "dsh", true), unsigned());
+    assert_eq!(apart_from_the_line(plain_here(unsigned(), "dsh", true)), apart_from_the_line(unsigned()));
     assert_eq!(plain_here(unsigned(), "dsh", false), far);
 }
 

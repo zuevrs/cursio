@@ -900,7 +900,8 @@ impl States {
             crate::thread_states::ended::old_program_way(&mut doors, Why::NotReady(crate::adapters::Reason::OldProgram), who, command.as_deref(), self.local);
         }
         for button in doors {
-            if node_missing && button == DeadEndButton::OpenAgents {
+            // Neither the page of Agents nor the toggle that shows the install line is a way on for a Node.js that is missing: the line, where this computer has Homebrew, is typed by its own button.
+            if node_missing && matches!(button, DeadEndButton::OpenAgents | DeadEndButton::ShowInstall) {
                 continue;
             }
             match button {
