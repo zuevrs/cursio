@@ -153,6 +153,7 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/limits.rs",                  Kind::Gate,       1, CLOCK),
     ("src/memory.rs",                  Kind::Gate,       2, MEMORY),
     ("src/memory/pressure.rs",         Kind::Gate,      19, MEMORY), // six more since the verdict for Linux and Windows came (idle tabs sleep sooner); the window-side items of that file would need ONE gate on a module to leave the table again
+    ("src/small_jobs.rs",             Kind::Gate,       2, WINDOW_ASKS), // MENDED to the new fact (a new Thread starts at the level a person picked last): `picked` and the two names it gives are asked for by the window only, and the row goes when that module moves to the window's side
     ("src/vendors/mod.rs",            Kind::Gate,       1, WINDOW_ASKS), // the table of what each vendor calls its servers (`vendors::service`), read by the words of a failed connection (`thread_states::reach`), which a build with a window and the tests hold
 ];
 
