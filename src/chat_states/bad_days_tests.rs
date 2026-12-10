@@ -210,3 +210,28 @@ fn a_program_too_old_for_its_thread_that_has_no_line_to_update_it_is_sent_to_the
         assert_eq!(other, before, "{who}: another reason");
     }
 }
+
+/// One computer: a folder that holds the programs it is given and is the only folder a program is looked for in.
+#[cfg(unix)]
+fn computer(name: &str, programs: &[&str]) -> (crate::testkit::scratch::Scratch, Vec<std::path::PathBuf>) {
+    let root = crate::testkit::scratch::Scratch::new(name);
+    root.create();
+    for program in programs {
+        crate::testkit::stage::executable(&root.join(program), "#!/bin/sh\nexit 0\n");
+    }
+    let dirs = vec![root.path().to_path_buf()];
+    (root, dirs)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_thread_whose_node_is_missing_is_offered_the_line_that_puts_it_there_only_where_homebrew_is() {
+    use crate::welcome::plan::node_install_line_in;
+    let (_with, with_brew) = computer("bad_days_node_brew", &["brew"]);
+    assert!(node_install_line_in(&with_brew).is_some_and(|line| line.starts_with("brew ") && line.contains("node")), "{:?}", node_install_line_in(&with_brew));
+    let (_none, nothing) = computer("bad_days_node_nothing", &[]);
+    assert_eq!(node_install_line_in(&nothing), None);
+    // A computer that has Node's own programs and no Homebrew has no line either: the line is Homebrew's.
+    let (_node, with_node) = computer("bad_days_node_only", &["node", "npx"]);
+    assert_eq!(node_install_line_in(&with_node), None);
+}

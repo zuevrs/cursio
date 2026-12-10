@@ -827,9 +827,14 @@ impl States {
             )
         };
         // Where it is Node.js that is not there (the launcher `npx`) and the card says so, the agent's own install line is no way on and is not offered, nor is the page of Agents: the agent
-        // may well be installed, and neither of them gives a person Node.js.
+        // may well be installed, and neither of them gives a person Node.js. What the card types is Node's own line where this computer has Homebrew to run it, and nothing where it has not
+        // (the card names the address then).
         let node_missing = kind == DeadEnd::NotInstalled && node_is_missing(command.as_deref());
-        let install = (kind == DeadEnd::NotInstalled && !node_missing).then(|| install_line_of(who, command.as_deref())).flatten();
+        let install = match (kind == DeadEnd::NotInstalled, node_missing) {
+            (true, false) => install_line_of(who, command.as_deref()),
+            (true, true) => crate::welcome::plan::node_install_line(),
+            _ => None,
+        };
         // An agent whose card has no line for this system and says where to look (Cursor Agent on Windows) has those words where the line would be, and nothing to type.
         let look_at = (kind == DeadEnd::NotInstalled && !node_missing).then(|| install_words_of(who, command.as_deref())).flatten();
         // What the line needs of the computer and does not say (dsh's npm line asks for a newer Node): one plain sentence under the line, where the line is shown.
@@ -925,9 +930,15 @@ impl States {
                     buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
                 }
                 DeadEndButton::InstallInTerminal => {
-                    // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed.
-                    if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
-                        buttons.push(self.button_as(fills_of(buttons.len()), name, tr!(crate::firstrun::INSTALL_IN_A_TERMINAL), Way::TypeInstall(line.to_string()), cx));
+                    // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed. Where it is Node.js
+                    // that is missing the line is Node's, and the button says so.
+                    let (name, label) = if node_missing {
+                        (Some("chat-state-install-node".to_string()), tr!("Install Node.js in a terminal"))
+                    } else {
+                        (install_probe_of(who, command.as_deref()), tr!(crate::firstrun::INSTALL_IN_A_TERMINAL))
+                    };
+                    if let (Some(line), Some(name)) = (install, name) {
+                        buttons.push(self.button_as(fills_of(buttons.len()), name, label, Way::TypeInstall(line.to_string()), cx));
                     }
                 }
                 DeadEndButton::CloseTab => {

@@ -7774,6 +7774,7 @@ Loading {}	Загружаем {}
 Loading Thread	Загружаем Тред
 Show how to install	Показать, как установить
 Install in a terminal	Установить в терминале
+Install Node.js in a terminal	Установить Node.js в терминале
 Previous messages aren't shown here. Send a message to continue.	Прежние сообщения здесь не показываются. Отправьте сообщение, чтобы продолжить.
 Continue with {agent}	Продолжить с {agent}
 Stopped · {rest}	Остановлено · {rest}

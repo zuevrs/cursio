@@ -350,6 +350,17 @@ pub fn node_words(titles: &[&str]) -> String {
     }
 }
 
+/// The line that puts Node.js on this computer where Homebrew is, for the card of a Thread whose launcher (`npx`) is missing to type into a new tab and never run (`Way::TypeInstall`), as the lines
+/// of the agents are: the one way to get it that is a line of a shell and not a page to read (`NODE_GET_IT`). None where Homebrew is not (a Mac without it, a PC): the card names the address only.
+pub fn node_install_line() -> Option<&'static str> {
+    node_install_line_in(&crate::agents::search_dirs())
+}
+
+/// `node_install_line` looking in the folders it is given, so that a test is one computer's and not the one it runs on.
+pub(crate) fn node_install_line_in(dirs: &[std::path::PathBuf]) -> Option<&'static str> {
+    crate::agents::installed(&["brew"], dirs).contains("brew").then_some("brew install node")
+}
+
 /// The agents as a sentence names them: up to three by their names (`Claude Code, Codex and pi`), more by their number (`5 agents`), so that a line about a dozen of them is no list.
 pub fn names(agents: &[Agent]) -> String {
     let titles: Vec<&str> = agents.iter().map(|agent| agent.title()).collect();
