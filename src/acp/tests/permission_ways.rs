@@ -1,4 +1,4 @@
-//! The ways to answer a permission, for every agent that has a capture of an ask in `src/vendors/traces/`: the Thread tells each option as what the agent's own `kind` of it says, in the agent's order,
+//! The ways to answer a permission, for every agent that has a capture of an ask in `src/vendors/traces/` or in `src/acp/tests/captures/`: the Thread tells each option as what the agent's own `kind` of it says, in the agent's order,
 //! whichever option is chosen goes back by the id the agent gave it, and a card that is let go of is answered with the option that the agent itself listed for no. Gemini CLI, Grok and Droid have a whole turn of a real ask in `real_asks`
 //! and the replays of `trace_tests` answer the three traces that ask with the option that allows once; the frames here are the request of the ask alone, so that every option of it is tried.
 
@@ -6,8 +6,8 @@ use super::dialect_helpers::{say, thread_of};
 use super::*;
 use crate::vendors::VendorId;
 
-/// The captures that hold a request for a permission, and the agent whose each is.
-const CAPTURES: [(VendorId, &str); 8] = [
+/// The captures that hold a request for a permission, and the agent whose each is. A file of `src/vendors/traces/` has a frame to a line; one of `src/acp/tests/captures/` has `{t, d, line}`.
+const CAPTURES: [(VendorId, &str); 11] = [
     (VendorId::Antigravity, "src/vendors/traces/antigravity/antigravity_tools.jsonl"),
     (VendorId::Gemini, "src/vendors/traces/gemini/gemini_tools.jsonl"),
     (VendorId::Gemini, "src/vendors/traces/gemini/gemini_question.jsonl"),
@@ -16,12 +16,28 @@ const CAPTURES: [(VendorId, &str); 8] = [
     (VendorId::Grok, "src/vendors/traces/grok/grok_helper.jsonl"),
     (VendorId::Grok, "src/vendors/traces/grok/grok_loop_fire.jsonl"),
     (VendorId::Grok, "src/vendors/traces/grok/grok_question.jsonl"),
+    (VendorId::Devin, "src/acp/tests/captures/devin-3000.14-background-command-cancel.jsonl"),
+    (VendorId::Devin, "src/acp/tests/captures/devin-3000.14-background-sleep-and-read-shell.jsonl"),
+    (VendorId::Hermes, "src/acp/tests/captures/hermes-0.23.2-search-run-read-write.jsonl"),
 ];
+
+/// The frames that the agent sent, in a file of either kind: a frame to a line, or `{t, d, line}` where the agent's own are the lines marked `<`.
+fn frames_in(file: &str) -> Vec<Value> {
+    let text = std::fs::read_to_string(crate::testkit::tree::root().join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));
+    let mut frames = Vec::new();
+    for row in text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        match (row["d"].as_str(), row["line"].as_str()) {
+            (Some("<"), Some(line)) => frames.extend(serde_json::from_str::<Value>(line).ok()),
+            (Some(_), Some(_)) => {}
+            _ => frames.push(row.clone()),
+        }
+    }
+    frames
+}
 
 /// The requests for a permission that a capture holds, as the agent sent them.
 fn asks_in(file: &str) -> Vec<Value> {
-    let text = std::fs::read_to_string(crate::testkit::tree::root().join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));
-    let asks: Vec<Value> = text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter(|frame| frame["method"] == "session/request_permission").collect();
+    let asks: Vec<Value> = frames_in(file).into_iter().filter(|frame| frame["method"] == "session/request_permission").collect();
     assert!(!asks.is_empty(), "{file} holds no request for a permission");
     asks
 }
