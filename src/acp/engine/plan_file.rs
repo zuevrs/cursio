@@ -60,7 +60,10 @@ impl Engine {
         let question = format!("Accept \u{201c}{}\u{201d}?", cut(&title, self.room().saturating_sub(12)));
         let chat_id = self.next_ask();
         self.plan_file.card = Some((id.clone(), chat_id));
-        self.asks.push_back(Pending { id: json!(id), ask: standing_in(&call, &title), choice: Choice::new(question, vec![PROCEED.to_string()]), what: What::Plan, chat_id, window: None });
+        let mut ask = standing_in(&call, &title);
+        // The plan as the agent wrote it goes to the window with the ask, so that the card of it is the card of every plan.
+        ask.plan = Some(words).filter(|plan| !plan.trim().is_empty());
+        self.asks.push_back(Pending { id: json!(id), ask, choice: Choice::new(question, vec![PROCEED.to_string()]), what: What::Plan, chat_id, window: None });
         self.queued(out);
     }
 

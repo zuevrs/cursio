@@ -22,10 +22,11 @@ pub(crate) struct Facts {
     pub risks: usize,
 }
 
-/// Whether the card of this ask is the approval of a plan that is answered in the field: the agent asks to allow a call that carries a plan (`Shape::plan`), with
-/// buttons, and nothing was answered yet. A sign-in and a question with rows are never it.
+/// Whether the card of this ask is the approval of a plan that is answered in the field: the agent asks to allow a call that carries a plan (`Shape::plan`), or asks in its
+/// own words to accept one (the kind `Plan`: Cursor Agent's `create_plan`, a plan that Antigravity wrote as a file), with buttons, and nothing was answered yet. A sign-in and a
+/// question with rows are never it, and a plan that no words were told of is the card it was.
 pub(crate) fn applies(ask: &Ask, foot: &Foot) -> bool {
-    ask.what == AskKind::Permission && ask.answer.is_none() && plan_door::asks_a_plan(ask) && matches!(foot, Foot::Permit { .. })
+    matches!(ask.what, AskKind::Permission | AskKind::Plan) && ask.answer.is_none() && plan_door::asks_a_plan(ask) && matches!(foot, Foot::Permit { .. })
 }
 
 /// How far a line is indented, in spaces (a tab counts as four).

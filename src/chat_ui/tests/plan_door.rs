@@ -149,7 +149,7 @@ fn an_ask_with_no_plan_or_a_blank_one_has_no_words() {
     assert_eq!(asked_plan_text(&approve(None)), None);
     assert_eq!(asked_plan_text(&approve(Some(" \n\t\n "))), None);
     assert_eq!(asked_plan_text(&approve(Some("\u{202e}"))), None);
-    // What Cursor asks to accept is a message and a name: no plan in the ask to carry.
+    // An ask to accept a plan that was told no words of it has no plan to carry.
     let mut cursor = approve(None);
     cursor.what = AskKind::Plan;
     cursor.details = vec![Detail::Output("an overview".into())];

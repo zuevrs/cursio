@@ -65,9 +65,10 @@ pub(super) fn is_long(plan: &str, wide: f32, fold: f32) -> bool {
     height_at_least(plan, wide) > fold
 }
 
-/// Whether the agent said the plan in its own words just before it asked about it, so that the Thread already has it as an answer and the card
-/// need not set it again: the last thing the agent said before the ask (the calls and the thoughts between are passed over) is the plan, or ends
-/// with it. Codex says its plan as a message and then asks `Implement this plan?`; a card that set it again would show sixty lines twice.
+/// Whether the agent said the plan in its own words before it asked about it, so that the Thread already has it as an answer and the card
+/// need not set it again: a message of the turn before the ask is the plan, or ends with it (the calls, the thoughts and the words that the agent said after it
+/// are passed over, and a message of the person ends the search). Codex says its plan as a message and then asks `Implement this plan?`, and Antigravity says the
+/// plan that it saved as a file and then, in words of its own, that it can be approved; a card that set it again would show sixty lines twice.
 pub(in crate::chat_ui) fn said_above(items: &[Item], ix: usize, plan: &str) -> bool {
     let plan = plan.trim();
     if plan.is_empty() {
@@ -78,7 +79,9 @@ pub(in crate::chat_ui) fn said_above(items: &[Item], ix: usize, plan: &str) -> b
             Item::Tool(_) | Item::Thought(_) | Item::Plan(_) => continue,
             Item::Said(said) => {
                 let said = said.trim();
-                return said == plan || said.ends_with(plan);
+                if said == plan || said.ends_with(plan) {
+                    return true;
+                }
             }
             _ => return false,
         }
@@ -453,6 +456,9 @@ mod tests {
         // A message that only mentions it, one that came before the person spoke, and none at all are not it.
         assert!(!said_above(&[said("I will look, then change it.")], 1, plan));
         assert!(!said_above(&[said(plan), user("and then?")], 2, plan));
+        // The words that the agent says after its plan do not take it back (Antigravity says the plan it saved, and then that it can be approved); a message of the person between them does.
+        assert!(said_above(&[user("plan it"), said(plan), said("You can hit Proceed on the plan.")], 3, plan));
+        assert!(!said_above(&[said(plan), user("and then?"), said("Sure.")], 3, plan));
         assert!(!said_above(&[], 0, plan));
         // And a plan of no words is never said.
         assert!(!said_above(&[said("anything")], 1, "  \n"));

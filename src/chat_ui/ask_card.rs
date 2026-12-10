@@ -1041,6 +1041,11 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             spec.question = tr_f!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&question), 70));
             spec.notes = notes;
             spec.code = details;
+            // A plan that the agent told whole is set as prose in the well of its own, as the plan of a permission is.
+            spec.plan = shape.plan.clone().filter(|plan| !plan.trim().is_empty());
+            if spec.plan.is_some() {
+                spec.code.clear();
+            }
             match (ask.offers.first(), ask.offers.get(1)) {
                 (Some(yes), no) => {
                     spec.foot = Foot::Permit {
@@ -2363,6 +2368,10 @@ mod sign_in_words_tests;
 mod key_hint_tests;
 #[cfg(test)]
 mod plan_ready_tests;
+#[cfg(test)]
+mod plan_own_call_tests;
+#[cfg(test)]
+mod permission_ways_tests;
 #[cfg(test)]
 mod plan_fold_move_tests;
 #[cfg(test)]

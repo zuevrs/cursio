@@ -494,7 +494,7 @@ const ANTIGRAVITY: Row = &[
     (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (loadSession and resume); capture src/vendors/traces/antigravity/antigravity_resume.jsonl")),
     (Which::Model, Yes("proved: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (option model)")),
     (Which::Effort, Yes("proved: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (option thought_level)")),
-    (Which::AllowOnce, Yes("proved: capture src/vendors/traces/antigravity/antigravity_tools.jsonl (allow_once)")),
+    (Which::AllowOnce, Yes("proved: test acp::trace_tests::a_held_request_is_answered_with_the_first_offer_that_allows_once_so_the_trace_goes_on; capture src/vendors/traces/antigravity/antigravity_tools.jsonl (allow_once)")),
     (Which::AllowAlways, No("the agent says so: its one captured ask lists Allow and Deny only (capture src/vendors/traces/antigravity/antigravity_tools.jsonl)")),
     (Which::Deny, Yes("proved: capture src/vendors/traces/antigravity/antigravity_tools.jsonl (reject_once)")),
     (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
@@ -640,6 +640,10 @@ mod tests {
     /// The file and the name of the test that `acp::tests::NAME::a_test` names, as the tests of this crate are laid out.
     fn file_of_test(path: &str) -> Option<(String, Option<&str>)> {
         let parts: Vec<&str> = path.split("::").collect();
+        // The replays of the recorded wires are one file, and the word after it is the test.
+        if let ["acp", "trace_tests", name] = parts.as_slice() {
+            return Some(("src/acp/trace_tests.rs".to_string(), Some(*name)));
+        }
         let (dir, rest): (&str, &[&str]) = match parts.as_slice() {
             ["acp", "tests", "dsh_sdk_wired", rest @ ..] => ("src/acp/tests/dsh_sdk_wired", rest),
             ["acp", "dsh_sdk", "tests", rest @ ..] => ("src/acp/dsh_sdk/tests", rest),

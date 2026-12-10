@@ -81,7 +81,7 @@ fn an_ask_with_no_plan_or_one_of_no_words_is_the_card_that_it_was() {
     let blank = spec_of(&approve(Some("  \n\n"), lines_of(PLAN)), "switch_mode", None, None);
     assert_eq!(blank.plan, None, "words that are nothing but blanks are no plan");
     assert_eq!(blank.code, lines_of(PLAN));
-    // A plan that Cursor asks to accept is a message and a card with no body: nothing changes for it.
+    // An ask to accept a plan that was told no words of it (the plan is the message above) is the card that it was.
     let mut cursor = approve(None, Vec::new());
     cursor.what = AskKind::Plan;
     assert_eq!(spec_of(&cursor, "", None, None).plan, None);

@@ -172,7 +172,8 @@ fn a_call_that_is_not_a_leave_to_stop_planning_has_no_plan_whatever_its_input_sa
     request["params"]["toolCall"]["title"] = json!("Edit `notes.md`");
     let (_, told) = told_of(request);
     assert_eq!(the_ask(&told).0.plan, None, "a file that is called `plan` or an input with a key `plan` is not a plan to approve");
-    // And a plan that is a card of Cursor's own (`cursor/create_plan`) is a message and a card with no body, as it was.
+    // And the plan of Cursor's own call (`cursor/create_plan`) is told with its ask as the plan of a permission is, so that its card is the card of every plan (it was a card with no
+    // body, and the message above it is the plan as well: the window sets it once, `ask_card::said_above`; mended to this fact).
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();
     talk.heard();
@@ -180,7 +181,7 @@ fn a_call_that_is_not_a_leave_to_stop_planning_has_no_plan_whatever_its_input_sa
         "toolCallId": "p1", "name": "Tidy up", "overview": "Two small steps.", "plan": "1. Look\n2. Change",
     }}));
     let told = talk.heard();
-    assert_eq!(the_ask(&told).0.plan, None);
+    assert_eq!(the_ask(&told).0.plan.as_deref(), Some("1. Look\n2. Change"));
 }
 
 #[test]

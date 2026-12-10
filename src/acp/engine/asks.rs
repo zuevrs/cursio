@@ -301,7 +301,9 @@ impl Engine {
                 if self.too_many_waiting(&id, &name, cancelled(), out) {
                     return;
                 }
-                let ask = standing_in(&call, &name);
+                let mut ask = standing_in(&call, &name);
+                // The plan as the agent wrote it goes to the window with the ask, as the plan of a permission does, so that its card is the card of every plan (`ask_event`).
+                ask.plan = Some(plan_text.trim_end().to_string()).filter(|plan| !plan.trim().is_empty());
                 let choice = Choice::new(
                     format!("Accept \u{201c}{}\u{201d}?", cut(&name, self.room().saturating_sub(12))),
                     offers,
@@ -745,6 +747,10 @@ impl Engine {
             if shape.plan.is_none() {
                 shape.plan = pending.ask.plan.clone();
             }
+        }
+        // A plan that is asked about by the agent's own call (Cursor Agent's `create_plan`) or that was written as a file is told as the plan of a permission is: the card has the one shape.
+        if matches!(pending.what, What::Plan) && shape.plan.is_none() {
+            shape.plan = pending.ask.plan.clone();
         }
         if shape.pictures.is_empty() {
             shape.pictures = pending.ask.pictures.clone();

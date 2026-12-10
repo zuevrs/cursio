@@ -1333,3 +1333,7 @@ mod duplicate_choices;
 mod capture_rows;
 // What a Thread draws for what its agent can do and says where the agent cannot (the table in `vendors::thread_caps`): a method the agent has not got, a start that lists more than its row says, and a session that cannot be gone back to.
 mod thread_caps;
+// The plan of an ask that is none of a permission's (Cursor Agent's `create_plan`, a plan that Antigravity wrote as a file) is told to the window whole, so that its card is the card of every plan.
+mod plan_asks;
+// The ways to answer a permission over every captured ask of an agent: the kind of each option, the id it goes back by, and a card that is let go of.
+mod permission_ways;
