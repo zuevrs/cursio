@@ -235,3 +235,38 @@ fn a_thread_whose_node_is_missing_is_offered_the_line_that_puts_it_there_only_wh
     let (_node, with_node) = computer("bad_days_node_only", &["node", "npx"]);
     assert_eq!(node_install_line_in(&with_node), None);
 }
+
+/// What is drawn in the room of a Thread of `who` that was asked for a session on this computer, started with `command`, and whose program ended telling `told`. The window is let go of at the end.
+fn card_names(cx: &mut gpui_kit::TestAppContext, who: &str, command: &str, told: Vec<crate::chat::Event>) -> Vec<String> {
+    use crate::chat::Event;
+    let mut events = vec![Event::Reset, Event::Hello { who: who.into(), cwd: "/tmp/proj".into(), ready: false, session: Some("older-session".into()) }];
+    events.extend(told);
+    let room = super::window_tests::room_of(cx, true, events);
+    cx.update(|cx| {
+        room.terminal.update(cx, |terminal, cx| {
+            terminal.remember_chat_command(Some(command.to_string()));
+            cx.notify();
+        })
+    });
+    super::window_tests::spots(cx, room.handle).into_keys().collect()
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_session_that_a_program_too_old_for_its_start_line_could_not_go_back_to_has_the_page_of_agents_and_no_other_card_has_it(cx: &mut gpui_kit::TestAppContext) {
+    use crate::chat::Event;
+    let spec = crate::vendors::by_key("gemini").expect("a card that starts with its own program").spec();
+    let (command, word) = start_of(spec).expect("its start line has a word that an older program does not know");
+    let who = spec.display_name;
+    let ended = |first: String| {
+        vec![Event::Note { text: format!("the agent ended (exit code 2); the first it printed was: {first}"), bad: true }, Event::Over]
+    };
+    let has = |names: &[String], name: &str| names.iter().any(|seen| seen == name);
+    // The parser's words about a word of the card's own line: the card says the program is too old and has the page of agents after `Try again`.
+    let old = card_names(cx, who, &command, ended(format!("error: unrecognized subcommand '{word}'")));
+    for name in ["chat-state-card", "chat-state-retry", "chat-state-open-agents"] {
+        assert!(has(&old, name), "{who}: {name} is not drawn: {old:?}");
+    }
+    // The same Thread that ended with words that no parser says of its line is no program too old, and has the ways that it had.
+    let other = card_names(cx, who, &command, ended("Error: connect ECONNREFUSED 127.0.0.1:8080".to_string()));
+    assert!(has(&other, "chat-state-retry") && !has(&other, "chat-state-open-agents"), "{who}: {other:?}");
+}

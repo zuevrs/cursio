@@ -818,14 +818,17 @@ impl States {
             DeadEnd::NotInstalled => detail_lines("", details),
             _ => detail_lines(words, details),
         };
-        let (session, refusal, command) = {
+        let (session, refusal, command, too_old) = {
             let terminal = self.terminal.read(cx);
             (
                 terminal.session().map(str::to_string),
                 terminal.chat().and_then(refusal_of),
                 command_for_reason(terminal.chat(), terminal.chat_command()).map(str::to_string),
+                // A program older than the start line that asks it to go back to a session ends with a parser's usage error, and the band of a new Thread says that it is too old (`ended_from_log`): so does this card.
+                kind == DeadEnd::DidNotOpen && terminal.ended().is_some_and(|ended| ended.why == Why::NotReady(crate::adapters::Reason::OldProgram)),
             )
         };
+        let reason = if too_old { crate::thread_states::ended::ended_line(who, None, Why::NotReady(crate::adapters::Reason::OldProgram)) } else { reason };
         // Where it is Node.js that is not there (the launcher `npx`) and the card says so, the agent's own install line is no way on and is not offered, nor is the page of Agents: the agent
         // may well be installed, and neither of them gives a person Node.js. What the card types is Node's own line where this computer has Homebrew to run it, and nothing where it has not
         // (the card names the address then).
@@ -892,7 +895,11 @@ impl States {
         // The first way is the one thing to do and is the bright pill (`design::primary`), as the one button of Cursor's card is; the others are the raised pills they were.
         let raised = tone_fills(&theme, Tone::Raised);
         let fills_of = |drawn: usize| if drawn == 0 { design::primary(&theme) } else { raised };
-        for button in dead_end_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local) {
+        let mut doors = dead_end_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local);
+        if too_old {
+            crate::thread_states::ended::old_program_way(&mut doors, Why::NotReady(crate::adapters::Reason::OldProgram), who, command.as_deref(), self.local);
+        }
+        for button in doors {
             if node_missing && button == DeadEndButton::OpenAgents {
                 continue;
             }
