@@ -116,10 +116,10 @@ fn the_line_of_a_long_start_counts_its_seconds_from_the_moment_it_comes_as_a_tur
         assert!(facts.start_counts, "{who}: its card names a long first start and its line says the plain start");
         assert_eq!(time_at(&mut live, &facts, base, Duration::ZERO), None, "{who}: the start has just begun");
         assert_eq!(time_at(&mut live, &facts, base, ms(999)), None, "{who}: nothing under a second");
-        assert_eq!(time_at(&mut live, &facts, base, ms(1000)), Some(Some(took_secs(1))), "{who}: the count comes with the line, at the first second");
-        assert_eq!(time_at(&mut live, &facts, base, ms(12_400)), Some(Some(took_secs(12))), "{who}: and goes on by the second");
-        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(46)), Some(Some(took_secs(46))), "{who}: through the 35 to 46 s of a Hermes start that waits for its background service");
-        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(151)), Some(Some(took_secs(151))), "{who}: and through the minutes of a first start in a new home");
+        assert_eq!(time_at(&mut live, &facts, base, ms(1000)), Some(Some(took_secs(1u64))), "{who}: the count comes with the line, at the first second");
+        assert_eq!(time_at(&mut live, &facts, base, ms(12_400)), Some(Some(took_secs(12u64))), "{who}: and goes on by the second");
+        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(46)), Some(Some(took_secs(46u64))), "{who}: through the 35 to 46 s of a Hermes start that waits for its background service");
+        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(151)), Some(Some(took_secs(151u64))), "{who}: and through the minutes of a first start in a new home");
     }
 }
 
@@ -129,7 +129,7 @@ fn the_count_is_of_the_start_and_not_of_the_first_frame_of_a_thread_that_opened_
     let base = Instant::now();
     let facts = start_of("Hermes Agent").began_ago(Duration::from_secs(20));
     let shown = Live::default().lay(Some(&facts), base, false).line.expect("a start that is 20 s old has its line in the first frame");
-    assert_eq!(shown.line.time, Some(took_secs(20)));
+    assert_eq!(shown.line.time, Some(took_secs(20u64)));
     assert!(shown.line.rest.contains("waiting for its background service to start"), "the words of what it waits for and the count are in one line: {:?}", shown.line.rest);
 }
 

@@ -2,7 +2,8 @@
 //! rows it stands under the last row in the room of the working line, it comes six seconds after the start began and not before (fix478, his A998d: it was
 //! two seconds from build240, his A709, and 300 ms before that), it is no row of the list, it goes in the very frame in which the agent says that it is up, and it is not said beside the Thread's own
 //! note of a wake. What it says in each moment, as data, is in `tests/start_line.rs`. No agent runs: the Thread is told by hand, and the time is the
-//! window's motion clock, pinned and moved by the test.
+//! window's motion clock, pinned and moved by the test. The line of an agent whose start takes about a minute (dsh, Hermes Agent) comes with the first second and counts its
+//! seconds as a turn's line does: the last two tests.
 
 use super::edit_and_revert::Boxes;
 use super::*;
@@ -200,4 +201,59 @@ fn a_thread_that_is_woken_keeps_the_pill_that_it_always_had_over_its_field(cx: &
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(boxes.contains_key("chat-edge"), "the pill says that the agent is on its way, as it did before the pack: {:?}", names(&boxes));
     assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "and the line of the start is not there too: {:?}", names(&boxes));
+}
+
+/// The seconds that the line counts, from the name of the box that holds them (`chat-live-time-4s`).
+fn counted(boxes: &Boxes) -> Option<&str> {
+    boxes.keys().find_map(|name| name.strip_prefix("chat-live-time-"))
+}
+
+/// A switch to the agent `who`: the Thread has the rows of an earlier conversation and the agent is not up.
+fn rows_and_agent_not_up(who: &str) -> Vec<Event> {
+    vec![
+        Event::Reset,
+        Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: None },
+        message("an earlier question"),
+        Event::Started,
+        Event::Said { text: "an earlier answer".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_line_of_a_start_that_takes_a_minute_counts_its_seconds_from_the_first_until_the_agent_is_up(cx: &mut TestAppContext) {
+    // dsh and Hermes Agent take about a minute to start, and a switch to either with rows above has this line and no card of an empty Thread: the line comes with the first second and counts as the
+    // line of a turn does, so that the minute is not a standstill.
+    let _home = crate::testkit::vendors::dsh::TestHome::new("start-line-counts");
+    for who in ["dsh", "Hermes Agent"] {
+        let _clock = crate::widgets::step_clock_in_test();
+        let (_guard, handle, terminal, view) = chat_window(cx, true, rows_and_agent_not_up(who));
+        let first = drawn(cx, handle, &view, 860.0, 900.0);
+        assert!(!first.keys().any(|name| name.starts_with("chat-live")), "{who}: nothing in the first frame: {:?}", names(&first));
+        for secs in 1..=3u64 {
+            pass(1000);
+            let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+            assert!(boxes.contains_key("chat-live-line"), "{who}: the line is there from the first second ({secs} s): {:?}", names(&boxes));
+            assert_eq!(counted(&boxes), Some(format!("{secs}s").as_str()), "{who}: it counts the seconds of the start: {:?}", names(&boxes));
+        }
+        pass(9_000);
+        let twelve = drawn(cx, handle, &view, 860.0, 900.0);
+        assert_eq!(counted(&twelve), Some("12s"), "{who}: and goes on by the second: {:?}", names(&twelve));
+        let over = hear(cx, handle, &terminal, &view, vec![Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s-1".into()) }]);
+        assert!(!over.keys().any(|name| name.starts_with("chat-live")), "{who}: the line and its count go in the frame in which the agent is up: {:?}", names(&over));
+    }
+}
+
+#[gpui_kit::test]
+fn the_line_of_any_other_start_has_its_words_and_no_seconds(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, rows_and_agent_not_up(WHO));
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(START_AFTER.as_millis() as u64 + 500);
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(boxes.contains_key("chat-live-line"), "the line has come: {:?}", names(&boxes));
+    assert_eq!(counted(&boxes), None, "an agent whose start is not a long one says what it does and counts nothing: {:?}", names(&boxes));
+    pass(30_000);
+    let late = drawn(cx, handle, &view, 860.0, 900.0);
+    assert_eq!(counted(&late), None, "not later either: the seconds are those of a start that takes a minute: {:?}", names(&late));
 }
