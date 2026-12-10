@@ -955,12 +955,17 @@ pub fn shared_server_holds(thread: &str) -> Result<bool, String> {
 /// caller's own, as the one of an adapter that starts from its folder is.
 fn adapter_command(argv: &[String], bin_dir: Option<&Path>, env: &[(&str, OsString)], cache_home: &Path, own: &dyn Fn(&str) -> bool) -> Command {
     let program = crate::agents::way_to(&argv[0], &crate::agents::search_dirs()).unwrap_or_else(|| PathBuf::from(&argv[0]));
-    let mut run = crate::os_exec::command(program);
+    let mut run = crate::os_exec::command(&program);
     run.args(&argv[1..]);
     for (name, value) in env {
         run.env(name, value);
     }
     if let Some(joined) = bin_dir.and_then(crate::adapters::path_with) {
+        run.env("PATH", joined);
+    } else if bin_dir.is_none()
+        && let Some(joined) = crate::adapters::path_for_launcher(&program)
+    {
+        // `npx` asks `env` for the `node` beside it, in a folder that the PATH of this process may lack (the app opened from the Dock): the folder it was found in is added last.
         run.env("PATH", joined);
     }
     for (name, value) in crate::adapters::direct_env(bin_dir.is_some(), cache_home, own) {
@@ -1402,6 +1407,10 @@ mod late_completion_tests;
 /// The thread that the adapter makes beside a chat to write its title, which the relay leaves alone.
 #[cfg(test)]
 mod ephemeral_thread_tests;
+
+/// The PATH of the line that was given when its `npx` was found in a folder that this process's PATH lacks (b5824).
+#[cfg(test)]
+mod launcher_path_tests;
 
 #[cfg(test)]
 mod tests {

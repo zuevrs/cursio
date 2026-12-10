@@ -325,7 +325,8 @@ impl SettingsView {
     /// Asks the person's shell, out of the way of the window, which of the programs that the folders do not have it has (what version managers make of a PATH). It is asked again
     /// each time the page looks again (`catalogue_look_again`), for an install in a pane may have made a program known to that shell only; never twice at once, and not within
     /// `SHELL_AGAIN` of its last answer, for a login shell reads every startup file the person has. What it answers replaces what it answered before, so that a program that was taken
-    /// away is no longer said to be here. A scripted run says that only its own PATH counts, and then the shell is not asked; a test that did ask once asks no more.
+    /// away is no longer said to be here, unless it was not done in time (asked twice, the second time with half a minute): then what it said before is kept and the silence is no word of
+    /// an agent that was removed. A scripted run says that only its own PATH counts, and then the shell is not asked; a test that did ask once asks no more.
     fn catalogue_ask_shell(&mut self, cx: &mut Context<Self>) {
         #[cfg(all(test, feature = "offscreen"))]
         if self.catalogue.stood_in {
@@ -350,10 +351,12 @@ impl SettingsView {
         let wanted: Vec<String> = wanted.into_iter().collect();
         self.catalogue.shell_busy = true;
         self.catalogue._shell = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { agents::ask_login_shell(&wanted) }).await;
+            let has = cx.background_executor().spawn(async move { agents::ask_login_shell_patiently(&wanted) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.shell_busy = false;
                 this.catalogue.shell_at = Some(std::time::Instant::now());
+                // A shell that was not done in time, twice, is no word that its programs are gone: what it said before stays, with what it said now added.
+                let found = has.over(&this.catalogue.by_shell);
                 if found != this.catalogue.by_shell {
                     this.catalogue.by_shell = found;
                     this.catalogue.refresh(&this.config);

@@ -30,7 +30,9 @@ fn the_adapter_started_from_its_folder_gets_the_cache_and_the_line_that_was_give
     let line = adapter_command(&["npx".to_string(), "-y".to_string(), "@agentclientprotocol/codex-acp".to_string()], None, &env, home, &nobody);
     assert_eq!(given(&line, "NODE_COMPILE_CACHE"), None);
     assert_eq!(given(&line, "CURSIO_CODEX_SOCK"), Some(Some("/run/codex.sock".to_string())));
-    assert_eq!(given(&line, "PATH"), None);
+    // Mended to the new fact: the folder that `npx` was found in is added LAST to the PATH where this process's PATH lacks it, so the line has a PATH on a computer that keeps Node outside it
+    // (`launcher_path_tests`); what stays is that no folder of an adapter is put first on it.
+    assert!(given(&line, "PATH").is_none_or(|path| path.is_some_and(|path| !path.starts_with("/adapters"))));
 }
 
 #[test]

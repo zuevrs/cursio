@@ -1064,6 +1064,10 @@ impl Engine {
     }
 
     pub(super) fn show(&mut self, mut draw: Draw, out: &mut Vec<Out>) {
+        // The session that is being told again had a turn if the person said something in it: `with_instructions_note` does not owe the first turn's note to such a session.
+        if self.is_replaying() && matches!(draw, Draw::Asked(..)) {
+            self.replay_told_person = true;
+        }
         // The title of a call is the command that the agent ran, and a command can be as long as a message: it is told as far as a window takes it
         // (what is longer than one piece of words is cut, with an ellipsis), as a window drops an event of more than `osc::REPORT_LIMIT` bytes whole.
         if let Draw::Began { title, .. } | Draw::Info { title, .. } | Draw::Ended { title, .. } = &mut draw

@@ -870,19 +870,87 @@ pub fn installed(binaries: &[&str], dirs: &[PathBuf]) -> HashSet<String> {
         .collect()
 }
 
+/// How long a login shell is given the first time it is asked, and the second time when the first got no answer: a shell that reads a heavy startup file (a version manager, a prompt that
+/// fetches something) is slow when the Mac has just started or is busy and quick again once the system has its files, so a shell that was too slow is asked once more with time to spare,
+/// where it used to be taken for a shell that has no agent. The second ask runs where the first does, off the window's thread.
+const FIRST_ASK: Duration = Duration::from_secs(6);
+const SECOND_ASK: Duration = Duration::from_secs(30);
+
+/// Why a shell gave no answer at all, which is not the same as an answer of nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The shell could not be started.
+    NotStarted,
+    /// The shell was started and was not done in the time it was given: it was ended with what it had started.
+    TimedOut,
+}
+
+/// A shell that gave no answer: why, and what it said before it was ended (a shell that ran out of time has said some of what it has).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NoAnswer {
+    pub(crate) why: Why,
+    pub(crate) said: String,
+}
+
+/// What a login shell has of the programs that it was asked for. `unanswered` says why the ask did not end by the shell's own word; `found` is then what it said before that, and a name that is not
+/// in it is not known to be missing: what was known before is kept (`over`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShellHas {
+    pub found: HashSet<String>,
+    pub unanswered: Option<Why>,
+}
+
+impl ShellHas {
+    fn answered(found: HashSet<String>) -> ShellHas {
+        ShellHas { found, unanswered: None }
+    }
+
+    /// Whether the shell ended by its own word: what it did not name is missing.
+    pub fn complete(&self) -> bool {
+        self.unanswered.is_none()
+    }
+
+    /// What is known of the shell's programs once it has said this: its answer, in place of what was known, where it was asked to the end; else what was known, with what it said before it was
+    /// ended added, so that a shell that is slow does not take back what it said the time before.
+    pub fn over(self, known: &HashSet<String>) -> HashSet<String> {
+        if self.complete() { self.found } else { known.union(&self.found).cloned().collect() }
+    }
+}
+
 /// Asks the user's own shell, which knows the PATH a terminal would have:
 /// version managers and profile scripts are applied there and nowhere else.
-/// Slow (it starts a login shell), so it runs off the main thread.
+/// Slow (it starts a login shell), so it runs off the main thread. A shell that was not done in time is asked once more (`ask_login_shell_patiently`); the set is empty where it was not done then either.
 pub fn ask_login_shell(binaries: &[String]) -> HashSet<String> {
+    ask_login_shell_patiently(binaries).found
+}
+
+/// `ask_login_shell` that says whether the shell answered: the page that shows what is installed keeps what it knew while the shell is silent, and does not take the silence for an agent that was removed.
+pub fn ask_login_shell_patiently(binaries: &[String]) -> ShellHas {
     let Some(shell) = crate::os_paths::login_shell_path() else {
-        return HashSet::new();
+        return ShellHas::default();
     };
-    ask_shell(&shell, binaries)
+    ask_shell_patiently(&shell, binaries, FIRST_ASK, SECOND_ASK)
+}
+
+/// The ask of `ask_shell_once` with `first` to answer, and, when the shell was not done in that time, once more with `second`; what the first said before it was ended is kept with what the second says.
+pub(crate) fn ask_shell_patiently(shell: &Path, binaries: &[String], first: Duration, second: Duration) -> ShellHas {
+    let has = ask_shell_once(shell, binaries, first);
+    if has.unanswered != Some(Why::TimedOut) {
+        return has;
+    }
+    let mut again = ask_shell_once(shell, binaries, second);
+    again.found.extend(has.found);
+    again
 }
 
 /// `ask_login_shell` for the shell that the caller names: the person's login shell, or the stand-in of a test (the environment is a
-/// process's, shared by every test that runs beside this one, so a test never sets `SHELL`).
+/// process's, shared by every test that runs beside this one, so a test never sets `SHELL`). Asked once, with `FIRST_ASK`: a shell that was not done is told as one that has none of them.
 pub(crate) fn ask_shell(shell: &Path, binaries: &[String]) -> HashSet<String> {
+    ask_shell_once(shell, binaries, FIRST_ASK).found
+}
+
+/// One ask of `shell` for `binaries`, with `wait` to answer; a shell that did not end by itself is told in `unanswered`.
+pub(crate) fn ask_shell_once(shell: &Path, binaries: &[String], wait: Duration) -> ShellHas {
     let names: Vec<&str> = binaries
         .iter()
         .map(String::as_str)
@@ -894,7 +962,7 @@ pub(crate) fn ask_shell(shell: &Path, binaries: &[String]) -> HashSet<String> {
         })
         .collect();
     if names.is_empty() {
-        return HashSet::new();
+        return ShellHas::default();
     }
     let list = names.join(" ");
     let script = match shell.file_name().and_then(|name| name.to_str()) {
@@ -905,23 +973,31 @@ pub(crate) fn ask_shell(shell: &Path, binaries: &[String]) -> HashSet<String> {
             "for c in {list}; type -q $c; and echo cursio-agent:$c; end"
         ),
         // Any other shell (Nushell, tcsh, elvish, xonsh ...) has none of those words, and is not skipped: it is asked with `which`.
-        _ => return ask_with_which(shell, &names),
+        _ => return ask_with_which(shell, &names, wait),
     };
-    parse_answer(&login_shell_output(shell, &script, Duration::from_secs(6)))
+    has_of(login_shell_answer(shell, &script, wait), &parse_answer)
+}
+
+/// What a shell's answer, or its silence, says of the programs: what it said is read in either case, and the silence is told with it.
+fn has_of(said: Result<String, NoAnswer>, read: &dyn Fn(&str) -> HashSet<String>) -> ShellHas {
+    match said {
+        Ok(text) => ShellHas::answered(read(&text)),
+        Err(none) => ShellHas { found: read(&none.said), unanswered: Some(none.why) },
+    }
 }
 
 /// The agents that a shell whose words are not known has. Each is asked as `which NAME`, which nu, tcsh, elvish and xonsh all take (and
 /// `which` of the system is there for any other), the statements one after the other with a semicolon; what the shell prints is read for
 /// the one thing that counts (`ways_to`), whatever the shell makes of it. A shell that has no flag for a login (elvish) fails on `-l -i` and
-/// prints nothing: then the same question is put with `-c` alone.
-fn ask_with_which(shell: &Path, names: &[&str]) -> HashSet<String> {
+/// prints nothing: then the same question is put with `-c` alone. A shell that was not done in time is not asked a second way: it is told as it was.
+fn ask_with_which(shell: &Path, names: &[&str], wait: Duration) -> ShellHas {
     let script = names.iter().map(|name| format!("which {name}")).collect::<Vec<_>>().join("; ");
-    let wait = Duration::from_secs(6);
-    let found = ways_to(&login_shell_output(shell, &script, wait), names);
-    if !found.is_empty() {
-        return found;
+    let read = |text: &str| ways_to(text, names);
+    let first = has_of(login_shell_answer(shell, &script, wait), &read);
+    if !first.found.is_empty() || first.unanswered.is_some() {
+        return first;
     }
-    ways_to(&shell_output(shell, &["-c"], &script, wait), names)
+    has_of(shell_output(shell, &["-c"], &script, wait), &read)
 }
 
 /// Which of `names` a shell's answer to `which` gives a way to: a word that starts at the root, ends in the name, and is a program that is
@@ -938,14 +1014,28 @@ fn ways_to(text: &str, names: &[&str]) -> HashSet<String> {
 }
 
 /// What a script prints when the user's own login shell runs it, as a
-/// terminal's would be started; nothing if it is not done in time.
+/// terminal's would be started; what it said before the time ran out, or nothing, if it is not done in time (`login_shell_answer` tells the two apart).
 pub(crate) fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> String {
+    login_shell_answer(shell, script, wait).unwrap_or_else(|none| none.said)
+}
+
+/// `login_shell_output` for a question whose silence would be taken for an answer of nothing: when the shell is not done in `first`, it is asked once more with `second`, and what it says then is the answer.
+pub(crate) fn login_shell_patiently(shell: &Path, script: &str, first: Duration, second: Duration) -> String {
+    match login_shell_answer(shell, script, first) {
+        Err(NoAnswer { why: Why::TimedOut, .. }) => login_shell_output(shell, script, second),
+        other => other.unwrap_or_else(|none| none.said),
+    }
+}
+
+/// What a script prints when the user's own login shell runs it: `Ok` with what it said (nothing is an answer, a shell that had nothing to say), `Err` for a shell that did not start or was not done in time,
+/// with what it said before it was ended.
+pub(crate) fn login_shell_answer(shell: &Path, script: &str, wait: Duration) -> Result<String, NoAnswer> {
     shell_output(shell, &crate::os_shell::login_args(shell), script, wait)
 }
 
-/// What a script prints when `shell` runs it with `flags` before it (the last of them is the one that takes the script, `-c`); nothing if
-/// the shell does not start or is not done in time.
-fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> String {
+/// What a script prints when `shell` runs it with `flags` before it (the last of them is the one that takes the script, `-c`): `Ok` when the shell ended by itself, whatever it said and however it ended;
+/// `Err(NotStarted)` when it does not start and `Err(TimedOut)` when it is not done in `wait`, where it is ended with all that it started.
+fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> Result<String, NoAnswer> {
     let mut command = crate::os_exec::command(shell);
     command
         .args(flags)
@@ -957,11 +1047,12 @@ fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> S
     // A shell with no terminal of its own cannot disturb ours.
     crate::os_process::lead_session(&mut command);
     let Ok(mut child) = command.spawn() else {
-        return String::new();
+        return Err(NoAnswer { why: Why::NotStarted, said: String::new() });
     };
     let group = child.id() as crate::os_process::Pid;
     let drain = child.stdout.take().map(|stdout| crate::pipe_drain::Drain::start(stdout, MOST_SHELL_SAYS));
     let deadline = Instant::now() + wait;
+    let mut out_of_time = false;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -969,6 +1060,7 @@ fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> S
                 std::thread::sleep(Duration::from_millis(25));
             }
             _ => {
+                out_of_time = true;
                 // What the shell started in the time it had (a `curl`, a version manager) holds the pipe after the shell is gone: the whole group goes, or the reader waits for it.
                 let _ = crate::os_process::kill_hard_group(group);
                 let _ = child.kill();
@@ -977,15 +1069,18 @@ fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> S
             }
         }
     }
-    let Some(drain) = drain else {
-        return String::new();
+    let said = match drain {
+        // The shell has ended, and so has the pipe unless a program that its startup files left running holds it: such a program is no part of the answer, and the answer is what came.
+        Some(drain) => {
+            let (said, ended) = drain.finish(crate::pipe_drain::GRACE);
+            if !ended {
+                let _ = crate::os_process::kill_hard_group(group);
+            }
+            String::from_utf8_lossy(&said).into_owned()
+        }
+        None => String::new(),
     };
-    // The shell has ended, and so has the pipe unless a program that its startup files left running holds it: such a program is no part of the answer, and the answer is what came.
-    let (said, ended) = drain.finish(crate::pipe_drain::GRACE);
-    if !ended {
-        let _ = crate::os_process::kill_hard_group(group);
-    }
-    String::from_utf8_lossy(&said).into_owned()
+    if out_of_time { Err(NoAnswer { why: Why::TimedOut, said }) } else { Ok(said) }
 }
 
 /// The most of what a shell says that is kept: a startup file that prints without end is read to the end of its time and let go.
@@ -1151,6 +1246,9 @@ mod node_dirs_tests;
 mod same_agent_tests;
 #[cfg(test)]
 mod present_tests;
+// A shell that was too slow is told apart from one that had nothing to say, and is asked once more.
+#[cfg(test)]
+mod login_shell_silence_tests;
 
 #[cfg(test)]
 mod tests {

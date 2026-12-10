@@ -585,6 +585,35 @@ pub fn path_with(bin_dir: &Path) -> Option<OsString> {
     std::env::join_paths(places).ok()
 }
 
+/// The value of `PATH` for a program that stands in a folder that the PATH does not name: the PATH as it is, with that folder added LAST, so that whatever the person has first on theirs still
+/// wins. `npx` is a script that asks `env` for `node` by its name, and a window opened from the Dock, or a pane that no login shell began, has a PATH with neither of them in it:
+/// `agents::search_dirs` finds the `npx` of Homebrew, nvm or Volta all the same, the `node` that stands beside it was never on the child's PATH, and the start ended with 127 and
+/// `env: node: No such file or directory`. None where the folder is on the PATH already, or cannot be joined to it: nothing is set and the child inherits as it did.
+pub fn path_with_last(dir: &Path) -> Option<OsString> {
+    path_with_last_in(&std::env::var_os("PATH").unwrap_or_default(), dir)
+}
+
+fn path_with_last_in(old: &OsStr, dir: &Path) -> Option<OsString> {
+    // A PATH with nothing in it has one empty entry when it is cut, and an empty entry is the folder the process is in: it is not carried over.
+    let mut places = if old.is_empty() { Vec::new() } else { crate::os_exec::split_search_path(old) };
+    if places.iter().any(|place| place == dir) {
+        return None;
+    }
+    places.push(dir.to_path_buf());
+    std::env::join_paths(places).ok()
+}
+
+/// The PATH that the line that was given runs with when its program is Node's own (`npx -y PACKAGE`, the fall back from a start from the adapter's folder) and was found by the places that
+/// `agents::search_dirs` looks in, not by the PATH of this process: the folder it stands in, last (`path_with_last`), where the `node` that it asks for is. None for a program that is not
+/// Node's (it has a way of its own to find what it needs), for a name that no folder had (it is left to fail in the words that a missing program fails in) and for a folder that is
+/// on the PATH.
+pub fn path_for_launcher(program: &Path) -> Option<OsString> {
+    if !runs_on_node(program.to_str()?) {
+        return None;
+    }
+    path_with_last(program.parent().filter(|dir| dir.is_absolute())?)
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The roots that Node believes.
 
@@ -1976,3 +2005,7 @@ mod present_tests;
 #[cfg(test)]
 #[path = "adapters_sweep_tests.rs"]
 mod sweep_tests;
+
+#[cfg(test)]
+#[path = "adapters_launcher_path_tests.rs"]
+mod launcher_path_tests;

@@ -901,7 +901,8 @@ pub(super) fn agent_command(start: &Start) -> Built {
     };
     // A bare name is looked for in the folders named from the root only (`agents::on_path`, fix102 s7); a direct start names `node` by the
     // path that `adapters` found.
-    let mut cmd = crate::os_exec::command(if bin_dir.is_some() { PathBuf::from(&argv[0]) } else { crate::agents::on_path(&argv[0]) });
+    let program = if bin_dir.is_some() { PathBuf::from(&argv[0]) } else { crate::agents::on_path(&argv[0]) };
+    let mut cmd = crate::os_exec::command(&program);
     cmd.args(&argv[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
         // The key of this pane is for this program alone: the agent, and what it runs, have no use for it.
@@ -964,6 +965,11 @@ pub(super) fn agent_command(start: &Start) -> Built {
     });
     if let Some(joined) = bin_dir.as_deref().and_then(crate::adapters::path_with) {
         // What the adapter's own programs are looked for in, as `npx` makes it for the package it runs.
+        cmd.env("PATH", joined);
+    } else if bin_dir.is_none()
+        && let Some(joined) = crate::adapters::path_for_launcher(&program)
+    {
+        // The line that was given runs `npx`, which asks `env` for the `node` beside it: where this process's PATH lacks that folder (a window from the Dock, a pane no login shell began) the folder is added last.
         cmd.env("PATH", joined);
     }
     // Node keeps the code it compiled for the adapter between starts (s1 of build89): only for a start from the adapter's folder.

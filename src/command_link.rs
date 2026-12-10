@@ -29,8 +29,10 @@ pub const COMMAND: &str = "cursio";
 pub const LINK_FILE: &str = if cfg!(windows) { "cursio.exe" } else { COMMAND };
 
 /// How long the shell is given to say what its PATH is: a login shell reads every startup file of the person, and some are slow. A shell
-/// that takes longer is left alone and the answer is that it is not known.
+/// that takes longer is asked once more with `ASK_AGAIN` (the system has its files by then), and one that is still not done is left alone and the answer is that it is not known.
 const ASK_FOR: Duration = Duration::from_secs(5);
+/// The time that a shell that was not done in `ASK_FOR` is given the second time.
+const ASK_AGAIN: Duration = Duration::from_secs(30);
 /// What the shell's answer begins with: a startup file may print anything, so only a line with this on it counts.
 const MARK: &str = "cursio-path:";
 
@@ -240,7 +242,7 @@ fn path_from(text: &str) -> Option<Vec<PathBuf>> {
 pub fn shell_path() -> Option<Vec<PathBuf>> {
     let shell = crate::os_paths::login_shell_path()?;
     let script = path_script(shell.file_name()?.to_str()?)?;
-    path_from(&crate::agents::login_shell_output(&shell, script, ASK_FOR))
+    path_from(&crate::agents::login_shell_patiently(&shell, script, ASK_FOR, ASK_AGAIN))
 }
 
 // ---- where things stand -----------------------------------------------------------------------------------------------------------

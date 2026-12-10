@@ -1268,13 +1268,17 @@ impl Workspace {
             .flat_map(|agent| agent.programs().into_iter().map(str::to_string).collect::<Vec<_>>())
             .collect();
         self._scan = Some(cx.spawn(async move |this, cx| {
-            let found = cx
+            let has = cx
                 .background_executor()
-                .spawn(async move { agents::ask_login_shell(&binaries) })
+                .spawn(async move { agents::ask_login_shell_patiently(&binaries) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // A shell that was not done in time, twice, has not said that it has none: the palette asks it again when it is next opened, and what was found stays.
+                if has.unanswered == Some(agents::Why::TimedOut) {
+                    this.scanned = false;
+                }
                 let before = this.found.len();
-                this.found.extend(found);
+                this.found.extend(has.found);
                 if this.found.len() != before {
                     this.refresh_palette(cx);
                 }

@@ -1038,6 +1038,9 @@ impl Engine {
         }
         // Whether the agent told what was said in the session: it did where it was asked to load it.
         let loaded = std::mem::replace(&mut self.replaying, false);
+        // A session that was gone back to by a load, told no message of the person and was not one that failed to tell, was made and never spoken to: it has had no first turn, so the note of the
+        // first turn is still owed to it (`with_instructions_note`). A fork, and a session that is only gone on from (`session/resume`: it tells none of what was said), has had its turns.
+        self.resumed_unprompted = loaded && self.opts.resume.is_some() && self.opts.fork.is_none() && replay_failed.is_none() && !self.replay_told_person;
         // What could not be read of the history is said once, after its rows (`waits.rs`).
         if loaded {
             self.tell_unread_lines(out);

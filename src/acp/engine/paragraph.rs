@@ -71,7 +71,9 @@ impl Engine {
     /// Puts the briefing and the person's own instructions before the words of the FIRST turn, as a note of their own, for an agent that was not told them in its system
     /// prompt: every agent whose card does not say it takes the field, and the others where they did not advertise it. The briefing only while the config's `client_prompt` is
     /// on, as it is in the field; the instructions only where there are some. Said once, so a turn that is sent again carries the
-    /// note it was sent with and no second one. A Thread that goes back to a session or forks one is not told again: that session has had its first turn. A
+    /// note it was sent with and no second one. A Thread that goes back to a session or forks one is not told again: that session has had its first turn. The one
+    /// exception is a session that was gone back to by a load that told no message of the person (`resumed_unprompted`): it was made and never spoken to, so it was never
+    /// given the note, and the note goes with the first words that the person says in it. A
     /// first turn that is a command of the agent (`/review`; `!ls` of omp) goes as it is, since a command is read from the first character of what is sent,
     /// and the note goes with the next turn. What a window shows of the turn is the person's words, with no note in them.
     pub(super) fn with_instructions_note(&mut self, mut prompt: Saying) -> Saying {
@@ -80,7 +82,8 @@ impl Engine {
         }
         let carried_by_the_field = self.can_system_prompt && self.vendor().is_some_and(|card| takes_field(card.id));
         let briefing = self.first_turn_briefing();
-        if self.opts.resume.is_some() || self.opts.fork.is_some() || carried_by_the_field || (briefing.is_none() && self.custom_text().is_empty()) {
+        let had_its_first_turn = self.opts.fork.is_some() || (self.opts.resume.is_some() && !self.resumed_unprompted);
+        if had_its_first_turn || carried_by_the_field || (briefing.is_none() && self.custom_text().is_empty()) {
             self.note_spent = true;
             return prompt;
         }

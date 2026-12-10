@@ -14,7 +14,7 @@ use crate::vendors::VendorId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What the person wrote: two lines and a quotation mark, so that nothing is mended on the way.
-const TEXT: &str = "Answer in French. Keep replies short.\n\nNever use the word \"delve\".";
+pub(super) const TEXT: &str = "Answer in French. Keep replies short.\n\nNever use the word \"delve\".";
 
 // Mended to the new fact (`pack_agents_one_briefing_1128`, rule 8): a Thread that has no field to carry the words is given, at its first turn, the briefing of its Thread AND the person's text, in ONE block, the
 // briefing first (it was the text alone: the Thread told the eleven agents that take no field nothing of where they are). The two lines that say whose each part is are written out here and not made by
@@ -25,7 +25,7 @@ const TEXT: &str = "Answer in French. Keep replies short.\n\nNever use the word 
 const NOTE_ENDS: &str = "End of Cursio's note. The user's own first message follows.";
 
 /// What a Thread of `agent` that has `tools` is told in the note of its first turn, with the person's `text` after the briefing.
-fn note_of(agent: VendorId, tools: ChatTools, text: &str) -> String {
+pub(super) fn note_of(agent: VendorId, tools: ChatTools, text: &str) -> String {
     format!("{}\n\nStanding instructions from the user, set in Cursio's Settings for every agent:\n\n{text}\n\n{NOTE_ENDS}", briefing_part_of(agent, tools))
 }
 
@@ -40,7 +40,7 @@ fn briefing_part_of(agent: VendorId, tools: ChatTools) -> String {
     format!("Cursio, the app this Thread runs in, tells you the following before the user's first message. It is not a message from the user:\n{said}")
 }
 
-fn mine() -> String {
+pub(super) fn mine() -> String {
     TEXT.to_string()
 }
 
@@ -62,7 +62,7 @@ fn takes(said: Value) -> Value {
 }
 
 /// What an agent that does not take the field says in `initialize`.
-fn takes_none() -> Value {
+pub(super) fn takes_none() -> Value {
     json!({"loadSession": true, "sessionCapabilities": {"resume": {}}})
 }
 
@@ -72,12 +72,12 @@ fn thread_of(name: &str) -> Options {
 }
 
 /// A Thread of an agent that has no words of its own for the paragraph, with no tools: what the note tests need and no more.
-fn bare_thread_of(name: &str) -> Options {
+pub(super) fn bare_thread_of(name: &str) -> Options {
     Options { name: Some(name.into()), ..chatty() }
 }
 
 /// A Thread that tells where it runs, whose text is `custom`, and that has heard `capabilities`: the request that begins its session is out.
-fn begun(options: Options, capabilities: Value, custom: fn() -> String) -> Talk {
+pub(super) fn begun(options: Options, capabilities: Value, custom: fn() -> String) -> Talk {
     let mut talk = Talk::new(options);
     talk.engine.tells_where_by(|| true);
     talk.engine.custom_instructions_by(custom);
@@ -101,18 +101,18 @@ fn appended(text: &str) -> Value {
     json!({"mode": "append", "content": [{"type": "text", "text": text}]})
 }
 
-fn say(talk: &mut Talk, text: &str) {
+pub(super) fn say(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: vec![] });
 }
 
 /// The agent ends the turn that is at work well.
-fn finish(talk: &mut Talk) {
+pub(super) fn finish(talk: &mut Talk) {
     let id = last_id(talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
 }
 
 /// The blocks of each prompt that went to the agent, in the order they went, as the texts they carry.
-fn blocks_sent(talk: &Talk) -> Vec<Vec<String>> {
+pub(super) fn blocks_sent(talk: &Talk) -> Vec<Vec<String>> {
     talk.sent
         .iter()
         .filter(|line| line["method"] == "session/prompt")
@@ -257,8 +257,10 @@ fn a_first_turn_that_is_a_command_of_the_agent_goes_as_it_is_and_the_note_goes_w
     assert_eq!(blocks_sent(&talk), [["!ls"]]);
 }
 
+// Mended to the new fact (b5880, rule 8): a session that was gone back to is not told again only where its load told a message of the person, which is what says that it had its first turn; a load that
+// told none is the session of a Thread that was never spoken to, and it is told (`resume_note.rs`). The resume here tells the first message of the session, as every agent that loads one does.
 #[test]
-fn a_thread_that_goes_back_to_a_session_or_forks_one_is_not_told_again_at_its_first_turn() {
+fn a_thread_that_goes_back_to_a_session_that_told_its_first_turn_or_forks_one_is_not_told_again_at_its_first_turn() {
     for (what, options) in [
         ("resume", Options { resume: Some("old".into()), ..bare_thread_of("omp") }),
         ("fork", Options { fork: Some("source".into()), ..bare_thread_of("omp") }),
@@ -267,6 +269,9 @@ fn a_thread_that_goes_back_to_a_session_or_forks_one_is_not_told_again_at_its_fi
         let mut talk = begun(options, capabilities, mine);
         let begins = talk.sent.iter().find(|line| line["method"].as_str().is_some_and(|method| method.starts_with("session/") && method != "session/prompt")).expect("a request").clone();
         let before = talk.sent.len();
+        if what == "resume" {
+            in_session(&mut talk, "old", user_said("m1", "fix the parser"));
+        }
         talk.hears(json!({"jsonrpc": "2.0", "id": begins["id"], "result": {"sessionId": "s1"}}));
         // A fork is gone back to what it made, so that what was said in it is shown: one more request to answer before the first message goes.
         if talk.sent.len() > before && talk.sent_methods().last().map(String::as_str) == Some("session/load") {

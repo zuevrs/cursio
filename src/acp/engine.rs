@@ -955,6 +955,10 @@ pub struct Engine {
     /// The first turn of this engine has been looked at for the note of the person's instructions (`with_instructions_note`): it carried the note, or
     /// the session was gone back to or the field carried the text, so no turn after it does. A first turn that is a command of the agent leaves it unset.
     note_spent: bool,
+    /// A message of the person was told while a session that was gone back to was being told again: that session has had a turn (`with_instructions_note`).
+    replay_told_person: bool,
+    /// The session was gone back to by a load that told no message of the person and did not fail to tell: it was made and never spoken to, so the note of the first turn is still owed to it (`with_instructions_note`).
+    resumed_unprompted: bool,
     /// Whether the paragraph also says what a reply may draw (the config's `draw_visuals`), asked at the same requests. `cursio acp` sets it (`tells_visuals_by`); an engine that nobody set it for says nothing of it.
     tells_visuals: fn() -> bool,
     /// Whether the requests that begin a session of Claude Code ask for summaries of its thoughts (the config's `thinking_summaries`, `thinking_summaries.rs`), asked at the same requests. `cursio acp`
@@ -1281,6 +1285,8 @@ impl Engine {
             custom_by: super::system_paragraph::no_custom,
             custom: std::sync::OnceLock::new(),
             note_spent: false,
+            replay_told_person: false,
+            resumed_unprompted: false,
             tells_visuals: super::system_paragraph::never,
             thinking_summaries: super::system_paragraph::never,
             can_image: false,

@@ -1349,3 +1349,7 @@ mod sign_in_late_window;
 mod cut_lines_told;
 // A call that failed made no change: what it was first told with is not told as lines of its finished row, whether the agent says words of its own with the failure or none.
 mod failed_edit_not_counted;
+// The PATH of a start by `npx` found in a folder that the process's PATH lacks (b5824).
+mod launcher_path;
+// A session gone back to that was never spoken to is given the note of the first turn with the first words (b5880).
+mod resume_note;
