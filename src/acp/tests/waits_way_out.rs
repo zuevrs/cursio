@@ -428,3 +428,24 @@ fn a_window_that_comes_back_in_the_middle_of_a_turn_is_told_each_row_once_and_th
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
     assert_eq!(prompts_sent(&talk), ["go", "and then the docs"]);
 }
+
+#[test]
+fn a_window_that_comes_back_after_the_turn_ended_is_told_every_row_once_and_nothing_at_work() {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.engine.watches_waits();
+    talk.up();
+    talk.update(said("All done."));
+    let id = last_prompt(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    let mut before = Window::default();
+    before.take(&mut talk);
+    assert!(before.log.working.is_none(), "the turn is over");
+    // The link of the window drops while the turn ends, and is made again: what it was told is the end, and no row twice.
+    for _ in 0..2 {
+        talk.says(chat::Input::Resend);
+        let mut after = Window::default();
+        after.take(&mut talk);
+        assert_eq!(after.log.items.to_vec(), before.log.items.to_vec(), "every row once, as it was");
+        assert!(after.log.working.is_none(), "and nothing is said to be at work");
+    }
+}
