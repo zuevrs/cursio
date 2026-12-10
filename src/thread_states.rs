@@ -324,9 +324,12 @@ pub(crate) fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
     (words, details)
 }
 
-/// What the engine puts in front of the agent's own words when the agent would not give a session, a new one or the one that was asked for. They are the engine's, read as it
-/// wrote them, and are English in every language (`language_tests::READ_BACK`).
-pub(crate) const NO_SESSION: &str = "no session: ";
+/// The words after what the engine puts in front of the agent's own words when the agent would not give a session, a new one or the one that was asked for; none where `text` does not
+/// begin so. The prefix is the engine's, read as it wrote it, and is English in every language (`language_tests::READ_BACK`). It is cut off here and kept in no name of its own: held in a
+/// constant it would count as a sentence of the window outside `tr!` (`words_test`), and it is a mark.
+pub(crate) fn after_no_session(text: &str) -> Option<&str> {
+    text.strip_prefix("no session: ")
+}
 
 /// What a failure says, as a person reads it: without the program's own prefix, and without the id of the session, which what
 /// is drawn is about already. `Internal error (the reason)` is the name of a code and then the reason: the reason is what is said. So is
@@ -335,7 +338,7 @@ pub(crate) const NO_SESSION: &str = "no session: ";
 /// six agents that were asked for a session that is not there are in `failed_load_tests`.
 pub fn failure_words(raw: &str, session: Option<&str>) -> String {
     let text = raw.trim();
-    let text = text.strip_prefix(NO_SESSION).unwrap_or(text);
+    let text = after_no_session(text).unwrap_or(text);
     let text = without_code_name(text);
     let mut text = text.trim().to_string();
     if let Some(id) = session.filter(|id| !id.is_empty()) {

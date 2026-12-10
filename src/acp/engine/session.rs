@@ -211,7 +211,7 @@ impl Engine {
     }
 
     /// What the engine tells of a request for a session that the agent answered with an error: `no session: ` and the words of the answer. The window takes the first words off where it shows the rest
-    /// (`thread_states::NO_SESSION`), and tells a start that was refused from a program that stopped by them.
+    /// (`thread_states::after_no_session`), and tells a start that was refused from a program that stopped by them.
     fn no_session_after(said: &str) -> String {
         format!("no session: {said}")
     }
@@ -857,6 +857,12 @@ impl Engine {
         self.thinking_summaries = by;
     }
 
+    /// Asks the agent for a session of its own in the folder of this Thread, with the servers it was told of: the one request that every way of beginning afresh sends (`new_session`).
+    fn ask_for_a_session_of_its_own(&mut self, id: u64, cwd: &str, servers: &Value, out: &mut Vec<Out>) {
+        self.enter(Phase::Session(id));
+        out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         // The agent that signed itself in did: the Thread is told that it is not signing in any more.
         if matches!(self.phase, Phase::Auth(_)) {
@@ -875,8 +881,7 @@ impl Engine {
                         let words = tr_f!("{} cannot fork a session. Cursio starts a new session with what was said before\u{2026}", self.who);
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                         self.fork_fallback_note = Some(words);
-                        self.enter(Phase::Session(id));
-                        out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+                        self.ask_for_a_session_of_its_own(id, &cwd, &servers, out);
                         return;
                     }
                     return self.fatal(tr_f!("{} cannot fork a session", self.who), out);
@@ -893,8 +898,7 @@ impl Engine {
                 out.push(Out::Agent(request(id, method, params)));
                 return;
             }
-            self.enter(Phase::Session(id));
-            out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+            self.ask_for_a_session_of_its_own(id, &cwd, &servers, out);
             return;
         };
         // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
@@ -909,8 +913,7 @@ impl Engine {
             // session). It never begins a new one without saying; a program with no window to say it to ends, as it did.
             self.opts.resume = None;
             self.replay_failed = Some(tr_f!("Started a new session: {} cannot go back to an earlier one", self.who));
-            self.enter(Phase::Session(id));
-            out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
+            self.ask_for_a_session_of_its_own(id, &cwd, &servers, out);
             return;
         } else {
             self.fatal("this agent cannot go back to a session of an earlier time".to_string(), out);

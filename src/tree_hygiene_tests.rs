@@ -30,6 +30,16 @@ fn strangers_read(path: &str) -> bool {
     path == "README.md" || ["src/", "docs/", "release/", ".github/"].iter().any(|folder| path.starts_with(folder))
 }
 
+/// The folders that hold recordings of what real agents wrote, byte for byte (a scrub of a recording takes out a person's paths and secrets and nothing else). The name that an agent gives the file of
+/// rules that it reads is the agent's own word for its own file, and the recordings of more agents come with every pack that tests one, so it is not counted there: a recording is read for the other
+/// four words only, and a note that stands beside one (`.md`) is read like any text.
+const RECORDINGS: &[&str] = &["src/acp/tests/captures/", "src/acp/tests/wires/", "src/vendors/real_screens/", "src/vendors/traces/"];
+
+/// Whether `path` is a recording (`RECORDINGS`).
+fn is_a_recording(path: &str) -> bool {
+    RECORDINGS.iter().any(|folder| path.starts_with(folder)) && !path.ends_with(".md")
+}
+
 /// Whether `needle` stands in `lowered` at the start of a word, and, with `whole`, ends a word too (the way a word is `\w+`: letters, digits and `_`).
 fn has_word(lowered: &str, needle: &str, whole: bool) -> bool {
     let in_word = |c: char| c.is_alphanumeric() || c == '_';
@@ -40,9 +50,10 @@ fn has_word(lowered: &str, needle: &str, whole: bool) -> bool {
     })
 }
 
-/// Whether the line names the workshop: the path and the file of rules as they are written, the three words of prose without regard to case.
-fn names_the_workshop(line: &str) -> bool {
-    if line.contains(THE_PATH) || line.contains(THE_RULES_FILE) {
+/// Whether the line names the workshop: the path and the file of rules as they are written, the three words of prose without regard to case. In a recording (`recorded`) the file of rules is not
+/// counted: it is what the agent said.
+fn names_the_workshop(line: &str, recorded: bool) -> bool {
+    if line.contains(THE_PATH) || (!recorded && line.contains(THE_RULES_FILE)) {
         return true;
     }
     let lowered = line.to_lowercase();
@@ -96,10 +107,8 @@ const PRODUCT_PLACES: &[(&str, usize, &str)] = &[
     // gone, and the Customize slice and the sheet's list of files still name them): `agent_sheet/newer_cards_tests.rs` and the cards of Antigravity, Claude Code, Codex, Cursor Agent, Devin, Droid, Grok, Hermes Agent, OpenCode and pi.
     ("docs/REFERENCE.md", 1, "the manual names the rules files that a Thread watches for a change"),
     ("src/acp/engine/instructions.rs", 2, "the list of the rules files that a session watches"),
-    ("src/acp/tests/captures/", 16, "recordings of what real agents wrote, which name the rules file in the words of their own commands and in the file that the init of Hermes Agent writes"),
     ("src/acp/tests/failures_told.rs", 1, "the text that pi prints at its start lists the rules file it read"),
     ("src/acp/tests/instruction_files.rs", 58, "the tests of the note that a rules file changed write and name that file"),
-    ("src/acp/tests/wires/", 3, "recordings of what real agents wrote, which name the rules file they read"),
     ("src/agent_sheet/newer_cards_tests.rs", 12, "the tests of the settings sheets of Droid, Devin, Grok and Hermes Agent: the rules files that each reads, and the files that the tests make"),
     ("src/agent_sheet/test_home.rs", 1, "a project with a rules file, for the agent sheet's tests"),
     ("src/agent_sheet/tests.rs", 25, "the agent sheet says which rules file each agent reads, and its tests make the files"),
@@ -138,11 +147,8 @@ const PRODUCT_PLACES: &[(&str, usize, &str)] = &[
     ("src/vendors/hermes_tests/home.rs", 2, "the tests of that fact: the rules files that its Customize page lists"),
     ("src/vendors/opencode.rs", 5, "a fact about the agent: which rules file it reads, and in what order"),
     ("src/vendors/pi.rs", 6, "a fact about the agent: which rules file it reads, and in what order"),
-    ("src/vendors/real_screens/", 15, "recordings of the screens of real agents, which show the rules file they read"),
     ("src/vendors/rules_file.rs", 2, "a fact about the agent: which rules file Codex reads, and the test that says it"),
     ("src/vendors/settings_sheet.rs", 1, "the rules file that every agent that reads it has in a project"),
-    // Mended to the new fact (the recordings of 2026-12-06 in `vendors/traces/`): each keeps an agent's own words for its commands, and those of OpenCode (`init`) and Droid (a skill's text) name the rules file.
-    ("src/vendors/traces/", 6, "recordings of what real agents wrote, which name the rules file in the words of their own commands"),
     ("src/workspace/card/preview/front_matter_tests.rs", 1, "a rules file with a header, shown as a page"),
     ("src/workspace/card/preview/lines.rs", 1, "a rules file with a header, shown as a page: the code that draws it"),
 ];
@@ -162,7 +168,8 @@ fn no_line_names_a_tool_of_the_workshop_but_in_the_places_of_the_product() {
             continue; // a picture, a font, a recording: not text
         }
         let text = String::from_utf8_lossy(&bytes);
-        let lines: Vec<(usize, String)> = text.lines().enumerate().filter(|(_, line)| names_the_workshop(line)).map(|(at, line)| (at + 1, crate::graphemes::head(line.trim(), 140).to_string())).collect();
+        let recorded = is_a_recording(name);
+        let lines: Vec<(usize, String)> = text.lines().enumerate().filter(|(_, line)| names_the_workshop(line, recorded)).map(|(at, line)| (at + 1, crate::graphemes::head(line.trim(), 140).to_string())).collect();
         if !lines.is_empty() {
             found.insert(name.clone(), lines);
         }

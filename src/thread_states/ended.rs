@@ -242,9 +242,9 @@ fn says_it_in_the_band(items: &[Item], at: usize, text: &str) -> bool {
     !is_no_session_note(text) || items.iter().take(at).all(|item| matches!(item, Item::User { .. } | Item::Note { .. }))
 }
 
-/// Whether `text` is the engine's note of a session that the agent would not give, with what the agent said after it (`super::NO_SESSION`).
+/// Whether `text` is the engine's note of a session that the agent would not give, with what the agent said after it (`super::after_no_session`).
 fn is_no_session_note(text: &str) -> bool {
-    text.trim_start().starts_with(super::NO_SESSION)
+    super::after_no_session(text.trim_start()).is_some()
 }
 
 /// The program's last words when an agent ended: the quiet technical note (`bad: false`) immediately after the last end-of-agent note

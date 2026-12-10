@@ -3078,6 +3078,7 @@ signing in: {}	выполняется вход: {}
 {} does not take tools, so this Thread has none of Cursio's tools	{} не принимает инструменты, поэтому в этом Треде нет инструментов Cursio
 {} cannot fork a session. Cursio starts a new session with what was said before…	{} не умеет ответвлять сессию. Cursio начинает новую сессию с тем, что было сказано раньше…
 {} cannot fork a session	{} не умеет ответвлять сессию
+Started a new session: {} cannot go back to an earlier one	Начата новая сессия: {} не умеет возвращаться к прежней
 The agent made no fork. Cursio starts a new session with what was said before…	Агент не сделал ответвление. Cursio начинает новую сессию с тем, что было сказано раньше…
 Forked, but the agent would not show what was said in the new session: {}	Ответвлено, но агент не показал, что было сказано в новой сессии: {}
 The fork failed ({}). Cursio starts a new session with what was said before…	Ответвление не удалось ({}). Cursio начинает новую сессию с тем, что было сказано раньше…
@@ -3087,6 +3088,7 @@ effort `{requested}` is not offered by {} (it offers no effort)	усилие `{r
 mode `{requested}` is not offered by {} (it offers no mode)	режим `{requested}` не предлагается {} (режимов он не предлагает)
 effort `{requested}` is not offered by {} (offered: {})	усилие `{requested}` не предлагается {} (предлагается: {})
 mode `{requested}` is not offered by {} (offered: {})	режим `{requested}` не предлагается {} (предлагается: {})
+{} does not support this	{} этого не поддерживает
 no answer	нет ответа
 # src/acp/engine/text_only.rs
 {name} was not sent: this model takes no pictures	{name}: не отправлено — эта модель не принимает картинки
