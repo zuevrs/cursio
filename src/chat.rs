@@ -2615,6 +2615,10 @@ impl ChatLog {
                     // opened beside this one asks for (it begins with this `Reset`) must not empty a window that has one of them open: nothing would tell it the list again.
                     login_providers: self.login_providers.take(),
                     logout_accounts: self.logout_accounts.take(),
+                    // The same goes for the tree of the session and for omp's side questions (`/tree`, `/btw`): told to the window that asked for them (`Input::ReadTree`, `Input::ReadBtw`) and to none
+                    // that comes later, and the telling again is of the same session. The answer of a side question that is being written goes on arriving into the topic that the window has.
+                    tree: self.tree.take(),
+                    btw: std::mem::take(&mut self.btw),
                     ..ChatLog::default()
                 };
                 if let Some((text, files)) = early {
@@ -4671,6 +4675,10 @@ mod printing_tests;
 /// The lists of omp's sign-in and sign-out windows are not taken from an open window by another window's telling again.
 #[cfg(test)]
 mod reset_keeps_omp_lists_tests;
+
+/// The tree of a session and omp's side questions are not taken from an open window by another window's telling again either.
+#[cfg(test)]
+mod reset_keeps_omp_panels_tests;
 
 #[cfg(test)]
 mod tests {

@@ -1854,6 +1854,12 @@ mod agent_window_chrome_tests;
 // An agent that signs in at the terminal of its pane keeps that screen in the window that takes it in or is given it back: the Thread is not drawn over the choice it is at.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_sign_in_tests;
+// The settings that are changed, the size of the letters and the side the system turns to while an agent is out in a window of its own reach that window as they reach the first one.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_follow_tests;
+// A session that a pane of an agent's window holds is found from the window of another agent of the same first window, and so is it from the first window.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_holder_tests;
 // A card of a pane's head opens at the size it keeps: its first frame is as big as its last.
 #[cfg(all(test, feature = "offscreen"))]
 mod card_first_frame_tests;

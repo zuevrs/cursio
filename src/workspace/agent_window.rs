@@ -86,6 +86,9 @@ pub(in crate::workspace) struct Home {
     /// The workspace of that window: it tells again what the shell is to hear, and takes the agent back.
     pub(in crate::workspace) workspace: WeakEntity<Workspace>,
     pub(in crate::workspace) window: AnyWindowHandle,
+    /// The workspace of the window of the agent itself, once it is made: told from the other windows of agents of the same home, which are looked in for a session that a pane holds, without
+    /// reading this one (it is being updated when it asks).
+    pub(in crate::workspace) own: Option<gpui_kit::EntityId>,
 }
 
 /// A pane that is carried from one window to the other: the program's own entity, which is the same in both, and what the window it leaves says of it. The views of the pane
@@ -271,7 +274,7 @@ impl Workspace {
             .with_right_width(chrome.sidebar_width_right)
             .with_past(!chrome.list_past_off);
         workspace.screen_first = chrome.screen_first;
-        workspace.agent = Some(home);
+        workspace.agent = Some(Home { own: Some(cx.entity_id()), ..home });
         workspace.start_looking_for_quiet(window, cx);
         workspace
     }
@@ -339,7 +342,7 @@ impl Workspace {
             bounds,
             // The screen is named where the system has to be told it, which is Windows (`app::saved_place_on_windows`); a Mac's first window names none (`app::saved_place`), and so does this one.
             display: if cfg!(windows) { window.display(cx).map(|display| display.id()) } else { None },
-            home: Home { workspace: cx.entity().downgrade(), window: window.window_handle() },
+            home: Home { workspace: cx.entity().downgrade(), window: window.window_handle(), own: None },
             chrome: self.chrome_for_a_window(),
         }
     }
@@ -709,6 +712,63 @@ impl Workspace {
         }
     }
 
+    /// The settings changed (`old` to `new`): the windows that hold an agent of this window take them up as the windows of the shell do (`Shell::apply_config`). They are no part of the
+    /// shell's list, so what the shell does not hand them they never hear: a look or a setting that was changed while an agent was out stood as it was there until the agent came back.
+    pub(crate) fn follow_in_agent_windows(&self, old: &Config, new: &Config, cx: &mut Context<Self>) {
+        for seat in &self.moved {
+            let _ = seat.window.update(cx, |_, window, cx| {
+                let _ = seat.workspace.update(cx, |workspace, cx| workspace.follow_config(old, new, window, cx));
+            });
+        }
+    }
+
+    /// The system turned light or dark: the windows that hold an agent of this window put on the look of that side as the shell's windows do (`Shell::system_look_is`), when they are in
+    /// `auto`. Whether one of them changed its look.
+    pub(crate) fn follow_system_in_agent_windows(&self, system: crate::theme::Appearance, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
+        for seat in &self.moved {
+            let _ = seat.window.update(cx, |_, window, cx| {
+                changed |= seat.workspace.update(cx, |workspace, cx| workspace.follow_system(system, window, cx)).unwrap_or(false);
+            });
+        }
+        changed
+    }
+
+    /// What the settings say now, taken up by this window as the shell has its own windows take it: the options of the window (`apply_config`), and the look that is put on again with
+    /// the window itself (the scheme, the style, the colours of the terminals, the contrast, the tint, the colours of a change, the glass).
+    fn follow_config(&mut self, old: &Config, new: &Config, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_config(new, cx);
+        if new.theme != old.theme {
+            self.choose_theme(new.theme, window, cx);
+        } else if new.theme == crate::config::ThemeChoice::Auto && new.theme_pair() != old.theme_pair() {
+            let system = super::theme_pair::system_appearance(cx);
+            self.follow_system(system, window, cx);
+        }
+        if new.interface_style != old.interface_style {
+            self.set_interface_style(new.interface_style, window, cx);
+        }
+        let extended = |config: &Config| (config.terminal.extended_palette_for(true), config.terminal.extended_palette_for(false));
+        if extended(new) != extended(old) {
+            let (dark, light) = extended(new);
+            self.set_extended_palettes(dark, light, window, cx);
+        }
+        if new.terminal.display_p3 != old.terminal.display_p3 {
+            self.set_display_p3(new.terminal.display_p3, window, cx);
+        }
+        if new.text_contrast != old.text_contrast {
+            self.set_text_contrast(new.text_contrast, window, cx);
+        }
+        if new.tint_with_theme != old.tint_with_theme {
+            self.set_tint_with_theme(new.tint_with_theme, window, cx);
+        }
+        if new.diff_colours != old.diff_colours {
+            self.set_diff_colours(new.diff_colours, window, cx);
+        }
+        if new.glass_amount != old.glass_amount {
+            self.set_glass_amount(new.glass_amount, window, cx);
+        }
+    }
+
     /// The news of a pane that is in a window of its own is for that window, which has the pane: told there, and no longer this window's. A pane that appears because an agent of
     /// that window started it (a helper) is for that window too. Whether it was.
     pub(in crate::workspace) fn tell_agent_window(&mut self, news: &News, cx: &mut Context<Self>) -> bool {
@@ -732,8 +792,12 @@ impl Workspace {
 
     /// The pane of a window of an agent that is in `session` and has not ended, with the name of its tab: a session that a pane holds is not gone back to a second time, wherever the pane
     /// is (`holder_of_session`). Of the panes that one window holds, the first one by its number is told.
-    pub(in crate::workspace) fn moved_holder_of_session(&self, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
+    /// `except` is the window that asks, which has checked its own panes already and is being updated: its workspace is not read.
+    pub(in crate::workspace) fn moved_holder_of_session(&self, session: &str, except: Option<gpui_kit::EntityId>, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
         self.moved.iter().find_map(|seat| {
+            if except == Some(seat.workspace.entity_id()) {
+                return None;
+            }
             let workspace = seat.workspace.upgrade()?;
             let workspace = workspace.read(cx);
             let (id, ix) = workspace
@@ -747,11 +811,13 @@ impl Workspace {
     }
 
     /// The same for the panes of the window this one came from, asked in a window of an agent: the session of a pane of the first window is not gone back to a second time either, and
-    /// the window says where it is (`reveal` brings that window to the front).
+    /// the window says where it is (`reveal` brings that window to the front). So are the panes of the other windows of agents of that window: an agent that is out in one window is not
+    /// started a second time from another.
     pub(in crate::workspace) fn home_holder_of_session(&self, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
-        let home = self.agent.as_ref()?.workspace.upgrade()?;
+        let link = self.agent.as_ref()?;
+        let home = link.workspace.upgrade()?;
         let home = home.read(cx);
-        home.own_holder_of_session(PaneId::MAX, session, cx)
+        home.own_holder_of_session(PaneId::MAX, session, cx).or_else(|| home.moved_holder_of_session(session, link.own, cx))
     }
 
     /// How many panes of the windows of agents ask for a look: the first window counts them with its own, for the chip of the computer and the Dock.

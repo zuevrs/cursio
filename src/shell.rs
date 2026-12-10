@@ -1842,6 +1842,12 @@ impl Shell {
                 workspace.update(cx, |workspace, cx| workspace.apply_config(&new, cx));
             }
         }
+        // The windows that hold an agent taken out of one of these are windows of the app too, and are no part of the list: they take up what the settings say as the list does.
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.follow_in_agent_windows(&old, &new, cx));
+            }
+        }
         if new.theme != old.theme {
             for machine in &self.list {
                 if let Slot::Ready { workspace, .. } = &machine.slot {

@@ -574,6 +574,9 @@ impl Engine {
         // Where the agent signed itself in, the Thread was told, and is told that it does not any more: what comes after (the card again, or the end) says why.
         if matches!(self.phase, Phase::Auth(_)) {
             self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
+            // The attempt is over, and no request has the id 0 (as for one that lapsed): a window that asks for the Thread again while the ways are asked once more is not told that it
+            // goes on (`sign_in_by_agent_told`), which would put every window back to waiting for a browser, with the question that is to be answered under it.
+            self.enter(Phase::Auth(0));
         }
         // The sign-in went well and the provider refused the account all the same: another way in from the same list would meet the same words, so it is not asked for again.
         if failure.refuses_the_account() {

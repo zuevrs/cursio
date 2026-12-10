@@ -22,6 +22,8 @@ impl Shell {
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 moved |= workspace.update(cx, |workspace, cx| workspace.follow_system(system, window, cx));
+                // The windows that hold an agent taken out of this one are windows of the app: they are no part of the list, and turn with the system as it does.
+                moved |= workspace.update(cx, |workspace, cx| workspace.follow_system_in_agent_windows(system, cx));
             }
         }
         if !moved {

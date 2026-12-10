@@ -300,9 +300,13 @@ impl Workspace {
         }
         self.font_size = size;
         self.touch(cx);
-        let size = gpui_kit::px(self.font_size);
+        let letters = gpui_kit::px(self.font_size);
         for pane in self.panes.values() {
-            pane.view.update(cx, |view, cx| view.set_font_size(size, cx));
+            pane.view.update(cx, |view, cx| view.set_font_size(letters, cx));
+        }
+        // The windows that hold an agent taken out of this one wear the size too: the shell hands the news of a zoom to the other windows of its list, and these are none of them.
+        for seat in &self.moved {
+            let _ = seat.workspace.update(cx, |workspace, cx| workspace.sync_font_size(size, cx));
         }
         cx.notify();
     }

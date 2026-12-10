@@ -247,6 +247,9 @@ pub(super) struct Telling {
     /// The subagents that omp runs, as the agent's updates told of them: what a window is told is all of them, each time.
     pub(super) roster: plan::Roster,
     pub(super) kept: VecDeque<chat::Event>,
+    /// The numbers of the questions that were told and are not answered yet. What is kept is cut from its oldest end when it is more than the budget, and a question that stands is not
+    /// old: it is what the agent waits for, and a window that comes later has to be asked it (`keep_one`).
+    standing: Vec<u64>,
     /// About how much is kept, in bytes.
     pub(super) size: usize,
     /// What it is doing now, if it is at work.
@@ -352,6 +355,11 @@ impl Telling {
     }
 
     fn keep_one(&mut self, event: &chat::Event) {
+        match event {
+            chat::Event::Ask { id, .. } if !self.standing.contains(id) => self.standing.push(*id),
+            chat::Event::Answered { id, .. } => self.standing.retain(|standing| standing != id),
+            _ => {}
+        }
         // An ask told again (it has more or fewer behind it) is the same ask: what a window that comes late is told is the latest of it.
         if let chat::Event::Ask { id, .. } = event
             && let Some(kept) = self.kept.iter_mut().rev().find(|kept| matches!(kept, chat::Event::Ask { id: was, .. } if was == id))
@@ -376,8 +384,10 @@ impl Telling {
         // The oldest go first, and the newest never does: one update that was heavier than all that is kept would take every other
         // with it, and itself, and leave a window that comes late with a conversation that has nothing in it (an agent that tells
         // an old session of 4,000 turns, all at once, does as much).
+        // A question that stands is kept past that: it goes when it is answered, with the rest that is as old.
         while (self.size > MOST_KEPT || self.kept.len() > MOST_KEPT_EVENTS) && self.kept.len() > 1 {
-            let Some(old) = self.kept.pop_front() else {
+            let oldest = self.kept.iter().position(|kept| !matches!(kept, chat::Event::Ask { id, .. } if self.standing.contains(id)));
+            let Some(old) = oldest.filter(|at| at + 1 < self.kept.len()).and_then(|at| self.kept.remove(at)) else {
                 break;
             };
             self.size = self.size.saturating_sub(Self::weight(&old));

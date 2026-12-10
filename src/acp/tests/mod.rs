@@ -1357,3 +1357,9 @@ mod launcher_path;
 mod resume_note;
 // A patch that moves a file tells the lines of its hunks under the new name, and a file that is only moved is told by it too.
 mod patch_move;
+// Windows on one Thread under random sequences: a world with windows that come, go, are cut and ask again, against the same world with one window that hears everything.
+mod window_set_model;
+// A question that the agent still waits for is told to a window that comes late, however much was said after it.
+mod ask_kept_past_budget;
+// The agent's own sign-in failed and the ways are asked again: a window that asks for the Thread after it is told the question and no sign-in that goes on.
+mod sign_in_failed_late_window;

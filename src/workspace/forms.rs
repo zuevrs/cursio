@@ -1091,7 +1091,7 @@ impl Workspace {
             return None;
         }
         self.own_holder_of_session(for_pane, wanted, cx)
-            .or_else(|| self.moved_holder_of_session(wanted, cx))
+            .or_else(|| self.moved_holder_of_session(wanted, None, cx))
             .or_else(|| self.home_holder_of_session(wanted, cx))
     }
 
