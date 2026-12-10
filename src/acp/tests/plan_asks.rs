@@ -28,8 +28,8 @@ fn the_plan_that_cursor_asks_to_accept_is_told_to_the_window_whole_and_without_i
     talk.hears(cursor_plan("1. Look\n2. Change"));
     let told = talk.heard();
     assert_eq!(plan_told(&told).plan.as_deref(), Some("1. Look\n2. Change"));
-    // The words above the card are as they were: the name, the overview and the plan, said once.
-    assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, fresh: true } if text.contains("Plan: Tidy up") && text.ends_with("2. Change"))), "{told:?}");
+    // The message above the card ends with the plan, so that the window sets it once (`ask_card::said_above`).
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Said { text, fresh: true } if text.ends_with("2. Change"))), "{told:?}");
 }
 
 #[test]

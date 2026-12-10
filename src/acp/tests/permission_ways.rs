@@ -1,5 +1,5 @@
 //! The ways to answer a permission, for every agent that has a capture of an ask in `src/vendors/traces/`: the Thread tells each option as what the agent's own `kind` of it says, in the agent's order,
-//! whichever option is chosen goes back by the id the agent gave it, and a card that is let go of is answered `cancelled`. Gemini CLI, Grok and Droid have a whole turn of a real ask in `real_asks`
+//! whichever option is chosen goes back by the id the agent gave it, and a card that is let go of is answered with the option that the agent itself listed for no. Gemini CLI, Grok and Droid have a whole turn of a real ask in `real_asks`
 //! and the replays of `trace_tests` answer the three traces that ask with the option that allows once; the frames here are the request of the ask alone, so that every option of it is tried.
 
 use super::dialect_helpers::{say, thread_of};
@@ -75,15 +75,19 @@ fn whichever_option_of_a_captured_ask_is_chosen_goes_back_by_the_id_the_agent_ga
 }
 
 #[test]
-fn a_card_of_a_captured_ask_that_is_let_go_of_is_answered_cancelled_and_nothing_is_allowed_by_itself() {
+fn a_card_of_a_captured_ask_that_is_let_go_of_is_answered_with_the_agents_own_no_and_nothing_is_allowed_by_itself() {
     for (vendor, file) in CAPTURES {
         for ask in asks_in(file) {
+            let options = options_of(&ask);
             let (mut talk, id, _) = waiting(vendor, &ask);
             // Nothing went back before the person chose: the Thread does not allow a call of an agent that it was asked about.
             assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "{file}: {:?}", talk.sent_methods());
             talk.says(chat::Input::Answer { ask: id, choice: None });
             let sent = talk.sent.last().expect("an answer");
-            assert_eq!(sent["result"]["outcome"]["outcome"], "cancelled", "{file}");
+            // Every captured ask lists a way to say no: it is the one that goes back (an agent that lists none is answered `cancelled`).
+            let listed = |kind: &str| options.iter().find(|option| option["kind"] == kind);
+            let no = listed("reject_once").or_else(|| listed("reject_always")).expect("the agent listed a way to say no");
+            assert_eq!(sent["result"]["outcome"], json!({"outcome": "selected", "optionId": no["optionId"]}), "{file}: let go of is the agent's own no");
         }
     }
 }
