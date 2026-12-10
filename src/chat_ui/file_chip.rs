@@ -101,11 +101,15 @@ fn after_route_pair(part: &str) -> &str {
 }
 
 /// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a space, a bracket, a quote or an operator in it, for an address
-/// (`https://`, `a::b`), for a flag (`-x`), and for a word that has neither a separator nor an extension in it. A bracket is let through only as the pair that opens a part between slashes
+/// (`https://`, `a::b`), for a flag (`-x`), for a `~` that is not the front of `~/`, and for a word that has neither a separator nor an extension in it. A bracket is let through only as the pair that opens a part between slashes
 /// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file.
 pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
     let code = code.trim();
-    if code.len() < 3 || code.len() > MOST_WORD || code.contains("://") || code.contains("::") || code.starts_with(['-', '~', '$']) {
+    if code.len() < 3 || code.len() > MOST_WORD || code.contains("://") || code.contains("::") || code.starts_with(['-', '$']) {
+        return None;
+    }
+    // A `~` begins a path only as `~/` (below the home folder, `turn::open_target`); `~5`, `~user/a.rs` and a lone `~` are other words.
+    if code.starts_with('~') && crate::os_paths::tilde_below(code).is_none() {
         return None;
     }
     if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| ch.is_whitespace() || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
@@ -304,7 +308,7 @@ mod tests {
     #[test]
     fn code_that_is_not_the_name_of_a_file_is_none() {
         for code in [
-            "", "a", "ab", "foo", "self", "x + y", "foo(bar)", "Vec<String>", "a=b.c", "--flag", "-x.rs", "https://a.org/b.rs", "std::fs::read", "127.0.0.1:8080", "1.2.3", "v1.2", "...", "src/", "~/a.rs", "$HOME/a.rs",
+            "", "a", "ab", "foo", "self", "x + y", "foo(bar)", "Vec<String>", "a=b.c", "--flag", "-x.rs", "https://a.org/b.rs", "std::fs::read", "127.0.0.1:8080", "1.2.3", "v1.2", "...", "src/", "~", "~5.rs", "~user/a.rs", "~~/a.rs", "$HOME/a.rs",
             "a.rs:x", "a.rs:", "a.rs#L", "a.rs:1-", "@scope/pkg", "a b.rs", "a,b.rs", "{a}.rs",
         ] {
             assert_eq!(said(code), None, "{code:?}");
@@ -336,5 +340,17 @@ mod tests {
         ] {
             assert_eq!(said(code), None, "{code:?}");
         }
+    }
+
+    /// Mended to the new fact: `~/a.rs` was refused as no file, and a link `[~/.zshrc](~/.zshrc)` of an answer did nothing when pressed; it is a file below the home folder (`turn::open_target`).
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_begins_with_a_tilde_and_a_slash_is_the_name_of_a_file_below_the_home_folder() {
+        assert_eq!(said("~/a.rs"), Some(("~/a.rs", None)));
+        assert_eq!(said("~/.zshrc"), Some(("~/.zshrc", None)));
+        assert_eq!(said("~/.config/app/a.toml:12"), Some(("~/.config/app/a.toml", Some("12".into()))));
+        assert_eq!(said("~/notes/a.md#L3-L9"), Some(("~/notes/a.md", Some("3-9".into()))));
+        assert_eq!(file_of_link("~/.zshrc"), Some("~/.zshrc"), "a link whose destination is such a path is a file link");
+        assert_eq!(file_of_link("~user/a.rs"), None);
     }
 }

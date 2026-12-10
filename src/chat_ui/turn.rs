@@ -246,8 +246,13 @@ pub(super) fn opens(details: &[Detail]) -> bool {
 
 /// What the path of a tool opens in the window: the file, made whole with the folder the conversation works in, and the line when the
 /// words end in `:12` or `:12:5`. Nothing for words that are not a path of this computer (a page, an empty word, a relative path when
-/// no folder is known).
+/// no folder is known). A path that begins with `~/` is below the home folder, as a shell reads it, and not a name in the folder.
 pub(super) fn open_target(cwd: &Path, said: &str) -> Option<(PathBuf, Option<usize>)> {
+    open_target_from(cwd, said, &crate::os_paths::home_dir())
+}
+
+/// `open_target` with the home folder given, which `~/` is below: the one of a person is a folder that a test cannot choose.
+fn open_target_from(cwd: &Path, said: &str, home: &Path) -> Option<(PathBuf, Option<usize>)> {
     let bare = |c: char| matches!(c, '`' | '\'' | '"' | ',' | ';' | '(' | ')');
     let said = said.trim().trim_matches(bare);
     // A `file:` address is read as the terminal reads one (`osc::file_path`): the host is none or this computer's, the `%` escapes are the characters they stand for (`my%20proj`), and
@@ -268,7 +273,15 @@ pub(super) fn open_target(cwd: &Path, said: &str) -> Option<(PathBuf, Option<usi
     if path.is_empty() || path.starts_with(':') {
         return None;
     }
-    let path = Path::new(path);
+    // `~/notes.md` is `notes.md` below the home folder: a shell would say so, and an answer that links `[~/.zshrc](~/.zshrc)` means that file. Only where the home folder is a whole path.
+    let below_home;
+    let path = match crate::os_paths::tilde_below(path) {
+        Some(rest) if !rest.is_empty() && home.is_absolute() => {
+            below_home = home.join(rest);
+            below_home.as_path()
+        }
+        _ => Path::new(path),
+    };
     let whole = if path.is_absolute() {
         path.to_path_buf()
     } else if cwd.as_os_str().is_empty() {
@@ -326,6 +339,8 @@ mod windows_tests;
 mod hostile_fourth_tests;
 #[cfg(test)]
 mod thought_body_tests;
+#[cfg(test)]
+mod tilde_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
