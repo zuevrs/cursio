@@ -9739,3 +9739,15 @@ Its file has comments in it, which writing the file again would lose. Turn a ser
 No switch: project file	Нет переключателя: файл проекта
 This server is in the project's own file, which belongs to the project. Turn it off there	Этот сервер в собственном файле проекта, он принадлежит проекту. Выключите его там
 No agents or sessions to show yet	Пока нет ни агентов, ни сессий
+
+# The ladder of a wait of the Thread: an agent that is silent, a start or a session that goes on, a link that is picked up again, a Stop that is not answered (wait_ladder.rs, chat_ui/live_line.rs, chat_states.rs, acp/engine/waits.rs)
+Keep waiting	Ждать дальше
+the agent has been silent for {took}	агент молчит уже {took}
+Still waiting for the agent · {took}	Всё ещё ждём агента · {took}
+Still waiting for {who} · {took}	Всё ещё ждём {who} · {took}
+Reconnecting… {took}	Переподключение… {took}
+{name} did not start: you stopped it	{name} не запустился: вы остановили запуск
+{who} did not answer the Stop, so Cursio let it go. A message brings it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Сообщение вернёт его.
+{who} did not answer the Stop, so Cursio let it go. The command may still run. A message brings it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Команда может ещё выполняться. Сообщение вернёт его.
+{who} did not answer the Stop, so Cursio ended it.	{who} не ответил на остановку, поэтому Cursio завершил его.
+{who} did not answer the Stop, so Cursio ended it. The command may still run.	{who} не ответил на остановку, поэтому Cursio завершил его. Команда может ещё выполняться.

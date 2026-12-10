@@ -81,6 +81,8 @@ mod close_cancel;
 mod overtaken;
 // What the agent is told of files that were attached and are gone by the time the message is sent: one block of words that names them.
 mod gone_files;
+// The waits that have a clock and a way out: an agent at work that says nothing, and a Stop that the agent does not answer (`watches_waits`).
+mod waits;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1183,6 +1185,8 @@ pub struct Engine {
     unheard: unheard::Unheard,
     /// Since when the process that a Stop of a Thread of dsh over its SDK began has been starting (`second_start.rs`).
     restarting: Option<Duration>,
+    /// The watch of the waits of a Thread that a window shows: the silence of an agent at work, and a Stop that is not answered (`waits.rs`).
+    guard: waits::Guard,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1377,6 +1381,7 @@ impl Engine {
             argv_delivery: false,
             unheard: unheard::Unheard::default(),
             restarting: None,
+            guard: waits::Guard::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
@@ -1430,6 +1435,8 @@ impl Engine {
                 if matches!(self.phase, Phase::Session(_)) {
                     self.since = now;
                 }
+                // A message of the agent's, of any kind, is a sign of life for the clock of its silence at work (`waits.rs`); a line that it prints or that makes no sense is none.
+                self.silence_heard(&mut out);
                 self.agent(message, &mut out)
             }
             Ev::Noise(line) | Ev::Log(line) => {
@@ -1568,6 +1575,8 @@ impl Engine {
         }
         self.phase = phase;
         self.since = self.now;
+        // The silence of the agent is counted for each turn from its first moment, and is gone with it (`waits.rs`).
+        self.silence_phase();
     }
 
     // ---- writing
@@ -1708,6 +1717,8 @@ impl Engine {
             // How many Threads work while a message waits for room is of the moment: a window that comes later is told it by `room_told`, and the replay of the
             // Thread has no row for it.
             chat::Event::WorkWait { .. } => {}
+            // The silence of an agent at work is of the moment: a window that comes later is told it again by `silence_told`, and the replay of the Thread has no row for it.
+            chat::Event::Silent { .. } => {}
             chat::Event::ModelFacts { append, .. } => {
                 if !*append {
                     self.chat.models.clear();
@@ -1952,6 +1963,10 @@ impl Engine {
         if let (Phase::Turn(_), Some(retrying)) = (self.phase, self.chat.retrying.clone()) {
             out.push(Out::Chat(retrying));
         }
+        // And a silence of the agent that was said and stands (`waits.rs`).
+        if let Some(silent) = self.silence_told() {
+            out.push(Out::Chat(silent));
+        }
         // A message that waits for room: what it waits for, for a window that has not been told (`room.rs`).
         if let Some(wait) = self.room_told() {
             out.push(Out::Chat(wait));
@@ -2027,6 +2042,8 @@ impl Engine {
             chat::Input::Cancel if self.by_npx && matches!(self.phase, Phase::Init(_)) && self.fetching_told.is_some_and(|(since, _)| since == self.since) => {
                 self.stop_the_fetch(out)
             }
+            // A Stop on the line of a start that has gone on long gives the start up, where a window asked the engine to watch its waits (`stop_the_start`).
+            chat::Input::Cancel if self.start_may_be_stopped() => self.stop_the_start(out),
             chat::Input::Cancel => self.cancel(out),
             chat::Input::Resend => self.window_resend(out),
             chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
@@ -2142,6 +2159,7 @@ impl Engine {
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
             chat::Input::Sleep => self.sleep(out),
             chat::Input::Wake => self.wake(out),
+            chat::Input::KeepWaiting => self.keep_waiting(out),
             chat::Input::StopRun { pid } => self.stop_run(pid, out),
             chat::Input::SignInAtTerminal => self.sign_in_escape(out),
             // A place that holds another place says nothing more (a window makes none).

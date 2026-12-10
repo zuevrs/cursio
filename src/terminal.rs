@@ -376,6 +376,8 @@ pub struct Terminal {
     /// The connection to the session server broke, and is being picked up
     /// again.
     pub reconnecting: bool,
+    /// When the break that is being picked up began, on the clock of the window's waits (`widgets::now`): the seconds that the Thread says it has been reconnecting (`reconnecting_for`).
+    reconnect_began: Option<Instant>,
     pub bell: Option<Instant>,
     /// What an agent in the pane last said about itself.
     pub status: Option<PaneStatus>,
@@ -753,6 +755,7 @@ impl Terminal {
             exited: None,
             lost: false,
             reconnecting: false,
+            reconnect_began: None,
             bell: None,
             status: None,
             ports: Vec::new(),
@@ -949,9 +952,12 @@ impl Terminal {
                 }
                 Incoming::Reconnecting => {
                     self.reconnecting = true;
+                    // A try that fails and is made again is one break: the clock is of the first.
+                    self.reconnect_began.get_or_insert_with(crate::widgets::now);
                 }
                 Incoming::Reconnected => {
                     self.reconnecting = false;
+                    self.reconnect_began = None;
                     self.lost = false;
                     // What the server was told about the size may have been
                     // said to nobody: say it again at the next paint.
@@ -971,6 +977,7 @@ impl Terminal {
                 }
                 Incoming::Lost => {
                     self.reconnecting = false;
+                    self.reconnect_began = None;
                     self.lost = true;
                 }
                 Incoming::SyncUntil(until) => self.hold_until(until, cx),

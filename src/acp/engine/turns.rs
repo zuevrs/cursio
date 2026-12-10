@@ -1470,6 +1470,10 @@ impl Engine {
             // For as long as there are signs of life of it (see `Engine::on`), and not while the person is asked which way.
             Phase::Auth(_) if self.asks.is_empty() && self.now.saturating_sub(self.since) > SIGN_IN_WITHIN => self.sign_in_lapsed(out),
             Phase::Turn(_) => {
+                // A Stop that the agent does not answer ends the Thread's own work after a short grace, for a pane that a window shows (`waits.rs`).
+                if self.stop_unheard_tick(out) {
+                    return;
+                }
                 if let Some(since) = self.cancelling
                     && !self.cancel_said && self.now.saturating_sub(since) > CANCEL_TAKES {
                         self.cancel_said = true;
@@ -1509,6 +1513,8 @@ impl Engine {
                     out.push(Out::Screen(format!("\r\x1b[K{shown}")));
                     self.spinner = true;
                 }
+                // The agent has said nothing for longer than it may, while nothing else is waited for: the Thread says so and leaves the choice to the person (`waits.rs`).
+                self.silence_tick(out);
                 // Last, for it may end the turn: an agent that fails its provider's request and says so only in its own log (`own_log`).
                 self.own_log_tick(out);
             }

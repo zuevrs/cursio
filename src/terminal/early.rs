@@ -106,6 +106,12 @@ impl Terminal {
         self.slow_shell
     }
 
+    /// How long the link to the session server has been picked up again, on the clock that the window's waits are counted on: none while it is up. The Thread says it as a count beside
+    /// `Reconnecting`, and offers `Reconnect now` once it is old (`wait_ladder`).
+    pub fn reconnecting_for(&self) -> Option<std::time::Duration> {
+        self.reconnecting.then(|| self.reconnect_began.map_or(std::time::Duration::ZERO, |began| crate::widgets::now().saturating_duration_since(began)))
+    }
+
     /// How long ago the start of the agent began, on the clock that the window's waits are counted on (`start_began`): the age of the start of a Thread whose
     /// agent is not up yet (`live_line::START_AFTER` and `quiet_start::LOADING_AFTER` are counted on it). The pane is the start: a Thread is shown from its first frame (`begin_thread_view`) and asks
     /// for its agent at once, so the age does not depend on whether anything has drawn the Thread (a tab in the background is as old as it is).

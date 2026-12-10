@@ -42,6 +42,7 @@
 //! over `ROLL` (300 ms). The seconds are no word that rolls: they change where they stand, once a second, in digits of one width.
 
 use super::*;
+use crate::wait_ladder::{Wait, Way, wait_ladder};
 
 /// The room that the line takes under the last row: the air over it and its own box. The line stands `ROOM` points under the top of the box of the row over it (b2492, his A987a): the list
 /// keeps 24 for a row of work, and the air is the rest. Cursor's pitch is the same 38 (the line of its Glass is 24 high and its gap 14; the owner's picture of its work lines has them 38
@@ -119,6 +120,9 @@ pub(super) struct LiveLine {
     /// That a Stop of this window has gone unheard for `StopWait`'s ten seconds and the turn goes on (`not_stopped_words`). It counts as the time does, so
     /// it is never held, and it is the only thing the line adds to the verb while it stands.
     pub not_stopped: Option<String>,
+    /// The ways out of a wait that has gone on long (`wait_ladder`): a silent agent that the engine said so of (`Event::Silent`; `quiet` has the words) has `Keep waiting` and `Open in Terminal`
+    /// beside the Stop, and a start that has gone on for `wait_ladder::WAYS_AT` has the Stop and `Open in Terminal`. Empty for every other line.
+    pub ways: &'static [crate::wait_ladder::Way],
 }
 
 /// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. It does not name the agent: the
@@ -133,6 +137,13 @@ pub(super) fn quiet_words(quiet_secs: u64) -> Option<String> {
 /// person's to press.
 pub(super) fn stalled_words(quiet_secs: u64) -> Option<String> {
     (quiet_secs >= STALL_FROM).then(|| tr_f!("the connection stalled for {took}", took = crate::elapsed::took_secs(quiet_secs)))
+}
+
+/// What the line says of an agent that the engine says has been silent for `secs` (`Facts::silent`, `Event::Silent`): the engine keeps the clock and the card's own time, the window says it, and the
+/// Stop, `Keep waiting` and `Open in Terminal` stand beside the words. These words take the place of the notices above (`quiet_words`, `stalled_words`), which are the window's own count of the same silence.
+/// They do not name the agent: the Thread is one agent's and its tab says whose.
+pub(super) fn silent_words(secs: u64) -> String {
+    tr_f!("the agent has been silent for {took}", took = crate::elapsed::took_secs(secs))
 }
 
 /// What the line says of an agent whose last word is a thought that says it waits for the person (`Facts::waits`). The question that it asked in
@@ -227,6 +238,7 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
         quiet: None,
         waits: None,
         not_stopped: None,
+        ways: &[],
     })
 }
 
@@ -543,6 +555,9 @@ pub(super) struct Facts {
     /// (a stop on its way, a compaction, the to-do list that is updated) and the agent does not wait for the person. Its silence is then the stream's, and past `STALL_FROM`
     /// of it the line says that the connection stalled (`stalled_words`). Set by `facts` from the log; never of a start.
     pub stream: bool,
+    /// The engine says that the agent has said nothing for this many seconds, more than it may while nothing else is waited for (`ChatLog::silent`, `Event::Silent`): the line says so in place of its own
+    /// notice of a quiet agent and has `Keep waiting` and `Open in Terminal` beside the Stop. Never of a start.
+    pub silent: Option<u64>,
 }
 
 /// What a Stop did to the turn that the line is of (b2055).
@@ -688,6 +703,14 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         stopped: Stopped::No,
         helpers: helpers.len(),
         stream,
+        // How long the engine says the agent has been silent, counted on from what the Thread was told; a run of pictures keeps the number it was told.
+        silent: log.silent.map(|silent| {
+            #[cfg(feature = "offscreen")]
+            if widgets::deterministic_clock() {
+                return silent.told();
+            }
+            silent.for_how_long().as_secs()
+        }),
     })
 }
 
@@ -753,6 +776,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         stopped: Stopped::No,
         helpers: 0,
         stream: false,
+        silent: None,
     })
 }
 
@@ -945,6 +969,16 @@ impl Live {
                 // `STALL_FROM`, the line says that the connection stalled, in the place of the notice of a quiet agent, whatever the verb is (`Thinking` as well as `Working`). Only
                 // the word is given (b3384): the Stop beside it is the person's.
                 let quiet = (facts.stream && !facts.steady && tries.is_none()).then(|| stalled_words(silent)).flatten().or(quiet);
+                // Where the engine spoke of the silence (`Event::Silent`: it keeps the clock, and the card's own time) its words take the place of the window's own, and the ways out stand beside them. Never said over a
+                // Stop that is on its way or a turn that is sent again by itself: those have words of their own.
+                let told_silent = facts.silent.filter(|_| tries.is_none() && !stopping && !facts.not_stopped);
+                let quiet = told_silent.map(|secs| silent_words(secs)).or(quiet);
+                // The ways out of the wait that has gone on long, as `wait_ladder` has them: the silence that the engine told, and the start that goes on (a run of pictures has none: its clock tells nothing).
+                let ways: &'static [Way] = match told_silent {
+                    Some(secs) => wait_ladder(Wait::Silent, Duration::from_secs(secs)).ways,
+                    None if facts.start && !facts.steady && tries.is_none() && !stopping => wait_ladder(Wait::Starting, now.saturating_duration_since(since).max(facts.began_ago)).ways,
+                    None => &[],
+                };
                 // The agent's last word says that it waits for the person: after `WAITS_FROM` without another word the line says that it may be waiting
                 // for an answer, and it goes on saying so for as long as that thought is the agent's last word, whatever the agent tells and counts
                 // meanwhile. A run of pictures that is not stepped has no time to count it on, and a wait that is sent again has words of its own.
@@ -1024,8 +1058,12 @@ impl Live {
                         let alpha = if moves { arrival.at((now.saturating_duration_since(*came).as_secs_f32() / arrival.motion.time.as_secs_f32()).min(1.0)).0 } else { 1.0 };
                         // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                         // should not have to look for the button that ends it.
-                        let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
-                        Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped }, alpha, entry }
+                        let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || ways.contains(&Way::Stop));
+                        Shown {
+                            line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped, ways },
+                            alpha,
+                            entry,
+                        }
                     });
                     self.kept |= shown.is_some();
                     shown
@@ -1061,14 +1099,14 @@ pub(super) fn rest_el(verb: &str, rest: &str) -> Div {
 }
 
 /// The Stop of a wait that is for a failed turn to be sent again: it ends the wait, and the turn ends as it would have without it, with its card
-/// and `Try again`. It is the button that Stop is (`press_stop`), in the line where the wait is said.
+/// and `Try again`. It is the button that Stop is (`press_stop`), in the line where the wait is said; over a start that has gone on long it gives the start up (`press_line_stop`).
 fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
     named(
         super::cards::error_button(Button::new("chat-live-stop").label(tr!("Stop")), theme, cx)
             .key_context(crate::controls::stop_context("chat-live-stop"))
             .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.press_stop(cx)).ok();
+                view.update(cx, |this, cx| this.press_line_stop(cx)).ok();
             }),
         || "chat-live-stop".to_string(),
     )
@@ -1086,6 +1124,30 @@ fn force_stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Any
                 view.update(cx, |this, cx| this.press_stop(cx)).ok();
             }),
         || "chat-live-force-stop".to_string(),
+    )
+    .into_any_element()
+}
+
+/// `Keep waiting` beside the words of a silent agent: the engine takes the notice back and says it again after twice the time (`ChatView::keep_waiting`). The pill that the card of a failure has.
+fn keep_waiting_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    named(
+        super::cards::error_button(Button::new("chat-live-keep-waiting").label(tr!("Keep waiting")), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| this.keep_waiting(cx)).ok();
+        }),
+        || "chat-live-keep-waiting".to_string(),
+    )
+    .into_any_element()
+}
+
+/// `Open in Terminal` beside the words of a silent agent: the same session in the agent's own screen, where what it is doing can be seen. The pill that the card of a failure has.
+fn terminal_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    named(
+        super::cards::error_button(Button::new("chat-live-open-terminal").label(tr!("Open in Terminal")), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+            view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
+        }),
+        || "chat-live-open-terminal".to_string(),
     )
     .into_any_element()
 }
@@ -1183,6 +1245,9 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         // The words that say that the agent has not stopped have the button that does something about it beside them (it is the one Stop of the line, in the word that says what it does now).
         .when(line.not_stopped.is_some(), |this| this.child(div().flex_none().ml(px(S1)).child(force_stop_button(theme, view, cx))))
         .when(line.stop && line.not_stopped.is_none(), |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
+        // The other ways out of a wait that has gone on long stand beside the Stop, in the order of the table (`Wait::ways`): go on waiting, or look at the agent in its own screen.
+        .when(line.ways.contains(&Way::KeepWaiting), |this| this.child(div().flex_none().ml(px(S1)).child(keep_waiting_button(theme, view, cx))))
+        .when(line.ways.contains(&Way::OpenInTerminal), |this| this.child(div().flex_none().ml(px(S1)).child(terminal_button(theme, view, cx))))
         .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry, inks.details)));
     let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));

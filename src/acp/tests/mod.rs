@@ -107,6 +107,8 @@ mod dsh_tool_titles;
 mod interactions;
 mod interactions_sweep;
 mod quiet_start;
+// The waits that have a clock and a way out: an agent that says nothing, one that dies or says garbage, and a Stop that the agent does not answer (`engine/waits.rs`).
+mod waits_way_out;
 mod extra_dirs;
 // A helper that a helper starts, in the older form of the helper frames: it nests under the session it was announced on.
 mod nested_helpers;

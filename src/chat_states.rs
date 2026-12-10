@@ -20,6 +20,7 @@ use crate::probe::{forget_named, named};
 use crate::sessions::{self, Product};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
+use crate::wait_ladder::{Wait, Way as LadderWay, wait_ladder};
 use crate::widgets;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, Size};
@@ -235,6 +236,14 @@ enum Carry {
 /// `spin` are how a script and the spinner's own motion know this one.
 pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'static str, spin: &'static str) -> Div {
     waiting_room_with(tile, div().min_w_0().text_center().child(words).into_any_element(), look, name, spin)
+}
+
+/// What a wait that has gone on long says it is still waited for (`wait_ladder::Rung::still`): the agent, by its name where the Thread has one, and how long. The seconds are the window's own count, said in the
+/// words that a turn's time is said in.
+pub(crate) fn still_words(who: &str, secs: u64) -> String {
+    let who = who.trim();
+    let took = crate::elapsed::took_secs(secs);
+    if who.is_empty() { tr_f!("Still waiting for the agent \u{b7} {took}", took = took) } else { tr_f!("Still waiting for {who} \u{b7} {took}", who = who, took = took) }
 }
 
 fn waiting_room_with(tile: Div, body: AnyElement, look: Look, name: &'static str, spin: &'static str) -> Div {
@@ -798,6 +807,31 @@ impl States {
                 div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(tr!(words::COLD_RESUME))),
                 || "chat-state-cold".to_string(),
             ));
+        }
+        // The wait is old: from `STILL_AT` a quiet line says what is still waited for and for how long, and from `WAYS_AT` the card has the ways that a session that did not open has, `Try again` and `Open in
+        // Terminal` (`wait_ladder`). A session that another program holds has its own two ways (`held`) and its own words, and keeps them.
+        if !held {
+            let rung = wait_ladder(Wait::Loading, self.terminal.read(cx).start_age());
+            if let Some(still) = rung.still {
+                room = room.child(named(
+                    div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(still_words(who, still.secs))),
+                    || "chat-state-still".to_string(),
+                ));
+            }
+            if rung.ways.contains(&LadderWay::TryAgain) && rung.ways.contains(&LadderWay::OpenInTerminal) {
+                let session = self.terminal.read(cx).session().map(str::to_string);
+                room = room.child(
+                    div()
+                        .pt(px(S1))
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(S2))
+                        .child(self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session), cx))
+                        .child(self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx)),
+                );
+            }
         }
         // The lines to come, under the words. They are drawn only here, and when the first row is there the list is drawn and this
         // is not: they are gone in that frame, and nothing fades.

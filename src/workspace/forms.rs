@@ -303,6 +303,8 @@ impl Workspace {
                 ChatEvent::Checkout { branch, way } => this.git_checkout(id, branch.clone(), *way, cx),
                 // `/exit` or `/quit` in the Thread: closed as a press on its x closes it (a busy agent and a pinned tab ask first).
                 ChatEvent::CloseThread => this.request_close_pane(id, false, window, cx),
+                // The pill of a link that has been picked up again for long: the window tries the link now, as the chip of its computer does.
+                ChatEvent::ReconnectNow => this.reconnect_now(cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

@@ -1641,6 +1641,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// How many seconds an agent of this card at work may say nothing before the Thread says so, with `Stop`, `Keep waiting` and `Open in Terminal` beside the words (`wait_ladder::Silence`,
+    /// `engine/waits.rs`): none keeps the two minutes that every card has. A card whose agent thinks for long stretches without a word of any kind says a bigger number here (never below
+    /// 30 s or above an hour: `Silence::begins` keeps it between). The engine never counts a silence while a call, a question or a compaction is on, whatever this says.
+    fn silent_within_secs(&self) -> Option<u64> {
+        None
+    }
+
     /// Whether a line that the agent printed on its error output while it started says that it is getting itself ready, which is a wait of its own and no silence: the Thread says so with the seconds, as it
     /// does for an adapter that Cursio puts on the computer (`adapters::preparing_line`), until the agent answers `initialize`. No agent that says nothing of the kind has to name one.
     fn says_it_is_preparing(&self, _line: &str) -> bool {

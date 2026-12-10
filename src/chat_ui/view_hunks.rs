@@ -593,6 +593,24 @@ impl ChatView {
         }
     }
 
+    /// The Stop of the line over the rows: a turn is stopped as the button at the field stops it (`press_stop`). A start that has gone on long has no turn, and the same press asks the engine to give the start up
+    /// (`Engine::stop_the_start`): it is told to nothing but this press, since the key that stops a turn is no sign that a person wants the agent that is on its way up given up.
+    pub(super) fn press_line_stop(&mut self, cx: &mut Context<Self>) {
+        let starting = self.terminal.read(cx).chat().is_some_and(|log| log.is_starting());
+        if starting {
+            self.tell(&chat::Input::Cancel, cx);
+            cx.notify();
+        } else {
+            self.press_stop(cx);
+        }
+    }
+
+    /// `Keep waiting` on the line of an agent that the engine says has been silent for too long (`Event::Silent`): the notice goes and the engine says it again after twice the time.
+    pub(super) fn keep_waiting(&mut self, cx: &mut Context<Self>) {
+        self.tell(&chat::Input::KeepWaiting, cx);
+        cx.notify();
+    }
+
     /// How many times a Stop was asked in this Thread, whether a turn was running or not.
     pub(crate) fn stops_pressed(&self) -> u32 {
         self.stops_pressed

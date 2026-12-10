@@ -43,7 +43,7 @@ fn step(what: &str, status: StepStatus) -> Step {
 }
 
 fn line(verb: &str, rest: &str) -> LiveLine {
-    LiveLine { verb: verb.into(), rest: rest.into(), time: None, count: None, tries: None, stop: false, quiet: None, waits: None, not_stopped: None }
+    LiveLine { verb: verb.into(), rest: rest.into(), time: None, count: None, tries: None, stop: false, quiet: None, waits: None, not_stopped: None, ways: &[] }
 }
 
 // ---- the rows ---------------------------------------------------------------------------------------------------------------------

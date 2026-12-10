@@ -791,6 +791,14 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<String>,
     },
+    /// The agent is at work and has said nothing for `secs` whole seconds, more than it may (`wait_ladder::Silence`: two minutes, or what its card says,
+    /// `VendorAcpQuirks::silent_within_secs`) while no call, question or wait of the engine's excuses it: the line over the rows says so, with `Stop`, `Keep waiting` and `Open in Terminal` beside it.
+    /// `None` takes it back: the agent said or did something, `Keep waiting` doubled the time, or the turn ended. A state of the Thread and no part of the conversation: a window that comes
+    /// later is told it again while it stands. A window that does not know it lets it go (an event it cannot read is dropped), and the line is what it was.
+    Silent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        secs: Option<u64>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -941,6 +949,30 @@ pub struct Retrying {
     pub of: u32,
     /// Whole seconds before the try goes; `None` once it has gone.
     pub left: Option<u64>,
+}
+
+/// What a Thread says of an agent that has said nothing for longer than it may (`Event::Silent`): how long it had been when the window was told, and when that was, so that the line can count on.
+#[derive(Clone, Copy, Debug)]
+pub struct Silent {
+    told: u64,
+    at: Instant,
+}
+
+impl Silent {
+    /// How long the agent has said nothing, counted on from what the Thread was told.
+    pub fn for_how_long(&self) -> Duration {
+        Duration::from_secs(self.told) + self.at.elapsed()
+    }
+
+    /// The seconds that the Thread was told, without counting on: what a run of pictures says, for a picture does not depend on how long the script took.
+    pub fn told(&self) -> u64 {
+        self.told
+    }
+
+    /// Silence that the Thread was told of `told` seconds into it, at the time of asking.
+    pub fn told_at(told: u64) -> Silent {
+        Silent { told, at: Instant::now() }
+    }
 }
 
 /// What a Thread can have off that is a state and no event: each has one word in the footer (see `Event::Quiet`).
@@ -1390,6 +1422,9 @@ pub enum Input {
     /// The Stop of a background task of the agent in the tray (`async_task_spawned`, the roster's rows that run apart from the turn) was pressed: the agent is asked to end it with its own request
     /// (`_session/async_task/stop`), and only if the agent said in the task's frame that it can (`canStop`). The row ends by the agent's own word, never by this one.
     StopTask { id: String },
+    /// `Keep waiting` on the notice of an agent that has said nothing for too long (`Event::Silent`): the notice goes, and the engine says it again after twice the time, up to an hour. A program that does not
+    /// know this word does nothing with it.
+    KeepWaiting,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -2132,6 +2167,8 @@ pub struct ChatLog {
     /// The turn that is at work failed in a way that may pass and is sent again by itself (`Event::Retrying`): the working line says which
     /// try of how many and how long is left. The next thing the agent says or does clears it, as it does omp's notice above.
     pub retrying: Option<Retrying>,
+    /// The agent has said nothing for longer than it may (`Event::Silent`): the line says so and has `Stop`, `Keep waiting` and `Open in Terminal` beside it. The next thing the agent says or does, and the end of the turn, clear it.
+    pub silent: Option<Silent>,
     /// The agent was let go of while the Thread was quiet (`Event::Asleep`): the rows stay, the session's id is kept, and the next message
     /// brings it back.
     pub asleep: bool,
@@ -2522,11 +2559,32 @@ impl ChatLog {
         {
             self.retrying = None;
         }
+        // The silence of the agent is over when it says or does something and when the turn ends: the engine takes it back itself at a sign of life, and this is for a window that missed that word.
+        if self.silent.is_some()
+            && matches!(
+                event,
+                Event::Said { .. }
+                    | Event::Thought { .. }
+                    | Event::ToolBegan { .. }
+                    | Event::ToolEnded { .. }
+                    | Event::Plan { .. }
+                    | Event::Ask { .. }
+                    | Event::Started
+                    | Event::Done { .. }
+                    | Event::Over
+                    | Event::Output { .. }
+                    | Event::Checkpoint { .. }
+                    | Event::Truncated { .. }
+            )
+        {
+            self.silent = None;
+        }
         if self.hushes(&event) {
             return;
         }
         match event {
             Event::Retrying { attempt, of, left } => self.retrying = Some(Retrying { attempt, of, left }),
+            Event::Silent { secs } => self.silent = secs.map(Silent::told_at),
             Event::Reset => {
                 // What the agent can do is not part of what was said, and is not told again with it. The seam of a Thread that went on with
                 // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again. The lines that the

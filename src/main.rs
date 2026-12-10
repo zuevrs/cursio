@@ -234,6 +234,7 @@ mod tsp_cards;
 mod ttyio;
 mod uninstall;
 mod vendors;
+mod wait_ladder;
 mod waiting;
 mod welcome;
 mod window_log;

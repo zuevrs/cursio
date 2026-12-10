@@ -6,11 +6,22 @@
 
 use super::*;
 
+/// How old a start must be before its seconds are counted by the beat: a little before the second line of a wait (`wait_ladder::STILL_AT`), so that the line is there in the frame that it is due in.
+const WAIT_SEEN_AFTER: Duration = Duration::from_secs(5);
+
 impl ChatView {
     /// Whether anything is counted by the beat now: a turn at work, a program left running, the start of an agent whose card names a long one, an answer of the port that has yet to be old. A view that is kept
     /// as a picture counts nothing.
     fn counts_time(&self, cx: &App) -> bool {
-        !self.still && (self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || !log.running.is_empty()) || self.counts_a_start(cx) || self.ports.counts_time())
+        !self.still
+            && (self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || !log.running.is_empty()) || self.counts_a_start(cx) || self.counts_a_wait(cx) || self.ports.counts_time())
+    }
+
+    /// Whether a wait that says how long it has gone on is going on: the link to the server is picked up again, or the agent has been on its way up (or a session has been read) for `WAIT_SEEN_AFTER`
+    /// (`wait_ladder`). A start that is younger keeps no beat: it is over before a second line could be said, and a Thread that opens keeps no clock for it.
+    fn counts_a_wait(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        terminal.reconnecting || (terminal.chat().is_some_and(|log| log.is_starting()) && terminal.start_age() >= WAIT_SEEN_AFTER)
     }
 
     /// Whether the agent is on its way up and its card names a long first start (dsh, Hermes Agent): the line over the rows tells the seconds that it has gone on (`live_line::start_is_counted`), and
@@ -34,7 +45,12 @@ impl ChatView {
                 let more = this.update(cx, |this, cx| {
                     // A Thread that is kept as a picture counts nothing (`still`). One that stands at rest is drawn again when what it knows of the server of its chip is old (`port_watch`).
                     let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty())) || this.counts_a_start(cx);
-                    if !this.still && (counting || this.ports.wake(widgets::now())) {
+                    let waiting = this.counts_a_wait(cx);
+                    if !this.still && (counting || waiting || this.ports.wake(widgets::now())) {
+                        // The room that says a wait for a session is a view of its own: it is drawn again with the Thread, or it says the second that it said before.
+                        if waiting {
+                            this.states.update(cx, |_, cx| cx.notify());
+                        }
                         cx.notify();
                     }
                     this.clock = this.counts_time(cx);

@@ -528,6 +528,9 @@ impl ChatView {
         if self.loading_is_young(cx) {
             self.wake_for_loading(window, cx);
         }
+        // A start that has gone on long, a session that is read for long and a link that is picked up again count their seconds by the beat (`time_keeping`): a wait that says nothing draws no
+        // frame by itself, and the beat is asked for here, in the frame that finds it old enough (it keeps nothing running while the wait is young).
+        self.keep_time(cx);
         // A Stop of this window that the agent has not heard for `STOP_WAIT`: the line says so, and the button is Force stop in the same frame.
         let unheard = self.stop_look(cx) == super::view_draft::StopLook::Force;
         // A Stop of this window, or of the agent's own word that it is stopping: the line says `Stopping` from the frame of the press (b2055).

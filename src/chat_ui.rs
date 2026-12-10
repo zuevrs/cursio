@@ -1331,6 +1331,8 @@ pub enum ChatEvent {
     /// A file that words of the Thread name WITH a line (a chip of `src/main.rs:12`, or a link to `src/main.rs#L12`) was pressed: the window shows that file in the Files panel
     /// and brings the line (from 1) into view and picks it, as it does for a path pressed in the output of a pane (`Workspace::preview_open_found_line`). A file with no line is `OpenFile`.
     OpenFileAt(PathBuf, usize),
+    /// The pill that says `Reconnecting` has gone on long (`wait_ladder`) and was pressed: the window tries the link now and not after the pause (`Workspace::reconnect_now`).
+    ReconnectNow,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

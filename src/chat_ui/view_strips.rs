@@ -535,15 +535,28 @@ impl ChatView {
         }
         let term = self.terminal.read(cx);
         if term.reconnecting || term.lost {
-            let text = if term.reconnecting { tr!("Reconnecting\u{2026}") } else { tr!("Disconnected") };
+            // A link that is picked up again says how long it has been, from ten seconds, and from thirty the pill is the way to try it now (`wait_ladder`).
+            let rung = crate::wait_ladder::wait_ladder(crate::wait_ladder::Wait::Reconnecting, term.reconnecting_for().unwrap_or_default());
+            let text = match (term.reconnecting, rung.still) {
+                (true, Some(still)) => SharedString::from(tr_f!("Reconnecting\u{2026} {took}", took = crate::elapsed::took_secs(still.secs))),
+                (true, None) => SharedString::from(tr!("Reconnecting\u{2026}")),
+                (false, _) => SharedString::from(tr!("Disconnected")),
+            };
+            let now_or_later = term.reconnecting && rung.ways.contains(&crate::wait_ladder::Way::ReconnectNow);
             let dot = if term.reconnecting {
                 widgets::spinner(12.0, theme.warn, "chat-reconnect-spin")
             } else {
                 widgets::dot(theme.failed_mark(), 6.0).into_any_element()
             };
-            return Some(
-                named(pill.child(dot).child(text), || "chat-reconnecting-line".to_string()).into_any_element(),
-            );
+            let pill = pill.child(dot).child(div().min_w_0().truncate().font_features(motion::tabular()).child(text));
+            let pill = if now_or_later {
+                pill.child(div().flex_none().text_color(theme.text).child(tr!("Reconnect now")))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::ReconnectNow)))
+            } else {
+                pill
+            };
+            return Some(named(pill, || "chat-reconnecting-line".to_string()).into_any_element());
         }
         // Starting, unless it is the user who is waited for (the way to sign in to the agent is asked before it is up). Where nothing is
         // said yet the conversation itself says it (see `starting_view`), but for a Thread that began anew, which has no such line.

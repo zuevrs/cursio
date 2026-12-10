@@ -1945,6 +1945,8 @@ fn run(mut options: Options) -> i32 {
     #[cfg(unix)]
     std::thread::spawn(move || engine::ticks::keep_looking(&look_rx, COMMANDS_LOOKED_AT_EVERY, look_at_commands));
     let mut engine = Engine::new(options);
+    // A pane that a window shows watches the waits of its Thread: an agent at work that says nothing, and a Stop that it does not answer (`engine/waits.rs`).
+    engine.watches_waits();
     if by_npx {
         engine.starts_by_npx();
     }
