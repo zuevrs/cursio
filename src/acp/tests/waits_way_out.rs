@@ -129,6 +129,25 @@ fn a_question_that_waits_for_the_person_is_not_the_agents_silence() {
 }
 
 #[test]
+fn a_compaction_that_says_nothing_is_waited_for_five_minutes_and_after_that_it_is_a_silence_like_any_other() {
+    let mut talk = Talk::new(Options { prompt: Some("/compact".into()), ..chatty() });
+    talk.engine.watches_waits();
+    talk.up();
+    talk.heard();
+    for _ in 0..5 {
+        tick_by(&mut talk, 55);
+    }
+    assert!(silences(&mut talk).is_empty(), "a compaction takes its time");
+    // After the time that a compaction is waited for, the count of a silence begins, as in any turn.
+    for _ in 0..3 {
+        tick_by(&mut talk, 55);
+    }
+    let told = silences(&mut talk);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].is_some(), "said, not taken back: {told:?}");
+}
+
+#[test]
 fn keep_waiting_takes_the_notice_back_and_says_it_again_after_twice_the_time() {
     let mut talk = at_work();
     tick_by(&mut talk, 125);

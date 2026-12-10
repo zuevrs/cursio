@@ -75,13 +75,18 @@ impl Engine {
             || self.transcript.calls_open()
             || self.again.waiting.is_some()
             || self.cancelling.is_some()
-            || self.compacting
-            || self.compacts_alone
+            || self.compaction_takes_its_time()
             || self.self_compacting.is_some()
             || self.compaction_shown != compaction::Shown::Nothing
             || self.keep_waits()
             || self.model_wait.is_some()
             || self.own.is_some()
+    }
+
+    /// A compaction that the person asked for says nothing while the agent summarises the Thread, and it is waited for as long as one that the agent begins by itself (`SELF_COMPACTION_WITHIN`). A silence that goes
+    /// on after that is the agent's like any other: a compaction that hung had its seconds and a Stop, and no word that something had gone wrong.
+    fn compaction_takes_its_time(&self) -> bool {
+        (self.compacting || self.compacts_alone) && self.now.saturating_sub(self.turn_began) < SELF_COMPACTION_WITHIN
     }
 
     /// At each tick of a turn: the silence is said once when the time is up, and a silence that something excuses is counted from the moment that ends.

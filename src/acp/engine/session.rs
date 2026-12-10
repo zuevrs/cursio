@@ -992,6 +992,7 @@ impl Engine {
         let replay_failed = self.replay_failed.take();
         // The agent that was let go of loaded the session of the Thread: the window has the rows, and is only told that it is up.
         if self.waking {
+            self.forget_unread_lines();
             return self.woke(result, out);
         }
         // The answer to `session/fork` is the new session itself, which is not up yet.
