@@ -506,6 +506,17 @@ fn is_web_search(raw: &str, tool_name: Option<&str>, title: &str) -> bool {
     ["searching the web", "search the web", "searched the web", "web search"].iter().any(|head| title.starts_with(head))
 }
 
+/// Whether `kind` is one that nothing of the Thread has a word for: not a kind that the protocol names, not one that `canonical_kind` maps to one, and not one that the Thread makes of a call itself (a helper,
+/// a search of the web, a slash command). The row of such a call is a plain row (`chat_ui::rich::plain_row`), and where the call printed no words it is shown by what the call gave back.
+pub(super) fn is_unheard_kind(kind: &str) -> bool {
+    let kind = kind.trim();
+    !kind.is_empty()
+        && !matches!(
+            kind,
+            "read" | "edit" | "write" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other" | crate::activity::SUBAGENT | crate::activity::WEB_SEARCH | crate::activity::SLASH
+        )
+}
+
 /// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
 /// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"web_search"`, `"subagent"`, `"think"`, `"other"`).
 pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {

@@ -817,3 +817,97 @@ fn the_write_that_hermes_was_approved_shows_the_change_it_was_asked_with() {
     let wrong = hermes_write_problems();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+// ---- what the rows of a call that nothing knows say
+
+/// The rows that a Thread makes of the frames that its agent says of one session, as a window folds them, after the turn they are in has ended.
+fn rows_of_frames(frames: &[Value]) -> Vec<chat::Tool> {
+    let mut talk = thread();
+    for frame in frames {
+        talk.update(frame.clone());
+    }
+    let prompt = last_prompt(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": prompt, "result": {"stopReason": "end_turn"}}));
+    let log = crate::testkit::small::log_of(talk.heard());
+    rows_of(&log).into_iter().cloned().collect()
+}
+
+fn invented(id: &str, kind: &str, title: &str) -> Value {
+    json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": kind, "title": title, "status": "in_progress", "rawInput": {"flux": 3, "mode": "fast"}})
+}
+
+fn ended_with(id: &str, more: Value) -> Value {
+    let mut frame = json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"});
+    if let (Some(into), Some(from)) = (frame.as_object_mut(), more.as_object()) {
+        into.extend(from.clone());
+    }
+    frame
+}
+
+/// The lines of what a row printed, as one text; none where the row is not there.
+fn said_by(rows: &[chat::Tool], id: &str) -> Option<String> {
+    let row = rows.iter().find(|row| row.id == id)?;
+    let lines: Vec<&str> = row.details.iter().filter_map(|detail| if let chat::Detail::Output(line) = detail { Some(line.as_str()) } else { None }).collect();
+    Some(lines.join("\n"))
+}
+
+/// What is wrong with the rows of three calls of a kind that no card knows: a plain row for each, with the agent's own kind and title, the words it printed, or else what it
+/// gave back as text; and nothing for a call that gave back nothing.
+fn unknown_kind_problems() -> Vec<String> {
+    let mut wrong = Vec::new();
+    let rows = rows_of_frames(&[
+        invented("z1", "zork", "Zork the flux"),
+        ended_with("z1", json!({"content": [{"type": "content", "content": {"type": "text", "text": "zorked 3 fluxes"}}]})),
+        invented("z2", "zork", "Zork the flux again"),
+        ended_with("z2", json!({"rawOutput": {"zorked": 3, "fast": true}})),
+        invented("z3", "zork", "Zork nothing"),
+        ended_with("z3", json!({})),
+    ]);
+    if rows.len() != 3 {
+        wrong.push(format!("a call of a kind that nothing knows has a row, and one only: {} rows in {rows:?}", rows.len()));
+        return wrong;
+    }
+    for row in &rows {
+        if row.kind != "zork" {
+            wrong.push(format!("the kind that the agent said is kept: {}", sheet(row)));
+        }
+        if !matches!(row.state, chat::ToolState::Done) {
+            wrong.push(format!("the call ended well: {}", sheet(row)));
+        }
+        if !row.title.to_lowercase().contains("zork") {
+            wrong.push(format!("the title is the agent's: {}", sheet(row)));
+        }
+    }
+    if said_by(&rows, "z1").as_deref() != Some("zorked 3 fluxes") {
+        wrong.push(format!("what the call printed is what its row shows: {:?}", said_by(&rows, "z1")));
+    }
+    match said_by(&rows, "z2") {
+        Some(raw) if raw.contains("zorked") && raw.contains('3') && raw.contains("fast") => {}
+        other => wrong.push(format!("what a call gave back is shown as text where it printed none: {other:?}")),
+    }
+    if said_by(&rows, "z3").is_none_or(|said| !said.is_empty()) {
+        wrong.push("a call that gave back nothing has nothing to show".to_string());
+    }
+    wrong
+}
+
+#[test]
+fn a_call_of_a_kind_that_nothing_knows_is_a_plain_row_with_what_it_gave_back_as_text() {
+    let wrong = unknown_kind_problems();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What is wrong with the row of a call of a kind that the Thread knows and that gave back only a structure: it is shown as it was before, with no text made of it.
+fn known_kind_problems() -> Vec<String> {
+    let rows = rows_of_frames(&[invented("k1", "other", "Check the flux"), ended_with("k1", json!({"rawOutput": {"checked": {"count": 2}}}))]);
+    match said_by(&rows, "k1") {
+        Some(said) if said.is_empty() => Vec::new(),
+        other => vec![format!("a call of the kind `other` that gave back a structure has no text made of it: {other:?} in {rows:?}")],
+    }
+}
+
+#[test]
+fn a_call_of_a_known_kind_that_gave_back_only_a_structure_stays_as_it_was() {
+    let wrong = known_kind_problems();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
