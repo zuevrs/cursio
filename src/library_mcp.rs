@@ -429,8 +429,31 @@ fn list_flag(doc: &mut toml_edit::DocumentMut, name: &str, on: bool) -> Result<(
     Ok(())
 }
 
-/// What an agent's file says (nothing when there is none). An error goes on after the name of the file.
+/// How many more times a file that reads empty is looked at, and how long is waited before each look. An agent that writes its file in place (Claude Code's `~/.claude.json`) leaves it empty for a
+/// moment between emptying it and writing the new text, and a file read in that moment is taken for none, so that the list of servers would be written over what the agent is about to put there.
+const EMPTY_LOOKS: usize = 3;
+const EMPTY_WAIT: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// What an agent's file says (nothing when there is none). An error goes on after the name of the file. A file that reads empty is read again a few times before it is believed to be empty.
 fn read_agent_file(path: &Path) -> Result<Option<String>, String> {
+    read_agent_file_pausing(path, &mut || std::thread::sleep(EMPTY_WAIT))
+}
+
+/// `read_agent_file`, with what is done between two looks at a file that reads empty handed in (the wait, and in a test the agent's write).
+fn read_agent_file_pausing(path: &Path, pause: &mut dyn FnMut()) -> Result<Option<String>, String> {
+    let mut looked_again = 0;
+    loop {
+        let text = read_agent_file_once(path)?;
+        let empty = text.as_deref().is_some_and(|text| text.trim().is_empty());
+        if !empty || looked_again == EMPTY_LOOKS {
+            return Ok(text);
+        }
+        looked_again += 1;
+        pause();
+    }
+}
+
+fn read_agent_file_once(path: &Path) -> Result<Option<String>, String> {
     match std::fs::metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("cannot be read ({})", crate::io_words::why_at(path, &error))),
@@ -1060,6 +1083,8 @@ mod grok_switched_off_tests;
 // The quiet line that says a running agent reads its list when it starts, after servers were put in it (b4281).
 #[cfg(test)]
 mod running_line_tests;
+#[cfg(test)]
+mod empty_moment_tests;
 
 #[cfg(test)]
 mod tests {

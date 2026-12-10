@@ -61,6 +61,23 @@ fn pair(line: &str) -> Option<(String, String)> {
     Some((key.trim().to_ascii_lowercase(), value))
 }
 
+/// The number before the `=` of a `palette` entry, as Ghostty reads it: in decimal, or after `0x`, `0o` or `0b`, and with a plus sign ahead of it. None for words that are no such number.
+fn palette_index(text: &str) -> Option<usize> {
+    let text = text.trim();
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let (digits, radix) = match text.get(..2) {
+        Some("0x" | "0X") => (&text[2..], 16),
+        Some("0o" | "0O") => (&text[2..], 8),
+        Some("0b" | "0B") => (&text[2..], 2),
+        _ => (text, 10),
+    };
+    // `from_str_radix` takes a sign of its own, and after a prefix (`0x+5`) or a first plus (`+-2`) there is none.
+    if !digits.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    usize::from_str_radix(digits, radix).ok()
+}
+
 /// Takes a colour key of a config or a theme into `colours`. Whether the key was one.
 fn colour_key(colours: &mut Colours, key: &str, value: &str, unread: &mut usize) -> bool {
     let target = match key {
@@ -72,7 +89,7 @@ fn colour_key(colours: &mut Colours, key: &str, value: &str, unread: &mut usize)
         "palette" => {
             // `N=#rrggbb`: the 16 of ANSI are used, the rest of the 256 are not.
             if let Some((index, shade)) = value.split_once('=')
-                && let Ok(index) = index.trim().parse::<usize>()
+                && let Some(index) = palette_index(index)
             {
                 match (colours.ansi.get_mut(index), colour(shade)) {
                     (Some(slot), Some(shade)) => *slot = Some(shade),

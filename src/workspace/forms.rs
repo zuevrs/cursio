@@ -209,6 +209,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.preview_open(path, window, cx);
                 }
+                // The same, from words that named a line (`src/main.rs:12`): the line is brought into view and picked when the text has been read.
+                ChatEvent::OpenFileAt(path, line) => {
+                    this.note_focus(id, cx);
+                    this.preview_open_found_line(path, *line, window, cx);
+                }
                 // The roster over the field, of the panes this chat started: go to one, stop one, answer one that asks.
                 ChatEvent::FamilyOpen(pane) => {
                     this.reveal(*pane, window, cx);

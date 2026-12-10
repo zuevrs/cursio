@@ -68,7 +68,7 @@ impl ChatView {
         }
         // A destination that is a path of the folder (`[main.rs](src/main.rs#L12)`) shows the file in the window, as a chip does.
         if let Some(said) = super::file_chip::file_of_link(url)
-            && self.open_linked_file(said, cx)
+            && self.open_linked_file(&said, cx)
         {
             return;
         }

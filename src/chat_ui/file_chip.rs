@@ -63,14 +63,23 @@ fn lines_of(tail: &str) -> Option<String> {
     }
 }
 
-/// The file that the destination of a link names, where it is a path and no address (`[main.rs](src/main.rs#L12)`, `[a](./a.rs:12)`): the path as it was written, with the lines it ends in cut off. No
-/// disk is asked. An address (`https://`, `mailto:`), the anchor of the page (`#top`) and words that read like no file are none.
-pub(super) fn file_of_link(url: &str) -> Option<&str> {
+/// What a press on a file that words name hands to the window (`ChatView::open_said_path`): the path as it was written and, after a colon, the FIRST line the words named, so that the file
+/// is shown at the line they point at (`src/a.rs#L12-L20` and `src/a.rs:12:5` are both `src/a.rs:12`). Words with no line, or with line 0, are the path alone.
+pub(super) fn target_of(said: &str, lines: Option<&str>) -> String {
+    match lines.and_then(|lines| lines.split('-').next()?.parse::<usize>().ok()).filter(|line| *line > 0) {
+        Some(line) => format!("{said}:{line}"),
+        None => said.to_string(),
+    }
+}
+
+/// The file that the destination of a link names, where it is a path and no address (`[main.rs](src/main.rs#L12)`, `[a](./a.rs:12)`): the path as it was written, and the first line it ends in
+/// after a colon (`target_of`). No disk is asked. An address (`https://`, `mailto:`), the anchor of the page (`#top`) and words that read like no file are none.
+pub(super) fn file_of_link(url: &str) -> Option<String> {
     let url = url.trim();
     if url.starts_with('#') || crate::links::allowed(url) {
         return None;
     }
-    file_ref(url).map(|each| each.said)
+    file_ref(url).map(|each| target_of(each.said, each.lines.as_deref()))
 }
 
 /// What stands after the pair of brackets that opens a part of a path written for a router (`[id]`, `[[...slug]]`, `(auth)`), when the part opens with one: one or two of a kind round a name of
@@ -156,7 +165,7 @@ pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &We
 
 /// One file that a piece of code names and that is there.
 struct Chip {
-    /// What a press hands to the window (`ChatView::open_said_path`): the path as it was written.
+    /// What a press hands to the window (`ChatView::open_said_path`): the path as it was written and the first line it named (`target_of`).
     said: String,
     /// The file's name, and the lines after it.
     name: String,
@@ -187,7 +196,7 @@ impl MarkdownPlugin for Files {
             return None;
         }
         let name = path.file_name()?.to_string_lossy().into_owned();
-        let chip = Chip { said: wanted.said.to_string(), name, lines: wanted.lines, path };
+        let chip = Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path };
         Some(MarkdownNode::new("file-chip", chip).text(code.value.clone()))
     }
 

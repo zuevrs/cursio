@@ -662,6 +662,8 @@ impl Element for TerminalElement {
         let mut cursor_info = None;
         // Whether the program asked for a blinking cursor (DECSCUSR 1, 3 or 5, or the mode that a program sets for it).
         let mut cursor_asked_blinking = false;
+        // The colour that the program gave the cursor (`OSC 12`), where it did (`cursor_kit::ink`).
+        let mut cursor_set_colour = None;
         let mut marked_from = None;
         let ahead_letters: Option<(echo_ahead::Spot, String)>;
         let suggestion;
@@ -943,6 +945,7 @@ impl Element for TerminalElement {
                     let cell = &term.grid()[cursor.point];
                     let wide = cell.flags.contains(Flags::WIDE_CHAR);
                     cursor_asked_blinking = term.cursor_style().blinking;
+                    cursor_set_colour = colors[NamedColor::Cursor];
                     // The cursor stands after the letters that are shown ahead of the host, on the blank cell where the next one goes.
                     let ahead_by = ahead_letters
                         .as_ref()
@@ -1239,17 +1242,19 @@ impl Element for TerminalElement {
             let now = cursor_kit::clock(cx);
             self.view.read(cx).cursor.glow_at(now)
         });
+        // The look's accent for the block, and the letter under it, unless the program gave the cursor a colour of its own.
+        let (cursor_block, cursor_letter) = cursor_kit::ink::block_and_letter(cursor_set_colour, &palette);
         let cursor = cursor_info.zip(cursor_paint).map(|((row, col, _, cluster, wide, is_bold), paint)| {
             let width = if wide { 2.0 * cell_w } else { cell_w };
             let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
             // The block of the pane that has the keyboard is the accent; the outline of one that has lost it is the text's own colour, quiet.
-            let color = if paint.hollow { palette.hollow_cursor() } else { to_hsla(palette.cursor) }.opacity(cursor_alpha);
+            let color = if paint.hollow { palette.hollow_cursor() } else { cursor_block }.opacity(cursor_alpha);
             let radius = if paint.form == cursor_kit::Form::Rounded { cursor_kit::soft_radius(cell_w, cell_h) } else { 0.0 };
             let glyph = (paint.fills_cell() && cursor_alpha > 0.0).then_some(cluster).flatten().map(|text| {
                 let run = TextRun {
                     len: text.len(),
                     font: if is_bold { bold.clone() } else { regular.clone() },
-                    color: to_hsla(palette.cursor_text).opacity(cursor_alpha),
+                    color: cursor_letter.opacity(cursor_alpha),
                     background_color: None,
                     underline: None,
                     strikethrough: None,
@@ -1271,7 +1276,7 @@ impl Element for TerminalElement {
         let trail: Vec<(Bounds<Pixels>, Hsla)> = match &cursor {
             Some(shown) if !shown.drawn.paint.hollow => {
                 let now = cursor_kit::clock(cx);
-                let ink = to_hsla(palette.cursor);
+                let ink = cursor_block;
                 self.view
                     .read(cx)
                     .cursor
@@ -1330,7 +1335,7 @@ impl Element for TerminalElement {
                 Some(first) if under_block => {
                     let (head, rest) = found.text.split_at(first.len_utf8());
                     // The first letter is the cursor's text while the block is there, and the hint's grey while the block is dark.
-                    let ink = to_hsla(palette.cursor_text);
+                    let ink = cursor_letter;
                     piece(head, if cursor_alpha >= 1.0 { ink } else { crate::theme::mix(grey, ink, cursor_alpha) }, col);
                     piece(rest, grey, col + crate::suggest::width(first));
                 }

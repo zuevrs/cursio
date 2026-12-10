@@ -17,6 +17,8 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
+mod thread_line;
+
 #[test]
 fn the_files_tab_shows_the_tree_and_the_file_side_by_side_from_400_and_one_of_them_under_it() {
     // (the panel, the width the tree was made, a file is open, what the tab draws)

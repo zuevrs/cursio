@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 pub mod demo;
 pub mod effect;
 pub mod glow;
+pub mod ink;
 pub mod trail;
 
 /// The keys of `[terminal]` that are about the cursor, as the window hands them to each pane.
@@ -655,3 +656,5 @@ mod glow_tests;
 // The named looks of the cursor's trail (`cursor_trail_style`, b3458), as data.
 #[cfg(test)]
 mod effect_tests;
+#[cfg(test)]
+mod ink_tests;

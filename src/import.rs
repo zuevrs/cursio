@@ -1934,6 +1934,8 @@ mod undo_look_tests;
 #[cfg(test)]
 mod scheme_undo_tests;
 #[cfg(test)]
+mod palette_index_tests;
+#[cfg(test)]
 mod undo_race_tests;
 #[cfg(test)]
 mod keys_tests;

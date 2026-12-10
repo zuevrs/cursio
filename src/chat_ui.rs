@@ -1327,6 +1327,9 @@ pub enum ChatEvent {
     UpdateAgent(&'static str),
     /// Control-G in the field (`view_editor.rs`): the window is to hand these words, the draft, to the person's own editor, and give back what it leaves (`ChatView::draft_from_editor`).
     EditDraft(String),
+    /// A file that words of the Thread name WITH a line (a chip of `src/main.rs:12`, or a link to `src/main.rs#L12`) was pressed: the window shows that file in the Files panel
+    /// and brings the line (from 1) into view and picks it, as it does for a path pressed in the output of a pane (`Workspace::preview_open_found_line`). A file with no line is `OpenFile`.
+    OpenFileAt(PathBuf, usize),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

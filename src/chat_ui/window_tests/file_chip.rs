@@ -10,15 +10,15 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// What the Thread asked the window to show, in the order it asked.
-fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<PathBuf>>> {
+/// What the Thread asked the window to show, in the order it asked, and the line each time (none for a file asked for as it opens).
+fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<(PathBuf, Option<usize>)>>> {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let listening = asked.clone();
     cx.update(|cx| {
-        cx.subscribe(view, move |_, event: &ChatEvent, _| {
-            if let ChatEvent::OpenFile(path) = event {
-                listening.borrow_mut().push(path.clone());
-            }
+        cx.subscribe(view, move |_, event: &ChatEvent, _| match event {
+            ChatEvent::OpenFile(path) => listening.borrow_mut().push((path.clone(), None)),
+            ChatEvent::OpenFileAt(path, line) => listening.borrow_mut().push((path.clone(), Some(*line))),
+            _ => {}
         })
         .detach()
     });
@@ -41,7 +41,8 @@ fn code_that_names_a_file_of_the_folder_is_a_chip_that_shows_the_file_and_other_
     let opened = opening(cx, &view);
     let (x, y) = middle(found["chat-file-chip-lib.rs"]);
     press(cx, handle, x, y, MouseButton::Left, 1);
-    assert_eq!(*opened.borrow(), [dir.join("src/lib.rs")], "a press on the chip shows the file");
+    // MENDED to the NEW fact: a chip of `src/lib.rs:2-3` shows the file at its first line (it showed it from the top, the lines being kept for the label only).
+    assert_eq!(*opened.borrow(), [(dir.join("src/lib.rs"), Some(2))], "a press on the chip shows the file at the line the chip names");
 }
 
 #[gpui_kit::test]

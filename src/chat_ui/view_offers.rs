@@ -315,8 +315,16 @@ impl ChatView {
             return;
         }
         let root = self.agent_root(cx).unwrap_or_default();
-        if let Some((path, _line)) = turn::open_target(&root, said) {
-            cx.emit(ChatEvent::OpenFile(path));
+        if let Some((path, line)) = turn::open_target(&root, said) {
+            Self::show_file(path, line, cx);
+        }
+    }
+
+    /// The window is asked to show a file: at the line the words named, when they named one (line 0 is none), and as it opens otherwise.
+    fn show_file(path: PathBuf, line: Option<usize>, cx: &mut Context<Self>) {
+        match line.filter(|line| *line > 0) {
+            Some(line) => cx.emit(ChatEvent::OpenFileAt(path, line)),
+            None => cx.emit(ChatEvent::OpenFile(path)),
         }
     }
 
@@ -327,8 +335,8 @@ impl ChatView {
             return false;
         }
         let root = self.agent_root(cx).unwrap_or_default();
-        let Some((path, _line)) = turn::open_target(&root, said).filter(|(path, _)| path.is_file()) else { return false };
-        cx.emit(ChatEvent::OpenFile(path));
+        let Some((path, line)) = turn::open_target(&root, said).filter(|(path, _)| path.is_file()) else { return false };
+        Self::show_file(path, line, cx);
         true
     }
 

@@ -656,3 +656,5 @@ mod effect_walk;
 mod anchor_walk;
 // No trail for the rows that a pane gains while its size is dragged (b4011).
 mod trail_drag;
+// The block in the colour that a program set for the cursor.
+mod program_colour;
