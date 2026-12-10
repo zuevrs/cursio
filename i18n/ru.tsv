@@ -9629,18 +9629,18 @@ It last printed: {line}	Последнее, что он напечатал: {lin
 open the page it shows and confirm the code it prints	откройте страницу, которую он показывает, и подтвердите код, который он печатает
 it came with Homebrew, which an npm line would not update: run `brew upgrade {}`	он установлен через Homebrew, а команда npm его не обновит: выполните `brew upgrade {}`
 it came with Homebrew, which an npm line would not update: update it with brew	он установлен через Homebrew, а команда npm его не обновит: обновите его через brew
-Focus pane left	Фокус на панель слева
-Focus pane right	Фокус на панель справа
-Focus pane up	Фокус на панель сверху
-Focus pane down	Фокус на панель снизу
-Resize pane left	Изменить размер панели влево
-Resize pane right	Изменить размер панели вправо
-Resize pane up	Изменить размер панели вверх
-Resize pane down	Изменить размер панели вниз
-Move pane left	Переместить панель влево
-Move pane right	Переместить панель вправо
-Move pane up	Переместить панель вверх
-Move pane down	Переместить панель вниз
+Focus pane left	Фокус на левую панель
+Focus pane right	Фокус на правую панель
+Focus pane up	Фокус на верхнюю панель
+Focus pane down	Фокус на нижнюю панель
+Resize pane left	Размер панели: влево
+Resize pane right	Размер панели: вправо
+Resize pane up	Размер панели: вверх
+Resize pane down	Размер панели: вниз
+Move pane left	Сдвинуть панель влево
+Move pane right	Сдвинуть панель вправо
+Move pane up	Сдвинуть панель вверх
+Move pane down	Сдвинуть панель вниз
 focus pane left west go move keyboard neighbour next beside switch cursor split window	фокус панель влево слева запад перейти клавиатура соседняя рядом переключить курсор разделение окно
 focus pane right east go move keyboard neighbour next beside switch cursor split window	фокус панель вправо справа восток перейти клавиатура соседняя рядом переключить курсор разделение окно
 focus pane up north go move keyboard neighbour next beside switch cursor split window	фокус панель вверх сверху север перейти клавиатура соседняя рядом переключить курсор разделение окно
@@ -9656,10 +9656,10 @@ move pane down south swap shift side place arrange reorder pass beside split win
 Focus Pane	Фокус на панель
 Resize Pane	Изменить размер панели
 Move Pane	Переместить панель
-On the Left	Слева
-On the Right	Справа
-Above	Сверху
-Below	Снизу
+On the Left	Слева от текущей
+On the Right	Справа от текущей
+Above	Над текущей
+Below	Под текущей
 To the Left	Влево
 To the Right	Вправо
 Upward	Вверх
