@@ -36,14 +36,44 @@ pub(crate) fn apply_environment(config: &mut Config) {
     }
 }
 
-/// The config as the file says it now, with what the environment says over it.
-pub(crate) fn reloaded_config() -> Config {
+/// The config as the file says it now, with what the environment says over it, and what is wrong with the file where it was not read whole.
+pub(crate) fn loaded_config() -> (Config, Option<String>) {
     let (mut config, problem) = Config::load();
-    if let Some(problem) = problem {
+    if let Some(problem) = &problem {
         eprintln!("cursio: {problem}");
     }
     apply_environment(&mut config);
-    config
+    (config, problem)
+}
+
+/// The config as the file says it now, with what the environment says over it.
+pub(crate) fn reloaded_config() -> Config {
+    loaded_config().0
+}
+
+/// What the first window says of a `config.toml` that was not read whole. A file with a value left out is used for the rest, and its line says so itself; one that is not
+/// TOML, or could not be read, is not used at all, and the line says what that leaves and that the file is left as it is (the editor of the settings does not write over it).
+pub(crate) fn config_start_words(problem: &str) -> String {
+    config_words_for(problem, &crate::config::config_path_text())
+}
+
+/// `config_start_words` for the file at `place`: what is wrong comes first and where the file is last. The window cuts a notice to its width (the button beside it shows the
+/// whole), and the path of a file in a home folder is most of that width, so a line that began with it showed a path and none of what was wrong.
+fn config_words_for(problem: &str, place: &str) -> String {
+    // What comes after the place and a colon is the cause: a mistake in the file (`PLACE: line 8, column 12: ...`) or why the file could not be read (`cannot read PLACE: permission was denied`).
+    let Some(cause) = problem.split_once(place).and_then(|(_, rest)| rest.strip_prefix(": ")) else {
+        // Not the shape that `Config::load` gives a mistake or a file that could not be read: its own line, as it was said.
+        return if problem.ends_with(crate::config::REST_IS_USED) {
+            problem.to_string()
+        } else {
+            tr_f!("{problem}. Cursio started with its own settings and left the file as it is", problem = problem)
+        };
+    };
+    if problem.ends_with(crate::config::REST_IS_USED) {
+        tr_f!("Settings file, {cause} ({place})", cause = cause, place = place)
+    } else {
+        tr_f!("Settings file, {cause}. Cursio started with its own settings and left the file as it is ({place})", cause = cause, place = place)
+    }
 }
 
 /// What a window of Cursio is opened with, the first one and the window of an agent that was taken out of it alike (`workspace::agent_window`): the bar that the window
@@ -103,7 +133,7 @@ pub fn run() {
     for problem in theme::custom::reload(&crate::import::schemes_dir()) {
         eprintln!("cursio: a look in the folder of looks: {problem}");
     }
-    let config = reloaded_config();
+    let (config, config_problem) = loaded_config();
     // What the libraries say is kept in the window's log from the level that the file names (`log_level`), and again whenever the file changes (`Shell::apply_config`).
     crate::logging::keep(config.log_level);
 
@@ -377,8 +407,12 @@ pub fn run() {
             crate::spotlight::keep(cx);
         }
         // Where the session server could not be reached the programs end with the window, and the window says so once (`connect_or_inside`).
-        if no_server.is_some() {
-            shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, cx| workspace.tell_no_server(cx)));
+        if let Some(why) = no_server.as_deref() {
+            shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, cx| workspace.tell_no_server(why, cx)));
+        }
+        // A settings file that was not read whole is told in the window too (`config_start_words`): it was said on the command line only, which the Dock never shows.
+        if let Some(problem) = config_problem.as_deref() {
+            shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, cx| workspace.tell_config_problem(problem, cx)));
         }
         // Secure Keyboard Entry is the system's and it counts the asks: whatever ends the app, the ask of this window is let go first.
         cx.on_app_quit({

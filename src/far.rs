@@ -272,6 +272,7 @@ impl Told {
                 .map(|item| disk::Entry { path: crate::far_path::join(dir, &item.name), name: item.name.clone(), dir: item.dir, link: item.link, ignored: false })
                 .collect(),
             more: self.more,
+            shut: None,
         }
     }
 

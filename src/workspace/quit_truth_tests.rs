@@ -5,7 +5,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
-use super::tab_ops::{NO_SERVER_WORDS, quit_and_end_asks};
+use super::tab_ops::{NO_SERVER_WORDS, no_server_words, quit_and_end_asks};
 use super::*;
 use crate::chat::Event;
 use gpui_kit::TestAppContext;
@@ -120,11 +120,39 @@ fn a_window_that_could_not_reach_its_server_says_so_at_its_foot(cx: &mut TestApp
         .update_window(handle, |_, _, cx| {
             ws.update(cx, |ws, cx| {
                 assert_eq!(ws.notice_text_for_test(), None, "a window says nothing of a server that it reached");
-                ws.tell_no_server(cx);
+                ws.tell_no_server("", cx);
                 ws.notice_text_for_test()
             })
         })
         .expect("the window is open");
     assert_eq!(said.as_deref(), Some(NO_SERVER_WORDS));
     assert!(NO_SERVER_WORDS.contains("not brought back") && !NO_SERVER_WORDS.contains("workspace"), "plain words of the window: {NO_SERVER_WORDS}");
+}
+
+#[gpui_kit::test]
+fn a_window_that_started_with_a_broken_settings_file_says_so_and_what_it_runs_on(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = window(cx, quiet_workspace);
+    let said = cx
+        .update_window(handle, |_, _, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.tell_config_problem("/h/config.toml: line 8, column 12: unclosed array table", cx);
+                ws.notice_text_for_test()
+            })
+        })
+        .expect("the window is open");
+    let said = said.expect("the window says it");
+    assert!(said.contains("line 8, column 12") && said.ends_with("left the file as it is"), "{said}");
+}
+
+#[test]
+fn the_line_about_a_server_that_could_not_be_reached_names_the_cause_when_it_is_a_few_plain_words() {
+    assert_eq!(
+        no_server_words("the disk is full"),
+        "The session server is not available (the disk is full): panes end with this window and are not brought back"
+    );
+    // A cause that is a sentence with a path and a count in it is for the command line; the window keeps its plain line.
+    let long = "the socket path /Users/someone/Library/Application Support/Cursio/cursio.sock is too long: 116 bytes, and this system takes at most 103";
+    assert_eq!(no_server_words(long), NO_SERVER_WORDS);
+    assert_eq!(no_server_words(""), NO_SERVER_WORDS);
+    assert_eq!(no_server_words("  "), NO_SERVER_WORDS);
 }

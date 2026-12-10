@@ -200,6 +200,7 @@ pub fn signature(tree: &Files, rows: &[Row], here: Option<&Path>, listed: bool) 
             Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, entry.link, entry.ignored, depth, open).hash(&mut hasher),
             Row::More { count, depth } => (1u8, count, depth).hash(&mut hasher),
             Row::Waiting { depth } => (2u8, depth).hash(&mut hasher),
+            Row::Shut { depth, why } => (3u8, depth, why).hash(&mut hasher),
         }
     }
     for change in tree.changes() {
@@ -225,7 +226,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                     break;
                 }
                 *at += 1;
-                let mut item = TreeItem::new(id_of(&entry.path), entry.name.clone());
+                let mut item = TreeItem::new(id_of(&entry.path), crate::graphemes::on_one_line(&entry.name).into_owned());
                 if entry.dir {
                     let mut inside = if *open { level(rows, at, at_depth + 1, &entry.path) } else { Vec::new() };
                     if inside.is_empty() {
@@ -253,9 +254,28 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                 let id = format!("{}{STAND_IN}waiting", text_of(parent));
                 items.push(TreeItem::new(id, tr!("Reading\u{2026}")).disabled(true));
             }
+            Row::Shut { depth: at_depth, why } => {
+                if *at_depth < depth {
+                    break;
+                }
+                *at += 1;
+                // The id carries the reason itself: a folder is shut in one way at a time, so it is its own, and the row needs no word of ours for it.
+                let id = format!("{}{STAND_IN}{why:?}", text_of(parent));
+                items.push(TreeItem::new(id, shut_words(*why)).disabled(true));
+            }
         }
     }
     items
+}
+
+/// What a folder that cannot be opened says in the place of what it holds: it is not empty, it is not known what is in it.
+pub(crate) fn shut_words(why: std::io::ErrorKind) -> String {
+    match why {
+        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound => {
+            tr_f!("Cannot be opened: {why}", why = crate::io_words::why(&std::io::Error::from(why)))
+        }
+        _ => tr!("Cannot be opened").to_string(),
+    }
 }
 
 /// What git says of each file and folder of the rows, and which of them are links.

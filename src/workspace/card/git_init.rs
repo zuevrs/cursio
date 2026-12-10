@@ -120,6 +120,15 @@ impl Workspace {
     pub(in crate::workspace) fn changes_without_repository(&self, tree: &files::Tree, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let root = tree.root().to_path_buf();
         let state = &self.files.card.git_init;
+        // A folder that is not there any more is in no repository too, and a button that starts one would start it in nothing: the panel says that the folder is gone and
+        // offers the way to another project.
+        if tree.root_shut() == Some(std::io::ErrorKind::NotFound) {
+            return state_block(Phase::Empty, Room::Panel, tr!(FOLDER_GONE), &theme)
+                .icon(assets::FOLDER)
+                .action("changes-go-to-project", tr!(GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                .named("state-changes-gone")
+                .into_any_element();
+        }
         if !self.init_offered(tree) {
             return empty_changes(false, None, theme).into_any_element();
         }

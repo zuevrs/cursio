@@ -14,7 +14,7 @@
 //! rename), and what changes is the thread that waits.
 
 use super::State;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -35,6 +35,8 @@ struct Queue {
     writing: bool,
     /// The files whose last write did not go through, until another layout is handed over for them.
     failed: HashMap<PathBuf, Failure>,
+    /// The files whose failure the window has been told of (`failure_to_tell`), until a write of them goes through.
+    told: HashSet<PathBuf>,
     /// The writer is not wanted any more (one that a test made): its thread ends when nothing waits.
     closed: bool,
 }
@@ -73,8 +75,13 @@ impl Writer {
         queue.failed.remove(&path);
         if !self.threaded {
             drop(queue);
-            if let Err(error) = (self.shared.write)(&path, &state) {
-                lock(&self.shared.queue).failed.insert(path, (error.kind(), error.to_string()));
+            match (self.shared.write)(&path, &state) {
+                Ok(()) => {
+                    lock(&self.shared.queue).told.remove(&path);
+                }
+                Err(error) => {
+                    lock(&self.shared.queue).failed.insert(path, (error.kind(), error.to_string()));
+                }
             }
             return;
         }
@@ -122,6 +129,15 @@ impl Writer {
         lock(&self.shared.queue).failed.contains_key(path)
     }
 
+    /// The failure of the last write of the file at `path` the first time it is asked for after the write failed, and nothing after that until a
+    /// write of the file has gone through and another has failed: the window tells the person once that the tabs are not being kept, and not at
+    /// every change that fails the same way.
+    pub(super) fn failure_to_tell(&self, path: &Path) -> Option<Failure> {
+        let mut queue = lock(&self.shared.queue);
+        let failure = queue.failed.get(path)?.clone();
+        queue.told.insert(path.to_path_buf()).then_some(failure)
+    }
+
     /// The pane in front of the layout that waits to be written to `path`, for a test to know that a layout has been handed over.
     #[cfg(test)]
     pub(super) fn waiting_in_front(&self, path: &Path) -> Option<usize> {
@@ -155,7 +171,9 @@ fn run(shared: &Shared) {
         queue = lock(&shared.queue);
         queue.writing = false;
         match wrote {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                queue.told.remove(&path);
+            }
             Ok(Err(error)) => {
                 queue.failed.insert(path, (error.kind(), error.to_string()));
             }
@@ -193,6 +211,28 @@ pub(super) fn wait(limit: Duration) -> bool {
 
 pub(super) fn failed(path: &Path) -> bool {
     WRITER.get().is_some_and(|writer| writer.failed(path))
+}
+
+/// `Writer::failure_to_tell` for the window's writer, as the words that go after a colon (`the disk is full`).
+pub(super) fn failure_to_tell(path: &Path) -> Option<String> {
+    WRITER.get().and_then(|writer| writer.failure_to_tell(path)).map(|(kind, said)| failure_words(kind, &said))
+}
+
+#[cfg(test)]
+pub(super) fn failure_words_for_test(kind: io::ErrorKind, said: &str) -> String {
+    failure_words(kind, said)
+}
+
+/// What a failed write comes to in words that go after a colon: the cause that a person can mend where the kind of failure says it (a full disk,
+/// a disk that is read-only, a folder that is shut), else what the system said without its number, in lower case.
+fn failure_words(kind: io::ErrorKind, said: &str) -> String {
+    use io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem, StorageFull};
+    if matches!(kind, StorageFull | ReadOnlyFilesystem | PermissionDenied) {
+        return crate::io_words::why(&io::Error::from(kind));
+    }
+    let said = said.split(" (os error").next().unwrap_or(said).trim();
+    let mut chars = said.chars();
+    chars.next().map(|first| first.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// Held by whoever reads the layout file and writes it again: the writer thread for each layout, and the wake map. Two of them at once

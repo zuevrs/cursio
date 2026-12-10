@@ -2,7 +2,7 @@
 //! in ONE sentence that the About page shows at its row and a one-line note repeats; it is never silent.
 //!
 //! What a press comes to is decided by `update_check::now::press` (pure): `check_updates` off asks nothing, a build with no repository asks nothing,
-//! a second press within a minute says the last sentence again, an agent at work in this window says so, and else the question is asked. The
+//! a second press within a minute of a look that reached GitHub says the last sentence again (one that reached nothing is asked again at once), an agent at work in this window says so, and else the question is asked. The
 //! answer is learned as the daily one is (`update_check::learn`, with the one difference that a failure is not counted against the day's two), so
 //! a newer version found by a press has its mark, its row in the list and its card ONCE, like one that the day's check found.
 //!
@@ -53,6 +53,7 @@ impl Workspace {
         }
         let sentence = words::said(&answer, why.as_deref(), &self.update.installed);
         self.update.said = Some(sentence.clone());
+        self.update.pressed = words::remembered(&answer, self.update.pressed);
         let record = update_check::learn(self.update.record.clone(), &answer, update_check::now(), false);
         self.update_learn(record, true, cx);
         // A version that this look found is downloaded as one that the day's check found.

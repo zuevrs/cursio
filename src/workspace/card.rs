@@ -1102,6 +1102,10 @@ fn nothing_changed_line(in_repository: bool, branch: Option<&str>) -> String {
 /// panels opens the same one).
 pub(super) const GO_TO_PROJECT: &str = tr_const!("Go to a project");
 
+/// What the Files and the Changes panels say of a project whose folder was taken away while it was open: not an empty folder, and not a folder that git could start
+/// a repository in.
+pub(super) const FOLDER_GONE: &str = tr_const!("The folder is not there any more");
+
 /// What the Sessions list says of itself when it is empty: what it is for (the one button under it starts a thread).
 const SESSIONS_ARE_FOR: &str = tr_const!("Your agents' sessions show here, to open again");
 

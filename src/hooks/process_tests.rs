@@ -8,7 +8,7 @@
 //!
 //! What is pinned is what the program does where that is the way it is written to: a report longer than a mebibyte is cut and a cut report is no JSON (`read_report`), a pipe that goes quiet is read
 //! as far as it came (`REPORT_SILENCE`), and a hook never fails the agent (`hook_command`). Not pinned, because it is not known to be meant: a report over a mebibyte that is an ask (the pane is never told
-//! that the agent waits for the person), a server that keeps sending frames that are not `Ok` (`server::tell` has no end of its own then, `tell_within` has one), and the reply that Cursor Agent is given for a
+//! that the agent waits for the person), and the reply that Cursor Agent is given for a
 //! `beforeSubmitPrompt` that was cut (`{}`, where a whole one is given `{"continue":true}`).
 
 use super::*;
@@ -220,6 +220,8 @@ enum Answer {
     Never,
     /// Refuses, in words.
     Refuses,
+    /// Sends a frame that is not its answer, again and again, until the hook lets go of the connection: no one wait of the hook ends, so only a limit of its own stops it.
+    Chatters,
 }
 
 struct StandIn {
@@ -285,6 +287,11 @@ fn hear(stream: UnixStream, told: &Mutex<Vec<Request>>, answer: Answer) {
         }
         Answer::Refuses => {
             let _ = writer.write_all(&wire::control(&json!({ "Error": { "message": "the server is full" } })));
+        }
+        Answer::Chatters => {
+            while writer.write_all(&wire::control(&welcome)).is_ok() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
     }
 }
@@ -576,12 +583,21 @@ fn a_server_that_is_not_there_is_nobody_to_tell_and_the_hook_ends_at_once_and_sa
 }
 
 #[test]
-fn a_server_that_never_answers_holds_the_hook_for_a_few_seconds_and_no_longer_and_the_agent_hears_nothing_of_it() {
+fn a_server_that_never_answers_holds_the_hook_for_a_second_and_no_longer_and_the_agent_hears_nothing_of_it() {
     let Some(server) = stand_in("never", Answer::Never) else { return };
     let hooked = Case::new("claude", &server.socket, plain()).run();
     quiet(&hooked, "a server that does not answer");
-    assert!(hooked.took < slack_for(Duration::from_secs(12)), "the hook gave up on the server after {:?}", hooked.took);
+    // Three seconds, the wait of `server::tell`, were the cost of every hook of an agent while its server was stopped; the limit of the hook is one, and this bound is under three.
+    assert!(hooked.took < slack_below(Duration::from_millis(2500), Duration::from_secs(3)), "the hook gave up on the server after {:?}", hooked.took);
     assert_eq!(statuses(&server.told()).len(), 1, "the server did hear the report: it was the answer that did not come");
+}
+
+#[test]
+fn a_server_that_keeps_talking_and_never_answers_does_not_hold_the_hook_past_its_own_limit() {
+    let Some(server) = stand_in("chatters", Answer::Chatters) else { return };
+    let hooked = Case::new("claude", &server.socket, plain()).run();
+    quiet(&hooked, "a server that sends frames that are not its answer");
+    assert!(hooked.took < slack_below(Duration::from_millis(2500), Duration::from_secs(3)), "the hook gave up on the server after {:?}", hooked.took);
 }
 
 #[test]

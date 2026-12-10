@@ -174,6 +174,16 @@ fn extension(name: &str) -> &str {
     &name[dot..]
 }
 
+/// A name of the person's as the one line that a row of a list has: a line break, a tab or another control becomes one replacement mark, so that
+/// it stays on the line and does not push the rows under it down or write over them. What is drawn is changed and the name that is acted on is not.
+pub fn on_one_line(name: &str) -> std::borrow::Cow<'_, str> {
+    if name.chars().any(char::is_control) {
+        std::borrow::Cow::Owned(name.chars().map(|ch| if ch.is_control() { '\u{fffd}' } else { ch }).collect())
+    } else {
+        std::borrow::Cow::Borrowed(name)
+    }
+}
+
 /// A character that takes no room and says nothing, or that makes text run the other way round: pasted into a name
 /// it would pass for nothing and change what the rest looks like. Here and not in `tabs` because the headless build (which has no
 /// window module) refuses a task's name by it too (`worktree::tidy_name`).
@@ -330,5 +340,19 @@ mod tests {
         let line = format!("e{}", "\u{301}".repeat(5_000_000));
         assert_eq!(head(&line, 100), "");
         assert_eq!(head(&format!("ab{}", "\u{301}".repeat(1000)), 100), "a");
+    }
+}
+
+#[cfg(test)]
+mod one_line_tests {
+    use super::on_one_line;
+    use std::borrow::Cow;
+
+    #[test]
+    fn a_name_with_a_break_in_it_is_one_line_and_a_plain_name_is_left_as_it_is() {
+        assert_eq!(on_one_line("two\nlines.txt"), "two\u{fffd}lines.txt");
+        assert_eq!(on_one_line("tab\there\r\n\u{1b}[31mred"), "tab\u{fffd}here\u{fffd}\u{fffd}\u{fffd}[31mred");
+        assert!(matches!(on_one_line("na\u{ef}ve caf\u{e9} \u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}.txt"), Cow::Borrowed(_)), "a name without a control is not copied");
+        assert_eq!(on_one_line(""), "");
     }
 }

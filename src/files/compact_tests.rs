@@ -12,6 +12,7 @@ pub(super) fn names(rows: &[Row]) -> Vec<String> {
             Row::Item { entry, depth, open } => format!("{}{}{}", "  ".repeat(*depth), entry.name, if entry.dir { if *open { "/-" } else { "/" } } else { "" }),
             Row::More { count, depth } => format!("{}+{count}", "  ".repeat(*depth)),
             Row::Waiting { depth } => format!("{}...", "  ".repeat(*depth)),
+            Row::Shut { depth, .. } => format!("{}(shut)", "  ".repeat(*depth)),
         })
         .collect()
 }
@@ -125,7 +126,7 @@ fn told(names: &[&str], at: &Path) -> Listing {
             None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, ignored: false },
         })
         .collect();
-    Listing { entries, more: 0 }
+    Listing { entries, more: 0, shut: None }
 }
 
 #[test]

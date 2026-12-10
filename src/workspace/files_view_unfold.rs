@@ -32,7 +32,7 @@ fn below(rows: &[Row], at: usize, depth: usize) -> usize {
 /// How deep a row is.
 fn depth_of(row: &Row) -> usize {
     match row {
-        Row::Item { depth, .. } | Row::More { depth, .. } | Row::Waiting { depth } => *depth,
+        Row::Item { depth, .. } | Row::More { depth, .. } | Row::Waiting { depth } | Row::Shut { depth, .. } => *depth,
     }
 }
 

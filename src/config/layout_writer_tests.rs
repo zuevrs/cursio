@@ -239,3 +239,43 @@ fn a_save_that_waits_is_told_the_error_that_the_disk_gave() {
 fn a_wait_with_no_end_to_it_is_a_wait_with_no_limit() {
     assert!(Writer::new(|_, _| Ok(())).wait(Duration::MAX));
 }
+
+#[test]
+fn a_failed_write_is_told_once_and_again_only_after_a_write_has_gone_through() {
+    let gate = gated(2);
+    let path = place("told-once");
+    // The first write fails, and is told, once.
+    gate.writer.hand_over(path.clone(), layout(1));
+    gate.began.recv_timeout(A_WHILE).unwrap();
+    gate.release.send(()).unwrap();
+    assert!(gate.writer.wait(A_WHILE));
+    assert!(gate.writer.failure_to_tell(&path).is_some(), "the failure is there to be told");
+    assert!(gate.writer.failure_to_tell(&path).is_none(), "and told once");
+    // The second fails the same way: it is the same trouble, and the window has said it.
+    gate.writer.hand_over(path.clone(), layout(2));
+    gate.began.recv_timeout(A_WHILE).unwrap();
+    gate.release.send(()).unwrap();
+    assert!(gate.writer.wait(A_WHILE));
+    assert!(gate.writer.failed(&path));
+    assert!(gate.writer.failure_to_tell(&path).is_none(), "the same trouble is not told again at every change");
+    // A write that goes through ends the trouble; the next one that fails is a new one, and is told.
+    gate.writer.hand_over(path.clone(), layout(3));
+    gate.began.recv_timeout(A_WHILE).unwrap();
+    gate.release.send(()).unwrap();
+    assert!(gate.writer.wait(A_WHILE));
+    assert!(gate.writer.failure_to_tell(&path).is_none(), "nothing failed");
+    let failing = Writer::new(|_, _| Err(std::io::Error::from(std::io::ErrorKind::StorageFull)));
+    failing.hand_over(path.clone(), layout(4));
+    assert!(failing.wait(A_WHILE));
+    assert_eq!(failing.failure_to_tell(&path).map(|(kind, _)| kind), Some(std::io::ErrorKind::StorageFull));
+}
+
+#[test]
+fn what_a_failed_write_says_is_what_a_person_can_mend() {
+    use super::layout_writer::failure_words_for_test as words;
+    assert_eq!(words(std::io::ErrorKind::StorageFull, "No space left on device (os error 28)"), "the disk is full");
+    assert_eq!(words(std::io::ErrorKind::ReadOnlyFilesystem, "Read-only file system (os error 30)"), "the disk is read-only");
+    assert_eq!(words(std::io::ErrorKind::PermissionDenied, "Permission denied (os error 13)"), "permission was denied");
+    assert_eq!(words(std::io::ErrorKind::Other, "The write of the layout stopped in the middle"), "the write of the layout stopped in the middle");
+    assert_eq!(words(std::io::ErrorKind::Other, "Input/output error (os error 5)"), "input/output error");
+}

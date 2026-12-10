@@ -44,10 +44,13 @@ pub struct Listing {
     pub entries: Vec<Entry>,
     /// How many there were past the last one that is kept.
     pub more: usize,
+    /// Why the folder could not be opened, when it could not (a folder that is shut to this person, a disk that does not answer): what it holds is not
+    /// known, and a tree that drew it as empty would say what is not true.
+    pub shut: Option<std::io::ErrorKind>,
 }
 
 /// What is in a folder, as `git` would list it: folders first, then files,
-/// each by name. A folder that cannot be read has nothing in it.
+/// each by name. A folder that cannot be read has nothing in it, and says why it could not be opened (`Listing::shut`).
 ///
 /// Only this folder is opened, and none of the folders in it: a walk of the
 /// `ignore` crate opens every folder it comes to (the depth it is told to stop
@@ -66,8 +69,9 @@ pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
 
 /// [`list_with`] that looks at no more than `looked_at` entries of the folder: the rest are counted into `more`, ignore files or not.
 fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
-    let Ok(found) = std::fs::read_dir(dir) else {
-        return Listing { entries: Vec::new(), more: 0 };
+    let found = match std::fs::read_dir(dir) {
+        Ok(found) => found,
+        Err(error) => return Listing { entries: Vec::new(), more: 0, shut: Some(error.kind()) },
     };
     // The ignore files are read in either case: what they leave out is not listed, or it is listed and marked.
     let rules = Rules::of(dir);
@@ -101,7 +105,7 @@ fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
     entries.sort_by_cached_key(|a| (!a.dir, crate::fold::order_key(&a.name)));
     let more = entries.len().saturating_sub(MOST) + past;
     entries.truncate(MOST);
-    Listing { entries, more }
+    Listing { entries, more, shut: None }
 }
 
 /// What the ignore files of a folder, and of every folder above it, leave out

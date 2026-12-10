@@ -10,6 +10,7 @@ fn names(rows: &[Row]) -> Vec<String> {
             Row::Item { entry, depth, open } => format!("{}{}{}", "  ".repeat(*depth), entry.name, if entry.dir { if *open { "/-" } else { "/" } } else { "" }),
             Row::More { count, depth } => format!("{}+{count}", "  ".repeat(*depth)),
             Row::Waiting { depth } => format!("{}...", "  ".repeat(*depth)),
+            Row::Shut { depth, .. } => format!("{}(shut)", "  ".repeat(*depth)),
         })
         .collect()
 }

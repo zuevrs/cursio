@@ -6086,6 +6086,7 @@ Close locked tab? Close it again to confirm	Закрыть заблокиров�
 {n} agent is waiting for your answer. Close it again to confirm	{n} агент ждёт вашего ответа. Закройте её ещё раз для подтверждения	{n} агента ждут вашего ответа. Закройте её ещё раз для подтверждения	{n} агентов ждут вашего ответа. Закройте её ещё раз для подтверждения
 {n} agent is working. Close it again to confirm	{n} агент работает. Закройте её ещё раз для подтверждения	{n} агента работают. Закройте её ещё раз для подтверждения	{n} агентов работают. Закройте её ещё раз для подтверждения
 The session server is not available: panes end with this window and are not brought back	Сервер сессий недоступен: панели закроются вместе с этим окном и не вернутся
+The session server is not available ({why}): panes end with this window and are not brought back	Сервер сессий недоступен ({why}): панели закроются вместе с этим окном и не вернутся
 Kept with {name}: it stays among that project's tabs	Остаётся с {name}: вкладка будет среди вкладок этого проекта
 This tab is not in a project: there is nothing to keep it with	Эта вкладка не в проекте: оставлять её не с чем
 This tab is not kept with a project	Эта вкладка не привязана к проекту
@@ -9162,6 +9163,12 @@ git does not know who you are: run `git config --global user.name "Your Name"` a
 nothing is staged, so there is nothing to commit	в индексе ничего нет, так что коммитить нечего
 files are in conflict: settle them first	файлы в конфликте: сначала разрешите конфликты
 another git is at work in this project: try again in a moment	в этом проекте сейчас работает другой git: попробуйте чуть позже
+git cannot write in this project: {why}	git не может записывать в этом проекте: {why}
+{} cannot be read, so it was left out; everything else is staged	«{}» не удалось прочитать, поэтому он пропущен, всё остальное добавлено
+{count} files cannot be read, so they were left out; everything else is staged	Файлов, которые не удалось прочитать: {count}. Они пропущены, всё остальное добавлено
+Cannot be opened: {why}	Не открывается: {why}
+Cannot be opened	Не открывается
+Cursio could not save your tabs: {why}. They will not be there at the next start	Cursio не смог сохранить ваши вкладки: {why}. При следующем запуске их не будет
 a git hook stopped it: {}	это остановил хук git: {}
 this branch has no upstream yet: publish it first	у этой ветки ещё нет upstream: сначала опубликуйте её
 HEAD is not on a branch	HEAD указывает не на ветку
@@ -9764,3 +9771,9 @@ Move tab	Переместить вкладку
 Resize pane	Изменить размер панели
 Move pane	Переместить панель
 Microphone input	Вход микрофона
+# What a failed disk, folder, git, settings file or program start says (gitops.rs, app.rs, io_words.rs)
+git is stopped by a lock file that was left behind: delete {path} if no other git is running	git остановлен файлом блокировки, который остался после сбоя: удалите {path}, если другой git не запущен
+{problem}. Cursio started with its own settings and left the file as it is	{problem}. Cursio запустился со своими настройками, а файл оставил как есть
+Settings file, {cause} ({place})	Файл настроек, {cause} ({place})
+Settings file, {cause}. Cursio started with its own settings and left the file as it is ({place})	Файл настроек, {cause}. Cursio запустился со своими настройками, а файл оставил как есть ({place})
+there are too many programs running	запущено слишком много программ

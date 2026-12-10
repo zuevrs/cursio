@@ -2,7 +2,7 @@
 //! what an answer leaves in the record. What runs is a stand-in for `curl`, a script of the test's own staged by `testkit::stage` (a batch file on Windows); no test
 //! starts the real `curl` or reaches a network.
 
-use super::now::{self, Press, curl_words, head_words, press, said};
+use super::now::{self, Press, curl_words, head_words, press, remembered, said};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::stage;
@@ -65,6 +65,15 @@ fn a_press_within_a_minute_of_the_last_ask_is_answered_from_memory() {
     assert_eq!(press(true, true, false, Some(NOW - 60), NOW), Press::Ask, "the minute is over");
     assert_eq!(press(true, true, false, Some(NOW - 86_400), NOW), Press::Ask, "whatever day the last answer came");
     assert_eq!(press(true, true, false, None, NOW), Press::Ask, "none asked yet");
+}
+
+#[test]
+fn a_look_that_reached_nothing_is_not_kept_so_the_next_press_asks_again_at_once() {
+    assert_eq!(remembered(&Answer::Nothing, Some(NOW - 5)), None);
+    assert_eq!(press(true, true, false, remembered(&Answer::Nothing, Some(NOW - 5)), NOW), Press::Ask, "the network is back and the person presses again");
+    assert_eq!(remembered(&Answer::Newest("0.2.0".to_string()), Some(NOW - 5)), Some(NOW - 5), "an answer is kept for its minute");
+    assert_eq!(remembered(&Answer::NoRelease, Some(NOW - 5)), Some(NOW - 5));
+    assert_eq!(press(true, true, false, remembered(&Answer::NoRelease, Some(NOW - 5)), NOW), Press::Soon);
 }
 
 #[test]

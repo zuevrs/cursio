@@ -185,11 +185,36 @@ fn shown_on_windows(path: &Path, folders: &[(&str, &Path)]) -> String {
     }
 }
 
-/// The folder where the server keeps its socket, its log and what says that it runs. It is where `data_dir` is on every system today
-/// (`CURSIO_HOME` moves both), and is asked by its own name so that a system that keeps a socket somewhere else says so here only.
+/// The folder where the server keeps its socket and what says that it runs. It is where `data_dir` is wherever a socket fits an address in it
+/// (`CURSIO_HOME` moves both), and is asked by its own name so that a system that keeps a socket somewhere else says so here only: a unix socket's
+/// address is short, and a data folder too deep for it has the socket in a short folder of its own (`runtime_dir_in`).
 #[cfg(any(not(windows), test))]
 pub fn runtime_dir() -> PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        runtime_dir_in(crate::config::data_dir(), Path::new("/tmp"), uid)
+    }
+    #[cfg(not(unix))]
     crate::config::data_dir()
+}
+
+/// `runtime_dir` with the places given. The data folder is where the socket goes when it fits an address there; a unix socket's address holds about a
+/// hundred bytes, and a home folder of more than about fifty-five (a home that was moved to another disk, a name in a script whose letters take two bytes
+/// each) leaves no room for it, and the server then could not start at all. Then the socket goes to a short folder under `short_root` that this user
+/// alone can enter, named by the data folder so that every program of this person that asks finds the same one. Where that does not fit or cannot
+/// be made either, it is the data folder, and `config::socket_path_problem` says why the server cannot start.
+#[cfg(unix)]
+pub(crate) fn runtime_dir_in(data: PathBuf, short_root: &Path, uid: u32) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt as _;
+    if crate::config::socket_path_problem(&data.join("cursio.sock")).is_none() {
+        return data;
+    }
+    // FNV-1a over the bytes of the data folder: a name that is the same in every program and every run.
+    let hash = data.as_os_str().as_bytes().iter().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193));
+    let folder = short_root.join(format!("cursio-{uid}-{hash:08x}"));
+    if crate::config::socket_path_problem(&folder.join("cursio.sock")).is_none() && crate::peer::private_folder(&folder).is_ok() { folder } else { data }
 }
 
 /// The temporary folder of this person: `TMPDIR` or `/tmp` on a Unix, `%TEMP%` on Windows (the standard library knows which).
@@ -625,5 +650,36 @@ mod tests {
         assert_eq!(shown(&home.join(".claude").join("settings.json")), r"%USERPROFILE%\.claude\settings.json");
         let local = windows_data_dir(std::env::var_os("LOCALAPPDATA"), &home);
         assert_eq!(shown(&local.join("server.json")), r"%LOCALAPPDATA%\cursio\server.json");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod runtime_dir_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_data_folder_too_deep_for_a_socket_gives_the_socket_a_short_folder_of_its_own() {
+        let root = Path::new("/tmp").join(format!("cursio-runtime-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        // A folder that fits an address is the folder, as it always was.
+        let near = PathBuf::from("/Users/someone/Library/Application Support/Cursio");
+        assert_eq!(runtime_dir_in(near.clone(), &root, 501), near);
+        // A home of forty letters that take two bytes each leaves no room: the address would be 130 bytes.
+        let deep = PathBuf::from(format!("/Users/{}/Library/Application Support/Cursio", "\u{44f}".repeat(40)));
+        assert!(crate::config::socket_path_problem(&deep.join("cursio.sock")).is_some());
+        let short = runtime_dir_in(deep.clone(), &root, 501);
+        assert_ne!(short, deep);
+        assert!(short.starts_with(&root) && crate::config::socket_path_problem(&short.join("cursio.sock")).is_none(), "{short:?}");
+        assert_eq!(runtime_dir_in(deep.clone(), &root, 501), short, "the same folder for the same data folder, whoever asks");
+        // Another data folder has another one, and so has another user of the computer.
+        let other = PathBuf::from(format!("/Users/{}/Library/Application Support/Cursio", "\u{44e}".repeat(40)));
+        assert_ne!(runtime_dir_in(other, &root, 501), short);
+        assert_ne!(runtime_dir_in(deep.clone(), &root, 502), short);
+        assert_eq!(std::fs::metadata(&short).unwrap().permissions().mode() & 0o777, 0o700, "no one else enters it");
+        // Where the short folder does not fit either, the data folder stays, and the server says why it cannot start.
+        let far = Path::new("/tmp").join("x".repeat(100));
+        assert_eq!(runtime_dir_in(deep.clone(), &far, 501), deep);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

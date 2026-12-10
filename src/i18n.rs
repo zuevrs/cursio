@@ -27,6 +27,7 @@
 //! The same holes must stand in the words as in the key (`words_test` keeps them), and the window's own names (Thread, Worktree, Automation, Project,
 //! Session, Manager, Board, Pane, Computer, Task, Folder, Terminal) are said in the Russian words of the glossary, never in their English ones.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::{Display, Write as _};
 use std::sync::OnceLock;
@@ -101,7 +102,38 @@ pub fn lang() -> Lang {
         return forced;
     }
     static LANG: OnceLock<Lang> = OnceLock::new();
-    *LANG.get_or_init(start)
+    chosen_once(&LANG, start)
+}
+
+/// `cell`'s language, which `choose` decides the first time it is asked for. Choosing reads the settings file, and a file that cannot be read (it is shut to the person, it is a folder, it is
+/// not text) says why in words, which ask for the language: asked from inside the choosing, a `OnceLock` waits for itself for ever, and the window never opened. A language that is asked for
+/// while it is being chosen is English, which is how the line of that one failure is written.
+fn chosen_once(cell: &OnceLock<Lang>, choose: impl FnOnce() -> Lang) -> Lang {
+    if let Some(lang) = cell.get() {
+        return *lang;
+    }
+    if CHOOSING.with(Cell::get) {
+        return Lang::En;
+    }
+    *cell.get_or_init(|| {
+        CHOOSING.with(|choosing| choosing.set(true));
+        let _ends = Choosing;
+        choose()
+    })
+}
+
+thread_local! {
+    /// Whether this thread is choosing the language (`chosen_once`).
+    static CHOOSING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The end of a choice, however it ends.
+struct Choosing;
+
+impl Drop for Choosing {
+    fn drop(&mut self) {
+        CHOOSING.with(|choosing| choosing.set(false));
+    }
 }
 
 /// The language a test asked one window to speak, and none outside a test.
@@ -435,6 +467,10 @@ pub(crate) mod forced {
 
 #[cfg(test)]
 mod fold_words_tests;
+
+/// A language that is asked for while it is being chosen, which a settings file that cannot be read does, and the window that did not open then.
+#[cfg(test)]
+mod choosing_tests;
 
 #[cfg(all(test, feature = "gui"))]
 mod kit_strings_tests;

@@ -361,6 +361,15 @@ pub enum Error {
     NotChanged { why: String },
     /// A commit that the project does not have, or words that are no hash of one: what was to be shown of a commit is not shown.
     NoSuchCommit { name: String },
+    /// Git could not make its lock file in the project's `.git` folder, and the system's reason is not "File exists": the folder is shut to this
+    /// person, on a disk that is read-only or full. `why` is that reason in the words of `io_words`, for a sentence that goes after a colon.
+    NotWritable { why: String },
+    /// Files that git could not read when they were to be staged (a file whose mode shuts it to this person): they are left out and everything else
+    /// is staged, so `paths` are the ones that are still to be dealt with.
+    Unreadable { paths: Vec<String> },
+    /// The lock file of the index is there, nothing says that another git is at work, and it is old: a git that was ended by a crash or a power cut left it, and
+    /// "try again in a moment" would be said for ever. `path` is the file; it is not deleted from here, for a git that waits in an editor holds the same lock.
+    LeftBehind { path: String },
 }
 
 impl Error {
@@ -470,11 +479,64 @@ impl std::fmt::Display for Error {
             Error::NoSuchTag { name } => f.write_str(&tr_f!("there is no tag {}", one_line(name))),
             Error::NotChanged { why } => f.write_str(&tr_f!("the pull request was not changed: {why}", why = why)),
             Error::NoSuchCommit { name } => f.write_str(&tr_f!("there is no commit {}", one_line(name))),
+            Error::NotWritable { why } => f.write_str(&tr_f!("git cannot write in this project: {why}", why = why)),
+            Error::Unreadable { paths } => match paths.as_slice() {
+                [one] => f.write_str(&tr_f!("{} cannot be read, so it was left out; everything else is staged", one_line(one))),
+                _ => f.write_str(&tr_f!("{count} files cannot be read, so they were left out; everything else is staged", count = paths.len())),
+            },
+            Error::LeftBehind { path } => f.write_str(&tr_f!("git is stopped by a lock file that was left behind: delete {path} if no other git is running", path = one_line(path))),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+/// The reason that git gives for a lock file it could not make (`fatal: Unable to create '/p/.git/index.lock': Permission denied` gives
+/// `Permission denied`), or nothing when the lock is there already (`File exists`, the sign of another git) or the line is not that one.
+fn lock_refusal(said: &str) -> Option<&str> {
+    let line = said.lines().find(|line| line.contains("index.lock'"))?;
+    let why = line.rsplit_once("': ")?.1.trim().trim_end_matches('.');
+    (!why.is_empty() && !why.eq_ignore_ascii_case("file exists")).then_some(why)
+}
+
+/// What the system said (`strerror`, in git's words) as the sentence part that `io_words` would give for it: `Permission denied` is `permission
+/// was denied`. A reason that is not one of the three that a person can mend is kept as it was said, in lower case.
+fn system_words(why: &str) -> String {
+    let kind = match why.to_ascii_lowercase().as_str() {
+        "permission denied" | "operation not permitted" => Some(io::ErrorKind::PermissionDenied),
+        "read-only file system" => Some(io::ErrorKind::ReadOnlyFilesystem),
+        "no space left on device" | "disk quota exceeded" => Some(io::ErrorKind::StorageFull),
+        _ => None,
+    };
+    match kind {
+        Some(kind) => crate::io_words::why(&io::Error::from(kind)),
+        None => {
+            let mut chars = why.chars();
+            chars.next().map(|first| first.to_lowercase().chain(chars).collect()).unwrap_or_default()
+        }
+    }
+}
+
+/// How old a lock file of the index is before "another git is at work" is no longer the likely word for it: the longest that a git of ordinary work holds it is the
+/// time of a commit message written in an editor, and the sentence that is said then still says "if no other git is running".
+const LEFT_BEHIND_AFTER: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The lock file that git named (`Unable to create '/p/.git/index.lock': File exists`) when it is older than `LEFT_BEHIND_AFTER`; nothing for a young one, for a line
+/// that names none, or for a file that is not there to be looked at.
+fn left_behind(said: &str) -> Option<String> {
+    let line = said.lines().find(|line| line.contains("index.lock': File exists"))?;
+    let path = line.split_once("Unable to create '")?.1.split_once("': ")?.0;
+    let age = std::fs::metadata(path).ok()?.modified().ok()?.elapsed().ok()?;
+    (age >= LEFT_BEHIND_AFTER).then(|| path.to_string())
+}
+
+/// Whether one of git's own lines (not one that the far end of a push sent, `remote: ...`: that disk is not this one) has one of `words`.
+fn says_itself(said: &str, words: &[&str]) -> bool {
+    said.lines().filter(|line| !line.trim_start().starts_with("remote:")).any(|line| {
+        let low = line.to_lowercase();
+        words.iter().any(|word| low.contains(word))
+    })
+}
 
 /// What a failing git said, as the kind of failure it is when it is one that is known (the words are git's with
 /// `LC_ALL=C`, which every call sets).
@@ -495,7 +557,17 @@ fn known(said: &str, code: Option<i32>) -> Option<Error> {
     } else if has(&["nothing to commit", "no changes added to commit", "nothing added to commit"]) {
         Error::NothingStaged
     } else if has(&["index.lock", "another git process seems to be running"]) {
-        Error::Busy
+        // Only "File exists" says that another git holds the lock; any other reason is the project's own (a folder this person may not write
+        // in, a disk that is read-only or full), and "try again in a moment" would be false for it.
+        match lock_refusal(said) {
+            Some(why) if !has(&["another git process seems to be running"]) => Error::NotWritable { why: system_words(why) },
+            _ => left_behind(said).map_or(Error::Busy, |path| Error::LeftBehind { path }),
+        }
+    } else if says_itself(said, &["no space left on device", "disk quota exceeded"]) {
+        // A write that failed for want of room says it in the system's words, without a lock file in the line.
+        Error::NotWritable { why: system_words("no space left on device") }
+    } else if says_itself(said, &["read-only file system"]) {
+        Error::NotWritable { why: system_words("read-only file system") }
     } else if has(&["unmerged files", "unmerged paths", "resolve your current index first", "you have not concluded your merge"]) {
         Error::Conflicts
     } else if has(&["would be overwritten by", "please commit your changes or stash them"]) {
@@ -971,7 +1043,7 @@ fn run_once(
     let spawn_deadline = Instant::now() + patience.min(Duration::from_secs(30));
     let mut child = crate::catalogue::spawn_until(&mut command, spawn_deadline).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Trouble::Missing,
-        _ => Trouble::Io(crate::io_words::why(&error)),
+        _ => Trouble::Io(crate::io_words::why_not_started(&error)),
     })?;
     let following = follow_group(&child);
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
@@ -1391,7 +1463,51 @@ fn status_of(said: &[u8], cut: bool) -> Status {
 /// Puts these paths, as they are now, in the next commit: a file, a folder, a file that was deleted. (A file that was
 /// renamed is named by where it is now: `File::here`.)
 pub fn stage(root: &Path, paths: &[String]) -> Result<(), Error> {
-    with_paths(root, &["add", "-A"], paths, WRITE)
+    let mut left_out = Vec::new();
+    for group in specs(paths)? {
+        let mut all: Vec<&str> = vec!["add", "-A", "--ignore-errors", "--"];
+        all.extend(group.iter().map(String::as_str));
+        match add(root, &all) {
+            Err(Error::Unreadable { paths }) => left_out.extend(paths),
+            other => other?,
+        }
+    }
+    if left_out.is_empty() { Ok(()) } else { Err(Error::Unreadable { paths: left_out }) }
+}
+
+/// One `git add` that stages what it can read: a file that cannot be read (its mode shuts it to this person) is left out and git goes on with the others
+/// (`--ignore-errors`, which still ends with a failure for the one it left out), so that one file does not keep the rest from being staged, and the
+/// failure that comes of it is told as that and not in git's own lines.
+fn add(root: &Path, args: &[&str]) -> Result<(), Error> {
+    let ran = git(root, args, WRITE, false, None)?;
+    if ran.ok() {
+        return Ok(());
+    }
+    Err(match unreadable_files(&ran.said()) {
+        Some(paths) => Error::Unreadable { paths },
+        None => failure(&ran),
+    })
+}
+
+/// The files that `git add --ignore-errors` left out because it could not read them, from what it said (`error: open("a/b"): Permission denied` and
+/// `error: unable to index file 'a/b'`, for each); nothing when it said anything else too, which is then not this and is told as what it is. A folder that
+/// is shut to this person is not looked into and git warns of it (`warning: could not open directory 'a/'`), which does not fail what it did read.
+fn unreadable_files(said: &str) -> Option<Vec<String>> {
+    let (mut opened, mut indexed) = (Vec::new(), Vec::new());
+    for line in said.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if let Some(path) = line.strip_prefix("error: open(\"").and_then(|rest| rest.strip_suffix("\"): Permission denied")) {
+            opened.push(path.to_string());
+        } else if let Some(path) = line.strip_prefix("error: unable to index file '").and_then(|rest| rest.strip_suffix('\'')) {
+            indexed.push(path.to_string());
+        } else if line.starts_with("warning: could not open directory '") && line.ends_with("': Permission denied") {
+            continue;
+        } else {
+            return None;
+        }
+    }
+    indexed.sort();
+    indexed.dedup();
+    (!indexed.is_empty() && indexed.iter().all(|path| opened.contains(path))).then_some(indexed)
 }
 
 /// Takes these paths out of the next commit; the files are as they were.
@@ -1401,7 +1517,7 @@ pub fn unstage(root: &Path, paths: &[String]) -> Result<(), Error> {
 
 /// Puts everything in the next commit.
 pub fn stage_all(root: &Path) -> Result<(), Error> {
-    git_ok(root, &["add", "-A"], WRITE, false, None).map(|_| ())
+    add(root, &["add", "-A", "--ignore-errors"])
 }
 
 /// Takes everything out of the next commit, and does no more than that to the index. Not `git reset` with no path: that moves HEAD as well (it writes
@@ -3003,6 +3119,60 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_that_git_could_not_make_is_the_projects_and_not_another_git_at_work() {
+        let kind = |said: &str| known(said, Some(128));
+        for (said, why) in [
+            ("Permission denied", "permission was denied"),
+            ("Read-only file system", "the disk is read-only"),
+            ("No space left on device", "the disk is full"),
+            ("No such file or directory", "no such file or directory"),
+        ] {
+            let error = kind(&format!("fatal: Unable to create '/p/.git/index.lock': {said}")).expect("a known failure");
+            assert_eq!(error, Error::NotWritable { why: why.to_string() }, "{said}");
+            assert_eq!(error.to_string(), format!("git cannot write in this project: {why}"));
+        }
+        assert_eq!(kind("fatal: Unable to create '/p/.git/index.lock': Permission denied.\n"), Some(Error::NotWritable { why: "permission was denied".to_string() }));
+        assert_eq!(kind("fatal: Unable to create '/p/.git/index.lock': Operation not permitted"), Some(Error::NotWritable { why: "permission was denied".to_string() }));
+        // A reason cannot be told from the line (git's wording changed): the old answer stands, as it did before.
+        assert_eq!(kind("error: could not lock index.lock"), Some(Error::Busy));
+    }
+
+    #[test]
+    fn a_write_that_found_no_room_or_a_read_only_disk_is_the_projects_and_says_so() {
+        let kind = |said: &str| known(said, Some(128));
+        let full = Some(Error::NotWritable { why: "the disk is full".to_string() });
+        assert_eq!(kind("error: unable to write file src/a.rs\nfatal: unable to write new index file: No space left on device"), full);
+        assert_eq!(kind("fatal: write error: Disk quota exceeded"), full);
+        assert_eq!(
+            kind("error: could not write to /p/.git/objects/ab/cd: Read-only file system"),
+            Some(Error::NotWritable { why: "the disk is read-only".to_string() })
+        );
+        // What the far end of a push says is about the far end's disk, and is told as it was.
+        assert_ne!(kind("remote: error: No space left on device\nTo origin\n ! [remote rejected] main -> main (failure)"), full);
+        assert_eq!(kind("fatal: unable to write new index file: No space left on device").unwrap().to_string(), "git cannot write in this project: the disk is full");
+    }
+
+    #[test]
+    fn a_lock_file_that_is_old_is_one_that_was_left_behind_and_a_young_one_is_a_git_at_work() {
+        let dir = std::env::temp_dir().join(format!("cursio-gitops-left-behind-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let lock = dir.join("index.lock");
+        let said = format!("fatal: Unable to create '{}': File exists.\n\nAnother git process seems to be running in this repository.", lock.display());
+        // No file: there is nothing to say was left, and the old word stands.
+        assert_eq!(known(&said, Some(128)), Some(Error::Busy));
+        fs::write(&lock, "").unwrap();
+        assert_eq!(known(&said, Some(128)), Some(Error::Busy), "a lock that was made a moment ago is a git at work");
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 3600);
+        fs::File::options().write(true).open(&lock).unwrap().set_modified(long_ago).unwrap();
+        let error = known(&said, Some(128)).expect("a known failure");
+        assert_eq!(error, Error::LeftBehind { path: lock.display().to_string() });
+        let words = error.to_string();
+        assert!(words.starts_with("git is stopped by a lock file that was left behind: delete ") && words.ends_with(" if no other git is running"), "{words}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn what_git_says_when_it_refuses_is_told_by_kind_and_in_words_that_say_what_to_do() {
         let kind = |said: &str| known(said, Some(1));
         assert_eq!(kind("fatal: not a git repository (or any of the parent directories): .git"), Some(Error::NotARepo));
@@ -3011,6 +3181,11 @@ mod tests {
         assert_eq!(kind("On branch main\nnothing to commit, working tree clean"), Some(Error::NothingStaged));
         assert_eq!(kind("no changes added to commit (use \"git add\")"), Some(Error::NothingStaged));
         assert_eq!(kind("fatal: Unable to create '/p/.git/index.lock': File exists."), Some(Error::Busy));
+        assert_eq!(
+            kind("fatal: Unable to create '/p/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'."),
+            Some(Error::Busy),
+            "git's whole sentence for a lock that is held"
+        );
         assert_eq!(kind("error: Committing is not possible because you have unmerged files."), Some(Error::Conflicts));
         assert!(matches!(
             kind("error: Your local changes to the following files would be overwritten by checkout:\n\ta.txt"),
@@ -3426,6 +3601,52 @@ mod tests {
         assert!(status(&repo).unwrap().branch.detached());
         assert_eq!(push(&repo, true), Err(Error::Detached));
         assert_eq!(pull_ff_only(&repo), Err(Error::Detached));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_left_out_of_a_stage_and_the_rest_is_staged() {
+        let Some(place) = Place::new("stage_unreadable") else { return };
+        let repo = place.repo("r");
+        place.write(&repo, "a.txt", "a\n");
+        place.save(&repo, "base");
+        place.write(&repo, "a.txt", "changed\n");
+        place.write(&repo, "new.txt", "n\n");
+        place.write(&repo, "secret.txt", "s\n");
+        place.write(&repo, "dir/other.txt", "o\n");
+        place.write(&repo, "closed/inside.txt", "c\n");
+        fs::set_permissions(repo.join("secret.txt"), fs::Permissions::from_mode(0o000)).unwrap();
+        // A program that runs as the owner of everything reads what is shut: there is nothing to leave out.
+        if fs::read(repo.join("secret.txt")).is_ok() {
+            fs::set_permissions(repo.join("secret.txt"), fs::Permissions::from_mode(0o644)).unwrap();
+            return;
+        }
+        // A folder that is shut to this person makes git warn as well, in a line of its own among the lines of the file it could not read.
+        fs::set_permissions(repo.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
+        let error = stage_all(&repo).expect_err("one file could not be read");
+        assert_eq!(error, Error::Unreadable { paths: vec!["secret.txt".to_string()] });
+        assert_eq!(error.to_string(), "secret.txt cannot be read, so it was left out; everything else is staged");
+        let after = status(&repo).unwrap();
+        assert_eq!(file(&after, "a.txt").index, Some(Kind::Modified), "{:?}", after.files);
+        assert_eq!(file(&after, "new.txt").index, Some(Kind::Added));
+        assert_eq!(file(&after, "dir/other.txt").index, Some(Kind::Added));
+        assert!(file(&after, "secret.txt").untracked, "the one that could not be read is still new");
+        // The same for a stage of named files, and the count of two is said as a count.
+        place.write(&repo, "secret2.txt", "s\n");
+        fs::set_permissions(repo.join("secret2.txt"), fs::Permissions::from_mode(0o000)).unwrap();
+        let named = stage(&repo, &strings(&["secret.txt", "secret2.txt", "a.txt"])).expect_err("two could not be read");
+        assert_eq!(named, Error::Unreadable { paths: vec!["secret.txt".to_string(), "secret2.txt".to_string()] });
+        assert_eq!(named.to_string(), "2 files cannot be read, so they were left out; everything else is staged");
+        // Anything else that git says is not this: the lines of a lock that is there are told as the lock.
+        assert_eq!(unreadable_files("error: open(\"x\"): Permission denied\nerror: unable to index file 'x'\nfatal: adding files failed"), None);
+        assert_eq!(unreadable_files("error: unable to index file 'y'"), None, "a file that was not said to be unreadable");
+        let warned = "warning: could not open directory 'closed/': Permission denied\nerror: open(\"x\"): Permission denied\nerror: unable to index file 'x'\n";
+        assert_eq!(unreadable_files(warned), Some(vec!["x".to_string()]), "the warning of a shut folder is not a failure of the files that were read");
+        assert_eq!(unreadable_files("warning: could not open directory 'closed/': Permission denied\n"), None, "and it names no file that was left out");
+        for name in ["secret.txt", "secret2.txt"] {
+            fs::set_permissions(repo.join(name), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        fs::set_permissions(repo.join("closed"), fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]

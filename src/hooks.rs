@@ -658,13 +658,18 @@ fn target(pane: Option<u32>) -> Option<Target> {
     Some(Target { pane, socket })
 }
 
+/// The longest that a hook of an agent in a pane waits for the server, all of it: the agent waits for its hooks (one runs before and one after each tool), and a word of the pane's state is of no
+/// use late. A server that does not answer (a Mac just woken, a server swapped out to disk) held each hook for three seconds while this was `server::tell`'s own wait, and one that kept sending
+/// something that is not its answer held it for good: a wait with an end of its own is `server::tell_within`.
+const TELL_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
+
 fn tell(target: &Target, told: Told) -> std::io::Result<()> {
-    server::tell(&target.socket, status_request(target.pane, told))
+    server::tell_within(&target.socket, &status_request(target.pane, told), TELL_WITHIN)
 }
 
 /// What a pane is told of the level that the agent's last turn ran at (`VendorHooks::level_ran`): none says that the turn ended and said no level, which takes an earlier report back.
 fn tell_ran(target: &Target, level: Option<String>) -> std::io::Result<()> {
-    server::tell(&target.socket, Request::Ran { pane: target.pane, level })
+    server::tell_within(&target.socket, &Request::Ran { pane: target.pane, level }, TELL_WITHIN)
 }
 
 /// What a pane is told of an agent that said `told`. The message is kept by what the agent says it is in (`wire::tidy_said`): the words of an

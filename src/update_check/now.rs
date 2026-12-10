@@ -61,6 +61,16 @@ pub fn press(on: bool, has_repo: bool, working: bool, last_asked: Option<u64>, n
     }
 }
 
+/// What a press keeps of the look it made, for the minute's rest: when it began, when the look reached GitHub, and nothing when it did not. A look
+/// that reached nothing (no network, a name that did not resolve) asked GitHub nothing, so the minute protects nothing, and a press that is answered
+/// from memory would tell the person who has just put the network back the failure of a moment ago, as if it were the answer now.
+pub fn remembered(answer: &Answer, asked_at: Option<u64>) -> Option<u64> {
+    match answer {
+        Answer::Nothing => None,
+        Answer::Newest(_) | Answer::NoRelease => asked_at,
+    }
+}
+
 /// The sentence for what GitHub answered to a press. `why` is what curl said when it was no answer (`curl_words`). `installed` is the version that
 /// runs: a newest that is not newer than it is `up to date`, with the version that was asked about.
 pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {

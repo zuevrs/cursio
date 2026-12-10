@@ -21,6 +21,8 @@ pub enum Row {
     More { count: usize, depth: usize },
     /// A folder that is open on another computer, and has not been heard from yet.
     Waiting { depth: usize },
+    /// A folder that is open and could not be opened (`disk::Listing::shut`), and why: it is not empty, it is not known what it holds.
+    Shut { depth: usize, why: std::io::ErrorKind },
 }
 
 /// The files under a folder, the folders that are open, and what was last
@@ -118,6 +120,15 @@ impl Tree {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// What keeps the folder of the tree from being read at all, if anything does: it is not there any more (`NotFound`), or the system will not open it (a folder of a
+    /// disk that asked for a permission and was refused). None for a folder that is read, and for the files of another computer, which are not read here.
+    pub fn root_shut(&self) -> Option<std::io::ErrorKind> {
+        if self.far {
+            return None;
+        }
+        self.listings.get(&self.root)?.shut
     }
 
     pub fn branch(&self) -> Option<&str> {
@@ -341,9 +352,10 @@ impl Tree {
                 changed = true;
             }
         }
-        // A folder that went away is not open any more.
+        // A folder that went away is not open any more, the one of the project aside: it stays open and says that it is gone (`root_shut`).
         let before = self.open.len();
-        self.open.retain(|dir| dir.is_dir());
+        let root = self.root.clone();
+        self.open.retain(|dir| *dir == root || dir.is_dir());
         let any_changed = changed || self.open.len() != before;
         if any_changed {
             self.bump();
@@ -358,7 +370,15 @@ impl Tree {
         }
         let mut changed = false;
         for dir in removed {
-            if self.open.remove(dir) {
+            if *dir == self.root {
+                // The folder of the project itself is gone. It stays open with a listing that says so (`root_shut`): a tree that let it go would draw an empty folder,
+                // and would not read it again when it is back (a disk that was pulled out and put in).
+                let gone = Listing { entries: Vec::new(), more: 0, shut: Some(std::io::ErrorKind::NotFound) };
+                if self.listings.get(dir) != Some(&gone) {
+                    self.listings.insert(dir.clone(), gone);
+                    changed = true;
+                }
+            } else if self.open.remove(dir) {
                 self.listings.remove(dir);
                 changed = true;
             }
@@ -508,6 +528,9 @@ impl Tree {
             if open {
                 self.add_rows(&entry.path, depth + 1, rows);
             }
+        }
+        if let (Some(why), true) = (listing.shut, depth > 0) {
+            rows.push(Row::Shut { depth, why });
         }
         if listing.more > 0 {
             rows.push(Row::More { count: listing.more, depth });
@@ -851,6 +874,7 @@ mod tests {
                 }
                 Row::More { count, depth } => format!("{}+{count}", "  ".repeat(*depth)),
                 Row::Waiting { depth } => format!("{}...", "  ".repeat(*depth)),
+                Row::Shut { depth, .. } => format!("{}(shut)", "  ".repeat(*depth)),
             })
             .collect()
     }
@@ -955,6 +979,94 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_opened_is_a_row_that_says_so_and_not_an_empty_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("shut");
+        fs::create_dir_all(dir.join("closed")).unwrap();
+        fs::create_dir_all(dir.join("bare")).unwrap();
+        fs::write(dir.join("closed/inside.txt"), "x").unwrap();
+        fs::set_permissions(dir.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
+        // A program that runs as the owner of everything opens what is shut: nothing to tell apart.
+        if fs::read_dir(dir.join("closed")).is_ok() {
+            fs::set_permissions(dir.join("closed"), fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let mut tree = Tree::new(dir.clone());
+        tree.toggle(&dir.join("closed"));
+        tree.toggle(&dir.join("bare"));
+        let rows = tree.rows();
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        assert!(matches!(&rows[0], Row::Item { entry, open: true, .. } if entry.name == "bare"), "{rows:?}");
+        let shut: Vec<_> = rows.iter().filter(|row| matches!(row, Row::Shut { .. })).collect();
+        assert_eq!(shut, [&Row::Shut { depth: 1, why: std::io::ErrorKind::PermissionDenied }], "{rows:?}");
+        assert_eq!(disk::list(&dir.join("closed")).shut, Some(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(disk::list(&dir.join("bare")).shut, None, "a folder that has nothing in it is opened and is empty");
+        fs::set_permissions(dir.join("closed"), fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tree_whose_folder_is_taken_away_says_so_at_its_root_once_it_looks_again() {
+        let dir = folder("root-gone");
+        let mut tree = Tree::new(dir.clone());
+        assert_eq!(tree.root_shut(), None, "a folder that is read is not shut");
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(tree.refresh(), "the folder that was there is not");
+        assert_eq!(tree.root_shut(), Some(std::io::ErrorKind::NotFound));
+        assert!(tree.rows().is_empty());
+        // The files of another computer are not read here: nothing is said of them.
+        assert_eq!(Tree::far(dir).root_shut(), None);
+    }
+
+    #[test]
+    fn a_root_that_the_background_reading_found_gone_stays_open_says_so_and_is_read_again_when_it_is_back() {
+        let dir = folder("root-gone-and-back");
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        let mut tree = Tree::new(dir.clone());
+        assert_eq!(tree.rows().len(), 1, "the file is listed");
+        fs::remove_dir_all(&dir).unwrap();
+        // The window's own reading of the open folders found the root not there (`refresh_local_in_background`) and tells the tree so.
+        assert!(tree.retain_existing_open_dirs(&[dir.clone()]));
+        assert_eq!(tree.root_shut(), Some(std::io::ErrorKind::NotFound), "not an empty folder: one that is not there");
+        assert!(tree.rows().is_empty());
+        assert_eq!(tree.wanted(), vec![dir.clone()], "the root is still asked for, so that the next reading sees it come back");
+        assert!(!tree.retain_existing_open_dirs(&[dir.clone()]), "said again, it is no news");
+        // The disk is put back: the reading that follows lists it and the tree is what it was.
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("b.txt"), "b").unwrap();
+        assert!(tree.fill(&dir, disk::list(&dir)));
+        assert_eq!(tree.root_shut(), None);
+        assert_eq!(tree.rows().len(), 1, "{:?}", tree.rows());
+        // A folder inside the project that went away is let go, as it always was.
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        tree.toggle(&dir.join("sub"));
+        assert_eq!(tree.wanted().len(), 2, "the folder is opened");
+        assert!(tree.retain_existing_open_dirs(&[dir.join("sub")]));
+        assert_eq!(tree.wanted(), vec![dir.clone()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_the_system_will_not_open_says_so_at_its_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("root-shut");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+        // A program that runs as the owner of everything opens what is shut: nothing to tell apart.
+        if fs::read_dir(&dir).is_ok() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let tree = Tree::new(dir.clone());
+        assert_eq!(tree.root_shut(), Some(std::io::ErrorKind::PermissionDenied));
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_tree_knows_the_branch_and_sees_it_change() {
         let dir = folder("branch");
@@ -993,6 +1105,7 @@ mod tests {
                 })
                 .collect(),
             more: 0,
+            shut: None,
         }
     }
 

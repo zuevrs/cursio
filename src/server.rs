@@ -8299,10 +8299,7 @@ fn start_daemon() -> std::io::Result<()> {
     std::fs::create_dir_all(config::logs_dir())?;
     // The log only ever grows: it is cut to its end when it has grown past a bound, before this run adds to it (no log yet is no matter).
     let _ = crate::log_tidy::tidy(&config::log_path(), crate::log_tidy::MOST, crate::log_tidy::KEEP);
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(config::log_path())?;
+    let log = daemon_log::open_for_the_daemon(&config::log_path())?;
     // Windows: the log once more, for the start of a program that is elevated (`os_token`), which gives the server the log itself and does not take it from `command`.
     #[cfg(windows)]
     let log_again = log.try_clone()?;
@@ -8674,6 +8671,16 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
     }
 }
 
+/// A timeout set on a socket whose peer has already closed it, which some systems refuse (macOS answers `Invalid argument`). What is left to read from such a socket is what the
+/// peer sent before it closed and then its end, so nothing is left to bound, and the words of a server that refused and hung up are still heard (without this, a hook that was refused said
+/// `invalid argument` in their place).
+fn timeout_of_a_closed_peer(set: std::io::Result<()>) -> std::io::Result<()> {
+    match set {
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
+}
+
 /// What a hook of an agent that is in no pane says to the server, in no more than `within` altogether: one write
 /// of the greeting and the word, and then what is heard until it is answered. A server that does not know the word
 /// closes the connection, and that is an error here like any other, which the hook does not mind.
@@ -8682,13 +8689,13 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
     let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
     // (The connect is inside `within` too: a port that nobody listens at is refused after two seconds on Windows.)
     let mut stream = crate::os_socket::connect_within(socket, left())?;
-    stream.set_write_timeout(Some(left()))?;
+    timeout_of_a_closed_peer(stream.set_write_timeout(Some(left())))?;
     let mut both = wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false });
     both.extend(wire::control(request));
     stream.write_all(&both)?;
     let mut reader = BufReader::new(stream);
     loop {
-        reader.get_ref().set_read_timeout(Some(left()))?;
+        timeout_of_a_closed_peer(reader.get_ref().set_read_timeout(Some(left())))?;
         match wire::read_raw(&mut reader)?.into_outgoing()? {
             wire::Outgoing::Reply(Reply::Ok) => return Ok(()),
             wire::Outgoing::Reply(Reply::Error { message, .. }) => return Err(std::io::Error::other(message)),

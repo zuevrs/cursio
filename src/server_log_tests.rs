@@ -58,3 +58,35 @@ fn the_look_comes_often_enough_that_a_fault_cannot_run_far_past_the_bound() {
     assert!(!keep_within(&missing), "a log that is not there is let go");
     assert!(!missing.exists(), "and it is not made");
 }
+
+#[test]
+fn a_log_that_cannot_be_opened_is_no_reason_for_the_server_not_to_start() {
+    use super::daemon_log::open_for_the_daemon;
+    let dir = fresh("daemon-log-unopenable");
+    // A folder in the place of the file: the daemon is given somewhere to write, and the folder is left as it is.
+    let in_the_way = dir.join("server.log");
+    std::fs::create_dir(&in_the_way).unwrap();
+    open_for_the_daemon(&in_the_way).expect("a place to write to").write_all(b"said into nothing\n").unwrap();
+    assert!(in_the_way.is_dir());
+    // A file that is shut to this person: the daemon is given somewhere to write, and the file is not written into.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let shut = dir.join("shut.log");
+        std::fs::write(&shut, "old\n").unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // (A program that runs as the owner of everything opens what is shut: there is nothing to tell apart then.)
+        let is_shut = std::fs::OpenOptions::new().append(true).open(&shut).is_err();
+        let said = open_for_the_daemon(&shut).expect("a place to write to").write_all(b"said into nothing\n");
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(said.is_ok());
+        if is_shut {
+            assert_eq!(std::fs::read_to_string(&shut).unwrap(), "old\n");
+        }
+    }
+    // A place that is plain gets its log, and the words of the daemon go after what was in it.
+    let plain = dir.join("plain.log");
+    std::fs::write(&plain, "first\n").unwrap();
+    open_for_the_daemon(&plain).unwrap().write_all(b"second\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&plain).unwrap(), "first\nsecond\n");
+}

@@ -29,6 +29,16 @@ const NOT_A_FOLDER: &str = tr_const!("part of the path is not a folder");
 #[cfg(target_os = "macos")]
 const BUILT_FOR_ANOTHER_CPU: &str = tr_const!("it was built for another CPU");
 
+/// What `why` says, for the failure of STARTING a program. There `Resource temporarily unavailable` (`EAGAIN`) is the answer of a system that has no room for one more program (the
+/// limit of programs that one user may run is spent, or the memory is) and not of a read that was given its time and did not take it, which is what `why` tells it as.
+pub fn why_not_started(error: &Error) -> String {
+    #[cfg(unix)]
+    if error.get_ref().is_none() && error.raw_os_error() == Some(libc::EAGAIN) {
+        return tr!("there are too many programs running").to_string();
+    }
+    why(error)
+}
+
 /// The cause of a failure of the system, in words that go after a colon: `it is not there`, `permission was denied`, `the disk is full`.
 /// A cause that has no words below is what the system said, without its ` (os error 22)`, and with a small first letter where the
 /// system wrote the sentence (a message that a program made for itself is left as it is).
@@ -237,6 +247,20 @@ mod tests {
         ] {
             assert_eq!(why(&error), words, "{error:?}");
         }
+    }
+
+    /// A program that cannot be started because the user has as many running as the system allows is not "too slow": the one answer of the system (`EAGAIN`) that a read with a time to take
+    /// also gives is told for the start as what it is there, and every other failure of a start is told as it always was.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_that_found_no_room_for_one_more_program_is_told_so_and_not_as_a_wait_that_ran_out() {
+        assert_eq!(why(&os(libc::EAGAIN)), "it took too long", "a read that was given its time says it so");
+        assert_eq!(why_not_started(&os(libc::EAGAIN)), "there are too many programs running");
+        for code in [libc::ENOENT, libc::EACCES, libc::ENOSPC, libc::ETIMEDOUT] {
+            assert_eq!(why_not_started(&os(code)), why(&os(code)), "{code}");
+        }
+        let own = Error::new(ErrorKind::WouldBlock, "the program says so itself");
+        assert_eq!(why_not_started(&own), "the program says so itself", "a message that a program wrote for itself is kept");
     }
 
     /// A folder that has something in it, a read that found its file over too soon and a network that is not there are told in the window's words on every system, and not in the sentence of the system

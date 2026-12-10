@@ -274,7 +274,16 @@ impl Workspace {
         }
         // The line of a folder with nothing in it (`empty_folder`), which the body says when there are no rows and no search is on.
         if self.files_query(cx).is_empty() && !self.files.card.tree_folded && !(self.files.list.is_some() && self.files.list_rows > 0) {
-            out.push_str("files state: Nothing here yet\n");
+            out.push_str(&format!("files state: {}\n", self.empty_folder_words()));
+        }
+    }
+
+    /// The line under the root row of a folder with nothing to list: that it is empty, or, when the folder is not there or will not be opened, that.
+    fn empty_folder_words(&self) -> String {
+        match self.files.tree.as_ref().and_then(|tree| tree.root_shut()) {
+            Some(std::io::ErrorKind::NotFound) => tr!(card::FOLDER_GONE).to_string(),
+            Some(kind) => files_list::shut_words(kind),
+            None => tr!("Nothing here yet").to_string(),
         }
     }
 
@@ -282,7 +291,10 @@ impl Workspace {
     /// made in from here, so there it is the line only). The rest of the panel is blank: no picture, no box, no second sentence.
     fn empty_folder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let local = self.machine.is_none();
+        // A folder that cannot be read has no files to show, and "Nothing here yet" with the button of a new file in it would be untrue: the line says what is wrong with the folder
+        // and nothing is offered in it.
+        let shut = self.files.tree.as_ref().and_then(|tree| tree.root_shut());
+        let local = self.machine.is_none() && shut.is_none();
         probe::named(
             div()
                 .id("files-empty")
@@ -292,7 +304,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .items_start()
-                .child(div().h(px(files_list::row_height())).flex().items_center().text_size(px(12.0)).text_color(theme.text_faint).child(tr!("Nothing here yet")))
+                .child(div().h(px(files_list::row_height())).flex().items_center().text_size(px(12.0)).text_color(theme.text_faint).child(self.empty_folder_words()))
                 .when(local, |column| {
                     column.child(probe::named(
                         controls::chip("files-empty-new-file", tr!("New file"), theme)

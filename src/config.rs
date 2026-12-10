@@ -9699,6 +9699,13 @@ impl State {
         layout_writer::failed(&state_path_for(machine))
     }
 
+    /// Why the last layout handed over for the file of `machine` was not written, in words that go after a colon, the first time this is asked
+    /// after the write failed and not again until a write has gone through and another has failed: the window says it once, a moment after the
+    /// thread has had its try (`Workspace::tell_unsaved_layout`).
+    pub fn save_failure_to_tell(machine: Option<&str>) -> Option<String> {
+        layout_writer::failure_to_tell(&state_path_for(machine))
+    }
+
     /// Waits until what was handed over (`save_later`) is written or has failed, for a few seconds at most: before what ends the program
     /// without a save of its own to wait for, and before what takes the file away, which must not find a write still to come.
     pub fn wait_for_saves() {

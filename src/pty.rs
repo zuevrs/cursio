@@ -345,7 +345,7 @@ pub fn spawn_shell(
     }
 
     let child = command.spawn().map_err(|error| {
-        io::Error::new(error.kind(), format!("cannot start {shell}: {}", crate::io_words::why(&error)))
+        io::Error::new(error.kind(), format!("cannot start {shell}: {}", crate::io_words::why_not_started(&error)))
     })?;
     drop(guard);
     drop(command);

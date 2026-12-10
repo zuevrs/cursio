@@ -657,6 +657,31 @@ fn a_shell_that_does_not_answer_in_time_is_left_alone() {
     assert_eq!(path_from(&text), None);
 }
 
+// Stays on Unix: a login shell is asked, and a Windows has none (`os_paths::login_shell_path` is none there, so none is ever asked).
+#[cfg(unix)]
+#[test]
+fn a_startup_file_whose_own_program_does_not_end_is_cut_with_the_shell() {
+    // The hang of a real startup file is a program that the shell started (`sleep` here, a `curl` with no network there): it holds the shell's output when the shell is ended.
+    let mac = Mac::new("link-shell-program-hangs");
+    let shell = stand_in_shell(&mac, "sleep 30\necho 'cursio-path:/never/said'");
+    let started = std::time::Instant::now();
+    let text = crate::agents::login_shell_output(&shell, "ignored", Duration::from_millis(400));
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "the program is not waited for: {:?}", started.elapsed());
+    assert_eq!(path_from(&text), None);
+}
+
+// Stays on Unix: a login shell is asked, and a Windows has none (`os_paths::login_shell_path` is none there, so none is ever asked).
+#[cfg(unix)]
+#[test]
+fn a_program_that_a_startup_file_left_in_the_background_does_not_hold_back_the_answer() {
+    let mac = Mac::new("link-shell-background-job");
+    let shell = stand_in_shell(&mac, "sleep 30 &\necho 'cursio-path:/Users/x/.local/bin:/usr/bin'");
+    let started = std::time::Instant::now();
+    let text = crate::agents::login_shell_output(&shell, "ignored", Duration::from_secs(20));
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "the job is not waited for: {:?}", started.elapsed());
+    assert_eq!(path_from(&text), Some(vec![PathBuf::from("/Users/x/.local/bin"), PathBuf::from("/usr/bin")]), "what the shell said before it ended is kept");
+}
+
 #[test]
 fn what_gathered_knows_is_lent_as_it_is() {
     let gathered = Gathered { binary: Some(PathBuf::from("/Applications/Cursio.app/Contents/MacOS/cursio")), path: Some(vec![PathBuf::from("/usr/bin")]), home: PathBuf::from("/Users/x") };

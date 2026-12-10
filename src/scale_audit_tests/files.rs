@@ -51,7 +51,7 @@ fn tree_work(folders: usize) -> impl FnOnce() -> (usize, usize, Tree) {
     let mut rng = Rng::new(62);
     let top: Vec<Entry> = (0..folders).map(|at| Entry { path: root.join(format!("dir{at:05}")), name: format!("dir{at:05}"), dir: true, link: false, ignored: false }).collect();
     // The root is open already (a tree begins with its first level open); the folders under it are opened here.
-    tree.fill(&root, Listing { entries: top.clone(), more: 0 });
+    tree.fill(&root, Listing { entries: top.clone(), more: 0, shut: None });
     let mut changes = Vec::new();
     for folder in &top {
         tree.toggle_deferred(&folder.path);
@@ -64,7 +64,7 @@ fn tree_work(folders: usize) -> impl FnOnce() -> (usize, usize, Tree) {
         if changes.len() < 3000 {
             changes.push(Change { path: format!("{}/{}", folder.name, entries[0].name), mark: Mark::Modified, from: None });
         }
-        tree.fill(&folder.path, Listing { entries, more: 0 });
+        tree.fill(&folder.path, Listing { entries, more: 0, shut: None });
     }
     tree.set_changes(changes);
     move || {

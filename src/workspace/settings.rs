@@ -19,9 +19,33 @@ impl Workspace {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let _ = this.update(cx, |this, cx| {
                 this.save_task = None;
+                // A write that failed since the last one is told before this one is handed over, which takes its failure away.
+                this.tell_unsaved_layout(cx);
                 this.save_soon(cx);
+                this.look_again_at_the_save(cx);
             });
         }));
+    }
+
+    /// Says, once, that the layout could not be written (`State::save_failure_to_tell`): the tabs are not being kept, and the next start will not
+    /// have them. A disk that is full or shut says nothing else to a person who is in the window.
+    pub(super) fn tell_unsaved_layout(&mut self, cx: &mut Context<Self>) {
+        if !self.persist {
+            return;
+        }
+        if let Some(why) = State::save_failure_to_tell(self.machine.as_deref()) {
+            self.say_here_error(unsaved_layout_words(&why), cx);
+        }
+    }
+
+    /// The thread writes the layout after the window has gone on, so a failure is there a moment after the hand-over: it is asked for again
+    /// then, and not only when the next change comes.
+    fn look_again_at_the_save(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            let _ = this.update(cx, |this, cx| this.tell_unsaved_layout(cx));
+        })
+        .detach();
     }
 
     /// A kind of link that opens another program was trusted or forgotten (`links::apps`): the layout file is written with the list as it is.
@@ -1260,5 +1284,23 @@ mod tests {
         let unsaid = Config { thread_text: None, ..small.clone() };
         cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
         assert_eq!(text_step(cx, &workspace), ThreadText::Normal, "a file that says nothing is Normal");
+    }
+}
+
+/// What the window says when the layout could not be written: what failed and why, and what it costs.
+pub(super) fn unsaved_layout_words(why: &str) -> String {
+    tr_f!("Cursio could not save your tabs: {why}. They will not be there at the next start", why = why)
+}
+
+#[cfg(test)]
+mod unsaved_layout_tests {
+    use super::*;
+
+    #[test]
+    fn the_words_for_a_layout_that_could_not_be_written_say_why_and_what_it_costs() {
+        assert_eq!(
+            unsaved_layout_words("the disk is full"),
+            "Cursio could not save your tabs: the disk is full. They will not be there at the next start"
+        );
     }
 }

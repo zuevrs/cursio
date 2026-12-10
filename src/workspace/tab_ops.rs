@@ -147,10 +147,26 @@ pub(crate) fn quit_and_end_asks(alive: usize) -> Option<String> {
 /// window itself, end with it, and are not brought back. The same fact that the line on the command line has always said, in the window where a person looks.
 pub(crate) const NO_SERVER_WORDS: &str = tr_const!("The session server is not available: panes end with this window and are not brought back");
 
+/// The words of `NO_SERVER_WORDS` with the cause in them when the cause is a few plain words (`the disk is full`): a person whose disk is full or
+/// whose folder is shut is told which, and what to mend. A cause that is a sentence of its own, with a path or a count in it, stays on the command line.
+pub(crate) fn no_server_words(why: &str) -> String {
+    let why = why.trim();
+    if why.is_empty() || why.chars().count() > 40 || why.contains(['/', '\\', '\n']) {
+        return tr!(NO_SERVER_WORDS).to_string();
+    }
+    tr_f!("The session server is not available ({why}): panes end with this window and are not brought back", why = why)
+}
+
 impl Workspace {
-    /// Says that nothing persists in this window (`NO_SERVER_WORDS`): one quiet line at the foot, for as long as a sentence takes to read, that a click on its words puts away.
-    pub fn tell_no_server(&mut self, cx: &mut Context<Self>) {
-        self.tell_to_read(tr!(NO_SERVER_WORDS).to_string(), cx);
+    /// Says that nothing persists in this window (`NO_SERVER_WORDS`), with the cause that the command line has been giving all along where it is a few plain words
+    /// (`no_server_words`): one quiet line at the foot, for as long as a sentence takes to read, that a click on its words puts away.
+    pub fn tell_no_server(&mut self, why: &str, cx: &mut Context<Self>) {
+        self.tell_to_read(no_server_words(why), cx);
+    }
+
+    /// Says what is wrong with `config.toml` as it was read at the start (`app::config_start_words`). It stays until it is put away: the settings in use are not the person's.
+    pub fn tell_config_problem(&mut self, problem: &str, cx: &mut Context<Self>) {
+        self.say_here_error(crate::app::config_start_words(problem), cx);
     }
 
     /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane holds something that ending them would stop (an agent that works or waits, a Thread that is up, a program

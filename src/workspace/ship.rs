@@ -952,10 +952,12 @@ pub(super) fn shown_name(prefix: &str, path: &str) -> (String, String) {
     let said = from_project(prefix, path);
     let plain = said.trim_end_matches('/');
     let slash = if said.ends_with('/') { "/" } else { "" };
-    match plain.rsplit_once('/') {
+    let (folders, name) = match plain.rsplit_once('/') {
         Some((folders, name)) => (format!("{folders}/"), format!("{name}{slash}")),
         None => (String::new(), format!("{plain}{slash}")),
-    }
+    };
+    // A name with a line break in it is one row of the list, and is drawn as one line.
+    (crate::graphemes::on_one_line(&folders).into_owned(), crate::graphemes::on_one_line(&name).into_owned())
 }
 
 /// Whether a text has no line that begins a conflict or ends it (`<<<<<<< HEAD`, `>>>>>>> branch`). The line between them
@@ -3648,3 +3650,15 @@ mod halfway_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_open_url_window_tests.rs"]
 mod open_url_window_tests;
+
+#[cfg(test)]
+mod shown_name_tests {
+    use super::shown_name;
+
+    #[test]
+    fn a_changed_file_with_a_line_break_in_its_name_is_one_line_in_the_list() {
+        assert_eq!(shown_name("", "docs/two\nlines.md"), ("docs/".to_string(), "two\u{fffd}lines.md".to_string()));
+        assert_eq!(shown_name("", "odd\ndir/file.md"), ("odd\u{fffd}dir/".to_string(), "file.md".to_string()));
+        assert_eq!(shown_name("", "plain/name.md"), ("plain/".to_string(), "name.md".to_string()));
+    }
+}
