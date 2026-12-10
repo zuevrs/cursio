@@ -39,6 +39,9 @@ impl Workspace {
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
         workspace.browser_watch(window, cx);
+        // The layout that was just put back is handed to the thread that writes it at once, and not after the first change: the file still holds the mark that this start left in it
+        // (`State::read_from`), and a window that is killed before its first save, which took most of a second, left the mark for the next start to count.
+        workspace.save_soon(cx);
         workspace
     }
 
@@ -367,7 +370,9 @@ impl Workspace {
             .iter()
             .map(|info| (info.id, info.clone()))
             .collect();
-        let same_server = self.persist && state.server_id == self.session.server_id();
+        // A server that holds no pane at all is as good as a new one: there is nothing running in it to attach to, and a layout that names panes (a window that was cut short before the
+        // server was asked for any of them) has them all made again, the shells as well as the Threads. Only a server that holds some pane has let go of the others on purpose.
+        let same_server = self.persist && state.server_id == self.session.server_id() && !live.is_empty();
         // The closed tabs whose programs the server still keeps alive stay as they are; the others are plain records (`closed_kept.rs`).
         self.kept_restored(&live);
         let mut shown: HashSet<u32> = HashSet::new();
@@ -388,6 +393,10 @@ impl Workspace {
         // none of the boxes is a hole; what was changed is counted, and said once at the end.
         let mut mended = crate::config::mend::Mended { file: state.mended.0, ..Default::default() };
         let mut used: HashSet<u32> = HashSet::new();
+        // A pane that the layout names with an agent's record and that this server does not hold is one that was never started: a window that was cut short while its panes were still waiting
+        // their turn to start (`carry_on::RESUME_STAGGER`) saved the layout with them, and the server never had them. Its Thread or screen is made again from its record, as a new server's
+        // would be, and the tab is not let go. A pane without a record that the server lacks is closed, and stays out.
+        let remake_agents = self.machine.is_none() && self.config.resume_agents();
         let put_right: Vec<(TabState, bool)> = if self.persist {
             state
                 .tabs
@@ -395,7 +404,7 @@ impl Workspace {
                 .map(|tab| (tab, false))
                 .chain(state.parked.iter().map(|card| (card, true)))
                 .filter_map(|(tab, parked)| {
-                    let (tab, changed) = crate::config::mend::tab(tab, &|pane| !same_server || live.contains_key(&pane), &mut used)?;
+                    let (tab, changed) = crate::config::mend::tab(tab, &|pane| !same_server || live.contains_key(&pane) || (remake_agents && tab.agents.contains_key(&pane)), &mut used)?;
                     mended.add(changed);
                     Some((tab, parked))
                 })
@@ -407,7 +416,8 @@ impl Workspace {
         // The folders that the panes are to begin in, where a new server makes them again, are asked about together, for a moment at most in all
         // (`projects::dirs_within`): a folder that does not answer is taken for gone, and its panes say so (b1624). Asked one by one, a share that is gone
         // held the start of the window for the system's own time-out for each folder of it.
-        let there: HashMap<PathBuf, bool> = if self.machine.is_none() && !same_server {
+        let remade_here = remake_agents && same_server && saved.iter().any(|(tab, _)| tab.agents.keys().any(|pane| !live.contains_key(pane)));
+        let there: HashMap<PathBuf, bool> = if self.machine.is_none() && (!same_server || remade_here) {
             let mut seen = HashSet::new();
             let folders: Vec<PathBuf> = saved.iter().flat_map(|(tab, _)| tab.folders()).map(PathBuf::from).filter(|dir| seen.insert(dir.clone())).collect();
             projects::dirs_within(&folders, projects::FOLDER_WITHIN)
@@ -421,7 +431,12 @@ impl Workspace {
             // Which pane each saved one became: a new server has new panes for them.
             let mut mapped: Vec<(u32, PaneId)> = Vec::new();
             let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
-                let made = if same_server {
+                let on_server = same_server && live.contains_key(&pane);
+                // The server does not hold this pane and the layout has no record to make it from: it was closed, and is let go (`remake_agents`).
+                if same_server && !on_server && !(remake_agents && tab.agents.contains_key(&pane)) {
+                    return None;
+                }
+                let made = if on_server {
                     // The program carries on where it was: attach to it. One
                     // that has ended quietly while we were away is let go.
                     let info = live.get(&pane)?;
@@ -534,7 +549,7 @@ impl Workspace {
                 }
                 // The word that this pane leads goes with the pane when a new server had to make it again (the one that ran on
                 // knows it by itself).
-                if !same_server && tab.managers.contains(&pane) {
+                if !on_server && tab.managers.contains(&pane) {
                     self.session.set_manager(made, true);
                 }
                 mapped.push((pane, made));
@@ -555,7 +570,7 @@ impl Workspace {
             // first stay over the tab, and the panes of the others are put in the pile, where nothing is lost and nothing is over the tab.
             for (extra, _) in floating.split_off(floating.len().min(float::MAX_FLOATS)) {
                 self.parked_panes.push(extra);
-                if !same_server {
+                if !same_server || !live.contains_key(&extra) {
                     self.session.set_parked(extra, true);
                 }
             }
@@ -564,10 +579,11 @@ impl Workspace {
                     pane.mark = mark;
                 }
             }
-        let focused = if same_server {
-            tab.focused
-        } else {
-            mapped.iter().find(|(old, _)| *old == tab.focused).map(|(_, now)| *now).unwrap_or(0)
+        // A pane that this server holds keeps its number; one that was made again (`remake_agents`) has the number it was given now.
+        let focused = match mapped.iter().find(|(old, _)| *old == tab.focused) {
+            Some((_, now)) => *now,
+            None if same_server => tab.focused,
+            None => 0,
         };
             let mut floats: Vec<float::Float> = floating
                 .iter()
@@ -618,7 +634,7 @@ impl Workspace {
             if parked && let Some(card) = self.tabs.pop() {
                 for pane in card.root.leaves() {
                     self.parked_panes.push(pane);
-                    if !same_server {
+                    if !same_server || !live.contains_key(&pane) {
                         self.session.set_parked(pane, true);
                     }
                 }
@@ -635,16 +651,19 @@ impl Workspace {
             self.tabs = order.iter().filter_map(|ix| old[*ix].take()).collect();
         }
         self.active = front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);
-        if !same_server {
+        // The panes that were made again: all of them for a new server, and for the server that went on only those that it never had (`remake_agents`), which have a number of their own now.
+        let remade: Vec<(u32, PaneId)> = all_mapped.iter().filter(|(old, made)| !same_server || *old != *made).map(|(old, made)| (*old, *made)).collect();
+        if !same_server || !remade.is_empty() {
             // The words that the Threads of the window before left in their fields are kept under the number their panes had, and this server numbered the panes again: each number's
             // words go to the number its pane has now, all at once, before any Thread is up to look under a number (`build258`, F7's other way: the number of one pane is very often the
             // number that another had, and the Thread that came up first took the other's words).
-            let numbers: Vec<(u32, PaneId)> = all_mapped.iter().map(|(old, made)| (*old, *made)).collect();
-            ChatView::carry_drafts_of_a_restart(self.machine.as_deref().unwrap_or(""), &numbers);
+            ChatView::carry_drafts_of_a_restart(self.machine.as_deref().unwrap_or(""), &remade);
             // A child may live in a split or in another tab: once every tab has made its new panes, rebuild the family links.
+            let moved: HashSet<u32> = remade.iter().map(|(old, _)| *old).collect();
             let mut pairs: Vec<(PaneId, PaneId)> = state
                 .parents
                 .iter()
+                .filter(|(old_child, old_parent)| !same_server || moved.contains(*old_child) || moved.contains(*old_parent))
                 .filter_map(|(&old_child, &old_parent)| {
                     let child = *all_mapped.get(&old_child)?;
                     let parent = *all_mapped.get(&old_parent)?;
@@ -657,7 +676,9 @@ impl Workspace {
                 rail::set_parent(&(self.machine.clone(), child), Some((self.machine.clone(), parent)));
             }
             self.apply_carry_on_after_restore(cx);
-            self.carry_on_there(window, cx);
+            if !same_server {
+                self.carry_on_there(window, cx);
+            }
             // The shells of the tabs that are not in front are started behind the window, not with it (`lazy_shells`).
             self.hold_back_hidden_shells(cx);
         }

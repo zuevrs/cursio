@@ -9013,6 +9013,9 @@ impl WindowState {
 
 /// The layout file format version that this build writes and understands.
 pub const STATE_VERSION: u32 = 1;
+/// How many starts in a row that began restoring a layout and did not get as far as a save make it a loop (`State::restoring`): the layout is set aside at the start that finds this many
+/// marks in it. A start that was cut short once (a kill, a power cut) is not one: the layout is restored again.
+pub const RESTORES_IN_A_ROW: u32 = 2;
 /// The largest layout file `State::load_from` will read: anything past this is moved aside as unreadable. It is the largest that is written too (`write_state_file`), so that
 /// what the next start would set aside is never what was saved.
 pub const STATE_MOST_BYTES: u64 = 4 << 20;
@@ -9110,7 +9113,7 @@ pub struct State {
     /// Format version of this layout file (`0` or `STATE_VERSION` is current; a higher number was written by a newer build).
     #[serde(default, skip_serializing_if = "is_current_state_version")]
     pub version: u32,
-    /// How many times in a row a window began restoring this layout without finishing a save (`> 0` on load means the last restore crashed).
+    /// How many times in a row a window began restoring this layout without finishing a save (`RESTORES_IN_A_ROW` or more on load means that the last restores crashed).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub restoring: u32,
     /// Which run of the session server the pane numbers belong to. After a
@@ -9581,7 +9584,10 @@ impl State {
             move_aside_bad(path);
             return State::default();
         };
-        if state.restoring > 0 {
+        // A layout that was begun and not saved over once is no loop: a window that was killed, or lost its power, in the first moments after it began leaves the
+        // mark behind through no fault of the layout, and a whole layout was moved aside for it. It is the second start in a row that did not get as far as a save
+        // that is told to be a loop (`RESTORES_IN_A_ROW`).
+        if state.restoring >= RESTORES_IN_A_ROW {
             move_aside_bad(path);
             return State::default();
         }
@@ -9596,7 +9602,7 @@ impl State {
             keep_what_cannot_be_read(path);
         }
         let mut marked = state.clone();
-        marked.restoring = 1;
+        marked.restoring = state.restoring.saturating_add(1);
         let _ = write_state_file(path, &marked, &mut |file, bytes| std::io::Write::write_all(file, bytes));
         let mut state = State { version: 0, restoring: 0, mended: mend::FileMended(usize::from(cut)), ..state };
         *said = serde_json::to_value(&state).ok();
@@ -10063,6 +10069,9 @@ mod restore_config4_tests;
 mod restore_odd_paths_tests;
 
 #[cfg(test)]
+mod restore_marker_tests;
+
+#[cfg(test)]
 mod park_state_tests;
 #[cfg(test)]
 mod viewed_state_tests;
@@ -10163,12 +10172,14 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary staging file must be cleaned up on failure: {leftovers:?}");
 
-        // 6. Restore loop: first load marks `restoring: 1` on disk; if the app crashes before saving and loads a second
-        // time in a row, it moves the state file aside to `.bad` and starts clean.
+        // 6. Restore loop: each load marks the file on disk (`restoring`, one more each time); a save takes the mark off. Mended to the new fact (a layout was set aside whole by ONE
+        // start that was cut short by a kill): the load that finds `RESTORES_IN_A_ROW` marks moves the state file aside to `.bad` and starts clean, and one that finds fewer restores.
         State { server_id: 55, ..State::default() }.save_to(&path).unwrap();
         assert_eq!(State::load_from(&path).server_id, 55, "first load restores normally");
-        // Simulate a crash during restore before `save_to` runs: the second load sees `restoring: 1`.
-        assert_eq!(State::load_from(&path), State::default(), "second load after crash must break the restore loop");
+        // Simulate a crash during restore before `save_to` runs: the second load sees one mark and restores the layout again.
+        assert_eq!(State::load_from(&path).server_id, 55, "one start that was cut short is no loop");
+        // The third finds two.
+        assert_eq!(State::load_from(&path), State::default(), "the third load after two crashes must break the restore loop");
         assert!(!path.exists() && bad.exists(), "looping state file must be moved aside to .bad");
 
         let _ = std::fs::remove_dir_all(&dir);

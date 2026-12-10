@@ -1838,6 +1838,10 @@ mod switch_picks_footer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_rows_tests.rs"]
 mod switch_rows_tests;
+// A window that comes back over a layout that a start cut short left: the Thread that the server never started, the panes it never had, and the Thread that is still starting (`Workspace::restore`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "unstarted_panes_tests.rs"]
+mod unstarted_panes_tests;
 // The Thread's last picture while a switch to the agent's own screen is on its way (`build226`, `switch_picture.rs`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picture_tests.rs"]

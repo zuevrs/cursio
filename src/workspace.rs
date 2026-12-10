@@ -940,6 +940,9 @@ mod carried_thread_tests;
 // What a restart tells of the Threads it could not bring back or cut in a turn, what `Opt-Cmd-Q` asks about, and a window that has no server (`build288_restart_tells_the_truth`).
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_truth_tests;
+// The Threads of a window whose session server was killed under it are still in the layout it writes (`saved_agent_for`).
+#[cfg(all(test, feature = "offscreen"))]
+mod lost_server_kept_tests;
 // A window closed and opened again over the same data folder, on a PC: its place and size, its tabs in their order and the split, and the folders of the panes.
 #[cfg(all(test, windows, feature = "offscreen"))]
 mod window_restart_tests;

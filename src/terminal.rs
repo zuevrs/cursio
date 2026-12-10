@@ -473,6 +473,10 @@ pub struct Terminal {
     /// When a screen agent was started to resume `(agent_label, session)` after a restart, kept until the agent reports its
     /// session or exits so that a session the agent says is gone leaves a quiet selectable line in the shell.
     carry_on_pending: Option<(String, String)>,
+    /// The record that a Thread, which a restart is bringing back, was made from, kept until the Thread says it is up or its program is gone. A layout written meanwhile names the Thread
+    /// by it: before its program has spoken the pane looks like any screen with an agent in it, and saved as one it came back as a plain shell (or as the agent's own screen) from a window
+    /// that was cut short in those seconds (`carry_on::saved_agent_held_in`).
+    starting_record: Option<crate::config::SavedAgent>,
     /// A quiet selectable line to keep in the terminal screen after `revive` replays saved scrollback.
     quiet_note: Option<String>,
     /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
@@ -797,6 +801,7 @@ impl Terminal {
             replaying: std::cell::Cell::new(false),
             sent_at: std::cell::Cell::new(None),
             carry_on_pending: None,
+            starting_record: None,
             quiet_note: None,
             began_anew: false,
             anew_why: None,
@@ -1073,6 +1078,8 @@ impl Terminal {
         if self.chat.is_none() {
             let log = self.across.make_log(self.pending_seam.take());
             self.chat = Some(log);
+            // The Thread has spoken: what it is, is its own now, and the record that it was made from is no longer the one to save it by.
+            self.starting_record = None;
             // The first thing a pane hears of a Thread begins its start, whatever the pane was before.
             self.start_began = crate::widgets::now();
             self.slow_shell = false;
@@ -1585,6 +1592,16 @@ impl Terminal {
         self.carry_on_pending = Some((agent_label, session));
     }
 
+    /// Keeps `saved`, the record that the Thread of this pane is being made again from, until the Thread is up (`starting_record`).
+    pub fn keep_record_until_up(&mut self, saved: crate::config::SavedAgent) {
+        self.starting_record = Some(saved);
+    }
+
+    /// The record of the Thread that this pane is bringing back, while the Thread has not said that it is up.
+    pub fn starting_record(&self) -> Option<&crate::config::SavedAgent> {
+        self.starting_record.as_ref()
+    }
+
     /// A Thread that a restart could not bring back: no program is started for it (one that is known to fail is not run), the pane's shell stays under it, and the Thread is told
     /// what the agent's own start would have told (`chat_states::not_brought_back_events`), so that it stands as the Thread of an agent that could not be opened does, with its
     /// card and the ways out of it, and not as a bare shell with one line. `command` is the line the Thread was started with, kept for `Try again`. A pane that has a Thread
@@ -2051,6 +2068,8 @@ impl Terminal {
                     self.note_quiet_line(&note, cx);
                 }
                 self.resuming_until = None;
+                // The program that was bringing a Thread back is gone and the shell is in front: the pane is no Thread to be saved as one.
+                self.starting_record = None;
                 if self.status.as_ref().is_some_and(|s| s.serial == 0) {
                     self.status = None;
                 }
@@ -2166,6 +2185,10 @@ impl Terminal {
                 self.ask = None;
                 cx.emit(TerminalEvent::Asked);
             }
+        }
+        // The line that brought a Thread back failed: the shell is in front, and the pane is no Thread to be saved as one.
+        if matches!(done.exit, Some(code) if code != 0) {
+            self.starting_record = None;
         }
         if matches!(done.exit, Some(code) if code != 0)
             && self.agent_session.is_none()

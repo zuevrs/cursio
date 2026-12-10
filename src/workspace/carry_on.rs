@@ -735,11 +735,10 @@ impl Workspace {
         }
     }
 
-    /// What agent is currently running in pane `id`, to be saved in `TabState.agents` for the next restart.
+    /// What agent is in pane `id`, to be saved in `TabState.agents` for the next restart. A pane that went with its session server (`Terminal::lost`: the server was killed or ended under the window) is
+    /// saved as what it held, as one that is up is: the layout that a window writes after the loss (when it is closed, or when anything else about the window changes) would otherwise say that every
+    /// Thread was a plain shell, and the sessions that the agents still hold would be gone from it with no one having asked.
     pub(super) fn saved_agent_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<SavedAgent> {
-        if self.panes.get(&id)?.terminal.read(cx).lost {
-            return None;
-        }
         self.saved_agent_held_in(id, cx)
     }
 
@@ -796,6 +795,13 @@ impl Workspace {
                 spoken: thread_spoken(chat),
                 ..SavedAgent::default()
             });
+        }
+
+        // 1b. A Thread that a restart is bringing back and that has not spoken yet is saved by the record it was made from, with the session, the turn that was cut and the page that it had:
+        // until its program begins the pane looks like any screen with an agent in it, and saved as one it comes back from a second cut as a plain shell (a custom agent) or as the
+        // agent's own screen.
+        if let Some(record) = terminal.starting_record() {
+            return Some(record.clone());
         }
 
         // 2. A screen agent (TUI on its own screen, or reported by hooks / TSP):
@@ -951,8 +957,14 @@ impl Workspace {
                 .unwrap_or_else(|| saved.agent.clone());
             let session = saved.session.clone();
             let hold = !delay.is_zero();
+            // A Thread is saved by the record it is made from until it says it is up (`Terminal::starting_record`): the pane that is starting it is not yet more than a screen with an agent in
+            // it, and a layout that was written in these seconds and read by a restart would have no Thread in it.
+            let thread_record = saved.chat.then(|| saved.clone());
             if let Some(pane) = self.panes.get(&pane_id) {
                 pane.terminal.update(cx, |terminal, cx| {
+                    if let Some(record) = thread_record {
+                        terminal.keep_record_until_up(record);
+                    }
                     // A Thread that begins a session of its own (`WhatToDo::Fresh`) is not going back to one, so it has no session to be told is gone:
                     // only a pane whose command names the session is.
                     if let Some(ref s) = session
