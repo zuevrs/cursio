@@ -101,6 +101,7 @@ fn run_around(text: &[char], at: usize, is_path: impl Fn(usize) -> bool) -> Opti
     while start < end && text[start] == ':' {
         start += 1;
     }
+    end -= ruby_in(&text[start..end]);
     if !(start..end).contains(&at) {
         return None;
     }
@@ -193,6 +194,14 @@ fn written_between(text: &[char], run: Range<usize>) -> Option<Written> {
     let token: String = words.iter().collect();
     let (path, line, column) = split_place(&token);
     looks_like_a_path(path, line.is_some()).then(|| Written { range: run, path: path.to_string(), line, column })
+}
+
+/// How many characters at the end of a run are the `:in` that Ruby writes after the line of a place (`a.rb:12:in 'run'`, `from /app/a.rb:12:in `each'`): 3 when the run ends in `:in` right after
+/// a colon and a number of one to `DIGITS` digits, else 0. The `:in` is the next word and no part of the path (the quote and the name that follow it are past the run).
+fn ruby_in(run: &[char]) -> usize {
+    let [rest @ .., ':', 'i', 'n'] = run else { return 0 };
+    let digits = rest.iter().rev().take_while(|ch| ch.is_ascii_digit()).count();
+    if (1..=DIGITS).contains(&digits) && rest.len() > digits && rest[rest.len() - digits - 1] == ':' { 3 } else { 0 }
 }
 
 /// `path:line:column`, `path:line` or only the path. A number of more than `DIGITS` digits is a part of the name.

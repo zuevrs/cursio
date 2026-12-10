@@ -50,6 +50,8 @@ mod worded_place_tests;
 #[cfg(test)]
 mod typographic_marks_tests;
 #[cfg(test)]
+mod ruby_in_tests;
+#[cfg(test)]
 mod open_told_tests;
 pub mod screen;
 #[cfg(test)]
