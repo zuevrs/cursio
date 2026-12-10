@@ -341,6 +341,11 @@ impl Spans {
         self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, bottom)| (*top, *bottom))
     }
 
+    /// Whether the row of the item `ix` was drawn the last time: a row that the list has scrolled away from by more than its overdraw is not.
+    pub(super) fn shows(&self, ix: usize) -> bool {
+        self.rows.iter().any(|(at, ..)| *at == ix)
+    }
+
     /// The first row in sight, as the last frame drew the list, and nothing else done: what `first_shown` says, for what only wants to know.
     pub(super) fn first_in_sight(&self) -> Option<usize> {
         self.first
@@ -790,6 +795,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             view.update(cx, |this, cx| {
+                this.let_go_of_his_pick_not_drawn();
                 let row = this.spans.borrow().row_at(f32::from(at.y));
                 let actions = row
                     .and_then(|ix| this.terminal.read(cx).chat().and_then(|log| log.items.get(ix).filter(|item| selection::bar_for(item)).map(selection::bar_actions)))
@@ -912,6 +918,7 @@ impl ChatView {
     /// given up before the bar is cut. It goes when nothing is selected any more, when the list moves under it (the words are not where it
     /// was put), when a button was used and on Escape (`close_selection_bar`).
     pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.let_go_of_his_pick_not_drawn();
         let in_window = gpui_kit::base::TextSelection::has_selection(window, cx);
         let held = in_window || self.his_selects();
         // What is selected now, asked only while there is a bar to give words to.
@@ -2206,3 +2213,6 @@ mod tests {
         assert_eq!(spans.end_of(1), Some((0.0, 130.0)), "end_of uses the final block's bounds once drawn");
     }
 }
+
+#[cfg(test)]
+mod pick_tests;

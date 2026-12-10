@@ -413,6 +413,14 @@ impl ChatView {
         }
     }
 
+    /// What was picked in his words is let go of with the row that holds it: a row that the list no longer draws has no press that lets go of its words, so the pick would stay and come up as a bar over
+    /// the next click in an answer, with words that nothing shows as selected.
+    pub(super) fn let_go_of_his_pick_not_drawn(&mut self) {
+        if self.his_pick.as_ref().is_some_and(|pick| !self.spans.borrow().shows(pick.ix)) {
+            self.his_pick = None;
+        }
+    }
+
     /// Whether there is something selected in his words.
     pub(super) fn his_selects(&self) -> bool {
         self.his_pick.as_ref().is_some_and(|pick| !pick.range().is_empty())
