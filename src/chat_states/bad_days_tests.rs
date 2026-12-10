@@ -16,16 +16,19 @@ const SIGNED_OUT: [&str; 3] = [
 fn a_sign_in_that_is_wanted_names_the_agent_on_the_card_of_every_card() {
     // dsh's screen is looked for in its home, which is a folder made for the test and never the home of the person who runs it.
     let _home = crate::testkit::vendors::dsh::TestHome::new("bad-days-sign-in");
+    let mut shapes = std::collections::BTreeSet::new();
     for &id in crate::vendors::all() {
         let who = id.spec().display_name;
         for said in SIGNED_OUT {
             let plain = plain_here(plain_error(said), who, true);
-            assert_eq!(plain.line, format!("{who} is not signed in"), "{who}: {said}");
+            assert!(plain.line.contains(who), "{who}: the card names the agent: {}", plain.line);
             assert_eq!(plain.action, Some(Action::SignIn), "{who}: {said}");
+            shapes.insert(plain.line.replace(who, "{agent}"));
         }
     }
+    assert_eq!(shapes.len(), 1, "the same event is worded the same for every agent: {shapes:?}");
     // A Thread that has no name yet keeps the sentence that has none.
-    assert_eq!(plain_here(plain_error(SIGNED_OUT[0]), "", true).line, "You are not signed in");
+    assert!(plain_here(plain_error(SIGNED_OUT[0]), "", true).line == tr!(super::words::NOT_SIGNED_IN));
 }
 
 #[test]
@@ -52,11 +55,13 @@ fn a_program_of_another_protocol_version_is_told_as_newer_or_older_with_the_agen
     const NONE: &str = "the agent did not say which version of the Agent Client Protocol it speaks";
     for &id in crate::vendors::all() {
         let who = id.spec().display_name;
-        assert_eq!(reason_line(who, &said(PROTOCOL + 1)), format!("{who} is newer than this Cursio knows"), "{who}");
-        assert_eq!(reason_line(who, &said(PROTOCOL - 1)), format!("{who} is too old for Cursio"), "{who}");
-        assert_eq!(reason_line(who, NONE), format!("{who} is too old for Cursio"), "{who}: a program that says no version is told as the older");
+        let (newer, older) = (reason_line(who, &said(PROTOCOL + 1)), reason_line(who, &said(PROTOCOL - 1)));
+        assert!(newer.contains(who) && older.contains(who), "{who}: both name the agent: {newer} / {older}");
+        assert_ne!(newer, older, "{who}: newer and older are told apart");
+        assert_eq!(reason_line(who, NONE), older, "{who}: a program that says no version is told as the older");
     }
-    assert_eq!(reason_line("", &said(PROTOCOL + 1)), "The agent is newer than this Cursio knows");
+    // A Thread with no name yet says it as well, and leaves no hole of the template in the line.
+    assert!(!reason_line("", &said(PROTOCOL + 1)).contains('{'));
     // Words that are no version's are not this line.
     assert_eq!(crate::thread_states::program_version_line("Codex", "the agent ended (exit code 2)"), None);
 }
@@ -98,4 +103,110 @@ fn a_program_that_found_no_node_says_so_in_the_band_and_a_missing_file_does_not(
         assert_eq!(stopped_line(who, &not_there, &env), ended_line(who, Some(127), Why::NotInstalled), "{who}");
     }
     assert_eq!(stopped_line("", &ended, &env), crate::welcome::plan::node_words(&["the agent"]));
+}
+
+/// What `cursio acp` leaves in a Thread whose program ended before it was up: the engine's words of an agent that ended, with the first line that it printed, and what it printed after.
+fn ended_printing(who: &str, first: &str, rest: &str, ready: bool) -> crate::chat::ChatLog {
+    use crate::chat::Event;
+    let mut log = crate::chat::ChatLog::default();
+    for event in [
+        Event::Reset,
+        Event::Hello { who: who.into(), cwd: "/w".into(), ready, session: None },
+        Event::Note { text: format!("the agent ended (exit code 2); the first it printed was: {first}"), bad: true },
+        Event::Note { text: rest.to_string(), bad: false },
+        Event::Over,
+    ] {
+        log.apply(event);
+    }
+    log
+}
+
+/// The line that a pane of the card is started with, and the first word of its own start line that a parser could say it does not know (`None` for a card that starts through an npm adapter, or
+/// whose line has no such word).
+fn start_of(spec: &crate::vendors::VendorSpec) -> Option<(String, String)> {
+    let default = spec.default_acp_command?;
+    let argv: Vec<String> = default.split_whitespace().map(str::to_string).collect();
+    if argv.first().is_some_and(|program| crate::adapters::runs_on_node(program)) || crate::adapters::adapter_for(&argv).is_some() {
+        return None;
+    }
+    let word = default.split_whitespace().skip(1).map(|word| word.trim_start_matches('-')).find(|word| word.len() >= 3)?;
+    Some((format!("\"$CURSIO_BIN\" acp --name \"{}\" -- {default}", spec.display_name), word.to_string()))
+}
+
+#[test]
+fn a_parser_that_does_not_know_a_word_of_the_cards_own_line_says_the_program_is_too_old_for_its_thread() {
+    use crate::adapters::Reason;
+    use crate::thread_states::ended::ended_from_log;
+    let mut tried = 0;
+    for &id in crate::vendors::all() {
+        let spec = id.spec();
+        let Some((command, word)) = start_of(spec) else { continue };
+        tried += 1;
+        let who = spec.display_name;
+        let old = Why::NotReady(Reason::OldProgram);
+        // The words of the parsers, each with the word as it quotes it: on the first line that the program printed, or after a usage that comes first.
+        for first in [
+            format!("error: unrecognized subcommand '{word}'"),
+            format!("error: unknown option '--{word}'"),
+            format!("error: unexpected argument '--{word}' found"),
+            format!("Error: unknown command \"{word}\" for \"tool\""),
+            format!("Unknown arguments: {word}"),
+        ] {
+            let ended = ended_from_log(&ended_printing(who, &first, "", false), Some(command.as_str()));
+            assert_eq!(ended.why, old, "{who}: {first}");
+            assert_eq!(stopped_line(who, &ended, &[]), ended_line(who, ended.code, ended.why), "{who}: {first}");
+            assert_ne!(stopped_line(who, &ended, &[]), ended_line(who, ended.code, Why::Stopped), "{who}: it is not the line of a program that stopped: {first}");
+        }
+        let later = ended_printing(who, "usage: tool [-h] command", &format!("tool: error: argument command: invalid choice: '{word}' (choose from 'chat')"), false);
+        assert_eq!(ended_from_log(&later, Some(command.as_str())).why, old, "{who}: the parser's line came after the usage");
+        // Where the program printed words of the same kind about another word, or no parser's words about this one, it is no program too old.
+        for first in [
+            "error: unknown option '--verbose'".to_string(),
+            format!("error: {word} failed to start"),
+            format!("error: unknown command \"{word}-daemon\""),
+            "Error: connect ECONNREFUSED 127.0.0.1:8080".to_string(),
+        ] {
+            assert_eq!(ended_from_log(&ended_printing(who, &first, "", false), Some(command.as_str())).why, Why::Stopped, "{who}: {first}");
+        }
+        // A Thread that came up and then ended is a program that stopped, a line of a person's own is theirs, and a command that is not known has no card to read the line from.
+        let said = format!("error: unrecognized subcommand '{word}'");
+        assert_eq!(ended_from_log(&ended_printing(who, &said, "", true), Some(command.as_str())).why, Why::Stopped, "{who}: it was up");
+        let own = format!("\"$CURSIO_BIN\" acp --name \"{who}\" -- my-wrapper {word}");
+        assert_eq!(ended_from_log(&ended_printing(who, &said, "", false), Some(own.as_str())).why, Why::Stopped, "{who}: its own line");
+        assert_eq!(ended_from_log(&ended_printing(who, &said, "", false), None).why, Why::Stopped, "{who}: no command");
+    }
+    assert!(tried >= 6, "the cards that start with their own program are read: {tried}");
+}
+
+#[test]
+fn a_program_too_old_for_its_thread_that_has_no_line_to_update_it_is_sent_to_the_page_of_agents_after_try_again() {
+    use crate::adapters::Reason;
+    use crate::thread_states::ended::{old_program_way, update_line_for};
+    let old = Why::NotReady(Reason::OldProgram);
+    for &id in crate::vendors::all() {
+        let spec = id.spec();
+        let Some(default) = spec.default_acp_command else { continue };
+        let who = spec.display_name;
+        let command = format!("\"$CURSIO_BIN\" acp --name \"{who}\" -- {default}");
+        let before = vec![DeadEndButton::ResumeThread, DeadEndButton::OpenInTerminal, DeadEndButton::CloseTab];
+        let mut ways = before.clone();
+        old_program_way(&mut ways, old, who, Some(command.as_str()), true);
+        if update_line_for(who, Some(command.as_str())).is_some() {
+            assert_eq!(ways, before, "{who}: its own line updates it, and that is the first way");
+        } else {
+            assert_eq!(ways, vec![DeadEndButton::ResumeThread, DeadEndButton::OpenAgents, DeadEndButton::OpenInTerminal, DeadEndButton::CloseTab], "{who}");
+        }
+        // Not twice, not for a Thread of another computer, and not for any other end.
+        let mut again = ways.clone();
+        old_program_way(&mut again, old, who, Some(command.as_str()), true);
+        assert_eq!(again, ways, "{who}: once");
+        let mut far = before.clone();
+        old_program_way(&mut far, old, who, Some(command.as_str()), false);
+        assert_eq!(far, before, "{who}: another computer's");
+        let mut other = before.clone();
+        old_program_way(&mut other, Why::Stopped, who, Some(command.as_str()), true);
+        assert_eq!(other, before, "{who}: a program that stopped");
+        old_program_way(&mut other, Why::NotReady(Reason::Offline), who, Some(command.as_str()), true);
+        assert_eq!(other, before, "{who}: another reason");
+    }
 }

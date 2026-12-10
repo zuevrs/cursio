@@ -80,6 +80,7 @@ impl States {
         let missing = command.as_deref().is_some_and(|command| screen_program_missing(&who, command));
         let mut buttons: Vec<AnyElement> = Vec::new();
         let mut ways = start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local);
+        old_program_way(&mut ways, ended.why, &who, command.as_deref(), self.local);
         if ended.why.is_a_start() {
             ways.push(DeadEndButton::CloseTab);
         }
