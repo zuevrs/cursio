@@ -15,6 +15,11 @@ fn a_destination_that_is_a_path_names_the_file_and_the_first_line_it_named() {
         // Mended to the new fact: `two words.rs` was in the list of the destinations that name no file; a blank is a letter of a name that an extension ends.
         ("two words.rs", "two words.rs"),
         ("My Docs/notes.md#L7", "My Docs/notes.md:7"),
+        // A blank cannot stand in the destination of a link, so it is written as %20, and the same for the other characters of a name.
+        ("my%20docs/a.md", "my docs/a.md"),
+        ("My%20Docs/notes.md#L7", "My Docs/notes.md:7"),
+        ("notes%231.md", "notes#1.md"),
+        ("docs/%E2%9C%93.md", "docs/\u{2713}.md"),
         ("./src/main.rs:12", "./src/main.rs:12"),
         ("/Users/me/project/src/main.rs:12:5", "/Users/me/project/src/main.rs:12"),
         ("  README.md ", "README.md"),
@@ -25,7 +30,7 @@ fn a_destination_that_is_a_path_names_the_file_and_the_first_line_it_named() {
 
 #[test]
 fn an_address_an_anchor_and_words_that_are_no_file_name_none() {
-    for url in ["https://example.com/a.rs", "http://localhost:3000/", "mailto:me@example.com", "#top", "#L12", "", "docs/", "two words", "javascript:alert(1)", "shortcuts://run-shortcut?name=x", "README.md#install"] {
+    for url in ["https://example.com/a.rs", "http://localhost:3000/", "mailto:me@example.com", "#top", "#L12", "", "docs/", "two words", "100%.md", "a%2.md", "a%zz.md", "a%+f.md", "a%00b.md", "a%25b.md", "a%FF.md", "mailto:me%40example.com", "javascript:alert(1)", "shortcuts://run-shortcut?name=x", "README.md#install"] {
         assert_eq!(file_of_link(url), None, "{url:?}");
     }
 }

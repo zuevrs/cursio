@@ -73,13 +73,33 @@ pub(super) fn target_of(said: &str, lines: Option<&str>) -> String {
 }
 
 /// The file that the destination of a link names, where it is a path and no address (`[main.rs](src/main.rs#L12)`, `[a](./a.rs:12)`): the path as it was written, and the first line it ends in
-/// after a colon (`target_of`). No disk is asked. An address (`https://`, `mailto:`), the anchor of the page (`#top`) and words that read like no file are none.
+/// after a colon (`target_of`), with the `%20` escapes of a blank read (`my%20docs/a.md` is `my docs/a.md`). No disk is asked. An address (`https://`, `mailto:`), the anchor of the page (`#top`) and words that read like no file are none.
 pub(super) fn file_of_link(url: &str) -> Option<String> {
     let url = url.trim();
     if url.starts_with('#') || crate::links::allowed(url) {
         return None;
     }
-    file_ref(url).map(|each| target_of(each.said, each.lines.as_deref()))
+    // A destination of a link has no room for a blank, so an answer writes it as `%20` (`[a](my%20docs/a.md)`): the path is what the escapes stand for. An escape that is cut or wrong leaves the words as they were.
+    let decoded = if url.contains('%') { percent_decoded(url) } else { None };
+    file_ref(decoded.as_deref().unwrap_or(url)).map(|each| target_of(each.said, each.lines.as_deref()))
+}
+
+/// `text` with each `%XX` turned into the byte it stands for; none where an escape is cut, is no pair of hex digits, or the bytes are no text.
+fn percent_decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let digits = bytes.get(at + 1..at + 3).filter(|digits| digits.iter().all(u8::is_ascii_hexdigit))?;
+            out.push(u8::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// What stands after the pair of brackets that opens a part of a path written for a router (`[id]`, `[[...slug]]`, `(auth)`), when the part opens with one: one or two of a kind round a name of
