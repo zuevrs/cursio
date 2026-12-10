@@ -19,6 +19,9 @@ fn a_destination_that_is_a_path_names_the_file_and_the_first_line_it_named() {
         ("my%20docs/a.md", "my docs/a.md"),
         ("My%20Docs/notes.md#L7", "My Docs/notes.md:7"),
         ("notes%231.md", "notes#1.md"),
+        // The name of a macOS screenshot has U+202F before AM or PM, written %E2%80%AF in a link.
+        ("Screenshot 2026-12-10 at 2.41.02\u{202f}PM.png", "Screenshot 2026-12-10 at 2.41.02\u{202f}PM.png"),
+        ("Screenshot%202026-12-10%20at%202.41.02%E2%80%AFPM.png", "Screenshot 2026-12-10 at 2.41.02\u{202f}PM.png"),
         ("docs/%E2%9C%93.md", "docs/\u{2713}.md"),
         ("./src/main.rs:12", "./src/main.rs:12"),
         ("/Users/me/project/src/main.rs:12:5", "/Users/me/project/src/main.rs:12"),

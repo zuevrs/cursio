@@ -125,6 +125,12 @@ fn ends_in_extension(path: &str) -> bool {
     path.rsplit(['/', '\\']).next().and_then(|name| name.rsplit_once('.')).is_some_and(|(_, ext)| is_extension(ext))
 }
 
+/// A blank inside the name of a file: the plain space, and the narrow no-break space that macOS writes before AM or PM in the name of a screenshot (`Screenshot 2026-12-10 at 2.41.02 PM.png`).
+/// The no-break space and the thin space are not one: in a line of prose they stand between words, not in a name.
+fn is_blank_of_a_name(ch: char) -> bool {
+    ch == ' ' || ch == '\u{202f}'
+}
+
 /// What a piece of code says of a file, when it reads like the name of one (no disk is asked). None for anything with a bracket, a quote or an operator in it, for a space where no extension ends the word, for an address
 /// (`https://`, `a::b`), for a flag (`-x`), for a `~` that is not the front of `~/`, and for a word that has neither a separator nor an extension in it. A bracket is let through only as the pair that opens a part between slashes
 /// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file. A `#` that no line follows is a letter of the name where an extension ends the word and
@@ -139,7 +145,7 @@ pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
         return None;
     }
     // A blank is let through here (a folder of a Mac is called `Application Support`, `My Drive`); the name is asked again below, where the lines are cut off the end of it.
-    if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| (ch.is_whitespace() && ch != ' ') || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
+    if code.split(['/', '\\']).any(|part| after_route_pair(part).chars().any(|ch| (ch.is_whitespace() && !is_blank_of_a_name(ch)) || ch.is_control() || "<>()[]{}*?\"'`|=;,@^%!&".contains(ch))) {
         return None;
     }
     // The lines are after a hash (`a.rs#L12-L20`) or after the colon that ends the place (`a.rs:12:5`). A hash with no line after it is a letter of the name when the name ends in an extension
@@ -156,7 +162,7 @@ pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
         (code, None)
     };
     // A blank is a letter of a name only where an extension ends the name (`My Docs/notes.md`): the disk says whether such a file is there, and words that only end in `x.rs` are none of the folder's.
-    if said.contains(' ') && !ends_in_extension(said) {
+    if said.contains(is_blank_of_a_name) && !ends_in_extension(said) {
         return None;
     }
     let name = said.rsplit(['/', '\\']).next().unwrap_or_default();
@@ -342,6 +348,20 @@ mod tests {
         assert_eq!(file_of_link("My Docs/notes.md#L7").as_deref(), Some("My Docs/notes.md:7"));
         // No extension at the end, another kind of white space, a place that is no line: still no file.
         for code in ["My Docs/notes", "x + y", "cargo build", "run it.", "a\tb.rs", "a\u{a0}b.rs", "a b.rs extra", "two words.rs:x", "my docs/", "a b.rs\nc.rs"] {
+            assert_eq!(said(code), None, "{code:?}");
+        }
+    }
+
+    /// The space before AM or PM in the name of a screenshot of macOS is U+202F, not a plain space, so a word with it was no file; it is a blank of a name now, like the plain one.
+    #[test]
+    fn the_narrow_blank_of_a_screenshots_name_is_a_blank_of_a_name_like_the_plain_one() {
+        let shot = "Screenshot 2026-12-10 at 2.41.02\u{202f}PM.png";
+        assert_eq!(said(shot), Some((shot, None)));
+        assert_eq!(said("Desktop/Screenshot 2026-12-10 at 2.41.02\u{202f}PM.png:3"), Some(("Desktop/Screenshot 2026-12-10 at 2.41.02\u{202f}PM.png", Some("3".into()))));
+        assert_eq!(file_of_link(shot).as_deref(), Some(shot));
+        assert_eq!(file_of_link("Screenshot%202026-12-10%20at%202.41.02%E2%80%AFPM.png").as_deref(), Some(shot));
+        // Where no extension ends the word, and for the other blanks that stand between words: still no file.
+        for code in ["Desktop/a\u{202f}b", "a\u{a0}b.rs", "a\u{2009}b.rs", "a\u{202f}b.rs extra", "x\u{202f}+\u{202f}y"] {
             assert_eq!(said(code), None, "{code:?}");
         }
     }
