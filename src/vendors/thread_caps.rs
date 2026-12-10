@@ -333,6 +333,7 @@ const CODEX: Row = &[
     (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
     (Which::Helpers, Yes("proved: test acp::tests::codex_helper_card")),
     (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/wires/codex-2.3.0-handshake.jsonl (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture src/acp/tests/captures/codex-2.13.0-command-stopped.jsonl (18 commands in available_commands_update); test acp::tests::options::the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later")),
 ];
 
 const OMP: Row = &[
@@ -383,6 +384,7 @@ const CURSOR: Row = &[
     (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
     (Which::Helpers, Yes("proved: test acp::tests::cursor_helper_blocks")),
     (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (19 commands in available_commands_update); test acp::tests::options::the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later")),
 ];
 
 const OPENCODE: Row = &[
@@ -445,7 +447,7 @@ const DSH: Row = &[
     (Which::AllowAlways, No("the agent says so: its decision has two choices and no third, over its SDK route that is off until the person turns it on (test acp::dsh_sdk::tests::asks::a_decision_is_a_card_with_two_choices_and_no_third_in_the_words_of_the_agent)")),
     (Which::Deny, Yes("proved: test acp::dsh_sdk::tests::asks::what_the_person_chooses_is_what_the_server_is_told_and_what_is_not_a_choice_is_a_refusal (over its SDK route, off until the person turns it on)")),
     (Which::Questions, Yes("proved: test acp::dsh_sdk::tests::asks::what_the_person_answers_to_a_question_is_told_by_the_label_of_each_choice_and_by_the_id_of_each_question (over its SDK route, off until the person turns it on)")),
-    (Which::Cancel, Yes("proved: test acp::dsh_sdk::tests::stop::a_stop_answers_the_turn_cancelled_at_once_and_asks_for_the_process_to_end_and_begin_again (over its SDK route, off until the person turns it on)")),
+    (Which::Cancel, Yes("proved: capture src/acp/tests/wires/dsh-0.0.1-cancel.jsonl (over its acp profile, a Stop ends the running command and the turn); test acp::tests::recorded_dsh::a_real_dsh_that_is_stopped_ends_the_long_command_stopped_and_the_turn_stopped; test acp::dsh_sdk::tests::stop::a_stop_answers_the_turn_cancelled_at_once_and_asks_for_the_process_to_end_and_begin_again (over its SDK route, off until the person turns it on)")),
     (Which::Helpers, Yes("proved: test acp::tests::dsh_sdk_wired::helper_card (over its SDK route, off until the person turns it on)")),
     (Which::Images, No("the agent says so: promptCapabilities.image is false over its acp profile, the route that is on by default (capture src/acp/tests/wires/dsh-0.0.1-handshake.jsonl); over its SDK route it takes pictures (test acp::dsh_sdk::tests::steer::a_picture_the_server_cannot_take_is_said_and_not_dropped_in_silence)")),
     (Which::Commands, Yes("proved: test acp::tests::dsh_sdk_wired::commands (over its SDK route, off until the person turns it on)")),
@@ -463,6 +465,7 @@ const DROID: Row = &[
     (Which::AllowOnce, Yes("proved: capture src/acp/tests/real_asks/droid-1.25.0-normal.json (allow_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
     (Which::AllowAlways, Yes("proved: capture src/acp/tests/real_asks/droid-1.25.0-normal.json (allow_always); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
     (Which::Deny, Yes("proved: capture src/acp/tests/real_asks/droid-1.25.0-normal.json (reject_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
+    (Which::Questions, Yes("proved: capture src/acp/tests/captures/droid-1.25.0-ask-user-and-read.jsonl (a form of four choices came by elicitation/create, the Thread answered with the first, and the call ended with that answer); test acp::tests::capture_rows::every_call_of_every_recording_is_a_row_that_says_what_the_agent_said_of_it")),
     (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
     (Which::Helpers, Yes("proved: test acp::tests::droid_helpers_held")),
     (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/droid/droid_helper.jsonl (promptCapabilities.image)")),
