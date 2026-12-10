@@ -96,6 +96,7 @@ const PRODUCT_PLACES: &[(&str, usize, &str)] = &[
     // gone, and the Customize slice and the sheet's list of files still name them): `agent_sheet/newer_cards_tests.rs` and the cards of Antigravity, Claude Code, Codex, Cursor Agent, Devin, Droid, Grok, Hermes Agent, OpenCode and pi.
     ("docs/REFERENCE.md", 1, "the manual names the rules files that a Thread watches for a change"),
     ("src/acp/engine/instructions.rs", 2, "the list of the rules files that a session watches"),
+    ("src/acp/tests/captures/", 16, "recordings of what real agents wrote, which name the rules file in the words of their own commands and in the file that the init of Hermes Agent writes"),
     ("src/acp/tests/failures_told.rs", 1, "the text that pi prints at its start lists the rules file it read"),
     ("src/acp/tests/instruction_files.rs", 58, "the tests of the note that a rules file changed write and name that file"),
     ("src/acp/tests/wires/", 3, "recordings of what real agents wrote, which name the rules file they read"),

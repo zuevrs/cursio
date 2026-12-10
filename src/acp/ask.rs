@@ -152,6 +152,9 @@ impl Ask {
         } else {
             Vec::new()
         };
+        if let Some(id) = text(call, "toolCallId") {
+            transcript.keep_asked_change(id);
+        }
         // The call that the question is about is the one at work under its id (`Transcript::live_id`).
         let live = text(call, "toolCallId").map(|id| transcript.live_id(id));
         let known = live.as_deref().and_then(|id| transcript.tools.get_mut(id));

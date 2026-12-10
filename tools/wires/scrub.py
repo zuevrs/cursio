@@ -22,7 +22,7 @@ nothing raw is ever committed: `--check FILE...` fails when a file is not its ow
   scrub.py --self-test          the table of twenty hostile cases
 
 --drop-skills takes out of the lists of commands that an agent advertises the ones that are the person's own installed skills
-(source "skill" or "custom", a description that ends (user) or (project), a name with a plugin's `:` in it): they say what the person has installed.
+(source "skill" or "custom", a description that ends (user), (project), (user skill), (project skill) or (global), a name with a plugin's `:` in it): they say what the person has installed.
 A name shorter than four letters in a home folder is rewritten where it is a folder and is not looked for in the talk.
 
 Plain Python 3.9, no packages. It is a tool for the one who records a wire and never run by the product.
@@ -267,7 +267,8 @@ def own_skill(command):
     if not isinstance(command, dict):
         return False
     about = str(command.get("description", "")).rstrip()
-    return command.get("source") in ("skill", "custom") or about.endswith("(user)") or about.endswith("(project)") or ":" in str(command.get("name", ""))
+    ends = ("(user)", "(project)", "(user skill)", "(project skill)", "(global)")
+    return command.get("source") in ("skill", "custom") or about.endswith(ends) or ":" in str(command.get("name", ""))
 
 
 # ---- a wire, line by line
@@ -415,9 +416,9 @@ HOSTILE = [
           rpc(id=4, error={"code": -32000, "message": "x", "data": {"detail": "kept"}})), {},
      ["acct-4711"], ['"detail":"ACCOUNT"', '"label":"Custom model gateway"', '"detail":"kept"']),
     ("the skills the person installed, and the commands that are the agent's",
-     case(rpc(method="session/update", params={"update": {"availableCommands": [{"name": "compact", "description": "x"}, {"name": "mine", "description": "y (user)"}, {"name": "plug:thing", "description": "(plug) z"}, {"name": "skill:own", "source": "skill"}]}})),
+     case(rpc(method="session/update", params={"update": {"availableCommands": [{"name": "compact", "description": "x"}, {"name": "mine", "description": "y (user)"}, {"name": "plug:thing", "description": "(plug) z"}, {"name": "skill:own", "source": "skill"}, {"name": "mine-too", "description": "w (user skill)"}, {"name": "everywhere", "description": "v (global)"}, {"name": "shipped", "description": "u (builtin skill)"}]}})),
      {"drop_skills": True},
-     ["mine", "plug:thing", "skill:own"], ['"name":"compact"']),
+     ["mine", "plug:thing", "skill:own", "mine-too", "everywhere"], ['"name":"compact"', '"name":"shipped"']),
     ("a line of talk with a home folder and a token, at the time of the day",
      case(("!", "starting"), ("!", "error: /home/frank/.ssh/id_rsa token=" + HEX40), at=1761700000.25), {},
      ["frank", HEX40, "1761700000"], ['"t": 0.0', '"t": 0.5', "error: /Users/user/.ssh/id_rsa token=REDACTED"]),

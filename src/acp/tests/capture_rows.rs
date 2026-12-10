@@ -36,7 +36,8 @@ struct Case {
     no_row: &'static [&'static str],
     /// Calls that the agent never ends, and why. Their rows may stand at work after the last line.
     at_work: &'static [(&'static str, &'static str)],
-    /// What the Thread gets wrong on this recording today: the call, the rule it breaks (the codes of `problems_of`) and what is wrong.
+    /// What the Thread gets wrong on this recording today: the call, the rule it breaks (the codes of `problems_of`) and what is wrong. The code `history` says that a call's
+    /// row is not the same in a session that is loaded again, for a reason that the replay cannot take away.
     known: &'static [(&'static str, &'static str, &'static str)],
 }
 
@@ -93,7 +94,7 @@ const CASES: &[Case] = &[
     Case { name: "hermes-0.23.2-execute-code-and-read", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-search-run-read-write", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T5", "diff-lost", "the approved write shows no change: Hermes asks about it in a call of its own that holds the change, and writes it in another that has text only"),
+        ("T5", "history", "its row shows the change that the person was asked about while the Thread is live; a session that is loaded has no question to take it from"),
     ] },
     Case { name: "hermes-0.23.2-sleep-second-prompt", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-tool-search", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
@@ -596,6 +597,7 @@ fn unknown_of(case: &Case, found: &[(String, &'static str, String)]) -> Vec<Stri
 fn mended_of(case: &Case, found: &[(String, &'static str, String)]) -> Vec<String> {
     case.known
         .iter()
+        .filter(|(_, rule, _)| *rule != "history")
         .filter(|(call, rule, _)| !found.iter().any(|(found_call, found_rule, _)| found_call == call && found_rule == rule))
         .map(|(call, rule, what)| format!("{} {call} [{rule}] is mended ({what}): take it out of `known`", case.name))
         .collect()
@@ -673,6 +675,9 @@ fn history_problems() -> Vec<String> {
         back.run(&as_history(&steps));
         let (live_rows, back_rows) = (rows_of(&live.log), rows_of(&back.log));
         for call in wire.iter().filter(|call| ended(&call.status)) {
+            if case.known.iter().any(|(known_call, rule, _)| *known_call == call.id && *rule == "history") {
+                continue;
+            }
             let (Some(told), Some(loaded)) = (row_for(&live_rows, &call.id), row_for(&back_rows, &call.id)) else {
                 // The approval that a call is asked by is not told again by an agent that loads a session: the row of an approval is the live Thread's own.
                 if row_for(&live_rows, &call.id).is_some() && !call.asked {
@@ -780,4 +785,35 @@ fn scrub_problems() -> Option<String> {
 fn the_recordings_are_their_own_scrub() {
     let said = scrub_problems();
     assert!(said.is_none(), "a recording is not what its own scrub is (an id, a folder or a name that the scrub would still change):\n{}", said.unwrap_or_default());
+}
+
+// ---- a write that was approved in a call of its own
+
+/// What is wrong with the row of the file that Hermes Agent wrote after it was approved: the change that it was asked about is on the row of the write.
+fn hermes_write_problems() -> Vec<String> {
+    let steps = steps_of(&read("hermes-0.23.2-search-run-read-write"));
+    let Some(file) = wire_calls(&steps).into_iter().find(|call| call.id == "T5").and_then(|call| call.paths.first().cloned()) else {
+        return vec!["the recording has no write under the id T5".to_string()];
+    };
+    let name = file.rsplit('/').next().unwrap_or(&file).to_string();
+    let mut rig = Rig::new(VendorId::Hermes, None);
+    rig.run(&steps);
+    let rows = rows_of(&rig.log);
+    let Some(write) = rows.iter().find(|row| row.id == "T5") else {
+        return vec!["the write that was approved has no row".to_string()];
+    };
+    let mut wrong = Vec::new();
+    if !write.details.iter().any(|detail| matches!(detail, chat::Detail::File(shown) if shown.ends_with(&name))) {
+        wrong.push(format!("the file that was changed ({name}) is not on the row: {}", sheet(write)));
+    }
+    if !write.details.iter().any(|detail| matches!(detail, chat::Detail::Added(_))) {
+        wrong.push(format!("the lines that were added are not on the row: {}", sheet(write)));
+    }
+    wrong
+}
+
+#[test]
+fn the_write_that_hermes_was_approved_shows_the_change_it_was_asked_with() {
+    let wrong = hermes_write_problems();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

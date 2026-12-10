@@ -181,6 +181,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "compaction_amount",
             // Mended to the new fact (the timeline of a window of 2026-12-09): `start_waits_for` says in a few words what a start of it that goes past five seconds waits for (the gateway that its session needs), for the line over the rows of a Thread.
             "start_waits_for",
+            // Mended to the new fact (its recorded write of a file): `asked_change_is_made_by_another_call` says that the change it asks about is held by the call `Approve edit: PATH` and the file is written by `write_file`, whose row is given that change.
+            "asked_change_is_made_by_another_call",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

@@ -384,6 +384,9 @@ pub struct Transcript {
     /// What each helper of Claude Code reported, by the call that began the helper: the `message` of the helper's `SubagentHandback` call, kept until the helper's card ends, which is told with it where the adapter
     /// wrote only a sentence for the model there (`child::without_model_words`). Bounded as the calls are, and let go with them (`began_turn`).
     handbacks: HashMap<String, String>,
+    /// The change that the agent asked to be let make, by the file it is of, for the call that makes it where the agent's card says that it is another call (`keep_asked_change`,
+    /// `VendorAcpQuirks::asked_change_is_made_by_another_call`). Bounded as the calls are, and let go with them (`began_turn`).
+    asked_changes: HashMap<String, Vec<Value>>,
     /// How many calls of this transcript ended in their own telling, so that each is given its place in the order of the ends (`Tool::ended_at`). The calls of a turn are let go as the next begins, and the count goes on.
     ended_calls: u64,
     /// How many calls of this transcript were told, so that each is given its place in the order of the beginnings (`Tool::began_at`).
@@ -1934,6 +1937,15 @@ impl Transcript {
                     "content": {"type": "text", "text": tool.streamed_output.trim_matches(['\r', '\n'])}
                 }));
             }
+            // The change that the agent asked to be let make in another call is the change that this call made (`VendorAcpQuirks::asked_change_is_made_by_another_call`): taken once, by the
+            // file, and only for a call that was made: one that was refused changed nothing.
+            if parent_ok
+                && tool.kind == "edit"
+                && !shown.content.iter().any(|entry| text(entry, "type") == Some("diff"))
+                && let Some(changes) = tool.named_file().and_then(|file| self.asked_changes.remove(&file))
+            {
+                shown.content.extend(changes);
+            }
             if shown.exit.is_none() {
                 shown.exit = tool.exit_code;
             }
@@ -2207,6 +2219,32 @@ impl Transcript {
         }
     }
 
+    /// The change that an agent asked to be let make, kept for the call that makes it (`VendorAcpQuirks::asked_change_is_made_by_another_call`): the changes that the call `id` holds, by the
+    /// file each is of. Nothing is kept for an agent whose card does not say it.
+    pub(super) fn keep_asked_change(&mut self, id: &str) {
+        if !self.quirks.is_some_and(|card| card.asked_change_is_made_by_another_call()) {
+            return;
+        }
+        let live = self.live_id(id);
+        let Some(tool) = self.tools.get(&live) else {
+            return;
+        };
+        if tool.kind != "edit" {
+            return;
+        }
+        let mut held: HashMap<String, Vec<Value>> = HashMap::new();
+        for entry in tool.content.iter().filter(|entry| text(entry, "type") == Some("diff")) {
+            if let Some(file) = text(entry, "path") {
+                held.entry(file.to_string()).or_default().push(entry.clone());
+            }
+        }
+        for (file, changes) in held {
+            if self.asked_changes.len() < MOST_TOOLS || self.asked_changes.contains_key(&file) {
+                self.asked_changes.insert(file, changes);
+            }
+        }
+    }
+
     /// A turn begins: what an agent numbers its tools by is its own, and may begin again with
     /// this one; the tools of the last are not the tools of this, and are not to be kept for ever.
     pub(super) fn began_turn(&mut self) {
@@ -2216,6 +2254,7 @@ impl Transcript {
         self.tools.clear();
         self.reused.clear();
         self.handbacks.clear();
+        self.asked_changes.clear();
         self.recount();
         self.last_subagent = None;
     }

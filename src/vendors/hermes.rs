@@ -193,6 +193,12 @@ impl VendorAcpQuirks for HermesQuirks {
         }
     }
 
+    /// SEEN on Hermes Agent 0.23.2 (`src/acp/tests/captures/hermes-0.23.2-search-run-read-write`): it asks to be let write a file in a call of its own, `Approve edit: PATH`, whose content is the change,
+    /// and writes the file in the call `write_file: PATH`, which has one line of words and no change. The change that was approved is the one that the row of the write shows.
+    fn asked_change_is_made_by_another_call(&self) -> bool {
+        true
+    }
+
     /// SEEN on Hermes Agent (the real run of 2026-12-09, ten turns of 150 words and then `/compress`, which its list of commands has and `/compact` it has not): the command took 69 seconds and the agent sent no frame
     /// of it, then said three sentences of its own. The Thread puts the live line for that time and says the end as one note.
     fn compaction_without_frames(&self) -> Option<&'static str> {

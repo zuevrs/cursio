@@ -1247,6 +1247,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Whether the agent asks to be let make a change in a call of its own that holds the change (`Approve edit: PATH`, with its diff), and then makes it in another call that
+    /// has words only (`write_file`). The row that stays in the Thread is the second, so it is shown the change that the first was asked with, once.
+    fn asked_change_is_made_by_another_call(&self) -> bool {
+        false
+    }
+
     /// Synthesizes vendor-specific session settings and commands after `learn_settings` (`omp` presets and role commands),
     /// returning `true` when `commands` was modified.
     fn learn_vendor_settings(
