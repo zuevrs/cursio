@@ -84,7 +84,10 @@ fn the_program_of_each_agent_that_is_not_there_is_an_agent_not_installed_with_th
         let has_install = install_line_of(who, Some(&command)).is_some() || install_words_of(who, Some(&command)).is_some();
         assert_eq!(has_install, on_here, "{who}: the window shows how to install where the card says how");
         let buttons = state_buttons_of(DeadEnd::NotInstalled, who, has_install, true, false, true);
-        assert_eq!(buttons.first(), Some(&DeadEndButton::TryAgain), "{who}: {buttons:?}");
+        // Mended to the new fact: where the card says how to install the program, putting it there is the first way (the window draws the button that types for a line only), and `Try again` is the first where it does not.
+        let first = if has_install { DeadEndButton::InstallInTerminal } else { DeadEndButton::TryAgain };
+        assert_eq!(buttons.first(), Some(&first), "{who}: {buttons:?}");
+        assert!(buttons.contains(&DeadEndButton::TryAgain), "{who}: `Try again` stays: {buttons:?}");
         assert!(!buttons.contains(&DeadEndButton::OpenInTerminal) && !buttons.contains(&DeadEndButton::ResumeThread), "{who}: nothing that needs the program is offered: {buttons:?}");
         assert_eq!(buttons.contains(&DeadEndButton::ShowInstall), has_install, "{who}: {buttons:?}");
     }
