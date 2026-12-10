@@ -2611,6 +2611,10 @@ impl ChatLog {
                     no_images: self.no_images,
                     can_wake: self.can_wake,
                     seam: self.seam.take(),
+                    // The lists that omp's sign-in and sign-out windows are made of are told to the window that asked and to no window that comes later, so the telling again that a window
+                    // opened beside this one asks for (it begins with this `Reset`) must not empty a window that has one of them open: nothing would tell it the list again.
+                    login_providers: self.login_providers.take(),
+                    logout_accounts: self.logout_accounts.take(),
                     ..ChatLog::default()
                 };
                 if let Some((text, files)) = early {
@@ -4663,6 +4667,10 @@ mod said_twice_tests;
 /// The line that the agent printed last while it starts is held for the line of the start.
 #[cfg(test)]
 mod printing_tests;
+
+/// The lists of omp's sign-in and sign-out windows are not taken from an open window by another window's telling again.
+#[cfg(test)]
+mod reset_keeps_omp_lists_tests;
 
 #[cfg(test)]
 mod tests {
