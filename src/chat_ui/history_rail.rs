@@ -344,9 +344,9 @@ fn block_lines(block: &Block<'_>) -> Vec<String> {
 }
 
 /// What the row of a message of the person says: its first two lines, or, for a message with no words, what went along with it (the
-/// picture or the pictures, or how many files).
+/// picture or the pictures, or how many files). A prompt that another agent sent has its mark in front of its words (`control::tagged`), which the row of the Thread leaves off, so the card does too.
 pub(super) fn your_words(text: &str, files: &[String]) -> String {
-    let words = two_lines(text);
+    let words = two_lines(crate::control::untagged(text).map_or(text, |sender| sender.words));
     if !words.is_empty() {
         return words;
     }

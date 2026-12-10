@@ -330,3 +330,5 @@ mod turn_by_footer;
 mod answer_shapes;
 // The copies of the items that the rows in sight are made from are kept while the rows of the log are as they were.
 mod row_items;
+// A prompt that another agent sent is said by the cards of the Thread without the mark in front of its words.
+mod sender_words;
