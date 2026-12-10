@@ -326,3 +326,5 @@ mod link_to_file;
 mod sent_indent;
 // The turn that the card at its end is of: from the first message of the person after the footer before it, so that a message taken in and a turn of the agent's own are read as one turn each.
 mod turn_by_footer;
+// The shapes an answer is written in (bold, a link, a table with a bar in a cell, a heading with a hash, code under a list item, emoji, right to left), each asked of Copy and of Find.
+mod answer_shapes;

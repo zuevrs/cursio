@@ -159,6 +159,9 @@ pub fn plain_of(markdown: &str) -> String {
     let mut out = String::with_capacity(markdown.len());
     let mut first_line = true;
     let mut fence: Option<(char, usize)> = None;
+    // How many lines of a table came one right after the other before this line, and how many cells the first of them has: the line under the head is the one of dashes that says how the columns lean,
+    // and only there. A row of a table whose cells are dashes (`| - | - |`) is a row of words anywhere else in it.
+    let (mut table_run, mut head_width) = (0usize, 0usize);
     for line in markdown.lines() {
         let body = line.trim_start();
         if let Some((mark, size)) = fence {
@@ -178,25 +181,41 @@ pub fn plain_of(markdown: &str) -> String {
         let run = |mark: char| body.chars().take_while(|c| *c == mark).count();
         if run('`') >= 3 {
             fence = Some(('`', run('`')));
+            table_run = 0;
             continue;
         }
         if run('~') >= 3 {
             fence = Some(('~', run('~')));
+            table_run = 0;
             continue;
         }
         let indent = &line[..line.len() - body.len()];
         let body = body.trim_end();
-        if is_rule(body) || is_table_rule(body) {
+        if is_rule(body) {
+            table_run = 0;
             continue;
         }
         let body = heading_text(body).unwrap_or(body);
         let body = unquote(body);
+        let cells = table_cells(body);
+        let is_dashes = match &cells {
+            Some(cells) => table_run == 1 && cells.len() == head_width && cells.iter().all(|cell| is_rule_cell(cell)),
+            None => is_table_rule(body),
+        };
+        if is_dashes {
+            table_run = if cells.is_some() { table_run + 1 } else { 0 };
+            continue;
+        }
         if !first_line {
             out.push('\n');
         }
         first_line = false;
-        match table_cells(body) {
+        match cells {
             Some(cells) => {
+                if table_run == 0 {
+                    head_width = cells.len();
+                }
+                table_run += 1;
                 for (i, cell) in cells.iter().enumerate() {
                     if i > 0 {
                         out.push('\t');
@@ -205,6 +224,7 @@ pub fn plain_of(markdown: &str) -> String {
                 }
             }
             None => {
+                table_run = 0;
                 out.push_str(indent);
                 inline_into(&mut out, body);
             }
@@ -239,10 +259,12 @@ fn is_table_rule(line: &str) -> bool {
     line.contains('|') && line.contains('-') && line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
 }
 
-/// The words of a heading (`## Title`), without its marks.
+/// The words of a heading (`## Title`), without its marks: the hashes that shut it (`## Title ##`) go too, and a hash that is stuck to a word (`C#`) is a letter of it.
 fn heading_text(line: &str) -> Option<&str> {
     let marks = line.chars().take_while(|c| *c == '#').count();
-    (1..=6).contains(&marks).then(|| line[marks..].strip_prefix(' ')).flatten().map(str::trim)
+    let words = (1..=6).contains(&marks).then(|| line[marks..].strip_prefix(' ')).flatten().map(str::trim)?;
+    let bare = words.trim_end_matches('#');
+    Some(if bare.len() < words.len() && (bare.is_empty() || bare.ends_with([' ', '\t'])) { bare.trim_end() } else { words })
 }
 
 /// A line of a quote (`> words`, `> > words`) without its marks.
@@ -253,10 +275,29 @@ fn unquote(mut line: &str) -> &str {
     line
 }
 
-/// The cells of a row of a table, when the line is one: it begins and ends with a bar.
-fn table_cells(line: &str) -> Option<Vec<&str>> {
-    let inner = line.strip_prefix('|')?.strip_suffix('|')?;
-    Some(inner.split('|').map(str::trim).collect())
+/// A cell of the line under the head of a table: dashes, with a colon at either end or at both (`---`, `:--`, `:-:`).
+fn is_rule_cell(cell: &str) -> bool {
+    let dashes = cell.strip_prefix(':').unwrap_or(cell);
+    let dashes = dashes.strip_suffix(':').unwrap_or(dashes);
+    !dashes.is_empty() && dashes.chars().all(|c| c == '-')
+}
+
+/// The cells of a row of a table, when the line is one: it begins with a bar and ends with one that is no part of a cell. A bar that has a backslash before it (`\|`) is a character of its cell,
+/// and the backslash is not (the table says `ls | wc` in the cell that was written `ls \| wc`).
+fn table_cells(line: &str) -> Option<Vec<String>> {
+    let mut chars = line.strip_prefix('|')?.chars().peekable();
+    let (mut cells, mut cell) = (Vec::new(), String::new());
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                chars.next();
+                cell.push('|');
+            }
+            '|' => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            _ => cell.push(c),
+        }
+    }
+    (cell.is_empty() && !cells.is_empty()).then_some(cells)
 }
 
 /// One line of Markdown as its words: see `plain_of`.
@@ -640,6 +681,8 @@ pub fn request_line<'a>(items: &[Item], at: usize, agent_of: impl Fn(usize) -> &
 mod plain_scan_tests;
 #[cfg(test)]
 mod request_line_tests;
+#[cfg(test)]
+mod shapes_tests;
 
 #[cfg(test)]
 mod tests {

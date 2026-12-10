@@ -199,9 +199,12 @@ impl Find {
         self.look(items);
     }
 
-    /// The conversation grew or changed under the bar: the matches are looked for again, and the one that is looked at stays on its item.
+    /// The conversation grew or changed under the bar: the matches are looked for again, and the one that is looked at stays on its item. Every item is read again and nothing is narrowed from
+    /// the last pass: a call that ends after a later one has begun, a question that is answered, or a call that a later one pairs with changes an item in the middle of the list while the first
+    /// and the last are as they were, and a pass that trusted what it had would keep the old verdict of that item (a word in the output that came late was never found).
     pub fn refresh(&mut self, items: &[Item]) {
         if self.open {
+            self.last_needle.clear();
             self.look(items);
         }
     }
@@ -885,3 +888,8 @@ mod purpose_words_tests;
 
 #[cfg(test)]
 mod plan_walk_tests;
+
+#[cfg(test)]
+mod stale_tests;
+#[cfg(test)]
+mod shapes_tests;

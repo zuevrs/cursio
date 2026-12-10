@@ -684,7 +684,20 @@ pub(super) fn heading_of(line: &str) -> Option<(u8, String)> {
     let line = line.trim_start_matches(' ');
     let level = line.chars().take_while(|ch| *ch == '#').count();
     let rest = line[level..].strip_prefix(' ')?;
-    ((1..=6).contains(&level) && !rest.trim().is_empty()).then(|| (level as u8, rest.trim().trim_end_matches('#').trim_end().to_string()))
+    ((1..=6).contains(&level) && !rest.trim().is_empty()).then(|| (level as u8, without_closing_hashes(rest.trim()).to_string()))
+}
+
+/// The words of a heading without its closing hashes: a run of `#` at the end that has a blank before it (`## Words ##`). A `#` that is stuck to the word before it is a letter of it (`C#`, `F#`),
+/// and a heading that is only hashes has no words.
+fn without_closing_hashes(words: &str) -> &str {
+    let bare = words.trim_end_matches('#');
+    if bare.len() == words.len() || bare.is_empty() || bare.ends_with([' ', '\t']) { bare.trim_end() } else { words }
+}
+
+/// A line of a block of code without the room that the fence which opened the block stands in: up to `room` spaces from its start and nothing else, so that a line that stands further in keeps the
+/// rest of its way in and one that stands further out (which CommonMark allows) loses only the spaces that it has.
+fn unindented(line: &str, room: usize) -> &str {
+    &line[line.bytes().take_while(|byte| *byte == b' ').count().min(room)..]
 }
 
 /// How many spaces a line begins with, and what is after them.
@@ -948,12 +961,14 @@ fn plain_words_blocks(text: &str) -> Vec<Block> {
     while let Some(line) = lines.next() {
         if let Some((fence, lang)) = fence_open(line) {
             flush(&mut prose, &mut out);
+            // A block that stands under an item of a list is written in from the margin by as many spaces as its fence has before it: the code is what is inside, as it was written.
+            let room = line.len() - line.trim_start_matches(' ').len();
             let mut code = Vec::new();
             for next in lines.by_ref() {
                 if fence_close(next, &fence) {
                     break;
                 }
-                code.push(next);
+                code.push(unindented(next, room));
             }
             out.push(Block::Code { lang, code: code.join("\n") });
         } else if let Some((formula, more)) = math::display(line, &lines) {

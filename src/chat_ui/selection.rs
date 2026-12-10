@@ -151,10 +151,20 @@ pub(super) fn bar_for(item: &Item) -> bool {
 }
 
 /// The words a bar works on: what was selected, less the blanks round it (the room that his box leaves at the end of its last line for the
-/// buttons of its corner is blanks too). None where no word is left of it.
+/// buttons of its corner is blanks too). None where no word is left of it. Over more than one line the blanks that stand before the first
+/// word are kept (the blank lines above it go, its own way in does not): the lines of a block of code that were picked from the start of
+/// the first one come back with the lines under them where they were, and the copy of them runs.
 pub(super) fn words(selected: &str) -> Option<String> {
-    let words = selected.trim();
-    (!words.is_empty()).then(|| words.to_string())
+    let words = selected.trim_end();
+    let bare = words.trim_start();
+    if bare.is_empty() {
+        return None;
+    }
+    if !bare.contains('\n') {
+        return Some(bare.to_string());
+    }
+    let lead = &words[..words.len() - bare.len()];
+    Some(words[lead.rfind('\n').map_or(0, |at| at + 1)..].to_string())
 }
 
 // ---- his words, as something that can be selected -------------------------------------------------------------------------------
@@ -171,11 +181,17 @@ pub(super) struct HisPick {
 }
 
 impl HisPick {
-    /// What is selected, from the earlier end to the later one, on boundaries of letters.
+    /// What is selected, from the earlier end to the later one, on the edges of whole letters: a letter with its marks, a flag and a family of emoji are one thing to the pointer, and a copy of
+    /// half of one (`e` without its accent) is a different letter.
     pub(super) fn range(&self) -> Range<usize> {
         let (from, to) = (self.anchor.min(self.cursor).min(self.text.len()), self.anchor.max(self.cursor).min(self.text.len()));
-        let from = (0..=from).rev().find(|at| self.text.is_char_boundary(*at)).unwrap_or(0);
-        let to = (to..=self.text.len()).find(|at| self.text.is_char_boundary(*at)).unwrap_or(self.text.len());
+        if from == to {
+            // A press that has not moved is a caret between two characters: it selects nothing.
+            let at = (0..=from).rev().find(|at| self.text.is_char_boundary(*at)).unwrap_or(0);
+            return at..at;
+        }
+        let from = (0..=from).rev().find(|at| crate::graphemes::is_edge(&self.text, *at)).unwrap_or(0);
+        let to = (to..=self.text.len()).find(|at| crate::graphemes::is_edge(&self.text, *at)).unwrap_or(self.text.len());
         from..to
     }
 
@@ -185,17 +201,30 @@ impl HisPick {
     }
 }
 
-/// The word that the byte place `at` is in, or the run of blanks or of marks that it is in: what a double press selects.
+/// The word that the byte place `at` is in, or the run of blanks or of marks that it is in: what a double press selects. A letter and the marks that stand on it are one thing, kept
+/// together by the kind of its first character (`e` and an accent are a letter, the vowel signs of a word of Hindi or Thai are a part of it), so a word is never taken without them.
+/// The clusters are read once from the start, so that a line of a megabyte of flags or of marks costs one pass and not one for each step (a cluster is found from its left).
 pub(super) fn word_at(text: &str, at: usize) -> (usize, usize) {
-    let at = (0..=at.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
-    let kind = |c: char| (c.is_alphanumeric() || c == '_', c.is_whitespace());
-    let Some(here) = text[at..].chars().next().or_else(|| text[..at].chars().next_back()) else {
-        return (at, at);
-    };
-    let here = kind(here);
-    let from = text[..at].char_indices().rev().take_while(|(_, c)| kind(*c) == here).last().map_or(at, |(i, _)| i);
-    let to = text[at..].char_indices().find(|(_, c)| kind(*c) != here).map_or(text.len(), |(i, _)| at + i);
-    (from, to)
+    use unicode_segmentation::UnicodeSegmentation;
+    let at = at.min(text.len());
+    let kind = |cluster: &str| cluster.chars().next().map(|c| (c.is_alphanumeric() || c == '_', c.is_whitespace()));
+    // The run of clusters of one kind that is being read: where it began, and its kind.
+    let mut run: Option<(usize, Option<(bool, bool)>)> = None;
+    for (start, cluster) in text.grapheme_indices(true) {
+        let here = kind(cluster);
+        match run {
+            Some((_, was)) if was == here => {}
+            Some((from, _)) => {
+                if at < start {
+                    return (from, start);
+                }
+                run = Some((start, here));
+            }
+            None => run = Some((start, here)),
+        }
+    }
+    // The last run ends with the text, and a place at the end of the text is in it.
+    run.map_or((at, at), |(from, _)| (from, text.len()))
 }
 
 /// His words in the card of his message, selected with the pointer as the agent's are. The kit's selection is the window's, and what a
@@ -617,3 +646,6 @@ mod tests {
         assert_eq!(next.len(), 2, "two lines that touch have nothing between them");
     }
 }
+
+#[cfg(test)]
+mod shapes_tests;
