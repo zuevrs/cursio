@@ -1928,6 +1928,8 @@ fn scan_skill_dirs(
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod split_words_hostile_tests;
+#[cfg(test)]
 mod link_tests;
 #[cfg(test)]
 mod helper_words_tests;

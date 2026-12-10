@@ -1669,6 +1669,8 @@ pub fn rank(state: Option<AgentState>, unseen: bool) -> u8 {
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod shell_words_hostile_tests;
+#[cfg(test)]
 mod command_words_tests;
 #[cfg(test)]
 mod inspect_tests;

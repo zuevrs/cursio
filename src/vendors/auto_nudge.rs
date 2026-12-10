@@ -220,3 +220,6 @@ fn folder_sets_a_mode(folder: &Path, own_file: &Path) -> bool {
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
+
+#[cfg(test)]
+mod hostile_tests;
