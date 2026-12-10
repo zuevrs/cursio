@@ -91,19 +91,12 @@ impl Latest {
 }
 
 impl ChatView {
-    /// Whether the way back to the latest is offered: what `pill` says of the numbers of the list as they stand. Asking it changes nothing. Only the window tests ask it: the frame
-    /// asks `pill_in_this_frame`, so the build that is not a test has no use for it (clippy's dead code).
-    #[cfg(test)]
-    pub(super) fn pill_allowed(&self, cx: &App) -> bool {
-        pill(Self::look_at_list(self.list.read(cx)))
-    }
-
     /// What the list says in this frame for the way back to the latest: whether it follows its end and how far the end is below its box.
     fn look_at_list(list: &MessageScrollerState) -> Look {
         Look { following: list.is_following_tail(), below: list.below(), hands: list.hand().0 }
     }
 
-    /// What the frame tells the kit's pill: `pill_allowed`, in every frame, from the numbers of the list. `render` asks it once in every frame. The word that the kit is
+    /// What the frame tells the kit's pill: `pill`, in every frame, from the numbers of the list. `render` asks it once in every frame. The word that the kit is
     /// told is watched for a flip, and each flip is a line of the record of the pill (`pill_flips`), with what the list looked like.
     pub(super) fn pill_in_this_frame(&self, cx: &App) -> bool {
         let list = self.list.read(cx);

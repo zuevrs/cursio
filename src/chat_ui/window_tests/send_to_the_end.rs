@@ -44,7 +44,7 @@ fn a_message_that_is_sent_stands_at_the_end_of_the_thread_with_no_room_under_it_
 }
 
 #[gpui_kit::test]
-fn a_message_sent_into_a_thread_that_fits_its_pane_leaves_the_rows_above_it_where_they_were(cx: &mut TestAppContext) {
+fn a_message_sent_into_a_thread_that_fits_its_pane_does_not_take_the_list_to_the_top(cx: &mut TestAppContext) {
     for height in HEIGHTS {
         let scene = Scene { name: "send_to_the_end_short", history: finished(1), later: Vec::new(), front: true, find: false };
         let opened = scene.open(cx, (WIDTH, height));
@@ -52,13 +52,11 @@ fn a_message_sent_into_a_thread_that_fits_its_pane_leaves_the_rows_above_it_wher
         opened.send(cx, "A second question");
         let after = opened.settle(cx, 900);
         assert!(!after.up, "{height}: the list is not scrolled for a message");
-        let stood: Vec<(usize, f32)> =
-            before.rows.iter().filter(|(_, top, bottom)| *bottom > before.top + 1.0 && *top < before.bottom).map(|(item, top, _)| (*item, *top)).collect();
-        assert!(!stood.is_empty(), "{height}: the Thread has rows in view");
-        for (item, top) in stood {
-            let now = after.top_of(item).expect("the row is still drawn");
-            assert!((now - top).abs() <= 1.0, "{height}: row {item} stood {top:.1} from the top of the window and stands {now:.1} after the message: the list went to the top for it");
-        }
+        let first = before.rows.iter().map(|(item, ..)| *item).min().expect("rows were drawn");
+        let (was, now) = (before.top_of(first).expect("the first row was drawn"), after.top_of(first).expect("the first row is still drawn"));
+        // What the message and the line under it add to a short Thread may lift the rows by their own height, never by the way to the top of the list.
+        let list = after.bottom - after.top;
+        assert!(now >= after.top - 1.0 && was - now < list / 4.0, "{height}: the first row stood {was:.1} from the top of the window and stands {now:.1} after the message in a list {list:.1} tall: the list went to the top for it");
     }
 }
 

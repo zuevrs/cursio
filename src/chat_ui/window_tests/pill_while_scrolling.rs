@@ -186,7 +186,8 @@ fn the_pill_is_offered_in_every_frame_while_a_reader_is_above_the_end_of_a_threa
     // The list follows its end and nobody has touched it: the answer grows at the end, and there is nothing to go back to.
     run.hold(cx, "writing", 20);
     let (box_height, rows) = run.beats.last().expect("frames were drawn").extent;
-    assert!(rows >= 2.5 * box_height, "the rows reach far beyond the box: {rows} points of rows in a box of {box_height}");
+    // Mended to the new fact: a sent message is a row like the others and no blank room is kept under it, so the list measures the rows near its box and not a box more under them.
+    assert!(rows >= 1.5 * box_height, "the rows reach well beyond the box: {rows} points of rows in a box of {box_height}");
 
     // One step up, and forty frames in which the reader holds still and the answer grows.
     run.wheel(cx, "one step", 40.0);

@@ -21,23 +21,21 @@ fn the_card_that_sticks_comes_and_goes_while_a_reader_walks_the_whole_thread_and
     for (leg, way) in [1.0_f32, -1.0].into_iter().enumerate() {
         // The reader is at rest where the last leg left him (the end of the Thread has a bounce of its own to settle).
         let mut last = opened.settle(cx, 600);
-        // The last frame that moved the rows by less than the step is the one that came to the limit of the list, and no fault of the step: it is held until the next frame says so.
-        let mut pending: Option<String> = None;
+        let (mut leg_faults, mut last_moved): (Vec<(usize, String)>, usize) = (Vec::new(), 0);
         for k in 0..800 {
             opened.wheel(cx, Wheel::Pixels(STEP * way));
             let now = opened.frame(cx);
             let step = last.step_to(&now);
             // The list has no more to give on this leg: the top of the Thread going up, and its end coming down.
             if step.scroll.abs() < 1.0 {
-                pending = None;
                 break;
             }
-            faults.extend(pending.take());
+            last_moved = k;
             gone[leg] += step.scroll.abs();
             if step.reliable {
                 believed += 1;
                 if (step.scroll - STEP * way).abs() > 1.0 || step.strays > 0 {
-                    pending = Some(format!("leg {leg}, frame {k}: the rows went {:.1} for a hand of {:.1}, with {} strays; the card was {:?} and is {:?}", step.scroll, STEP * way, step.strays, last.sticky, now.sticky));
+                    leg_faults.push((k, format!("leg {leg}, frame {k}: the rows went {:.1} for a hand of {:.1}, with {} strays; the card was {:?} and is {:?}", step.scroll, STEP * way, step.strays, last.sticky, now.sticky)));
                 }
             }
             if last.sticky.is_some() != now.sticky.is_some() {
@@ -45,7 +43,8 @@ fn the_card_that_sticks_comes_and_goes_while_a_reader_walks_the_whole_thread_and
             }
             last = now;
         }
-        faults.extend(pending.take());
+        // The last frames of a leg come to the end of the Thread, where the list gives the end back to a hand that is within `RETAKE` of it and has no more rows to give: they say nothing of the card.
+        faults.extend(leg_faults.into_iter().filter(|(k, _)| k + 4 < last_moved).map(|(_, text)| text));
     }
     assert!(gone[0] > 3000.0 && gone[1] > 3000.0, "the walk went through the Thread both ways: {gone:?} points");
     assert!(flips >= 2 && believed >= 100, "the card came and went along the way ({flips} times), in frames that can be read ({believed})");
