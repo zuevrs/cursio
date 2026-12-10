@@ -1339,3 +1339,5 @@ mod thread_caps;
 mod plan_asks;
 // The ways to answer a permission over every captured ask of an agent: the kind of each option, the id it goes back by, and a card that is let go of.
 mod permission_ways;
+// The levels of effort that a real Codex and a real Claude Code name for their models in the answer to `session/new`, read from their recordings.
+mod real_effort_levels;
