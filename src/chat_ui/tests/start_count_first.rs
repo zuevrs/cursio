@@ -3,7 +3,8 @@
 
 use crate::chat::{ChatLog, Event};
 use crate::chat_ui::cards::{COUNT_FROM, LONG_COUNT_FROM, count_from_of, next_look_from, starting_words_for, starting_words_from};
-use crate::chat_ui::live_line::{Facts, Live, START_AFTER, start_facts};
+use crate::chat_ui::live_line::{Facts, Live, START_AFTER, start_facts, start_is_counted};
+use crate::elapsed::took_secs;
 use crate::vendors::VendorId;
 use std::time::{Duration, Instant};
 
@@ -99,4 +100,77 @@ fn a_start_that_began_before_the_thread_was_looked_at_has_its_line_by_its_own_ag
     let (mut live, mut other) = (Live::default(), Live::default());
     assert!(live.lay(Some(&start_of("dsh").began_ago(ms(1500))), base, false).line.is_some());
     assert!(other.lay(Some(&start_of("Claude Code").began_ago(ms(1500))), base, false).line.is_none());
+}
+
+/// What the line shows of its time at `at` after the first frame: nothing where the line has not come, else the time that it carries (none, or the seconds).
+fn time_at(live: &mut Live, facts: &Facts, base: Instant, at: Duration) -> Option<Option<String>> {
+    live.lay(Some(facts), base + at, false).line.map(|shown| shown.line.time)
+}
+
+#[test]
+fn the_line_of_a_long_start_counts_its_seconds_from_the_moment_it_comes_as_a_turns_time_is_told() {
+    // A person who switches to Hermes Agent with the rows of the old Thread above sees this line, not the card of an empty Thread that counts its own seconds: a minute with no count looks like a standstill.
+    let base = Instant::now();
+    for who in ["dsh", "Hermes Agent"] {
+        let (facts, mut live) = (start_of(who), Live::default());
+        assert!(facts.start_counts, "{who}: its card names a long first start and its line says the plain start");
+        assert_eq!(time_at(&mut live, &facts, base, Duration::ZERO), None, "{who}: the start has just begun");
+        assert_eq!(time_at(&mut live, &facts, base, ms(999)), None, "{who}: nothing under a second");
+        assert_eq!(time_at(&mut live, &facts, base, ms(1000)), Some(Some(took_secs(1))), "{who}: the count comes with the line, at the first second");
+        assert_eq!(time_at(&mut live, &facts, base, ms(12_400)), Some(Some(took_secs(12))), "{who}: and goes on by the second");
+        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(46)), Some(Some(took_secs(46))), "{who}: through the 35 to 46 s of a Hermes start that waits for its background service");
+        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(151)), Some(Some(took_secs(151))), "{who}: and through the minutes of a first start in a new home");
+    }
+}
+
+#[test]
+fn the_count_is_of_the_start_and_not_of_the_first_frame_of_a_thread_that_opened_late() {
+    // A tab that was not in front when the start began is drawn for the first time 20 s in: the line comes at once and says 20 s, as the card of an empty Thread does.
+    let base = Instant::now();
+    let facts = start_of("Hermes Agent").began_ago(Duration::from_secs(20));
+    let shown = Live::default().lay(Some(&facts), base, false).line.expect("a start that is 20 s old has its line in the first frame");
+    assert_eq!(shown.line.time, Some(took_secs(20)));
+    assert!(shown.line.rest.contains("waiting for its background service to start"), "the words of what it waits for and the count are in one line: {:?}", shown.line.rest);
+}
+
+#[test]
+fn the_line_of_another_start_has_no_time_as_it_never_had() {
+    let base = Instant::now();
+    for who in ["Claude Code", "omp", "Codex", "Devin", VendorId::Antigravity.spec().display_name, "A program that is nobody's card"] {
+        let (facts, mut live) = (start_of(who), Live::default());
+        assert!(!facts.start_counts, "{who}");
+        live.lay(Some(&facts), base, false);
+        assert_eq!(time_at(&mut live, &facts, base, Duration::from_secs(40)), Some(None), "{who}: its line is there and its words are its own; the seconds belong to a long start");
+    }
+}
+
+#[test]
+fn the_install_of_an_adapter_and_a_run_of_pictures_are_given_no_count_of_this_kind() {
+    // The install counts its own seconds in its words; a picture that is taken must be the same whenever the script looks.
+    let mut installing = ChatLog::default();
+    installing.apply(Event::Reset);
+    installing.apply(Event::Hello { who: "Hermes Agent".into(), cwd: "/w".into(), ready: false, session: None });
+    installing.apply(Event::Preparing { who: "Hermes Agent".into(), secs: 12 });
+    let facts = start_facts(&installing, false, false, None).expect("a start");
+    assert!(!facts.start_counts, "the adapter's install has its own count");
+    assert_eq!(facts.began_ago(Duration::from_secs(30)).start_time(Duration::from_secs(30)), None);
+
+    let mut steady = start_of("dsh");
+    steady.steady = true;
+    assert_eq!(steady.start_time(Duration::from_secs(30)), None, "a run of pictures counts nothing");
+    let line = Live::default().lay(Some(&steady), Instant::now(), false).line.expect("a run of pictures has the line from its first frame");
+    assert_eq!(line.line.time, None);
+}
+
+#[test]
+fn the_beat_counts_a_start_only_for_a_card_that_names_a_long_one_and_only_while_it_is_on_its_way_up() {
+    let up = |who: &str| Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+    for (who, counted) in [("dsh", true), ("Hermes Agent", true), ("Claude Code", false), ("omp", false)] {
+        let mut log = ChatLog::default();
+        log.apply(Event::Reset);
+        log.apply(Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: None });
+        assert_eq!(start_is_counted(&log, None), counted, "{who}: on its way up");
+        log.apply(up(who));
+        assert!(!start_is_counted(&log, None), "{who}: up, nothing is counted any more");
+    }
 }

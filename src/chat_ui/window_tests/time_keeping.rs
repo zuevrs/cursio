@@ -97,3 +97,33 @@ fn a_thread_that_is_made_with_a_turn_at_work_keeps_the_beat_from_the_start(cx: &
     let (_guard, _handle, _terminal, view) = chat_window(cx, true, at_work());
     assert!(keeps(cx, &view), "a view that opens on a Thread at work counts its seconds at once, with no event to start it");
 }
+
+fn starting(who: &str) -> Vec<Event> {
+    vec![Event::Reset, Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: None }]
+}
+
+#[gpui_kit::test]
+fn the_start_of_an_agent_whose_card_names_a_long_one_keeps_the_beat_until_it_is_up(cx: &mut TestAppContext) {
+    // The line over the rows counts the seconds of a start that takes about a minute (dsh, Hermes Agent), so the Thread is drawn again each second of it, and the first beat after the agent is up ends it.
+    for who in ["dsh", "Hermes Agent"] {
+        let (_guard, _handle, terminal, view) = chat_window(cx, true, a_quiet_turn());
+        assert!(!keeps(cx, &view), "{who}: a Thread at rest keeps no beat");
+        hear(cx, &terminal, &starting(who));
+        assert!(keeps(cx, &view), "{who}: the start is counted in seconds: the beat is started by the word that the agent is on its way up");
+        let (redraws, _watch) = counting_redraws(cx, &view);
+        beats(cx, 3);
+        assert!(redraws.get() >= 3, "{who}: each second of the start draws the Thread again: {}", redraws.get());
+        assert!(keeps(cx, &view), "{who}: and it goes on for as long as the start does");
+        hear(cx, &terminal, &[Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }]);
+        beats(cx, 1);
+        assert!(!keeps(cx, &view), "{who}: the agent is up and the first beat after it finds nothing to count");
+    }
+}
+
+#[gpui_kit::test]
+fn a_view_that_opens_on_a_long_start_keeps_the_beat_from_the_start_and_the_start_of_another_agent_keeps_none(cx: &mut TestAppContext) {
+    for (who, counted) in [("dsh", true), ("Claude Code", false)] {
+        let (_guard, _handle, _terminal, view) = chat_window(cx, true, starting(who));
+        assert_eq!(keeps(cx, &view), counted, "{who}: a view that opens on a start counts its seconds at once where the card names a long one, and keeps no clock for a start that is quiet for six seconds");
+    }
+}

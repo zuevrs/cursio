@@ -528,6 +528,10 @@ pub(super) struct Facts {
     /// What the start waits for, in the few words that the card of the agent gives (`VendorAcpQuirks::start_waits_for`), none for an agent whose card does not know and for a start whose line says something else (the install
     /// of its adapter, the reading of a Thread's own words). It is put after the words of the line once the start has gone on for `START_SAYS_FROM` (`began_ago`).
     pub start_waits: Option<String>,
+    /// The line counts the seconds of this start, in the place and the digits of a turn's (`Facts::start_time`): the card of the agent names a long first start (`cards::names_a_long_start`: dsh and Hermes Agent, about a
+    /// minute) and the line says the plain `Starting X…`, so that a person who switches to it with the rows of the old Thread above, where the card of an empty Thread does not stand, is shown as that card shows it that the
+    /// start goes on. False for every other card, for the install of an adapter (its words count their own seconds) and for the reading of a Thread's own old words.
+    pub start_counts: bool,
     /// A Stop of this window has gone unheard for `STOP_WAIT` and the turn goes on (`ChatView::stop_look` is Force stop): the line says that the agent
     /// has not stopped, in the warning ink, and has no other words to add to the verb. Never of a start, which has no Stop.
     pub not_stopped: bool,
@@ -572,6 +576,17 @@ impl Facts {
     /// How long into the start its line comes: the card's own moment (`start_after`), and the common `START_AFTER` for facts that name none (a set of facts that was built from `Default`).
     pub(super) fn start_wait(&self) -> Duration {
         if self.start_after.is_zero() { START_AFTER } else { self.start_after }
+    }
+
+    /// How long the start has gone on, told as the seconds of a turn are (`elapsed::took_secs`), where the line of this start counts (`start_counts`) and has come (`start_wait`): none for a start of any other card, for a run of
+    /// pictures (a count there would make a picture depend on how long a script took) and before the line's own moment. `framed` is how long the frames of this stretch have been drawn, for a Thread whose first
+    /// frame came after its start (`began_ago`).
+    pub(super) fn start_time(&self, framed: Duration) -> Option<String> {
+        if !self.start || !self.start_counts || self.steady {
+            return None;
+        }
+        let age = self.began_ago.max(framed);
+        (age >= self.start_wait()).then(|| crate::elapsed::took_secs(age.as_secs()))
     }
 
     /// These facts of a start that has gone on for `age` when the frame is drawn; the facts of a turn are what they were.
@@ -681,6 +696,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         start: false,
         start_after: START_AFTER,
         start_waits: None,
+        start_counts: false,
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
@@ -714,6 +730,12 @@ fn start_waits(log: &crate::chat::ChatLog, command: Option<&str>, preparing: Opt
     card_of(log, command).and_then(|card| card.acp_quirks.start_waits_for()).map(|words| tr!(words).to_string())
 }
 
+/// Whether this Thread's agent is on its way up and its card names a long first start (`cards::names_a_long_start`), so that the seconds of the start are counted on the screen: by the line over the rows
+/// (`Facts::start_counts`) and, to draw them again each second, by the beat of the Thread (`ChatView::keep_time`). `command` finds the card as `card_of` does.
+pub(super) fn start_is_counted(log: &crate::chat::ChatLog, command: Option<&str>) -> bool {
+    log.is_starting() && card_of(log, command).is_some_and(super::cards::names_a_long_start)
+}
+
 /// The facts of a conversation whose agent is on its way up, none where the line may not stand (`Standing::starts`). The words are the ones that the
 /// start has always had (`starting_words_for`: `Starting X`, and the first install of the adapter named while it goes on); they are the line's verb
 /// and the rest, with no time of their own, since the install counts its seconds in its words. `command` names the agent before it has said who it
@@ -739,6 +761,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         start: true,
         start_after: super::cards::count_from_of(card_of(log, command)),
         start_waits: start_waits(log, command, preparing),
+        start_counts: start_is_counted(log, command) && preparing.is_none() && !log.preview_is_old(),
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
@@ -914,6 +937,10 @@ impl Live {
                 let mut line = words_with(true, facts.said().as_deref(), secs, tries).expect("the agent is at work");
                 if stopping {
                     line.time = (secs >= STOP_TIME_FROM).then(|| crate::elapsed::took_secs(secs));
+                }
+                // A start that is long as its agent's usual one counts its seconds from the moment its line comes, as the card of an empty Thread does (`start_time`).
+                if let Some(time) = facts.start_time(now.saturating_duration_since(since)) {
+                    line.time = Some(time);
                 }
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
                 // A stop is told in the frame that it is asked in: the words of a call wait for `HOLD` so that a call that is over in a moment does not make the line
