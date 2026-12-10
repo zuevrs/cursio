@@ -28,28 +28,67 @@ pub struct Written {
 }
 
 /// What a path is written with: letters and digits of any script (a folder may be called anything), the few marks that file names have, and `:` for
-/// the line. A space, a quote, a bracket, a comma and an emoji end a path, so `(src/a.js:10:5)` is `src/a.js:10:5` and `a.rs, b.rs` is two. On Windows the `\` that
+/// the line. A space, a quote, a bracket, a comma and an emoji end a path, so `(src/a.js:10:5)` is `src/a.js:10:5` and `a.rs, b.rs` is two; the brackets of a folder's or a
+/// file's own name are the one exception (`path_marks`). On Windows the `\` that
 /// separates the folders is one of them: `src\main.rs:12:5` is one path, and not the path `main.rs` of the pane's own folder.
 fn in_path(ch: char) -> bool {
     ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '+' | '@' | '~' | ':') || (cfg!(windows) && ch == '\\')
+}
+
+/// Whether each character of `text` is a letter of a path: the ones `in_path` names, and the brackets of a folder or a file that is named with them, as the routes of a web
+/// framework are (`app/[id]/page.tsx`, `app/(auth)/login/page.tsx`, `routes/[[...slug]]/+page.svelte`, `app/(.)photo/page.tsx`): a `[` or a `(` right after a `/` (or after another
+/// bracket of the same name) that its own mate closes before anything that ends a path. Every other bracket still ends one, so `(src/a.js:10:5)` is `src/a.js:10:5`, `[a.rs]` is `a.rs`,
+/// `[a](/docs/b.md)` has the path `/docs/b.md` and `app/[id/page.tsx` has no bracket in it.
+fn path_marks(text: &[char]) -> Vec<bool> {
+    let separator = |ch: char| ch == '/' || (cfg!(windows) && ch == '\\');
+    let mut marks: Vec<bool> = text.iter().map(|ch| in_path(*ch)).collect();
+    // The openers that wait for their mate, the last one first.
+    let mut open: Vec<usize> = Vec::new();
+    for (at, ch) in text.iter().enumerate() {
+        match *ch {
+            '[' | '(' if at > 0 && (separator(text[at - 1]) || open.last() == Some(&(at - 1))) => open.push(at),
+            ']' | ')' => {
+                let mate = if *ch == ']' { '[' } else { '(' };
+                match open.last() {
+                    Some(&from) if text[from] == mate => {
+                        open.pop();
+                        marks[from] = true;
+                        marks[at] = true;
+                    }
+                    _ => open.clear(),
+                }
+            }
+            _ if !marks[at] => open.clear(),
+            _ => {}
+        }
+    }
+    marks
 }
 
 /// The path that is written around the character `at` of a line of text, if one is: the run of path characters that holds it, without the full
 /// stop or the colon that ends a sentence, split into the path and the `:line` and `:line:column` after it. Nothing when the character is not on a
 /// run that looks like a path, or the run is longer than `LONGEST` on either side.
 pub fn written_around(text: &[char], at: usize) -> Option<Written> {
-    if !text.get(at).is_some_and(|ch| in_path(*ch)) {
+    // Only what can be on the run is read: `LONGEST` characters each way, and the one that stops it.
+    let from = at.saturating_sub(LONGEST + 1);
+    let marks = path_marks(&text[from.min(text.len())..text.len().min(at + LONGEST + 2)]);
+    run_around(text, at, |place| place.checked_sub(from).and_then(|inside| marks.get(inside)).copied().unwrap_or(false))
+}
+
+/// `written_around` for the characters that `is_path` says are the path's, as `path_marks` found them in the line.
+fn run_around(text: &[char], at: usize, is_path: impl Fn(usize) -> bool) -> Option<Written> {
+    if at >= text.len() || !is_path(at) {
         return None;
     }
     let mut start = at;
-    while start > 0 && in_path(text[start - 1]) {
+    while start > 0 && is_path(start - 1) {
         start -= 1;
         if at - start > LONGEST {
             return None;
         }
     }
     let mut end = at + 1;
-    while end < text.len() && in_path(text[end]) {
+    while end < text.len() && is_path(end) {
         end += 1;
         if end - at > LONGEST {
             return None;
@@ -105,16 +144,18 @@ pub fn written_in_quotes(text: &[char], at: usize) -> Option<Written> {
 /// one cell under the pointer. A run longer than `LONGEST` has no path, as there.
 pub fn all_written(text: &[char]) -> Vec<Written> {
     let mut found: Vec<Written> = Vec::new();
+    let marks = path_marks(text);
+    let is_path = |place: usize| marks.get(place).copied().unwrap_or(false);
     let mut at = 0;
     while at < text.len() {
-        if in_path(text[at]) {
+        if is_path(at) {
             let start = at;
-            while at < text.len() && in_path(text[at]) {
+            while at < text.len() && is_path(at) {
                 at += 1;
             }
             // A colon that begins the run (`::name`) is not the path's, and `written_around` asks for a character that is.
             if let Some(first) = (start..at).find(|&place| text[place] != ':')
-                && let Some(written) = written_around(text, first)
+                && let Some(written) = run_around(text, first, is_path)
             {
                 found.push(written);
             }
