@@ -1937,20 +1937,14 @@ impl Transcript {
                     "content": {"type": "text", "text": tool.streamed_output.trim_matches(['\r', '\n'])}
                 }));
             }
-            // A call of a kind that nothing here has a word for, that printed no words, is shown by what it gave back, as its agent said it and set out over lines: a row that has only its
-            // title says that something ran and not what it did (`dialect::is_unheard_kind`).
+            // A call of a kind that nothing here has a word for, that printed no words, is shown by what it gave back, or where it gave back nothing by what it was asked, as its agent said
+            // it and set out over lines: a row that has only its title says that something ran and not what it did (`dialect::is_unheard_kind`).
             if dialect::is_unheard_kind(&tool.kind)
                 && details_of(&shown.content, false).is_empty()
-                && let Some(output) = tool.output.as_ref().filter(|output| !output.is_null())
+                && let Some(said) = [tool.output.as_ref(), tool.input.as_ref()].into_iter().flatten().find_map(dialect::said_as_text)
             {
-                let said = match output {
-                    Value::String(words) => words.clone(),
-                    other => other.to_string(),
-                };
-                if !said.trim().is_empty() {
-                    shown.content.push(json!({"type": "content", "content": {"type": "text", "text": crate::graphemes::head(&said, 4000)}}));
-                    spread_json(&mut shown.content);
-                }
+                shown.content.push(json!({"type": "content", "content": {"type": "text", "text": crate::graphemes::head(&said, 4000)}}));
+                spread_json(&mut shown.content);
             }
             // The change that the agent asked to be let make in another call is the change that this call made (`VendorAcpQuirks::asked_change_is_made_by_another_call`): taken once, by the
             // file, and only for a call that was made: one that was refused changed nothing.

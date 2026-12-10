@@ -517,6 +517,18 @@ pub(super) fn is_unheard_kind(kind: &str) -> bool {
         )
 }
 
+/// What a value says, for a row that has no words of its own: the text itself, or the value as the agent wrote it; nothing for a value that holds nothing (none, an empty text, list or object).
+pub(super) fn said_as_text(value: &Value) -> Option<String> {
+    let words = match value {
+        Value::Null => return None,
+        Value::String(text) => text.clone(),
+        Value::Object(fields) if fields.is_empty() => return None,
+        Value::Array(items) if items.is_empty() => return None,
+        other => other.to_string(),
+    };
+    (!words.trim().is_empty()).then_some(words)
+}
+
 /// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
 /// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"web_search"`, `"subagent"`, `"think"`, `"other"`).
 pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {

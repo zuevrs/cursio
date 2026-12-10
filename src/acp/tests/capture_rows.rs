@@ -836,6 +836,11 @@ fn invented(id: &str, kind: &str, title: &str) -> Value {
     json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": kind, "title": title, "status": "in_progress", "rawInput": {"flux": 3, "mode": "fast"}})
 }
 
+/// A call that was given nothing: no input at all.
+fn bare(id: &str, kind: &str, title: &str) -> Value {
+    json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": kind, "title": title, "status": "in_progress"})
+}
+
 fn ended_with(id: &str, more: Value) -> Value {
     let mut frame = json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"});
     if let (Some(into), Some(from)) = (frame.as_object_mut(), more.as_object()) {
@@ -851,8 +856,8 @@ fn said_by(rows: &[chat::Tool], id: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// What is wrong with the rows of three calls of a kind that no card knows: a plain row for each, with the agent's own kind and title, the words it printed, or else what it
-/// gave back as text; and nothing for a call that gave back nothing.
+/// What is wrong with the rows of four calls of a kind that no card knows: a plain row for each, with the agent's own kind and title, the words it printed, or else what it
+/// gave back as text, or else what it was asked as text; and no words for a call that was given nothing and gave back nothing.
 fn unknown_kind_problems() -> Vec<String> {
     let mut wrong = Vec::new();
     let rows = rows_of_frames(&[
@@ -862,8 +867,10 @@ fn unknown_kind_problems() -> Vec<String> {
         ended_with("z2", json!({"rawOutput": {"zorked": 3, "fast": true}})),
         invented("z3", "zork", "Zork nothing"),
         ended_with("z3", json!({})),
+        bare("z4", "zork", "Zork bare"),
+        ended_with("z4", json!({})),
     ]);
-    if rows.len() != 3 {
+    if rows.len() != 4 {
         wrong.push(format!("a call of a kind that nothing knows has a row, and one only: {} rows in {rows:?}", rows.len()));
         return wrong;
     }
@@ -885,14 +892,18 @@ fn unknown_kind_problems() -> Vec<String> {
         Some(raw) if raw.contains("zorked") && raw.contains('3') && raw.contains("fast") => {}
         other => wrong.push(format!("what a call gave back is shown as text where it printed none: {other:?}")),
     }
-    if said_by(&rows, "z3").is_none_or(|said| !said.is_empty()) {
-        wrong.push("a call that gave back nothing has nothing to show".to_string());
+    match said_by(&rows, "z3") {
+        Some(asked) if asked.contains("flux") && asked.contains("mode") => {}
+        other => wrong.push(format!("a call that gave back nothing shows what it was asked: {other:?}")),
+    }
+    if said_by(&rows, "z4").is_none_or(|said| !said.is_empty()) {
+        wrong.push("a call that was given nothing and gave back nothing has a row and no words to show".to_string());
     }
     wrong
 }
 
 #[test]
-fn a_call_of_a_kind_that_nothing_knows_is_a_plain_row_with_what_it_gave_back_as_text() {
+fn a_call_of_a_kind_that_nothing_knows_is_a_plain_row_that_says_what_it_gave_back_or_was_asked() {
     let wrong = unknown_kind_problems();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
