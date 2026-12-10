@@ -34,6 +34,7 @@ pub mod power;
 #[cfg(any(feature = "gui", test))]
 pub(crate) mod service;
 pub mod settings_sheet;
+pub mod tested_versions;
 pub mod update_feed;
 pub mod menu_notes;
 pub mod side;
@@ -114,6 +115,8 @@ mod real_shapes_tests;
 mod by_name_tests;
 #[cfg(test)]
 mod adapter_pin_tests;
+#[cfg(test)]
+mod tested_versions_tests;
 #[cfg(test)]
 mod install_tests;
 #[cfg(test)]
@@ -904,6 +907,9 @@ pub struct VendorSpec {
     /// which the window types at the agent's prompt to let an idle agent of a terminal sleep (`workspace::asleep_watch`) and which a restart's resume line brings back. None where no page of the agent
     /// documents a line that ends it (a card never guesses one: a line that is no command is a message to the model), and such an agent is never let go of. Never a key, a signal or a prompt of words.
     pub exit_line: Option<&'static str>,
+    /// The oldest and the newest version of the agent's own program that a real recording or a real run was made on (`tested_versions`, a slice at the END of the list): what the facts of this card
+    /// were looked at on, and where the version on a person's disk stands against them (`tested_versions::standing_of`). None where nothing real was seen, which no agent that ships has (a test says so).
+    pub tested_versions: Option<tested_versions::TestedVersions>,
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).

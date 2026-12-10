@@ -285,6 +285,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     exit_line: Some("/exit"),
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL
         .with_flag("--append-system-prompt", "A start typed by hand has no flag, so omp has only the skill that Set up links into its folder of skills"),
+    // The real `session/new` of omp 18.13.3 (2026-10-29), its real screens (18.16.0, and the eight composer shapes on 19.4.9) and real runs of the Thread's cells and of its RPC on 19.4.9 (2026-12-08 and 2026-12-09).
+    tested_versions: Some(super::tested_versions::TestedVersions::between("18.13.3", "19.4.9")),
 };
 
 /// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,

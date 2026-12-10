@@ -765,4 +765,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "nothing says its SessionStart takes what a hook prints, and it has no folder of skills that Cursio links into",
     ),
+    // Real screens and wires of Devin 3000.14.30821 (2026-12-04) and real runs of the Thread's cells on it (2026-12-09). Its 3000.16.16 answered a signed-out start the same way and nothing more was run on it.
+    tested_versions: Some(super::tested_versions::TestedVersions::between("3000.14.30821", "3000.14.30821")),
 };

@@ -231,6 +231,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // None: none of the commands of dsh's own screen that were read ends it (`screen_only` above holds the five, and none of them leaves), so a dsh in a terminal is never let go of.
     exit_line: None,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
+    // The real `session/new` of dsh 0.1.5-rc.2 (2026-10-29) and real runs of the Thread's cells on 0.2.2-rc.5 (2026-12-07).
+    tested_versions: Some(super::tested_versions::TestedVersions::between("0.1.5-rc.2", "0.2.2-rc.5")),
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

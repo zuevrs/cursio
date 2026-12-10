@@ -939,6 +939,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::first_turn_and_nothing(
         "its SessionStart is a passive event and nothing shows that a reply reaches its model; Cursio has not seen it follow a link into a skills folder and does not install its tools",
     ),
+    // Real screens and wires of Grok Build 1.0.89 (2026-12-04) and real runs of the Thread's cells on 1.0.106 (2026-12-09). The unified program that prints `grok 2.x [unified]` was read for its help and its
+    // handshake only, so it stands above this range.
+    tested_versions: Some(super::tested_versions::TestedVersions::between("1.0.89", "1.0.106")),
 };
 
 impl VendorHooks for GrokHooks {

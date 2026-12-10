@@ -696,6 +696,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     .flag_unknown(
         "its saved page lists `--append-system-prompt` and `--append-system-prompt-file` for `droid exec` and no page lists them for the interactive `droid`, which only its own `droid --help` can settle",
     ),
+    // Real screens and wires of Droid 1.25.0 (2026-12-04), on which the whole table of cells ran, and real runs of a few cells on 1.28.0 (2026-12-09: a tool call and a helper that is stopped). A standard build from
+    // 1.28.0 refuses the airgap switch that these runs need, so no newer one was run.
+    tested_versions: Some(super::tested_versions::TestedVersions::between("1.25.0", "1.28.0")),
 };
 
 /// What the start words of Droid let it do, as Factory's page for `droid exec` words them. Without a flag a run is read only. The ladder of Cursio has

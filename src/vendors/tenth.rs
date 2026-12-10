@@ -176,6 +176,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     own_screen: super::own_screen::NOTHING_KNOWN,
     exit_line: None,
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
+    // A card that exists for the tests only has no program that anything real was seen on.
+    tested_versions: None,
 };
 
 impl VendorHooks for TenthHooks {

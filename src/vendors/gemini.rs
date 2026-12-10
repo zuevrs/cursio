@@ -375,6 +375,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Gemini CLI's page of commands lists `/quit` and `/exit`, two names of the command that ends the program (`chat_offer::four_pages_tests` walks the page word by word); the card types the first.
     exit_line: Some("/quit"),
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
+    // Real screens and wires of Gemini CLI 0.68.0 (2026-12-04) and real runs of the Thread's cells on 0.73.0 (2026-12-09).
+    tested_versions: Some(super::tested_versions::TestedVersions::between("0.68.0", "0.73.0")),
 };
 
 // ---- the replay of a saved session -----------------------------------------------------------

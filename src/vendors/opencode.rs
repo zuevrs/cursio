@@ -281,6 +281,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         .extension_unknown(
             "the saved page of its plugins shows no hook that adds words to the system prompt of a session (the hooks it shows are `event`, `tool.execute.before`, `shell.env`, `tool` and `experimental.session.compacting`, which adds to the summary of a compaction alone)",
         ),
+    // Real screens of OpenCode 1.19.0 (2026-11-05), real runs of the Thread's cells on 1.19.5 (2026-11-25) and on 2.4.5, the 2 line (2026-12-05 to 2026-12-09).
+    tested_versions: Some(super::tested_versions::TestedVersions::between("1.19.0", "2.4.5")),
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says
