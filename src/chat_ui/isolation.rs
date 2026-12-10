@@ -31,7 +31,7 @@ pub const MAKING: &str = tr_const!("Making the worktree");
 /// The one line that the first Task says under its field, and a press on the chip is what it points at. The person asked what a Task does to their folders, and
 /// `worktree` told them nothing, so this says it in the plain words of what is made.
 // words-allow: the owner's question was whether a person is told that a Task makes a copy of the project; the line says it in those words, and not `worktree`
-pub const COPY_NOTE: &str = tr_const!("A copy of this project is made for this task; a press on the chip keeps it in this folder");
+pub const COPY_NOTE: &str = tr_const!("Works in a copy of this project; press the chip to use this folder");
 const CANCEL: &str = tr_const!("Cancel");
 
 /// How wide the menu of the chip is at the least and at the most: the two notes of its rows are a line or two of small print, and a branch's name is one line.
@@ -167,20 +167,20 @@ pub(super) fn stands(isolation: &Isolation, small: bool) -> bool {
 
 /// The note under `This folder` in the menu: where the agent works and where what it changes ends up.
 pub(super) fn folder_note(project: &str) -> String {
-    tr_f!("Works in {project} itself: what it changes lands in your folder", project = project)
+    tr_f!("Works in {project} itself", project = project)
 }
 
 /// The note under `New worktree` in the menu: what is made, and from what.
 pub(super) fn worktree_note(base: Option<&str>) -> String {
     match base {
-        Some(base) => tr_f!("A branch and a folder of its own, made from {base}", base = base),
-        None => tr!("A branch and a folder of its own").to_string(),
+        Some(base) => tr_f!("Its own branch and folder, from {base}", base = base),
+        None => tr!("Its own branch and folder").to_string(),
     }
 }
 
 /// The note under `Existing branch` in the menu: what is made, and what archiving does with the branch.
 pub(super) fn existing_note() -> String {
-    tr!("A folder of its own on a branch that is there already; archiving it keeps the branch").to_string()
+    tr!("Its own folder on that branch; archiving keeps the branch").to_string()
 }
 
 /// The line that the words of the note are set on: the one that the Thread's other 14-point rows are given, so that the height that the room works out for the note is the

@@ -421,12 +421,12 @@ mod tests {
     fn cards() -> Vec<Said> {
         vec![
             ("leaving", letters("Switching to Codex ends what Claude Code left running"), 0, 0, words(&["Keep Claude Code", "Switch anyway"])),
-            ("budget", letters("This Task has used its budget"), 0, 0, words(&["Add $5"])),
+            ("budget", letters("Budget used"), 0, 0, words(&["Add $5"])),
             ("compact", letters("Compact this Thread?"), 0, 0, words(&["Not now", "Compact"])),
-            ("lost", letters("That question is gone."), letters("Your answer to it is kept."), 0, words(&["Dismiss", "Restore answer"])),
-            ("notice", letters("Sending a message will move this Thread to other-work"), 0, letters("main -> other-work"), words(&["Checkout main"])),
-            ("asking", letters("3 changed files stand in the way of main:"), 0, 0, words(&["Stash", "Commit", "Discard", "Cancel"])),
-            ("cache", letters("The cache has expired: the next message re-reads about 42k tokens"), 0, 0, Vec::new()),
+            ("lost", letters("Question gone, answer kept"), 0, 0, words(&["Dismiss", "Restore answer"])),
+            ("notice", letters("Branch changed"), 0, letters("main -> other-work"), words(&["Checkout main"])),
+            ("asking", letters("3 changed files in the way"), 0, 0, words(&["Stash", "Commit", "Discard", "Cancel"])),
+            ("cache", letters("Cache expired, about 42k tokens to re-read"), 0, 0, Vec::new()),
         ]
     }
 

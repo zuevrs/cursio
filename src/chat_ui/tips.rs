@@ -3,7 +3,7 @@
 //! the place where the starters hung (they are gone, fix394) and under their rule: it takes no room of its own, and a pane that has less under the field than it needs has none.
 //!
 //! What it says is true of the window and said only for what is there. A tip that names a key says the key that the person's own table of keys has for the command now (the palette
-//! and the menus read the same), and a command that has no key is no tip (`available`). The tips that name no key say what a `/` and an `@` in the field open.
+//! and the menus read the same), and a command that has no key is no tip (`available`). The tip that names no key says what a `/` in the field opens.
 //!
 //! The change is the clock's, read where the Thread is drawn anyway: the line asks for no frame of its own to change, and asks for frames only while a fade is on its way, so that a
 //! window that rests stays at rest (the field of glyphs behind the room stops asking after twenty seconds without input, and nothing here wakes it). Where motion is not wanted
@@ -27,10 +27,8 @@ pub(super) const LINE: f32 = PILL;
 /// What the person is told, one line each. The order is the order that they come in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tip {
-    /// What a `/` as the first word of the field opens: the agent's commands.
+    /// What a `/` as the first word of the field opens: the agent's commands. (What an `@` opens is the field's own placeholder, so it is no tip.)
     Commands,
-    /// What an `@` in the field opens: the files that can be named.
-    Files,
     /// The command palette, with its key.
     Palette,
     /// The jump to the next pane that needs the person, with its key.
@@ -43,12 +41,12 @@ pub(super) enum Tip {
 
 impl Tip {
     /// Every tip, in the order that they come in.
-    pub(super) const ALL: [Tip; 6] = [Tip::Commands, Tip::Files, Tip::Palette, Tip::Attention, Tip::Split, Tip::Tabs];
+    pub(super) const ALL: [Tip; 5] = [Tip::Commands, Tip::Palette, Tip::Attention, Tip::Split, Tip::Tabs];
 
     /// The command of the key map whose keys the tip says (`keymap::table`), none for a tip that names no key.
     pub(super) fn command(self) -> Option<&'static str> {
         match self {
-            Tip::Commands | Tip::Files => None,
+            Tip::Commands => None,
             Tip::Palette => Some("command-palette"),
             Tip::Attention => Some("next-attention"),
             Tip::Split => Some("split-right"),
@@ -60,7 +58,6 @@ impl Tip {
     fn words(self, keys: &str) -> String {
         match self {
             Tip::Commands => tr!("Type / to see the commands of the agent").to_string(),
-            Tip::Files => tr!("Type @ to mention a file").to_string(),
             Tip::Palette => tr_f!("{keys} opens the command palette", keys = keys),
             Tip::Attention => tr_f!("{keys} jumps to the next pane that needs you", keys = keys),
             Tip::Split => tr_f!("{keys} splits the pane in two", keys = keys),

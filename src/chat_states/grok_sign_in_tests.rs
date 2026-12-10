@@ -11,21 +11,23 @@ use crate::vendors::cursor::kind::ProgramKind;
 /// What the engine says when `session/new` was refused with `Authentication required` and the program listed no way to sign in.
 const SAID: &str = "no session: Authentication required; Cursor Agent wants you signed in and offers no way: start it by hand";
 
-const SENTENCE: &str = "Cursor Agent now runs Grok Build, so it needs your Grok sign-in. Press Open in Terminal and sign in there.";
+fn sentence() -> String {
+    crate::thread_states::grok_build_words("Cursor Agent")
+}
 
 #[test]
 fn a_cursor_agent_that_is_grok_build_is_told_to_sign_in_to_grok_in_one_sentence() {
     let _is = forced(ProgramKind::Unified);
-    assert_eq!(reason_line("Cursor Agent", SAID), SENTENCE);
+    assert_eq!(reason_line("Cursor Agent", SAID), sentence());
     // The name is the one the card shows, so a start line that says more of it is no other agent.
-    assert_eq!(reason_line("Cursor Agent ", SAID), SENTENCE);
+    assert_eq!(reason_line("Cursor Agent ", SAID), sentence());
 }
 
 #[test]
 fn the_program_that_names_its_own_login_is_told_so_before_its_version_has_been_read() {
     // A program whose version was not read yet (`Unknown`) that says `grok login` in what it refused with is Grok Build all the same.
     let said = "no session: Authentication required; Not signed in. Run `grok login --device-code` to sign in";
-    assert_eq!(reason_line("Cursor Agent", said), SENTENCE);
+    assert_eq!(reason_line("Cursor Agent", said), sentence());
 }
 
 #[test]
@@ -58,7 +60,7 @@ fn the_sentence_has_its_russian_and_the_name_of_the_agent_in_its_place() {
     let _is = forced(ProgramKind::Unified);
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = reason_line("Cursor Agent", SAID);
-    assert!(said.contains("Cursor Agent") && said.contains("Grok Build") && said.contains("Открыть в Терминале"), "{said}");
+    assert!(said.contains("Cursor Agent") && said.contains("Grok Build"), "{said}");
     assert!(!said.contains("{agent}"), "{said}");
 }
 
@@ -69,7 +71,7 @@ fn the_card_of_that_failure_is_never_a_dead_end() {
         dead_end_buttons(DeadEnd::DidNotOpen, "Cursor Agent", SAID, false, false, false, true),
         vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal, DeadEndButton::CloseTab]
     );
-    // The sentence says to press `Open in Terminal`, so a program that is missing, which is told by its own card, does not carry the sentence's promise: the button is not offered then.
+    // A program that is missing is told by its own card, and the button that opens its screen is not offered then.
     let buttons = dead_end_buttons(DeadEnd::DidNotOpen, "Cursor Agent", SAID, false, true, false, true);
     assert!(!buttons.contains(&DeadEndButton::OpenInTerminal) && buttons.last() == Some(&DeadEndButton::CloseTab), "{buttons:?}");
 }

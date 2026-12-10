@@ -1897,7 +1897,7 @@ mod tests { fn t() { let _ = "A text in a test."; } }
             "Fast mode on.",
             "Fast mode off.",
             "Say /fast on or /fast off.",
-            "The agent is at work. Stop it first, then start a new Thread.",
+            "The agent is at work: stop it first",
         ];
         let rows: BTreeSet<String> = i18n::rows(RU)
             .into_iter()

@@ -141,13 +141,13 @@ fn a_hermes_that_says_it_takes_no_address_is_given_the_program_as_it_ever_was_an
         let notes: Vec<&str> = told
             .iter()
             .filter_map(|event| match event {
-                chat::Event::Note { text, bad: false } if text.contains("question card") => Some(text.as_str()),
+                chat::Event::Note { text, bad: false } if text.contains("at an address") => Some(text.as_str()),
                 _ => None,
             })
             .collect();
         assert_eq!(notes.len(), 1, "{told:?}");
-        // The plain sentence first, with the agent as its card names it, and the reason under it, in words that say `address` and never `door` or `HTTP`.
-        assert!(notes[0].starts_with("Hermes Agent cannot use Cursio's question card, so where it needs an answer it asks in words.\n"), "{}", notes[0]);
+        // The plain line first and the reason under it, in words that say `address` and never `door` or `HTTP`.
+        assert_eq!(notes[0].lines().count(), 2, "{}", notes[0]);
         assert!(!notes[0].to_lowercase().contains("door") && !notes[0].contains("HTTP"), "a person reads `address`: {}", notes[0]);
     }
 }

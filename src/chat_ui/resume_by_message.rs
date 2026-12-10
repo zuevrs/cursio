@@ -30,7 +30,7 @@ pub(super) fn resume_words(again: bool, class: narrow::Class) -> String {
 }
 
 /// What the foot line says when a line of commands is typed where the agent is gone: why it was not sent, and what to do (b2957).
-pub(super) const NOT_SENT_COMMAND: &str = tr_const!("not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again");
+pub(super) const NOT_SENT_COMMAND: &str = tr_const!("not sent: the agent is not running, resume the Thread first");
 
 impl ChatView {
     /// Whether a message typed here resumes the Thread: its agent ended (or its start was given up on) and the folder is there (`States::resumes_on_message`).

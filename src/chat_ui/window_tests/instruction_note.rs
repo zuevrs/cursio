@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 type Placed = (f32, f32, f32, f32);
 
 const WORDS: &str = "AGENTS.md changed after this session began; the agent reads it only when a session begins";
-const AT_WORK: &str = "The agent is at work. Stop it first, then start a new Thread.";
+use crate::chat_ui::slash::AT_WORK;
 
 fn the_note(bad: bool) -> Event {
     Event::Note { text: WORDS.to_string(), bad }

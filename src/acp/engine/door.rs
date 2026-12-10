@@ -130,7 +130,7 @@ impl Engine {
         let name = card.map_or(self.who.as_str(), |card| card.display_name);
         self.skipped_mcp_notes.push(format!(
             "{}\n{}",
-            tr_f!("{name} cannot use Cursio's question card, so where it needs an answer it asks in words.", name = name),
+            tr_f!("{name} asks in words, not with a card", name = name),
             tr_f!("{name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.", name = name)
         ));
     }
@@ -528,12 +528,8 @@ mod tests {
             engine.say_no_address(Some(&card));
             assert_eq!(engine.skipped_mcp_notes.len(), 1, "{capabilities}: said once: {:?}", engine.skipped_mcp_notes);
             let note = engine.skipped_mcp_notes[0].clone();
-            // Mended to the new fact (fix200 t4, his b834): the first line is the plain one, and the old sentence is the reason, on the second line.
-            assert_eq!(
-                note,
-                "dsh cannot use Cursio's question card, so where it needs an answer it asks in words.\n\
-                 dsh does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."
-            );
+            // The first line is the plain one and the reason is the second line, behind `Details`; the words of neither are pinned.
+            assert_eq!(note.lines().count(), 2, "{note}");
             assert!(!note.to_lowercase().contains("door") && !note.contains("HTTP"), "a person reads `address`: {note}");
             // The process that comes after is not told it again: the Thread has been.
             engine.doorway.forget();

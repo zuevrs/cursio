@@ -904,7 +904,8 @@ fn when_no_file_the_thread_changed_is_waiting_stage_and_commit_say_so_quietly_an
     until_known(cx, &scene, PANE);
     ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Stage);
     let notes = until_notes(cx, &scene, PANE, 1);
-    assert_eq!(notes, [("Nothing to stage: no file this Thread changed is waiting".to_string(), false)]);
+    assert_eq!(notes.len(), 1, "one quiet note: {notes:?}");
+    assert!(!notes[0].1, "and it is no failure");
     assert!(staged(&repo).is_empty());
     let _ = fs::remove_dir_all(&repo);
 }

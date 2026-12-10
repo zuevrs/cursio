@@ -28,7 +28,7 @@ fn the_card_that_asks_to_sign_in_is_a_fact_and_one_button_that_says_sign_in_for_
             assert!(spec.sign_in, "{who}: {spec:?}");
             assert_eq!(spec.question, format!("{who} is not signed in"), "{who}: the fact, as it was said");
             assert!(!spec.question.contains('?') && !spec.question.ends_with('.'), "{who}: the title is no question and has no full stop: {}", spec.question);
-            assert_eq!(spec.notes, [SIGN_IN_NOTE.to_string()], "{who}: one line of what to do");
+            assert!(spec.notes.is_empty(), "{who}: the title and the button say it, and no line says it again: {:?}", spec.notes);
             assert_eq!(send_label(&spec), SIGN_IN, "{who}: the button that sends says Sign in");
             if let [_] = ways {
                 match &spec.foot {

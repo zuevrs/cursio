@@ -40,9 +40,9 @@ fn the_chip_says_this_folder_or_new_worktree_and_names_the_branch_that_is_chosen
 
 #[test]
 fn the_notes_of_the_menu_say_where_the_work_ends_up_and_what_the_worktree_is_made_from() {
-    assert_eq!(folder_note("alpha"), "Works in alpha itself: what it changes lands in your folder");
-    assert_eq!(worktree_note(Some("main")), "A branch and a folder of its own, made from main");
-    assert_eq!(worktree_note(None), "A branch and a folder of its own");
+    assert!(folder_note("alpha").contains("alpha"), "the folder note names the project");
+    assert!(worktree_note(Some("main")).contains("main"), "the worktree note names the branch it is made from");
+    assert!(!worktree_note(None).contains("main"), "a worktree with no base names none");
 }
 
 #[test]

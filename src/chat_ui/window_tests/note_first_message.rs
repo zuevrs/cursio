@@ -1,4 +1,4 @@
-//! The note that a Codex Thread opens with (`Codex cannot use Cursio's question card, ...`, said by the engine right after `Hello { ready: true }`) is never lost to
+//! The note that a Codex Thread opens with (`Codex asks in words, not with a card`, said by the engine right after `Hello { ready: true }`) is never lost to
 //! the first message (fix234_codex_note_race: the pictures `golden_effort_show_codex_*` drew it in one run and not in another). The log holds it above the message
 //! where the agent was up when the message was said, and under it where the message was said before (`pack_thread_first_words`: that message is the first row of the
 //! Thread from the frame it was said, `ChatLog::put_early`, and the note comes after it). What differs is whether it is IN SIGHT, and that is the rule of the page
@@ -10,7 +10,7 @@ use super::*;
 use crate::chat::How;
 
 /// The note as the engine says it for Codex (`acp/engine/door.rs`, `say_no_address`): the plain sentence and, under `Details`, the reason.
-const NOTE: &str = "Codex cannot use Cursio's question card, so where it needs an answer it asks in words.\n\
+const NOTE: &str = "Codex asks in words, not with a card\n\
                     Codex does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.";
 
 fn the_note() -> Event {

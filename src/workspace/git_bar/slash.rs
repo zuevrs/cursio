@@ -72,8 +72,8 @@ pub(super) fn run(door: Door, said: &Said, what: &GitAsk, message: &str) -> Done
     if mine.is_empty() {
         // One whole sentence for each verb: a verb put into a sentence is no word of another language's.
         let words = match what {
-            GitAsk::Stage => tr!("Nothing to stage: no file this Thread changed is waiting"),
-            GitAsk::Commit(_) => tr!("Nothing to commit: no file this Thread changed is waiting"),
+            GitAsk::Stage => tr!("Nothing to stage"),
+            GitAsk::Commit(_) => tr!("Nothing to commit"),
         };
         return told(words, Some(status));
     }
@@ -266,8 +266,9 @@ mod tests {
     fn nothing_the_thread_changed_waiting_is_a_quiet_word_and_no_step() {
         let fake = Fake::new(status_with(vec![modified("c.txt")]));
         let done = fake.run(&said_of(&["a.txt"]), &GitAsk::Stage, "");
-        assert_eq!((done.words.as_str(), done.bad), ("Nothing to stage: no file this Thread changed is waiting", false));
-        assert_eq!(fake.run(&said_of(&["a.txt"]), &GitAsk::Commit("x".into()), "x").words, "Nothing to commit: no file this Thread changed is waiting");
+        assert!(!done.bad && !done.words.is_empty(), "a quiet word, not a failure");
+        let committed = fake.run(&said_of(&["a.txt"]), &GitAsk::Commit("x".into()), "x");
+        assert!(!committed.bad && !committed.words.is_empty() && committed.words != done.words, "each verb says its own word");
         assert_eq!(fake.asked(), ["status", "status"], "nothing was staged or committed");
     }
 

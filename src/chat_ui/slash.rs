@@ -6,6 +6,9 @@ use super::slash_doors::{self, Door};
 use super::*;
 use crate::chat_offer::{Away, Builtin, Pick, Said, Talk, Tier3Action};
 
+/// What the window says when a command that lets go of the Thread is asked while the agent is at work (`/new`, and the button of the instruction note).
+pub(super) const AT_WORK: &str = tr_const!("The agent is at work: stop it first");
+
 impl ChatView {
     /// The parts of the thread that the commands read, where there is a thread that a command could be run in.
     pub(super) fn talk(&self, cx: &App) -> Option<Talk> {
@@ -314,7 +317,7 @@ impl ChatView {
             Builtin::New => {
                 // A new thread lets go of the one that runs: not while the agent is at work, where a typed word would end the turn.
                 if talk.working {
-                    self.quiet(tr!("The agent is at work. Stop it first, then start a new Thread."), cx);
+                    self.quiet(tr!(AT_WORK), cx);
                     return;
                 }
                 self.spent(text, window, cx);

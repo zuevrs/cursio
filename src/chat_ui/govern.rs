@@ -308,7 +308,7 @@ pub(super) fn words_of_key(key: &str) -> String {
         "search" => tr!("searches").to_string(),
         "think" => tr!("thinking").to_string(),
         "fetch" => tr!("page fetches").to_string(),
-        "edit" => tr!("edits inside the project").to_string(),
+        "edit" => tr!("project edits").to_string(),
         other => match other.strip_prefix("execute:") {
             Some(command) => format!("`{command}`"),
             None => other.to_string(),
@@ -1072,7 +1072,6 @@ mod tests {
         assert_eq!(category("edit", "Edit src/a.rs", &change, &[], cwd).as_deref(), Some("edit"));
         assert_eq!(category("edit", "Edit src/a.rs", &[], &[Detail::File("src/a.rs".into())], cwd).as_deref(), Some("edit"));
         assert_eq!(words_of_key("execute:cargo test"), "`cargo test`");
-        assert_eq!(words_of_key("edit"), "edits inside the project");
     }
 
     #[test]

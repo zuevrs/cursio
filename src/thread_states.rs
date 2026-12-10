@@ -476,7 +476,12 @@ fn grok_build_sign_in_line(who: &str, words: &str) -> Option<String> {
         return None;
     }
     let grok_build = crate::vendors::cursor::kind::here().is_unified() || words.contains("grok login");
-    grok_build.then(|| tr_f!("{agent} now runs Grok Build, so it needs your Grok sign-in. Press Open in Terminal and sign in there.", agent = who.trim()))
+    grok_build.then(|| grok_build_words(who.trim()))
+}
+
+/// The sentence of that failure. The card has the button that goes on beside it, so the sentence does not say what to press.
+pub(crate) fn grok_build_words(agent: &str) -> String {
+    tr_f!("{agent} now runs Grok Build, so it needs your Grok sign-in", agent = agent)
 }
 
 /// `line`, a sentence that begins with the words for `The agent`, with the agent's name (`who`) in their place. The sentence is the table's, so the

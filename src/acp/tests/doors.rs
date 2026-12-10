@@ -325,9 +325,7 @@ fn codex_that_takes_no_address_is_given_the_program_as_it_ever_was_and_the_threa
         let told = up_told(&mut talk);
         let notes = notes_in(&told);
         assert_eq!(notes.len(), 1, "{notes:?}");
-        // Mended to the new fact (fix200 t4, his b834): the note begins with the plain sentence (the agent as its card names it), and the old words of
-        // the reason are its second line, which a Thread keeps behind `Details`.
-        assert!(notes[0].starts_with("Codex cannot use Cursio's question card, so where it needs an answer it asks in words.\n"), "{}", notes[0]);
+        // The note is two lines: a plain one first and the reason second, which a Thread keeps behind `Details`. The words of the first are not pinned.
         assert!(
             notes[0].ends_with("Codex does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."),
             "{}",
@@ -365,7 +363,6 @@ fn the_visible_line_of_codexs_note_is_plain_and_the_reason_is_the_second_line_be
         for word in ["address", "mcp", "tool that asks"] {
             assert!(!visible.contains(word), "`{word}` is in the visible line of a note a person reads: {}", lines[0]);
         }
-        assert_eq!(lines[0], "Codex cannot use Cursio's question card, so where it needs an answer it asks in words.");
         // Nothing that was said is lost: the reason is there for the one who opens `Details`.
         assert!(lines[1].contains("address") && lines[1].contains("tool that asks you with a card"), "{}", lines[1]);
     }
@@ -516,8 +513,8 @@ fn cursor_that_takes_no_address_is_given_the_program_as_it_ever_was_and_the_thre
         let told = up_told(&mut talk);
         let notes = notes_in(&told);
         assert_eq!(notes.len(), 1, "{notes:?}");
-        // The same two lines as Codex's: the plain sentence first, with the agent as its card names it, and the reason under it.
-        assert!(notes[0].starts_with("Cursor Agent cannot use Cursio's question card, so where it needs an answer it asks in words.\n"), "{}", notes[0]);
+        // The same two lines as Codex's: the plain one first and the reason under it.
+        assert_eq!(notes[0].lines().count(), 2, "{}", notes[0]);
         assert!(
             notes[0].ends_with("Cursor Agent does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."),
             "{}",

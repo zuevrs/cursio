@@ -25,7 +25,7 @@ impl ChatView {
     pub(super) fn new_thread_from_note(&mut self, cx: &mut Context<Self>) {
         let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
         if busy {
-            self.quiet(tr!("The agent is at work. Stop it first, then start a new Thread."), cx);
+            self.quiet(tr!(crate::chat_ui::slash::AT_WORK), cx);
             return;
         }
         cx.emit(ChatEvent::NewChat);

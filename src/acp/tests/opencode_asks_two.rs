@@ -96,7 +96,7 @@ fn the_thread_of_an_opencode_of_the_2_line_does_not_say_that_it_cannot_ask_with_
         let notes: Vec<&str> = told
             .iter()
             .filter_map(|event| match event {
-                chat::Event::Note { text, .. } if text.contains("question card") => Some(text.as_str()),
+                chat::Event::Note { text, .. } if text.contains("at an address") => Some(text.as_str()),
                 _ => None,
             })
             .collect();

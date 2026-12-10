@@ -42,19 +42,19 @@ pub(super) fn title(who: &str) -> String {
     tr_f!("Preparing {agent}\u{2019}s Thread", agent = who)
 }
 
-/// What is fetched, and why it is: said once, before the fetch has gone far. Where the person's own program is used only the small part of the Thread comes, and the sentence
-/// says which program runs; where there is none the copy that the Thread brings is named, with its size, so that nobody wonders what 200 MB is.
+/// What is fetched, and why it is: said once, before the fetch has gone far. The title names the agent, so the words do not. Where the person's own program is used only the small part
+/// of the Thread comes, and the sentence says which program runs; where there is none the copy that the Thread brings is said to be a copy, with its size, so that nobody wonders what 200 MB is.
 pub(super) fn what_is_fetched(who: &str, whole: bool, mb: u32) -> String {
     let who = if who.trim().is_empty() { tr!("The agent") } else { who.trim() };
     // A launcher that no card of ours knows says no size: it is fetching what that agent runs.
     if mb == 0 {
-        return tr_f!("Cursio is downloading what {agent}\u{2019}s Thread needs, once.", agent = who);
+        return tr!("Downloading what the Thread needs, once.").to_string();
     }
     let size = size_of(mb);
     if whole {
-        tr_f!("{agent} was not found on this computer, so Cursio is downloading a copy for its Thread: about {size}, once.", agent = who, size = size)
+        tr_f!("Not found on this computer: downloading a copy, about {size}, once.", size = size)
     } else {
-        tr_f!("Cursio is downloading what its Thread needs: about {size}, once. It runs the {agent} that is already on this computer.", agent = who, size = size)
+        tr_f!("Downloading about {size}, once. It runs the {agent} you already have.", size = size, agent = who)
     }
 }
 
@@ -208,12 +208,12 @@ mod tests {
         assert!(title("Claude Code").contains("Claude Code"), "{}", title("Claude Code"));
         assert!(!title("  ").trim().is_empty() && !title("  ").contains("  "), "{}", title("  "));
         let whole = what_is_fetched("Claude Code", true, 197);
-        assert!(whole.starts_with("Claude Code") && whole.contains("197 MB"), "{whole}");
+        assert!(whole.contains("197 MB") && !whole.contains("12 MB"), "{whole}");
         let lean = what_is_fetched("Claude Code", false, 12);
         // MENDED to the new fact (the criticism of the pack, rule 8): the size said is a whole number of megabytes, `12 MB`, not `12.0 MB`.
         assert!(lean.contains("12 MB") && !lean.contains("12.0") && lean.matches("Claude Code").count() == 1 && lean != whole, "{lean}");
         let unknown = what_is_fetched("Claude Code", true, 0);
-        assert!(unknown.contains("Claude Code") && !unknown.contains("MB"), "a launcher whose size nobody knows says none: {unknown}");
+        assert!(!unknown.contains("MB"), "a launcher whose size nobody knows says none: {unknown}");
         // Nothing of how far it has come before the third second, then the time, then what has arrived of what was said: digits that the card keeps in one place.
         let early = how_far(&fetch(true, None, None));
         assert_eq!(how_far(&fetch(true, Some(2), Some(5 << 20))), early, "the first seconds say no number");

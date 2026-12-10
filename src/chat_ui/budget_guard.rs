@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// What the card asks.
-pub(super) const TITLE: &str = tr_const!("This Task has used its budget");
+pub(super) const TITLE: &str = tr_const!("Budget used");
 
 /// What the Thread keeps of the budget: the number the window said, the Task that its folder is in and what the person added to it, what the Task has cost and the figure of the Thread that
 /// it was read at, whether the budget stands spent, and whether the stop that it called for is still owed.
@@ -43,7 +43,7 @@ impl Memory {
 /// What the card says under its title: what the Task has cost of what it may.
 pub(super) fn body_words(spent: u64, allowed: u32) -> String {
     tr_f!(
-        "It has cost {spent} of its {allowed}. Nothing is sent until you add to the budget",
+        "{spent} of {allowed}. Sending is paused",
         spent = task_budget::spent_said(spent),
         allowed = task_budget::dollars_said(allowed)
     )
@@ -56,7 +56,7 @@ pub(super) fn add_words(by: u32) -> String {
 
 /// The line that the Thread keeps where the agent was stopped for the budget.
 pub(super) fn note_words(spent: u64, allowed: u32) -> String {
-    tr_f!("Stopped: this Task cost {spent}, over its budget of {allowed}", spent = task_budget::spent_said(spent), allowed = task_budget::dollars_said(allowed))
+    tr_f!("Over budget: {spent} of {allowed}", spent = task_budget::spent_said(spent), allowed = task_budget::dollars_said(allowed))
 }
 
 impl ChatView {

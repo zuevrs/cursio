@@ -39,7 +39,7 @@ pub(crate) struct Held {
 pub(super) const NOT_READY: &str = tr_const!("The Thread is not ready yet.");
 
 /// What a line that waits for the agent to come up answers to the key that says a line now (`queue_walk`): there is no turn to put it before, and it goes by itself when the agent is up.
-pub(super) const WAITS_FOR_THE_AGENT: &str = tr_const!("This line waits for the agent and goes as soon as the agent is up.");
+pub(super) const WAITS_FOR_THE_AGENT: &str = tr_const!("Waits for the agent, then goes.");
 
 /// How many messages wait in the engine's own queue: the places that the messages held here come after.
 pub(super) fn engine_waiting(log: &chat::ChatLog) -> usize {

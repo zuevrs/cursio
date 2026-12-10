@@ -169,7 +169,7 @@ pub(super) fn strip_words(observation: &Observation, now: SystemTime) -> Option<
         return None;
     }
     let count = rereads(observation).filter(|count| *count >= LINE_FROM)?;
-    Some(tr_f!("The cache has expired: the next message re-reads about {} tokens", about_words(count)))
+    Some(tr_f!("Cache expired, about {} tokens to re-read", about_words(count)))
 }
 
 /// What a Thread remembers of its cache between frames: when it last saw its agent finish a turn, and how long a write was last said to be kept.

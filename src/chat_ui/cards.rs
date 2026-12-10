@@ -148,15 +148,11 @@ impl ChatView {
     }
 }
 
-/// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): the one sentence that says none was found and where to
-/// get one, as quiet as the line of the start is and with no spinner, for nothing is starting. `machine` is the Computer the Thread is on.
-pub(super) fn agentless_view(machine: Option<&str>, theme: Theme) -> AnyElement {
-    let on = host_of(machine);
+/// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): where to get one, as quiet as the line of the start is and
+/// with no spinner, for nothing is starting. The field already says that none was found (`shut_field_words`), so this line does not say it again.
+pub(super) fn agentless_view(theme: Theme) -> AnyElement {
     named(
-        div()
-            .text_size(px(THREAD_ROW))
-            .text_color(dim(theme))
-            .child(SharedString::from(crate::controls::no_agent_found_line(crate::controls::AgentKind::Thread, on))),
+        div().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(crate::controls::no_agent_way())),
         || "chat-agentless".to_string(),
     )
     .into_any_element()
@@ -306,8 +302,8 @@ pub(super) fn connecting_words(who: &str, command: Option<&str>) -> String {
     if name.is_empty() { tr!("Connecting to the agent").to_string() } else { tr_f!("Connecting to {name}", name = name) }
 }
 
-/// What the shut field of a Thread says while its agent is not up: who it connects to (`connecting_words`), and where no agent was found (`ChatLog::agentless`) the sentence that the line
-/// under the field begins with (`agentless_view`), for there is nothing that it connects to (b3986).
+/// What the shut field of a Thread says while its agent is not up: who it connects to (`connecting_words`), and where no agent was found (`ChatLog::agentless`) that none was, for there
+/// is nothing that it connects to (b3986); the line under the field (`agentless_view`) says only where to get one.
 pub(super) fn shut_field_words(agentless: bool, who: &str, machine: Option<&str>, command: Option<&str>) -> String {
     if agentless {
         return crate::controls::no_agent_found(crate::controls::AgentKind::Thread, host_of(machine));
@@ -592,7 +588,7 @@ impl RenderOnce for Starting {
 /// What the line under `Starting` says when the shell that starts the agent was slow to start (`Terminal::slow_shell`, told by the server's notes: the wait for the
 /// shell gave up with its echo still on): the line that starts the agent is read by the shell only once it has got through its startup files, so the agent
 /// starts late whatever it does. It is a fact of the start from the moment it is known, before the wait for the agent's first word is over.
-pub(super) const SLOW_SHELL: &str = tr_const!("Your shell is slow to start, so the agent starts late.");
+pub(super) const SLOW_SHELL: &str = tr_const!("Your shell is slow to start.");
 
 /// What the line of the start says of the last line that the agent's program printed (`Event::Printing`): the program's own words, which are not translated.
 pub(super) fn printed_words(line: &str) -> String {

@@ -19,7 +19,7 @@ impl ChatView {
     }
 
     /// What the agent's own screen said when it refused the account, once a person is back from it (`sign_in_refused`): Google's sentence as Google's and what is left to do, as two quiet lines of
-    /// the card under its own, in the words of the page of the agent in Settings (`firstrun::refused_words`). Nothing where the agent refused nothing, or has come up signed in since.
+    /// the card, in the words of the page of the agent in Settings (`firstrun::refused_words`). Nothing where the agent refused nothing, or has come up signed in since.
     pub(super) fn sign_in_refused_notes(&self, spec: &mut ask_card::Spec, cx: &App) {
         let Some(card) = self.terminal.read(cx).agent_card().filter(|card| crate::sign_in_refused::is_refused(card.id)) else {
             return;

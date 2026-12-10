@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::chat::Event;
-use crate::chat_ui::continue_where::CONTINUE;
 use std::collections::BTreeMap;
 
 type Seen = BTreeMap<String, (f32, f32, f32, f32)>;
@@ -65,7 +64,6 @@ fn an_omp_opened_again_after_it_died_in_a_turn_has_the_strip_over_the_field_and_
     let (strip, button, field) = (seen["chat-continue-strip"], seen["chat-continue"], seen["chat-field"]);
     assert!(strip.1 + strip.3 <= field.1 + 0.5, "the strip stands over the field, not in it: {strip:?} {field:?}");
     assert!(button.0 >= strip.0 - 0.5 && button.0 + button.2 <= strip.0 + strip.2 + 0.5, "the button is in the strip: {button:?} {strip:?}");
-    assert_eq!(CONTINUE, "Continue where it stopped");
 
     forget_told();
     press(cx, handle, "chat-continue");

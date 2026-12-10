@@ -121,47 +121,32 @@ pub(super) struct LiveLine {
     pub not_stopped: Option<String>,
 }
 
-/// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. `agent` is the name
-/// of its card (`Claude Code`), and `the agent` where it has none.
-pub(super) fn quiet_words(agent: &str, quiet_secs: u64) -> Option<String> {
-    let agent = agent.trim();
-    (quiet_secs >= QUIET_FROM).then(|| {
-        let took = crate::elapsed::took_secs(quiet_secs);
-        if agent.is_empty() { tr_f!("no word from the agent for {took}", took = took) } else { tr_f!("no word from {agent} for {took}", agent = agent, took = took) }
-    })
+/// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. It does not name the agent: the
+/// Thread is one agent's and its tab says whose.
+pub(super) fn quiet_words(quiet_secs: u64) -> Option<String> {
+    (quiet_secs >= QUIET_FROM).then(|| tr_f!("no word for {took}", took = crate::elapsed::took_secs(quiet_secs)))
 }
 
 /// What the line says of an agent whose stream has told nothing for `quiet_secs` while no call, helper or wait of the engine's is at work (`Facts::stream`): none before
 /// `STALL_FROM`. These words take the place of the notice of a quiet agent (`quiet_words`) and have the same Stop beside them, for a long think and a stream that went dead look
 /// alike from outside and a tool that runs for minutes is neither (it has a call, which is not this). The turn is never stopped by itself: the Stop beside the words is the
-/// person's to press. `agent` is the name of its card, and `the agent` where it has none.
-pub(super) fn stalled_words(agent: &str, quiet_secs: u64) -> Option<String> {
-    let agent = agent.trim();
-    (quiet_secs >= STALL_FROM).then(|| {
-        let took = crate::elapsed::took_secs(quiet_secs);
-        if agent.is_empty() {
-            tr_f!("the connection stalled: no word from the agent for {took}", took = took)
-        } else {
-            tr_f!("the connection stalled: no word from {agent} for {took}", agent = agent, took = took)
-        }
-    })
+/// person's to press.
+pub(super) fn stalled_words(quiet_secs: u64) -> Option<String> {
+    (quiet_secs >= STALL_FROM).then(|| tr_f!("the connection stalled for {took}", took = crate::elapsed::took_secs(quiet_secs)))
 }
 
 /// What the line says of an agent whose last word is a thought that says it waits for the person (`Facts::waits`). The question that it asked in
 /// its own words never reached the Thread (Codex's adapter sends none), and what the field does while the turn is at work is that a message waits
 /// under it until the turn ends, which it does not: it is the Stop that ends the turn, and after it the words go as a new message (the engine's
-/// test `acp::tests::codex_waits` pins both). So the line says Stop first, and does not say that the words go as they are written. `agent` is
-/// the name of its card (`Codex`), and `The agent` where it has none.
-pub(super) fn waits_words(agent: &str) -> String {
-    let agent = if agent.trim().is_empty() { tr!("The agent") } else { agent.trim() };
-    tr_f!("{agent} may be waiting for your answer: press Stop, then write it in the field", agent = agent)
+/// test `acp::tests::codex_waits` pins both). So the line says Stop first, and does not say that the words go as they are written.
+pub(super) fn waits_words() -> String {
+    tr!("Waiting for your answer? Press Stop, then reply").to_string()
 }
 
 /// What the line says of an agent that has not stopped ten seconds after a Stop of this window (`Facts::not_stopped`): the button at the field is
-/// Force stop then, and the line says why. `agent` is the name of its card (`Claude Code`), and `The agent` where it has none.
-pub(super) fn not_stopped_words(agent: &str) -> String {
-    let agent = if agent.trim().is_empty() { tr!("The agent") } else { agent.trim() };
-    tr_f!("{agent} has not stopped", agent = agent)
+/// Force stop then, and the line says why.
+pub(super) fn not_stopped_words() -> String {
+    tr!("Not stopped yet").to_string()
 }
 
 /// The seconds after a Stop of this window from which the line counts them (`Stopped::Pressed`): a stop that the agent hears at once is over before a number could be read.
@@ -253,6 +238,8 @@ pub(super) fn words_with(working: bool, doing: Option<&str>, secs: u64, tries: O
     let Some(tries) = tries else { return Some(line) };
     line.tries = Some(tr_f!("Retry {} of {}", tries.attempt, tries.of));
     if let Some(left) = tries.left {
+        // The verb is `Retrying`, so the number of the try follows it bare: `Retrying in 8s · 1 of 3`.
+        line.tries = Some(tr_f!("{} of {}", tries.attempt, tries.of));
         line.verb = tr!("Retrying").to_string();
         line.rest.clear();
         line.time = None;
@@ -515,8 +502,6 @@ pub(super) struct Facts {
     /// How many things the agent has told (`ChatLog::news`): the line is quiet for as long as this stands still, and the clock of the quiet
     /// words begins again with the frame that sees it change.
     pub news: u64,
-    /// What the agent is called in the quiet words: the name of its card, and none where it has no card (`quiet_words` then says `the agent`).
-    pub agent: &'static str,
     /// The agent's last word is a thought that says that it waits for the person (`waits_in`, in the words of its card): the line says that it may
     /// be waiting for an answer once the agent has told nothing for `WAITS_FROM`, and for as long as that thought is its last word.
     pub waits: bool,
@@ -691,7 +676,6 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         steady,
         stepped,
         news: log.news,
-        agent: card.map_or("", |card| card.display_name),
         waits,
         start: false,
         start_after: START_AFTER,
@@ -756,7 +740,6 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         steady,
         stepped,
         news: log.news,
-        agent,
         waits: false,
         start: true,
         start_after: super::cards::count_from_of(card_of(log, command)),
@@ -964,19 +947,19 @@ impl Live {
                 // are compared and not the verb. A run of pictures that is not stepped has no time to count it on.
                 let silent = now.saturating_duration_since(heard_at).as_secs();
                 let plain = line.verb == tr!(WORKING) || facts.doing.as_deref().is_some_and(is_between_steps);
-                let quiet = (!facts.steady && tries.is_none() && plain).then(|| quiet_words(facts.agent, silent)).flatten();
+                let quiet = (!facts.steady && tries.is_none() && plain).then(|| quiet_words(silent)).flatten();
                 // Where only the agent's own stream is at work (`Facts::stream`: no call, helper or wait of the engine's, and no wait for the person) and it has told nothing for
                 // `STALL_FROM`, the line says that the connection stalled, in the place of the notice of a quiet agent, whatever the verb is (`Thinking` as well as `Working`). Only
                 // the word is given (b3384): the Stop beside it is the person's.
-                let quiet = (facts.stream && !facts.steady && tries.is_none()).then(|| stalled_words(facts.agent, silent)).flatten().or(quiet);
+                let quiet = (facts.stream && !facts.steady && tries.is_none()).then(|| stalled_words(silent)).flatten().or(quiet);
                 // The agent's last word says that it waits for the person: after `WAITS_FROM` without another word the line says that it may be waiting
                 // for an answer, and it goes on saying so for as long as that thought is the agent's last word, whatever the agent tells and counts
                 // meanwhile. A run of pictures that is not stepped has no time to count it on, and a wait that is sent again has words of its own.
                 self.waiting = facts.waits && !facts.steady && tries.is_none() && (self.waiting || silent >= WAITS_FROM);
-                let waits = self.waiting.then(|| waits_words(facts.agent));
+                let waits = self.waiting.then(|| waits_words());
                 // A Stop of this window that the agent has not heard for ten seconds: the line says so, as the time is said (told as it is, never held), and
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
-                let not_stopped = facts.not_stopped.then(|| not_stopped_words(facts.agent));
+                let not_stopped = facts.not_stopped.then(|| not_stopped_words());
                 let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
                 // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`), and the agent's own text says it by streaming
                 // (`Facts::writes`, b2493): the line keeps quiet, and speaks only where no row can: the first moments of the work, the gap between two calls, and

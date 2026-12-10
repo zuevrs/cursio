@@ -95,10 +95,8 @@ fn said_sign_in_question(title: &str) -> String {
     }
 }
 
-/// The words of the card that asks to sign in (`Shape::sign_in`, `build240`): the line under `NAME is not signed in` and the one button that goes. There is no
-/// button that lets it be: leaving is Escape (his word, A710: the Thread keeps the sentence and the one `Sign in`). The agent's own words are not these; what it
-/// said of why is behind `Details`.
-pub(crate) const SIGN_IN_NOTE: &str = tr_const!("Sign in to use it here.");
+/// The one button of the card that asks to sign in (`Shape::sign_in`): the title says that the agent is not signed in and the button says what to do, so no line says it a third
+/// time. There is no button that lets it be: leaving is Escape. The agent's own words are not these; what it said of why is behind `Details`.
 pub(crate) const SIGN_IN: &str = tr_const!("Sign in");
 /// How many lines the words of the last row grow to before they scroll in it.
 pub(super) const FIELD_LINES: usize = 5;
@@ -1059,7 +1057,6 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         // One way is one button (its name is only a tip, for the agent's name for it may be a command); several are rows to choose from.
         AskKind::Question if shape.sign_in => {
             spec.question = said_sign_in_question(first_line(&question_of(&ask.title).0));
-            spec.notes = vec![tr!(SIGN_IN_NOTE).to_string()];
             spec.sign_in = true;
             spec.code = details;
             spec.other = None;

@@ -119,10 +119,10 @@ fn an_opencode_that_says_nothing_of_an_address_is_given_the_program_as_it_ever_w
         // Byte for byte what every agent that starts programs is given: no address, no door opened for it.
         assert_eq!(servers_of(&talk), vec![cursio_server(&["mcp"]).to_json()], "{said}");
         let told = up_told(&mut talk);
-        let notes: Vec<&str> = notes_in(&told).into_iter().filter(|note| note.contains("question card")).collect();
+        let notes: Vec<&str> = notes_in(&told).into_iter().filter(|note| note.contains("at an address")).collect();
         assert_eq!(notes.len(), 1, "{:?}", notes_in(&told));
-        // The plain sentence first, with the agent as its card names it, and the reason under it, in words that say `address` and never `door` or `HTTP`.
-        assert!(notes[0].starts_with("OpenCode cannot use Cursio's question card, so where it needs an answer it asks in words.\n"), "{}", notes[0]);
+        // The plain line first and the reason under it, in words that say `address` and never `door` or `HTTP`.
+        assert_eq!(notes[0].lines().count(), 2, "{}", notes[0]);
         assert!(notes[0].ends_with("OpenCode does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."), "{}", notes[0]);
         assert!(!notes[0].to_lowercase().contains("door") && !notes[0].contains("HTTP"), "a person reads `address`: {}", notes[0]);
         // Its tools are there: the footer does not say `No tools`.

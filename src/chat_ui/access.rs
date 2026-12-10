@@ -64,7 +64,7 @@ impl Level {
 }
 
 /// What the switch of the plan says it does.
-pub(super) const PLAN_WORDS: &str = tr_const!("Explore and propose a plan before changing anything.");
+pub(super) const PLAN_WORDS: &str = tr_const!("Propose a plan before changing anything.");
 
 /// One fact of an agent: its option, one of the option's values, and the level that value is.
 #[derive(Clone, Copy, Debug)]

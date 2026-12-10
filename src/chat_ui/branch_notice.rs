@@ -29,9 +29,9 @@ const MOST: usize = 40;
 const MOST_IN_BUTTON: usize = 24;
 
 impl Notice {
-    /// The sentence, with the branch that the next message moves the Thread to.
+    /// The one clause: the branches are in the code beside it and in the button, so it names none.
     pub(super) fn words(&self) -> String {
-        tr_f!("Sending a message will move this Thread to {}", chat_options::short(&self.to, MOST))
+        tr!("Branch changed").to_string()
     }
 
     /// The two names as code: `feature/x -> main`.
@@ -116,11 +116,11 @@ impl Moving {
         }
     }
 
-    /// What the line says besides the notice while it asks: how many files stand in the way of the branch, or what the second press of `Discard` throws away.
-    fn question(self, branch: &str) -> Option<String> {
+    /// What the line says besides the notice while it asks: how many files stand in the way, or what the second press of `Discard` throws away.
+    fn question(self) -> Option<String> {
         match self {
-            Moving::Asking(count) => Some(tr_n!(count, "{n} changed file stands in the way of {branch}:", "{n} changed files stand in the way of {branch}:", branch = chat_options::short(branch, MOST_IN_BUTTON))),
-            Moving::Sure(count) => Some(tr_n!(count, "Throw away {n} changed file for good?", "Throw away {n} changed files for good?")),
+            Moving::Asking(count) => Some(tr_n!(count, "{n} changed file in the way", "{n} changed files in the way")),
+            Moving::Sure(count) => Some(tr_n!(count, "Discard {n} changed file?", "Discard {n} changed files?")),
             Moving::Idle | Moving::Working => None,
         }
     }
@@ -219,7 +219,7 @@ impl ChatView {
         let moving = self.memory.checkout;
         // The family's one card (`foot_card.rs`): a warning, the sentence, and the ways at its right; where the line asks what to do with the changes that stand in the way, the question
         // is its sentence and the ways are the answers (they go under the sentence where the pane is narrow).
-        let card = match moving.question(&notice.from) {
+        let card = match moving.question() {
             Some(question) => {
                 let ways = match moving {
                     Moving::Sure(_) => vec![self.checkout_way("chat-where-cancel", tr!("Cancel"), Press::Cancel, false, cx), self.checkout_way("chat-where-discard", tr!("Discard"), Press::Discard, false, cx).danger()],
@@ -333,14 +333,14 @@ mod tests {
     }
 
     #[test]
-    fn what_the_line_asks_says_how_many_files_and_which_branch() {
-        let one = Moving::Asking(1).question("main").expect("a question");
-        let four = Moving::Asking(4).question("main").expect("a question");
-        assert!(one.contains('1') && one.contains("main"), "{one}");
-        assert!(four.contains('4') && four.contains("main"), "{four}");
+    fn what_the_line_asks_says_how_many_files() {
+        let one = Moving::Asking(1).question().expect("a question");
+        let four = Moving::Asking(4).question().expect("a question");
+        assert!(one.contains('1'), "{one}");
+        assert!(four.contains('4'), "{four}");
         assert_ne!(one.replace('1', "4"), four, "one file and four files are not said with the same words");
-        let sure = Moving::Sure(2).question("main").expect("a question");
+        let sure = Moving::Sure(2).question().expect("a question");
         assert!(sure.contains('2'), "the second question says how many are thrown away: {sure}");
-        assert!(Moving::Idle.question("main").is_none() && Moving::Working.question("main").is_none());
+        assert!(Moving::Idle.question().is_none() && Moving::Working.question().is_none());
     }
 }

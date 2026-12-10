@@ -74,30 +74,26 @@ fn a_thought_that_is_the_last_word_and_has_told_nothing_for_three_minutes_is_a_s
 // ---- the words ---------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_words_of_a_stall_name_the_agent_and_count_the_silence_and_there_are_none_before_three_minutes() {
+fn the_words_of_a_stall_count_the_silence_and_there_are_none_before_three_minutes() {
     assert_eq!(STALL_FROM, 180, "Cursor's detector of a stalled stream waits for three minutes");
-    assert_eq!(stalled_words("Claude Code", STALL_FROM - 1), None, "a long think is a long think");
-    let said = stalled_words("Claude Code", STALL_FROM).expect("three minutes of silence from a stream are a stall");
-    assert!(said.contains("Claude Code"), "the agent is named: {said}");
-    assert!(said.contains(&crate::elapsed::took_secs(STALL_FROM)), "and the silence is counted: {said}");
-    let later = stalled_words("Claude Code", STALL_FROM + 45).expect("and it goes on");
+    assert_eq!(stalled_words(STALL_FROM - 1), None, "a long think is a long think");
+    let said = stalled_words(STALL_FROM).expect("three minutes of silence from a stream are a stall");
+    assert!(said.contains(&crate::elapsed::took_secs(STALL_FROM)), "the silence is counted: {said}");
+    let later = stalled_words(STALL_FROM + 45).expect("and it goes on");
     assert!(later.contains(&crate::elapsed::took_secs(STALL_FROM + 45)), "the count goes on with it: {later}");
-    assert_ne!(Some(said), quiet_words("Claude Code", STALL_FROM), "it is not the notice of a quiet agent, which a long think and a slow tool have as well");
-    let nameless = stalled_words("  ", STALL_FROM).expect("an agent that has no card stalls too");
-    assert!(nameless.contains(&crate::elapsed::took_secs(STALL_FROM)) && !nameless.contains("  "), "no hole where the name would be: {nameless}");
+    assert_ne!(Some(said), quiet_words(STALL_FROM), "it is not the notice of a quiet agent, which a long think and a slow tool have as well");
 }
 
 #[test]
 fn the_stall_takes_the_place_of_the_notice_of_a_quiet_agent_at_three_minutes_and_not_before() {
     // A message that nothing answered says `Planning next moves`, a verb that the notice of a quiet agent may stand beside from the minute.
     let facts = facts_in(&thread_of("Claude", Vec::new()));
-    let agent = facts.agent;
     assert_eq!(silence_of(&facts, None, QUIET_FROM - 1), (None, false), "no notice before the minute");
     for secs in [QUIET_FROM, STALL_FROM - 1] {
-        assert_eq!(silence_of(&facts, None, secs), (quiet_words(agent, secs), true), "{secs} s: a quiet agent, with the Stop beside the notice");
+        assert_eq!(silence_of(&facts, None, secs), (quiet_words(secs), true), "{secs} s: a quiet agent, with the Stop beside the notice");
     }
     for secs in [STALL_FROM, STALL_FROM + 60] {
-        assert_eq!(silence_of(&facts, None, secs), (stalled_words(agent, secs), true), "{secs} s: the stall, with the Stop beside it, and for as long as the silence goes on");
+        assert_eq!(silence_of(&facts, None, secs), (stalled_words(secs), true), "{secs} s: the stall, with the Stop beside it, and for as long as the silence goes on");
     }
 }
 
@@ -116,7 +112,7 @@ fn what_is_not_a_stream_is_never_said_to_be_a_stalled_connection_however_long_it
         let facts = facts_in(&thread_of(who, told));
         assert!(!stream && !facts.stream, "{what}");
         let (said, _) = silence_of(&facts, None, 20 * 60);
-        assert_ne!(said, stalled_words(facts.agent, 20 * 60), "{what}: twenty minutes are no stall of a stream");
+        assert_ne!(said, stalled_words(20 * 60), "{what}: twenty minutes are no stall of a stream");
     }
 }
 
@@ -126,7 +122,7 @@ fn the_stalls_of_every_kind_of_stream_are_said() {
         let facts = facts_in(&thread_of(who, told));
         assert!(stream, "{what}");
         let (said, stop) = silence_of(&facts, None, STALL_FROM);
-        assert_eq!((said, stop), (stalled_words(facts.agent, STALL_FROM), true), "{what}");
+        assert_eq!((said, stop), (stalled_words(STALL_FROM), true), "{what}");
     }
 }
 

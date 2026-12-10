@@ -9,7 +9,7 @@ use super::*;
 use crate::chat_ui::Detail;
 use crate::chat::AskKind;
 use crate::chat_states::continue_with::{Next, NextSource, Ready};
-use crate::chat_ui::ask_card::{SIGN_IN, SIGN_IN_NOTE, WayOn, send_label};
+use crate::chat_ui::ask_card::{SIGN_IN, WayOn, send_label};
 use crate::vendors::VendorId;
 
 /// What the agent said of why it wants signing in, as the engine keeps it for the card.
@@ -52,7 +52,7 @@ fn a_sign_in_with_one_way_is_a_line_and_one_button_with_no_letter_no_block_no_no
             let spec = view.read(cx).ask_spec(&ask, ix, cx);
             assert!(spec.sign_in, "{spec:?}");
             assert_eq!(spec.question, "pi is not signed in", "the fact, with no question mark");
-            assert_eq!(spec.notes, [SIGN_IN_NOTE.to_string()], "and one line of what to do");
+            assert!(spec.notes.is_empty(), "the title and the button say it, and no line says it again: {:?}", spec.notes);
             assert!(spec.rows.is_empty(), "one way is a button and not a row to pick: {spec:?}");
             assert_eq!(send_label(&spec), SIGN_IN);
             assert_eq!(spec.sign_tip.as_deref(), Some("runs pi's own login"), "what the agent says of the way is the tip of its button");

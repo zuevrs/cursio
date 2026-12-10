@@ -152,7 +152,6 @@ fn the_facts_of_a_codex_thread_that_told_the_real_thoughts_say_that_it_waits() {
     let log = thread_of("Codex", chunks());
     let told = facts(&log, false, None).expect("an agent at work has facts");
     assert!(told.waits, "{told:?}");
-    assert_eq!(told.agent, "Codex");
     // The same thoughts of an agent whose card has no such words, or of none, say nothing.
     for who in ["Claude", "omp 18.13.3", ""] {
         let other = facts(&thread_of(who, chunks()), false, None).expect("facts");
@@ -168,7 +167,7 @@ fn the_facts_of_a_codex_thread_that_told_the_real_thoughts_say_that_it_waits() {
 
 /// A frame's facts of a Codex that has told `news` things and whose last word is (or is not) a thought that waits.
 fn codex(news: u64, waits: bool) -> Facts {
-    Facts { doing: Some("Thinking".into()), news, agent: "Codex", waits, ..Facts::default() }
+    Facts { doing: Some("Thinking".into()), news, waits, ..Facts::default() }
 }
 
 fn waits_of(live: &mut Live, facts: &Facts, now: Instant) -> Option<String> {
@@ -182,13 +181,6 @@ fn up_at(live: &mut Live, t0: Instant, first: &Facts) {
 }
 
 #[test]
-fn the_words_say_whose_wait_it_is_and_what_to_do_and_do_not_promise_that_the_words_go_as_they_are_written() {
-    assert_eq!(waits_words("Codex"), "Codex may be waiting for your answer: press Stop, then write it in the field");
-    assert_eq!(waits_words(""), "The agent may be waiting for your answer: press Stop, then write it in the field");
-    assert_eq!(waits_words("   "), "The agent may be waiting for your answer: press Stop, then write it in the field");
-}
-
-#[test]
 fn the_line_says_nothing_of_it_before_twenty_seconds_and_says_it_then() {
     assert_eq!(WAITS_FROM, 20);
     let (mut live, t0) = (Live::default(), Instant::now());
@@ -196,13 +188,13 @@ fn the_line_says_nothing_of_it_before_twenty_seconds_and_says_it_then() {
     for ms in [301, 10_000, 19_999] {
         assert_eq!(waits_of(&mut live, &codex(4, true), at(t0, ms)), None, "{ms} ms");
     }
-    assert_eq!(waits_of(&mut live, &codex(4, true), at(t0, 20_000)).as_deref(), Some(waits_words("Codex").as_str()));
+    assert_eq!(waits_of(&mut live, &codex(4, true), at(t0, 20_000)).as_deref(), Some(waits_words().as_str()));
 }
 
 #[test]
 fn it_stays_across_the_thoughts_and_the_counts_that_come_about_every_minute_while_the_last_word_still_says_it() {
     let (mut live, t0) = (Live::default(), Instant::now());
-    let words = waits_words("Codex");
+    let words = waits_words();
     up_at(&mut live, t0, &codex(4, true));
     assert_eq!(waits_of(&mut live, &codex(4, true), at(t0, 25_000)).as_deref(), Some(words.as_str()));
     // The real wire: a count of tokens at 60 s, a new thought of the same kind at 66 s, and so on. The line does not flicker for them, and it says the same words.

@@ -3256,6 +3256,11 @@ pub fn no_agent_found_line(kind: AgentKind, on: Host) -> String {
     tr_f!("{found}: Settings, Agents says where to get one", found = no_agent_found(kind, on))
 }
 
+/// Only where the way to get one is, for a place that stands under a sentence that already says that none was found (the field of a Thread with no agent).
+pub fn no_agent_way() -> String {
+    tr!("Settings, Agents says where to get one").to_string()
+}
+
 #[cfg(test)]
 mod deep_tests {
     use super::*;

@@ -64,14 +64,13 @@ const GEMINI: &str = "Gemini CLI";
 fn the_card_the_person_comes_back_to_tells_what_google_said_and_what_is_left(cx: &mut TestAppContext) {
     let (notes, refused) = back_from_the_screen(cx, GEMINI, gemini_screen::screen());
     assert!(refused, "the screen that the person left carried the refusal of Google, and the window kept it");
-    assert_eq!(notes.len(), 3, "the card's own line, what Google said, and what is left: {notes:?}");
-    assert_eq!(notes[0], crate::chat_ui::ask_card::SIGN_IN_NOTE);
+    assert_eq!(notes.len(), 2, "what Google said, and what is left: {notes:?}");
     // Google's sentence is told as Google's, whole, with its address.
-    assert!(notes[1].contains(gemini_screen::REFUSAL), "{notes:?}");
-    assert!(notes[1].contains("https://antigravity.google"), "{notes:?}");
+    assert!(notes[0].contains(gemini_screen::REFUSAL), "{notes:?}");
+    assert!(notes[0].contains("https://antigravity.google"), "{notes:?}");
     // What still works, as the agent offers it, and the agent that Google names.
     for word in ["Gemini API key", "Vertex AI", "Antigravity"] {
-        assert!(notes[2].contains(word), "{word} is named in what is left: {notes:?}");
+        assert!(notes[1].contains(word), "{word} is named in what is left: {notes:?}");
     }
 }
 
@@ -79,7 +78,7 @@ fn the_card_the_person_comes_back_to_tells_what_google_said_and_what_is_left(cx:
 fn a_screen_that_went_well_leaves_the_card_as_it_was(cx: &mut TestAppContext) {
     let (notes, refused) = back_from_the_screen(cx, GEMINI, gemini_screen::bytes_of(&gemini_screen::SIGNED_IN_LINES));
     assert!(!refused, "nothing was refused");
-    assert_eq!(notes, [crate::chat_ui::ask_card::SIGN_IN_NOTE], "the card says what it said before: Sign in to use it here");
+    assert!(notes.is_empty(), "nothing was refused, so the card has no line of its own: {notes:?}");
 }
 
 #[gpui_kit::test]
@@ -89,11 +88,10 @@ fn a_failure_of_the_sign_in_that_is_not_googles_refusal_is_told_in_the_agents_ow
     lines.extend(["  Failed to sign in. Message: the project is not set", "  (Use Enter to select)"]);
     let (notes, refused) = back_from_the_screen(cx, GEMINI, gemini_screen::bytes_of(&lines));
     assert!(refused, "the screen that the person left said that the sign-in failed, and the window kept it");
-    assert_eq!(notes.len(), 3, "the card's own line, what the agent said, and what is left: {notes:?}");
-    assert_eq!(notes[0], crate::chat_ui::ask_card::SIGN_IN_NOTE);
-    assert!(notes[1].contains("the project is not set") && !notes[1].contains("no longer supported"), "the agent's words and not Google's sentence: {notes:?}");
+    assert_eq!(notes.len(), 2, "what the agent said, and what is left: {notes:?}");
+    assert!(notes[0].contains("the project is not set") && !notes[0].contains("no longer supported"), "the agent's words and not Google's sentence: {notes:?}");
     for word in ["Gemini API key", "Vertex AI"] {
-        assert!(notes[2].contains(word), "{word} is named in what is left: {notes:?}");
+        assert!(notes[1].contains(word), "{word} is named in what is left: {notes:?}");
     }
     assert!(crate::sign_in_refused::said(crate::vendors::VendorId::Gemini).is_some_and(|said| said == "the project is not set"));
 }
@@ -102,7 +100,7 @@ fn a_failure_of_the_sign_in_that_is_not_googles_refusal_is_told_in_the_agents_ow
 fn the_screen_of_another_agent_is_not_read_for_the_refusal_of_this_one(cx: &mut TestAppContext) {
     let (notes, refused) = back_from_the_screen(cx, "Claude Code", gemini_screen::screen());
     assert!(!refused && !crate::sign_in_refused::is_refused(crate::vendors::VendorId::Gemini), "only Gemini CLI's screen is read for it");
-    assert_eq!(notes, [crate::chat_ui::ask_card::SIGN_IN_NOTE]);
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 #[gpui_kit::test]

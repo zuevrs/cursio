@@ -363,7 +363,7 @@ fn beat_for_a_second(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal:
 }
 
 #[gpui_kit::test]
-fn an_agent_that_only_beats_for_a_minute_is_said_to_be_quiet_by_its_name_until_it_tells_anything(cx: &mut TestAppContext) {
+fn an_agent_that_only_beats_for_a_minute_is_said_to_be_quiet_until_it_tells_anything(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
     drawn(cx, handle, &view, 860.0, 900.0);
@@ -382,9 +382,10 @@ fn an_agent_that_only_beats_for_a_minute_is_said_to_be_quiet_by_its_name_until_i
         assert_eq!(said.is_some(), *secs >= 60, "{secs} s: {said:?}");
     }
     let said = |secs: usize| seen[secs - 1].1.as_deref().map(str::to_string);
-    assert_eq!(said(60).as_deref(), Some("no-word-from-claude-code-for-1m"), "the agent is named by its card");
-    assert_eq!(said(65).as_deref(), Some("no-word-from-claude-code-for-1m-5s"), "and it counts as the time does");
-    assert_eq!(said(70).as_deref(), Some("no-word-from-claude-code-for-1m-10s"));
+    // The words name no agent since the diet of the Thread's lines (its card at the head says whose it is); what stays pinned is the time they count.
+    assert!(said(60).is_some_and(|name| name.ends_with("-1m")), "the minute: {:?}", said(60));
+    assert!(said(65).is_some_and(|name| name.ends_with("-1m-5s")), "and it counts as the time does: {:?}", said(65));
+    assert!(said(70).is_some_and(|name| name.ends_with("-1m-10s")), "{:?}", said(70));
     let boxes = hear(cx, handle, &terminal, &view, vec![Event::Beat]);
     let (line, words) = (boxes["chat-live-line"], boxes["chat-live-quiet"]);
     assert!(line.3 <= 28.0, "one line still, not a box of lines: {line:?}");
@@ -410,7 +411,7 @@ fn anything_the_agent_tells_takes_the_quiet_words_away_in_that_frame_and_a_minut
         assert_eq!(quiet(&boxes), None, "{secs} s: not a minute since the last word yet");
     }
     let again = beat_for_a_second(cx, handle, &terminal, &view, 121);
-    assert_eq!(quiet(&again), Some("no-word-from-claude-code-for-1m"), "a minute after the last word it is said again, counted from that word");
+    assert!(quiet(&again).is_some_and(|name| name.ends_with("-1m")), "a minute after the last word it is said again, counted from that word: {:?}", quiet(&again));
 }
 
 #[gpui_kit::test]
@@ -452,7 +453,7 @@ fn in_a_narrow_pane_the_quiet_words_are_cut_by_an_ellipsis_and_the_line_stays_on
     }
     let boxes = drawn(cx, handle, &view, 300.0, 700.0);
     let (line, words) = (boxes["chat-live-line"], boxes["chat-live-quiet"]);
-    assert_eq!(quiet(&boxes), Some("no-word-from-claude-code-for-1m-10s"), "{:?}", names(&boxes));
+    assert!(quiet(&boxes).is_some_and(|name| name.ends_with("-1m-10s")), "{:?}", names(&boxes));
     assert!(line.3 <= 28.0, "the line is one line at 300 points: {line:?}");
     // MENDED to the new fact (b2492, his A987a): the words are 14 points now and one line of them is 22 high, where it was 17 in 12.5; two lines would be 44, so the line of 24 is what a cut line fits.
     assert!(words.3 <= 24.0, "and the words are one line of it, cut and not wrapped: {words:?}");

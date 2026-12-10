@@ -112,7 +112,7 @@ fn the_words_of_the_engine_come_before_the_text_that_streams() {
 
 /// The facts of an answer that streams.
 fn under_text() -> Facts {
-    Facts { writes: true, agent: "Claude Code", news: 1, ..Facts::default() }
+    Facts { writes: true, news: 1, ..Facts::default() }
 }
 
 #[test]

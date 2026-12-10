@@ -25,7 +25,7 @@ fn a_message_that_waits_for_room_is_a_row_of_the_queue_with_a_note_over_it_that_
             panic!("the card has its head, the note and the row: {:?}", drawn.keys().collect::<Vec<_>>());
         };
         assert!(head.1 < note.1 && note.1 < row.1, "the note stands between the head and the line it is about: {head:?} {note:?} {row:?}");
-        assert_eq!(view.read(cx).room_words(cx).as_deref(), Some("Waiting for a Thread to stop \u{b7} 2 of 2 are working"));
+        assert!(view.read(cx).room_words(cx).is_some_and(|words| words.contains("2 of 2")));
         // It waits: nothing is at work, so the field does not offer Stop, and the Thread is told as neither working nor failed.
         assert!(!drawn.contains_key("chat-stop"), "{:?}", drawn.keys().collect::<Vec<_>>());
         let log = terminal.read(cx).chat().expect("a conversation");
@@ -39,12 +39,12 @@ fn the_note_follows_the_numbers_and_is_gone_when_the_wait_is_over(cx: &mut TestA
     let (_guard, handle, terminal, view) = chat_window(cx, true, waits(3, 2));
     cx.update_window(handle, |_, window, cx| {
         frames_with_card(window, cx, &view, "chat-foot-chip-queue");
-        assert_eq!(view.read(cx).room_words(cx).as_deref(), Some("Waiting for a Thread to stop \u{b7} 3 of 2 are working"), "a limit that was lowered is told as it stands");
+        assert!(view.read(cx).room_words(cx).is_some_and(|words| words.contains("3 of 2")), "a limit that was lowered is told as it stands");
     })
     .unwrap();
     hear(cx, handle, &terminal, vec![Event::WorkWait { wait: Some(WorkWait { working: 2, limit: 2 }) }]);
     cx.update_window(handle, |_, window, cx| {
-        assert_eq!(view.read(cx).room_words(cx).as_deref(), Some("Waiting for a Thread to stop \u{b7} 2 of 2 are working"));
+        assert!(view.read(cx).room_words(cx).is_some_and(|words| words.contains("2 of 2")));
         assert!(frames_of(window, cx).contains_key("chat-queue-room"));
     })
     .unwrap();

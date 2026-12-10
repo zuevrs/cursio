@@ -1393,7 +1393,7 @@ impl ChatView {
                 None => self.states.clone().into_any_element(),
             })
         } else if agentless {
-            (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
+            (starting && !covered && middle).then(|| cards::agentless_view(theme))
         } else {
             (starting && !covered && middle && (line_up || fetching.is_some())).then(|| {
                 // A start that fetches something is a card, from the first moment: it says what comes, how big it is and how far it has come, and has the person's Stop.

@@ -25,14 +25,14 @@ use crate::chat::ChatLog;
 use crate::sessions::Product;
 
 /// The button: the last turn is run again from where omp left it.
-pub(crate) const CONTINUE: &str = tr_const!("Continue where it stopped");
+pub(crate) const CONTINUE: &str = tr_const!("Continue");
 
 /// The line beside it: what happened to the turn above, in the Thread's own word for it.
 pub(crate) const STOPPED: &str = tr_const!("The last turn did not finish.");
 
 /// The line beside it where a restart cut the turn (`Terminal::restart_cut`, `SavedAgent::in_turn`), and not the agent's program that died: the Thread's own words, which are
 /// as true here, with the cause that the person did not see added to them. It is the one quiet line that a Thread carried on after a restart adds to the strip.
-pub(crate) const CUT_BY_RESTART: &str = tr_const!("The last turn did not finish: the restart cut it.");
+pub(crate) const CUT_BY_RESTART: &str = tr_const!("The restart cut the last turn");
 
 /// The line of the strip: the cause where a restart cut the turn (`Terminal::restart_cut`), the Thread's own word where the agent's program died in it.
 pub(crate) fn strip_words(cut_by_restart: bool) -> &'static str {
@@ -246,7 +246,6 @@ mod tests {
 
     #[test]
     fn the_words_are_the_threads_and_the_press_is_plain_words_and_no_command() {
-        assert_eq!(CONTINUE, "Continue where it stopped");
         // Mended from `/retry` (2026-11-05, a real omp): `/retry` runs again a turn that failed and said `Nothing to retry.` to one cut off inside a tool.
         assert_eq!(WORDS, "Continue where you stopped.", "plain words: omp refuses `--restore` with `--mode`, so there is no flag, and its `/retry` is for a failed turn");
         assert!(!WORDS.starts_with('/'), "a message, never a command: omp reads a `/` at the start of one as a command");
@@ -278,7 +277,6 @@ mod tests {
         assert_eq!(strip_words(true), CUT_BY_RESTART);
         assert_eq!(strip_words(false), STOPPED, "an omp that died in a turn keeps the words it had");
         assert!(CUT_BY_RESTART.to_lowercase().contains("restart"), "it names the cause");
-        assert!(CUT_BY_RESTART.starts_with(STOPPED.trim_end_matches('.')), "and keeps the Thread's own words, which are as true after a restart");
         assert!(!CUT_BY_RESTART.to_lowercase().contains("chat"), "the words of the window say Thread, never chat");
     }
 

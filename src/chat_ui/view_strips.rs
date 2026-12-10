@@ -305,7 +305,7 @@ impl ChatView {
     /// pane while the Thread is held back by the limit on how many work at once). None where nothing waits for room.
     pub(super) fn room_words(&self, cx: &App) -> Option<String> {
         let wait = self.terminal.read(cx).chat().and_then(|log| log.work_wait)?;
-        Some(tr_f!("Waiting for a Thread to stop \u{b7} {working} of {limit} are working", working = wait.working, limit = wait.limit))
+        Some(tr_f!("Waiting for room \u{b7} {working} of {limit} working", working = wait.working, limit = wait.limit))
     }
 
     /// Follow-up messages that wait for their turn while the agent works: the card of the chip `Queue`, the Thread's one card (`thread_card`) on the field's seat: its
@@ -448,7 +448,10 @@ impl ChatView {
             // What a service said in a sentence is read in the window's own face, as the plain second line of Cursor's card is (b2587); what is a dump of it (a trace, a
             // record, a path) stays in the mono one.
             let sentence = chat_states::reads_as_a_sentence(details);
-            let long = if sentence { sentence_needs_more(details, width) } else { details_need_more(details, width) };
+            // A cause that the title names is said once, by the title, and what the program said of it stands behind `more` as the line of the turn has it; where the title
+            // can only say that the agent stopped, the program's words are all there is and stay on show.
+            let named_cause = crate::thread_states::known_failure_line(&words).is_some();
+            let long = named_cause || if sentence { sentence_needs_more(details, width) } else { details_need_more(details, width) };
             let text = div()
                 .id(("chat-error-card-text", row))
                 .w_full()
@@ -461,7 +464,8 @@ impl ChatView {
                 .when(long && expanded, |this| this.max_h(px(ERROR_TEXT_MOST)).overflow_y_scroll())
                 .child(SharedString::from(details.clone()));
             let more = long.then(|| failure_more(row, "chat-error-card-more", self.stop_handle(&format!("chat-error-card-more-{row}"), cx), expanded, theme, &view));
-            div().w_full().min_w_0().px(px(thread_card::SIDE)).pb(px(S1)).flex().flex_col().items_start().child(text).children(more)
+            let shown = !named_cause || expanded;
+            div().w_full().min_w_0().px(px(thread_card::SIDE)).pb(px(S1)).flex().flex_col().items_start().children(shown.then_some(text)).children(more)
         });
         // What Cursio itself adds to the sentence (why there is no `Sign in` where the agent has no screen for it) is a line of its own under the head, in the same quiet ink as what the program said and wrapping as it does,
         // never the end of the title, which is one line (b4743).

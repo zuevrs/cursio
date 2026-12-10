@@ -491,7 +491,7 @@ fn a_clock_that_is_stepped_by_hand_counts_the_waits_as_it_did() {
 
 /// A frame's facts for an agent of a card (`Claude Code`) that has told `news` things so far.
 fn heard(doing: Option<&str>, secs: u64, news: u64) -> Facts {
-    Facts { news, agent: "Claude Code", ..facts(doing, secs) }
+    Facts { news, ..facts(doing, secs) }
 }
 
 /// A line that is up and has been seen for a while: the first frame is at `t0`, the line comes 300 ms later.
@@ -505,19 +505,12 @@ fn quiet_of(live: &mut Live, facts: &Facts, now: Instant) -> Option<String> {
 }
 
 #[test]
-fn the_quiet_words_say_whose_silence_it_is_and_for_how_long() {
+fn the_quiet_words_count_the_silence_from_a_minute_on() {
     assert_eq!(QUIET_FROM, 60);
-    assert_eq!(quiet_words("Claude Code", 59), None, "under a minute is no silence worth a sentence");
-    assert_eq!(quiet_words("Claude Code", 60).as_deref(), Some("no word from Claude Code for 1m"));
-    assert_eq!(quiet_words("Claude Code", 65).as_deref(), Some("no word from Claude Code for 1m 5s"));
-    assert_eq!(quiet_words("Codex", 125).as_deref(), Some("no word from Codex for 2m 5s"));
-    assert_eq!(quiet_words("Codex", 600).as_deref(), Some("no word from Codex for 10m"), "as the time of a turn is said everywhere");
-}
-
-#[test]
-fn an_agent_that_has_no_card_is_the_agent() {
-    for name in ["", "   "] {
-        assert_eq!(quiet_words(name, 70).as_deref(), Some("no word from the agent for 1m 10s"), "{name:?}");
+    assert_eq!(quiet_words(59), None, "under a minute is no silence worth a sentence");
+    for secs in [60, 65, 125, 600] {
+        let said = quiet_words(secs).expect("a minute of silence is said");
+        assert!(said.contains(&crate::elapsed::took_secs(secs)), "the time is said as the time of a turn is said everywhere: {said}");
     }
 }
 
@@ -528,7 +521,7 @@ fn a_line_says_nothing_of_a_silence_until_a_minute_has_gone() {
     for ms in [301, 30_000, 59_999] {
         assert_eq!(quiet_of(&mut live, &heard(None, ms / 1000, 3), at(t0, ms)), None, "{ms} ms");
     }
-    assert_eq!(quiet_of(&mut live, &heard(None, 60, 3), at(t0, 60_000)).as_deref(), Some("no word from Claude Code for 1m"));
+    assert_eq!(quiet_of(&mut live, &heard(None, 60, 3), at(t0, 60_000)), quiet_words(60));
 }
 
 #[test]
@@ -540,8 +533,8 @@ fn the_silence_counts_as_the_time_does_and_is_never_held() {
         let shown = live.lay(Some(&heard(None, secs, 3)), at(t0, secs * 1000), true).line.unwrap().line;
         said.push((shown.time.clone().unwrap(), shown.quiet.clone().unwrap()));
     }
-    assert_eq!(said[0], ("1m".to_string(), "no word from Claude Code for 1m".to_string()));
-    assert_eq!(said[4], ("1m 4s".to_string(), "no word from Claude Code for 1m 4s".to_string()), "each second says its own number, in the frame it is told in");
+    assert_eq!(said[0], ("1m".to_string(), quiet_words(60).unwrap()));
+    assert_eq!(said[4], ("1m 4s".to_string(), quiet_words(64).unwrap()), "each second says its own number, in the frame it is told in");
     assert!(said.windows(2).all(|pair| pair[0] != pair[1]), "{said:?}");
 }
 
@@ -564,7 +557,7 @@ fn the_clock_of_the_turn_is_no_news_so_a_count_that_stands_still_is_a_silence() 
     for secs in (1..=70).step_by(3) {
         quiet_of(&mut live, &heard(None, secs, 7), at(t0, secs * 1000));
     }
-    assert_eq!(quiet_of(&mut live, &heard(None, 70, 7), at(t0, 70_000)).as_deref(), Some("no word from Claude Code for 1m 10s"));
+    assert_eq!(quiet_of(&mut live, &heard(None, 70, 7), at(t0, 70_000)), quiet_words(70));
 }
 
 #[test]
@@ -592,7 +585,7 @@ fn the_silence_of_a_turn_that_plans_or_writes_is_said_as_it_is_for_one_that_work
         let (mut live, t0) = (Live::default(), Instant::now());
         up_at(&mut live, t0, &heard(Some(words), 0, 3));
         assert_eq!(quiet_of(&mut live, &heard(Some(words), 59, 3), at(t0, 59_000)), None, "{words}: not before a minute");
-        assert_eq!(quiet_of(&mut live, &heard(Some(words), 60, 3), at(t0, 60_000)).as_deref(), Some("no word from Claude Code for 1m"), "{words}");
+        assert_eq!(quiet_of(&mut live, &heard(Some(words), 60, 3), at(t0, 60_000)), quiet_words(60), "{words}");
         assert_eq!(quiet_of(&mut live, &heard(Some(words), 61, 4), at(t0, 61_000)), None, "{words}: anything told takes the notice away in that frame");
     }
     // MENDED to the new fact (b2493): the agent's own text was `Writing` here and the notice was said over it as for the others; the line is silent under the text now (`Facts::writes`)
@@ -606,7 +599,7 @@ fn the_silence_of_a_turn_that_plans_or_writes_is_said_as_it_is_for_one_that_work
     assert!(kept.line.is_none() && kept.quiet && kept.room == ROOM, "and the room that the line would have is kept, so that nothing moves when it speaks: {kept:?}");
     assert!(live.lay(Some(&writes(59, 3)), at(t0, 59_000), true).line.is_none(), "not before a minute");
     let notice = live.lay(Some(&writes(60, 3)), at(t0, 60_000), true).line.expect("a silence that a text cannot say is said by the line");
-    assert_eq!(notice.line.quiet.as_deref(), Some("no word from Claude Code for 1m"));
+    assert_eq!(notice.line.quiet, quiet_words(60));
     assert!(live.lay(Some(&writes(61, 4)), at(t0, 61_000), true).line.is_none(), "anything told takes the notice away in that frame, and the text says the work again");
     // The verb `Writing` is the word of a call that writes a file, which is a call's own words and no silence.
     let (mut live, t0) = (Live::default(), Instant::now());
@@ -642,7 +635,7 @@ fn a_clock_that_is_stepped_by_hand_counts_the_seconds_of_the_turn_on_it_too() {
     live.lay(Some(&stepped(3)), at(t0, 300), false);
     let shown = live.lay(Some(&stepped(3)), at(t0, 70_000), false).line.unwrap().line;
     assert_eq!(shown.time.as_deref(), Some("1m 10s"), "the real clock of the turn is not moved by a script: the stepped one is read");
-    assert_eq!(shown.quiet.as_deref(), Some("no word from Claude Code for 1m 10s"));
+    assert_eq!(shown.quiet, quiet_words(70));
     let unstepped = live.lay(Some(&heard(None, 0, 3)), at(t0, 70_001), false).line.unwrap().line;
     assert_eq!(unstepped.time, None, "a clock that is not stepped says what the turn told, and the quiet words are counted on the frames");
 }

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::chat::{Event, How};
-use crate::chat_ui::continue_where::{CONTINUE, press_words};
+use crate::chat_ui::continue_where::press_words;
 use std::collections::BTreeMap;
 
 type Seen = BTreeMap<String, (f32, f32, f32, f32)>;
@@ -72,7 +72,6 @@ fn a_thread_that_a_restart_cut_offers_the_strip_whatever_its_agent_is_and_the_pr
     let (strip, button, field) = (seen["chat-continue-strip"], seen["chat-continue"], seen["chat-field"]);
     assert!(strip.1 + strip.3 <= field.1 + 0.5, "the strip stands over the field, not in it: {strip:?} {field:?}");
     assert!(button.0 >= strip.0 - 0.5 && button.0 + button.2 <= strip.0 + strip.2 + 0.5, "the button is in the strip: {button:?} {strip:?}");
-    assert_eq!(CONTINUE, "Continue where it stopped");
     assert!(said_so().is_empty(), "the strip only offers: nothing is said to the agent until a press: {:?}", said_so());
 
     press(cx, handle, "chat-continue");

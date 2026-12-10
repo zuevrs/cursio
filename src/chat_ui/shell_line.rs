@@ -66,7 +66,7 @@ impl ChatView {
             return;
         }
         if talk.working {
-            self.quiet(tr!("The agent is at work. Wait for it, or stop it, then run the command."), cx);
+            self.quiet(tr!("The agent is at work: wait or stop it first"), cx);
             return;
         }
         if self.tell(&chat::Input::Say { text: shell_words(line), files: Vec::new() }, cx) {

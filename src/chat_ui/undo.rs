@@ -394,7 +394,7 @@ impl ChatView {
                     self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
                 }
             }
-            Ok(reading) if reading.is_back() => self.undo_failed(id, tr!("The files are as they were before this turn already").to_string()),
+            Ok(reading) if reading.is_back() => self.undo_failed(id, tr!("Already as before this turn").to_string()),
             // Nobody changed anything since: there is nothing to ask.
             Ok(reading) if reading.conflicts.is_empty() => {
                 if may_undo(self, by_card, cx) {

@@ -1,6 +1,6 @@
 //! The words of an answer that a question took with it when it went (b2079, N24): the agent took the question back, the turn ended or it was
 //! answered somewhere else while the person was still writing. The card goes, and the field that held the words is wiped for the next card;
-//! what was written is kept here and shown as ONE quiet line over the Thread's field, `That question is gone. Your answer to it is kept.`,
+//! what was written is kept here and shown as ONE quiet line over the Thread's field, `Question gone, answer kept`,
 //! with `Restore answer` (the words go into the field, as a quote does, and nothing is sent) and `Dismiss` (they are let go).
 //!
 //! What is kept is only what a person wrote and did not give: never a secret (it is not kept anywhere but the agent), never words that were sent
@@ -68,9 +68,8 @@ impl ChatView {
         if asking || self.ask.lost.is_none() {
             return None;
         }
-        // The family's one card (`foot_card.rs`): a warning, the sentence, what is kept after it, and the two words that do something, `Restore answer` the main one.
-        let card = FootCard::new(self.theme, "chat-ask-lost", Sign::Warn, tr!("That question is gone."))
-            .note(tr!("Your answer to it is kept."))
+        // The family's one card (`foot_card.rs`): a warning, the one clause that says what happened, and the two words that do something, `Restore answer` the main one.
+        let card = FootCard::new(self.theme, "chat-ask-lost", Sign::Warn, tr!("Question gone, answer kept"))
             .ways([
                 Way::new("chat-ask-lost-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, _, cx| this.lost_dismiss(cx))),
                 Way::new("chat-ask-lost-restore", tr!("Restore answer"), cx.listener(|this, _: &ClickEvent, window, cx| this.lost_restore(window, cx))).main(),

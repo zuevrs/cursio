@@ -173,7 +173,7 @@ Plan mode off.	Режим Plan выключен.
 Fast mode on.	Режим Fast включён.
 Fast mode off.	Режим Fast выключен.
 Say /fast on or /fast off.	Напишите /fast on или /fast off.
-The agent is at work. Stop it first, then start a new Thread.	Агент работает. Сначала остановите его, потом начните новый Тред.
+The agent is at work: stop it first	Агент работает: сначала остановите его
 
 # What a Thread says of a start that gave no session when all that the agent printed was its own log of what it was doing (src/acp/engine/session.rs)
 {name} did not finish starting; press Resume Thread to try again	{name}: запуск не завершился; нажмите «Возобновить Тред», чтобы повторить
@@ -373,7 +373,7 @@ Chroma	Насыщенность
 Hue and chroma	Тон и насыщенность
 Across it goes green to red, and up it blue to yellow; the lightness is the bar's	Вправо цвет идёт от зелёного к красному, вверх — от синего к жёлтому; светлота — на полосе
 Drag one onto another to swap them	Перетащите один на другой, чтобы поменять их местами
-not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again	не отправлено: агент не запущен, поэтому команда с / не выполнится; сначала возобновите Тред, потом введите её снова
+not sent: the agent is not running, resume the Thread first	не отправлено: агент не запущен, сначала возобновите Тред
 Animation is currently disabled	Анимация сейчас отключена
 Move to window	Переместить в окно
 Move back to window	Переместить обратно в окно
@@ -3036,7 +3036,7 @@ the agent was let go to save memory: a message brings it back	агента от�
 waking {who}…	пробуждаю {who}…
 {who} is back	{who} снова на месте
 # src/acp/engine/door.rs
-{name} cannot use Cursio's question card, so where it needs an answer it asks in words.	{name} не может пользоваться карточкой вопросов Cursio, поэтому там, где нужен ответ, спрашивает словами.
+{name} asks in words, not with a card	{name} спрашивает словами, не карточкой
 {name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.	{name} не принимает инструменты по адресу, поэтому Cursio не может дать ему инструмент, который спрашивает вас карточкой.
 {who} could not reach Cursio's tools, so this Thread has none	{who} не смог добраться до инструментов Cursio, поэтому в этом Треде их нет
 {who} takes tools only at an address, so {names} is left out: only Cursio's own tools are given to it.	{who} принимает инструменты только по адресу, поэтому {names} пропущен: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.	{who} принимает инструменты только по адресу, поэтому {names} пропущены: ему даны только собственные инструменты Cursio.
@@ -3755,10 +3755,10 @@ Signing out of {name} failed: {why}	Не удалось выйти из {name}: 
 # The budget of a Task (b1721): the row of the Subscriptions page and the card over the field of a Thread whose Task has used it (src/task_budget.rs, chat_ui/budget_guard.rs)
 Task budget	Бюджет задачи
 Stops the agent of a Task when it has cost this much, for agents that say what they cost	Останавливает агента задачи, когда она обошлась в такую сумму; считаются агенты, которые сообщают свою стоимость
-This Task has used its budget	Бюджет этой задачи израсходован
-It has cost {spent} of its {allowed}. Nothing is sent until you add to the budget	Потрачено {spent} из {allowed}. Пока вы не добавите к бюджету, ничего не отправляется
+Budget used	Бюджет исчерпан
+{spent} of {allowed}. Sending is paused	{spent} из {allowed}. Отправка приостановлена
 Add {amount}	Добавить {amount}
-Stopped: this Task cost {spent}, over its budget of {allowed}	Остановлено: задача обошлась в {spent}, бюджет — {allowed}
+Over budget: {spent} of {allowed}	Бюджет превышен: {spent} из {allowed}
 # JSON that a tool of a server printed, folded into entries that open (src/chat_ui/json_tree.rs), and the lines of the right-click menu of the field (src/chat_ui/spelling.rs) (b1695)
 {n} key	{n} ключ	{n} ключа	{n} ключей
 {n} item	{n} элемент	{n} элемента	{n} элементов
@@ -5540,8 +5540,8 @@ There is no folder to ask GitHub about: open one first.	Нет папки, о к
 {words} Run in a terminal: {command}	{words} Выполните в терминале: {command}
 # src/workspace/git_bar/slash.rs
 what git said of the files could not be read	не удалось прочитать ответ git о файлах
-Nothing to stage: no file this Thread changed is waiting	Нечего добавлять в индекс: ни один файл, изменённый этим Тредом, не ждёт
-Nothing to commit: no file this Thread changed is waiting	Нечего коммитить: ни один файл, изменённый этим Тредом, не ждёт
+Nothing to stage	Нечего добавлять в индекс
+Nothing to commit	Нечего коммитить
 Say what it is for: /commit and a few words	Скажите, для чего это: /commit и несколько слов
 Staged {first}	В индексе: {first}
 Staged {}	В индексе: {}
@@ -6668,7 +6668,7 @@ Full access	Полный доступ
 Ask before commands and file changes.	Спрашивать перед командами и изменениями файлов.
 Apply edits, ask before other actions.	Применять правки, перед остальным спрашивать.
 Run commands and edits without asking.	Выполнять команды и правки без вопросов.
-Explore and propose a plan before changing anything.	Изучить и предложить план, прежде чем что-либо менять.
+Propose a plan before changing anything.	Предложить план, прежде чем что-либо менять.
 Access	Доступ
 # src/chat_ui/agent_list.rs
 a plain shell, no agent	обычная оболочка, без агента
@@ -6713,7 +6713,6 @@ The element could not be kept for the message	Не удалось сохрани
 # src/chat_ui/ask_card.rs
 What you type goes to the agent and is kept nowhere else.	То, что вы вводите, уходит агенту и больше нигде не хранится.
 What you type is written to {file} in this folder. The agent is not shown it.	То, что вы вводите, записывается в {file} в этой папке. Агенту это не показывается.
-Sign in to use it here.	Войдите, чтобы пользоваться им здесь.
 {name} is not signed in	Вход в {name} не выполнен
 The agent is not signed in	Вход агента не выполнен
 Submit	Отправить ответы
@@ -6775,8 +6774,7 @@ Not sent: signing in	Не отправлено: идёт вход
 Not sent: reconnecting	Не отправлено: переподключение
 # src/chat_ui/ask_dock/lost_answer.rs
 Restore answer	Вернуть ответ
-That question is gone.	Этого вопроса больше нет.
-Your answer to it is kept.	Ваш ответ на него сохранён.
+Question gone, answer kept	Вопроса нет, ответ сохранён
 # src/chat_ui/ask_files.rs
 Attach	Приложить
 A picture or a file goes to the agent with your answer	Картинка или файл уходит агенту вместе с вашим ответом
@@ -6797,10 +6795,10 @@ On {}	На {}
 Branch {branch}	Ветка {branch}
 Worktree on {branch}	Рабочее дерево на {branch}
 # src/chat_ui/branch_notice.rs
-Sending a message will move this Thread to {}	Отправка сообщения перенесёт этот Тред на {}
+Branch changed	Ветка изменилась
 Checkout {}	Перейти на {}
-{n} changed file stands in the way of {branch}:	{n} изменённый файл мешает переходу на {branch}:	{n} изменённых файла мешают переходу на {branch}:	{n} изменённых файлов мешают переходу на {branch}:
-Throw away {n} changed file for good?	Выбросить {n} изменённый файл навсегда?	Выбросить {n} изменённых файла навсегда?	Выбросить {n} изменённых файлов навсегда?
+{n} changed file in the way	{n} изменённый файл мешает	{n} изменённых файла мешают	{n} изменённых файлов мешают
+Discard {n} changed file?	Отбросить {n} изменённый файл?	Отбросить {n} изменённых файла?	Отбросить {n} изменённых файлов?
 Discard	Отбросить
 Stash	Отложить
 Switching…	Переключаем…
@@ -6815,7 +6813,7 @@ Last response {}	Последний ответ {}
 Prompt cache: {state}	Кэш промпта: {state}
 The next message may re-read about {} tokens.	Следующее сообщение может заново прочитать около {} токенов.
 This is an estimate.	Это оценка.
-The cache has expired: the next message re-reads about {} tokens	Кэш устарел: следующее сообщение заново прочитает около {} токенов
+Cache expired, about {} tokens to re-read	Кэш устарел, заново читать около {} токенов
 # src/chat_ui/cards.rs
 / for commands, @ for files	/ — команды, @ — файлы
 / for commands	/ — команды
@@ -6829,7 +6827,7 @@ The Mac is busy (load {})	Mac занят (нагрузка {})
 {launcher} may still be downloading it.	{launcher} ещё может скачивать его.
 It has not answered yet.{download}{busy} Its Terminal may show why.	Он ещё не ответил.{download}{busy} Его Терминал может показать причину.
 It has not answered yet.{download}{busy}	Он ещё не ответил.{download}{busy}
-Your shell is slow to start, so the agent starts late.	Ваша оболочка медленно запускается, поэтому агент стартует поздно.
+Your shell is slow to start.	Ваша оболочка медленно запускается.
 The first start takes about a minute.	Первый запуск занимает около минуты.
 The first start takes about {time}.	Первый запуск занимает около {time}.
 Add to your message	Добавить к сообщению
@@ -6883,7 +6881,7 @@ Move to background	Перенести в фон
 Let the running command go on in the background and carry on without waiting for it.	Пусть выполняющаяся команда продолжится в фоне, а агент идёт дальше, не дожидаясь её.
 # src/chat_ui/compact_offer.rs
 Compact this Thread?	Сжать этот Тред?
-It holds about {count} tokens and has been quiet for {span}. Compacting sums it up, so your next message reads less	В нём около {count} токенов, и он молчит уже {span}. Сжатие подводит итог, поэтому ваше следующее сообщение прочитает меньше
+About {count} tokens, quiet for {span}	Около {count} токенов, молчит {span}
 # src/chat_ui/context.rs
 The element	Элемент
 The pasted text	Вставленный текст
@@ -6910,9 +6908,8 @@ the branch {name} has no commits	в ветке {name} нет коммитов
 {folder}/ has no files that are listed	в {folder}/ нет перечисленных файлов
 the page could not be fetched: {}	не удалось загрузить страницу: {}
 # src/chat_ui/continue_where.rs
-Continue where it stopped	Продолжить с места остановки
 The last turn did not finish.	Последний ход не завершился.
-The last turn did not finish: the restart cut it.	Последний ход не завершился: его прервал перезапуск.
+The restart cut the last turn	Перезапуск прервал последний ход
 Continue where you stopped. Your last turn was cut short, so a command or other step that it started may have finished or may still be running. Before you repeat one that changes anything, check that it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.	Продолжи с того места, где остановился. Твой последний ход был прерван, поэтому команда или другой шаг, которые он начал, могли завершиться или всё ещё выполняться. Прежде чем повторять то, что что-либо меняет, проверь, что оно не вступило в силу и не выполняется до сих пор; если не можешь определить, так и скажи, а не повторяй.
 Continue where you stopped.	Продолжи с того места, где остановился.
 Continue all {n}	Продолжить все ({n})
@@ -7014,7 +7011,7 @@ reads	чтения
 searches	поиски
 thinking	размышления
 page fetches	загрузки страниц
-edits inside the project	правки внутри проекта
+project edits	правки проекта
 +{shown} more	+ещё {shown}
 {n} ask was answered for you.	На {n} запрос ответили за вас.	На {n} запроса ответили за вас.	На {n} запросов ответили за вас.
 Always allowed in this session	Всегда разрешено в этой сессии
@@ -7026,7 +7023,7 @@ Treat these files as part of the plan	Считать эти файлы част�
 Open in Changes	Открыть в панели «Изменения»
 See these changes in the list of changes	Посмотреть эти изменения в списке изменений
 # src/chat_ui/held.rs
-This line waits for the agent and goes as soon as the agent is up.	Эта строка ждёт агента и уйдёт, как только он запустится.
+Waits for the agent, then goes.	Ждёт агента, затем уйдёт.
 Waiting for the agent	Ждём агента
 # src/chat_ui/help_card.rs
 Commands in this Thread	Команды в этом Треде
@@ -7041,14 +7038,14 @@ This folder	Эта папка
 New worktree	Новое рабочее дерево
 Existing branch	Существующая ветка
 In this folder	В этой папке
-A copy of this project is made for this task; a press on the chip keeps it in this folder	Для этой задачи создаётся копия этого проекта; нажатие на метку оставит работу в этой папке
+Works in a copy of this project; press the chip to use this folder	Работает в копии этого проекта; нажмите на метку, чтобы использовать эту папку
 , in {folder}	, в {folder}
 On {branch}	На {branch}
 {way} (a copy of this project{kept})	{way} (копия этого проекта{kept})
-Works in {project} itself: what it changes lands in your folder	Работает прямо в {project}: всё, что он меняет, попадает в вашу папку
-A branch and a folder of its own, made from {base}	Своя ветка и своя папка, созданные от {base}
-A branch and a folder of its own	Своя ветка и своя папка
-A folder of its own on a branch that is there already; archiving it keeps the branch	Своя папка на уже существующей ветке; архивирование сохранит ветку
+Works in {project} itself	Работает прямо в {project}
+Its own branch and folder, from {base}	Своя ветка и папка, от {base}
+Its own branch and folder	Своя ветка и папка
+Its own folder on that branch; archiving keeps the branch	Своя папка на этой ветке; архивирование сохранит ветку
 {branch} (at origin)	{branch} (в origin)
 On branch	На ветке
 Start from	Начать от
@@ -7067,12 +7064,10 @@ Open external link?	Открыть внешнюю ссылку?
 Open link	Открыть ссылку
 # src/chat_ui/live_line.rs
 Planning next moves	Планирует следующие шаги
-no word from the agent for {took}	от агента нет вестей уже {took}
-no word from {agent} for {took}	от {agent} нет вестей уже {took}
-the connection stalled: no word from the agent for {took}	связь зависла: от агента нет вестей уже {took}
-the connection stalled: no word from {agent} for {took}	связь зависла: от {agent} нет вестей уже {took}
-{agent} may be waiting for your answer: press Stop, then write it in the field	{agent}, возможно, ждёт вашего ответа: нажмите «Стоп», затем напишите его в поле
-{agent} has not stopped	{agent} не остановился
+no word for {took}	нет вестей уже {took}
+the connection stalled for {took}	связь зависла на {took}
+Waiting for your answer? Press Stop, then reply	Ждёт ответа? Нажмите «Стоп» и ответьте
+Not stopped yet	Ещё не остановлено
 Stopping the agent and {n} subagent	Останавливаем агента и {n} субагента	Останавливаем агента и {n} субагентов	Останавливаем агента и {n} субагентов
 Stopping the agent	Останавливаем агента
 Waiting on {n} subagent	Ждём {n} субагента	Ждём {n} субагентов	Ждём {n} субагентов
@@ -7526,7 +7521,7 @@ Command-Enter	Command-Enter
 New line	Новая строка
 # src/chat_ui/shell_line.rs
 Run this command in the terminal and show me what it prints:	Выполни эту команду в терминале и покажи, что она выведет:
-The agent is at work. Wait for it, or stop it, then run the command.	Агент работает. Дождитесь его или остановите, затем выполните команду.
+The agent is at work: wait or stop it first	Агент работает: дождитесь или остановите его
 # src/chat_ui/side/card.rs
 The Thread is still writing: this side may not have its newest words.	Тред ещё пишет: в этом побочном вопросе могут быть не самые новые слова.
 Your question goes as soon as the side is open.	Ваш вопрос уйдёт, как только откроется побочный вопрос.
@@ -7603,7 +7598,6 @@ Choose another Thread, or send the message without it	Выберите друг�
 {} has nothing in it that could be read	В {} нет ничего, что можно было бы прочитать
 # src/chat_ui/tips.rs
 Type / to see the commands of the agent	Введите / — команды агента
-Type @ to mention a file	Введите @, чтобы упомянуть файл
 {keys} opens the command palette	{keys} открывает палитру команд
 {keys} jumps to the next pane that needs you	{keys} переходит к следующей панели, которой нужны вы
 {keys} splits the pane in two	{keys} делит панель надвое
@@ -7632,7 +7626,7 @@ Tell the agent	Сказать агенту
 # src/chat_ui/undo.rs
 Undoing…	Отменяем…
 Undo the rest	Отменить остальное
-The files are as they were before this turn already	Файлы уже такие же, как до этого хода
+Already as before this turn	Уже как до этого хода
 # src/chat_ui/undrawable.rs
 The agent is not affected. Reload draws it again.	Агента это не затрагивает. Перезагрузка нарисует это снова.
 no words	нет текста
@@ -7670,7 +7664,7 @@ Sends {agent} one message that asks for it · you can stop it like any message	�
 Create the file {file} in this folder: a short guide for the coding agents that work on this project. Say what the project is, how to build, run and test it, and the conventions to follow. Read the files here first. If there is little here yet, keep it short and ask me what you need to know.	Создай в этой папке файл {file}: короткое руководство для агентов, которые пишут код в этом проекте. Опиши, что это за проект, как его собрать, запустить и проверить и каким правилам следовать. Сначала прочитай файлы в папке. Если пока там почти ничего нет, сделай файл коротким и спроси меня, что тебе нужно знать.
 # src/chat_ui/view_strips.rs
 Stopped subagent {agent}#{id}	Остановлен субагент {agent}#{id}
-Waiting for a Thread to stop · {working} of {limit} are working	Ждём, пока остановится Тред · работают {working} из {limit}
+Waiting for room · {working} of {limit} working	Ждём места · работают {working} из {limit}
 Queued	В очереди
 Reconnecting…	Переподключение…
 # src/chat_ui/view_swap.rs
@@ -7756,7 +7750,7 @@ This model is not available	Эта модель недоступна
 The model's provider has no balance left	У провайдера модели закончился баланс
 You are not signed in	Вы не вошли в аккаунт
 Signing in failed	Не удалось войти
-{agent} now runs Grok Build, so it needs your Grok sign-in. Press Open in Terminal and sign in there.	{agent} теперь работает на Grok Build, поэтому ему нужен вход в Grok. Нажмите «Открыть в Терминале» и войдите там.
+{agent} now runs Grok Build, so it needs your Grok sign-in	{agent} теперь работает на Grok Build, поэтому ему нужен вход в Grok
 Sign in to dsh in Settings, Agents. A Thread opens dsh’s own screen only with a profile named tui, which dsh does not have.	Войдите в dsh в Настройках, на странице «Агенты». Тред открывает собственный экран dsh только с профилем tui, которого у dsh нет.
 Cursio cannot open dsh’s own screen on another computer, and knows no other way to sign in to dsh.	Cursio не может открыть собственный экран dsh на другом компьютере и не знает другого способа войти в dsh.
 The connection was lost	Связь потеряна
@@ -7836,6 +7830,7 @@ It did not say why	Причину не назвал
 Thread agent	Агент Треда
 No {which} found on {on}	Не найдено: {which} ({on})
 {found}: Settings, Agents says where to get one	{found}: в настройках, на странице «Агенты», сказано, где его взять
+Settings, Agents says where to get one	В настройках, на странице «Агенты», сказано, где его взять
 # src/controls/limits_card.rs
 {plan} plan	План {plan}
 Asking {name}…	Спрашиваем {name}…
@@ -9154,13 +9149,13 @@ Press Try again to download it	Нажмите «Повторить», чтобы
 {agent} on this computer is too old for its Thread	У {agent} на этом компьютере слишком старая версия для Треда
 Update it, then try again	Обновите его и повторите
 Preparing {agent}’s Thread	Готовим Тред {agent}
-{agent} was not found on this computer, so Cursio is downloading a copy for its Thread: about {size}, once.	{agent} не найден на этом компьютере, поэтому Cursio скачивает его копию для Треда: около {size}, один раз.
-Cursio is downloading what its Thread needs: about {size}, once. It runs the {agent} that is already on this computer.	Cursio скачивает то, что нужно Треду: около {size}, один раз. Он работает с {agent}, который уже есть на этом компьютере.
+Not found on this computer: downloading a copy, about {size}, once.	Не найден на этом компьютере: скачиваем копию, около {size}, один раз.
+Downloading about {size}, once. It runs the {agent} you already have.	Скачиваем около {size}, один раз. Работает ваш {agent}.
 Downloading…	Скачиваем…
 Downloading… {span}, {done} of about {size}	Скачиваем… {span}, {done} из примерно {size}
 Downloading… {span}	Скачиваем… {span}
 Update in Terminal	Обновить в Терминале
-Cursio is downloading what {agent}’s Thread needs, once.	Cursio скачивает то, что нужно Треду {agent}, один раз.
+Downloading what the Thread needs, once.	Скачиваем то, что нужно Треду, один раз.
 {why}. Your question: {question}	{why}. Ваш вопрос: {question}
 The files were not put back: {why}	Файлы не возвращены: {why}
 {shown} more file was not attached	Ещё {shown} файл не приложен	Ещё {shown} файла не приложено	Ещё {shown} файлов не приложено

@@ -110,7 +110,7 @@ fn a_gap_that_is_over_in_a_blink_does_not_make_the_line_blink() {
 fn a_notice_that_no_row_can_say_is_still_the_lines_to_say() {
     // A thought is at work (the line has no verb to repeat) and the agent has told nothing for a minute: the silence is no row's words.
     let (mut live, t0) = (Live::default(), Instant::now());
-    let silent = Facts { news: 1, agent: "Claude Code", ..by_a_row_with_no_words() };
+    let silent = Facts { news: 1, ..by_a_row_with_no_words() };
     live.lay(Some(&silent), t0, true);
     assert!(live.lay(Some(&silent), at(t0, 30_000), true).line.is_none(), "a half minute of work in a thought is said by the thought");
     let shown = live.lay(Some(&silent), at(t0, 61_000), true).line.expect("the silence of a minute is the line's, in the frame in which it is due: a notice waits for no 300 ms");
@@ -128,7 +128,7 @@ fn by_a_row_with_no_words() -> Facts {
 #[test]
 fn a_wait_for_an_answer_and_a_stop_that_was_not_heard_are_the_lines_to_say() {
     let (mut live, t0) = (Live::default(), Instant::now());
-    let waits = Facts { waits: true, news: 1, agent: "Codex", ..by_a_row_with_no_words() };
+    let waits = Facts { waits: true, news: 1, ..by_a_row_with_no_words() };
     live.lay(Some(&waits), t0, true);
     assert!(live.lay(Some(&waits), at(t0, 19_999), true).line.is_none(), "a thought that waits is the thought's own until 20 s");
     let shown = live.lay(Some(&waits), at(t0, 20_000), true).line.expect("after 20 s a thought that waits for the person is said, in the frame in which it is due");

@@ -77,10 +77,10 @@ pub(super) fn due(standing: &Standing) -> bool {
         && large(standing.context, standing.window)
 }
 
-/// What the card says under its title: how long the Thread has been quiet and how much it holds, and what compacting does.
+/// What the card says under its title: how long the Thread has been quiet and how much it holds.
 pub(super) fn body_words(idle: Duration, context: u64) -> String {
     tr_f!(
-        "It holds about {count} tokens and has been quiet for {span}. Compacting sums it up, so your next message reads less",
+        "About {count} tokens, quiet for {span}",
         count = cache_hint::about_words(context),
         span = crate::elapsed::span(idle.as_secs())
     )

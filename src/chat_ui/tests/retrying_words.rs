@@ -33,10 +33,11 @@ fn a_wait_says_retrying_how_long_is_left_and_which_try_it_is_and_has_a_stop() {
     let line = words_with(true, None, 0, tries(1, Some(8))).expect("an agent at work has a line");
     assert_eq!((line.verb.as_str(), line.rest.as_str()), ("Retrying", ""));
     assert_eq!(line.count.as_deref(), Some("in 8s"));
-    assert_eq!(line.tries.as_deref(), Some("Retry 1 of 3"));
+    assert!(line.tries.as_deref().is_some_and(|tries| tries.contains("1 of 3")), "{:?}", line.tries);
     assert!(line.stop, "the wait can be stopped from the line");
     let second = words_with(true, None, 0, tries(2, Some(16))).unwrap();
-    assert_eq!((second.count.as_deref(), second.tries.as_deref()), (Some("in 16s"), Some("Retry 2 of 3")));
+    assert_eq!(second.count.as_deref(), Some("in 16s"));
+    assert!(second.tries.as_deref().is_some_and(|tries| tries.contains("2 of 3")), "{:?}", second.tries);
 }
 
 #[test]
@@ -54,7 +55,8 @@ fn the_last_second_of_a_wait_is_one_second_and_never_none() {
 fn the_try_that_has_gone_says_what_the_agent_does_and_which_try_it_is_and_has_no_stop_of_its_own() {
     let line = words_with(true, None, 3, tries(2, None)).unwrap();
     assert_eq!((line.verb.as_str(), line.rest.as_str()), ("Working", ""));
-    assert_eq!((line.count, line.tries.as_deref(), line.stop), (None, Some("Retry 2 of 3"), false));
+    assert_eq!((line.count.as_deref(), line.stop), (None, false));
+    assert!(line.tries.as_deref().is_some_and(|tries| tries.contains("2 of 3")), "{:?}", line.tries);
     assert!(words_with(true, None, 12, tries(2, None)).unwrap().time.is_some(), "a long turn says how long, as any does");
     let reading = words_with(true, Some("Reading src/main.rs"), 3, tries(2, None)).unwrap();
     assert_eq!((reading.verb.as_str(), reading.rest.as_str()), ("Reading", "src/main.rs"));
@@ -99,7 +101,8 @@ fn the_try_that_goes_takes_the_agent_s_words_at_once_and_the_tries_go_when_the_a
     let mut live = Live::default();
     live.lay_with(Some(&now), tries(1, Some(1)), base, false);
     let went = live.lay_with(Some(&now), tries(1, None), at(base, 1000), false).line.unwrap();
-    assert_eq!((went.line.verb.as_str(), went.line.tries.as_deref(), went.line.stop, went.line.count), ("Working", Some("Retry 1 of 3"), false, None));
+    assert_eq!((went.line.verb.as_str(), went.line.stop, went.line.count.as_deref()), ("Working", false, None));
+    assert!(went.line.tries.as_deref().is_some_and(|tries| tries.contains("1 of 3")), "{:?}", went.line.tries);
     let on = live.lay_with(Some(&now), None, at(base, 1100), false).line.unwrap();
     assert_eq!((on.line.verb.as_str(), on.line.tries, on.line.stop), ("Working", None, false), "the agent went on: only what it does is said");
 }

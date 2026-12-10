@@ -1,4 +1,4 @@
-//! The note that a Codex Thread says first (`Codex cannot use Cursio's question card, so where it needs an answer it asks in words.`, `door.rs`
+//! The note that a Codex Thread says first (`Codex asks in words, not with a card`, `door.rs`
 //! `say_no_address`) is never lost to the time that the agent takes to answer `initialize` (fix234_codex_note_race: two golden pictures of a Codex Thread
 //! differed by that note and it was taken for a race of the note and `Hello`). The engine says it in the frame the agent is up, AFTER
 //! `Hello { ready: true }` (`session.rs`, `session_ready`), and the log drops an engine note only when it comes BEFORE that `Hello`, so a message said while
@@ -26,7 +26,7 @@ fn session_answer() -> Value {
 }
 
 fn is_the_note(item: &chat::Item) -> bool {
-    matches!(item, chat::Item::Note { text, bad: false } if text.starts_with("Codex cannot use Cursio's question card, so where it needs an answer it asks in words."))
+    matches!(item, chat::Item::Note { text, bad: false } if text.lines().nth(1).is_some_and(|reason| reason.starts_with("Codex does not take tools at an address")))
 }
 
 /// What the program told since the last look is heard by the log, in order, and kept for the test to read the order of.
@@ -55,7 +55,7 @@ fn a_message_said_before_the_answer_to_initialize_leaves_the_note_of_codex_in_th
     apply_told(&mut talk, &mut log, &mut all);
     // The order of what the window was told: the agent is up first and the note after it, never before.
     let up_at = all.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("the agent said it is up");
-    let note_at = all.iter().position(|event| matches!(event, chat::Event::Note { text, bad: false } if text.starts_with("Codex cannot use"))).expect("the note was told");
+    let note_at = all.iter().position(|event| matches!(event, chat::Event::Note { text, bad: false } if text.lines().nth(1).is_some_and(|reason| reason.starts_with("Codex does not take tools at an address")))).expect("the note was told");
     assert!(up_at < note_at, "the note is said after `Hello {{ ready: true }}`: {all:?}");
     // The log holds it, above the message that was said before it, which the agent is given once it is up.
     let note = log.items.iter().position(is_the_note).unwrap_or_else(|| panic!("the note is in the log: {:?}", log.items));

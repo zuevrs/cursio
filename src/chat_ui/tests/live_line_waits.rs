@@ -155,7 +155,7 @@ fn a_stop_that_the_agent_has_not_heard_is_said_beside_its_words_in_the_same_line
 fn a_stop_has_no_quiet_words_and_no_words_of_a_wait_for_an_answer_beside_it() {
     let base = Instant::now();
     let mut live = Live::default();
-    let waiting = Facts { doing: Some("Thinking".into()), agent: "Codex", waits: true, news: 7, ..Facts::default() };
+    let waiting = Facts { doing: Some("Thinking".into()), waits: true, news: 7, ..Facts::default() };
     live.lay(Some(&waiting), base, true);
     let late = live.lay(Some(&waiting), at(base, 25_000), true).line.expect("the line stands").line;
     assert!(late.waits.is_some(), "the premise: after twenty seconds without a word the line says that the agent may wait for an answer");
