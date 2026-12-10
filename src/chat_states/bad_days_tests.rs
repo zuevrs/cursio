@@ -270,3 +270,42 @@ fn the_card_of_a_session_that_a_program_too_old_for_its_start_line_could_not_go_
     let other = card_names(cx, who, &command, ended("Error: connect ECONNREFUSED 127.0.0.1:8080".to_string()));
     assert!(has(&other, "chat-state-retry") && !has(&other, "chat-state-open-agents"), "{who}: {other:?}");
 }
+
+#[test]
+fn what_copy_details_copies_is_the_reason_and_the_words_behind_details_and_nothing_else() {
+    let lines = vec!["error: unknown option '--acp'".to_string(), "Usage: agent [options]".to_string()];
+    assert_eq!(details_to_copy("This agent is too old", &lines), "This agent is too old\n\nerror: unknown option '--acp'\nUsage: agent [options]");
+    // Nothing behind `Details`: the reason alone. No reason: the words alone. Neither: nothing.
+    assert_eq!(details_to_copy(" This agent is gone \n", &[]), "This agent is gone");
+    assert_eq!(details_to_copy("", &lines), lines.join("\n"));
+    assert_eq!(details_to_copy("", &[]), "");
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_start_with_words_behind_details_has_copy_details_and_the_press_copies_the_reason_and_the_words(cx: &mut gpui_kit::TestAppContext) {
+    use crate::chat::Event;
+    let said = "no session: Resource not found";
+    let told = |said: &str| {
+        vec![
+            Event::Reset,
+            Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: Some("older-session".into()) },
+            Event::Note { text: said.into(), bad: true },
+            Event::Over,
+        ]
+    };
+    let room = super::window_tests::room_of(cx, true, told(said));
+    let seen = super::window_tests::spots(cx, room.handle);
+    assert!(seen.contains_key("chat-state-details") && seen.contains_key("chat-state-copy-details"), "the word that copies is there where Details is: {seen:?}");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string())));
+    super::window_tests::click(cx, room.handle, "chat-state-copy-details");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).expect("the press copied something");
+    // The card reads the words as the Thread keeps them (`failure_words`: without the engine's own prefix and without the id of the session).
+    let words = failure_words(said, Some("older-session"));
+    assert!(copied.starts_with(&reason_line("Claude Code", &words)), "the reason, as the card says it, comes first: {copied}");
+    assert!(copied.contains("Resource not found"), "and the agent's words follow it: {copied}");
+    drop(room);
+    // A card with nothing behind `Details` has nothing to copy and no such word.
+    let room = super::window_tests::room_of(cx, true, told("it stopped before it was up"));
+    let seen = super::window_tests::spots(cx, room.handle);
+    assert!(!seen.contains_key("chat-state-details") && !seen.contains_key("chat-state-copy-details"), "{seen:?}");
+}

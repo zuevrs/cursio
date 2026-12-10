@@ -426,6 +426,19 @@ pub(crate) fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
     lines
 }
 
+/// What `Copy details` puts on the clipboard from the card of a Thread that did not open: the reason as the card says it, then the lines that stand behind `Details` as they stand there
+/// (`detail_lines`: none that carries a path of the person's own). The line that started the program is not in it, for a person's own line may carry a key.
+pub(crate) fn details_to_copy(reason: &str, lines: &[String]) -> String {
+    let (reason, said) = (reason.trim(), lines.join("\n"));
+    if said.trim().is_empty() {
+        reason.to_string()
+    } else if reason.is_empty() {
+        said
+    } else {
+        format!("{reason}\n\n{said}")
+    }
+}
+
 /// The words that say the agent shows nothing of the session, which it remembers.
 pub fn silent_line(who: &str) -> String {
     let who = if who.is_empty() { tr!("The agent") } else { who };

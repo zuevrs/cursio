@@ -861,6 +861,21 @@ impl States {
                 })),
             || "chat-state-details".to_string(),
         );
+        // The quiet word beside `Details`, where there is something behind it: the reason and the program's words go on the clipboard in one press, to send on (the card of a failed turn has the same word).
+        let copy_text = details_to_copy(&reason, &lines);
+        let copy = named(
+            div()
+                .id("chat-state-copy")
+                .cursor_pointer()
+                .text_size(px(META))
+                .text_color(dim)
+                .hover(move |style| style.text_color(theme.text))
+                .child(SharedString::from(tr!(words::COPY_DETAILS)))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_text.clone()));
+                }),
+            || "chat-state-copy-details".to_string(),
+        );
         let shown = (self.open && !lines.is_empty()).then(|| {
             named(
                 // The program's own words, selectable: they are what a person copies to look the failure up or to send it on.
@@ -1019,7 +1034,7 @@ impl States {
             }))
             .children(install_note.map(|note| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(tr!(note))), || "chat-ended-install-note".to_string())))
             .children(refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string())))
-            .when(!lines.is_empty(), |card| card.child(toggle).children(doing).children(shown));
+            .when(!lines.is_empty(), |card| card.child(div().flex().items_center().gap(px(S3)).child(toggle).child(copy)).children(doing).children(shown));
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
     }
 
