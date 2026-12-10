@@ -139,6 +139,11 @@ pub struct Tool {
     inks: Vec<Inked>,
     /// The paths of the diffs that the call has told so far (`Tool::made_in`): the disk is looked at for a file when its diff is first told, and not again.
     sighted: Vec<String>,
+    /// What the file that a call writes whole held before the call began, as the call names the file and as the text was (`Tool::look_before`): the diff of such a call says no old text, and a file that the
+    /// agent overwrites would be told as every line of it put in and none taken out.
+    before: Option<(String, String)>,
+    /// Whether the disk was asked for `before`: once, at the first telling that names the file while the call has not ended.
+    looked: bool,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
@@ -196,6 +201,41 @@ fn is_not_there(path: &str, folder: &std::path::Path) -> bool {
         && std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Whether the name of a file is one that keeps secrets (a dotenv file, a key, a token, a credential): its text is never read to be told as what a write took away.
+fn keeps_secrets(path: &std::path::Path) -> bool {
+    let name = path.file_name().map(|name| name.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    name.starts_with(".env")
+        || name.starts_with("id_")
+        || [".pem", ".key", ".p12", ".pfx", ".keystore", ".kdbx"].iter().any(|end| name.ends_with(end))
+        || ["secret", "token", "credential", "password", "passwd", "private"].iter().any(|word| name.contains(word))
+}
+
+/// The text that the file `file` of the project `folder` holds now: a plain file below the folder (not a link, and not a path that a link takes out of it) of at most `MOST_BEFORE` bytes, which is text and is not one
+/// that keeps secrets. None for anything else, which is then told as the agent told it.
+fn read_before(file: &str, folder: &std::path::Path) -> Option<String> {
+    use std::io::Read as _;
+    if folder.as_os_str().is_empty() {
+        return None;
+    }
+    let path = folder.join(file);
+    if crate::os_fs::is_far_from(&path, Some(folder)) || keeps_secrets(&path) {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MOST_BEFORE {
+        return None;
+    }
+    if !std::fs::canonicalize(&path).ok()?.starts_with(std::fs::canonicalize(folder).ok()?) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path).ok()?.take(MOST_BEFORE + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MOST_BEFORE || bytes.iter().take(8000).any(|byte| *byte == 0) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 impl Tool {
     /// Takes in the table of colours that an update came with (`wire::INK`): each line of it that the call has not got yet, up to `MOST_INKS` lines for the call.
     fn take_inks(&mut self, table: &Value) {
@@ -239,6 +279,40 @@ impl Tool {
             }
         }
         made
+    }
+
+    /// Whether the call writes a file whole, by what the agent calls the tool (`Write` of Claude Code, `write_file`, `create_file`): the new text of its diff is then the file, and not a piece of it.
+    fn writes_whole(&self) -> bool {
+        self.kind == "edit"
+            && self.name.as_deref().is_some_and(|name| matches!(name.trim().to_ascii_lowercase().as_str(), "write" | "write_file" | "create_file"))
+    }
+
+    /// Reads the file that the call writes whole, once, at the first telling that names it and before the call has ended. The agent has not written it yet when its input is first said (it asks first, or the input comes
+    /// as the model makes it), and the engine runs where the agent does, so the disk says what the file was. A file that is not there is a file that the call makes (`made_in`), and says nothing here. A session that is
+    /// told again from its past (`live` is false: no turn of ours has begun) tells calls that were made long ago, and the disk says what the file is now and not what it was.
+    fn look_before(&mut self, folder: &std::path::Path, live: bool) {
+        if !live || self.looked || self.ended || matches!(self.status.as_str(), "completed" | "failed") || !self.writes_whole() {
+            return;
+        }
+        let Some(file) = self.named_file() else { return };
+        self.looked = true;
+        self.before = read_before(&file, folder).map(|text| (file, text));
+    }
+
+    /// Puts the text that the file held before the call into the diffs of `content` that say no old text and are of that file, so that what the call changed is the lines that differ and not every line of the file. A diff
+    /// whose new text is what the file held is left as it was: the file was written before it was looked at.
+    fn fill_before(&mut self, content: &mut [Value], folder: &std::path::Path) {
+        let Some((file, old)) = self.before.take() else { return };
+        let place = folder.join(&file);
+        for entry in content {
+            let of_the_file = text(entry, "type") == Some("diff")
+                && entry.get("oldText").is_none_or(Value::is_null)
+                && text(entry, "path").is_some_and(|path| folder.join(path) == place)
+                && text(entry, "newText") != Some(old.as_str());
+            if of_the_file && let Some(fields) = entry.as_object_mut() {
+                fields.insert("oldText".to_string(), Value::String(old.clone()));
+            }
+        }
     }
 
     /// The lines in colour that are lines of what the call is shown with: its details, and the whole of what it printed where that is told. A line that is said in colour and is
@@ -436,6 +510,8 @@ const MOST_JOBS: usize = 64;
 const MOST_INKS: usize = crate::escapes::MOST_INKED;
 /// How many paths of its diffs a call remembers having been told (`Tool::made_in`): a diff of one beyond them is looked at each time that it is told, which is no more than the disk says at that time.
 const MOST_SIGHTED: usize = 64;
+/// How large a file may be for the text it held to be read before an agent writes it whole (`Tool::look_before`): a file past this is told as the agent told it.
+const MOST_BEFORE: u64 = 256 * 1024;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
 /// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
 /// window a list to draw and a server a history to keep; a real turn has a handful. The red ones are counted apart, so that a flood of quiet notes never
@@ -1969,6 +2045,8 @@ impl Transcript {
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
         }
+        // What a file that this call writes whole held before it (`Tool::look_before`).
+        tool.look_before(&self.folder, self.turned);
         // The files that this call makes (b2595): told when their diffs are first told, which is before the agent writes them.
         if let Some(content) = update.get("content").and_then(Value::as_array) {
             for path in tool.made_in(content, &self.folder) {
@@ -2016,6 +2094,8 @@ impl Transcript {
             if !parent_ok {
                 shown.content.retain(|entry| text(entry, "type") != Some("diff"));
             }
+            // A file that was written whole over the one that was there is told as the lines that differ (`Tool::look_before`).
+            tool.fill_before(&mut shown.content, &self.folder);
             // The end of a helper's card that Claude Code's adapter worded for the model is the helper's report, or nothing (`child::without_model_words`).
             if is_root_subagent {
                 child::without_model_words(&mut shown.content, self.handbacks.remove(id));
@@ -2568,6 +2648,8 @@ mod hostile_tests;
 mod made_files_tests;
 #[cfg(test)]
 mod far_apart_tests;
+#[cfg(test)]
+mod overwrite_told_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
