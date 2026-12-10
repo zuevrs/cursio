@@ -117,7 +117,7 @@ pub(in crate::settings_ui) use allowed::FRAME_ALLOWED;
 pub(in crate::settings_ui) const FRAME_FILES: (&str, &str) = (tr_const!("Files"), "settings file open sessions earlier history project resume kept");
 pub(in crate::settings_ui) const FRAME_PROGRAM: (&str, &str) = (
     tr_const!("Program and models"),
-    "program flags model id models list typed homepage command run runs show hide about computers another computer",
+    "program flags model id models list typed usage limits stats homepage command run runs show hide about computers another computer",
 );
 /// What the fold of the page of an agent says is in it, under its title.
 pub(in crate::settings_ui) const AGENT_MORE_ABOUT: &str = tr_const!("Rarely changed: the menu, tools, files and program");

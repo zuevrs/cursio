@@ -55,6 +55,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Screen("/rule"),
     hooks: super::own_screen::Way::Unknown,
     allowed: super::own_screen::Way::Unknown,
+    tasks: super::own_screen::Way::Screen("/jobs"),
 };
 
 pub const SPEC: VendorSpec = VendorSpec {

@@ -125,7 +125,9 @@ fn codex_reads_its_toml_with_comments_and_the_nested_key_of_the_network() {
     // The servers are in the same file: it is read for them once, and each shows what it is.
     assert_eq!(facts.servers.len(), 3, "{:?}", facts.servers);
     assert!(server(&facts, "cursio").ours);
-    assert_eq!(server(&facts, "files").on, Some(false));
+    // Mended to the new fact: the server's own flag is Codex's `enabled`, which is a switch that Cursio may turn (it was `on: Option<bool>`, read by this test alone).
+    assert_eq!(server(&facts, "files").switch, ServerSwitch::Off);
+    assert_eq!(server(&facts, "local").switch, ServerSwitch::Cannot(NoSwitch::Project), "a server of the project's own file is the project's to change");
     assert_eq!(server(&facts, "local").how, "mcp.example.com:8443");
     // The override comes first in its folder, and AGENTS.md beside it is not read; the project has none.
     assert_eq!(rule(&facts, "~/.codex/AGENTS.override.md").state, RuleState::Read);

@@ -413,20 +413,21 @@ impl Engine {
                 // row of the roster and no row of the Thread: the call that began it has its card there already (`toolCallId`, and the one of a command that keeps
                 // running is the very card that holds its output, with the task's id the same), and a second row of the kind of a child would take its place (b2482).
                 let task = kind == "async_task_spawned";
-                let id = text(update, "subagentId")
+                let told_id = text(update, "subagentId")
                     .or_else(|| text(update, "subagentSessionId"))
                     .or_else(|| text(update, "asyncTaskId"))
                     .or_else(|| text(update, "taskId"))
                     .or_else(|| text(update, "toolCallId"))
-                    .or_else(|| text(update, "id"))
-                    .unwrap_or("subagent")
-                    .to_string();
+                    .or_else(|| text(update, "id"));
+                let id = told_id.unwrap_or("subagent").to_string();
+                // A helper that the agent did not name is `Subagent`; a background task that it did not name is left with no name at all, and the tray says that it has none, since the agent never
+                // called it a subagent.
                 let title = text(update, "title")
                     .or_else(|| text(update, "description"))
                     .or_else(|| text(update, "task"))
                     .or_else(|| text(update, "prompt"))
                     .or_else(|| text(update, "name"))
-                    .unwrap_or("Subagent")
+                    .unwrap_or(if task { "" } else { "Subagent" })
                     .to_string();
                 let agent = text(update, "subagentType")
                     .or_else(|| text(update, "agentType"))
@@ -455,8 +456,10 @@ impl Engine {
                     detached: task,
                     // What the frame says it can do: the tray draws the agent's own Stop only for a task whose frame said `canStop: true`, and says what kind it is as the agent calls it
                     // (`task` where it said none). A row with a kind is a background task of the agent's; a helper that runs apart (omp's) has none.
-                    can_stop: task && update.get("canStop").and_then(Value::as_bool) == Some(true),
+                    // A task that came with no id of the agent's own has none to be stopped by: the press would name a task that the agent never heard of.
+                    can_stop: task && told_id.is_some() && update.get("canStop").and_then(Value::as_bool) == Some(true),
                     task_type: task.then(|| text(update, "taskType").map_or_else(|| "task".to_string(), |kind| cut(kind, 40))),
+                    output_file: task.then(|| text(update, "outputFilePath").filter(|path| !path.trim().is_empty()).map(|path| cut(path, 500))).flatten(),
                     ..plan::Subagent::default()
                 };
                 if self.chat.roster.told_by_task(&id, vec![sub]) {
@@ -479,7 +482,7 @@ impl Engine {
                 let note = crate::wire::SubagentNote {
                     id,
                     name: agent,
-                    task: Some(title),
+                    task: Some(title).filter(|title| !title.is_empty()),
                     activity: None,
                     done: false,
                 };
@@ -516,7 +519,7 @@ impl Engine {
                     .or(known_title)
                     .or_else(|| summary.map(str::to_string))
                     .or_else(|| text(update, "activity").map(str::to_string))
-                    .unwrap_or_else(|| "Subagent".to_string());
+                    .unwrap_or_else(|| if task { String::new() } else { "Subagent".to_string() });
                 let activity = summary
                     .or_else(|| text(update, "activity"))
                     .or_else(|| text(update, "description"))
@@ -570,8 +573,8 @@ impl Engine {
                 let note = crate::wire::SubagentNote {
                     id,
                     name: agent,
-                    task: Some(title),
-                    activity: (!done).then_some(activity),
+                    task: Some(title).filter(|title| !title.is_empty()),
+                    activity: (!done && !activity.is_empty()).then_some(activity),
                     done,
                 };
                 self.tell(Told { subagent: Some(note), ..Told::default() }, out);

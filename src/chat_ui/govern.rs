@@ -806,62 +806,109 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The chip of the foot row that says that asks are answered for the user: one press and they are asked again. It is a chip of what the Thread was given (`strip::stands`), after the Tools
-    /// chip, and the same press is a row of the overflow's list where the row has no room for it (`allow_row`). Nothing where nothing was allowed.
+    /// The chip of the foot row that says that asks are answered for the user: a chip of what the Thread was given (`strip::stands`), after the Tools chip, whose list says each kind of call that was
+    /// allowed for the session with a `Forget` for it (`allowed_menu`), and the same rows are in the overflow's list where the row has no room for the chip. A press on the chip asks nothing again by
+    /// itself. Nothing where nothing was allowed: a Thread that was never told to allow anything says nothing of it.
     pub(super) fn allow_entry(&mut self, place: usize, cx: &mut Context<Self>) -> Option<slots::Entry> {
         if self.session_allowed_tools.is_empty() {
             return None;
         }
         let theme = self.theme;
-        let foot = field::foot_ink(theme);
-        let mut keys: Vec<&String> = self.session_allowed_tools.iter().collect();
-        keys.sort();
-        let words = keys.iter().map(|key| words_of_key(key)).collect::<Vec<_>>().join(", ");
+        let kinds = self.allowed_for_session();
         let answered = match self.govern.auto {
             0 => String::new(),
-            count => format!(" {}", tr_n!(count, "{n} ask was answered for you.", "{n} asks were answered for you.")),
+            count => tr_n!(count, "{n} ask was answered for you.", "{n} asks were answered for you.").to_string(),
         };
-        let count = self.session_allowed_tools.len();
-        let view = cx.entity().downgrade();
-        let row_view = view.clone();
-        let handle = self.stop_handle("chat-footer-allow-reset", cx);
-        let chip = div()
-            .id("chat-footer-allow-chip")
-            .group(field::FOOT_GROUP)
-            .flex_none()
+        let button = Button::new("chat-footer-allow-pill")
+            .custom(field::foot_variant(theme, cx))
+            .compact()
+            .with_size(Size::XSmall)
             .h(px(field::FOOT_CHIP))
             .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            // The small corner of the ladder, as the chips of the line have it (the chip is 20 high).
             .shaped(Form::Chip)
-            .text_color(foot.rest)
-            .cursor_pointer()
-            .hover(|style| style.text_color(foot.pointed))
-            .tooltip(widgets::tip_with(
-                tr!("Always allowed in this session").to_string(),
-                tr_f!("{words}.{answered} Press to be asked again.", words = words, answered = answered),
-                theme,
-            ))
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
-            })
-            .child(field::foot_picture(assets::ZAP, crate::controls::ICON_SMALL, theme))
-            .child(field::foot_words(SharedString::from(tr_f!("Allowing {}", count))))
-            .child(field::foot_picture(assets::CLOSE, crate::controls::ICON_SMALL, theme));
-        let chip = named(crate::controls::key_stop(chip, &handle, "chat-footer-allow-reset", &theme), || "chat-footer-allow-reset".to_string());
-        Some(slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(move |menu, _, _| menu.item(allow_row(&row_view, count))))
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-footer-allow"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .child(field::foot_picture(assets::ZAP, crate::controls::ICON_SMALL, theme))
+                    .child(field::foot_words(SharedString::from(tr_f!("Allowing {}", kinds.len()))).min_w_0().truncate()),
+            );
+        let button = field::foot_chip(button, theme);
+        let view = cx.entity().downgrade();
+        let (live, mono) = (self.card_theme.clone(), self.mono.clone());
+        let menu = allowed_menu(view.clone(), kinds.clone(), mono.clone(), live.clone());
+        let tip = if answered.is_empty() { tr!("Press to see them, or to be asked again").to_string() } else { answered };
+        let chip = named(widgets::list_button("chat-footer-allow", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Always allowed in this session").to_string(), tip, theme)), || "chat-footer-allow".to_string());
+        Some(slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(allowed_menu(view, kinds, mono, live)))
     }
 }
 
-/// The chip of what was allowed as a row of the overflow's list, for a row that has no room for the chip: its words, and the press that the chip has (everything is asked about again).
-fn allow_row(view: &WeakEntity<ChatView>, count: usize) -> PopupMenuItem {
+/// The list of the chip of what was allowed, and the same rows in the overflow's list: its head, a row for each kind of call that was allowed for the session in the order of the keys, and,
+/// where there is more than one, the row that asks about all of them again.
+fn allowed_menu(view: WeakEntity<ChatView>, kinds: Vec<(String, String)>, mono: SharedString, live: LiveTheme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(240.0)).max_w(px(360.0)).max_h(px(360.0)).scrollable(true);
+        menu = menu.item(PopupMenuItem::label(tr!("Allowed for this session")));
+        for (key, words) in &kinds {
+            menu = menu.item(allow_kind_row(&view, key, words, &mono, live.clone()));
+        }
+        if kinds.len() > 1 {
+            menu = menu.separator().item(allow_all_row(&view));
+        }
+        menu
+    }
+}
+
+/// One kind of call that was allowed for the session, as a row of the list: what it is in words (a command as it is typed, in the font of the terminal; a kind in words begins a sentence) and
+/// `Forget` at its right, after which the Thread asks about that kind again and the other kinds stay allowed. Nothing is sent to the agent. Named `chat-allowed-{kind}`.
+fn allow_kind_row(view: &WeakEntity<ChatView>, key: &str, words: &str, mono: &SharedString, live: LiveTheme) -> PopupMenuItem {
+    let name = format!("chat-allowed-{}", crate::probe::slug(key, || "kind".to_string()));
+    let command = words.strip_prefix('`').and_then(|rest| rest.strip_suffix('`')).map(str::to_string);
+    let said = SharedString::from(command.clone().unwrap_or_else(|| first_capital(words)));
+    let (forget, mono) = (SharedString::from(tr!("Forget")), mono.clone());
+    let (view, key) = (view.clone(), key.to_string());
+    crate::controls::menu_item(move |_, _| {
+        let theme = live.get();
+        let one = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_color(theme.text)
+            .when(command.is_some(), |one| one.font_family(mono.clone()))
+            .child(said.clone());
+        let row = div()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .text_size(px(MENU_WORDS))
+            .child(one)
+            .child(div().flex_none().text_size(px(META)).text_color(dim(theme)).child(forget.clone()));
+        let name = name.clone();
+        named(row, move || name.clone())
+    })
+    .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| this.forget_allowed(&key, cx)).ok();
+    })
+}
+
+/// The row of the list that asks about every kind again (`reset_allowed`), for a Thread that was told to allow more than one.
+fn allow_all_row(view: &WeakEntity<ChatView>) -> PopupMenuItem {
     let view = view.clone();
-    let words = SharedString::from(tr_f!("Allowing {}", count));
-    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-more-allowing".to_string())).on_click(move |_, _, cx| {
+    let words = SharedString::from(tr!("Ask again for all"));
+    crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words.clone()), || "chat-allowed-reset".to_string())).on_click(move |_, _, cx| {
         view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
     })
+}
+
+/// The words with their first letter a capital, for a line that begins a sentence.
+fn first_capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// What the banner says of a turn that went outside its plan, with the two ways on, or the quiet line that is left when the user accepted

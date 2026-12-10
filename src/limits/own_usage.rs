@@ -1,5 +1,5 @@
-//! The agents whose plan windows nothing here reads, but whose own screen says what they have used (b4767): Cursor Agent, Devin, Gemini CLI, Grok and OpenCode keep it behind a command of their own
-//! screen (`/usage`, `/session-stats`, `/stats`). Their files carry no plan window that Cursio could read, and a call to a service of theirs with the person's login is never made (Cursio reaches an agent only through the agent's own program), so the
+//! The agents whose plan windows nothing here reads, but whose own screen says what they have used (b4767): Cursor Agent, Devin, Droid, Gemini CLI, Grok and OpenCode keep it behind a command of their own
+//! screen (`/usage`, `/session-stats`, `/limits`, `/stats`). Their files carry no plan window that Cursio could read, and a call to a service of theirs with the person's login is never made (Cursio reaches an agent only through the agent's own program), so the
 //! Subscriptions page does what it can truthfully do: it names the word, for each of them that is on this computer, and the Thread says where that screen is when the word is typed
 //! (`chat_offer::Said::Away`). The numbers stay the agent's own output: nothing is read, fetched or kept here.
 
@@ -10,6 +10,8 @@ use crate::vendors::VendorId;
 const WORDS: &[(VendorId, &[&str])] = &[
     (VendorId::Cursor, &["usage"]),
     (VendorId::Devin, &["usage", "session-stats"]),
+    // Droid's `/limits` is what its plan allows and `/stats` what was used; both are on its card's list of the commands that only its screen has.
+    (VendorId::Droid, &["limits", "stats"]),
     (VendorId::Gemini, &["stats"]),
     (VendorId::Grok, &["usage"]),
     // OpenCode's `/usage` is its limits dialog and its `/stats` the statistics of what was used; its ACP carries neither (a Thread of it has only the cost and the context of the session).
@@ -19,6 +21,8 @@ const WORDS: &[(VendorId, &[&str])] = &[
 /// An agent that says what it used in its own screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnUsage {
+    /// Whose it is: the card that its page of Settings and the press that starts it in a new tab are read from.
+    pub vendor: VendorId,
     /// The agent as the window says it (`Gemini CLI`).
     pub name: &'static str,
     /// The commands of its screen that say what it used, as bare names (`usage`).
@@ -26,6 +30,11 @@ pub struct OwnUsage {
 }
 
 impl OwnUsage {
+    /// The first of the words: the one that a press on the door names (`/usage`).
+    pub fn first(&self) -> &'static str {
+        self.words.first().copied().unwrap_or_default()
+    }
+
     /// The commands as a person types them in the agent's own screen: `/usage`, or `/usage or /session-stats` where it has two.
     pub fn typed(&self) -> String {
         let said: Vec<String> = self.words.iter().map(|word| format!("/{word}")).collect();
@@ -40,8 +49,14 @@ pub fn installed() -> Vec<OwnUsage> {
     WORDS
         .iter()
         .filter(|(id, _)| is_here(*id) && !crate::limits::can_ask_here(id.spec().display_name))
-        .map(|(id, words)| OwnUsage { name: id.spec().display_name, words })
+        .map(|(id, words)| OwnUsage { vendor: *id, name: id.spec().display_name, words })
         .collect()
+}
+
+/// The own usage of one agent, where it is on this computer and nothing here asks it for its plan: what the Usage page names for it and what its own page in Settings opens a door to.
+/// None for an agent that has no word of its screen for it, and for one that is asked (it has a card of its own with the sign).
+pub fn of(vendor: VendorId) -> Option<OwnUsage> {
+    installed().into_iter().find(|own| own.vendor == vendor)
 }
 
 /// Whether the program of an agent is on this computer: one look at the folders for all of them.
@@ -139,6 +154,22 @@ mod tests {
         let _here = present_in_test(&[VendorId::OpenCode, VendorId::Gemini]);
         let said: Vec<(&str, String)> = installed().iter().map(|own| (own.name, own.typed())).collect();
         assert_eq!(said, [("Gemini CLI", "/stats".to_string()), ("OpenCode", "/usage or /stats".to_string())]);
+    }
+
+    #[test]
+    fn droid_names_its_limits_and_its_statistics_between_devin_and_gemini() {
+        let _here = present_in_test(&[VendorId::Gemini, VendorId::Droid, VendorId::Devin]);
+        let said: Vec<(&str, String)> = installed().iter().map(|own| (own.name, own.typed())).collect();
+        assert_eq!(said, [("Devin", "/usage or /session-stats".to_string()), ("Droid", "/limits or /stats".to_string()), ("Gemini CLI", "/stats".to_string())]);
+    }
+
+    #[test]
+    fn one_agents_door_is_found_by_its_card_and_only_where_it_is_here() {
+        assert!(of(VendorId::Droid).is_none(), "an agent that is not here has no screen to name a word of");
+        let _here = present_in_test(&[VendorId::Droid, VendorId::Claude]);
+        let own = of(VendorId::Droid).expect("Droid is here and has words");
+        assert_eq!((own.vendor, own.first()), (VendorId::Droid, "limits"));
+        assert!(of(VendorId::Claude).is_none(), "Claude Code has a card of its own plan windows, not a word of its screen");
     }
 
     #[test]

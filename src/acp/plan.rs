@@ -428,6 +428,10 @@ pub struct Subagent {
     /// A Stop was asked of the agent for this task and it has not said the end yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopping: bool,
+    /// The file in which the agent says the output of this background task is kept (`outputFilePath` of `async_task_spawned`), as the agent wrote it: the row of the tray has a `Log` that shows it.
+    /// Nothing here reads, makes or checks the file; the press is a path that a row of a tool says, and is looked at as one is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_file: Option<String>,
     /// This task is a command that the agent put in the background and that a card read from the agent's own words (`VendorAcpQuirks::background_command`): it is kept to be shown, and it is not counted among the
     /// tasks that will wake the agent. A turn that leaves it running is finished, as it was before the row existed, and not done for now as a turn is that leaves a task that will wake the agent (`Engine::background_tasks`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -457,6 +461,7 @@ impl Subagent {
             }
         }
         self.session_file = told.session_file.or(self.session_file.take());
+        self.output_file = told.output_file.or(self.output_file.take());
         self.parent_call = self.parent_call.take().or(told.parent_call);
         self.glance = told.glance.or(self.glance.take());
     }
@@ -484,6 +489,7 @@ fn snapshot_of(value: &Value) -> Option<Subagent> {
         can_stop: false,
         task_type: None,
         stopping: false,
+        output_file: None,
         wakes_nobody: false,
     })
 }

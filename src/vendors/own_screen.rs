@@ -55,6 +55,9 @@ pub struct OwnScreen {
     pub hooks: Way,
     /// Reviewing, and taking back, what the agent was allowed.
     pub allowed: Way,
+    /// Listing, and ending, the background tasks that the agent keeps going apart from its turns: the Thread's tray has its own Stop only for a task whose frame said it takes one, and for the
+    /// rest this is the word that the person types on the agent's screen.
+    pub tasks: Way,
 }
 
 /// A card that none of the lists of commands was read for: every way is unknown, so nothing is offered.
@@ -65,6 +68,7 @@ pub const NOTHING_KNOWN: OwnScreen = OwnScreen {
     rules: Way::Unknown,
     hooks: Way::Unknown,
     allowed: Way::Unknown,
+    tasks: Way::Unknown,
 };
 
 impl OwnScreen {
@@ -87,7 +91,7 @@ impl OwnScreen {
         if let SignOut::Screen(word) = self.sign_out {
             words.push(word);
         }
-        for way in [self.servers, self.plugins, self.rules, self.hooks, self.allowed] {
+        for way in [self.servers, self.plugins, self.rules, self.hooks, self.allowed, self.tasks] {
             if let Some(word) = way.on_screen()
                 && !words.contains(&word)
             {

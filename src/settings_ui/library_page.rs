@@ -319,6 +319,11 @@ impl LibraryPage {
         [&self.name, &self.first, &self.second]
     }
 
+    /// What a change made from Customize outside the library's own forms says (a switch of a server that could not be written): the lines the card of the page's top shows, replacing what was there.
+    pub(super) fn say(&mut self, lines: Vec<(String, bool)>) {
+        self.said = lines;
+    }
+
     fn apply_snapshot(&mut self, snap: Snapshot) {
         self.prompts = snap.prompts;
         self.skills = snap.skills;

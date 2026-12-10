@@ -675,6 +675,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Screen("/hooks"),
     allowed: super::own_screen::Way::Screen("/permissions"),
+    tasks: super::own_screen::Way::Screen("/tasks"),
 };
 
 /// The box of Antigravity CLI 1.5.14, between two rules (`Edge::Spanning`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): `>` and a space at the left edge between a rule as wide

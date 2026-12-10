@@ -11,7 +11,7 @@ use crate::wire::{AgentState, PaneInfo, PaneStatus, pane_info_for_test};
 
 /// The agents that the Library writes a list of servers for.
 fn written_to() -> Vec<Agent> {
-    Agent::all().iter().copied().filter(|agent| shape_of(*agent).is_ok()).collect()
+    Agent::all().iter().copied().filter(|agent| shape_of(agent.spec()).is_ok()).collect()
 }
 
 /// A pane of the server's list that runs `process`, whose agent called itself `name` in its words, and that has ended when `exited` says so.

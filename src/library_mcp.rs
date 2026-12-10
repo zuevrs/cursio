@@ -30,7 +30,7 @@ use crate::install::{backup_path, shown};
 use crate::library::{Agent, Folders, Library, Line, MASK, Server, State, write_atomic};
 use crate::mcp_setup::parse_lenient;
 use crate::sha256;
-use crate::vendors::{McpConfigShape, VendorSpec};
+use crate::vendors::{McpConfigShape, McpSwitch, VendorSpec};
 
 /// The most of an agent's file that is read: Claude Code's `~/.claude.json` carries a person's whole history and is
 /// big, but not this big.
@@ -102,8 +102,8 @@ pub fn agents_running() -> Vec<Agent> {
 /// How the agent's file is written, or why the library does not read or write it. A card that names a file and no shape (an agent whose file was seen and no reader of it was built) is
 /// never taken for JSON under `mcpServers`: its file would be called unreadable, or worse, written again as JSON. A file of YAML (Hermes) is not the library's to write: Cursio's own entry in it is
 /// `mcp_setup`'s, one block of lines, and the names in it are read by `customize`.
-fn shape_of(agent: Agent) -> Result<McpConfigShape, String> {
-    match agent.spec().mcp_shape {
+fn shape_of(spec: &VendorSpec) -> Result<McpConfigShape, String> {
+    match spec.mcp_shape {
         Some(McpConfigShape::YamlMcpServers) => Err("keeps its servers in YAML, which the library does not read or write".to_string()),
         Some(shape) => Ok(shape),
         None => Err("has no file of servers that Cursio knows how to read".to_string()),
@@ -225,8 +225,13 @@ pub fn masked_entry(entry: &Value) -> Value {
 
 /// What an agent's file lists, as JSON, by name. Nothing for a file that is not there or is empty.
 pub fn read_entries(agent: Agent, text: Option<&str>) -> Result<Vec<(String, Value)>, String> {
+    read_entries_of(agent.spec(), text)
+}
+
+/// `read_entries` for a card: the switch of a server (`switch_server`) is for every agent whose file has a flag, and not only for the agents that the library gives things to.
+fn read_entries_of(spec: &VendorSpec, text: Option<&str>) -> Result<Vec<(String, Value)>, String> {
     let Some(text) = text.filter(|text| !text.trim().is_empty()) else { return Ok(Vec::new()) };
-    let shape = shape_of(agent)?;
+    let shape = shape_of(spec)?;
     let key = shape.top_key();
     if shape == McpConfigShape::CodexToml {
         let table: toml::Table = toml::from_str(text).map_err(|error| format!("is not valid TOML ({})", error.message()))?;
@@ -252,6 +257,8 @@ pub fn read_entries(agent: Agent, text: Option<&str>) -> Result<Vec<(String, Val
 enum Change {
     Put(String, Value),
     Take(String),
+    /// The server `name` of the list, on or off, by the flag the agent's file has for it (`VendorSpec::mcp_switch`) and by nothing else in the entry.
+    Flag(String, bool),
 }
 
 fn json_to_toml(value: &Value) -> toml_edit::Value {
@@ -283,16 +290,17 @@ fn json_to_toml(value: &Value) -> toml_edit::Value {
 /// What the agent's file would say with the changes made. Everything of the file that is not in the list of
 /// servers is kept as it was (Codex's file is edited in place, comments and all; JSON is written again whole, with
 /// its keys in the order they had, which is why a file with comments in it is refused rather than spoiled).
-fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<String, String> {
+fn edit_text(spec: &VendorSpec, before: Option<&str>, changes: &[Change]) -> Result<String, String> {
     let before = before.filter(|text| !text.trim().is_empty());
-    let shape = shape_of(agent)?;
+    let shape = shape_of(spec)?;
     let key = shape.top_key();
     if shape == McpConfigShape::CodexToml {
         // A file that was saved with CRLF at every line end has them still (`toml_edit` prints every line end as LF).
-        let unlist = agent.spec().mcp_entry_enabled();
+        let unlist = spec.mcp_entry_enabled();
+        let switch = spec.mcp_switch();
         return match before {
-            Some(text) => crate::atomic_file::edit_keeping_line_ends(text, |lf| codex_text(key, Some(lf), changes, unlist)),
-            None => codex_text(key, None, changes, unlist),
+            Some(text) => crate::atomic_file::edit_keeping_line_ends(text, |lf| codex_text(key, Some(lf), changes, unlist, switch)),
+            None => codex_text(key, None, changes, unlist, switch),
         };
     }
     let mut root: Value = match before {
@@ -320,6 +328,18 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
                     servers.shift_remove(name);
                 }
             }
+            Change::Flag(name, on) => {
+                let (flag, value) = match spec.mcp_switch() {
+                    McpSwitch::None => return Err("has no flag for a server that Cursio writes".to_string()),
+                    McpSwitch::Disabled => ("disabled", !*on),
+                    McpSwitch::Enabled | McpSwitch::EnabledAndListed => ("enabled", *on),
+                };
+                let Some(entry) = object.get_mut(key).and_then(Value::as_object_mut).and_then(|servers| servers.get_mut(name.as_str())) else {
+                    return Err(format!("has no server called \"{name}\" under `{key}`"));
+                };
+                let Some(entry) = entry.as_object_mut() else { return Err(format!("has a server \"{name}\" that is not an object")) };
+                entry.insert(flag.to_string(), Value::Bool(value));
+            }
         }
     }
     let mut text = serde_json::to_string_pretty(&root).map_err(|error| format!("cannot be written ({error})"))?;
@@ -329,7 +349,7 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
 
 /// Codex's file with the changes made, in place: what is not in the list of servers, the person's comments with it, is as it was. With `unlist` (an agent that keeps a list of the servers it
 /// leaves off, `off_list`) a server that is put is taken out of that list too: the entry says it is on, and the list is what the agent goes by.
-fn codex_text(key: &str, before: Option<&str>, changes: &[Change], unlist: bool) -> Result<String, String> {
+fn codex_text(key: &str, before: Option<&str>, changes: &[Change], unlist: bool, switch: McpSwitch) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = match before {
         None => toml_edit::DocumentMut::new(),
         Some(text) => text.parse().map_err(|error: toml_edit::TomlError| format!("is not valid TOML ({})", error.message()))?,
@@ -361,9 +381,52 @@ fn codex_text(key: &str, before: Option<&str>, changes: &[Change], unlist: bool)
                     servers.remove(name);
                 }
             }
+            Change::Flag(name, on) => {
+                if switch == McpSwitch::None || switch == McpSwitch::Disabled {
+                    return Err("has no flag for a server that Cursio writes".to_string());
+                }
+                let Some(entry) = doc.get_mut(key).and_then(|item| item.as_table_like_mut()).and_then(|servers| servers.get_mut(name.as_str())) else {
+                    return Err(format!("has no server called \"{name}\" under `{key}`"));
+                };
+                let Some(entry) = entry.as_table_like_mut() else { return Err(format!("has a server \"{name}\" that is not a table")) };
+                put_flag(entry, "enabled", *on);
+                if switch == McpSwitch::EnabledAndListed {
+                    list_flag(&mut doc, name, *on)?;
+                }
+            }
         }
     }
     Ok(doc.to_string())
+}
+
+/// `flag = on` in a table of the file: the value that is there is set in its place, so that the comment above the key and the one at the end of its line stay, and a key that is not there goes at the end of the table.
+fn put_flag(table: &mut dyn toml_edit::TableLike, flag: &str, on: bool) {
+    if let Some(old) = table.get_mut(flag).and_then(toml_edit::Item::as_value_mut) {
+        let decor = old.decor().clone();
+        *old = toml_edit::Value::from(on);
+        *old.decor_mut() = decor;
+        return;
+    }
+    table.insert(flag, toml_edit::value(on));
+}
+
+/// The name in the list at the top of Grok's file of the servers it leaves off (`OFF_LIST`): put there when the server goes off, taken out when it goes on. A file with no list gets one when it is needed.
+fn list_flag(doc: &mut toml_edit::DocumentMut, name: &str, on: bool) -> Result<(), String> {
+    if on {
+        if let Some(listed) = doc.get_mut(OFF_LIST) {
+            let Some(listed) = listed.as_array_mut() else { return Err(format!("has a `{OFF_LIST}` that is not a list")) };
+            listed.retain(|one| one.as_str() != Some(name));
+        }
+        return Ok(());
+    }
+    if doc.get(OFF_LIST).is_none() {
+        doc.insert(OFF_LIST, toml_edit::value(toml_edit::Array::new()));
+    }
+    let Some(listed) = doc.get_mut(OFF_LIST).and_then(|item| item.as_array_mut()) else { return Err(format!("has a `{OFF_LIST}` that is not a list")) };
+    if !listed.iter().any(|one| one.as_str() == Some(name)) {
+        listed.push(name);
+    }
+    Ok(())
 }
 
 /// What an agent's file says (nothing when there is none). An error goes on after the name of the file.
@@ -625,10 +688,10 @@ fn off_list(agent: Agent, text: Option<&str>) -> Vec<String> {
     table.get(OFF_LIST).and_then(toml::Value::as_array).map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
-/// Whether the agent has the server `name` switched off: its table says `enabled = false`, or its name is in the list of the servers it leaves off. Only the entry of an agent that says `enabled` of its own
-/// can be so (`off_list`).
+/// Whether the agent has the server `name` switched off, by the flag that its file has for it (`VendorSpec::mcp_switch`): `enabled = false` in its table, or `disabled = true`, or, where the agent keeps a list of the servers
+/// it leaves off, its name in that list (`off_list`).
 fn switched_off(agent: Agent, now: Option<&Value>, off: &[String], name: &str) -> bool {
-    agent.spec().mcp_entry_enabled() && (now.is_some_and(|now| now.get("enabled") == Some(&Value::Bool(false))) || off.iter().any(|listed| listed == name))
+    now.is_some_and(|now| ServerSwitch::of(agent.spec(), now, name, off) == ServerSwitch::Off)
 }
 
 /// The entry with `enabled = true` in it: what a server that was switched off was before it was.
@@ -749,7 +812,7 @@ pub fn servers_plan(library: &Library, folders: &Folders, agent: Agent, names: &
         }
     }
     plan.first = record.is_none() && reading.text.is_some() && !plan.backup.exists();
-    match edit_text(agent, reading.text.as_deref(), &changes) {
+    match edit_text(agent.spec(), reading.text.as_deref(), &changes) {
         Ok(text) => plan.after = After::Write(text),
         Err(why) => plan.problem = Some(why),
     }
@@ -964,6 +1027,15 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     }
     out
 }
+
+mod switch;
+pub use switch::{NoSwitch, ServerSwitch};
+// The press of a switch is the window's; the server that a window on another computer talks to has no use for it.
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use switch::switch_server;
+// A switch for each server of an agent's own list: the flag of its file, written in place.
+#[cfg(test)]
+mod switch_tests;
 
 #[cfg(test)]
 mod turn_tests;

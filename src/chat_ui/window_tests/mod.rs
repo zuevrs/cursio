@@ -930,6 +930,7 @@ mod family_run;
 mod wheel_pad_at_rest;
 // The background tasks of the agent as rows of the tray: named under the programs, the agent's own Stop only where its frame said it takes one, and a press that tells which task (b4762).
 mod tray_tasks;
+mod tray_task_doors;
 // The first rules file of a project: in the empty Thread of Codex or Gemini CLI, where the folder has none, the line under the field offers it, and a press sends one plain message (b4769).
 mod rules_offer;
 // The pills of the row over the field are stops of the Tab key (b4460): reached by Tab, opened by Enter, and a press of the pointer leaves the keyboard in the field.

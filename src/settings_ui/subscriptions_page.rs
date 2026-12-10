@@ -17,7 +17,7 @@ mod models;
 mod used;
 
 /// The page's one sentence: what the page is, in the words of a person who has never met a limit.
-pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked when you press their refresh signs.");
+pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked through their own programs when you press their refresh signs, and Grok Build and omp when a Thread of theirs is at rest.");
 /// What the page says while no agent has told: how an agent comes to tell.
 pub(super) const NOTHING_TOLD: &str = tr_const!("No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).");
 /// What a search lists the Used card as, and the words that find it.
@@ -185,7 +185,7 @@ impl SettingsView {
         }
         // The agents that say what they used in their own screen and whose plans nothing here reads (b4767): a card that names the command and the way to it. Nothing is read from them or asked of them.
         for own in limits::own_usage::installed() {
-            items.push(Item::Card { label: own.name, words: PLAN_WORDS, body: self.own_usage_card(&own).into_any_element() });
+            items.push(Item::Card { label: own.name, words: PLAN_WORDS, body: self.own_usage_card(&own, cx).into_any_element() });
         }
         if self.subs.source.place.is_some() {
             items.push(Item::About(tr!(HERE_ONLY)));
@@ -310,11 +310,14 @@ impl SettingsView {
     }
 
     /// The card of an agent that says what it used in its own screen and whose plan nothing here reads: its head and the line that names the command and the way to the screen (`limits_card::own_word`, b4767).
-    fn own_usage_card(&self, own: &limits::own_usage::OwnUsage) -> gpui_kit::Div {
+    fn own_usage_card(&self, own: &limits::own_usage::OwnUsage, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let stem = format!("card-subscriptions-{}", probe::slug(own.name, || "agent".to_string()));
         let mark = crate::welcome_ui::agent_tile(theme, own.name, card_kit::TILE, None).into_any_element();
-        let body = limits_card::own_word(own.name, &own.typed(), mark, &stem, &theme);
+        // The door: the agent starts in a new tab and the word is said there, as `Manage with /mcp` is on the page of Customize.
+        let typed = format!("/{}", own.first());
+        let door = self.own_screen_door(own.vendor.spec(), &typed, format!("{stem}-look"), tr_f!("Look with {word}", word = typed), Kind::Quiet, cx);
+        let body = limits_card::own_word(own.name, &own.typed(), mark, vec![door], &stem, &theme);
         controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
     }
 

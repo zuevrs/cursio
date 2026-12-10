@@ -118,6 +118,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Screen("/memory"),
     hooks: super::own_screen::Way::Screen("/hooks"),
     allowed: super::own_screen::Way::Screen("/policies"),
+    tasks: super::own_screen::Way::Screen("/shells"),
 };
 
 /// The box of Gemini CLI 0.68.0, found by its foot (`Edge::Footed`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): no frame, and no rule next to the words.

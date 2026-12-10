@@ -1084,6 +1084,8 @@ mod claude_background_helpers;
 mod claude_helper_hand_over;
 // The Stop of a background task in the tray: the agent's own request, only where the frame of the task said it takes one, and what the agent says when it does not (b4762).
 mod async_task_stop;
+// The file that a background task prints to, a task with no name and a task with no id of its own (the tray's Log and its words for what the agent did not say).
+mod async_tasks_unnamed;
 // omp's running background commands as rows of the tray, with the Stop that is omp's own `/jobs kill`: what the engine makes of the bridge's update.
 mod omp_jobs;
 // What the transcript copies each time that an agent tells of a call again: a telling that says what is held is not copied for each telling (b2714).

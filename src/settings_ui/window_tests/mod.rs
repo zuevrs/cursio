@@ -827,6 +827,7 @@ mod older_titles_found;
 mod leave_sheets;
 // The cards of the agents that say what they used in their own screen (Cursor Agent, Devin, Gemini CLI, Grok, OpenCode): the page names the command and the way to the screen, and asks nothing (b4767).
 mod subscriptions_own_usage;
+mod usage_door;
 // `Restore all defaults` of the Keyboard page asks first, as the Reset of the Browser does: the first press picks nothing, the second puts the keys back, and anything else on the page drops the question.
 mod keyboard_restore_asks;
 // The words of every choice on every page, drawn in a window that speaks Russian, are the table's words and never an English text that the table has a row for (b4922).

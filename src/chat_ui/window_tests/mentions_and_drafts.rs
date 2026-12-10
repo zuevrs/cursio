@@ -239,7 +239,7 @@ fn always_allow_answers_the_ask_and_the_later_ones_of_its_kind_and_nothing_that_
         let boxes = drawn_boxes(window, cx);
         assert!(boxes.contains_key("chat-ask-session-1"), "{:?}", boxes.keys().collect::<Vec<_>>());
         assert!(boxes.contains_key("chat-ask-1-0") && boxes.contains_key("chat-ask-1-2"), "the agent's own buttons are as they were");
-        assert!(!boxes.contains_key("chat-footer-allow-reset"), "nothing is allowed yet");
+        assert!(!boxes.contains_key("chat-footer-allow"), "nothing is allowed yet");
         click_on(window, cx, "chat-ask-session-1");
         let view = view.read(cx);
         assert!(view.session_allowed_tools.contains("execute:cargo test"), "{:?}", view.session_allowed_tools);
@@ -265,14 +265,14 @@ fn always_allow_answers_the_ask_and_the_later_ones_of_its_kind_and_nothing_that_
     });
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_boxes(window, cx);
-        assert!(boxes.contains_key("chat-footer-allow-reset"), "the chip says that something is allowed: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(boxes.contains_key("chat-footer-allow"), "the chip says that something is allowed: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(!boxes.contains_key("chat-ask-session-3"), "a command that deletes has no such button");
         // Mended to the new fact (the chips of what the Thread was given are chips of the foot row, and no strip hangs under it): the chip stood in a strip under the foot row.
-        let (chip, line) = (boxes["chat-footer-allow-reset"], boxes["chat-foot-line"]);
+        let (chip, line) = (boxes["chat-footer-allow"], boxes["chat-foot-line"]);
         assert!(chip.0 >= line.0 - 1.0 && chip.0 + chip.2 <= line.0 + line.2 + 1.0 && chip.1 >= line.1 - 1.0 && chip.1 + chip.3 <= line.1 + line.3 + 1.0, "the chip is in the foot row: {chip:?} {line:?}");
         assert!(!boxes.contains_key("chat-footer-bar"), "no strip stands under the row: {:?}", boxes.keys().collect::<Vec<_>>());
-        // One click on the chip and everything is asked about again.
-        click_on(window, cx, "chat-footer-allow-reset");
+        // Mended to the new fact: the chip opens a list, and what the list's `Forget` does is what asks about the kind again (`foot_row_chips.rs` presses it); here it is done as that row does it.
+        view.update(cx, |view, cx| view.forget_allowed("execute:cargo test", cx));
         assert!(view.read(cx).session_allowed_tools.is_empty());
     })
     .unwrap();

@@ -682,6 +682,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Screen("/hooks"),
     allowed: super::own_screen::Way::Unknown,
+    tasks: super::own_screen::Way::Unknown,
 };
 
 /// The box of Grok 1.0.89, found by its corners (`Edge::Box`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): a rounded frame two columns in from the

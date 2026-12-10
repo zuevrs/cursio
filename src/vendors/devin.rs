@@ -400,6 +400,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Screen("/hooks"),
     allowed: super::own_screen::Way::Unknown,
+    tasks: super::own_screen::Way::Unknown,
 };
 
 /// The box of Devin CLI 3000.14.30821, between two rules (`Edge::Spanning`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns): the mark `❭` and a space at the left edge, with no frame

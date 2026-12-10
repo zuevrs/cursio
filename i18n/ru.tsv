@@ -1321,7 +1321,7 @@ Without a line here Cursio starts {line}.	Без строки здесь Cursio 
 
 # Settings: Customize (the sheet of what the agents can use), the Teach rows and the plugins (src/settings_ui/customize.rs, teach_page.rs, plugins_page.rs, catalogue_page.rs)
 What your agents can use, in one place.	Всё, чем могут пользоваться ваши агенты, — в одном месте.
-Cursio changes an agent's own files only when you give a thing, take it back or tell Codex to trust a program. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте, забираете или говорите Codex доверять программе. Всё остальное на этой странице только читается и никогда не меняется.
+Cursio changes an agent's own files only when you give a thing, take it back, switch one of an agent's servers on or off or tell Codex to trust a program. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте, забираете, включаете или выключаете один из серверов агента или говорите Codex доверять программе. Всё остальное на этой странице только читается и никогда не меняется.
 Add skill	Добавить навык
 Add server	Добавить сервер
 Open folder	Открыть папку
@@ -4676,7 +4676,7 @@ Windows is set to show no transparency (Transparency effects, Battery saver or h
 This version of Windows cannot show the desktop through a window: Classic is used	Эта версия Windows не может показывать рабочий стол сквозь окно: используется «Классический»
 
 # Settings: src/settings_ui/subscriptions_page.rs
-What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents’ own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked when you press their refresh signs.	Что каждый агент сообщает о своём тарифе: сколько израсходовано в каждом периоде и когда он сбрасывается. Это читается из собственных файлов агентов на этом компьютере; по сети ничего не запрашивается, кроме Codex, Antigravity и Cursor Agent — их спрашивают, когда вы нажимаете их значки обновления.
+What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents’ own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked through their own programs when you press their refresh signs, and Grok Build and omp when a Thread of theirs is at rest.	Что каждый агент сообщает о своём тарифе: сколько израсходовано в каждом периоде и когда он сбрасывается. Это читается из собственных файлов агентов на этом компьютере; по сети ничего не запрашивается, кроме Codex, Antigravity и Cursor Agent — их спрашивают через их собственные программы, когда вы нажимаете их значки обновления, а также Grok Build и omp — когда их Тред в покое.
 No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once “Show Claude Code’s limits” is on (Tools, under More).	Ни один агент пока не сообщил свой тариф. Codex сообщает его в своих сессиях, а Claude Code — когда включено «Показывать лимиты Claude Code» (Инструменты, в разделе «Ещё»).
 Plan limits are only read on this computer.	Лимиты тарифа читаются только на этом компьютере.
 That computer is not reached just now, so what its agents used is not told.	Тот компьютер сейчас недоступен, поэтому расход его агентов не показан.
@@ -7018,7 +7018,6 @@ edits inside the project	правки внутри проекта
 +{shown} more	+ещё {shown}
 {n} ask was answered for you.	На {n} запрос ответили за вас.	На {n} запроса ответили за вас.	На {n} запросов ответили за вас.
 Always allowed in this session	Всегда разрешено в этой сессии
-{words}.{answered} Press to be asked again.	{words}.{answered} Нажмите, чтобы вас снова спрашивали.
 Allowing {}	Разрешено: {}
 {} accepted into the plan	Принято в план: {}
 Spec drift: {} outside the plan	Выход за рамки плана: {}
@@ -9755,3 +9754,28 @@ Go to folder in new tab…	Перейти в папку в новой вклад
 Go to a folder in a new tab	Перейти в папку в новой вкладке
 No recent folders yet. Type a path that begins with / or ~ to go to a folder.	Недавних папок пока нет. Введите путь, начинающийся с / или ~, чтобы перейти в папку.
 go to folder directory path type typed browse complete open new tab navigate dir jump	перейти в папку каталог путь ввести набрать обзор дополнить открыть новая вкладка переход
+
+# The doors from what an agent says it used in its own screen (settings_ui/subscriptions_page.rs, settings_ui/agent_page/more.rs)
+Look with {word}	Посмотреть через {word}
+Not read here: its own screen says it ({commands})	Здесь не читается: это показывает его собственный экран ({commands})
+
+# Background tasks that are no program (chat_ui/tray_view.rs)
+Unnamed task	Задача без названия
+{n} in the background	{n} в фоне	{n} в фоне	{n} в фоне
+Log	Журнал
+The agent has no Stop for it. Type {word} in its Terminal	У агента нет для неё остановки. Введите {word} в его Терминале
+
+# What was allowed for the rest of a Thread (chat_ui/govern.rs)
+Press to see them, or to be asked again	Нажмите, чтобы посмотреть их или чтобы вас снова спрашивали
+Allowed for this session	Разрешено на эту сессию
+Ask again for all	Спрашивать снова обо всём
+
+# The switch of a server of an agent's own list (settings_ui/customize/switch.rs)
+Switch {name} on or off for {agent}	Включить или выключить {name} для {agent}
+{agent} reads its servers when it starts, so this counts from its next session	{agent} читает свои серверы при запуске, поэтому изменение вступит в силу со следующей сессии
+No switch: YAML	Нет переключателя: YAML
+Its servers are in a YAML file, which Cursio does not write. Turn a server off in the file	Его серверы в файле YAML, который Cursio не записывает. Выключите сервер в самом файле
+No switch: comments	Нет переключателя: комментарии
+Its file has comments in it, which writing the file again would lose. Turn a server off in the file	В его файле есть комментарии, которые пропали бы при перезаписи файла. Выключите сервер в самом файле
+No switch: project file	Нет переключателя: файл проекта
+This server is in the project's own file, which belongs to the project. Turn it off there	Этот сервер в собственном файле проекта, он принадлежит проекту. Выключите его там

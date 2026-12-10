@@ -18,7 +18,8 @@
 use crate::vendors::settings_sheet::{FileFormat, KeyKind, SettingKey, SettingsFile, SettingsSheet, Word};
 #[cfg(test)]
 use crate::vendors::settings_sheet::{Rule, RuleBase, Skip};
-use crate::vendors::{McpConfigShape, VendorId};
+use crate::library_mcp::{NoSwitch, ServerSwitch};
+use crate::vendors::{McpConfigShape, VendorId, VendorSpec};
 pub use permissions::Permission;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -118,9 +119,8 @@ pub struct ServerFact {
     pub name: String,
     /// The program and the package a launcher starts, or the host of an address; see `how_it_runs`.
     pub how: String,
-    /// What the entry says of being on; none when it does not say.
-    #[cfg(test)]
-    pub on: Option<bool>,
+    /// What the entry says of being on by the flag that the agent's file has for it, and whether Cursio may turn it (`library_mcp::switch_server`): nothing for an agent that has no such flag and for Cursio's own tools.
+    pub switch: ServerSwitch,
     /// The entry that `cursio mcp install` made.
     pub ours: bool,
     pub scope: &'static str,
@@ -407,17 +407,25 @@ fn host_of(url: &str) -> String {
     if plain { cut(host) } else { tr!(ADDRESS_NOT_TOLD).to_string() }
 }
 
-fn servers_of(root: &Value, shape: McpConfigShape, scope: &'static str, out: &mut Vec<ServerFact>) {
+/// The servers of one list, each with its switch: what the entry says by the agent's own flag (`ServerSwitch::of`), unless the server is Cursio's own tools, or is in the project's file (the project's to change), or the file is JSON with comments
+/// that writing it again would lose (`commented`), which are told as why there is none.
+fn servers_of(root: &Value, spec: &VendorSpec, shape: McpConfigShape, scope: &'static str, commented: bool, out: &mut Vec<ServerFact>) {
     let Some(map) = root.get(shape.top_key()).and_then(Value::as_object) else { return };
+    let listed: Vec<String> = root
+        .get("disabled_mcp_servers")
+        .and_then(Value::as_array)
+        .map(|names| names.iter().filter_map(|one| one.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     for (name, entry) in map {
-        out.push(ServerFact {
-            name: cut(name),
-            how: how_it_runs(entry),
-            #[cfg(test)]
-            on: entry.get("enabled").and_then(Value::as_bool),
-            ours: name == crate::mcp_setup::NAME,
-            scope,
-        });
+        let ours = name == crate::mcp_setup::NAME;
+        let switch = match ServerSwitch::of(spec, entry, name, &listed) {
+            ServerSwitch::None => ServerSwitch::None,
+            _ if ours || cut(name) != *name => ServerSwitch::None,
+            _ if scope != "you" => ServerSwitch::Cannot(NoSwitch::Project),
+            _ if commented => ServerSwitch::Cannot(NoSwitch::Comments),
+            found => found,
+        };
+        out.push(ServerFact { name: cut(name), how: how_it_runs(entry), switch, ours, scope });
     }
 }
 
@@ -620,12 +628,12 @@ impl Facts {
                     Ok(names) => {
                         let before = self.servers.len();
                         for name in names {
+                            let ours = name == crate::mcp_setup::NAME;
                             self.servers.push(ServerFact {
-                                ours: name == crate::mcp_setup::NAME,
+                                ours,
                                 name: cut(&name),
                                 how: String::new(),
-                                #[cfg(test)]
-                                on: None,
+                                switch: if ours { ServerSwitch::None } else { ServerSwitch::Cannot(NoSwitch::Yaml) },
                                 scope,
                             });
                         }
@@ -640,15 +648,17 @@ impl Facts {
             let format = if shape == McpConfigShape::CodexToml { FileFormat::Toml } else { FileFormat::Jsonc };
             // A servers file of no bytes is a list of none, as `{}` is: Antigravity's own `agy` leaves its file so (SEEN on 1.5.11) until a server is added, and that is no fault of the person's.
             let text = if format == FileFormat::Jsonc && text.trim().is_empty() { "{}".to_string() } else { text };
+            // Whether writing the file again would lose something of the person's: comments in JSON, which a switch refuses (`library_mcp::switch_server`). TOML is edited in place and keeps them.
+            let commented = format != FileFormat::Toml && crate::mcp_setup::parse_lenient(&text).is_ok_and(|(_, lossy)| lossy);
             match parse(&text, format) {
                 Ok(value) => {
                     let before = self.servers.len();
-                    servers_of(&value, shape, scope, &mut self.servers);
+                    servers_of(&value, spec, shape, scope, commented, &mut self.servers);
                     if spec.mcp_has_embedded_projects_table && scope == "you" {
                         // Claude Code keeps a project's own servers in the person's file, under the project's path.
                         let own = value.get("projects").and_then(|projects| projects.get(project.to_string_lossy().as_ref()));
                         if let Some(own) = own {
-                            servers_of(own, shape, "this project (private)", &mut self.servers);
+                            servers_of(own, spec, shape, "this project (private)", commented, &mut self.servers);
                         }
                     }
                     if self.servers.len() > before || scope == "you" {
@@ -732,3 +742,5 @@ mod mark_tests;
 mod language_tests;
 #[cfg(test)]
 mod newer_cards_tests;
+#[cfg(test)]
+mod switch_tests;

@@ -23,7 +23,7 @@ const TOOLS: &str = "panes and tabs (read only)";
 /// Each of the three chips of what the Thread was given: the name that it is drawn under in the foot row, and the name of what stands in the list of the overflow for it where the row
 /// has no room.
 const TOOLS_CHIP: (&str, &str) = ("chat-footer-tools", "chat-footer-tools-list");
-const ALLOWED_CHIP: (&str, &str) = ("chat-footer-allow-reset", "chat-more-allowing");
+const ALLOWED_CHIP: (&str, &str) = ("chat-footer-allow", "chat-allowed-execute-cargo-test");
 const QUIET_CHIP: (&str, &str) = ("chat-footer-no-tools", "chat-footer-no-tools-reason");
 
 /// The widths of a pane from a wide one down to 240, which is below the 320 that the window leaves a pane at the least. At 200 a chip that was behind the overflow at 240 stands in the row again,
@@ -242,11 +242,59 @@ fn what_is_allowed_and_the_word_of_what_is_off_stand_in_the_foot_row_in_the_orde
     // The order of `strip::strip_items`: the tools, what is allowed, the words of what is off.
     assert!(tools.0 + tools.2 <= allowed.0 + 0.5 && allowed.0 + allowed.2 <= quiet.0 + 0.5, "tools, then what is allowed, then the word: {tools:?} {allowed:?} {quiet:?}");
     assert!(!boxes.contains_key("chat-footer-bar"), "no strip under the row: {:?}", names_with(&boxes, "chat-foot"));
-    // One press on the chip of what is allowed and everything is asked about again, as it was in the strip.
+    // Mended to the new fact: the chip opens the list of what was allowed and asks nothing again by itself; the `Forget` of a kind's row asks about that kind again (it was one press on the chip and everything was asked again).
     cx.update_window(handle, |_, window, cx| click_named(window, cx, ALLOWED_CHIP.0)).unwrap();
-    cx.update(|cx| assert!(view.read(cx).session_allowed_tools.is_empty(), "a press on the chip asks again"));
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!view.read(cx).session_allowed_tools.is_empty(), "a press on the chip asks nothing again by itself"));
+    let open = cx.update_window(handle, |_, window, cx| drawn(window, cx, 900.0, 700.0)).unwrap();
+    assert!(open.contains_key(ALLOWED_CHIP.1) && !open.contains_key("chat-allowed-reset"), "the list has a row for the kind that was allowed, and none that asks again for all where it is the only one: {:?}", names_with(&open, "chat-allowed"));
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, ALLOWED_CHIP.1)).unwrap();
+    cx.update(|cx| assert!(view.read(cx).session_allowed_tools.is_empty(), "the row of the kind asks about it again"));
     let after = cx.update_window(handle, |_, window, cx| drawn(window, cx, 900.0, 700.0)).unwrap();
     assert!(!after.contains_key(ALLOWED_CHIP.0) && after.contains_key(TOOLS_CHIP.0) && after.contains_key(QUIET_CHIP.0), "the chip goes, the others stay: {:?}", names_with(&after, "chat-footer"));
+}
+
+/// The Thread was told to allow a second kind of call for the session (a read), besides the command that `allow` gave it.
+fn allow_a_read_too(view: &Entity<ChatView>, cx: &mut TestAppContext) {
+    view.update(cx, |view, cx| {
+        view.session_allowed_tools.insert("read".to_string());
+        cx.notify();
+    });
+}
+
+/// The list of the chip of what was allowed, opened as a hand opens it and drawn.
+fn with_the_allowed_list_open(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, ALLOWED_CHIP.0)).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| drawn(window, cx, 900.0, 700.0)).unwrap()
+}
+
+#[gpui_kit::test]
+fn the_list_of_what_was_allowed_has_a_row_for_each_kind_and_forgetting_one_leaves_the_others_allowed(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread(cx);
+    allow(&view, cx);
+    allow_a_read_too(&view, cx);
+    let open = with_the_allowed_list_open(cx, handle);
+    for row in ["chat-allowed-read", ALLOWED_CHIP.1, "chat-allowed-reset"] {
+        assert!(open.contains_key(row), "{row} is in the list: {:?}", names_with(&open, "chat-allowed"));
+    }
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-allowed-read")).unwrap();
+    cx.update(|cx| {
+        let left: Vec<String> = view.read(cx).allowed_for_session().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(left, ["execute:cargo test"], "the kind that was forgotten is asked about again and the other stays allowed");
+    });
+}
+
+#[gpui_kit::test]
+fn the_row_that_asks_again_for_all_forgets_every_kind_and_the_chip_goes(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread(cx);
+    allow(&view, cx);
+    allow_a_read_too(&view, cx);
+    with_the_allowed_list_open(cx, handle);
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-allowed-reset")).unwrap();
+    cx.update(|cx| assert!(view.read(cx).session_allowed_tools.is_empty(), "every kind is asked about again"));
+    let after = cx.update_window(handle, |_, window, cx| drawn(window, cx, 900.0, 700.0)).unwrap();
+    assert!(!after.contains_key(ALLOWED_CHIP.0), "a Thread that was allowed nothing says nothing of it: {:?}", names_with(&after, "chat-footer"));
 }
 
 #[gpui_kit::test]
@@ -258,7 +306,7 @@ fn where_the_row_has_no_room_what_is_allowed_and_the_word_of_what_is_off_are_row
         made
     }
     every_chip_is_in_the_row_or_in_the_list(cx, allowed_and_off, &[ALLOWED_CHIP, QUIET_CHIP]);
-    // The row of the list does what the chip does: one press and everything is asked about again.
+    // The row of the list is the row of the chip's own list: a press on it asks about that kind again.
     let (_guard, handle, _terminal, view) = allowed_and_off(cx);
     let width = *WIDTHS.last().expect("a width");
     let open = with_the_list_open(cx, handle, width).expect("the dots are there at the narrowest width");

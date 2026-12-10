@@ -2,9 +2,10 @@
 //! subagents and plugins, in one place. Kinds first (the pills), and the agents as marks on each row; a press on a row opens the line of each
 //! agent under it.
 //!
-//! It READS everywhere and WRITES through the three doors that already exist, and no other: a skill or a server of the library is Given to an
-//! agent or Taken back (the library's own dry run, then Apply: `library_chip`), a thing is Added to the library (`library_form`), and Cursio's own
-//! hooks and skill are set up on the Agents page. A rule, a subagent, a plugin, a hook of a person's own has `Open file` and nothing more. What it
+//! It READS everywhere and WRITES through the doors that already exist, and no other: a skill or a server of the library is Given to an
+//! agent or Taken back (the library's own dry run, then Apply: `library_chip`), a thing is Added to the library (`library_form`), Cursio's own
+//! hooks and skill are set up on the Agents page, a hook that Codex skips is trusted (`trust`), and a server of an agent's own list is switched on or
+//! off by the agent's own flag (`switch`). A rule, a subagent, a plugin, a hook of a person's own has `Open file` and nothing more. What it
 //! draws is `customize::Customize`, read out of the window's way (`customize::policy`): the first open says `Loading`, a later one keeps the
 //! list it had while it reads again.
 //!
@@ -16,12 +17,14 @@ use crate::chat_ui::agent_list::face_of;
 use crate::customize::policy::{Job, Shelf, LOOK_EVERY};
 use crate::customize::{self as data, Customize, Reading, Row as Thing, Scope, Source, World};
 use crate::library::{self as store, Agent as Who, State as Has};
+use crate::library_mcp::ServerSwitch;
 use crate::vendors::customize::{Cell, Kind as Sort, Standing};
 use crate::vendors::{VendorId, VendorSpec};
 use gpui_kit::App;
 use std::time::Instant;
 
 mod empty;
+mod switch;
 mod trust;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_tests;
@@ -35,7 +38,7 @@ use crate::design::{Form, Shaped};
 /// What the page says of itself, at its head.
 const LEAD: &str = tr_const!("What your agents can use, in one place.");
 /// The one rule of what Cursio writes, under the list.
-const FOOT: &str = tr_const!("Cursio changes an agent's own files only when you give a thing, take it back or tell Codex to trust a program. Everything else on this page is read, never changed.");
+const FOOT: &str = tr_const!("Cursio changes an agent's own files only when you give a thing, take it back, switch one of an agent's servers on or off or tell Codex to trust a program. Everything else on this page is read, never changed.");
 /// More words that find the page in the settings' own search.
 const WORDS: &str = "customize skills mcp servers rules commands prompts prompt hooks subagents plugins agents claude codex cursor omp pi opencode gemini give take library";
 /// The most rows of a pill that are drawn at once: a search or an agent narrows the rest, and a line under the list says so.
@@ -857,6 +860,8 @@ impl SettingsView {
             .filter(|_| !open)
             .and_then(|agent| manage_word(agent, sort, &row.source, row.agents.contains(&agent)).map(|word| self.customize_manage(agent.spec(), word, &id, cx)));
         let linked = manage.is_some();
+        // A server that one agent alone has, and that the agent's file can switch, ends in its switch; the open row has it on the agent's line instead, so it is not drawn twice.
+        let flip = (!open).then(|| self.customize_row_switch(row, &id, cx)).flatten();
         let marks = div()
             .flex_none()
             .flex()
@@ -864,7 +869,8 @@ impl SettingsView {
             .gap(px(4.0))
             .children(manage)
             .children(cross.then(|| div().flex().items_center().gap(px(4.0)).children(row.agents.iter().map(|agent| mark(agent.spec(), 18.0, theme)))))
-            .children((!cross && !linked).then(|| div().text_size(px(12.0)).text_color(theme.text_faint).child(quiet)))
+            .children((!cross && !linked && flip.is_none()).then(|| div().text_size(px(12.0)).text_color(theme.text_faint).child(quiet)))
+            .children(flip)
             .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint));
         let press = named(
             self.press_area().id(SharedString::from(id.clone())).child(self.customize_words(row)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -924,6 +930,10 @@ impl SettingsView {
             // Where the agent manages this kind on its own screen and this row is its own, or Cursio does not read this kind of it at all, a link starts the agent there (`own_screen`): the agent's screen does
             // what Cursio only reads, and is where the kind is when Cursio cannot say.
             let manage = manage_word(agent, sort, &row.source, has).map(|word| self.customize_manage(card, word, &line_id, cx));
+            // The agent's own flag for the server, where its file has one: the entry that can be switched (the person's file) before one that cannot (the project's). It is the last thing of the line,
+            // so that the switches of the lines stand in one column whatever words stand before them.
+            let flag = row.entries.iter().filter(|entry| entry.agent == Some(agent)).max_by_key(|entry| (entry.switch.state().is_some(), entry.switch != ServerSwitch::None));
+            let flip = flag.filter(|_| sort == Sort::Servers).and_then(|entry| self.customize_server_switch(agent, &row.name, entry.switch, entry.file.as_deref(), &line_id, cx));
             let button = action.map(|(label, state)| {
                 let id = format!("{line_id}-do");
                 let name = name.clone();
@@ -956,7 +966,7 @@ impl SettingsView {
                         .child(div().min_w_0().truncate().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(if cell.may_have() { theme.text } else { theme.text_faint }).child(card.chip_label)),
                 )
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if has { theme.text_dim } else { theme.text_faint }).child(SharedString::from(words)))
-                .child(div().min_w(px(64.0)).flex_none().flex().items_center().justify_end().gap(px(controls::XS)).children(manage).children(button)),
+                .child(div().min_w(px(64.0)).flex_none().flex().items_center().justify_end().gap(px(controls::XS)).children(manage).children(button).children(flip)),
                 move || line_id,
             )
         }).collect();
@@ -1005,12 +1015,17 @@ impl SettingsView {
 
     /// The same button of a kind the caller says: the page of an agent ends a row with a toned button, as the other pages of Settings do, so that its box ends where the other controls of the rows end.
     pub(in crate::settings_ui) fn customize_manage_as(&self, card: &'static VendorSpec, word: &'static str, line_id: &str, kind: widgets::Kind, cx: &mut Context<Self>) -> AnyElement {
-        let id = format!("{line_id}-manage");
+        self.own_screen_door(card, word, format!("{line_id}-manage"), tr_f!("Manage with {word}", word = word), kind, cx)
+    }
+
+    /// A button that starts the agent in a new tab, with Return left to the person, and says which word to type there: the way to what only an agent's own screen does (`vendors::own_screen`),
+    /// as `Manage with /mcp` is and `Look with /usage` is. `typed` is the word with its slash, `label` what the button says, and `id` its name for a script.
+    pub(in crate::settings_ui) fn own_screen_door(&self, card: &'static VendorSpec, typed: &str, id: String, label: String, kind: widgets::Kind, cx: &mut Context<Self>) -> AnyElement {
         let line = card.tui_binary.to_string();
-        let mut button = widgets::button(SharedString::from(id.clone()), tr_f!("Manage with {word}", word = word), kind, self.theme)
+        let mut button = widgets::button(SharedString::from(id.clone()), label, kind, self.theme)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone()))));
         // What it starts and what to do there is said where it is pressed.
-        button.interactivity().tooltip(widgets::tip_with(tr_f!("Starts {agent} in a new tab", agent = card.display_name), tr_f!("Press Return there, then type {word}", word = word), self.theme));
+        button.interactivity().tooltip(widgets::tip_with(tr_f!("Starts {agent} in a new tab", agent = card.display_name), tr_f!("Press Return there, then type {word}", word = typed), self.theme));
         named(button, move || id).into_any_element()
     }
 
@@ -1132,3 +1147,6 @@ mod manage_row_tests;
 mod trust_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod trust_window_tests;
+// The switch of a server of an agent's own list, on its line and at the end of its closed row.
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_tests;

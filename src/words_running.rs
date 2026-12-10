@@ -28,6 +28,8 @@ pub(crate) struct Processes {
     did_not_stop: &'static str,
     /// What a row of the tray calls a program whose name is nothing but space.
     pub(crate) unnamed: &'static str,
+    /// What a row of the tray calls a background task that the agent gave no name: a task is no process, and the agent never called it a subagent.
+    pub(crate) unnamed_task: &'static str,
 }
 
 impl Processes {
@@ -39,6 +41,12 @@ impl Processes {
     /// What a row says when the signal could not be sent: the program's reason, in a person's words, after the colon; no colon where there is none.
     pub(crate) fn did_not_stop(&self, why: &str) -> String {
         if why.is_empty() { tr!(self.did_not_stop).to_string() } else { tr_f!("It did not stop: {why}", why = why) }
+    }
+
+    /// The head of the tray where the agent also has background tasks of its own (a workflow, a monitor, a command that its adapter keeps), which are no process: one count of what it left
+    /// going, `3 in the background`.
+    pub(crate) fn count_in_the_background(&self, n: usize) -> String {
+        tr_n!(n, "{n} in the background", "{n} in the background")
     }
 
     /// The line of the tray after its last row, where more programs run than it has rows for: `and 3 more`.
@@ -57,6 +65,7 @@ pub(crate) const PROCESSES: Processes = Processes {
     try_again: tr_const!("Try again"),
     did_not_stop: tr_const!("It did not stop"),
     unnamed: tr_const!("Unnamed process"),
+    unnamed_task: tr_const!("Unnamed task"),
 };
 
 /// What an agent that works is called: the word that its state says, and the line that counts the agents that do. Its text is the English key of its words, as the

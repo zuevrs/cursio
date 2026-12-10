@@ -549,6 +549,19 @@ impl McpConfigShape {
     }
 }
 
+/// How an agent's own file says that one of its servers is off, where the file has a flag for it that Cursio may set (`VendorSpec::mcp_switch`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpSwitch {
+    /// No flag that Cursio knows: the agent keeps whether a server is on somewhere else, or not at all, and a server of it has no switch here.
+    None,
+    /// `enabled = false` in the entry of the server (OpenCode's `enabled`, Codex's `enabled`); an entry that does not say is on.
+    Enabled,
+    /// `disabled = true` in the entry (Antigravity's and Droid's own word, which their `mcp add` writes as `false`); an entry that does not say is on.
+    Disabled,
+    /// `enabled = false` in the entry AND the name in the list `disabled_mcp_servers` at the top of the file, which is what Grok's own `mcp disable` writes.
+    EnabledAndListed,
+}
+
 /// CLI arguments used by `cursio mcp install` / `uninstall` when an agent provides its own `mcp add` / `mcp remove` subcommand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct McpCliSetup {
@@ -2324,6 +2337,19 @@ impl VendorSpec {
     /// file's shape, and a method and not a field so that no other card is touched.
     pub const fn mcp_entry_enabled(&self) -> bool {
         matches!(self.id, VendorId::Grok)
+    }
+
+    /// The flag by which this agent's own file says that a server is off, where it has one that the agent itself writes or documents: OpenCode and Codex say `enabled`, Antigravity and Droid
+    /// `disabled` (what `agy mcp disable` flips and what `droid mcp add` writes), Grok `enabled` and its list of the servers it leaves off. The others keep it somewhere else or not at all (Claude Code
+    /// and Cursor Agent in their own screens, Gemini CLI in its own state), and a server of theirs has no switch in Cursio; their screens are the doors (`own_screen::servers`). A fact of the agent and not
+    /// of the file's shape, and a method and not a field so that no other card is touched.
+    pub const fn mcp_switch(&self) -> McpSwitch {
+        match self.id {
+            VendorId::OpenCode | VendorId::Codex => McpSwitch::Enabled,
+            VendorId::Antigravity | VendorId::Droid => McpSwitch::Disabled,
+            VendorId::Grok => McpSwitch::EnabledAndListed,
+            _ => McpSwitch::None,
+        }
     }
 
     /// How a Stop is typed into this agent's own screen. An agent that ends its turn on one Escape has `TerminalStop::ONE`; one that needs

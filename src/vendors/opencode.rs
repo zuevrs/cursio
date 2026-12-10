@@ -66,6 +66,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Unknown,
     allowed: super::own_screen::Way::Unknown,
+    tasks: super::own_screen::Way::Unknown,
 };
 
 /// How OpenCode's own screen draws what is typed and not sent (`draft_frame`, `Edge::Bar`, b4734; read on the six real screens of OpenCode 1.19.0 captured on 2026-11-05,
@@ -555,6 +556,7 @@ pub(crate) fn subagent_from_task(update: &Value, raw: Option<&Value>) -> Option<
         can_stop: false,
         task_type: None,
         stopping: false,
+        output_file: None,
         wakes_nobody: false,
     }])
 }

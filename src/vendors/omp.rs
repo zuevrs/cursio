@@ -89,6 +89,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Unknown,
     allowed: super::own_screen::Way::Thread("/forget-approvals"),
+    tasks: super::own_screen::Way::Unknown,
 };
 
 pub const SPEC: VendorSpec = VendorSpec {

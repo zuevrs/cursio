@@ -37,6 +37,14 @@ impl ChatView {
         }
     }
 
+    /// The word of the agent's own screen that lists and ends its background tasks (`vendors::own_screen`), where this Thread's agent has one and a screen to go to from the Thread: what a task that
+    /// has no Stop of its own is ended by. None for an agent that has no such word on its card, and for a Thread that has no screen to go to.
+    fn tray_tasks_door(&self, cx: &App) -> Option<&'static str> {
+        let log = self.terminal.read(cx).chat()?;
+        let word = crate::vendors::by_name(&log.who)?.spec().own_screen.tasks.on_screen()?;
+        crate::chat_offer::Talk::of(log, self.local).screen.then_some(word)
+    }
+
     /// The agent's own helpers that the line under the tray stands for (`ChatLog::own_running`), read as the tray reads its rows, or none where the tray may not
     /// stand.
     fn tray_own_now(&self, asking: bool, cx: &App) -> Tray {
@@ -71,7 +79,9 @@ impl ChatView {
         if tray.more > 0 {
             rows.push(Line::new(("chat-tray-more", 0)).quiet().name(PROCESSES.and_more(tray.more)).mark("chat-tray-more"));
         }
-        rows.extend(tasks.iter().take(tray::MOST_ROWS).enumerate().map(|(n, row)| self.tray_task_row(n, row, cx)));
+        // Where the agent's own screen lists and ends its tasks, the word of it is offered to a task that has no Stop of its own.
+        let door = self.tray_tasks_door(cx);
+        rows.extend(tasks.iter().take(tray::MOST_ROWS).enumerate().map(|(n, row)| self.tray_task_row(n, row, door, cx)));
         if tasks.len() > tray::MOST_ROWS {
             rows.push(Line::new(("chat-tray-task-more", 0)).quiet().name(PROCESSES.and_more(tasks.len() - tray::MOST_ROWS)).mark("chat-tray-task-more"));
         }
@@ -79,7 +89,7 @@ impl ChatView {
             rows.extend(self.tray_own(&own, now, cx));
         }
         // The family's one card (`foot_card.rs`): what it is in its head and the programs under it. Where it is painted is what the card of a failed turn stands over (`foot_chips::tray_over`).
-        let card = FootCard::new(self.theme, "chat-tray", Sign::Terminal, PROCESSES.count(tray.count() + tasks.len())).rows(rows).width(self.foot_width()).element();
+        let card = FootCard::new(self.theme, "chat-tray", Sign::Terminal, tray::head_words(tray.count(), tasks.len())).rows(rows).width(self.foot_width()).element();
         let at = self.pills.foot.tray_at.clone();
         Some(
             div()
@@ -187,9 +197,10 @@ impl ChatView {
         line
     }
 
-    /// One background task of the agent: its dot, its name and what kind it is at the right, and the agent's own Stop where its frame said it takes one. What a Stop that was pressed has come to is said as a
-    /// program's is (`stop_words`: the same words and inks), and there is no button while the agent has not answered. A task whose frame said nothing of a stop says so under its name, and has none.
-    fn tray_task_row(&self, n: usize, row: &TaskRow, cx: &mut Context<Self>) -> Line {
+    /// One background task of the agent: its dot, its name and what kind it is at the right, the agent's own Stop where its frame said it takes one, and a `Log` where it said the file that keeps what the
+    /// task prints. What a Stop that was pressed has come to is said as a program's is (`stop_words`: the same words and inks), and there is no button while the agent has not answered. A task whose frame said
+    /// nothing of a stop says so under its name, and where the agent's own screen lists its tasks (`door`) it says the word to type there and has `Open in Terminal` with the Log and the Stop, where the pointer is.
+    fn tray_task_row(&self, n: usize, row: &TaskRow, door: Option<&'static str>, cx: &mut Context<Self>) -> Line {
         let theme = self.theme;
         let id = row.id.clone();
         let (said, said_ink, button) = stop_words(&if row.stopping { StopState::Asked } else { StopState::Running }, theme);
@@ -206,18 +217,45 @@ impl ChatView {
             .name(row.label.clone())
             .name_mark(format!("chat-tray-task-label-{n}"))
             .mark_whole(format!("chat-tray-task-row-{n}"));
-        let mut line = match button.filter(|_| row.offers_a_press()) {
-            Some((label, ink)) => {
-                let stop = named(
+        // What shows where the pointer is on the row: the file that keeps what the task prints, as a path that a row of a tool says is pressed, and the agent's own Stop.
+        let mut ways: Vec<AnyElement> = Vec::new();
+        if let Some(path) = row.log.clone() {
+            ways.push(
+                named(
+                    quiet(("chat-tray-task-log-btn", n), tr!("Log"), dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_said_path(&path, cx))),
+                    move || format!("chat-tray-task-log-{n}"),
+                )
+                .into_any_element(),
+            );
+        }
+        if let Some((label, ink)) = button.filter(|_| row.offers_a_press()) {
+            ways.push(
+                named(
                     quiet(("chat-tray-task-stop-btn", n), label, ink).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.tray_stop_task(id.clone(), window, cx))),
                     move || format!("chat-tray-task-stop-{n}"),
                 )
-                .into_any_element();
-                line.ways([stop], self.group_handle(&format!("chat-tray-task-ways-{n}"), cx)).shown([figure(thread_card::SIDE).into_any_element()])
-            }
-            None => line.figures(figure(0.0)),
+                .into_any_element(),
+            );
+        }
+        // The door of a task that nothing here can end: the pane goes to the agent's own screen, and nothing is typed into it, as a command of that screen in the `/` menu does. It is one of the
+        // ways of the row, shown where the pointer is like the Log and the Stop, and the words under the name say what it is for.
+        let door = door.filter(|_| !row.can_stop && !row.stopping);
+        if door.is_some() {
+            ways.push(
+                named(
+                    quiet(("chat-tray-task-door-btn", n), tr!("Open in Terminal"), dim(theme)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenTerminal))),
+                    move || format!("chat-tray-task-door-{n}"),
+                )
+                .into_any_element(),
+            );
+        }
+        let mut line = if ways.is_empty() {
+            line.figures(figure(0.0))
+        } else {
+            line.ways(ways, self.group_handle(&format!("chat-tray-task-ways-{n}"), cx)).shown(vec![figure(thread_card::SIDE).into_any_element()])
         };
-        let words = said.map(|words| (words, said_ink)).or_else(|| (!row.can_stop).then(|| (tr!("The agent has no Stop for it").to_string(), dim(theme))));
+        let no_stop = door.map_or_else(|| tr!("The agent has no Stop for it").to_string(), |word| tr_f!("The agent has no Stop for it. Type {word} in its Terminal", word = word));
+        let words = said.map(|words| (words, said_ink)).or_else(|| (!row.can_stop).then(|| (no_stop, dim(theme))));
         if let Some((words, ink)) = words {
             let body = div()
                 .w_full()

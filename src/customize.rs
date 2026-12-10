@@ -30,6 +30,7 @@ use serde_json::Value;
 
 use crate::agent_sheet::{Facts, Places};
 use crate::library::{Agent, Folders, Library, State};
+pub use crate::library_mcp::ServerSwitch;
 use crate::vendors::customize::{self as cards, Base, HookShape, Kind, Shape, Spot};
 use crate::vendors::{VendorId, VendorSpec};
 
@@ -114,6 +115,8 @@ pub struct Entry {
     /// What one more line of it says: how many programs a hook event runs, an agent's state with Cursio's hooks, a plugin's version (`Off` when the
     /// agent does not have it on).
     pub note: String,
+    /// For a server in an agent's own list: whether the agent's file has it on or off by the agent's own flag, and whether Cursio may turn it (`library_mcp::switch_server`); nothing for every other thing.
+    pub switch: ServerSwitch,
 }
 
 /// A thing about a list that is not a row: a cut, a file that could not be read.
@@ -611,6 +614,7 @@ fn entry_of(world: &World, here: &[VendorId], found: Found) -> Entry {
         file: Some(found.file),
         reading,
         note: String::new(),
+        switch: ServerSwitch::None,
     }
 }
 
@@ -670,7 +674,9 @@ fn json_or_note(world: &World, card: &VendorSpec, kind: Kind, file: &Path, notes
     }
 }
 
-fn server_entry(here: &[VendorId], card: &VendorSpec, name: String, how: String, scope: Scope, ours: bool, file: Option<PathBuf>) -> Entry {
+fn server_entry(here: &[VendorId], card: &VendorSpec, name: String, how: String, scope: Scope, ours: bool, switch: ServerSwitch, file: Option<PathBuf>) -> Entry {
+    // A name that is shown cut or cleaned is not the key in the file, and a switch that wrote by it would find no server: there is none for it.
+    let switch = if clean(&name, MOST_NAME) == name { switch } else { ServerSwitch::None };
     Entry {
         kind: Kind::Servers,
         source: if ours || name == crate::mcp_setup::NAME { Source::Cursio } else { Source::Own },
@@ -683,6 +689,7 @@ fn server_entry(here: &[VendorId], card: &VendorSpec, name: String, how: String,
         file,
         reading: Reading::Read,
         note: String::new(),
+        switch,
     }
 }
 
@@ -713,7 +720,7 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         for server in facts.servers.into_iter().take(MOST_PER_AGENT) {
             let scope = if server.scope == "you" { Scope::User } else { Scope::Project };
             let file = if scope == Scope::User { places.user_servers.clone() } else { None };
-            out.push(server_entry(here, card, server.name, server.how, scope, server.ours, file));
+            out.push(server_entry(here, card, server.name, server.how, scope, server.ours, server.switch, file));
         }
         for text in facts.servers_notes {
             notes.push(Note { agent: Some(card.id), kind: Kind::Servers, text });
@@ -728,7 +735,7 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { continue };
         let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { continue };
         for (name, entry) in servers.iter().take(room) {
-            out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), scope, false, Some(file.clone())));
+            out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), scope, false, ServerSwitch::None, Some(file.clone())));
             listed += 1;
         }
     }
@@ -797,6 +804,7 @@ fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId],
             file: Some(file.clone()),
             reading: Reading::Read,
             note,
+            switch: ServerSwitch::None,
         });
     }
     to_trust.extend(skipped);
@@ -829,6 +837,7 @@ fn cursio_status(card: &VendorSpec, set: bool, note: String) -> Entry {
         stamp: (0, 0),
         reading: Reading::Read,
         note,
+        switch: ServerSwitch::None,
     }
 }
 
@@ -905,6 +914,7 @@ fn plugin_list(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId],
             file: Some(file.clone()),
             reading: Reading::Read,
             note: if on { clean(version, 20) } else { "Off".to_string() },
+            switch: ServerSwitch::None,
         });
     }
 }
@@ -938,6 +948,7 @@ fn plugin_cache(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId]
                 file: Some(dir),
                 reading: Reading::Read,
                 note: String::new(),
+                switch: ServerSwitch::None,
             });
         }
     }
@@ -985,6 +996,7 @@ fn library_servers(world: &World, here: &[VendorId], out: &mut Vec<Entry>, notes
             stamp: (0, 0),
             reading: Reading::Read,
             note: if server.enabled { String::new() } else { "Off".to_string() },
+            switch: ServerSwitch::None,
         });
     }
 }

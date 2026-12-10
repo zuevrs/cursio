@@ -295,9 +295,18 @@ pub fn unasked(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, s
 }
 
 /// The card of an agent whose plan windows nothing here reads and whose own screen says what it used (`limits::own_usage`, b4767: Cursor Agent, Devin, Gemini CLI, Grok and OpenCode): its head and one quiet line that names
-/// the command of its screen and the way to it. What that screen says is the agent's own output, which the card never reads or asks for. `mark` and `stem` are as `body` has them; the line is named `{stem}-own`.
-pub fn own_word(name: &str, commands: &str, mark: AnyElement, stem: &str, theme: &Theme) -> Div {
-    let head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
+/// the command of its screen and, where the head has no door to it, the way to it. What that screen says is the agent's own output, which the card never reads or asks for. `mark`, `tail` (the door that starts the agent where its screen is) and `stem` are as `body` has them; the line is named `{stem}-own`.
+pub fn own_word(name: &str, commands: &str, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, theme: &Theme) -> Div {
+    let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
+    // With the door in the head the line need not say how to get to the screen: the word of it is enough, as on the agent's own page.
+    let words = if tail.is_empty() {
+        tr_f!("Not read here: look in {name}'s own screen (Show Terminal, then {commands}).", name = name, commands = commands)
+    } else {
+        tr_f!("Not read here: its own screen says it ({commands})", commands = commands)
+    };
+    if !tail.is_empty() {
+        head = head.tail(div().flex().items_center().gap(px(design::XS)).children(tail));
+    }
     let line = crate::probe::named(
         div()
             .w_full()
@@ -305,7 +314,7 @@ pub fn own_word(name: &str, commands: &str, mark: AnyElement, stem: &str, theme:
             .text_size(px(card_kit::NOTE))
             .line_height(px(card_kit::NOTE_LINE))
             .text_color(theme.text_faint)
-            .child(SharedString::from(tr_f!("Not read here: look in {name}'s own screen (Show Terminal, then {commands}).", name = name, commands = commands))),
+            .child(SharedString::from(words)),
         {
             let name = format!("{stem}-own");
             move || name

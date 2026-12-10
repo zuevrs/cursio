@@ -174,6 +174,7 @@ impl SettingsView {
             // An agent that is not here: the field is how a person tells a program that is off the PATH, so it stays in sight.
             None => lines.push(self.agent_page_program_line(row, window, cx)),
         }
+        lines.extend(self.more_usage_row(row, cx));
         lines.push(self.more_command_row(row, cx));
         if self.catalogue.command {
             lines.extend(self.more_command_block(row));
@@ -182,6 +183,17 @@ impl SettingsView {
             lines.extend(self.more_models_fold(data, window, cx));
         }
         lines
+    }
+
+    /// The row `Usage` of an agent that is here and whose plan nothing here reads: its own screen says what it used (`limits::own_usage`), so the row names the word and has the door that starts the agent where that
+    /// screen is. None for an agent that has no such word, one that is asked for its plan (its card is on the page of usage and limits) and one that is not here.
+    fn more_usage_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let own = crate::limits::own_usage::of(row.agent.id())?;
+        let typed = format!("/{}", own.first());
+        let door = self.own_screen_door(own.vendor.spec(), &typed, "agent-page-usage-look".to_string(), tr_f!("Look with {word}", word = typed), Kind::Secondary, cx);
+        let hint = self.more_hint(tr_f!("Not read here: its own screen says it ({commands})", commands = own.typed()));
+        let row = Row { detail_name: Some("agent-page-usage-says"), ..self.more_row(tr!("Usage"), hint, door) };
+        Some(self.more_line("agent-page-usage", row))
     }
 
     /// The row `Program and flags` of an agent that is here, a fold of its own: it says what starts the agent and opens the field for a line of the person's own. It is open where a line is saved

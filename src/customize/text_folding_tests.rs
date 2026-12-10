@@ -17,6 +17,7 @@ fn entry(name: &str) -> Entry {
         stamp: (0, 0),
         reading: Reading::Read,
         note: String::new(),
+        switch: ServerSwitch::None,
     }
 }
 

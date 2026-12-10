@@ -108,6 +108,8 @@ pub(super) struct TaskRow {
     pub(super) can_stop: bool,
     /// A Stop was asked and the agent has not said the end yet: the row says so and has nothing to press.
     pub(super) stopping: bool,
+    /// The file that the agent said keeps what the task prints (`outputFilePath`), as it wrote it: only then the row has a `Log`, and a press is looked at as the press on a path of a tool is.
+    pub(super) log: Option<String>,
 }
 
 impl TaskRow {
@@ -141,10 +143,12 @@ pub(super) fn tasks_of(roster: &[crate::acp::plan::Subagent]) -> Vec<TaskRow> {
         }
         tasks.push(TaskRow {
             id: row.id.clone(),
-            label: crate::wire::tidy(&row.description, running::LABEL_MOST).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string()),
+            // A task that the agent gave no name is said to have none: it is no process, and it never called itself a subagent.
+            label: crate::wire::tidy(&row.description, running::LABEL_MOST).unwrap_or_else(|| tr!(crate::words_running::PROCESSES.unnamed_task).to_string()),
             kind: crate::wire::tidy(kind, 24).unwrap_or_default(),
             can_stop: row.can_stop,
             stopping: row.stopping,
+            log: row.output_file.clone().filter(|path| !path.trim().is_empty() && !path.chars().any(char::is_control)),
         });
     }
     tasks
@@ -159,6 +163,12 @@ pub(super) fn kind_words(kind: &str) -> String {
         "task" => tr!("task").to_string(),
         other => other.to_string(),
     }
+}
+
+/// What the head of the tray says: the programs alone are processes; where the agent also has tasks of its own that are none, one count of everything it left going.
+pub(super) fn head_words(programs: usize, tasks: usize) -> String {
+    use crate::words_running::PROCESSES;
+    if tasks == 0 { PROCESSES.count(programs) } else { PROCESSES.count_in_the_background(programs + tasks) }
 }
 
 /// What the line of the agent's own says: the group, and how many programs are in it. The line is shut until a press opens it (`tray_view.rs`).
@@ -453,6 +463,33 @@ mod tests {
         assert_eq!(rows[0].label, "first", "the first telling stands");
         assert!(rows[1].label.chars().count() <= LABEL_MOST && !rows[1].label.contains('\n') && !rows[1].label.contains('\u{202e}'), "{:?}", rows[1].label);
         assert!(!rows[1].kind.chars().any(char::is_control), "{:?}", rows[1].kind);
+    }
+
+    #[test]
+    fn the_head_counts_processes_alone_and_says_in_the_background_where_the_agent_has_tasks_that_are_none() {
+        assert_eq!(head_words(1, 0), "1 process");
+        assert_eq!(head_words(3, 0), "3 processes");
+        assert_eq!(head_words(0, 2), "2 in the background", "a workflow and a monitor are no process");
+        assert_eq!(head_words(2, 1), "3 in the background", "programs and tasks are counted together under the one word that is true of both");
+    }
+
+    #[test]
+    fn a_task_that_the_agent_gave_no_name_is_said_to_have_none_and_is_never_called_a_subagent() {
+        let rows = tasks_of(&[task("t1", "", "workflow", false), task("t2", "  \n ", "monitor", false)]);
+        assert_eq!(rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(), ["Unnamed task", "Unnamed task"]);
+        assert_eq!(rows.iter().map(|row| row.kind.as_str()).collect::<Vec<_>>(), ["workflow", "monitor"], "what the agent did say of it stays");
+    }
+
+    #[test]
+    fn the_log_of_a_task_is_the_path_that_the_agent_said_and_none_where_it_said_nothing_or_a_path_with_a_control_character() {
+        let mut said = task("bx1", "Run the build", "shell", true);
+        said.output_file = Some("/tmp/claude/tasks/bx1.output".into());
+        let mut blank = task("bx2", "Serve", "shell", true);
+        blank.output_file = Some("   ".into());
+        let mut hostile = task("bx3", "Watch", "shell", true);
+        hostile.output_file = Some("/tmp/a\nb/../../etc/passwd\u{1b}[2J".into());
+        let rows = tasks_of(&[said, blank, hostile, task("bx4", "Quiet", "shell", true)]);
+        assert_eq!(rows.iter().map(|row| row.log.as_deref()).collect::<Vec<_>>(), [Some("/tmp/claude/tasks/bx1.output"), None, None, None]);
     }
 
     #[test]

@@ -56,6 +56,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Unknown,
     allowed: super::own_screen::Way::Unknown,
+    tasks: super::own_screen::Way::Unknown,
 };
 
 /// The box of pi 1.7.0, known by its shape alone: pi draws no mark (`Edge::Rules` with no `marks`, `draft_frame`). Seen on its real screens (`real_screens_tests`, 110 columns and 70): the words stand
