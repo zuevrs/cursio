@@ -2,7 +2,7 @@
 //! heard. Nothing here is a size, a colour or a gap of the window.
 
 use super::*;
-use crate::chat::{Ask, Tool};
+use crate::chat::{Ask, Failure, Tool};
 use std::time::Duration;
 
 fn tool(kind: &str, state: ToolState) -> Item {
@@ -66,6 +66,17 @@ fn trouble_is_the_newest_thing_that_ended_and_a_step_that_works_after_it_mends_i
     assert!(!stopped.trouble, "a turn that the person stopped is not a failure");
     let note = Session::of(&[user(), Item::Note { text: "no".into(), bad: true }], false);
     assert!(note.trouble);
+}
+
+#[test]
+fn a_warning_of_the_agent_is_no_trouble_and_an_error_of_it_is() {
+    let record = |error: bool| Item::Failure(Failure { id: "f".into(), revision: 1, kind: Default::default(), error, title: "x".into(), details: String::new(), actions: Vec::new() });
+    let warned = Session::of(&[user(), Item::Said("x".into()), record(false)], false);
+    assert!(!warned.trouble, "a warning says that the turn goes on: the row of lines left out of a saved Thread is one");
+    let after_a_failure = Session::of(&[user(), tool("execute", ToolState::Failed), record(false)], false);
+    assert!(after_a_failure.trouble, "and it hides no trouble that was there before it");
+    let failed = Session::of(&[user(), Item::Said("x".into()), record(true)], false);
+    assert!(failed.trouble, "an error is trouble");
 }
 
 #[test]

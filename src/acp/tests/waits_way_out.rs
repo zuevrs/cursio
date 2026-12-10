@@ -342,9 +342,14 @@ fn loading(guard: bool) -> Talk {
     talk
 }
 
-/// The quiet rows that say lines of the history were left out.
-fn lines_left_out(told: &[chat::Event]) -> Vec<String> {
-    notes(told).into_iter().filter(|(text, bad)| !bad && text.contains("could not be read")).map(|(text, _)| text).collect()
+/// The quiet rows that say lines of the history were left out: their words, and what is behind `More`.
+fn lines_left_out(told: &[chat::Event]) -> Vec<(String, String)> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Failure { failure } if !failure.error && failure.title.contains("could not be read") => Some((failure.title.clone(), failure.details.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -364,14 +369,30 @@ fn lines_of_a_replayed_session_that_cannot_be_read_are_counted_and_said_once_aft
     let told = talk.heard();
     let said_so = lines_left_out(&told);
     assert_eq!(said_so.len(), 1, "one quiet row, however many lines: {said_so:?}");
-    assert!(said_so[0].contains('3'), "it says how many: {said_so:?}");
+    assert!(said_so[0].0.contains('3'), "it says how many: {said_so:?}");
+    assert!(said_so[0].1.contains("jsonrpc"), "and the first of the lines is what More shows: {said_so:?}");
     // After the last row that could be read, and before the Thread says that it is up.
-    let note_at = told.iter().position(|event| matches!(event, chat::Event::Note { text, .. } if text.contains("could not be read"))).expect("the row");
+    let note_at = told.iter().position(|event| matches!(event, chat::Event::Failure { failure } if failure.title.contains("could not be read"))).expect("the row");
     let last_row = told.iter().rposition(|event| matches!(event, chat::Event::Said { text, .. } if text == "I read them.")).expect("the answer");
     let ready = told.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("it is up");
     assert!(last_row < note_at && note_at < ready, "{told:?}");
     let log = crate::testkit::small::log_of(told);
     assert_eq!(log.items.iter().filter(|item| matches!(item, chat::Item::Said(_))).count(), 1, "the row that could be read is there once");
+    let rows = log.items.iter().filter(|item| matches!(item, chat::Item::Failure(failure) if !failure.error && failure.actions.is_empty())).count();
+    assert_eq!(rows, 1, "and the row of lines left out is one, a warning with no button");
+}
+
+#[test]
+fn the_first_unreadable_line_is_cut_short_behind_more_and_the_row_stays_one() {
+    let mut talk = loading(true);
+    in_session(&mut talk, "sess-9", said("I read them."));
+    // A line that opens as JSON, runs on for thousands of characters and is cut: more than a pane has room for under a row.
+    talk.ev(Ev::Noise(format!(r#"{{"jsonrpc": "2.0", "text": "{}"#, "word ".repeat(1000))));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    let said_so = lines_left_out(&talk.heard());
+    assert_eq!(said_so.len(), 1, "{said_so:?}");
+    let behind = &said_so[0].1;
+    assert!(behind.ends_with('…') && behind.chars().count() <= 301, "a few lines of a pane and a mark that the rest was left out: {behind:?}");
 }
 
 #[test]

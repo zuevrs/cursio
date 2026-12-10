@@ -18,7 +18,8 @@
 //! THE START. A start that has gone on for `wait_ladder::WAYS_AT` has a Stop on the line over the rows, and until the agent has a session the engine takes it as the person giving the start up (`stop_the_start`).
 //!
 //! THE HISTORY. A line that an agent prints while it replays a session, that opens as JSON and is not JSON, is a line of the history that cannot be read. It is counted, and when the replay is over the
-//! Thread says once, quietly, how many were left out (`tell_unread_lines`); the first of them goes to the window's log, where a person looks for the details. The rows that could be read stand as they are.
+//! Thread says once, quietly, how many were left out (`tell_unread_lines`), with the first of them behind `More`, as the row of a record of the agent's own has its details, and in the window's log. The rows that
+//! could be read stand as they are.
 
 use super::*;
 use crate::wait_ladder::{Silence, SILENT_WITHIN};
@@ -26,6 +27,12 @@ use crate::wait_ladder::{Silence, SILENT_WITHIN};
 /// How long a Stop that the agent has not answered is waited for before the Thread's own work is ended. A Stop that an agent hears is over in well under a second; three seconds are what a
 /// person takes to look at the button again.
 pub(super) const STOP_GRACE: Duration = Duration::from_secs(3);
+
+/// The id of the one row that says lines of a saved Thread were left out: a Thread has one, however many lines.
+const UNREAD_LINES: &str = "unread-lines";
+
+/// How much of the first unreadable line `More` shows under the row: a few lines of a pane, not the two thousand characters that the log keeps.
+const MOST_UNREAD_SHOWN: usize = 300;
 
 /// What the engine keeps of it.
 #[derive(Default)]
@@ -196,17 +203,22 @@ impl Engine {
         }
     }
 
-    /// The replay is over: what could not be read in it is said once, as a quiet row after the rows that could, and its first line goes to the window's log.
+    /// The replay is over: what could not be read in it is said once, as one quiet row after the rows that could. The row is a warning of the kind that the agent's own record of a failure is (`Item::Failure`,
+    /// no way out to press): its words are the count, and the first of the lines, cut short, is what `More` shows. The whole of that line, as far as the log takes it, goes to the window's log.
     pub(super) fn tell_unread_lines(&mut self, out: &mut Vec<Out>) {
         let (count, first) = (std::mem::take(&mut self.guard.unread), self.guard.first_unread.take());
         if count == 0 {
             return;
         }
-        if let Some(first) = first {
+        if let Some(first) = &first {
             crate::host::window_log(&format!("a line of the saved Thread could not be read and was left out: {first}"));
         }
-        let words = tr_n!(count, "{n} line of the saved Thread could not be read and was left out", "{n} lines of the saved Thread could not be read and were left out");
-        self.window(out, chat::Event::Note { text: words, bad: false });
+        let first = first.unwrap_or_default();
+        let shown = crate::graphemes::head(&first, MOST_UNREAD_SHOWN);
+        let details = if shown.len() < first.len() { format!("{shown}…") } else { first.clone() };
+        let title = tr_n!(count, "{n} line of the saved Thread could not be read and was left out", "{n} lines of the saved Thread could not be read and were left out");
+        let failure = chat::Failure { id: UNREAD_LINES.to_string(), revision: 1, kind: chat::FailureKind::Unknown, error: false, title, details, actions: Vec::new() };
+        self.window(out, chat::Event::Failure { failure });
     }
 
     /// A replay that failed, or a start that begins again, says nothing of the lines that were counted in it.

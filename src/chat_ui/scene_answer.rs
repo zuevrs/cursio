@@ -82,7 +82,11 @@ impl Session {
                 Item::Footer { how, .. } => {
                     outcome.get_or_insert(matches!(how, How::Failed));
                 }
-                Item::Note { bad: true, .. } | Item::Failure(_) => {
+                // An agent's record that says only `warning` is no trouble: the operation can still succeed and the turn goes on (`Failure::error`), as the sound of the scene takes it (`scene_sound`).
+                Item::Note { bad: true, .. } => {
+                    outcome.get_or_insert(true);
+                }
+                Item::Failure(failure) if failure.error => {
                     outcome.get_or_insert(true);
                 }
                 _ => {}
