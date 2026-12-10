@@ -39,9 +39,18 @@ fn what_is_not_told_as_a_file_that_is_not_there_is_not_told_as_made() {
     let dir = crate::testkit::scratch::fresh("made-files-shapes");
     let missing = dir.join("missing.txt").to_string_lossy().into_owned();
     let mut transcript = Transcript::default();
-    // An edit says its old text, and an empty old text is the text of a file that is there and empty: neither is a file that was not there.
+    // An edit says its old text, and that is no file that was not there.
     assert!(made_of(&transcript.update(&write("tool_call", "e1", "pending", &missing, json!("old\n")))).is_empty(), "an edit has old text");
-    assert!(made_of(&transcript.update(&write("tool_call", "e2", "pending", &missing, json!("")))).is_empty(), "an empty old text is the text of a file");
+    // An empty old text is how Gemini CLI and Grok tell a file that they make (their recordings say so), so it makes the file that the disk says is not there; the same words over a file that is there
+    // are no making of it, whatever that file holds.
+    assert_eq!(
+        made_of(&transcript.update(&write("tool_call", "e2", "pending", &missing, json!("")))),
+        [("e2".to_string(), missing.clone())],
+        "an empty old text of a file that is not there makes it"
+    );
+    std::fs::write(dir.join("empty.txt"), "").unwrap();
+    let empty = dir.join("empty.txt").to_string_lossy().into_owned();
+    assert!(made_of(&transcript.update(&write("tool_call", "e3", "pending", &empty, json!("")))).is_empty(), "an empty old text of a file that is there is no making of it");
     // A path that is not whole is no place on this disk that can be looked at from here.
     assert!(made_of(&transcript.update(&write("tool_call", "r1", "pending", "NOTES.md", Value::Null))).is_empty(), "a path that names no folder is not looked for");
     // A call that is told of for the first time after the file was written has nothing to tell it by.
